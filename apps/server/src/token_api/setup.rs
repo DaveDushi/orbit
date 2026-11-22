@@ -2,6 +2,7 @@
 //! statuses and its labels.
 use orbit_platform::{Id, TimestampMillis};
 
+use super::plan::manage_forbidden;
 use super::{Authorized, Result, TokenApiError, valid_color, valid_name};
 use crate::repositories::api_tokens::ApiTokenScope;
 use crate::repositories::tasks::{
@@ -54,8 +55,7 @@ impl Authorized<'_> {
             None => current.name,
         };
         let color = valid_color(color, &current.color)?;
-        Ok(self
-            .granted()
+        self.granted()
             .update_project(
                 p.workspace_id,
                 project_id,
@@ -69,7 +69,8 @@ impl Authorized<'_> {
                 self.request_id,
                 TimestampMillis::now(),
             )
-            .await?)
+            .await
+            .map_err(manage_forbidden)
     }
 
     /// Adds a status to an approved project; its color follows the category when unset.
@@ -87,8 +88,7 @@ impl Authorized<'_> {
         let color = valid_color(status.color, category_color(&category))?;
         let description = valid_description(status.description.unwrap_or_default())?;
         let p = self.principal;
-        Ok(self
-            .granted()
+        self.granted()
             .create_status(
                 p.workspace_id,
                 project_id,
@@ -101,7 +101,8 @@ impl Authorized<'_> {
                 self.request_id,
                 TimestampMillis::now(),
             )
-            .await?)
+            .await
+            .map_err(manage_forbidden)
     }
 
     /// Changes a status of an approved project; `None` keeps the value. A status cannot become
@@ -132,8 +133,7 @@ impl Authorized<'_> {
             None => current.category,
         };
         let description = patch.description.map(valid_description).transpose()?;
-        Ok(self
-            .granted()
+        self.granted()
             .update_status(
                 p.workspace_id,
                 project_id,
@@ -148,7 +148,8 @@ impl Authorized<'_> {
                 self.request_id,
                 TimestampMillis::now(),
             )
-            .await?)
+            .await
+            .map_err(manage_forbidden)
     }
 
     pub async fn create_label(
@@ -242,6 +243,6 @@ fn label_conflict(error: TaskError) -> TokenApiError {
         TaskError::Conflict => {
             TokenApiError::Conflict("The project already has a label with this name")
         }
-        error => error.into(),
+        error => manage_forbidden(error),
     }
 }
