@@ -719,3 +719,131 @@ async fn a_write_racing_the_first_open_on_another_server_is_not_lost() {
     two.stop().await;
     database.drop().await;
 }
+
+#[tokio::test]
+async fn losing_the_right_to_see_a_private_project_closes_the_open_description() {
+    let root = TempDir::new().unwrap();
+    let server = Server::start(&root, fast_config()).await;
+    let users = setup(&server).await;
+    let task = create_task(&server, &users, "Start").await;
+    let id = task["id"].as_str().unwrap();
+    let project = task["project_id"].as_str().unwrap();
+    let member = users.member_id.to_string();
+    sqlx::query("UPDATE projects SET private = 1 WHERE id = $1")
+        .bind(project)
+        .execute(server.database.pool())
+        .await
+        .unwrap();
+    let base = format!("/api/v1/workspaces/{}", users.workspace);
+    let url = server.doc_ws_url(&users.workspace, "tasks", id, "v=1&epoch=x");
+    let refused = async || {
+        server
+            .socket(&url, Some(&users.member), Some(&server.base))
+            .await
+            .err()
+    };
+    let call = async |method: &str, path: &str, body: Option<Value>| {
+        let (status, answer) = server
+            .api(&users.owner, method, &format!("{base}{path}"), body)
+            .await;
+        assert!(
+            (200..300).contains(&status),
+            "{method} {path}: {status} {answer}"
+        );
+        answer
+    };
+    let membership = async || {
+        let members = call("GET", "/members", None).await;
+        members["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["user_id"] == member.as_str())
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(refused().await, Some(404));
+
+    // A direct grant, revoked.
+    call(
+        "PUT",
+        "/project-grants",
+        Some(json!({"project_id": project, "user_id": member, "permissions": ["projects.view_private"]})),
+    )
+    .await;
+    let mut client = open(&server, &users, &users.member, id).await;
+    call(
+        "DELETE",
+        &format!("/project-grants/{project}/{member}"),
+        None,
+    )
+    .await;
+    assert_eq!(client.wait_close().await, 4404);
+    assert_eq!(refused().await, Some(404));
+
+    // A role, taken away from the member, then edited, then deleted.
+    let role = call(
+        "POST",
+        "/roles",
+        Some(json!({"name": "Auditor", "permissions": ["projects.view_private"]})),
+    )
+    .await;
+    let role_id = role["id"].as_str().unwrap().to_owned();
+    for step in 0..3 {
+        let row = membership().await;
+        call(
+            "PUT",
+            &format!("/members/{}/custom-role", row["id"].as_str().unwrap()),
+            Some(json!({"role_id": role_id, "expected_version": row["version"]})),
+        )
+        .await;
+        let mut client = open(&server, &users, &users.member, id).await;
+        match step {
+            0 => {
+                let row = membership().await;
+                call(
+                    "PUT",
+                    &format!("/members/{}/custom-role", row["id"].as_str().unwrap()),
+                    Some(json!({"role_id": null, "expected_version": row["version"]})),
+                )
+                .await;
+            }
+            1 => {
+                call(
+                    "PATCH",
+                    &format!("/roles/{role_id}"),
+                    Some(json!({"expected_version": 0, "permissions": []})),
+                )
+                .await;
+            }
+            _ => {
+                call("DELETE", &format!("/roles/{role_id}"), None).await;
+            }
+        }
+        assert_eq!(client.wait_close().await, 4404, "step {step}");
+        if step == 1 {
+            call(
+                "PATCH",
+                &format!("/roles/{role_id}"),
+                Some(json!({"expected_version": 1, "permissions": ["projects.view_private"]})),
+            )
+            .await;
+        }
+    }
+
+    // An admin who becomes a member.
+    let change = async |role: &str| {
+        let row = membership().await;
+        call(
+            "PATCH",
+            &format!("/members/{}", row["id"].as_str().unwrap()),
+            Some(json!({"role": role, "expected_version": row["version"]})),
+        )
+        .await;
+    };
+    change("admin").await;
+    let mut client = open(&server, &users, &users.member, id).await;
+    change("member").await;
+    assert_eq!(client.wait_close().await, 4404);
+    server.stop().await;
+}

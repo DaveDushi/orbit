@@ -649,7 +649,7 @@ async fn members_can_crud_all_task_area_resources_and_unknown_fields_are_rejecte
                 fixture.project_id,
                 label["id"].as_str().unwrap()
             ),
-            &member_cookie,
+            &fixture.owner_cookie,
         ))
         .await
         .unwrap();
