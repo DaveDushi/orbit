@@ -9,7 +9,7 @@ import { Badge, FieldLabel, Note, RowText, Segmented, SettingsCard, SettingsRow,
 import { filterMembers, type InviteRole, invitationProblem, type MemberAction, memberActions, roleLabel } from '../../../data/account-api'
 import { shortDate } from '../../../data/format'
 import type { MemberRecord } from '../../../data/orbit'
-import { useAuthOptions, useInvitations, useMemberWrites } from '../../../hooks/account'
+import { useAuthOptions, useInvitations, useMemberWrites, useWorkspaceRoles } from '../../../hooks/account'
 import { useOrbit } from '../../../orbit-context'
 import { useConversations, useMembers } from '../../../queries'
 import { errorMessage } from '../../../session-context'
@@ -22,8 +22,8 @@ const INVITE_ROLES = [
   { value: 'guest', label: 'Guest' },
 ] as const
 
-const ACTION_LABELS: Record<Exclude<MemberAction['kind'], 'role'>, string> = { transfer: 'Transfer ownership', suspend: 'Suspend member', resume: 'Resume member', remove: 'Remove member' }
-const ACTION_ICONS = { role: 'userEdit', transfer: 'crown', suspend: 'lock', resume: 'unlock', remove: 'trash' } as const
+const ACTION_LABELS: Record<Exclude<MemberAction['kind'], 'role'>, string> = { customRole: 'Set custom role', transfer: 'Transfer ownership', suspend: 'Suspend member', resume: 'Resume member', remove: 'Remove member' }
+const ACTION_ICONS = { role: 'userEdit', customRole: 'shieldUser', transfer: 'crown', suspend: 'lock', resume: 'unlock', remove: 'trash' } as const
 
 /** The web's Members page: search, the members with their roles and Manage menu, then invitations. */
 export default function MembersScreen() {
@@ -31,15 +31,19 @@ export default function MembersScreen() {
   const { colors } = useTheme()
   const members = useMembers()
   const canManage = workspace.permissions.includes('members.manage')
+  const canManageRoles = workspace.permissions.includes('roles.manage')
+  const roles = useWorkspaceRoles(canManageRoles)
   const writes = useMemberWrites()
   const [search, setSearch] = useState('')
   const [managing, setManaging] = useState<MemberRecord | null>(null)
+  const [assigning, setAssigning] = useState<MemberRecord | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
   const list = filterMembers(members.data ?? [], search)
-  const writeError = [writes.changeRole, writes.remove, writes.transfer, writes.suspension].find((write) => write.isError)?.error
+  const writeError = [writes.changeRole, writes.setCustomRole, writes.remove, writes.transfer, writes.suspension].find((write) => write.isError)?.error
 
   const run = (member: MemberRecord, action: MemberAction) => {
     if (action.kind === 'role') writes.changeRole.mutate({ member, role: action.role })
+    else if (action.kind === 'customRole') setAssigning(member)
     else if (action.kind === 'transfer')
       setConfirm({ title: `Transfer ownership of ${workspace.name} to ${member.display_name}?`, confirmLabel: 'Transfer ownership', danger: true, onConfirm: () => writes.transfer.mutate(member) })
     else if (action.kind === 'suspend')
@@ -60,12 +64,27 @@ export default function MembersScreen() {
     else setConfirm({ title: `Remove ${member.display_name}?`, description: 'They lose access to this workspace.', confirmLabel: 'Remove member', danger: true, onConfirm: () => writes.remove.mutate(member) })
   }
   const sheet: SheetAction[] = managing
-    ? memberActions(managing, user.id).map((action) => ({
+    ? memberActions(managing, user.id, canManageRoles).map((action) => ({
         label: action.kind === 'role' ? (managing.role === 'guest' ? 'Convert to member' : `Make ${action.role}`) : ACTION_LABELS[action.kind],
         icon: ACTION_ICONS[action.kind],
         destructive: action.kind === 'remove' || action.kind === 'suspend',
         onPress: () => run(managing, action),
       }))
+    : []
+  // the custom roles to pick from, the current one checked, then taking it away
+  const roleItems = roles.data?.items ?? []
+  const roleSheet: SheetAction[] = assigning
+    ? [
+        ...(roleItems.length === 0
+          ? [{ label: roles.isPending ? 'Loading roles…' : roles.isError ? 'Roles could not be loaded.' : 'No custom roles yet', detail: roles.isPending || roles.isError ? undefined : 'Create one in Roles.', disabled: true, onPress: () => {} }]
+          : []),
+        ...roleItems.map((role): SheetAction => ({
+          label: role.name,
+          icon: assigning.custom_role?.id === role.id ? 'checkCircle' : 'circle',
+          onPress: () => writes.setCustomRole.mutate({ member: assigning, roleId: role.id }),
+        })),
+        ...(assigning.custom_role ? [{ label: 'Remove custom role', icon: 'close', destructive: true, onPress: () => writes.setCustomRole.mutate({ member: assigning, roleId: null }) } satisfies SheetAction] : []),
+      ]
     : []
 
   return (
@@ -91,7 +110,7 @@ export default function MembersScreen() {
         {members.isError ? <View className="p-4"><Note error>Workspace members could not be loaded.</Note></View> : null}
         {members.data && list.length === 0 ? <View className="p-4"><Note>No matching members. Try a different name, email address, or role.</Note></View> : null}
         {list.map((member, index) => {
-          const actions = memberActions(member, user.id)
+          const actions = memberActions(member, user.id, canManageRoles)
           return (
             <SettingsRow key={member.id} first={index === 0}>
               <ProfilePicture id={member.user_id} name={member.display_name} url={member.avatar_url} size={28} />
@@ -105,7 +124,10 @@ export default function MembersScreen() {
                   </>
                 }
               />
-              <Badge label={roleLabel(member.role)} tone="secondary" />
+              <View className="items-end gap-1">
+                <Badge label={roleLabel(member.role)} tone="secondary" />
+                {member.custom_role ? <Badge label={member.custom_role.name} tone="outline" /> : null}
+              </View>
               {actions.length > 0 ? <Button label="Manage" size="sm" variant="outline" onPress={() => setManaging(member)} /> : null}
             </SettingsRow>
           )
@@ -117,12 +139,14 @@ export default function MembersScreen() {
       {canManage ? <PendingInvitations /> : null}
 
       <ActionSheet visible={managing !== null} title={managing?.display_name} actions={sheet} onClose={() => setManaging(null)} />
+      <ActionSheet visible={assigning !== null} title={assigning ? `Custom role of ${assigning.display_name}` : undefined} actions={roleSheet} onClose={() => setAssigning(null)} />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </SettingsShell>
   )
 }
 
 function Invite() {
+  const { workspace } = useOrbit()
   const { invite } = useMemberWrites()
   const emailEnabled = useAuthOptions().data?.email_enabled ?? false
   const [email, setEmail] = useState('')
@@ -153,6 +177,8 @@ function Invite() {
       },
     )
   }
+  // only owners and admins make admins: a custom role that manages members cannot (the server refuses)
+  const inviteRoles = INVITE_ROLES.filter((option) => workspace.role !== 'member' || option.value !== 'admin')
   return (
     <SettingsCard
       title="Invite a member"
@@ -166,7 +192,7 @@ function Invite() {
     >
       <View className="gap-4">
         <Input label="Email address" required value={email} onChangeText={setEmail} placeholder="teammate@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" />
-        <Segmented label="Role" value={role} options={INVITE_ROLES} onChange={setRole} />
+        <Segmented label="Role" value={role} options={inviteRoles} onChange={setRole} />
         {role === 'guest' ? <GuestChannels value={channelIds} onChange={setChannelIds} /> : null}
         {problem ? <Note error>{problem}</Note> : null}
         {!emailEnabled ? <Note>Email delivery is not configured. Share the invitation link instead.</Note> : null}
