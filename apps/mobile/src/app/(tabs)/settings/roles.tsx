@@ -248,7 +248,7 @@ function ProjectGrants({ grants, onChange, projectPermissions, projects }: { gra
 function GrantDialog({ grant, grants, projectPermissions, projects, onClose }: { grant: MemberProjectGrant | null; grants: readonly MemberProjectGrant[]; projectPermissions: readonly Permission[]; projects: readonly Project[]; onClose: () => void }) {
   const members = useMembers()
   const write = useSetProjectGrant()
-  const choosable = (members.data ?? []).filter((member) => member.role === 'member').sort((a, b) => a.display_name.localeCompare(b.display_name))
+  const choosable = (members.data ?? []).filter((member) => member.can_hold_custom_role).sort((a, b) => a.display_name.localeCompare(b.display_name))
   const [userId, setUserId] = useState(grant?.user_id ?? '')
   const [projectId, setProjectId] = useState(grant?.project_id ?? projects[0]?.id ?? '')
   // null until a switch is touched: the switches then show what the chosen member already holds in the chosen project
@@ -298,7 +298,7 @@ function GrantDialog({ grant, grants, projectPermissions, projects, onClose }: {
             </View>
             {members.isPending ? <Note loading>Loading members…</Note> : null}
             {members.isError ? <Note error>Members could not be loaded. {errorMessage(members.error)}</Note> : null}
-            {members.data && choosable.length === 0 ? <Note>No member has the Member role.</Note> : null}
+            {members.data && choosable.length === 0 ? <Note>No active member has the Member role.</Note> : null}
             {choosable.length > 0 ? <Select label="Member" value={user} options={choosable.map((member) => ({ value: member.user_id, label: member.display_name }))} onChange={pickUser} /> : null}
           </View>
           <View className="gap-1.5">

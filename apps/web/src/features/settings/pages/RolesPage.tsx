@@ -67,7 +67,7 @@ export function RolesPage() {
             <span className="flex flex-wrap gap-1">
               {role.permissions.length > 0
                 ? role.permissions.map((permission) => <Badge key={permission} variant="secondary">{permissionLabel(permission)}</Badge>)
-                : <span className="text-xs text-muted-foreground">No extra permissions</span>}
+                : role.project_grants.length === 0 ? <span className="text-xs text-muted-foreground">No extra permissions</span> : null}
               {projects.data ? role.project_grants.map((grant) => <Badge key={grant.project_id} variant="outline" data-project-grant>
                 {projects.data.find((project) => project.id === grant.project_id)?.name ?? 'Unknown project'}: {grant.permissions.map(permissionLabel).join(', ')}
               </Badge>) : null}
@@ -163,8 +163,8 @@ function ProjectGrantDialog({ workspaceId, grant, grants, projectScoped, project
   const [projectId, setProjectId] = useState(grant?.project_id ?? '')
   const [permissions, setPermissions] = useState<Permission[]>(grant?.permissions ?? [])
   const [error, setError] = useState<string>()
-  // only ordinary members hold direct grants: owners and admins already have every permission
-  const memberOptions = (members.data ?? []).filter((member) => member.role === 'Member').map((member) => ({ value: member.id, label: member.name }))
+  // only active ordinary members hold direct grants: owners and admins have every permission, agents and guests none
+  const memberOptions = (members.data ?? []).filter((member) => member.canHoldCustomRole).map((member) => ({ value: member.id, label: member.name }))
   const projectOptions = projects.map((project) => ({ value: project.id, label: project.name }))
 
   // saving replaces the stored grant, so a pair that already has one starts from it

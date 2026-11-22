@@ -92,7 +92,7 @@ export function MembersPage() {
   const [copyError, setCopyError] = useState(false)
 
   // a custom role adds to the member role only; an admin or owner already holds every grantable permission
-  const offersCustomRoles = (user: User) => canManageRoles && user.role === 'Member' && (customRoles.length > 0 || Boolean(user.customRole))
+  const offersCustomRoles = (user: User) => canManageRoles && ((user.canHoldCustomRole && customRoles.length > 0) || Boolean(user.customRole))
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -317,7 +317,7 @@ export function MembersPage() {
                               <DropdownMenuSeparator />
                               <DropdownMenuGroup>
                                 <DropdownMenuLabel>Custom role</DropdownMenuLabel>
-                                {customRoles.filter((role) => role.id !== user.customRole?.id).map((role) => (
+                                {customRoles.filter((role) => user.canHoldCustomRole && role.id !== user.customRole?.id).map((role) => (
                                   <DropdownMenuItem key={role.id} onClick={() => setCustomRole.mutate({ membershipId: user.membershipId, version: user.version, roleId: role.id })}>
                                     Give {role.name}
                                   </DropdownMenuItem>

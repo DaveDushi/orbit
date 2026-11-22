@@ -78,7 +78,7 @@ export default function MembersScreen() {
         ...(roleItems.length === 0
           ? [{ label: roles.isPending ? 'Loading roles…' : roles.isError ? 'Roles could not be loaded.' : 'No custom roles yet', detail: roles.isPending || roles.isError ? undefined : 'Create one in Roles.', disabled: true, onPress: () => {} }]
           : []),
-        ...roleItems.map((role): SheetAction => ({
+        ...(assigning.can_hold_custom_role ? roleItems : []).map((role): SheetAction => ({
           label: role.name,
           icon: assigning.custom_role?.id === role.id ? 'checkCircle' : 'circle',
           onPress: () => writes.setCustomRole.mutate({ member: assigning, roleId: role.id }),

@@ -14,6 +14,7 @@ const member = (id: string, fields: Partial<MemberRecord>): MemberRecord => ({
   can_remove: false,
   can_transfer_ownership: false,
   can_suspend: false,
+  can_hold_custom_role: false,
   created_at: '2026-10-01T10:00:00Z',
   version: 1,
   ...fields,
@@ -154,11 +155,14 @@ test('the typed confirmation matches the email regardless of case and spaces', (
 })
 
 test('only someone who manages roles may give an ordinary member a custom role', () => {
-  const bob = member('bob', { can_change_role: true, can_remove: true })
+  const bob = member('bob', { can_change_role: true, can_remove: true, can_hold_custom_role: true })
   expect(memberActions(bob, 'me', true)).toEqual([{ kind: 'role', role: 'admin' }, { kind: 'customRole' }, { kind: 'remove' }])
   expect(memberActions(bob, 'me')).toEqual([{ kind: 'role', role: 'admin' }, { kind: 'remove' }])
   expect(memberActions(member('ada', { role: 'admin' }), 'me', true)).toEqual([])
   expect(memberActions(member('gus', { role: 'guest' }), 'me', true)).toEqual([])
+  // an agent or a suspended member holds none, but a role they still have can be taken away
+  expect(memberActions(member('muse', {}), 'me', true)).toEqual([])
+  expect(memberActions(member('sam', { custom_role: { id: 'r1', name: 'Moderator' } }), 'me', true)).toEqual([{ kind: 'customRole' }])
 })
 
 test('members are found by their custom role', () => {

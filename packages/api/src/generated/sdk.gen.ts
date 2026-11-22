@@ -5303,7 +5303,7 @@ export const listProjectMembers = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Adds a member. Anyone who sees the project may; adding a member again returns their row.
+ * Adds a member, for those who manage the project; adding a member again returns their row.
  */
 export const addProjectMember = <ThrowOnError extends boolean = false>(options: Options<AddProjectMemberData, ThrowOnError>): RequestResult<AddProjectMemberResponses, AddProjectMemberErrors, ThrowOnError> => (options.client ?? client).post<AddProjectMemberResponses, AddProjectMemberErrors, ThrowOnError>({
     security: [{

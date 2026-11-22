@@ -83,7 +83,7 @@ test('an ordinary member gets a custom role with the membership version', async 
   client.setQueryData(queryKeys.members('workspace-1'), [
     member('owner', 'Owner'),
     member('admin', 'Admin', { changeRole: true, remove: true }),
-    { ...member('teammate', 'Member', { changeRole: true, remove: true }), version: 5 },
+    { ...member('teammate', 'Member', { changeRole: true, remove: true }), version: 5, canHoldCustomRole: true },
   ])
   client.setQueryData(queryKeys.roles('workspace-1'), {
     grantable_permissions: ['chat.manage'],

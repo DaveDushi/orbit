@@ -137,6 +137,8 @@ pub struct MemberRecord {
     pub role: WorkspaceRole,
     /// The custom role that adds permissions to a member's role.
     pub custom_role: Option<CustomRoleRef>,
+    /// Whether the member may hold a custom role and project access: an active ordinary member, not an agent.
+    pub can_hold_custom_role: bool,
     /// Whether the caller may change this member's role.
     pub can_change_role: bool,
     /// Whether the caller may remove this member (for the caller's own row: leave).
@@ -937,14 +939,15 @@ impl WorkspaceRepository {
         limit: usize,
     ) -> Result<(Vec<MemberRecord>, Option<Id>), WorkspaceError> {
         let actor = require_chat_actor(self.database.pool(), workspace_id, actor_id).await?;
-        let rows = sqlx::query(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT memberships.id, memberships.user_id, memberships.role, memberships.version, \
              memberships.created_at, users.email, users.display_name, users.suspended_at, \
              users.suspended_workspace_id, users.installation_admin, \
              (SELECT COUNT(*) FROM memberships other WHERE other.user_id = memberships.user_id \
               AND other.workspace_id <> $1) AS elsewhere, \
              user_avatars.updated_at AS avatar_updated_at, \
-             workspace_roles.id AS custom_role_id, workspace_roles.name AS custom_role_name \
+             workspace_roles.id AS custom_role_id, workspace_roles.name AS custom_role_name, \
+             {} AS can_hold_custom_role \
              FROM memberships \
              JOIN users ON users.id = memberships.user_id \
              LEFT JOIN workspace_roles ON workspace_roles.id = memberships.custom_role_id \
@@ -957,7 +960,8 @@ impl WorkspaceRepository {
                  WHERE own.workspace_id = $1 AND own.user_id = $6 \
                  AND theirs.user_id = memberships.user_id)) \
              ORDER BY memberships.id LIMIT $4",
-        )
+            membership::may_hold_grants_sql("memberships")
+        )))
         .bind(workspace_id.to_string())
         .bind(cursor.map(|id| id.to_string()))
         .bind(cursor.map(|id| id.to_string()))
@@ -3180,7 +3184,13 @@ fn member_from_row(
         display_name: row.get("display_name"),
         avatar_url: crate::auth_routes::avatar_url(user_id, row.get("avatar_updated_at")),
         role,
-        custom_role: custom_role_ref(&row, role)?,
+        can_hold_custom_role: row.get("can_hold_custom_role"),
+        // A guest learns nothing about who may do what.
+        custom_role: if actor.is_guest() {
+            None
+        } else {
+            custom_role_ref(&row, role)?
+        },
         // Some other role than the present one: a member manager without the admin role may make a guest a
         // member, but nobody an admin.
         can_change_role: [WorkspaceRole::Admin, WorkspaceRole::Member]

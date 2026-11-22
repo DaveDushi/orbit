@@ -346,7 +346,7 @@ export function memberActions(member: MemberRecord, myUserId: string, canManageR
   const roles = member.can_change_role ? choices.filter((role) => role !== member.role) : []
   return [
     ...roles.map((role): MemberAction => ({ kind: 'role', role })),
-    ...(canManageRoles && member.role === 'member' ? [{ kind: 'customRole' } as const] : []),
+    ...(canManageRoles && (member.can_hold_custom_role || member.custom_role) ? [{ kind: 'customRole' } as const] : []),
     ...(member.can_transfer_ownership ? [{ kind: 'transfer' } as const] : []),
     ...(member.can_suspend ? [{ kind: member.suspended_at ? 'resume' : 'suspend' } as const] : []),
     ...(member.can_remove ? [{ kind: 'remove' } as const] : []),

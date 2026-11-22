@@ -58040,7 +58040,7 @@
         "tags": [
           "crate::task_routes"
         ],
-        "summary": "Adds a member. Anyone who sees the project may; adding a member again returns their row.",
+        "summary": "Adds a member, for those who manage the project; adding a member again returns their row.",
         "operationId": "add_project_member",
         "parameters": [
           {
@@ -78349,6 +78349,7 @@
           "email",
           "display_name",
           "role",
+          "can_hold_custom_role",
           "can_change_role",
           "can_remove",
           "can_transfer_ownership",
@@ -78367,6 +78368,10 @@
           "can_change_role": {
             "type": "boolean",
             "description": "Whether the caller may change this member's role."
+          },
+          "can_hold_custom_role": {
+            "type": "boolean",
+            "description": "Whether the member may hold a custom role and project access: an active ordinary member, not an agent."
           },
           "can_remove": {
             "type": "boolean",
@@ -81149,6 +81154,7 @@
                 "email",
                 "display_name",
                 "role",
+                "can_hold_custom_role",
                 "can_change_role",
                 "can_remove",
                 "can_transfer_ownership",
@@ -81167,6 +81173,10 @@
                 "can_change_role": {
                   "type": "boolean",
                   "description": "Whether the caller may change this member's role."
+                },
+                "can_hold_custom_role": {
+                  "type": "boolean",
+                  "description": "Whether the member may hold a custom role and project access: an active ordinary member, not an agent."
                 },
                 "can_remove": {
                   "type": "boolean",

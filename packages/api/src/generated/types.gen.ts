@@ -3230,6 +3230,10 @@ export type MemberRecord = {
      */
     can_change_role: boolean;
     /**
+     * Whether the member may hold a custom role and project access: an active ordinary member, not an agent.
+     */
+    can_hold_custom_role: boolean;
+    /**
      * Whether the caller may remove this member (for the caller's own row: leave).
      */
     can_remove: boolean;
@@ -4294,6 +4298,10 @@ export type PageMemberRecord = {
          * Whether the caller may change this member's role.
          */
         can_change_role: boolean;
+        /**
+         * Whether the member may hold a custom role and project access: an active ordinary member, not an agent.
+         */
+        can_hold_custom_role: boolean;
         /**
          * Whether the caller may remove this member (for the caller's own row: leave).
          */

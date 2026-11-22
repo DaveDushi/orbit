@@ -187,6 +187,7 @@ impl Records {
         let key = match name {
             "comment_id" if path.contains("/pages/") => "page_comment_id",
             "message_id" if path.contains("/support/") => "support_message_id",
+            "user_id" if path.contains("/project-grants") => "grantee_id",
             "user_id" | "user_ids" | "member_ids" | "assignee_ids" | "mentioned_user_ids" => {
                 "user_id"
             }
@@ -435,6 +436,9 @@ fn body_for(operation: &str, records: &Records) -> Option<Value> {
         "update_project" => {
             json!({"name": "Sweep", "key": "SWEEP", "color": "#336699", "expected_version": 0})
         }
+        "set_project_grant" => json!({
+            "project_id": id("project_id"), "user_id": id("grantee_id"), "permissions": ["tasks.purge"]
+        }),
         "create_status" => json!({"name": "Sweep", "color": "#336699", "category": "unstarted"}),
         "update_status" => json!({
             "name": "Sweep", "color": "#336699", "category": "unstarted",
@@ -587,6 +591,8 @@ async fn a_guest_reaches_only_chat() {
     let workspace = setup.workspace_id.to_string();
     let base = format!("/api/v1/workspaces/{workspace}");
     let (member_id, _) = server.person(&workspace, "member", Some("member")).await;
+    // Holds a project grant: the sweep may change the other member's role.
+    let (grantee_id, _) = server.person(&workspace, "grantee", Some("member")).await;
     let (_, admin) = server.person(&workspace, "admin", Some("admin")).await;
     let (guest_id, guest) = server.person(&workspace, "guest", Some("guest")).await;
 
@@ -633,6 +639,16 @@ async fn a_guest_reaches_only_chat() {
                 "POST",
                 &format!("{base}/projects/{project}/labels"),
                 json!({"name": "Secret", "color": "#336699"}),
+            )
+            .await,
+    );
+    let role = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/roles"),
+                json!({"name": "Secret role", "permissions": ["audit.view"]}),
             )
             .await,
     );
@@ -957,6 +973,8 @@ async fn a_guest_reaches_only_chat() {
             ("invitation_id", invitation),
             ("membership_id", membership),
             ("user_id", member_id.to_string()),
+            ("grantee_id", grantee_id.to_string()),
+            ("role_id", role),
             ("conversation_id", general),
             ("node_id", folder),
             ("share_id", id_of(&share)),
