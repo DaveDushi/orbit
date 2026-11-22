@@ -6,11 +6,13 @@ import { fullTimestamp } from '../../lib/time'
 import { useChatNavigation, useOpenPane } from '../../useChatNavigation'
 import { conversationTitle, useChatPeople } from './people'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
+import { useIsChatAdmin } from '../sidebar/useConversationActions'
 import { canAddPeople } from '../dialogs/channelLib'
 
 /** The block above the first message of a conversation. */
 export function ConversationStart({ conversation }: { conversation: Conversation }) {
   const { currentUserId } = useChatContext()
+  const admin = useIsChatAdmin()
   const people = useChatPeople()
   const { togglePane } = useChatNavigation()
   const title = conversationTitle(conversation, people, currentUserId)
@@ -51,7 +53,7 @@ export function ConversationStart({ conversation }: { conversation: Conversation
           `Created on ${fullTimestamp(conversation.createdAt)}`
         )}
       </p>
-      {canAddPeople(conversation, currentUserId ? people.byId.get(currentUserId) : undefined) && !membersOpen ? (
+      {canAddPeople(conversation, currentUserId ? people.byId.get(currentUserId) : undefined, admin) && !membersOpen ? (
         <Button variant="outline" size="sm" className="mt-2" onClick={() => togglePane('members')}>
           Add people
         </Button>

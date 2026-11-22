@@ -59,6 +59,7 @@ const DangerZonePage = lazy(() => loadSettings().then((module) => ({ default: mo
 const ExportPage = lazy(() => loadSettings().then((module) => ({ default: module.ExportPage })))
 const BillingPage = lazy(() => loadSettings().then((module) => ({ default: module.BillingPage })))
 const MembersPage = lazy(() => loadSettings().then((module) => ({ default: module.MembersPage })))
+const RolesPage = lazy(() => loadSettings().then((module) => ({ default: module.RolesPage })))
 const SecurityPage = lazy(() => loadSettings().then((module) => ({ default: module.SecurityPage })))
 const SessionsPage = lazy(() => loadSettings().then((module) => ({ default: module.SessionsPage })))
 const AgenticTabs = lazy(() => loadSettings().then((module) => ({ default: module.AgenticTabs })))
@@ -229,6 +230,7 @@ export default function App() {
                   <Route path="members" element={<MembersPage />} />
                   <Route path="agent/*" element={<MovedTo path="/settings/agentic/workspace" />} />
                   <Route path="agent-tools" element={<MovedTo path="/settings/agentic/workspace" />} />
+                  <Route path="roles" element={<RolesPage />} />
                   <Route path="invitations" element={<Navigate to="/settings/members" replace />} />
                   {/* these moved to the account settings; old links and bookmarks still work */}
                   <Route path="sessions" element={<MovedTo path="/profile/sessions" />} />

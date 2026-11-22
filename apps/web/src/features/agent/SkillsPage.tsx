@@ -23,7 +23,7 @@ const failure = (error: unknown, fallback: string) => (error instanceof ApiProbl
 
 /** Settings → Agentic → Skills: owners and admins add skills (SKILL.md) and turn each one on per agent. */
 export function SkillsPage() {
-  const canManage = useCan('workspace.update')
+  const canManage = useCan('agents.manage')
   if (!canManage) {
     return (
       <SettingsCard title="Skills" description="Skills teach the agents how to do kinds of tasks (the open SKILL.md format).">

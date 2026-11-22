@@ -10,6 +10,7 @@ import { useChatContext } from '@/features/chat/api/chatContext'
 import { useAddMembers, useOpenDm, useRemoveMember } from '@/features/chat/api/mutations'
 import { useConversation } from '@/features/chat/api/queries'
 import type { Conversation } from '@/features/chat/api/types'
+import { useIsChatAdmin } from '@/features/chat/components/sidebar/useConversationActions'
 import { canAddPeople, canManageChannel, chatErrorMessage, dmErrorMessage, addablePeople } from '@/features/chat/components/dialogs/channelLib'
 import { memberGroups } from '@/features/chat/lib/memberGroups'
 import { MemberPicker } from '@/features/chat/components/dialogs/MemberPicker'
@@ -36,11 +37,12 @@ export function MembersPane({ conversationId }: { conversationId: string }) {
 
   const conversation = conversationQuery.data
   const members = membersQuery.data ?? []
+  const admin = useIsChatAdmin()
   const currentUser = members.find((member) => member.id === currentUserId)
   const people = (conversation?.memberIds ?? []).flatMap((id) => members.find((member) => member.id === id) ?? [])
   const groups = memberGroups(people, presence)
   // every workspace member stays in a public channel, and removing yourself is "Leave" in the conversation menu
-  const canRemove = Boolean(conversation && conversation.kind === 'private' && !conversation.isDefault && canManageChannel(conversation, currentUser))
+  const canRemove = Boolean(conversation && conversation.kind === 'private' && !conversation.isDefault && canManageChannel(conversation, currentUser, admin))
 
   const message = (person: User) => {
     if (openDm.isPending) return
@@ -63,7 +65,7 @@ export function MembersPane({ conversationId }: { conversationId: string }) {
   return (
     <RightPane
       title="Members"
-      actions={conversation && canAddPeople(conversation, currentUser) ? <AddPeople conversation={conversation} people={addablePeople(conversation, members, currentUserId)} /> : null}
+      actions={conversation && canAddPeople(conversation, currentUser, admin) ? <AddPeople conversation={conversation} people={addablePeople(conversation, members, currentUserId)} /> : null}
     >
       <RightPaneBody className="pt-0">
         {conversationQuery.isPending || membersQuery.isPending ? (

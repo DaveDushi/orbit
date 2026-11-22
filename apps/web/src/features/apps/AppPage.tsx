@@ -34,7 +34,7 @@ export function AppPage() {
 
 function AppView({ app, workspaceId }: { app: WorkspaceApp; workspaceId: string }) {
   const navigate = useNavigate()
-  const canSetUpTools = useCan('integrations.manage')
+  const canSetUpTools = useCan('agents.manage')
   const agent = useAgentStatus().data?.enabled === true
   const showTools = canSetUpTools && agent
   // A new key loads the frame again, and the rule below starts again.
