@@ -91,6 +91,7 @@
 
 ## Project visibility
 - A resource that the caller may not use must answer exactly as a missing one on every surface: REST maps `TokenApiError::NotAvailable` and `Task(NotFound)` to the same 404, but MCP gave two texts ("Resource is not available" / "Task resource is not available"), so a view id outside the grant told that the view exists (fixed 2026-11-25). Test such checks by comparing the whole answer with that of a random id, on REST and MCP.
+- A permission is no proof that its holder sees every project: a custom role can give it to an ordinary member. A route that used to be "owners and admins only" must also filter with `ProjectScope::of(&actor)` (or answer 404), and a list that only owners and admins read must not name private projects to a role holder. Never compare `memberships.role` in SQL to decide a grantable permission; build the `Actor` (`membership::actor`).
 - Projects can be private (#37). Every new query that reads projects, tasks or anything inside them (comments, labels, files, notifications, counts or titles of related tasks) must filter with `repositories/project_access.rs` (`ProjectScope::of(actor)`, or `user_sees_*_sql` for other users), never with `workspace_id` alone. Server-side work (integrations, automation) uses `ProjectScope::All` on purpose.
 
 ## API retry load

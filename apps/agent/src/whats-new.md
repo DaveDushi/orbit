@@ -13,13 +13,15 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - API and MCP: GET /tasks and list_tasks take view_id to list the tasks of a saved view that you can see, inside the token's projects.
 
 ## 2026-11-23
+- Who can change a project is new: only owners, admins and members who may manage the project now change its settings, icon, access and member list, statuses and labels, and delete or restore it. If you need it for a project, ask an owner or admin (Settings → Roles → Project access). You still create projects, tasks, milestones and cycles, and you manage the projects that you create from now on.
+- Owners and admins: new page Settings → Roles. Make a custom role with extra permissions (for example manage projects, see private projects, moderate comments) and give it to a member in Members, or give one member rights in one project. In the iPhone app, the page comes with its next update.
 - Your own AI clients (MCP) and API tokens can do more: task relations, activity, trash and restore, milestones, cycles, labels, bulk changes, saved views, notifications, files up to 1 MiB, doc comments, versions, search and favorites, and due dates. Everything stays inside the projects and permissions you approved.
 - New access level **Manage** for Tasks and Docs (Settings → API tokens, and the consent page of a client): other deletes, project setup, and moving, trashing and locking docs. Tokens and connections you already have do not get it: make a new token or connect again. Deleting a task forever through them now needs **Manage** too, and still an owner or admin (moving it to the trash needs only Write). In the iPhone app, the level comes with its next update.
 - Fix: the buttons on an agent's internet access card work again, also on older cards, and a new **Allow all** button answers every site on the card at once. A plain "yes" typed in the chat also allows the one site that waits.
 - Agent tools: each connected service's tool list (Settings → Agentic → Workspace → Connected services) has a filter box and **Turn all on** / **Turn all off** buttons. With a filter, they change only the tools shown ("Turn on 5 shown"). Also in the iPhone app with its next update.
 
 ## 2026-11-22
-- Projects can have their own icon: in Project settings → General, use **Upload icon** to pick a picture (PNG, JPEG or WebP, cropped to a square). It shows in place of the color dot in the sidebar, on tasks, in pickers, filters and the docs sidebar. **Remove** brings the color back. Everyone who sees the project can change it. In the iPhone app, icons come with its next update.
+- Projects can have their own icon: in Project settings → General, use **Upload icon** to pick a picture (PNG, JPEG or WebP, cropped to a square). It shows in place of the color dot in the sidebar, on tasks, in pickers, filters and the docs sidebar. **Remove** brings the color back. In the iPhone app, icons come with its next update.
 
 ## 2026-11-21
 - On a phone, dialogs (for example New channel or Report) now open at the bottom of the screen and move up above the keyboard while you type, so the fields and buttons stay in view. A long dialog scrolls, and its buttons stay at the bottom.

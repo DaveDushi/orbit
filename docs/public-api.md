@@ -498,6 +498,10 @@ checked: one outside the workspace, the approved projects or the person's access
 | `docs:manage` | `POST /docs/{page_id}/lock`, `DELETE /docs/{page_id}/threads/{thread_id}` and its comments |
 | `chat:read` | `GET /chat/conversations`, `/chat/conversations/{conversation_id}/messages`, `/chat/threads/{message_id}`, `/chat/search` |
 
+A token acts with its creator's rights of the moment. Changing a project, its statuses or its labels needs a person who
+may manage the project (an owner, an admin, or `projects.manage` for it, see Settings → Roles); otherwise the answer is
+403. A service account acts as the owner. Tokens cannot read or change roles and project access.
+
 A bulk update or reorder takes up to 100 items and writes all of them or none. A token for chosen projects cannot use
 the project trash or workspace views. Downloads have the detected type, `Content-Disposition` and `nosniff`. There are
 no endpoints for project members, private projects, teamspace changes, or deleting docs, projects or the trash forever.
