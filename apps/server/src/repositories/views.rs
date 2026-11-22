@@ -649,7 +649,7 @@ where
         .fetch_optional(executor)
         .await?
         .ok_or(TaskError::NotFound)?;
-    view_from_row(row, &caller)
+    view_from_row(row, caller)
 }
 
 fn view_from_row(row: AnyRow, caller: &Actor) -> Result<SavedViewRecord, TaskError> {
