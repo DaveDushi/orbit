@@ -28,6 +28,7 @@ use super::membership;
 use super::page_versions;
 use super::tasks::TaskError;
 use super::teamspaces::insert_default_teamspace;
+use super::workspace_roles;
 use crate::audit::{self, AuditEvent, AuditOutcome};
 use crate::billing::TrialLimit;
 use crate::live::LiveHub;
@@ -58,8 +59,10 @@ pub struct WorkspaceRecord {
     pub id: Id,
     pub name: String,
     pub role: WorkspaceRole,
-    /// What the caller's role may do in this workspace.
+    /// What the caller may do in this workspace, from their role and custom role.
     pub permissions: Vec<Permission>,
+    /// What the caller may do in single projects, beyond `permissions` (trashed projects too).
+    pub project_permissions: Vec<ProjectPermissions>,
     pub version: u64,
     #[schema(value_type = Option<String>, format = DateTime)]
     pub deleted_at: Option<TimestampMillis>,
@@ -80,6 +83,24 @@ pub struct LogoFile {
     pub storage_key: String,
 }
 
+/// The project-scoped permissions a member holds in one project.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ProjectPermissions {
+    #[schema(value_type = String)]
+    pub project_id: Id,
+    pub permissions: Vec<Permission>,
+}
+
+fn project_permissions(grants: Vec<(Id, Vec<Permission>)>) -> Vec<ProjectPermissions> {
+    grants
+        .into_iter()
+        .map(|(project_id, permissions)| ProjectPermissions {
+            project_id,
+            permissions,
+        })
+        .collect()
+}
+
 /// What a profile popover shows of a member beside the member list's fields.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct MemberProfile {
@@ -95,6 +116,14 @@ pub struct MemberProfile {
     pub note: Option<String>,
 }
 
+/// A custom role, as a member's row names it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, ToSchema)]
+pub struct CustomRoleRef {
+    #[schema(value_type = String)]
+    pub id: Id,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct MemberRecord {
     #[schema(value_type = String)]
@@ -106,6 +135,8 @@ pub struct MemberRecord {
     /// The member's profile picture; absent while they have none.
     pub avatar_url: Option<String>,
     pub role: WorkspaceRole,
+    /// The custom role that adds permissions to a member's role.
+    pub custom_role: Option<CustomRoleRef>,
     /// Whether the caller may change this member's role.
     pub can_change_role: bool,
     /// Whether the caller may remove this member (for the caller's own row: leave).
@@ -310,6 +341,11 @@ pub enum WorkspaceError {
     /// Settings → Members cannot suspend or resume this account (the reason is the problem code).
     #[error("the member cannot be suspended or resumed here: {0}")]
     SuspensionRefused(&'static str),
+    /// A custom role or its assignment breaks a rule; the text says which.
+    #[error("{0}")]
+    InvalidRole(&'static str),
+    #[error("a role with that name exists")]
+    RoleNameTaken,
     /// A guest invitation needs open private channels that the inviter manages; other roles
     /// take none.
     #[error("the invitation's channels are invalid")]
@@ -353,7 +389,7 @@ pub enum RetentionServiceError {
 
 #[derive(Clone)]
 pub struct WorkspaceRepository {
-    database: Database,
+    pub(super) database: Database,
     blob_store: Arc<dyn BlobStore>,
     attachment_mutations: AttachmentMutationCoordinator,
 }
@@ -401,7 +437,32 @@ impl WorkspaceRepository {
         .bind(user_id.to_string())
         .fetch_all(self.database.pool())
         .await?;
-        rows.into_iter().map(workspace_from_row).collect()
+        let mut workspaces = rows
+            .into_iter()
+            .map(workspace_from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        self.add_grants(user_id, &mut workspaces).await?;
+        Ok(workspaces)
+    }
+
+    /// Adds what the user's custom role and project grants give (`membership` is the one place that
+    /// reads them). Only an ordinary member holds any.
+    async fn add_grants(
+        &self,
+        user_id: Id,
+        workspaces: &mut [WorkspaceRecord],
+    ) -> Result<(), WorkspaceError> {
+        for workspace in workspaces {
+            if workspace.role != WorkspaceRole::Member {
+                continue;
+            }
+            let actor = membership::actor(self.database.pool(), workspace.id, user_id).await?;
+            if let Some(actor) = actor {
+                workspace.permissions = actor.permissions();
+                workspace.project_permissions = project_permissions(actor.project_permissions());
+            }
+        }
+        Ok(())
     }
 
     pub async fn list_trash(&self, user_id: Id) -> Result<Vec<WorkspaceRecord>, WorkspaceError> {
@@ -480,6 +541,7 @@ impl WorkspaceRepository {
             name: defaults.workspace.name,
             role: WorkspaceRole::Owner,
             permissions: Policy::permissions(WorkspaceRole::Owner),
+            project_permissions: Vec::new(),
             version: 0,
             deleted_at: None,
             logo_url: None,
@@ -503,7 +565,10 @@ impl WorkspaceRepository {
         .fetch_optional(self.database.pool())
         .await?
         .ok_or(WorkspaceError::NotFound)?;
-        workspace_from_row(row)
+        let mut workspaces = [workspace_from_row(row)?];
+        self.add_grants(actor_id, &mut workspaces).await?;
+        let [workspace] = workspaces;
+        Ok(workspace)
     }
 
     /// Lists `file_limit` of the largest files (at most [`MAX_LARGEST_FILES`]), after skipping `file_offset`.
@@ -526,7 +591,8 @@ impl WorkspaceRepository {
         .bind(workspace_id.to_string())
         .fetch_one(self.database.pool())
         .await?;
-        let admin = workspace.permissions.contains(&Permission::WorkspaceUpdate);
+        // The files of every project and page, so not for a custom role (`StorageManage` is not grantable).
+        let admin = workspace.permissions.contains(&Permission::StorageManage);
         let largest_files = if admin {
             self.largest_files(workspace_id, file_limit.min(MAX_LARGEST_FILES), file_offset)
                 .await?
@@ -611,7 +677,7 @@ impl WorkspaceRepository {
         request_id: &str,
     ) -> Result<(), WorkspaceError> {
         let workspace = self.get(workspace_id, actor_id).await?;
-        if !workspace.permissions.contains(&Permission::WorkspaceUpdate) {
+        if !workspace.permissions.contains(&Permission::StorageManage) {
             return Err(WorkspaceError::Forbidden);
         }
         let deleted = uploads
@@ -714,7 +780,8 @@ impl WorkspaceRepository {
             id: workspace_id,
             name,
             role: actor.role,
-            permissions: Policy::permissions(actor.role),
+            permissions: actor.permissions(),
+            project_permissions: project_permissions(actor.project_permissions()),
             version,
             deleted_at: None,
             logo_url: logo_url(workspace_id, logo_updated_at),
@@ -876,9 +943,11 @@ impl WorkspaceRepository {
              users.suspended_workspace_id, users.installation_admin, \
              (SELECT COUNT(*) FROM memberships other WHERE other.user_id = memberships.user_id \
               AND other.workspace_id <> $1) AS elsewhere, \
-             user_avatars.updated_at AS avatar_updated_at \
+             user_avatars.updated_at AS avatar_updated_at, \
+             workspace_roles.id AS custom_role_id, workspace_roles.name AS custom_role_name \
              FROM memberships \
              JOIN users ON users.id = memberships.user_id \
+             LEFT JOIN workspace_roles ON workspace_roles.id = memberships.custom_role_id \
              LEFT JOIN user_avatars ON user_avatars.user_id = memberships.user_id \
              WHERE memberships.workspace_id = $1 \
              AND ($2 IS NULL OR memberships.id > $3) \
@@ -899,7 +968,7 @@ impl WorkspaceRepository {
         .await?;
         let transfer_available = !crate::repositories::billing::enabled(&self.database);
         page(rows, limit, |row| {
-            member_from_row(row, workspace_id, actor, transfer_available)
+            member_from_row(row, workspace_id, &actor, transfer_available)
         })
     }
 
@@ -1762,6 +1831,9 @@ impl WorkspaceRepository {
         .bind(expected_version as i64)
         .execute(&mut *transaction)
         .await?;
+        if target.role != role {
+            workspace_roles::drop_grants(&mut transaction, workspace_id, target.user_id).await?;
+        }
         // A guest who becomes a member joins #general and every public channel. Every other
         // member is in them already, so for them this changes nothing.
         join_public_channels(&mut transaction, workspace_id, target.user_id, now).await?;
@@ -1779,6 +1851,8 @@ impl WorkspaceRepository {
         )
         .await?;
         transaction.commit().await?;
+        // Open task sockets re-check their access: an admin who becomes a member may lose private projects.
+        crate::collab::CollabHub::revalidate_database(&self.database, Some(workspace_id));
         Ok(())
     }
 
@@ -2156,6 +2230,10 @@ impl WorkspaceRepository {
             .bind(expected_version as i64)
             .execute(&mut *transaction)
             .await?;
+        // Both base roles change: an owner or admin holds every permission, so grants would only linger.
+        for user_id in [target.user_id, actor_id] {
+            workspace_roles::drop_grants(&mut transaction, workspace_id, user_id).await?;
+        }
         sqlx::query(
             "UPDATE workspaces SET version = version + 1, updated_at = $1 WHERE id = $2 AND version = $3",
         )
@@ -3058,6 +3136,7 @@ fn workspace_from_row(row: sqlx::any::AnyRow) -> Result<WorkspaceRecord, Workspa
         name: row.get("name"),
         role,
         permissions: Policy::permissions(role),
+        project_permissions: Vec::new(),
         version: u64::try_from(row.get::<i64, _>("version"))
             .map_err(|_| WorkspaceError::Conflict)?,
         deleted_at: row
@@ -3070,7 +3149,7 @@ fn workspace_from_row(row: sqlx::any::AnyRow) -> Result<WorkspaceRecord, Workspa
 fn member_from_row(
     row: sqlx::any::AnyRow,
     workspace_id: Id,
-    actor: Actor,
+    actor: &Actor,
     transfer_available: bool,
 ) -> Result<MemberRecord, WorkspaceError> {
     let user_id = parse_id(row.get("user_id"))?;
@@ -3101,9 +3180,12 @@ fn member_from_row(
         display_name: row.get("display_name"),
         avatar_url: crate::auth_routes::avatar_url(user_id, row.get("avatar_updated_at")),
         role,
-        can_change_role: actor
-            .change_member_role(role, WorkspaceRole::Member)
-            .is_ok(),
+        custom_role: custom_role_ref(&row, role)?,
+        // Some other role than the present one: a member manager without the admin role may make a guest a
+        // member, but nobody an admin.
+        can_change_role: [WorkspaceRole::Admin, WorkspaceRole::Member]
+            .into_iter()
+            .any(|new| new != role && actor.change_member_role(role, new).is_ok()),
         can_remove: actor.remove_member(user_id, role).is_ok(),
         can_transfer_ownership: transfer_available && actor.can_transfer_ownership_to(user_id),
         can_suspend,
@@ -3112,6 +3194,23 @@ fn member_from_row(
         created_at: TimestampMillis::from_millis(row.get("created_at")),
         suspended_at,
     })
+}
+
+/// The custom role of a row that selects `custom_role_id` and `custom_role_name`. Only an
+/// ordinary member holds one.
+fn custom_role_ref(
+    row: &sqlx::any::AnyRow,
+    role: WorkspaceRole,
+) -> Result<Option<CustomRoleRef>, WorkspaceError> {
+    let id = row.get::<Option<String>, _>("custom_role_id");
+    let name = row.get::<Option<String>, _>("custom_role_name");
+    match (id, name) {
+        (Some(id), Some(name)) if role == WorkspaceRole::Member => Ok(Some(CustomRoleRef {
+            id: parse_id(id)?,
+            name,
+        })),
+        _ => Ok(None),
+    }
 }
 
 fn invitation_from_row(
@@ -3252,13 +3351,13 @@ impl From<MembershipDenied> for WorkspaceError {
     }
 }
 
-struct TargetMembership {
-    user_id: Id,
-    role: WorkspaceRole,
-    version: u64,
+pub(super) struct TargetMembership {
+    pub(super) user_id: Id,
+    pub(super) role: WorkspaceRole,
+    pub(super) version: u64,
 }
 
-async fn target_membership(
+pub(super) async fn target_membership(
     transaction: &mut Transaction<'_, Any>,
     workspace_id: Id,
     membership_id: Id,
@@ -3287,7 +3386,7 @@ fn role_name(role: WorkspaceRole) -> String {
     role.as_str().to_owned()
 }
 
-fn parse_id(value: String) -> Result<Id, WorkspaceError> {
+pub(super) fn parse_id(value: String) -> Result<Id, WorkspaceError> {
     value.parse().map_err(|_| WorkspaceError::Conflict)
 }
 

@@ -12,8 +12,8 @@
 //! tokens, MCP, GitHub sync, Discord), so the rules run in one place. A rule also runs at once for
 //! the open tasks that already have its label when it is made or turned on, when a name map entry
 //! changes, and when the owner switch is turned on ([`apply_to_labeled_tasks`]): nobody has to add
-//! the label again. A backup restore does not use either: a restored task keeps the assignees it had. Only owners and admins
-//! ([`Permission::LabelRulesManage`]) see and change the rules.
+//! the label again. A backup restore does not use either: a restored task keeps the assignees it had. Only owners, admins and
+//! custom roles with [`Permission::LabelRulesManage`] see and change the rules, of projects they see.
 
 use orbit_domain::Permission;
 use orbit_platform::{Database, Flag, Id, Row, TimestampMillis};
@@ -23,7 +23,7 @@ use sqlx::{Any, Transaction};
 use utoipa::ToSchema;
 
 use super::membership;
-use super::project_access::{user_sees_project_sql, user_sees_task_sql};
+use super::project_access::{ProjectScope, user_sees_project_sql, user_sees_task_sql};
 use super::task_followers;
 use super::tasks::{NotificationRequest, TaskError, notify_users};
 use crate::audit::{self, AuditOutcome};
@@ -652,7 +652,7 @@ impl LabelRuleRepository {
     }
 }
 
-/// Only owners and admins manage rules, of a live project of their workspace.
+/// Only owners, admins and custom roles with `label_rules.manage` manage rules, of a live project that they see.
 async fn require_manager(
     tx: &mut Transaction<'_, Any>,
     workspace_id: Id,
@@ -662,9 +662,10 @@ async fn require_manager(
     let actor = membership::actor(&mut **tx, workspace_id, actor_id)
         .await?
         .ok_or(TaskError::NotFound)?;
-    let Flag(live) = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL)",
-    )
+    let Flag(live) = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND {})",
+        ProjectScope::of(&actor).project("projects.id")
+    )))
     .bind(project_id.to_string())
     .bind(workspace_id.to_string())
     .fetch_one(&mut **tx)

@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use super::{
     ProjectRecord, ProjectScope, TaskError, TaskRepository, project_in_tx, require_access,
-    require_access_tx,
+    require_access_tx, require_manager,
 };
 
 /// The bytes of a project icon and their type (`image/png`, `image/jpeg` or `image/webp`).
@@ -148,7 +148,7 @@ impl TaskRepository {
         actor_id: Id,
     ) -> Result<Option<ProjectIcon>, ProjectIconError> {
         let scope =
-            ProjectScope::of(require_access(self.database.pool(), workspace_id, actor_id).await?);
+            ProjectScope::of(&require_access(self.database.pool(), workspace_id, actor_id).await?);
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT i.mime_type, i.blob_id, b.storage_key FROM project_icons i \
              JOIN projects ON projects.id = i.project_id \
@@ -188,14 +188,23 @@ impl TaskRepository {
     }
 }
 
-/// The live project, when the actor sees it and may change its settings: the same rule as `update_project` (every
-/// member who sees the project; guests are no actors here).
+/// The live project, when the actor sees it and may change its settings: the same rule as `update_project`
+/// (`projects.manage`; guests are no actors here).
 async fn editable_project(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     workspace_id: Id,
     project_id: Id,
     actor_id: Id,
 ) -> Result<ProjectRecord, TaskError> {
-    let scope = ProjectScope::of(require_access_tx(tx, workspace_id, actor_id).await?);
-    project_in_tx(tx, scope, workspace_id, project_id, false).await
+    let actor = require_access_tx(tx, workspace_id, actor_id).await?;
+    let project = project_in_tx(
+        tx,
+        ProjectScope::of(&actor),
+        workspace_id,
+        project_id,
+        false,
+    )
+    .await?;
+    require_manager(&actor, project_id)?;
+    Ok(project)
 }

@@ -597,7 +597,7 @@ pub async fn test_run(
     let routine = {
         let mut conn = database.pool().acquire().await?;
         let actor = super::store::member(&mut conn, workspace_id, user_id).await?;
-        super::store::load_routine(&mut conn, workspace_id, routine_id, actor).await?
+        super::store::load_routine(&mut conn, workspace_id, routine_id, &actor).await?
     };
     if !routine.can_edit {
         return Err(ScheduledError::Forbidden(

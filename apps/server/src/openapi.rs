@@ -89,6 +89,14 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::workspace_routes::get_home_layout,
         crate::workspace_routes::put_home_layout,
         crate::workspace_routes::change_member_role,
+        crate::workspace_routes::set_member_custom_role,
+        crate::workspace_routes::list_roles,
+        crate::workspace_routes::list_project_grants,
+        crate::workspace_routes::set_project_grant,
+        crate::workspace_routes::revoke_project_grant,
+        crate::workspace_routes::create_role,
+        crate::workspace_routes::update_role,
+        crate::workspace_routes::delete_role,
         crate::workspace_routes::remove_member,
         crate::workspace_routes::set_member_suspension,
         crate::workspace_routes::transfer_ownership,
@@ -1177,6 +1185,25 @@ fn problem_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             workspace_resource_errors(&mut responses);
             add_code(&mut responses, "409", "ownership_transfer_required");
         }
+        "set_member_custom_role" | "update_role" => {
+            workspace_resource_errors(&mut responses);
+            if operation_id == "update_role" {
+                add_code(&mut responses, "409", "role_name_taken");
+            }
+            add_code(&mut responses, "422", "invalid_role");
+        }
+        "create_role" | "set_project_grant" => {
+            add_code(&mut responses, "403", "workspace_action_forbidden");
+            add_code(&mut responses, "404", "workspace_resource_not_found");
+            if operation_id == "create_role" {
+                add_code(&mut responses, "409", "role_name_taken");
+            }
+            add_code(&mut responses, "422", "invalid_role");
+        }
+        "list_roles" | "delete_role" | "list_project_grants" | "revoke_project_grant" => {
+            add_code(&mut responses, "403", "workspace_action_forbidden");
+            add_code(&mut responses, "404", "workspace_resource_not_found");
+        }
         "transfer_ownership" => {
             workspace_resource_errors(&mut responses);
             add_code(&mut responses, "409", "workspace_limit_reached");
@@ -1489,6 +1516,10 @@ fn invalid_request_operation(operation_id: &str) -> bool {
             | "get_member_profile"
             | "put_member_note"
             | "change_member_role"
+            | "set_member_custom_role"
+            | "create_role"
+            | "update_role"
+            | "set_project_grant"
             | "remove_member"
             | "set_member_suspension"
             | "transfer_ownership"
@@ -1813,7 +1844,23 @@ fn task_errors(operation_id: &str, responses: &mut BTreeMap<&'static str, Vec<&'
         add_code(responses, "409", "github_content_read_only");
         add_code(responses, "409", "github_linked_move");
     }
-    if matches!(operation_id, "update_comment" | "delete_comment") {
+    if matches!(
+        operation_id,
+        "update_comment"
+            | "delete_comment"
+            | "update_project"
+            | "delete_project"
+            | "restore_project"
+            | "add_project_member"
+            | "remove_project_member"
+            | "create_status"
+            | "update_status"
+            | "delete_status"
+            | "reorder_statuses"
+            | "create_label"
+            | "update_label"
+            | "delete_label"
+    ) {
         add_code(responses, "403", "task_action_forbidden");
     }
     if matches!(

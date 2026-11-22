@@ -116,8 +116,8 @@ pub async fn replay(
     let (workspaces_changed, profile_changed, views_only) = if valid && after != Some(latest) {
         // LEFT JOIN: an event without its audit row counts as "not a view change"
         let (workspace, profile, views): (i64, i64, i64) = sqlx::query_as(
-            "SELECT COALESCE(MAX(CASE WHEN a.resource_type IN ('workspace', 'membership') \
-                                      THEN 1 ELSE 0 END), 0), \
+            "SELECT COALESCE(MAX(CASE WHEN a.resource_type IN ('workspace', 'membership', 'workspace_role', 'project_grant') \
+                                      OR a.action = 'project.created' THEN 1 ELSE 0 END), 0), \
                     COALESCE(MAX(CASE WHEN a.resource_type = 'user' THEN 1 ELSE 0 END), 0), \
                     COALESCE(MIN(CASE WHEN a.resource_type = 'saved_view' THEN 1 ELSE 0 END), 0) \
              FROM outbox_events e LEFT JOIN audit_events a ON a.id = e.id \

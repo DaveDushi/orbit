@@ -322,7 +322,7 @@ const ROUTINE_SELECT: &str = "SELECT r.id, r.workspace_id, r.agent_user_id, ag.d
      FROM agent_routines r JOIN users u ON u.id = r.creator_id JOIN users ag ON ag.id = r.agent_user_id \
      LEFT JOIN chat_conversations c ON c.id = r.conversation_id LEFT JOIN agent_scripts s ON s.id = r.script_id";
 
-fn routine_of(row: &sqlx::any::AnyRow, actor: Actor) -> Result<RoutineRecord, ScheduledError> {
+fn routine_of(row: &sqlx::any::AnyRow, actor: &Actor) -> Result<RoutineRecord, ScheduledError> {
     let creator: String = row.get("creator_id");
     let creator_id: Id = creator.parse().map_err(|_| ScheduledError::NotFound)?;
     let script_hash: Option<String> = row.get("script_hash");
@@ -364,7 +364,7 @@ pub(super) async fn load_routine(
     conn: &mut AnyConnection,
     workspace_id: Id,
     routine_id: Id,
-    actor: Actor,
+    actor: &Actor,
 ) -> Result<RoutineRecord, ScheduledError> {
     let row = sqlx::query(AssertSqlSafe(format!(
         "{ROUTINE_SELECT} WHERE r.id = $1 AND r.workspace_id = $2"
@@ -481,7 +481,7 @@ async fn change_routine(
     now: TimestampMillis,
 ) -> Result<RoutineRecord, ScheduledError> {
     let actor = member(&mut *conn, workspace_id, user_id).await?;
-    let current = load_routine(&mut *conn, workspace_id, routine_id, actor).await?;
+    let current = load_routine(&mut *conn, workspace_id, routine_id, &actor).await?;
     let edits = change.name.is_some()
         || change.prompt.is_some()
         || change.schedule.is_some()
@@ -590,7 +590,7 @@ async fn change_routine(
         .bind(approved_hash)
         .execute(&mut *conn)
         .await?;
-    load_routine(&mut *conn, workspace_id, routine_id, actor).await
+    load_routine(&mut *conn, workspace_id, routine_id, &actor).await
 }
 
 /// Deletes a routine for a person who may stop it, in a transaction.
@@ -599,7 +599,7 @@ async fn remove_routine(
     (workspace_id, user_id, routine_id): (Id, Id, Id),
 ) -> Result<(), ScheduledError> {
     let actor = member(&mut *conn, workspace_id, user_id).await?;
-    load_routine(&mut *conn, workspace_id, routine_id, actor).await?;
+    load_routine(&mut *conn, workspace_id, routine_id, &actor).await?;
     // A run that the agent has not taken yet goes with it.
     sqlx::query("DELETE FROM agent_inputs WHERE routine_id = $1 AND acked_at IS NULL")
         .bind(routine_id.to_string())
@@ -639,7 +639,7 @@ impl Store {
         .bind(user_id.to_string())
         .fetch_all(&mut *conn)
         .await?;
-        rows.iter().map(|row| routine_of(row, actor)).collect()
+        rows.iter().map(|row| routine_of(row, &actor)).collect()
     }
 
     pub async fn create_routine(
@@ -729,7 +729,7 @@ impl Store {
         .bind(approved_hash)
         .execute(&mut *tx)
         .await?;
-        let routine = load_routine(&mut tx, workspace_id, id, actor).await?;
+        let routine = load_routine(&mut tx, workspace_id, id, &actor).await?;
         tx.commit().await?;
         Ok(routine)
     }
@@ -828,7 +828,7 @@ impl Store {
     ) -> Result<Preview<RoutineChange>, ScheduledError> {
         let mut tx = self.database.immediate_transaction().await?;
         let actor = member(&mut tx, workspace_id, user_id).await?;
-        let before = load_routine(&mut tx, workspace_id, routine_id, actor).await?;
+        let before = load_routine(&mut tx, workspace_id, routine_id, &actor).await?;
         let where_before = match before
             .conversation_id
             .as_deref()
@@ -934,7 +934,7 @@ impl Store {
     ) -> Result<Preview<String>, ScheduledError> {
         let mut conn = self.database.pool().acquire().await?;
         let actor = member(&mut conn, workspace_id, user_id).await?;
-        let routine = load_routine(&mut conn, workspace_id, routine_id, actor).await?;
+        let routine = load_routine(&mut conn, workspace_id, routine_id, &actor).await?;
         if !routine.can_edit {
             return Err(ScheduledError::Forbidden(
                 "Only the person who made this routine can approve its script.",
@@ -969,7 +969,7 @@ impl Store {
     ) -> Result<Preview<RoutineChange>, ScheduledError> {
         let mut conn = self.database.pool().acquire().await?;
         let actor = member(&mut conn, workspace_id, user_id).await?;
-        let routine = load_routine(&mut conn, workspace_id, routine_id, actor).await?;
+        let routine = load_routine(&mut conn, workspace_id, routine_id, &actor).await?;
         if !routine.can_edit {
             return Err(ScheduledError::Forbidden(
                 "Only the person who made this routine can change its script.",

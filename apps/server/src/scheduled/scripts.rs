@@ -117,7 +117,7 @@ fn clean_code(code: &str) -> Result<String, ScheduledError> {
 async fn script_of(
     conn: &mut AnyConnection,
     row: &sqlx::any::AnyRow,
-    actor: orbit_domain::Actor,
+    actor: &orbit_domain::Actor,
 ) -> Result<ScriptRecord, ScheduledError> {
     let owner: String = row.get("owner_id");
     let owner_id: Id = owner.parse().map_err(|_| ScheduledError::NotFound)?;
@@ -161,7 +161,7 @@ pub(super) async fn load_script(
     conn: &mut AnyConnection,
     workspace_id: Id,
     script_id: Id,
-    actor: orbit_domain::Actor,
+    actor: &orbit_domain::Actor,
 ) -> Result<ScriptRecord, ScheduledError> {
     let row = sqlx::query(AssertSqlSafe(format!(
         "{SCRIPT_SELECT} WHERE s.id = $1 AND s.workspace_id = $2"
@@ -247,7 +247,7 @@ impl Store {
         .await?;
         let mut scripts = Vec::with_capacity(rows.len());
         for row in &rows {
-            scripts.push(script_of(&mut conn, row, actor).await?);
+            scripts.push(script_of(&mut conn, row, &actor).await?);
         }
         Ok(scripts)
     }
@@ -324,7 +324,7 @@ impl Store {
                 id
             }
         };
-        let script = load_script(&mut tx, workspace_id, id, actor).await?;
+        let script = load_script(&mut tx, workspace_id, id, &actor).await?;
         tx.commit().await?;
         Ok(script)
     }
@@ -340,7 +340,7 @@ impl Store {
     ) -> Result<ScriptRecord, ScheduledError> {
         let mut tx = self.database.immediate_transaction().await?;
         let actor = member(&mut tx, workspace_id, user_id).await?;
-        let current = load_script(&mut tx, workspace_id, script_id, actor).await?;
+        let current = load_script(&mut tx, workspace_id, script_id, &actor).await?;
         if !current.can_edit {
             return Err(ScheduledError::Forbidden(
                 "Only the person whose script it is can change it.",
@@ -381,7 +381,7 @@ impl Store {
         .bind(script_id.to_string())
         .execute(&mut *tx)
         .await?;
-        let script = load_script(&mut tx, workspace_id, script_id, actor).await?;
+        let script = load_script(&mut tx, workspace_id, script_id, &actor).await?;
         tx.commit().await?;
         Ok(script)
     }
@@ -463,7 +463,7 @@ impl Store {
         .bind(workspace_id.to_string())
         .execute(&mut *tx)
         .await?;
-        let script = load_script(&mut tx, workspace_id, script_id, actor).await?;
+        let script = load_script(&mut tx, workspace_id, script_id, &actor).await?;
         tx.commit().await?;
         Ok(Repaired {
             run_id,
@@ -482,7 +482,7 @@ impl Store {
     ) -> Result<(), ScheduledError> {
         let mut tx = self.database.immediate_transaction().await?;
         let actor = member(&mut tx, workspace_id, user_id).await?;
-        load_script(&mut tx, workspace_id, script_id, actor).await?;
+        load_script(&mut tx, workspace_id, script_id, &actor).await?;
         sqlx::query("UPDATE agent_routines SET script_approved_hash = NULL WHERE script_id = $1")
             .bind(script_id.to_string())
             .execute(&mut *tx)
