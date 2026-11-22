@@ -230,6 +230,20 @@ impl Fixture {
         (id, format!("__Host-orbit_session={}", session.token))
     }
 
+    /// Gives a member `projects.manage` in the project.
+    async fn manages(&self, user_id: Id) {
+        sqlx::query(
+            "INSERT INTO member_project_grants (project_id, workspace_id, user_id, permission) \
+             VALUES ($1, $2, $3, 'projects.manage')",
+        )
+        .bind(self.project["id"].as_str().unwrap())
+        .bind(self.workspace_id.to_string())
+        .bind(user_id.to_string())
+        .execute(self.database.pool())
+        .await
+        .unwrap();
+    }
+
     /// The storage keys of the blobs the icons use.
     async fn icon_keys(&self) -> Vec<String> {
         sqlx::query_scalar(
@@ -264,9 +278,11 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn members_set_the_icon_and_guests_outsiders_and_suspended_people_cannot_reach_it() {
+async fn project_managers_set_the_icon_and_nobody_else_changes_it() {
     let fixture = fixture().await;
     let (_, member) = fixture.user("member", Some("member")).await;
+    let (manager_id, manager) = fixture.user("manager", Some("member")).await;
+    fixture.manages(manager_id).await;
     let (_, guest) = fixture.user("guest", Some("guest")).await;
     let (stranger_id, stranger) = fixture.user("stranger", None).await;
     let elsewhere = WorkspaceRepository::new((*fixture.database).clone())
@@ -286,8 +302,8 @@ async fn members_set_the_icon_and_guests_outsiders_and_suspended_people_cannot_r
         .await
         .unwrap();
 
-    // the right is the one of the project settings: every member who sees the project
-    let (status, project) = fixture.upload(&member, &png(1, 64)).await;
+    // the right is the one of the project settings: `projects.manage` of this project
+    let (status, project) = fixture.upload(&manager, &png(1, 64)).await;
     assert_eq!(status, StatusCode::OK, "{project}");
     let url = project["icon_url"].as_str().unwrap();
     assert!(
@@ -302,6 +318,14 @@ async fn members_set_the_icon_and_guests_outsiders_and_suspended_people_cannot_r
         assert_eq!(bytes, png(1, 64));
     }
 
+    // every member who sees the project reads the icon and no more
+    let blobs = fixture.blobs().await;
+    assert_eq!(
+        fixture.upload(&member, &png(9, 99)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(fixture.remove(&member).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(fixture.blobs().await, blobs);
     fixture
         .refuses(&[
             ("a guest", &guest, StatusCode::NOT_FOUND),
@@ -330,6 +354,7 @@ async fn a_private_projects_icon_is_only_for_the_people_who_see_the_project() {
     let (_, outsider) = fixture.user("outsider", Some("member")).await;
     let (insider_id, insider) = fixture.user("insider", Some("member")).await;
     let (_, admin) = fixture.user("admin", Some("admin")).await;
+    fixture.manages(insider_id).await;
     let (status, _) = fixture.upload(&fixture.owner, &png(1, 64)).await;
     assert_eq!(status, StatusCode::OK);
     let project = &fixture.project;
