@@ -16,11 +16,11 @@ use sha2::{Digest, Sha256};
 pub const TOKEN_PREFIX: &str = "orbit-agent.";
 
 /// Workspace route segments an agent session never reaches: credentials, integrations, access,
-/// data export, administration, the agent's own team instructions and its integrations. Drive too:
+/// data export, administration, custom roles and project grants, the agent's own team instructions and its integrations. Drive too:
 /// the agent uses it only through `/agent-tools/drive`, which asks the driver before it moves
 /// anything to the trash or makes a public link (`super::drive`). Skills too: the agent reads its
 /// own through `/agent-tools/skills` (`super::skills`), and only people manage them.
-const DENIED: [&str; 18] = [
+const DENIED: [&str; 20] = [
     "agent",
     "agent-integrations",
     "agent-skills",
@@ -35,7 +35,9 @@ const DENIED: [&str; 18] = [
     "imports",
     "invitations",
     "live",
+    "project-grants",
     "restore",
+    "roles",
     "storage",
     "transfer-ownership",
     "workspace-apps",
@@ -384,6 +386,13 @@ mod tests {
             (Method::POST, "/invitations"),
             (Method::PATCH, "/members/abc"),
             (Method::DELETE, "/members/abc"),
+            (Method::PUT, "/members/abc/custom-role"),
+            (Method::GET, "/roles"),
+            (Method::POST, "/roles"),
+            (Method::PATCH, "/roles/abc"),
+            (Method::GET, "/project-grants"),
+            (Method::PUT, "/project-grants"),
+            (Method::DELETE, "/project-grants/abc/def"),
             (Method::POST, "/transfer-ownership"),
             (Method::PUT, "/storage/bucket"),
             (Method::POST, "/imports/notion"),

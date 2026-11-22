@@ -531,7 +531,7 @@ async fn manager_session(
         .await
         .map_err(unavailable(uri, request_id))?
         .ok_or_else(|| not_found(uri, request_id))?;
-    if !actor.can(Permission::IntegrationsManage) {
+    if !actor.can(Permission::AgentsManage) {
         return Err(problem(
             StatusCode::FORBIDDEN,
             "forbidden",

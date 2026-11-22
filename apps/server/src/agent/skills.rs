@@ -148,7 +148,7 @@ async fn manager(
         .await
         .map_err(|error| unavailable(&error, uri, request_id))?
         .ok_or_else(|| not_found(uri, request_id))?;
-    if actor.is_guest() || !actor.can(Permission::WorkspaceUpdate) {
+    if actor.is_guest() || !actor.can(Permission::AgentsManage) {
         return Err(forbidden(uri, request_id));
     }
     Ok((workspace_id, session.user.id))
@@ -468,7 +468,7 @@ async fn still_manager(
 ) -> Result<(), SaveError> {
     let allowed = membership::actor(&mut *conn, workspace_id, user_id)
         .await?
-        .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+        .is_some_and(|actor| actor.can(Permission::AgentsManage));
     if allowed {
         Ok(())
     } else {

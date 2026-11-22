@@ -407,7 +407,7 @@ async fn team_view(
     .await?;
     Ok(TeamView {
         instructions: row.as_ref().map(|row| row.get("body")).unwrap_or_default(),
-        can_edit: actor.can(Permission::WorkspaceUpdate),
+        can_edit: actor.can(Permission::AgentsManage),
         max_chars: MAX_INSTRUCTIONS_CHARS,
         updated_at: row.as_ref().map(|row| row.get("updated_at")),
         updated_by_name: row.and_then(|row| row.get("display_name")),
@@ -447,7 +447,7 @@ async fn save_team(
             &request_id,
         )
     };
-    if !actor.can(Permission::WorkspaceUpdate) {
+    if !actor.can(Permission::AgentsManage) {
         return Err(forbidden());
     }
     let text = checked_instructions(&body.instructions)
@@ -457,7 +457,7 @@ async fn save_team(
         let mut tx = database.immediate_transaction().await?;
         let allowed = membership::actor(&mut *tx, workspace_id, actor.user_id)
             .await?
-            .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+            .is_some_and(|actor| actor.can(Permission::AgentsManage));
         if !allowed {
             return Ok(false);
         }
