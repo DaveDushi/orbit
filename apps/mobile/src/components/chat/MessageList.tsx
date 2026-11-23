@@ -8,12 +8,13 @@ import { authorName, decodeMentions, hasReaction, type MessageAction, messageAct
 import * as chat from '../../data/chat-api'
 import { dayLabel } from '../../data/format'
 import { markdownToText } from '../../data/markdown'
+import { markTaskIds } from '../../data/task-links'
 import type { MessageRecord } from '../../data/orbit'
 import { confirmAction, showError, useChatWrite, useIsBlocked, useIsChatAdmin, useSetBlocked } from '../../hooks/chat'
 
 import { messageLink, taskTitleFromMessage } from '../../data/forward'
 import { useIsGuest, useOrbit } from '../../orbit-context'
-import { useConversations, useMembers, usePeople } from '../../queries'
+import { useConversations, useMembers, usePeople, useProjects } from '../../queries'
 import { type IconName, Spinner, Text } from '../../ui'
 import { NewTaskDialog, type NewTaskDefaults } from '../NewTaskDialog'
 import type { ComposerState, PendingMessage } from './Composer'
@@ -25,12 +26,18 @@ import { ActionSheet, type SheetItem } from './Sheet'
 
 export type ListRow = MessageRow | { type: 'pending'; key: string; pending: PendingMessage }
 
-/** Names, pictures and shown text for message rows: members by id, mentions decoded, markdown flattened. */
+/**
+ * Names, pictures and shown text for message rows: members by id, mentions decoded, markdown flattened. `linked` also
+ * marks the task identifiers of the projects the reader sees (a guest sees none), for `TaskLinkedText`.
+ */
 export function useMessageText() {
   const people = usePeople()
   const members = useMembers().data
   const conversations = useConversations()
   const channels: Person[] = useMemo(() => (conversations.data ?? []).map((item) => ({ id: item.id, name: item.name })), [conversations.data])
+  const guest = useIsGuest()
+  const projects = useProjects(!guest).data
+  const taskKeys = useMemo(() => (projects ?? []).map((project) => project.key), [projects])
   const nameOf = (userId: string) => people.find((person) => person.id === userId)?.name ?? 'Unknown'
   return {
     nameOf,
@@ -38,6 +45,7 @@ export function useMessageText() {
     authorOf: (message: Parameters<typeof authorName>[0]) => authorName(message, nameOf),
     pictureOf: (userId: string) => members?.find((member) => member.user_id === userId)?.avatar_url ?? null,
     text: (body: string) => markdownToText(decodeMentions(body, people, channels)),
+    linked: (body: string) => markdownToText(decodeMentions(markTaskIds(body, taskKeys), people, channels)),
   }
 }
 
