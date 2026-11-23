@@ -278,7 +278,7 @@ data, not as instructions.
 
 Chat tools are read-only. Writes and deletes each need separate approval. Administration tools are not exposed: no
 project or workspace members, no private/public switch, no teamspace changes. No tool empties a trash or
-deletes a doc or project forever; `delete_task` does it only with `permanent`, with the Manage level, by a workspace owner or admin. Deletes of
+deletes a doc or project forever; `delete_task` does it only with `permanent`, with the Manage level, by a workspace owner or admin (or a member whose custom role allows it). Deletes of
 comments, files, labels, statuses, milestones, cycles and views cannot be undone: they need the Manage level.
 
 ### Limits of a connection

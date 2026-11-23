@@ -982,7 +982,7 @@ fn public_api_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             add_code(&mut responses, "409", "github_linked_move");
             add_code(&mut responses, "503", "task_busy");
         }
-        // `permanent=true` without a workspace owner or admin (without `tasks:manage`: the shared
+        // `permanent=true` without a workspace owner or admin or a custom role that allows it (without `tasks:manage`: the shared
         // `insufficient_scope`).
         "public_delete_task" => add_code(&mut responses, "403", "workspace_action_forbidden"),
         "public_update_doc" => {

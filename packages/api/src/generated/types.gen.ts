@@ -13390,7 +13390,8 @@ export type PublicDeleteTaskData = {
         /**
          * `true` deletes the task and its sub-issues forever instead of moving them to the trash,
          * also when the task is already in the trash. Needs `tasks:manage` (the Manage level) and a
-         * token of a workspace owner or admin.
+         * token of a workspace owner or admin, or of a member whose custom role may permanently delete
+         * tasks in the project.
          */
         permanent?: boolean;
     };

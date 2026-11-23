@@ -1475,7 +1475,7 @@ async fn trash_and_restore_keep_to_whole_approved_trees() {
 }
 
 #[tokio::test]
-async fn permanent_task_delete_needs_manage_and_an_owner_or_admin() {
+async fn permanent_task_delete_needs_manage_and_the_right_to_purge() {
     let f = Fixture::new().await;
     let writer = f.limited(&[TasksRead, TasksWrite]).await;
     let manager = f.limited(&[TasksRead, TasksWrite, TasksManage]).await;
@@ -1531,6 +1531,9 @@ async fn permanent_task_delete_needs_manage_and_an_owner_or_admin() {
             vec![f.project],
             &[TasksRead, TasksWrite, TasksManage],
         )
+        .await;
+    let member_writer = f
+        .token_by(deputy, vec![f.project], &[TasksRead, TasksWrite])
         .await;
     f.set_role(deputy, "member").await;
     let text = f
@@ -1589,6 +1592,41 @@ async fn permanent_task_delete_needs_manage_and_an_owner_or_admin() {
     for task in [first, second] {
         assert_eq!((rows(task).await, trashed(task).await), (1, 1));
     }
+
+    // A member whose grant allows it (`tasks.purge`) still needs `tasks:manage` on the token.
+    sqlx::query(
+        "INSERT INTO member_project_grants (project_id, workspace_id, user_id, permission) \
+         VALUES ($1, $2, $3, 'tasks.purge')",
+    )
+    .bind(f.project.to_string())
+    .bind(f.workspace.to_string())
+    .bind(deputy.to_string())
+    .execute(f.database.pool())
+    .await
+    .unwrap();
+    let granted = f.new_task(f.project, "Forever by a grant", None).await;
+    let current = version(granted).await;
+    let text = f
+        .refused(
+            &member_writer,
+            "delete_task",
+            json!({"task_id": granted, "expected_version": current, "permanent": true}),
+        )
+        .await;
+    assert!(text.contains("Manage level"), "{text}");
+    let (code, problem) = f
+        .rest(&member_writer, "DELETE", &forever(granted, &current), None)
+        .await;
+    assert_eq!(code, StatusCode::FORBIDDEN, "{problem}");
+    assert_eq!(problem["code"], "insufficient_scope", "{problem}");
+    assert_eq!((rows(granted).await, trashed(granted).await), (1, 0));
+    f.tool(
+        &member,
+        "delete_task",
+        json!({"task_id": granted, "expected_version": current, "permanent": true}),
+    )
+    .await;
+    assert_eq!(rows(granted).await, 0);
 }
 
 #[tokio::test]

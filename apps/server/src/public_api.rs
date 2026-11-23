@@ -375,7 +375,7 @@ impl Responder {
                 StatusCode::FORBIDDEN,
                 "workspace_action_forbidden",
                 "Workspace action forbidden",
-                "Only workspace owners and administrators may delete tasks forever.",
+                "Only workspace owners and administrators, or members whose custom role allows it, may delete tasks forever.",
             ),
             TokenApiError::Conflict(detail) => {
                 self.problem(StatusCode::CONFLICT, "conflict", "Conflict", detail)
@@ -1101,7 +1101,8 @@ struct DeleteQuery {
     expected_version: u64,
     /// `true` deletes the task and its sub-issues forever instead of moving them to the trash,
     /// also when the task is already in the trash. Needs `tasks:manage` (the Manage level) and a
-    /// token of a workspace owner or admin.
+    /// token of a workspace owner or admin, or of a member whose custom role may permanently delete
+    /// tasks in the project.
     #[serde(default)]
     permanent: bool,
 }
@@ -1595,7 +1596,7 @@ async fn update_task(
     operation_id = "public_delete_task",
     tag = "public-api",
     summary = "Move a task and its sub-issues to the trash, or delete them forever",
-    description = "Moves the task and its live sub-issues to the trash, where they stay for 30 days. With `permanent=true`, deletes them forever, with their comments and attachments; a task that is already in the trash goes with the sub-issues trashed with it. `permanent=true` needs the `tasks:manage` scope (the Manage level) and a token of a workspace owner or admin.",
+    description = "Moves the task and its live sub-issues to the trash, where they stay for 30 days. With `permanent=true`, deletes them forever, with their comments and attachments; a task that is already in the trash goes with the sub-issues trashed with it. `permanent=true` needs the `tasks:manage` scope (the Manage level) and a token of a workspace owner or admin, or of a member whose custom role may permanently delete tasks in the project.",
     params(("workspace_id" = String, Path, description = "The token's workspace, from `GET /me`."), ("task" = String, Path, description = "A task UUID or identifier such as `ENG-12` (any letter case)."), DeleteQuery),
     responses((status = 204, description = "The task is in the trash, or deleted forever with `permanent=true`")),
     security(("bearerAuth" = []))

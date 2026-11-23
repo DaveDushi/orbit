@@ -341,7 +341,8 @@ Stored files are deleted at the next daily maintenance run. Response: `204`.
   `tasks:write` gets `403` (`insufficient_scope`); service account tokens never
   have Manage, so they cannot delete a task forever.
 - Like deleting teamspace docs forever, it also needs a token of a workspace
-  owner or admin. Other tokens get `403` (`workspace_action_forbidden`), and the
+  owner or admin, or of a member whose custom role may permanently delete tasks
+  in the project. Other tokens get `403` (`workspace_action_forbidden`), and the
   task does not change.
 
 ```bash
@@ -558,7 +559,7 @@ Errors are RFC 9457 problem documents (`Content-Type: application/problem+json`)
 | 401 | `unauthorized` | No token, or the token is not correct, expired or revoked. The response has `WWW-Authenticate: Bearer realm="orbit"`. |
 | 402 | `workspace_read_only` | Orbit Cloud: the workspace has no active subscription. |
 | 403 | `insufficient_scope` | The token does not have the scope of the endpoint, or `tasks:manage` to delete a task forever (`permanent=true`). |
-| 403 | `workspace_action_forbidden` | The token's member may not do this, for example delete a task forever (`permanent=true`) without being a workspace owner or admin. |
+| 403 | `workspace_action_forbidden` | The token's member may not do this, for example delete a task forever (`permanent=true`) without being a workspace owner or admin, or without a custom role that allows it. |
 | 404 | `not_found` | The resource does not exist, is in the trash, or is not in an approved project. |
 | 405 | `method_not_allowed` | The path does not take this HTTP method, for example `PUT /tasks`. The `Allow` header lists the methods that it takes (`GET,HEAD,POST`). Orbit sends this before it checks the token. |
 | 409 | `conflict` | The resource changed after you read it (for docs and task descriptions, also through live edits; then `conflict.current_version` has the current version), or the change conflicts with the current state (a taken label or milestone name, overlapping cycles, a status that tasks use). `detail` tells what to change. |
