@@ -46,6 +46,7 @@ import { AskDonnaContext } from '@/features/askDonna/askDonnaContext'
 
 // the chat list and composer load on the first open of the Ask panel
 const AskDonnaPanel = lazy(() => import('@/features/askDonna/AskDonnaPanel'))
+import { PullOverlay } from '@/features/pulls/PullOverlay'
 
 const desktopQuery = '(min-width: 900px)'
 const subscribeDesktop = (onChange: () => void) => {
@@ -255,6 +256,8 @@ function Shell() {
       {paletteOpen && !guest ? <CommandPalette onClose={() => setPaletteOpen(false)} /> : null}
       {helpOpen ? <ShortcutHelpDialog onClose={() => setHelpOpen(false)} /> : null}
       <NavigationCommands />
+      {/* a pull request opens over any page (`?pr=owner/repo/n`) */}
+      {!guest ? <PullOverlay /> : null}
       <SequenceHint />
     </div>
     </SidebarSlotContext>

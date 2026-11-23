@@ -291,8 +291,9 @@ pub struct NotificationRecord {
     /// `task_assigned`, `comment_mentioned` (task comment), `description_mentioned` (task
     /// description), `task_commented` (a new note on a followed task), `task_status_changed` (a
     /// followed task's new status), `page_comment_mentioned`, `page_mentioned` (an @mention in a
-    /// page body), `chat_mentioned` (a chat message) or `chat_reported` (a member reported a chat
-    /// message).
+    /// page body), `chat_mentioned` (a chat message), `chat_reported` (a member reported a chat
+    /// message), or a GitHub pull request notice: `github_review_requested`, `github_review`,
+    /// `github_merged`.
     pub kind: String,
     /// Set for task notifications.
     #[schema(value_type = Option<String>)]
@@ -315,6 +316,12 @@ pub struct NotificationRecord {
     pub chat_conversation_id: Option<Id>,
     #[schema(value_type = Option<String>)]
     pub chat_message_id: Option<Id>,
+    /// GitHub notices (`github_review_requested`, `github_review`, `github_merged`): the repository (`owner/repo`)
+    /// and the pull request number. Who acted is `actor_user_id` or `actor_github_login`.
+    pub github_repository: Option<String>,
+    pub github_pull_number: Option<i64>,
+    /// A `github_review`'s result: `approved`, `changes_requested` or `commented`.
+    pub github_review_state: Option<String>,
     /// The report of a `chat_reported` notification (a member reported a chat message).
     #[schema(value_type = Option<String>)]
     pub chat_report_id: Option<Id>,
@@ -3750,7 +3757,7 @@ impl TaskRepository {
         let after = cursor_i64_pair(cursor, &fingerprint)?;
         let mut query = SqlBuilder::new(
             "SELECT id, workspace_id, recipient_user_id, actor_user_id, actor_github_login, kind, task_id, comment_id, page_id, \
-             page_thread_id, page_comment_id, page_block_id, chat_conversation_id, chat_message_id, chat_report_id, read_at, created_at FROM notifications WHERE workspace_id = ",
+             page_thread_id, page_comment_id, page_block_id, chat_conversation_id, chat_message_id, github_repository, github_pull_number, github_review_state, chat_report_id, read_at, created_at FROM notifications WHERE workspace_id = ",
         );
         query
             .push_bind(workspace_id.to_string())
@@ -3815,7 +3822,7 @@ impl TaskRepository {
         .await?;
         let row = sqlx::query(
             "SELECT id, workspace_id, recipient_user_id, actor_user_id, actor_github_login, kind, task_id, comment_id, page_id, \
-             page_thread_id, page_comment_id, page_block_id, chat_conversation_id, chat_message_id, chat_report_id, read_at, created_at FROM notifications WHERE id = $1 AND workspace_id = $2 AND recipient_user_id = $3",
+             page_thread_id, page_comment_id, page_block_id, chat_conversation_id, chat_message_id, github_repository, github_pull_number, github_review_state, chat_report_id, read_at, created_at FROM notifications WHERE id = $1 AND workspace_id = $2 AND recipient_user_id = $3",
         )
         .bind(notification_id.to_string())
         .bind(workspace_id.to_string())
@@ -6060,6 +6067,9 @@ fn notification_from_row(row: sqlx::any::AnyRow) -> Result<NotificationRecord, T
         page_block_id: row.get("page_block_id"),
         chat_conversation_id: optional_id(row.get("chat_conversation_id"))?,
         chat_message_id: optional_id(row.get("chat_message_id"))?,
+        github_repository: row.get("github_repository"),
+        github_pull_number: row.get("github_pull_number"),
+        github_review_state: row.get("github_review_state"),
         chat_report_id: optional_id(row.get("chat_report_id"))?,
         read_at: row
             .get::<Option<i64>, _>("read_at")

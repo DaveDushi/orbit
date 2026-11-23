@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { isMention, notificationCopy, notificationTarget } from './inbox'
+import { isMention, notificationActor, notificationCopy, notificationLine, notificationTarget } from './inbox'
 import type { NotificationRecord } from './orbit'
 
 const notification = (fields: Partial<NotificationRecord>): NotificationRecord => ({
@@ -32,6 +32,21 @@ test('copy names the actor and the page like the web', () => {
 test('mentions are every mention kind, not assignments', () => {
   expect(isMention(notification({ kind: 'page_mentioned' }))).toBe(true)
   expect(isMention(notification({ kind: 'task_assigned' }))).toBe(false)
+})
+
+test('GitHub notices open the pull request and use the web wording', () => {
+  const github = notification({ kind: 'github_review', github_repository: 'acme/repo', github_pull_number: 12, actor_user_id: null, actor_github_login: 'octo', github_review_state: 'approved' })
+  expect(notificationTarget(github)).toBe('/pulls/acme/repo/12')
+  const who = notificationActor(github, [])?.name
+  expect(notificationCopy(github, undefined, who)).toEqual({ title: 'octo (GitHub) approved your pull request', body: 'acme/repo#12' })
+  expect(notificationCopy({ ...github, kind: 'github_review_requested' }, undefined, 'Ada').title).toBe('Ada asked for your review')
+  expect(notificationCopy({ ...github, kind: 'github_merged' }, undefined, 'Ada').title).toBe('Ada merged your pull request')
+  expect(isMention(github)).toBe(false)
+})
+
+test('the second line names the actor, except for GitHub notices', () => {
+  expect(notificationLine(notification({}), 'Body', 'Ada')).toBe('Ada · Body')
+  expect(notificationLine(notification({ kind: 'github_review' }), 'acme/repo#12', 'Bob')).toBe('acme/repo#12')
 })
 
 test('a chat report opens the reports and names the reporter', () => {

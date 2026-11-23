@@ -35,6 +35,7 @@ const PREFERENCES: { field: keyof NotificationPrefs; label: string; chat?: true 
   { field: 'task_assigned', label: 'Tasks assigned to me' },
   { field: 'mentions', label: 'Mentions in comments and pages' },
   { field: 'followed_tasks', label: 'Comments and status changes on tasks I follow' },
+  { field: 'github', label: 'GitHub pull requests' },
 ]
 
 /** Whether this browser gets notifications, with the button that changes it. */
@@ -147,7 +148,7 @@ function Preferences() {
             <span className="text-sm font-medium text-foreground">{label}</span>
             <Switch
               aria-label={label}
-              // a server without `followed_tasks` has it on
+              // a server without `followed_tasks` or `github` has it on
               checked={current[field] ?? true}
               onCheckedChange={(checked: boolean) =>
                 save.mutate({ ...current, [field]: checked }, { onError: () => toast.error('Could not save your choice. Try again.') })

@@ -31,7 +31,12 @@ const loadSettings = () => import('./settingsPages')
 const loadApps = () => import('@/features/apps/AppPage')
 const loadInbox = () => import('@/features/inbox/pages/InboxPage')
 const loadOnboarding = () => import('@/features/onboarding/OnboardingPage')
+const loadPulls = () => import('@/features/pulls/pages/PullListPage')
+const loadPullRedirect = () => import('@/features/pulls/PullOverlay')
 const ChatPage = lazy(() => loadChat().then((module) => ({ default: module.ChatPage })))
+const PullListPage = lazy(() => loadPulls().then((module) => ({ default: module.PullListPage })))
+const PullRedirect = lazy(() => loadPullRedirect().then((module) => ({ default: module.PullRedirect })))
+const GithubAccountPage = lazy(() => loadSettings().then((module) => ({ default: module.GithubAccountPage })))
 const ProjectSettingsPage = lazy(() => loadTasks().then((module) => ({ default: module.ProjectSettingsPage })))
 const TasksPage = lazy(() => loadTasks().then((module) => ({ default: module.TasksPage })))
 const HomePage = lazy(() => loadHome().then((module) => ({ default: module.HomePage })))
@@ -144,6 +149,8 @@ export default function App() {
                 <Route path="apps/:slug" element={<AppPage />} />
                 <Route path="tasks" element={<TasksPage />} />
                 <Route path="tasks/projects/:projectId/settings/:section?" element={<ProjectSettingsPage />} />
+                <Route path="tasks/projects/:projectId/pulls" element={<PullListPage />} />
+                <Route path="tasks/pulls/:owner/:repo/:number" element={<PullRedirect />} />
                 <Route path="tasks/:taskId" element={<TasksPage />} />
                 <Route path="tasks-trash" element={<TaskTrashPage />} />
                 <Route path="tasks-trash/task/:taskId" element={<TrashedTaskPage />} />
@@ -183,6 +190,7 @@ export default function App() {
                   <Route path="appearance" element={<AppearancePage />} />
                   <Route path="notifications" element={<NotificationsPage />} />
                   <Route path="security" element={<SecurityPage />} />
+                  <Route path="github" element={<GithubAccountPage />} />
                   <Route path="sessions" element={<SessionsPage />} />
                   <Route path="blocked" element={<BlockedPeoplePage />} />
                   <Route path="agentic" element={<AgenticYou />} />

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { NotificationRecord } from '@orbit/api/generated/types.gen'
-import { isMention, notificationCopy, notificationTarget } from './api'
+import { isMention, notificationActor, notificationCopy, notificationLine, notificationTarget } from './api'
 
 const base: NotificationRecord = {
   id: 'n1',
@@ -24,6 +24,26 @@ test('a description mention is a mention that opens the task', () => {
   expect(isMention(notification)).toBe(true)
   expect(notificationTarget(notification)).toBe('/tasks/task-1')
   expect(notificationCopy(notification).body).toBe('Someone mentioned you in a task description.')
+})
+
+test('GitHub notices open the pull request and say who did what', () => {
+  const github = { kind: 'github_review', github_repository: 'acme/repo', github_pull_number: 12, actor_github_login: 'octo', github_review_state: 'approved' } as NotificationRecord
+  expect(notificationTarget(github)).toBe('/tasks/pulls/acme/repo/12')
+  const who = notificationActor(github, [])?.name
+  expect(who).toBe('octo (GitHub)')
+  expect(notificationCopy(github, undefined, who)).toEqual({ title: 'octo (GitHub) approved your pull request', body: 'acme/repo#12' })
+  expect(notificationCopy({ ...github, github_review_state: 'changes_requested' }, undefined, 'Ada').title).toBe('Ada requested changes')
+  expect(notificationCopy({ ...github, github_review_state: 'commented' }, undefined, 'Ada').title).toBe('Ada commented on your pull request')
+  expect(notificationCopy({ ...github, kind: 'github_review_requested', github_review_state: null }, undefined, 'Ada').title).toBe('Ada asked for your review')
+  expect(notificationCopy({ ...github, kind: 'github_merged', github_review_state: null }, undefined, 'Ada').title).toBe('Ada merged your pull request')
+  expect(isMention(github)).toBe(false)
+})
+
+test('the second line names the actor, except for GitHub notices (their title names who acted)', () => {
+  const task = { ...base, kind: 'task_assigned' } as NotificationRecord
+  expect(notificationLine(task, 'Body', 'Ada')).toBe('Ada · Body')
+  expect(notificationLine({ ...task, kind: 'github_review' }, 'acme/repo#12', 'Bob')).toBe('acme/repo#12')
+  expect(notificationLine(task, 'Body', undefined)).toBe('Body')
 })
 
 test('a chat report opens the reports page and names the reporter', () => {
