@@ -3768,7 +3768,10 @@ impl TaskRepository {
             // Task notifications stay hidden once the recipient no longer sees the project.
             .push(" AND (task_id IS NULL OR ")
             .push(scope.task("notifications.task_id"))
-            .push(")");
+            .push(")")
+            // GitHub notices stay hidden once the recipient no longer sees a project on the repository
+            .push(" AND ")
+            .push(&crate::github::notify::github_notice_visible_sql("notifications"));
         if unread_only {
             query.push(" AND read_at IS NULL");
         }

@@ -656,15 +656,25 @@ async fn a_busy_push_service_gets_the_push_again_and_a_subscription_that_keeps_f
 }
 
 async fn github_notice(fixture: &Fixture, recipient: orbit_platform::Id, kind: &str, state: Option<&str>) {
-    sqlx::query("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, dedupe_key, created_at, github_repository, github_pull_number, github_actor_login, github_review_state) VALUES ($1, $2, $3, $4, $5, $6, 1, 'acme/repo', 12, 'octo', $7)")
+    let pool = fixture.database.pool();
+    let workspace = fixture.workspace_id.to_string();
+    // the workspace's project is connected to acme/repo: only then is a pull request notice for its members
+    sqlx::query("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at) VALUES ($1, 77, 'orbit-test', $2, $2, 0) ON CONFLICT DO NOTHING")
+        .bind(&workspace).bind(vec![0u8; 4]).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO github_installations (installation_id, workspace_id, account_login) VALUES (1234, $1, 'acme') ON CONFLICT DO NOTHING")
+        .bind(&workspace).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO github_installation_repositories (installation_id, repository) VALUES (1234, 'acme/repo') ON CONFLICT DO NOTHING")
+        .execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO github_project_connections (project_id, workspace_id, installation_id, repository, label) SELECT id, $1, 1234, 'acme/repo', 'Orbit' FROM projects WHERE workspace_id = $1 ON CONFLICT DO NOTHING")
+        .bind(&workspace).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_github_login, kind, dedupe_key, created_at, github_repository, github_pull_number, github_review_state) VALUES ($1, $2, $3, 'octo', $4, $5, 1, 'acme/repo', 12, $6)")
         .bind(orbit_platform::Id::new_v7().to_string())
-        .bind(fixture.workspace_id.to_string())
+        .bind(&workspace)
         .bind(recipient.to_string())
-        .bind(fixture.owner_id.to_string())
         .bind(kind)
         .bind(orbit_platform::Id::new_v7().to_string())
         .bind(state)
-        .execute(fixture.database.pool())
+        .execute(pool)
         .await
         .unwrap();
 }
@@ -678,9 +688,29 @@ async fn github_notices_are_pushed_with_a_link_to_the_pull_request() {
     fixture.push.push_inbox().await.unwrap();
     let sent = fixture.sent();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].1["title"], "octo approved your pull request");
+    assert_eq!(sent[0].1["title"], "octo (GitHub) approved your pull request");
     assert_eq!(sent[0].1["body"], "acme/repo#12");
-    assert_eq!(sent[0].1["url"], "/tasks/pulls/acme/repo/12");
+    assert_eq!(
+        sent[0].1["url"],
+        format!("/activity?workspace={}&pr=acme/repo/12", fixture.workspace_id)
+    );
+}
+
+#[tokio::test]
+async fn github_push_is_on_by_default_and_needs_the_project() {
+    let fixture = Fixture::new().await;
+    let (ada, ada_cookie) = fixture.member("ada").await;
+    fixture.subscribe(&ada_cookie, "https://web.push.apple.com/ada").await;
+    let (_, prefs) = fixture.send("GET", "/api/v1/notification-preferences", &ada_cookie, None).await;
+    assert_eq!(prefs["github"], true);
+    github_notice(&fixture, ada, "github_merged", None).await;
+    // the project becomes private: the member no longer sees a project on the repository
+    sqlx::query("UPDATE projects SET private = 1")
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    fixture.push.push_inbox().await.unwrap();
+    assert!(fixture.sent().is_empty());
 }
 
 #[tokio::test]
@@ -689,7 +719,7 @@ async fn github_push_can_be_turned_off() {
     let (ada, ada_cookie) = fixture.member("ada").await;
     fixture.subscribe(&ada_cookie, "https://web.push.apple.com/ada").await;
     let prefs = json!({ "direct_messages": true, "chat_mentions": true, "thread_replies": true,
-        "channel_messages": true, "task_assigned": true, "mentions": true, "github": false });
+        "channel_messages": true, "task_assigned": true, "mentions": true, "followed_tasks": true, "github": false });
     let (status, _) = fixture.send("PUT", "/api/v1/notification-preferences", &ada_cookie, Some(prefs)).await;
     assert_eq!(status, StatusCode::OK);
     github_notice(&fixture, ada, "github_merged", None).await;

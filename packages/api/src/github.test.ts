@@ -59,7 +59,7 @@ test('the merge method: the stored one if allowed, else the default, else the fi
   expect(pickMergeMethod(merge, 'rebase')).toBe('squash')
   expect(pickMergeMethod({ ...merge, default_method: 'rebase' }, null)).toBe('merge')
   expect(pickMergeMethod({ ...merge, methods: [] }, 'merge')).toBeNull()
-  expect(mergeMethodKey({ owner: 'acme', repo: 'repo', number: 1 })).toBe('orbit:pulls:merge-method:acme/repo')
+  expect(mergeMethodKey({ owner: 'acme', repo: 'repo' })).toBe('orbit:pulls:merge-method:acme/repo')
 })
 
 test('why merging is not possible, in the order a person fixes it', () => {

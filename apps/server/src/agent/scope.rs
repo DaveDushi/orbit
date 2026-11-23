@@ -65,6 +65,11 @@ pub fn allows(workspace_id: &str, method: &Method, path: &str) -> bool {
     if DENIED.contains(&segment) {
         return false;
     }
+    // GitHub anywhere (also a project's pull requests): those routes act with a person's own GitHub token, which no
+    // agent may use.
+    if rest.split('/').any(|part| part == "github") {
+        return false;
+    }
     // The member list is readable; invitations, roles and removals are not for the agent.
     if segment == "members" {
         return method == Method::GET;
@@ -332,6 +337,22 @@ mod tests {
 
     fn path(rest: &str) -> String {
         format!("/api/v1/workspaces/{WORKSPACE}{rest}")
+    }
+
+    #[test]
+    fn no_github_route_is_allowed() {
+        // these act with a person's own GitHub token
+        for (method, rest) in [
+            (Method::GET, "/projects/abc/github/pulls"),
+            (Method::GET, "/projects/abc/github"),
+            (Method::GET, "/github/pulls/acme/repo/1"),
+            (Method::POST, "/github/pulls/acme/repo/1/merge"),
+            (Method::DELETE, "/github/pulls/acme/repo/1/branch"),
+            (Method::GET, "/github/me"),
+            (Method::PUT, "/github/client"),
+        ] {
+            assert!(!allows(WORKSPACE, &method, &path(rest)), "{method} {rest}");
+        }
     }
 
     #[test]

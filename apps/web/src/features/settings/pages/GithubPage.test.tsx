@@ -113,13 +113,15 @@ test('registration can be retried after a pending-registration error', async () 
   expect(view.queryByRole('alert')).toBeNull()
 })
 
-test('an app from before PR review offers managers to re-create it', async () => {
-  globalThis.fetch = (async () => Response.json({ app_slug: 'orbit-test', install_url: null, repositories: [], can_manage: true, key_configured: true, needs_recreate: true })) as unknown as typeof fetch
+test('an app from before PR review is only upgraded in place, by an owner or admin', async () => {
+  globalThis.fetch = (async () => Response.json({ app_slug: 'orbit-test', install_url: null, repositories: [], can_manage: true, can_manage_client: false, callback_urls: [], key_configured: true, needs_recreate: true })) as unknown as typeof fetch
   const view = renderPage()
-  expect(await view.findByRole('button', { name: 'Re-create GitHub App' })).toBeTruthy()
+  expect(await view.findByText('Ask a workspace owner or admin to upgrade it.')).toBeTruthy()
+  expect(view.queryByRole('button', { name: /Re-create/ })).toBeNull()
+  expect(view.queryByLabelText('Client secret')).toBeNull()
 })
 
-test('a manager upgrades an app from before PR review with its OAuth client', async () => {
+test('an owner upgrades an app from before PR review with its OAuth client', async () => {
   let sent: { method: string; path: string; body: unknown } | undefined
   let upgraded = false
   globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -129,13 +131,32 @@ test('a manager upgrades an app from before PR review with its OAuth client', as
       upgraded = true
       return new Response(null, { status: 204 })
     }
-    return Response.json({ app_slug: 'orbit-test', install_url: null, repositories: [], can_manage: true, key_configured: true, needs_recreate: !upgraded })
+    return Response.json({ app_slug: 'orbit-test', install_url: null, repositories: [], can_manage: true, can_manage_client: true, callback_urls: ['https://orbit.test/api/v1/integrations/github/user/callback', 'https://app.orbit.test/api/v1/integrations/github/user/callback'], key_configured: true, needs_recreate: !upgraded })
   }) as typeof fetch
   const view = renderPage()
-  await userEvent.type(await view.findByLabelText('Client ID'), ' Iv23liAbc ')
+  expect(await view.findByText('https://app.orbit.test/api/v1/integrations/github/user/callback')).toBeTruthy()
+  await userEvent.type(view.getByLabelText('Client ID'), ' Iv23liAbc ')
   await userEvent.type(view.getByLabelText('Client secret'), 'f00d')
   await userEvent.click(view.getByRole('button', { name: 'Upgrade GitHub App' }))
 
   await waitForAbsence(() => view.queryByRole('alert'))
-  expect(sent).toEqual({ method: 'PUT', path: '/api/v1/workspaces/workspace-1/github/client', body: { client_id: 'Iv23liAbc', client_secret: 'f00d' } })
+  expect(sent).toEqual({ method: 'PUT', path: '/api/v1/workspaces/workspace-1/github/client', body: { client_id: 'Iv23liAbc', client_secret: 'f00d', replace: false } })
+})
+
+test('an owner replaces the OAuth client, which disconnects every member', async () => {
+  let sent: unknown
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const request = input as Request
+    if (request.method === 'PUT') {
+      sent = await request.json()
+      return new Response(null, { status: 204 })
+    }
+    return Response.json({ app_slug: 'orbit-test', install_url: null, repositories: [], can_manage: true, can_manage_client: true, callback_urls: [], key_configured: true, needs_recreate: false })
+  }) as typeof fetch
+  const view = renderPage()
+  await userEvent.click(await view.findByRole('button', { name: 'Replace OAuth client secret' }))
+  await userEvent.type(view.getByLabelText('Client ID'), 'Iv23liAbc')
+  await userEvent.type(view.getByLabelText('Client secret'), 'n3w')
+  await userEvent.click(view.getByRole('button', { name: 'Replace and disconnect all members' }))
+  await waitFor(() => expect(sent).toEqual({ client_id: 'Iv23liAbc', client_secret: 'n3w', replace: true }))
 })

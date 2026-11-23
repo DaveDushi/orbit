@@ -261,8 +261,23 @@ async fn merge_sends_expected_sha_and_method() {
     let response = fixture.send("POST", &pull_path(&fixture, "/merge"), &fixture.session_cookie, Some(body)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(json_body(response).await["sha"], "m1");
-    let sent = fixture.with_requests(|requests| requests.iter().find(|request| request.0 == "PUT").unwrap().3.clone());
+    let (auth, sent) = fixture.with_requests(|requests| {
+        let request = requests.iter().find(|request| request.0 == "PUT").unwrap();
+        (request.2.clone(), request.3.clone())
+    });
+    // the head commit the member saw guards the merge
     assert_eq!(sent, json!({ "merge_method": "squash", "sha": "abc", "commit_title": "T (#12)", "commit_message": "Body" }));
+    // the member's own user token, never the App's installation token
+    assert_eq!(auth, "Bearer ghu_user");
+    let (actor, metadata): (String, String) = sqlx::query_as("SELECT actor_id, metadata_json FROM audit_events WHERE action = 'github.pull.merged'")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(actor, fixture.user_id.to_string());
+    let metadata: Value = serde_json::from_str(&metadata).unwrap();
+    assert_eq!(metadata["repository"], "acme/repo");
+    assert_eq!(metadata["head_sha"], "abc");
+    assert!(!metadata.to_string().contains("ghu_"));
 }
 
 #[tokio::test]
@@ -298,6 +313,40 @@ async fn delete_branch_after_merge() {
     fixture.github.respond("DELETE", "repos/acme/repo/git/refs/heads/fix/login", 204, json!({}));
     let response = fixture.send("DELETE", &pull_path(&fixture, "/branch"), &fixture.session_cookie, None).await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let auth = fixture.with_requests(|requests| requests.iter().find(|request| request.0 == "DELETE").unwrap().2.clone());
+    assert_eq!(auth, "Bearer ghu_user");
+    let audits: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'github.pull.branch_deleted'")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(audits, 1);
+}
+
+#[tokio::test]
+async fn a_refused_merge_writes_no_audit_entry() {
+    let fixture = connected().await;
+    fixture.github.respond("PUT", "repos/acme/repo/pulls/12/merge", 409, json!({ "message": "Head branch was modified." }));
+    let body = json!({ "method": "merge", "expected_head_sha": "abc" });
+    fixture.send("POST", &pull_path(&fixture, "/merge"), &fixture.session_cookie, Some(body)).await;
+    let audits: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'github.pull.merged'")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(audits, 0);
+}
+
+#[tokio::test]
+async fn guests_and_other_workspaces_cannot_merge() {
+    let fixture = connected().await;
+    let body = json!({ "method": "merge", "expected_head_sha": "abc" });
+    let (guest, guest_cookie) = fixture.add_member_as("guest@example.com", "guest").await;
+    fixture.connect(guest, (3, "guest"), "ghu_guest", None, None).await;
+    let response = fixture.send("POST", &pull_path(&fixture, "/merge"), &guest_cookie, Some(body.clone())).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let outsider = fixture.outsider().await;
+    let response = fixture.send("POST", &pull_path(&fixture, "/merge"), &outsider, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(fixture.with_requests(|requests| requests.iter().all(|request| request.0 != "PUT")));
 }
 
 #[tokio::test]

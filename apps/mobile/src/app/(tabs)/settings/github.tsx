@@ -42,7 +42,18 @@ export default function GithubScreen() {
             </View>
           ) : (
             <>
-              <SettingsRow first>
+              {settings.needs_recreate ? (
+                // the web's upgrade notice; the OAuth client (a secret) is pasted on the web page
+                <View className="gap-3 items-start border-b border-border p-4">
+                  <Note error>This GitHub App is from an older Orbit version. Upgrade it to review pull requests in Orbit. The installations, the project connections and the task sync stay.</Note>
+                  {settings.can_manage_client ? (
+                    <Button label="Upgrade in the web app" icon="arrowUpRightSquare" variant="outline" onPress={() => void open(`${session.server}/settings/github?workspace=${encodeURIComponent(workspaceId)}`)} />
+                  ) : (
+                    <Note>Ask a workspace owner or admin to upgrade it.</Note>
+                  )}
+                </View>
+              ) : null}
+              <SettingsRow first={!settings.needs_recreate}>
                 <RowIcon icon="link2" />
                 <RowText title={`App: ${settings.app_slug}`} subtitle="After installation, open a project's settings to select a repository and issue label." />
               </SettingsRow>

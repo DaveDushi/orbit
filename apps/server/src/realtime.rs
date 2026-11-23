@@ -86,8 +86,10 @@ pub async fn visible_pulls(database: &Database, workspace: Id, session: Id, pull
     }
     let repositories: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT lower(c.repository) FROM github_project_connections c JOIN projects p ON p.id = c.project_id \
-         JOIN sessions s ON s.id = $2 WHERE c.workspace_id = $1 AND p.deleted_at IS NULL AND {}",
-        crate::repositories::project_access::user_sees_project_sql("p.id", "s.user_id")
+         JOIN sessions s ON s.id = $2 WHERE c.workspace_id = $1 AND p.deleted_at IS NULL AND {} AND {}",
+        crate::repositories::project_access::user_sees_project_sql("p.id", "s.user_id"),
+        // no guest, suspended member or bot hears of pull requests
+        crate::github::user_tokens::github_person_sql("$1", "s.user_id"),
     )))
     .bind(workspace.to_string())
     .bind(session.to_string())

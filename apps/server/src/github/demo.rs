@@ -61,7 +61,7 @@ pub async fn seed_demo(
     let mut tx = database.immediate_transaction().await?;
     sqlx::query(
         "INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at, \
-         client_id, client_secret_encrypted, callback_origin) VALUES ($1, $2, 'orbit-demo', $3, $4, $5, 'Iv1.demo', $6, NULL) \
+         client_id, client_secret_encrypted) VALUES ($1, $2, 'orbit-demo', $3, $4, $5, 'Iv1.demo', $6) \
          ON CONFLICT DO NOTHING",
     )
     .bind(&workspace_id)
@@ -153,8 +153,8 @@ pub async fn seed_demo(
     for (kind, number, review_state, dedupe, minutes_ago) in notices {
         sqlx::query(
             "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, dedupe_key, created_at, \
-             github_repository, github_pull_number, github_actor_login, github_review_state) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (dedupe_key) DO NOTHING",
+             github_repository, github_pull_number, github_review_state) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (dedupe_key) DO NOTHING",
         )
         .bind(Id::new_v7().to_string())
         .bind(&workspace_id)
@@ -165,7 +165,6 @@ pub async fn seed_demo(
         .bind(now - minutes_ago * 60_000)
         .bind(DEMO_REPOSITORY)
         .bind(number)
-        .bind(MEMBER.1)
         .bind(review_state)
         .execute(&mut *tx)
         .await?;

@@ -11,10 +11,22 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
 
-use crate::github::user_tokens::{TokenError, app_client};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+use crate::github::user_tokens::{TokenError, app_client, github_person_sql, member_token};
 use crate::integration_routes::{ApiError, ApiJson, IntegrationState, github_workspace_access};
 use crate::secret_box::{decrypt_secret, encrypt_secret};
-use crate::sign_in_providers::{pkce_challenge, pkce_verifier};
+
+/// A PKCE code verifier: 43 URL-safe characters (32 random bytes).
+fn pkce_verifier() -> String {
+    generate_opaque_token()
+}
+
+/// `base64url(sha256(verifier))`, the S256 code challenge.
+fn pkce_challenge(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
 
 const CALLBACK_PATH: &str = "/api/v1/integrations/github/user/callback";
 const STATE_TTL_MS: i64 = 10 * 60 * 1000;
@@ -108,7 +120,7 @@ pub(crate) async fn start_github_connection(
     let key = state.app_key(id)?;
     let return_url = match (body.client.as_str(), body.return_url) {
         ("web", None) => None,
-        ("mobile", Some(url)) if state.native_redirect_allowed(&url) => Some(url),
+        ("mobile", Some(url)) if IntegrationState::native_redirect_allowed(&url) => Some(url),
         _ => {
             return Err(ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -127,14 +139,10 @@ pub(crate) async fn start_github_connection(
     let verifier = pkce_verifier();
     let verifier_encrypted = encrypt_secret(&key, &verifier).map_err(|_| ApiError::internal(id))?;
     let now = TimestampMillis::now().as_millis();
-    let mut tx = state
-        .database()
-        .immediate_transaction()
-        .await
-        .map_err(|_| ApiError::internal(id))?;
+    // Two single statements, no transaction: expired states of any workspace go, then this one is added.
     sqlx::query("DELETE FROM github_user_authorizations WHERE expires_at <= $1")
         .bind(now)
-        .execute(&mut *tx)
+        .execute(state.database().pool())
         .await
         .map_err(|_| ApiError::internal(id))?;
     sqlx::query("INSERT INTO github_user_authorizations (state_hash, workspace_id, user_id, code_verifier_encrypted, client, return_url, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)")
@@ -145,13 +153,10 @@ pub(crate) async fn start_github_connection(
         .bind(&body.client)
         .bind(return_url)
         .bind(now + STATE_TTL_MS)
-        .execute(&mut *tx)
+        .execute(state.database().pool())
         .await
         .map_err(|_| ApiError::internal(id))?;
-    tx.commit().await.map_err(|_| ApiError::internal(id))?;
-    let origin = client
-        .callback_origin
-        .unwrap_or_else(|| state.public_origin().to_owned());
+    let origin = state.callback_origin(&body.client);
     let url = state.github_client().ok_or_else(|| ApiError::internal(id))?.authorize_url(
         &client.client_id,
         &callback_url(&origin),
@@ -169,20 +174,19 @@ pub(crate) async fn delete_github_connection(
     request: Option<Extension<RequestId>>,
 ) -> Result<StatusCode, ApiError> {
     let id = request_id(request.as_ref());
-    github_workspace_access(&state, &headers, &workspace, id).await?;
+    let (workspace_id, _) = github_workspace_access(&state, &headers, &workspace, id).await?;
     let user = state.session_user(&headers, id).await?;
-    let mut tx = state
-        .database()
-        .immediate_transaction()
-        .await
-        .map_err(|_| ApiError::internal(id))?;
+    // read before the delete (the token is revoked on GitHub after it)
+    let revoke = member_token(&state, &workspace_id, &user).await.ok().flatten();
     sqlx::query("DELETE FROM github_user_connections WHERE workspace_id = $1 AND user_id = $2")
         .bind(&workspace)
         .bind(user.to_string())
-        .execute(&mut *tx)
+        .execute(state.database().pool())
         .await
         .map_err(|_| ApiError::internal(id))?;
-    tx.commit().await.map_err(|_| ApiError::internal(id))?;
+    if let (Some(revoke), Some(github)) = (revoke, state.github_client()) {
+        revoke.revoke_all(github).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -223,7 +227,7 @@ pub(crate) async fn github_connection_callback(
         workspace: None,
         client: "web".to_owned(),
         return_url: None,
-        origin: state.public_origin().to_owned(),
+        origin: state.callback_origin("web"),
     };
     let code = query.code.filter(|code| !code.is_empty() && code.len() <= 200);
     let token = query.state.filter(|token| !token.is_empty() && token.len() <= 200);
@@ -246,15 +250,13 @@ async fn keep_code(state: &IntegrationState, token: &str, code: &str) -> Option<
     let now = TimestampMillis::now().as_millis();
     let finish = generate_opaque_token();
     let finish_hash: [u8; 32] = Sha256::digest(finish.as_bytes()).into();
-    let mut tx = state.database().immediate_transaction().await.ok()?;
     let row = sqlx::query(
-        "SELECT a.workspace_id, a.client, a.return_url, g.callback_origin FROM github_user_authorizations a \
-         JOIN github_apps g ON g.workspace_id = a.workspace_id \
-         WHERE a.state_hash = $1 AND a.code_encrypted IS NULL AND a.expires_at > $2",
+        "SELECT workspace_id, client, return_url FROM github_user_authorizations \
+         WHERE state_hash = $1 AND code_encrypted IS NULL AND expires_at > $2",
     )
     .bind(hash.to_vec())
     .bind(now)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(state.database().pool())
     .await
     .ok()??;
     let updated = sqlx::query(
@@ -265,21 +267,21 @@ async fn keep_code(state: &IntegrationState, token: &str, code: &str) -> Option<
     .bind(finish_hash.to_vec())
     .bind(now + FINISH_TTL_MS)
     .bind(hash.to_vec())
-    .execute(&mut *tx)
+    .execute(state.database().pool())
     .await
     .ok()?;
+    // single use: a second callback with the same state changes nothing
     if updated.rows_affected() != 1 {
         return None;
     }
-    tx.commit().await.ok()?;
-    let origin: Option<String> = row.get("callback_origin");
     let workspace: String = row.get("workspace_id");
+    let client: String = row.get("client");
     Some((
         Return {
             workspace: Some(workspace),
-            client: row.get("client"),
+            origin: state.callback_origin(&client),
+            client,
             return_url: row.get("return_url"),
-            origin: origin.unwrap_or_else(|| state.public_origin().to_owned()),
         },
         finish,
     ))
@@ -323,13 +325,12 @@ pub(crate) async fn finish_github_connection(
     // Single use: the row goes whether this finish works or not.
     let mut tx = state
         .database()
-        .immediate_transaction()
+        .workspace_transaction(workspace_id)
         .await
         .map_err(|_| ApiError::internal(id))?;
     let row = sqlx::query(
-        "SELECT a.user_id, a.code_encrypted, a.code_verifier_encrypted, a.expires_at, g.callback_origin \
-         FROM github_user_authorizations a JOIN github_apps g ON g.workspace_id = a.workspace_id \
-         WHERE a.finish_hash = $1 AND a.workspace_id = $2",
+        "SELECT user_id, client, code_encrypted, code_verifier_encrypted, expires_at \
+         FROM github_user_authorizations WHERE finish_hash = $1 AND workspace_id = $2",
     )
     .bind(hash.to_vec())
     .bind(&workspace)
@@ -363,8 +364,7 @@ pub(crate) async fn finish_github_connection(
         .and_then(|code| decrypt_secret(&key, &code).ok())
         .ok_or_else(failed)?;
     let verifier = decrypt_secret(&key, &verifier).map_err(|_| failed())?;
-    let origin: Option<String> = row.get("callback_origin");
-    let origin = origin.unwrap_or_else(|| state.public_origin().to_owned());
+    let origin = state.callback_origin(&row.get::<String, _>("client"));
     match finish(&state, &workspace_id, &user, &verifier, &code, &origin).await {
         Ok(login) => Ok(Json(GithubConnection { status: "connected", login: Some(login) })),
         Err(Outcome::Taken) => Err(ApiError::new(
@@ -425,12 +425,14 @@ async fn finish(
         .map_err(|_| Outcome::Failed)?;
     let mut tx = state
         .database()
-        .immediate_transaction()
+        .workspace_transaction(*workspace)
         .await
         .map_err(|_| Outcome::Failed)?;
-    let member: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM memberships WHERE workspace_id = $1 AND user_id = $2",
-    )
+    // still a person who may use GitHub here (not a guest, suspended or a bot)
+    let member: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT 1 WHERE {}",
+        github_person_sql("$1", "$2")
+    )))
     .bind(workspace.to_string())
     .bind(user.to_string())
     .fetch_optional(&mut *tx)

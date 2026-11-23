@@ -245,6 +245,34 @@ impl GithubClient {
         })
     }
 
+    /// Revokes a member's user access token: `DELETE /applications/{client_id}/token` with the App's OAuth client
+    /// as Basic authentication.
+    pub async fn revoke_user_token(&self, client_id: &str, client_secret: &str, token: &str) -> Result<(), GithubError> {
+        if client_id.is_empty() || !client_id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-')) {
+            return Err(GithubError::NotFound);
+        }
+        let url = self
+            .endpoints
+            .api
+            .join(&format!("applications/{client_id}/token"))
+            .map_err(|_| GithubError::NotFound)?;
+        let response = self
+            .http
+            .delete(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", API_VERSION)
+            .basic_auth(client_id, Some(client_secret))
+            .json(&serde_json::json!({ "access_token": token }))
+            .send()
+            .await
+            .map_err(|_| GithubError::Network)?;
+        match check(response).await {
+            // gone already
+            Ok(_) | Err(GithubError::NotFound) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     /// A REST call relative to the API root (`repos/o/r/pulls/1`). An empty `token` sends no `Authorization`.
     pub async fn rest<T: DeserializeOwned>(
         &self,

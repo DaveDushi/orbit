@@ -1,12 +1,12 @@
 /** The member's GitHub connection, over `data/github-api.ts`. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as Linking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
 
 import { ApiProblem } from '@orbit/api/problem'
 
+import { githubWorkspaceSettings } from '@orbit/api/generated/sdk.gen'
+
 import * as api from '../data/github-api'
-import { nativeRedirect } from '../data/sign-in-provider'
 import { useOrbit } from '../orbit-context'
 
 export function useGithubConnection() {
@@ -20,8 +20,8 @@ export function useConnectGithub() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (): Promise<api.ConnectResult | null> => {
-      // the sign-in redirect URI: the server already accepts it for native returns
-      const returnUrl = nativeRedirect(Linking.createURL('auth/callback'))
+      // the one return URL the server accepts for the app
+      const returnUrl = 'orbit://auth/callback'
       const url = await api.startConnection(client, workspaceId, returnUrl)
       const session = await WebBrowser.openAuthSessionAsync(url, returnUrl)
       if (session.type !== 'success') return null
@@ -45,5 +45,15 @@ export function useDisconnectGithub() {
   return useMutation({
     mutationFn: () => api.disconnect(client, workspaceId),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: api.githubKeys.connection(workspaceId) }),
+  })
+}
+
+/** The workspace's GitHub settings (the same query as Settings → GitHub). */
+export function useGithubSettings(enabled = true) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({
+    enabled,
+    queryKey: ['github-workspace', workspaceId],
+    queryFn: async () => (await githubWorkspaceSettings({ client, path: { workspace_id: workspaceId }, throwOnError: true })).data,
   })
 }

@@ -14,7 +14,7 @@ import { pullKeys } from '../../data/pulls-api'
 import { useAddComment, useDeleteComment, useDeleteBranch, useDiscardReview, useMerge, useReply, useResolveThread, useSubmitReview } from '../../hooks/pulls'
 import { useOrbit } from '../../orbit-context'
 import { useTheme } from '../../theme'
-import { Button, IconButton, KeyboardSpace, PaneHeader, SafeAreaView, Text } from '../../ui'
+import { Button, IconButton, KeyboardSheetRoot, KeyboardView, PaneHeader, SafeAreaView, Text } from '../../ui'
 import { TextInput } from '../../ui/scaled'
 import { GithubAvatar } from './PullBits'
 
@@ -23,15 +23,17 @@ function PageSheet({ title, visible, onClose, children }: { title: string; visib
   const { colors } = useTheme()
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} className="flex-1 bg-background">
-        <PaneHeader className="border-b border-border">
-          <Text numberOfLines={1} className="flex-1 pl-1 font-noto-medium text-[13.5px]">
-            {title}
-          </Text>
-          <IconButton icon="close" label="Close" color={colors.mutedForeground} onPress={onClose} />
-        </PaneHeader>
-        <KeyboardSpace className="flex-1">{children}</KeyboardSpace>
-      </SafeAreaView>
+      <KeyboardSheetRoot>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} className="flex-1 bg-background">
+          <PaneHeader className="border-b border-border">
+            <Text numberOfLines={1} className="flex-1 pl-1 font-noto-medium text-[13.5px]">
+              {title}
+            </Text>
+            <IconButton icon="close" label="Close" color={colors.mutedForeground} onPress={onClose} />
+          </PaneHeader>
+          <KeyboardView className="flex-1">{children}</KeyboardView>
+        </SafeAreaView>
+      </KeyboardSheetRoot>
     </Modal>
   )
 }

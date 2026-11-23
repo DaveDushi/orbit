@@ -1,7 +1,7 @@
 /**
  * The app routes of the pull request screens. They live outside the tabs (`app/pulls`, a full-screen modal), so a
- * pull request opened from chat or the inbox opens over that tab. The web keeps `/tasks/pulls/…` (`pullPath`), which
- * the server still sends in notifications: `pushRoute` maps it here. No React.
+ * pull request opened from chat or the inbox opens over that tab. A push names the pull request in `?pr=` of its
+ * `/activity` URL: `appPathOf` maps it here. No React.
  */
 import type { PullRef } from '@orbit/api/github'
 

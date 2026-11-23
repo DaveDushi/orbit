@@ -39,12 +39,13 @@ fn delivery(action: &str, extra: Value) -> Value {
 }
 
 async fn notices(fixture: &GithubFixture) -> Vec<(String, String, String, Option<String>, String)> {
-    sqlx::query("SELECT recipient_user_id, kind, github_actor_login, github_review_state, dedupe_key FROM notifications WHERE kind LIKE 'github_%' ORDER BY created_at, id")
+    // the third field: the acting member, or the GitHub login of someone without an Orbit account
+    sqlx::query("SELECT recipient_user_id, kind, COALESCE(actor_user_id, actor_github_login) AS actor, github_review_state, dedupe_key FROM notifications WHERE kind LIKE 'github_%' ORDER BY created_at, id")
         .fetch_all(fixture.database.pool())
         .await
         .unwrap()
         .into_iter()
-        .map(|row| (row.get("recipient_user_id"), row.get("kind"), row.get("github_actor_login"), row.get("github_review_state"), row.get("dedupe_key")))
+        .map(|row| (row.get("recipient_user_id"), row.get("kind"), row.get("actor"), row.get("github_review_state"), row.get("dedupe_key")))
         .collect()
 }
 
@@ -52,7 +53,7 @@ async fn notices(fixture: &GithubFixture) -> Vec<(String, String, String, Option
 async fn github_notice_columns_are_checked() {
     let (fixture, member) = setup().await;
     let insert = |kind: &'static str, state: Option<&'static str>| {
-        sqlx::query("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, dedupe_key, created_at, github_repository, github_pull_number, github_actor_login, github_review_state) VALUES ($1, $2, $3, $3, $4, $5, 1, 'acme/repo', 12, 'octo', $6)")
+        sqlx::query("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_github_login, kind, dedupe_key, created_at, github_repository, github_pull_number, github_review_state) VALUES ($1, $2, $3, 'octo', $4, $5, 1, 'acme/repo', 12, $6)")
             .bind(Id::new_v7().to_string())
             .bind(fixture.workspace())
             .bind(member.to_string())
@@ -65,6 +66,74 @@ async fn github_notice_columns_are_checked() {
     assert!(insert("github_merged", None).await.is_ok());
     assert!(insert("github_review", None).await.is_err(), "a review notice needs its state");
     assert!(insert("task_assigned", None).await.is_err(), "only GitHub notices carry a repository");
+    // exactly one of actor_user_id and actor_github_login
+    let both = sqlx::query("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, actor_github_login, kind, dedupe_key, created_at, github_repository, github_pull_number) VALUES ($1, $2, $3, $3, 'octo', 'github_merged', $4, 1, 'acme/repo', 12)")
+        .bind(Id::new_v7().to_string())
+        .bind(fixture.workspace())
+        .bind(member.to_string())
+        .bind(Id::new_v7().to_string())
+        .execute(fixture.database.pool())
+        .await;
+    assert!(both.is_err());
+}
+
+#[tokio::test]
+async fn a_reviewer_without_an_orbit_account_is_named_by_login() {
+    let (fixture, member) = setup().await;
+    let submitted = delivery("submitted", json!({ "pull_request": pull((2, "mia")), "review": review(510, "approved", (9, "stranger")), "sender": { "id": 9, "login": "stranger" } }));
+    assert!(fixture.webhook("pull_request_review", "d-1", submitted).await.status().is_success());
+    let rows = notices(&fixture).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, member.to_string());
+    assert_eq!(rows[0].2, "stranger");
+}
+
+#[tokio::test]
+async fn guests_and_suspended_members_get_no_notice() {
+    let (fixture, member) = setup().await;
+    let request = |delivery_id: &'static str, at: &'static str| {
+        let mut pull = pull((1, "octo"));
+        pull["updated_at"] = json!(at);
+        (delivery_id, delivery("review_requested", json!({ "pull_request": pull, "requested_reviewer": { "id": 2, "login": "mia" }, "sender": { "id": 1, "login": "octo" } })))
+    };
+    let pool = fixture.database.pool();
+    sqlx::query("UPDATE users SET suspended_at = 1 WHERE id = $1").bind(member.to_string()).execute(pool).await.unwrap();
+    let (id, body) = request("d-1", "2026-11-19T10:00:00Z");
+    assert!(fixture.webhook("pull_request", id, body).await.status().is_success());
+    assert!(notices(&fixture).await.is_empty());
+    sqlx::query("UPDATE users SET suspended_at = NULL WHERE id = $1").bind(member.to_string()).execute(pool).await.unwrap();
+    sqlx::query("UPDATE memberships SET role = 'guest' WHERE user_id = $1").bind(member.to_string()).execute(pool).await.unwrap();
+    let (id, body) = request("d-2", "2026-11-19T11:00:00Z");
+    assert!(fixture.webhook("pull_request", id, body).await.status().is_success());
+    assert!(notices(&fixture).await.is_empty());
+}
+
+#[tokio::test]
+async fn the_new_events_change_no_task_comment_or_label() {
+    let (fixture, _) = setup().await;
+    let pool = fixture.database.pool();
+    let count = |sql: &'static str| async move { sqlx::query_scalar::<_, i64>(sql).fetch_one(pool).await.unwrap() };
+    let before = (count("SELECT COUNT(*) FROM tasks").await, count("SELECT COUNT(*) FROM task_comments").await, count("SELECT COUNT(*) FROM task_labels").await, count("SELECT COUNT(*) FROM github_issue_links").await);
+    // a replay of each new event, with a labeled pull request (as the task sync would take one)
+    let mut labeled = pull((2, "mia"));
+    labeled["labels"] = json!([{ "name": "Orbit" }]);
+    let events = [
+        ("pull_request_review", delivery("submitted", json!({ "pull_request": labeled, "review": review(520, "commented", (1, "octo")), "sender": { "id": 1, "login": "octo" } }))),
+        ("pull_request_review_comment", delivery("created", json!({ "pull_request": labeled, "comment": { "id": 7, "body": "nit", "user": { "id": 1, "login": "octo" } }, "sender": { "id": 1, "login": "octo" } }))),
+        ("pull_request_review_thread", delivery("resolved", json!({ "pull_request": labeled, "thread": { "comments": [] }, "sender": { "id": 1, "login": "octo" } }))),
+        ("check_suite", delivery("completed", json!({ "check_suite": { "pull_requests": [{ "number": 12 }] } }))),
+        ("check_run", delivery("completed", json!({ "check_run": { "pull_requests": [{ "number": 12 }] } }))),
+        ("status", delivery("", json!({ "sha": "abc", "state": "success" }))),
+    ];
+    for (index, (event, body)) in events.into_iter().enumerate() {
+        let response = fixture.webhook(event, &format!("n-{index}"), body).await;
+        assert_eq!(response.status().as_u16(), 202, "{event}");
+    }
+    let after = (count("SELECT COUNT(*) FROM tasks").await, count("SELECT COUNT(*) FROM task_comments").await, count("SELECT COUNT(*) FROM task_labels").await, count("SELECT COUNT(*) FROM github_issue_links").await);
+    assert_eq!(before, after);
+    // one live refresh row each for the review, the review comment and the thread; CI events write none
+    let audit: i64 = count("SELECT COUNT(*) FROM audit_events WHERE metadata_json LIKE '%acme/repo#12%'").await;
+    assert_eq!(audit, 3);
 }
 
 #[tokio::test]
@@ -76,7 +145,7 @@ async fn review_request_notifies_connected_reviewer() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, member.to_string());
     assert_eq!(rows[0].1, "github_review_requested");
-    assert_eq!(rows[0].2, "octo");
+    assert_eq!(rows[0].2, fixture.user_id.to_string(), "the actor is the member who connected that GitHub account");
     let actor: String = sqlx::query_scalar("SELECT actor_user_id FROM notifications WHERE kind = 'github_review_requested'")
         .fetch_one(fixture.database.pool())
         .await
@@ -201,7 +270,8 @@ async fn a_push_tells_open_viewers_which_pull_request_changed() {
     let check = delivery("completed", json!({ "check_suite": { "pull_requests": [{ "number": 12 }, { "number": 13 }] } }));
     assert!(fixture.webhook("check_suite", "d-2", check).await.status().is_success());
     let events = orbit_server::realtime::replay(&fixture.database, fixture.workspace_id, Some(0)).await.unwrap();
-    assert_eq!(events.github_pulls, vec!["acme/repo#12".to_owned(), "acme/repo#13".to_owned()]);
+    // CI events make no row, so #13 (only in the check suite) is not named
+    assert_eq!(events.github_pulls, vec!["acme/repo#12".to_owned()]);
 }
 
 #[tokio::test]
@@ -210,7 +280,7 @@ async fn live_refresh_rows_stay_out_of_the_audit_log_and_check_runs_make_none() 
     let run = delivery("completed", json!({ "check_run": { "pull_requests": [{ "number": 12 }] } }));
     assert!(fixture.webhook("check_run", "d-1", run).await.status().is_success());
     let events = orbit_server::realtime::replay(&fixture.database, fixture.workspace_id, Some(0)).await.unwrap();
-    assert!(events.github_pulls.is_empty(), "a check run makes no live event (its check suite does)");
+    assert!(events.github_pulls.is_empty(), "a check run makes no live event");
     let suite = delivery("completed", json!({ "check_suite": { "pull_requests": [{ "number": 12 }] } }));
     assert!(fixture.webhook("check_suite", "d-2", suite).await.status().is_success());
     let (listed, _) = orbit_server::audit::list(&fixture.database, fixture.workspace_id, None, 100).await.unwrap();

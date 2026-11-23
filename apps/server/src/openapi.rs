@@ -1239,10 +1239,10 @@ fn problem_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             add_code(&mut responses, "503", "app_key_missing");
         }
         "save_github_app_client" => {
-            add_code(&mut responses, "403", "github_manager_required");
+            add_code(&mut responses, "403", "github_owner_required");
             add_code(&mut responses, "404", "github_workspace_not_found");
-            add_code(&mut responses, "409", "github_client_not_needed");
-            add_code(&mut responses, "422", "github_https_required");
+            add_code(&mut responses, "409", "github_client_exists");
+            add_code(&mut responses, "409", "github_client_missing");
             add_code(&mut responses, "422", "invalid_github_client");
             add_code(&mut responses, "503", "app_key_missing");
         }

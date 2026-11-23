@@ -1,11 +1,11 @@
-//! The workspace GitHub App's OAuth client, re-creating apps from before PR review, and connecting a GitHub account
-//! for each member (plan 1 of PR review).
+//! The workspace GitHub App's OAuth client (upgrade in place, replace), and connecting a GitHub account for each
+//! member: OAuth state, PKCE, who may connect, tokens never in answers.
 
 mod fake_github;
 
 use axum::http::StatusCode;
 use fake_github::{
-    KEY, decrypt_for_test, fixture, json_body, location, query_param, GithubFixture,
+    APP_ORIGIN, KEY, decrypt_for_test, fixture, json_body, location, query_param, GithubFixture,
 };
 use orbit_platform::{Row, TimestampMillis};
 use orbit_server::github::user_tokens::{TokenError, mark_broken, user_token};
@@ -95,10 +95,16 @@ async fn manifest_requests_review_permissions() {
             .unwrap()
             .contains(&json!("pull_request_review"))
     );
+    // both callback URLs come from the configuration (public origin, phone app origin)
     assert_eq!(
-        manifest["callback_urls"][0],
-        "https://orbit.test/api/v1/integrations/github/user/callback"
+        manifest["callback_urls"],
+        json!([
+            "https://orbit.test/api/v1/integrations/github/user/callback",
+            "https://app.orbit.test/api/v1/integrations/github/user/callback"
+        ])
     );
+    assert_eq!(manifest["default_permissions"]["issues"], "write");
+    assert!(manifest["default_events"].as_array().unwrap().contains(&json!("issue_comment")));
 }
 
 #[tokio::test]
@@ -115,7 +121,7 @@ async fn manifest_callback_stores_client_credentials() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let row = sqlx::query("SELECT client_id, client_secret_encrypted, callback_origin FROM github_apps WHERE workspace_id = $1")
+    let row = sqlx::query("SELECT client_id, client_secret_encrypted FROM github_apps WHERE workspace_id = $1")
         .bind(fixture.workspace())
         .fetch_one(fixture.database.pool())
         .await
@@ -125,7 +131,6 @@ async fn manifest_callback_stores_client_credentials() {
         decrypt_for_test(&KEY, &row.get::<Vec<u8>, _>("client_secret_encrypted")),
         "s3cret"
     );
-    assert_eq!(row.get::<String, _>("callback_origin"), "https://orbit.test");
 }
 
 #[tokio::test]
@@ -176,7 +181,7 @@ async fn upgrade_adds_client_to_old_app_and_keeps_its_links() {
     assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let saved = send(json!({ "client_id": " Iv23li.new ", "client_secret": "f00d" })).await;
     assert_eq!(saved.status(), StatusCode::NO_CONTENT);
-    let row = sqlx::query("SELECT client_id, client_secret_encrypted, callback_origin FROM github_apps WHERE workspace_id = $1")
+    let row = sqlx::query("SELECT client_id, client_secret_encrypted FROM github_apps WHERE workspace_id = $1")
         .bind(fixture.workspace())
         .fetch_one(fixture.database.pool())
         .await
@@ -186,7 +191,17 @@ async fn upgrade_adds_client_to_old_app_and_keeps_its_links() {
         decrypt_for_test(&KEY, &row.get::<Vec<u8>, _>("client_secret_encrypted")),
         "f00d"
     );
-    assert_eq!(row.get::<String, _>("callback_origin"), "https://orbit.test");
+    let audit: String = sqlx::query_scalar("SELECT action FROM audit_events WHERE action = 'github.app.upgraded' AND actor_id = $1")
+        .bind(fixture.user_id.to_string())
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(audit, "github.app.upgraded");
+    let metadata: String = sqlx::query_scalar("SELECT metadata_json FROM audit_events WHERE action = 'github.app.upgraded'")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    assert!(!metadata.contains("f00d"));
     let project = format!(
         "/api/v1/workspaces/{}/projects/{}/github",
         fixture.workspace(),
@@ -201,12 +216,9 @@ async fn upgrade_adds_client_to_old_app_and_keeps_its_links() {
 }
 
 #[tokio::test]
-async fn recreate_replaces_old_app_and_its_links() {
+async fn an_old_app_is_never_replaced_by_a_new_registration() {
     let fixture = fixture().await;
     fixture.seed_app(false).await;
-    fixture
-        .connect(fixture.user_id, (1, "octo"), "ghu_old", None, None)
-        .await;
     let start = fixture
         .send(
             "POST",
@@ -215,35 +227,88 @@ async fn recreate_replaces_old_app_and_its_links() {
             Some(json!({})),
         )
         .await;
-    assert_eq!(start.status(), StatusCode::OK);
-    let action = json_body(start).await["action"].as_str().unwrap().to_owned();
-    let registration = query_param(&action, "state").unwrap();
-    fixture.github.with(|state| state.conversion = conversion(92));
-    let response = fixture
-        .send(
-            "GET",
-            &format!("/api/v1/integrations/github/manifest/callback?code=abc&state={registration}"),
-            "",
-            None,
-        )
-        .await;
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let pool = fixture.database.pool();
-    let count = |sql: &'static str| async move {
-        sqlx::query_scalar::<_, i64>(sql)
-            .fetch_one(pool)
-            .await
-            .unwrap()
-    };
-    assert_eq!(count("SELECT COUNT(*) FROM github_installations").await, 0);
-    assert_eq!(count("SELECT COUNT(*) FROM github_project_connections").await, 0);
-    assert_eq!(count("SELECT COUNT(*) FROM github_user_connections").await, 0);
-    let app_id: i64 = sqlx::query_scalar("SELECT app_id FROM github_apps WHERE workspace_id = $1")
-        .bind(fixture.workspace())
-        .fetch_one(pool)
+    assert_eq!(start.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(start).await["code"], "github_app_exists");
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM github_project_connections")
+        .fetch_one(fixture.database.pool())
         .await
         .unwrap();
-    assert_eq!(app_id, 92);
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
+async fn only_owners_and_admins_save_the_oauth_client() {
+    let fixture = fixture().await;
+    fixture.seed_app(false).await;
+    let path = format!("/api/v1/workspaces/{}/github/client", fixture.workspace());
+    let body = json!({ "client_id": "Iv23li.new", "client_secret": "f00d" });
+    let (_, member) = fixture.add_member_as("member@example.com", "member").await;
+    // a member with a custom role that grants integrations.manage is still refused
+    let role = orbit_platform::Id::new_v7().to_string();
+    sqlx::query("INSERT INTO workspace_roles (id, workspace_id, name, permissions, created_at, updated_at) VALUES ($1, $2, 'Integrations', '[\"integrations.manage\"]', 0, 0)")
+        .bind(&role)
+        .bind(fixture.workspace())
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE memberships SET custom_role_id = $1 WHERE workspace_id = $2 AND role = 'member'")
+        .bind(&role)
+        .bind(fixture.workspace())
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    let refused = fixture.send("PUT", &path, &member, Some(body.clone())).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json_body(refused).await["code"], "github_owner_required");
+    let (_, guest) = fixture.add_member_as("guest@example.com", "guest").await;
+    assert_eq!(fixture.send("PUT", &path, &guest, Some(body.clone())).await.status(), StatusCode::NOT_FOUND);
+    let (_, admin) = fixture.add_member_as("admin@example.com", "admin").await;
+    assert_eq!(fixture.send("PUT", &path, &admin, Some(body)).await.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn replacing_the_client_disconnects_every_member_and_revokes_their_tokens() {
+    let fixture = fixture().await;
+    fixture.seed_app(true).await;
+    let (member, _) = fixture.add_member("member@example.com").await;
+    fixture.connect(fixture.user_id, (1, "octo"), "ghu_owner", None, None).await;
+    fixture.connect(member, (2, "hubot"), "ghu_member", None, None).await;
+    let path = format!("/api/v1/workspaces/{}/github/client", fixture.workspace());
+    // without `replace`, a stored client stays
+    let kept = fixture
+        .send("PUT", &path, &fixture.session_cookie, Some(json!({ "client_id": "Iv1.new", "client_secret": "n3w" })))
+        .await;
+    assert_eq!(kept.status(), StatusCode::CONFLICT);
+    let replaced = fixture
+        .send("PUT", &path, &fixture.session_cookie, Some(json!({ "client_id": "Iv1.new", "client_secret": "n3w", "replace": true })))
+        .await;
+    assert_eq!(replaced.status(), StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM github_user_connections")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let metadata: String = sqlx::query_scalar("SELECT metadata_json FROM audit_events WHERE action = 'github.app.client_replaced'")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    assert!(metadata.contains("\"disconnected_members\":2"), "{metadata}");
+    assert!(!metadata.contains("n3w") && !metadata.contains("s3cret"));
+    // revoked with the old client, in the background
+    for _ in 0..50 {
+        if fixture.with_requests(|requests| requests.iter().filter(|r| r.0 == "DELETE" && r.1 == "applications/Iv1.abc/token").count()) == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let revoked = fixture.with_requests(|requests| {
+        requests
+            .iter()
+            .filter(|r| r.0 == "DELETE" && r.1 == "applications/Iv1.abc/token")
+            .map(|r| r.3["access_token"].as_str().unwrap_or_default().to_owned())
+            .collect::<std::collections::BTreeSet<_>>()
+    });
+    assert_eq!(revoked, ["ghu_member".to_owned(), "ghu_owner".to_owned()].into());
 }
 
 #[tokio::test]
@@ -290,7 +355,10 @@ async fn connect_round_trip_stores_encrypted_token() {
     let (code, body) = finish(&fixture, &back, &fixture.session_cookie).await;
     assert_eq!(code, StatusCode::OK);
     assert_eq!(body["status"], "connected");
+    // the token is never in an answer
+    assert!(!body.to_string().contains("ghu_1") && !body.to_string().contains("ghr_1"));
     let status = json_body(fixture.get(&me(&fixture)).await).await;
+    assert!(!status.to_string().contains("ghu_1"));
     assert_eq!(status["status"], "connected");
     assert_eq!(status["login"], "octo");
     let stored: Vec<u8> = sqlx::query_scalar(
@@ -397,6 +465,13 @@ async fn disconnect_removes_the_connection() {
         .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     assert_eq!(json_body(fixture.get(&me(&fixture)).await).await["status"], "disconnected");
+    // and the token is revoked on GitHub with the App's OAuth client
+    let revoked = fixture.with_requests(|requests| {
+        requests
+            .iter()
+            .any(|r| r.0 == "DELETE" && r.1 == "applications/Iv1.abc/token" && r.2.starts_with("Basic ") && r.3["access_token"] == "ghu_a")
+    });
+    assert!(revoked);
 }
 
 #[tokio::test]
@@ -513,9 +588,24 @@ async fn mobile_return_url_must_be_allowed() {
         .as_str()
         .unwrap()
         .to_owned();
+    // the phone app's GitHub returns on the configured app origin, never on a Host header
+    assert_eq!(
+        query_param(&authorize, "redirect_uri").as_deref(),
+        Some(format!("{APP_ORIGIN}/api/v1/integrations/github/user/callback").as_str())
+    );
     let state = query_param(&authorize, "state").unwrap();
     let back = callback(&fixture, "code-1", &state).await;
     assert!(back.starts_with("orbit://auth/callback?github=finish&token="));
+    // only the one app return URL: no Expo development URL
+    let dev = fixture
+        .send(
+            "POST",
+            &me(&fixture),
+            &fixture.session_cookie,
+            Some(json!({ "client": "mobile", "return_url": "exp://127.0.0.1:8081/--/auth/callback" })),
+        )
+        .await;
+    assert_eq!(dev.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(finish(&fixture, &back, &fixture.session_cookie).await.0, StatusCode::OK);
 }
 
@@ -693,4 +783,61 @@ async fn workspace_settings_list_the_connected_projects_the_member_sees() {
         .unwrap();
     let settings = json_body(fixture.send("GET", &path, &cookie, None).await).await;
     assert_eq!(settings["connected_projects"], json!([]));
+}
+
+#[tokio::test]
+async fn guests_suspended_members_and_bots_never_use_a_github_token() {
+    let fixture = fixture().await;
+    fixture.seed_app(true).await;
+    let (member, _) = fixture.add_member("member@example.com").await;
+    fixture.connect(member, (2, "hubot"), "ghu_member", None, None).await;
+    let workspace = fixture.workspace_id;
+    assert!(user_token(&fixture.state, &workspace, &member).await.is_ok());
+    let pool = fixture.database.pool();
+    // suspended: the connection stays, but is not used
+    sqlx::query("UPDATE users SET suspended_at = 1 WHERE id = $1").bind(member.to_string()).execute(pool).await.unwrap();
+    assert!(matches!(user_token(&fixture.state, &workspace, &member).await, Err(TokenError::NotConnected)));
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM github_user_connections").fetch_one(pool).await.unwrap();
+    assert_eq!(kept, 1);
+    sqlx::query("UPDATE users SET suspended_at = NULL WHERE id = $1").bind(member.to_string()).execute(pool).await.unwrap();
+    // a guest
+    sqlx::query("UPDATE memberships SET role = 'guest' WHERE user_id = $1").bind(member.to_string()).execute(pool).await.unwrap();
+    assert!(matches!(user_token(&fixture.state, &workspace, &member).await, Err(TokenError::NotConnected)));
+    sqlx::query("UPDATE memberships SET role = 'member' WHERE user_id = $1").bind(member.to_string()).execute(pool).await.unwrap();
+    // an agent's bot user
+    sqlx::query("INSERT INTO agent_bot (id, user_id) VALUES (1, $1)")
+        .bind(member.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(matches!(user_token(&fixture.state, &workspace, &member).await, Err(TokenError::NotConnected)));
+}
+
+#[tokio::test]
+async fn a_finish_from_another_workspace_or_a_state_over_ten_minutes_fails() {
+    let fixture = fixture().await;
+    fixture.seed_app(true).await;
+    fixture.github.with(|state| {
+        state.codes.insert("code-1".into(), (1, "octo".into()));
+    });
+    let state = query_param(&start(&fixture, &fixture.session_cookie).await, "state").unwrap();
+    // the state lives 10 minutes
+    let expires: i64 = sqlx::query_scalar("SELECT expires_at FROM github_user_authorizations")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    let ttl = expires - TimestampMillis::now().as_millis();
+    assert!(ttl > 9 * 60_000 && ttl <= 10 * 60_000, "{ttl}");
+    let back = callback(&fixture, "code-1", &state).await;
+    let token = query_param(&back, "token").unwrap();
+    let other = orbit_platform::Id::new_v7();
+    let response = fixture
+        .send(
+            "POST",
+            &format!("/api/v1/workspaces/{other}/github/me/finish"),
+            &fixture.session_cookie,
+            Some(json!({ "token": token })),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }

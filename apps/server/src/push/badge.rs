@@ -33,9 +33,10 @@ pub async fn count(database: &Database, user_id: Id) -> Result<i64, sqlx::Error>
            AND memberships.user_id = notifications.recipient_user_id AND memberships.role <> 'guest' \
          WHERE notifications.recipient_user_id = $1 AND notifications.read_at IS NULL \
          AND notifications.kind <> 'chat_mentioned' \
-         AND {} AND (notifications.task_id IS NULL OR {})",
+         AND {} AND (notifications.task_id IS NULL OR {}) AND {}",
         notification_reachable_sql(),
-        user_sees_task_sql("notifications.task_id", "notifications.recipient_user_id")
+        user_sees_task_sql("notifications.task_id", "notifications.recipient_user_id"),
+        crate::github::notify::github_notice_visible_sql("notifications"),
     )))
     .bind(user_id.to_string())
     .fetch_one(database.pool())

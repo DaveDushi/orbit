@@ -521,7 +521,7 @@ impl App {
                     app_key,
                 )
                 .with_github_endpoints(github_endpoints)
-                .with_native_redirects(&config.http.dev_native_redirects),
+                .with_app_origin(config.http.app_origin()),
                 imports: ImportState::new(Arc::clone(&identity), notion_imports, cookie_mode),
                 chat,
                 support: crate::support_routes::SupportState::new(

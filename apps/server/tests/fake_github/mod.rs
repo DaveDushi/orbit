@@ -29,6 +29,8 @@ use url::Url;
 
 pub const KEY: [u8; 32] = [7u8; 32];
 pub const ORIGIN: &str = "https://orbit.test";
+/// The phone app's origin (`ORBIT_PUBLIC_APP_URL`).
+pub const APP_ORIGIN: &str = "https://app.orbit.test";
 
 /// What the fake answers and what it saw.
 #[derive(Default)]
@@ -244,7 +246,10 @@ async fn api(State(state): State<Shared>, request: Request<Body>) -> Response {
     let mut state = state.lock().unwrap();
     let query = body["query"].as_str().unwrap_or("").to_owned();
     // REST answers are canned; a token GitHub does not know gets 401 everywhere, as on GitHub.
-    let known = auth.is_empty() || state.tokens.contains_key(auth.strip_prefix("Bearer ").unwrap_or(""));
+    // the app's OAuth client as Basic authentication (token revoke) is always taken
+    let known = auth.is_empty()
+        || auth.starts_with("Basic ")
+        || state.tokens.contains_key(auth.strip_prefix("Bearer ").unwrap_or(""));
     state
         .api_requests
         .push((method.clone(), with_query.clone(), auth, body));
@@ -328,7 +333,7 @@ fn integration_state(
         Some(KEY),
     )
     .with_github_endpoints(GithubEndpoints::local(&github.base))
-    .with_native_redirects(&["exp://127.0.0.1:8081/--/auth/callback".to_owned()])
+    .with_app_origin(Some(APP_ORIGIN))
 }
 
 pub async fn fixture() -> GithubFixture {
@@ -418,13 +423,12 @@ impl GithubFixture {
     pub async fn seed_app(&self, client: bool) {
         let pool = self.database.pool();
         let workspace = self.workspace();
-        sqlx::query("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at, client_id, client_secret_encrypted, callback_origin) VALUES ($1, 77, 'orbit-test', $2, $3, 0, $4, $5, $6)")
+        sqlx::query("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at, client_id, client_secret_encrypted) VALUES ($1, 77, 'orbit-test', $2, $3, 0, $4, $5)")
             .bind(&workspace)
             .bind(encrypt_for_test(&KEY, "private-key"))
             .bind(encrypt_for_test(&KEY, "hook-secret"))
             .bind(client.then_some("Iv1.abc"))
             .bind(client.then(|| encrypt_for_test(&KEY, "s3cret")))
-            .bind(client.then_some(ORIGIN))
             .execute(pool).await.unwrap();
         sqlx::query("INSERT INTO github_installations (installation_id, workspace_id, account_login) VALUES (1234, $1, 'acme')")
             .bind(&workspace).execute(pool).await.unwrap();
@@ -436,6 +440,11 @@ impl GithubFixture {
 
     /// A second member of the workspace (role `member`) and their session cookie.
     pub async fn add_member(&self, email: &str) -> (Id, String) {
+        self.add_member_as(email, "member").await
+    }
+
+    /// A member of the workspace with `role` (`admin`, `member` or `guest`) and their session cookie.
+    pub async fn add_member_as(&self, email: &str, role: &str) -> (Id, String) {
         let member_id = Id::new_v7();
         let now = TimestampMillis::now();
         sqlx::query(
@@ -452,11 +461,12 @@ impl GithubFixture {
         .unwrap();
         sqlx::query(
             "INSERT INTO memberships (id, workspace_id, user_id, role, version, created_at, updated_at) \
-             VALUES ($1, $2, $3, 'member', 0, $4, $5)",
+             VALUES ($1, $2, $3, $4, 0, $5, $6)",
         )
         .bind(Id::new_v7().to_string())
         .bind(self.workspace())
         .bind(member_id.to_string())
+        .bind(role)
         .bind(now.as_millis())
         .bind(now.as_millis())
         .execute(self.database.pool())

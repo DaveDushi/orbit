@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { confirmAction } from '@/components/common/confirmAction'
 import { githubMessage, useDeleteBranch, useMerge, useRefreshPull } from '@/features/pulls/api'
 
 const LABEL: Record<MergeMethod, string> = { merge: 'Create a merge commit', squash: 'Squash and merge', rebase: 'Rebase and merge' }
@@ -40,19 +41,29 @@ export function MergeButton({ workspaceId, pullRef, pull }: { workspaceId: strin
       onSuccess: () => {
         setConfirming(false)
         toast.success('Merged', {
-          action: { label: 'Delete branch', onClick: () => deleteBranch.mutate(undefined, {
-            onSuccess: () => toast(`Deleted ${pull.head_ref}`),
-            onError: (error) => toast.error(githubMessage(error, 'GitHub did not delete the branch.')),
-          }) },
+          action: { label: 'Delete branch', onClick: () => void removeBranch() },
         })
       },
     })
   }
+  const removeBranch = async () => {
+    const confirmed = await confirmAction({
+      title: `Delete the branch ${pull.head_ref}?`,
+      description: 'GitHub deletes the branch of this merged pull request. You can restore it on GitHub.',
+      confirmLabel: 'Delete branch',
+      danger: true,
+    })
+    if (!confirmed) return
+    deleteBranch.mutate(undefined, {
+      onSuccess: () => toast(`Deleted ${pull.head_ref}`),
+      onError: (error) => toast.error(githubMessage(error, 'GitHub did not delete the branch.')),
+    })
+  }
   const start = () => {
     if (!method) return
-    // rebase merges at once; merge and squash let the member edit the commit first
-    if (method === 'rebase') run(method)
-    else { setCommit(method === 'squash' ? squashDefaults(pull) : { title: `Merge pull request #${pull.number} from ${pull.head_ref}`, message: pull.title }); setConfirming(true) }
+    // every merge asks first; merge and squash let the member edit the commit there
+    if (method !== 'rebase') setCommit(method === 'squash' ? squashDefaults(pull) : { title: `Merge pull request #${pull.number} from ${pull.head_ref}`, message: pull.title })
+    setConfirming(true)
   }
   const others = pull.merge.methods.filter((item): item is MergeMethod => item !== method && (item === 'merge' || item === 'squash' || item === 'rebase'))
   return <div className="flex flex-col items-end gap-1">
@@ -76,17 +87,19 @@ export function MergeButton({ workspaceId, pullRef, pull }: { workspaceId: strin
           <DialogTitle>{method ? LABEL[method] : 'Merge'}</DialogTitle>
           <DialogDescription>Merge {pull.head_ref} into {pull.base_ref}.</DialogDescription>
         </DialogHeader>
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Commit title
-          <Input value={commit.title} onChange={(event) => setCommit({ ...commit, title: event.target.value })} />
-        </label>
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Commit message
-          <Textarea value={commit.message} onChange={(event) => setCommit({ ...commit, message: event.target.value })} className="min-h-28" />
-        </label>
+        {method === 'rebase' ? null : <>
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Commit title
+            <Input value={commit.title} onChange={(event) => setCommit({ ...commit, title: event.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Commit message
+            <Textarea value={commit.message} onChange={(event) => setCommit({ ...commit, message: event.target.value })} className="min-h-28" />
+          </label>
+        </>}
         {merge.isError ? <p role="alert" className="text-xs text-destructive">{headChanged ? 'New commits were pushed. Refresh before you merge.' : githubMessage(merge.error, 'GitHub did not merge. Try again.')}</p> : null}
         <DialogFooter>
           {headChanged ? <Button variant="outline" className="mr-auto" onClick={refresh}>Refresh</Button> : null}
           <Button variant="outline" onClick={() => setConfirming(false)}>Cancel</Button>
-          <Button aria-label={`Confirm ${method ? LABEL[method].toLowerCase() : 'merge'}`} disabled={!commit.title.trim() || merge.isPending} onClick={() => method && run(method)}>{method ? BUTTON[method] : 'Merge'}</Button>
+          <Button aria-label={`Confirm ${method ? LABEL[method].toLowerCase() : 'merge'}`} disabled={(method !== 'rebase' && !commit.title.trim()) || merge.isPending} onClick={() => method && run(method)}>{method ? BUTTON[method] : 'Merge'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

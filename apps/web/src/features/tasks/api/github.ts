@@ -39,11 +39,11 @@ export function useStartGithubManifest(workspaceId: string) {
   })
 }
 
-/** Upgrades an app from before PR review in place with the OAuth client from its settings on GitHub. */
+/** Saves the App's OAuth client: upgrades an App from before PR review in place, or (`replace`) swaps the stored one. */
 export function useSaveGithubAppClient(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (body: { client_id: string; client_secret: string }) => {
+    mutationFn: async (body: { client_id: string; client_secret: string; replace?: boolean }) => {
       await saveGithubAppClient({ client: apiClient, path: { workspace_id: workspaceId }, body, throwOnError: true })
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.workspace(workspaceId) }),

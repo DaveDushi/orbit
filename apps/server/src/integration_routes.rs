@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use hmac::{Hmac, Mac};
-use orbit_domain::Permission;
+use orbit_domain::{Permission, WorkspaceRole};
 use orbit_platform::{Flag, Id, Problem, RequestId, Row, TimestampMillis, generate_opaque_token};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -35,7 +35,6 @@ use crate::repositories::project_access::user_sees_project_sql;
 use crate::repositories::tasks::{
     DiscordTask, GithubLabel, GithubWorkItem, TaskError, TaskRecord, TaskRepository,
 };
-use crate::sign_in_providers::NativeRedirects;
 use crate::secret_box::{
     decrypt_secret as decrypt_github_secret, encrypt_secret as encrypt_github_secret,
 };
@@ -78,7 +77,8 @@ pub struct IntegrationState {
     tokens: Arc<ApiTokenRepository>,
     tasks: Arc<TaskRepository>,
     github_settings: Option<GithubSettings>,
-    native_redirects: Arc<NativeRedirects>,
+    /// The phone app's origin (`ORBIT_PUBLIC_APP_URL`): its GitHub connection returns there.
+    app_origin: Option<String>,
     refresh_locks: RefreshLocks,
 }
 
@@ -99,7 +99,7 @@ impl IntegrationState {
             tokens,
             tasks,
             github_settings: None,
-            native_redirects: Arc::default(),
+            app_origin: None,
             refresh_locks: RefreshLocks::default(),
         }
     }
@@ -133,10 +133,10 @@ impl IntegrationState {
         self
     }
 
-    /// Return URLs the mobile app may use besides `orbit://auth/callback` (`ORBIT_DEV_NATIVE_REDIRECTS`).
+    /// The phone app's origin (`ORBIT_PUBLIC_APP_URL`), the second OAuth callback origin of the GitHub App.
     #[must_use]
-    pub fn with_native_redirects(mut self, redirects: &[String]) -> Self {
-        self.native_redirects = Arc::new(NativeRedirects::new(redirects));
+    pub fn with_app_origin(mut self, origin: Option<&str>) -> Self {
+        self.app_origin = origin.map(|origin| origin.trim_end_matches('/').to_owned());
         self
     }
 
@@ -172,8 +172,29 @@ impl IntegrationState {
         github_session_user(self, headers, request_id).await
     }
 
-    pub(crate) fn native_redirect_allowed(&self, url: &str) -> bool {
-        self.native_redirects.allows(url)
+    /// The one return URL of the phone app (its sign-in redirect URI).
+    pub(crate) fn native_redirect_allowed(url: &str) -> bool {
+        url == "orbit://auth/callback"
+    }
+
+    /// The origin of the OAuth callback URL for a connect flow of `client` (`web` or `mobile`), from configuration
+    /// only, never from the request: the phone app returns on `ORBIT_PUBLIC_APP_URL` when it is set (the public
+    /// origin can be behind a login gateway that the system browser of a phone cannot pass).
+    pub(crate) fn callback_origin(&self, client: &str) -> String {
+        match (client, &self.app_origin) {
+            ("mobile", Some(origin)) => origin.clone(),
+            _ => self.public_origin().trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// Every OAuth callback URL the GitHub App must list.
+    pub(crate) fn callback_urls(&self) -> Vec<String> {
+        let mut urls = vec![crate::github_user_routes::callback_url(self.public_origin())];
+        if let Some(origin) = &self.app_origin {
+            urls.push(crate::github_user_routes::callback_url(origin));
+        }
+        urls.dedup();
+        urls
     }
 
     pub(crate) fn refresh_lock(&self, workspace: &Id, user: &Id) -> Arc<tokio::sync::Mutex<()>> {
@@ -309,7 +330,7 @@ pub struct GithubProjectSettings {
     repositories: Vec<GithubRepositoryOption>,
     can_manage: bool,
     key_configured: bool,
-    /// The app is from before PR review (no OAuth client): an admin must upgrade or re-create it.
+    /// The app has no OAuth client yet (an App from before PR review): an owner or admin upgrades it in place.
     needs_recreate: bool,
 }
 
@@ -317,12 +338,16 @@ pub struct GithubProjectSettings {
 pub struct GithubWorkspaceSettings {
     /// The projects with a connected repository that the member sees (for their pull request lists).
     connected_projects: Vec<String>,
+    /// The caller is an owner or admin: only they save or replace the OAuth client.
+    can_manage_client: bool,
+    /// The OAuth callback URLs the App must list on GitHub (from this server's configuration).
+    callback_urls: Vec<String>,
     app_slug: Option<String>,
     install_url: Option<String>,
     repositories: Vec<GithubRepositoryOption>,
     can_manage: bool,
     key_configured: bool,
-    /// The app is from before PR review (no OAuth client): an admin must upgrade or re-create it.
+    /// The app has no OAuth client yet (an App from before PR review): an owner or admin upgrades it in place.
     needs_recreate: bool,
 }
 
@@ -338,6 +363,8 @@ pub struct GithubManifestStart {
 pub struct GithubAppClientBody {
     client_id: String,
     client_secret: String,
+    /// Replace a stored client: every member's GitHub connection ends.
+    replace: Option<bool>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -522,9 +549,13 @@ pub(crate) async fn github_workspace_settings(
     request_id: Option<Extension<RequestId>>,
 ) -> Result<Json<GithubWorkspaceSettings>, ApiError> {
     let id = request_id.as_ref().map(|Extension(id)| id);
-    let (_, can_manage) = github_workspace_access(&state, &headers, &workspace, id).await?;
+    let (workspace_id, can_manage) = github_workspace_access(&state, &headers, &workspace, id).await?;
     let user = github_session_user(&state, &headers, id).await?;
     let (app, needs_recreate) = github_app_slug(&state, &workspace, id).await?;
+    let can_manage_client = membership::actor(state.tasks.database().pool(), workspace_id, user)
+        .await
+        .map_err(|error| ApiError::internal(id).cause(error))?
+        .is_some_and(|actor| matches!(actor.role, WorkspaceRole::Owner | WorkspaceRole::Admin));
     let connected_projects: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT c.project_id FROM github_project_connections c JOIN projects p ON p.id = c.project_id \
          WHERE c.workspace_id = $1 AND p.deleted_at IS NULL AND {} ORDER BY c.project_id",
@@ -538,6 +569,8 @@ pub(crate) async fn github_workspace_settings(
     Ok(Json(GithubWorkspaceSettings {
         connected_projects,
         needs_recreate,
+        can_manage_client,
+        callback_urls: state.callback_urls(),
         install_url: app
             .as_ref()
             .map(|slug| format!("https://github.com/apps/{slug}/installations/new")),
@@ -787,8 +820,10 @@ pub(crate) async fn start_github_manifest(
             id,
         ));
     }
-    let (app, needs_recreate) = github_app_slug(&state, &workspace, id).await?;
-    if app.is_some() && !needs_recreate {
+    // An existing App is changed in place on GitHub (and its OAuth client saved here), never replaced: replacing it
+    // would drop its installations and project connections and stop the task sync.
+    let (app, _) = github_app_slug(&state, &workspace, id).await?;
+    if app.is_some() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "github_app_exists",
@@ -821,7 +856,7 @@ pub(crate) async fn start_github_manifest(
             "hook_attributes": { "url": format!("{origin}/api/v1/integrations/github/webhook"), "active": true },
             "redirect_url": format!("{origin}/api/v1/integrations/github/manifest/callback"),
             "setup_url": format!("{origin}/settings/github?workspace={workspace}&github=installed"),
-            "callback_urls": [crate::github_user_routes::callback_url(&origin)],
+            "callback_urls": state.callback_urls(),
             "public": false,
             "default_permissions": {
                 "issues": "write", "pull_requests": "write", "contents": "write",
@@ -835,8 +870,11 @@ pub(crate) async fn start_github_manifest(
     }))
 }
 
-/// Upgrades an app from before PR review in place: the admin gives the OAuth client from the app's settings on
-/// GitHub, so the installations and project connections stay.
+/// Saves the OAuth client of the workspace's GitHub App (Client ID and a client secret from the App's settings on
+/// GitHub). An App from before PR review is upgraded in place: its installations and project connections stay.
+/// `replace` swaps a stored client (a lost or leaked secret): every member's GitHub connection ends then, because
+/// their tokens belong to the old client. Owners and admins only, not a custom role with `integrations.manage`:
+/// the client secret lets its holder act as the App for every member who connects.
 #[utoipa::path(put, path = "/api/v1/workspaces/{workspace_id}/github/client", params(("workspace_id" = String, Path)), request_body = GithubAppClientBody, responses((status = 204, description = "OAuth client saved")))]
 pub(crate) async fn save_github_app_client(
     State(state): State<IntegrationState>,
@@ -848,9 +886,7 @@ pub(crate) async fn save_github_app_client(
     let id = request_id.as_ref().map(|Extension(id)| id);
     let settings = github_settings_context(&state, id)?;
     let key = app_key(settings, id)?;
-    let (_, can_manage) = github_workspace_access(&state, &headers, &workspace, id).await?;
-    require_github_manager(can_manage, id)?;
-    let origin = github_registration_origin(settings, &headers, id)?;
+    let (workspace_id, user) = github_owner_or_admin(&state, &headers, &workspace, id).await?;
     let client_id = body.client_id.trim();
     let client_secret = body.client_secret.trim();
     let token = |value: &str, max: usize| {
@@ -869,31 +905,102 @@ pub(crate) async fn save_github_app_client(
             id,
         ));
     }
+    let replace = body.replace.unwrap_or(false);
+    // Read before the transaction: the old client and the members' tokens, to revoke them on GitHub after the commit.
+    let revoke = if replace {
+        crate::github::user_tokens::workspace_tokens(&state, &workspace_id)
+            .await
+            .unwrap_or_default()
+    } else {
+        None
+    };
     let secret = encrypt_github_secret(&key, client_secret)
         .map_err(|()| ApiError::internal(id).cause("could not encrypt the secret"))?;
     let mut tx = state
         .tasks
         .database()
-        .immediate_transaction()
+        .workspace_transaction(workspace_id)
         .await
         .map_err(|error| ApiError::internal(id).cause(error))?;
-    let updated = sqlx::query("UPDATE github_apps SET client_id = $1, client_secret_encrypted = $2, callback_origin = $3 WHERE workspace_id = $4 AND client_id IS NULL")
-        .bind(client_id).bind(secret).bind(&origin).bind(&workspace)
-        .execute(&mut *tx).await.map_err(|error| ApiError::internal(id).cause(error))?;
+    let condition = if replace { "client_id IS NOT NULL" } else { "client_id IS NULL" };
+    let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE github_apps SET client_id = $1, client_secret_encrypted = $2 WHERE workspace_id = $3 AND {condition}"
+    )))
+    .bind(client_id)
+    .bind(secret)
+    .bind(&workspace)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| ApiError::internal(id).cause(error))?;
     if updated.rows_affected() != 1 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "github_client_not_needed",
-            "No upgrade needed",
-            "This workspace has no GitHub App from an older Orbit version.",
-            id,
-        ));
+        let (code, title, detail) = if replace {
+            ("github_client_missing", "Nothing to replace", "This workspace's GitHub App has no OAuth client yet. Save one first.")
+        } else {
+            ("github_client_exists", "OAuth client saved already", "This workspace's GitHub App has an OAuth client. Replace it to use a new one.")
+        };
+        return Err(ApiError::new(StatusCode::CONFLICT, code, title, detail, id));
     }
-    record_github_change(&mut tx, &workspace, "github.app.upgraded", id).await?;
+    let mut disconnected = 0;
+    if replace {
+        disconnected = sqlx::query("DELETE FROM github_user_connections WHERE workspace_id = $1")
+            .bind(&workspace)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ApiError::internal(id).cause(error))?
+            .rows_affected();
+        sqlx::query("DELETE FROM github_user_authorizations WHERE workspace_id = $1")
+            .bind(&workspace)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ApiError::internal(id).cause(error))?;
+    }
+    audit::record(
+        &mut tx,
+        workspace_id,
+        Some(user),
+        if replace { "github.app.client_replaced" } else { "github.app.upgraded" },
+        AuditOutcome::Success,
+        "github",
+        None,
+        id.map_or("github-client", RequestId::as_str),
+        // never the secret: only how many members lost their connection
+        serde_json::json!({ "disconnected_members": disconnected }),
+        TimestampMillis::now(),
+    )
+    .await
+    .map_err(|error| ApiError::internal(id).cause(error))?;
     tx.commit()
         .await
         .map_err(|error| ApiError::internal(id).cause(error))?;
+    if let (Some(revoke), Some(github)) = (revoke, state.github_client().cloned()) {
+        tokio::spawn(async move { revoke.revoke_all(&github).await });
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The caller as an owner or admin of the workspace. A custom role's `integrations.manage` is not enough for the
+/// GitHub App's OAuth client.
+async fn github_owner_or_admin(
+    state: &IntegrationState,
+    headers: &HeaderMap,
+    workspace: &str,
+    request_id: Option<&RequestId>,
+) -> Result<(Id, Id), ApiError> {
+    let (workspace_id, _) = github_workspace_access(state, headers, workspace, request_id).await?;
+    let user = github_session_user(state, headers, request_id).await?;
+    let actor = membership::actor(state.tasks.database().pool(), workspace_id, user)
+        .await
+        .map_err(|error| ApiError::internal(request_id).cause(error))?;
+    if actor.is_some_and(|actor| matches!(actor.role, WorkspaceRole::Owner | WorkspaceRole::Admin)) {
+        return Ok((workspace_id, user));
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "github_owner_required",
+        "Owner or admin required",
+        "Only a workspace owner or admin can change the GitHub App's OAuth client.",
+        request_id,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -989,7 +1096,7 @@ pub(crate) async fn github_manifest_callback(
     } else {
         registered_origin.as_str()
     };
-    store_github_app(&state, &workspace, &hash, &key, &app, return_origin, id).await?;
+    store_github_app(&state, &workspace, &hash, &key, &app, id).await?;
     Ok(Redirect::to(&format!(
         "{}/settings/github?workspace={workspace}&github=registered",
         return_origin.trim_end_matches('/')
@@ -1002,7 +1109,6 @@ async fn store_github_app(
     hash: &[u8; 32],
     key: &[u8; 32],
     app: &GithubManifestConversion,
-    callback_origin: &str,
     id: Option<&RequestId>,
 ) -> Result<(), ApiError> {
     if app.id <= 0 || app.slug.is_empty() || app.pem.is_empty() || app.webhook_secret.is_empty() {
@@ -1037,16 +1143,9 @@ async fn store_github_app(
             id,
         ));
     }
-    // Re-creating an app from before PR review replaces it; the cascade drops its installations, repository
-    // links, project connections and member connections (all tied to the old app).
-    sqlx::query("DELETE FROM github_apps WHERE workspace_id = $1 AND client_id IS NULL")
-        .bind(workspace)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal(id))?;
-    let inserted = sqlx::query("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at, client_id, client_secret_encrypted, callback_origin) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
+    let inserted = sqlx::query("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at, client_id, client_secret_encrypted) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
         .bind(workspace).bind(app.id).bind(&app.slug).bind(pem).bind(secret).bind(TimestampMillis::now().as_millis())
-        .bind(app.client_id.as_deref().filter(|_| client_secret.is_some())).bind(client_secret).bind(callback_origin)
+        .bind(app.client_id.as_deref().filter(|_| client_secret.is_some())).bind(client_secret)
         .execute(&mut *tx).await;
     match inserted {
         Ok(_) => {}
@@ -2044,7 +2143,6 @@ mod tests {
                 &hash,
                 &[7u8; 32],
                 &app,
-                "https://orbit.test",
                 None
             )
             .await

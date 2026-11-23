@@ -48,7 +48,23 @@ test('new commits during the merge ask for a refresh', async () => {
   serve(() => problem(409, 'pull_head_changed'))
   const view = renderWithWorkspace(<MergeButton workspaceId="workspace-1" pullRef={ref} pull={{ ...pull, merge: { ...pull.merge, methods: ['rebase'], default_method: null } }} />)
   await userEvent.click(view.getByRole('button', { name: 'Rebase and merge' }))
+  await userEvent.click(await view.findByRole('button', { name: 'Confirm rebase and merge' }))
   expect(await view.findByText('New commits were pushed. Refresh before you merge.')).toBeTruthy()
+})
+
+test('every merge asks first, a rebase too', async () => {
+  const sent: unknown[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const request = input as Request
+    if (request.method === 'POST') sent.push(await request.json())
+    return Response.json({ sha: 'm1' })
+  }) as typeof fetch
+  const view = renderWithWorkspace(<MergeButton workspaceId="workspace-1" pullRef={ref} pull={{ ...pull, merge: { ...pull.merge, methods: ['rebase'], default_method: null } }} />)
+  await userEvent.click(view.getByRole('button', { name: 'Rebase and merge' }))
+  await view.findByRole('button', { name: 'Confirm rebase and merge' })
+  expect(sent).toEqual([])
+  await userEvent.click(view.getByRole('button', { name: 'Confirm rebase and merge' }))
+  await waitFor(() => expect(sent).toEqual([{ method: 'rebase', expected_head_sha: 'h1' }]))
 })
 
 test('a blocked pull request cannot be merged and says why', () => {
@@ -74,6 +90,7 @@ test('after new commits, Refresh loads the pull request again and clears the mes
   }) as typeof fetch
   const view = renderWithWorkspace(<MergeButton workspaceId="workspace-1" pullRef={ref} pull={{ ...pull, merge: { ...pull.merge, methods: ['rebase'], default_method: null } }} />)
   await userEvent.click(view.getByRole('button', { name: 'Rebase and merge' }))
+  await userEvent.click(await view.findByRole('button', { name: 'Confirm rebase and merge' }))
   await userEvent.click(await view.findByRole('button', { name: 'Refresh' }))
   await waitFor(() => expect(view.queryAllByText('New commits were pushed. Refresh before you merge.').length).toBe(0))
   expect(gets).toBeGreaterThanOrEqual(0)

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { finishResult, githubReturn } from './github-api'
-import { pushRoute } from './push-route'
+import { appPathOf } from './push'
 
 test('reads where GitHub sent the app back', () => {
   expect(githubReturn('orbit://auth/callback?github=finish&token=t1')).toEqual({ kind: 'finish', token: 't1' })
@@ -18,7 +18,9 @@ test('maps the finish problems to outcomes', () => {
   expect(finishResult(undefined)).toBe('failed')
 })
 
-test('the web GitHub account page opens the app GitHub account screen', () => {
-  expect(pushRoute('/profile/github')).toBe('/settings/github-account')
-  expect(pushRoute('/settings/github')).toBe('/settings')
+test('push URLs open the GitHub account screen and pull requests', () => {
+  expect(appPathOf('/profile/github')).toBe('/settings/github-account')
+  expect(appPathOf('/activity?workspace=w1&pr=acme/repo/12')).toBe('/pulls/acme/repo/12')
+  expect(appPathOf('/activity?workspace=w1&pr=acme/repo')).toBe('/activity')
+  expect(appPathOf('/activity?workspace=w1')).toBe('/activity')
 })

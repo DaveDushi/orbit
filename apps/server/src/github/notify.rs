@@ -5,8 +5,23 @@
 use orbit_platform::{Id, TimestampMillis};
 use serde_json::Value;
 
+use crate::github::user_tokens::github_person_sql;
 use crate::integration_routes::IntegrationState;
 use crate::repositories::project_access::user_sees_project_sql;
+
+/// SQL condition: the notice `notification` (an alias of `notifications`) about a pull request is still for its
+/// recipient: they may use GitHub here (no guest, suspended member or bot) and see a project connected to its
+/// repository. Other notices pass.
+#[must_use]
+pub(crate) fn github_notice_visible_sql(notification: &str) -> String {
+    format!(
+        "({notification}.github_repository IS NULL OR ({person} AND EXISTS (SELECT 1 FROM github_project_connections gc \
+         JOIN projects gp ON gp.id = gc.project_id WHERE gc.workspace_id = {notification}.workspace_id \
+         AND lower(gc.repository) = {notification}.github_repository AND gp.deleted_at IS NULL AND {sees})))",
+        person = github_person_sql(&format!("{notification}.workspace_id"), &format!("{notification}.recipient_user_id")),
+        sees = user_sees_project_sql("gp.id", &format!("{notification}.recipient_user_id")),
+    )
+}
 
 /// One notice to write.
 struct Notice<'a> {
@@ -94,14 +109,17 @@ pub async fn notify_pull_event(state: &IntegrationState, workspace: &Id, event: 
             .fetch_optional(pool)
     };
     let Some(recipient) = member(notice.recipient_github_id).await? else { return Ok(()) };
+    // the actor is the member who connected that GitHub account, else only its login
     let actor = match notice.actor_github_id {
         Some(id) => member(id).await?,
         None => None,
     };
+    let actor_login: String = notice.actor_login.chars().take(100).collect();
     let sees: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM github_project_connections c JOIN projects p ON p.id = c.project_id \
-         WHERE c.workspace_id = $1 AND lower(c.repository) = $2 AND p.deleted_at IS NULL AND {}",
-        user_sees_project_sql("p.id", "$3")
+         WHERE c.workspace_id = $1 AND lower(c.repository) = $2 AND p.deleted_at IS NULL AND {} AND {}",
+        user_sees_project_sql("p.id", "$3"),
+        github_person_sql("$1", "$3"),
     )))
     .bind(workspace.to_string())
     .bind(&repository)
@@ -111,36 +129,37 @@ pub async fn notify_pull_event(state: &IntegrationState, workspace: &Id, event: 
     if sees == 0 {
         return Ok(());
     }
-    let mut tx = state.database().immediate_transaction().await?;
-    sqlx::query(
-        "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, dedupe_key, created_at, \
-         github_repository, github_pull_number, github_actor_login, github_review_state) \
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 \
-         WHERE EXISTS (SELECT 1 FROM memberships WHERE workspace_id = $12 AND user_id = $13) \
+    // one atomic statement: the recipient is checked again where the row is written
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, actor_github_login, kind, \
+         dedupe_key, created_at, github_repository, github_pull_number, github_review_state) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 WHERE {} \
          ON CONFLICT (dedupe_key) DO NOTHING",
-    )
+        github_person_sql("$12", "$13")
+    )))
     .bind(Id::new_v7().to_string())
     .bind(workspace.to_string())
     .bind(&recipient)
-    // the actor column needs an Orbit user: the recipient stands in for a GitHub account without one
-    .bind(actor.as_deref().unwrap_or(&recipient))
+    // exactly one of the two: a member, or the GitHub login of someone without an Orbit account here
+    .bind(actor.as_deref())
+    .bind(if actor.is_some() { None } else { Some(actor_login.as_str()) })
     .bind(notice.kind)
     // `dedupe_key` is unique across workspaces; two workspaces can connect the same repository
     .bind(format!("{workspace}:{}", notice.dedupe_key))
     .bind(TimestampMillis::now().as_millis())
     .bind(&repository)
     .bind(number)
-    .bind(notice.actor_login)
     .bind(notice.review_state.as_deref())
     .bind(workspace.to_string())
     .bind(&recipient)
-    .execute(&mut *tx)
+    .execute(pool)
     .await?;
-    tx.commit().await
+    Ok(())
 }
 
-/// The pull requests a webhook delivery changes for an open viewer: `owner/repo#n`, lower-case. Check runs are left
-/// out: their check suite reports the same change once, not once for each CI job.
+/// The pull requests a webhook delivery changes for an open viewer: `owner/repo#n`, lower-case. CI events
+/// (`check_suite`, `check_run`, `status`) are left out: they can be very frequent, so they write no row; an open viewer
+/// shows new checks on its next refresh.
 #[must_use]
 pub fn changed_pulls(event: &str, payload: &Value) -> Vec<String> {
     let Some(repository) = payload["repository"]["full_name"].as_str().map(str::to_lowercase) else { return Vec::new() };
@@ -150,7 +169,6 @@ pub fn changed_pulls(event: &str, payload: &Value) -> Vec<String> {
         | ("pull_request_review", _)
         | ("pull_request_review_comment", _)
         | ("pull_request_review_thread", _) => payload["pull_request"]["number"].as_i64().into_iter().collect(),
-        ("check_suite", "completed") => payload["check_suite"]["pull_requests"].as_array().map(|list| list.iter().filter_map(|pull| pull["number"].as_i64()).collect()).unwrap_or_default(),
         _ => Vec::new(),
     };
     numbers.into_iter().take(20).map(|number| format!("{repository}#{number}")).collect()
@@ -168,7 +186,7 @@ pub async fn record_pull_changes(state: &IntegrationState, workspace: &Id, pulls
     if connected == 0 {
         return Ok(());
     }
-    let mut tx = state.database().immediate_transaction().await?;
+    let mut tx = state.database().workspace_transaction(*workspace).await?;
     for pull in pulls {
         crate::audit::record(
             &mut tx,

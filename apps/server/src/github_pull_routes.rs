@@ -554,8 +554,20 @@ pub(crate) async fn merge_github_pull(
     if !matches!(body.method.as_str(), "merge" | "squash" | "rebase") || !sha_ok {
         return Err(unprocessable("invalid_merge", "Invalid merge", "Choose merge, squash or rebase.", id));
     }
+    // the member's own token: GitHub merges only if both the App and this person may write the repository, and only
+    // at the head commit the member saw (`sha`)
     match reviews::merge(&github(&state, id)?, &access.token.token, &access.pull, &body).await {
-        Ok(result) => Ok(Json(result)),
+        Ok(result) => {
+            let details = serde_json::json!({
+                "repository": access.pull.repository(),
+                "number": access.pull.number,
+                "method": body.method,
+                "head_sha": body.expected_head_sha,
+                "merge_sha": result.sha,
+            });
+            audit_pull(&state, &access, "github.pull.merged", details, id).await?;
+            Ok(Json(result))
+        }
         Err(GithubError::Conflict(_)) => Err(ApiError::new(StatusCode::CONFLICT, "pull_head_changed", "New commits", "New commits were pushed. Refresh before you merge.", id)),
         Err(GithubError::MethodNotAllowed(message)) => Err(unprocessable("merge_blocked", "Cannot merge", &format!("GitHub says: {message}"), id)),
         Err(error) => Err(github_failed(&state, &access, error, id).await),
@@ -572,8 +584,43 @@ pub(crate) async fn delete_github_pull_branch(
     let id = request_id(request.as_ref());
     let access = pull_access(&state, &headers, &workspace, &owner, &repo, number, id).await?;
     match reviews::delete_branch(&github(&state, id)?, &access.token.token, &access.pull).await {
-        Ok(true) => Ok(StatusCode::NO_CONTENT),
+        Ok(true) => {
+            let details = serde_json::json!({ "repository": access.pull.repository(), "number": access.pull.number });
+            audit_pull(&state, &access, "github.pull.branch_deleted", details, id).await?;
+            Ok(StatusCode::NO_CONTENT)
+        }
         Ok(false) => Err(unprocessable("branch_not_deletable", "Branch stays", "Only the branch of a merged pull request in this repository can be deleted here.", id)),
         Err(error) => Err(github_failed(&state, &access, error, id).await),
     }
+}
+
+/// An audit entry for a write the member did on GitHub through Orbit (merge, branch delete). It is written after
+/// GitHub answered: no network call inside a write transaction.
+async fn audit_pull(
+    state: &IntegrationState,
+    access: &PullAccess,
+    action: &str,
+    details: serde_json::Value,
+    request_id: Option<&RequestId>,
+) -> Result<(), ApiError> {
+    let mut tx = state
+        .database()
+        .workspace_transaction(access.workspace)
+        .await
+        .map_err(|_| ApiError::internal(request_id))?;
+    crate::audit::record(
+        &mut tx,
+        access.workspace,
+        Some(access.user),
+        action,
+        crate::audit::AuditOutcome::Success,
+        "github_pull_request",
+        None,
+        request_id.map_or("github-pull", RequestId::as_str),
+        details,
+        orbit_platform::TimestampMillis::now(),
+    )
+    .await
+    .map_err(|_| ApiError::internal(request_id))?;
+    tx.commit().await.map_err(|_| ApiError::internal(request_id))
 }

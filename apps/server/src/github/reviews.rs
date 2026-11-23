@@ -330,7 +330,9 @@ pub async fn delete_branch(github: &GithubClient, token: &str, pull: &PullRef) -
         .await?;
     let same_repo = reply["head"]["repo"]["full_name"].as_str().map(str::to_lowercase) == reply["base"]["repo"]["full_name"].as_str().map(str::to_lowercase);
     let branch = reply["head"]["ref"].as_str().unwrap_or_default();
-    if reply["merged"] != true || !same_repo || branch.is_empty() {
+    // a git ref name has no `.` or `..` part, but the name comes over the network: never let it leave `refs/heads`
+    let odd = branch.split('/').any(|part| part.is_empty() || part == "." || part == "..");
+    if reply["merged"] != true || !same_repo || branch.is_empty() || odd {
         return Ok(false);
     }
     let encoded: Vec<String> = branch

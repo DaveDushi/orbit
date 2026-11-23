@@ -45,3 +45,55 @@ A labeled pull request creates its own Orbit task, with its GitHub title, body, 
 If you delete a linked task in Orbit, the next GitHub event with the project label restores that same task and applies the current GitHub title, body, and status. An event without the label keeps the task deleted and pauses sync.
 
 GitHub App registration uses the [GitHub App manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest). GitHub sends signed events as described in its [webhook validation guide](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries). App installation is described in [GitHub's installation guide](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app).
+
+## Pull request review
+
+Members read and review the pull requests of a project's repository in Orbit: the list (**Tasks → project → Pull requests**), the viewer with the diff (it opens over the current page), line comments, reviews, **Merge** and the delete of a merged branch. The iPhone app has the same screens. Each member connects their own GitHub account first (**Account settings → GitHub**). Orbit then acts with that person's GitHub token, so GitHub allows only what this person may do on GitHub.
+
+Access is checked twice. First Orbit: the member must see a project that is connected to the repository (private projects too), and must be a member who may use GitHub: guests, suspended members and agents' bot users are refused, also for notices, chat cards and live refresh. Then GitHub: the person's token must be able to read or change the pull request. A suspended member's connection stays but is not used; a member who leaves loses it.
+
+### Which token each GitHub call uses
+
+| Call | Token |
+| --- | --- |
+| Task, comment and label sync (issues and pull requests, webhooks, comments that Orbit posts) | The workspace App's **installation token**, as before. Nothing else uses it. |
+| PR list, pull request, files, contents, merge base, review threads, conversation, viewed files | The member's **user-to-server token** |
+| Line comments, replies, edits, deletes, resolve threads, submit or discard a review | The member's user-to-server token |
+| **Merge** (`PUT /repos/{owner}/{repo}/pulls/{number}/merge`) | The member's user-to-server token. GitHub allows it only if the App has **Contents: write** and the person has write access to the repository (a user token gets the intersection of both). Orbit sends the head commit that the person saw (`sha`); after new commits GitHub refuses the merge and Orbit asks to refresh. Orbit asks for a confirmation and writes an audit entry (`github.pull.merged`). |
+| **Delete a merged branch** (`DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}`) | The member's user-to-server token; only the head branch of a merged pull request in the same repository. Audit entry `github.pull.branch_deleted`. |
+| Connect (`/login/oauth/authorize` with PKCE, `/login/oauth/access_token`) and token renewal | The App's OAuth client (Client ID and client secret) |
+| Disconnect (`DELETE /applications/{client_id}/token`) | The App's OAuth client, to revoke the member's token |
+
+GitHub references: [permissions of each endpoint for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps), [merge a pull request](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request), [delete a reference](https://docs.github.com/en/rest/git/refs#delete-a-reference), [user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user), [revoke an app token](https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-token). Orbit calls only `https://github.com` and `https://api.github.com`; owner, repository and file names never leave the API root.
+
+No agent, MCP tool, API token, sandbox or routine can use a person's GitHub token: every route with a `github` path segment is closed to agent sessions, and API tokens have no GitHub routes. Pull request text is shown as untrusted data: Markdown without raw HTML, and Donna does not read it.
+
+### Secrets
+
+The App private key, the webhook secret, the OAuth client secret and every member token are encrypted with `ORBIT_APP_KEY` (ChaCha20-Poly1305) in the database. They are never in API answers, logs, error text, audit details or exports. A member's token is deleted when they disconnect (and revoked on GitHub) or leave the workspace.
+
+### The App's settings on GitHub
+
+A new App gets these from the manifest: permissions **Issues: Read and write**, **Pull requests: Read and write**, **Contents: Read and write**, **Checks: Read**, **Commit statuses: Read**, **Metadata: Read**; events **Issues**, **Issue comment**, **Pull request**, **Pull request review**, **Pull request review comment**, **Pull request review thread**, **Check suite**, **Check run**, **Status**; and the OAuth callback URL `/api/v1/integrations/github/user/callback` on `ORBIT_PUBLIC_ORIGIN` and, when set, on `ORBIT_PUBLIC_APP_URL` (the second origin of the iPhone app, outside a login gateway: the app's connection returns there). Orbit takes these origins only from its configuration, never from a request. Keep **Expire user authorization tokens** on (the default).
+
+### Upgrade an existing App in place
+
+An App registered before pull request review has no OAuth client. Orbit never replaces an existing App (that would drop its installations, project connections and the sync). An owner or admin (not a custom role with **Manage GitHub and support email**) upgrades it:
+
+1. Deploy the Orbit version with pull request review.
+2. On GitHub, open the App's settings. Add the callback URLs that **Settings → GitHub** shows. Keep **Expire user authorization tokens** on.
+3. Under **Permissions & events**: keep Issues and Pull requests at Read and write; add Contents (Read and write), Checks (Read), Commit statuses (Read). Keep the events Issues, Issue comment and Pull request; add Pull request review, Pull request review comment, Pull request review thread, Check suite, Check run, Status.
+4. Generate a client secret. In **Settings → GitHub**, paste the Client ID and the secret and select **Upgrade GitHub App**. Orbit writes an audit entry (`github.app.upgraded`).
+5. The owner of each installation accepts the new permissions on GitHub. Until then, the old permissions stay and the task sync continues.
+
+A lost or leaked client secret: generate a new one on GitHub, then **Settings → GitHub → Replace OAuth client secret** (owners and admins). This disconnects the GitHub account of every member (their tokens belong to the old secret) and writes an audit entry (`github.app.client_replaced`).
+
+Rollout: start with the Slate workspace's App (`orbit-wellrox`), then the other Apps.
+
+### Webhook events and the sync
+
+The new events (`pull_request_review*`, `check_*`, `status`) return 202 before the sync code and change no task, comment or label. `pull_request_review` and `pull_request` make inbox notices: a review requested of you, a review on your pull request, your pull request merged. They go only to members who connected the GitHub account that GitHub names, who may use GitHub and who see a project on the repository; push for them is on by default (**Account settings → Notifications → GitHub pull requests**). Reviews, review comments and pushes refresh open viewers. CI events (`check_suite`, `check_run`, `status`) write no row: the viewer shows new checks on its next refresh.
+
+### Rollback
+
+An older binary refuses the newer schema. Stop Orbit, back up the database, then run `scripts/rollback/20261123100025_github_pull_review.sqlite.sql` (SQLite) or `.postgres.sql` (Postgres), and start the older binary. Lost: members' connections, the OAuth client and pull request notices. The App keeps its added permissions on GitHub until the owner lowers them.

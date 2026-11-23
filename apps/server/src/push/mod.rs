@@ -88,7 +88,7 @@ pub enum PushKind {
 }
 
 impl PushKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::DirectMessages,
         Self::ChatMentions,
         Self::ThreadReplies,
@@ -1037,13 +1037,14 @@ impl PushService {
              tasks.title AS task_title, pages.title AS page_title, \
              notifications.github_repository, notifications.github_pull_number, \
              notifications.github_review_state, \
-             CASE WHEN notifications.task_id IS NULL OR {} THEN 1 ELSE 0 END AS visible \
+             CASE WHEN (notifications.task_id IS NULL OR {}) AND {} THEN 1 ELSE 0 END AS visible \
              FROM notifications LEFT JOIN users ON users.id = notifications.actor_user_id \
              LEFT JOIN user_avatars ON user_avatars.user_id = users.id \
              LEFT JOIN tasks ON tasks.id = notifications.task_id \
              LEFT JOIN pages ON pages.id = notifications.page_id \
              WHERE notifications.pushed_at IS NULL ORDER BY notifications.id LIMIT 100",
-            user_sees_project_sql("tasks.project_id", "notifications.recipient_user_id")
+            user_sees_project_sql("tasks.project_id", "notifications.recipient_user_id"),
+            crate::github::notify::github_notice_visible_sql("notifications"),
         )))
         .fetch_all(self.database.pool())
         .await?;

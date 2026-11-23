@@ -1,10 +1,12 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { pullParam } from '@orbit/api/github'
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
-import { PullReview } from '@/features/pulls/components/PullReview'
 import { pullFromSearch, withoutPull, withPull } from '@/features/pulls/lib/overlay'
 import '@/features/pulls/pulls.css'
+
+// the viewer and its diff renderer (Pierre Diffs, Shiki) load when a pull request opens first
+const PullReview = lazy(() => import('@/features/pulls/components/PullReview').then((module) => ({ default: module.PullReview })))
 
 /** The focused element, also inside a shadow root (the diffs render in one). */
 function focused(): Element | null {
@@ -44,7 +46,11 @@ export function PullOverlay() {
     <Dialog.Portal>
       <Dialog.Backdrop className="pull-overlay-backdrop fixed inset-0 z-50 bg-black/40 supports-backdrop-filter:backdrop-blur-[2px]" />
       <Dialog.Popup data-pull-overlay aria-label="Pull request" className="pull-overlay fixed inset-2 z-50 flex flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-2xl outline-none sm:inset-3 dark:shadow-black/60">
-        {shown ? <PullReview key={pullParam(shown.ref)} pullRef={shown.ref} commentId={shown.commentId} onClose={close} /> : null}
+        {shown ? (
+          <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading pull request…</p>}>
+            <PullReview key={pullParam(shown.ref)} pullRef={shown.ref} commentId={shown.commentId} onClose={close} />
+          </Suspense>
+        ) : null}
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>

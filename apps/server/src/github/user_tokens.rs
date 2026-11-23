@@ -73,8 +73,6 @@ impl TokenError {
 pub(crate) struct AppClient {
     pub(crate) client_id: String,
     pub(crate) client_secret: String,
-    /// Where the app's OAuth callback URL lives.
-    pub(crate) callback_origin: Option<String>,
 }
 
 pub(crate) async fn app_client(
@@ -82,7 +80,7 @@ pub(crate) async fn app_client(
     workspace: &Id,
 ) -> Result<AppClient, TokenError> {
     let row = sqlx::query(
-        "SELECT client_id, client_secret_encrypted, callback_origin FROM github_apps WHERE workspace_id = $1",
+        "SELECT client_id, client_secret_encrypted FROM github_apps WHERE workspace_id = $1",
     )
     .bind(workspace.to_string())
     .fetch_optional(state.database().pool())
@@ -98,8 +96,74 @@ pub(crate) async fn app_client(
     Ok(AppClient {
         client_id,
         client_secret: decrypt_secret(&key, &secret).map_err(|_| TokenError::NeedsRecreate)?,
-        callback_origin: row.get("callback_origin"),
     })
+}
+
+/// SQL condition: `user` (an expression) is a person who may use GitHub in workspace `workspace`: a member who is
+/// not a guest, not suspended or deleted, and not an agent's bot user. Their GitHub token, notices and live pull
+/// request events depend on it; a suspended member's connection stays but cannot be used.
+#[must_use]
+pub(crate) fn github_person_sql(workspace: &str, user: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM memberships gm JOIN users gu ON gu.id = gm.user_id \
+         WHERE gm.workspace_id = {workspace} AND gm.user_id = {user} AND gm.role <> 'guest' \
+         AND gu.suspended_at IS NULL AND gu.deleted_at IS NULL \
+         AND NOT EXISTS (SELECT 1 FROM agent_bot WHERE agent_bot.user_id = gm.user_id) \
+         AND NOT EXISTS (SELECT 1 FROM agent_profiles WHERE agent_profiles.user_id = gm.user_id))"
+    )
+}
+
+/// Whether `user` may use GitHub in `workspace` ([`github_person_sql`]).
+pub(crate) async fn github_person(state: &IntegrationState, workspace: &Id, user: &Id) -> Result<bool, TokenError> {
+    let orbit_platform::Flag(allowed) = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT {}",
+        github_person_sql("$1", "$2")
+    )))
+    .bind(workspace.to_string())
+    .bind(user.to_string())
+    .fetch_one(state.database().pool())
+    .await
+    .map_err(|_| TokenError::Database)?;
+    Ok(allowed)
+}
+
+/// The tokens of a workspace's member connections and the OAuth client they belong to, to revoke on GitHub.
+pub(crate) struct Revocation {
+    client: AppClient,
+    tokens: Vec<String>,
+}
+
+impl Revocation {
+    /// Revokes each token on GitHub; best effort (a token GitHub no longer knows is gone already).
+    pub(crate) async fn revoke_all(self, github: &super::GithubClient) {
+        for token in &self.tokens {
+            if let Err(error) = github.revoke_user_token(&self.client.client_id, &self.client.client_secret, token).await {
+                tracing::warn!(?error, "GitHub user token not revoked");
+            }
+        }
+    }
+}
+
+/// The access tokens of every member connection of `workspace` (`None` without an OAuth client).
+pub(crate) async fn workspace_tokens(state: &IntegrationState, workspace: &Id) -> Result<Option<Revocation>, TokenError> {
+    let Ok(client) = app_client(state, workspace).await else { return Ok(None) };
+    let key = state.encryption_key().ok_or(TokenError::Database)?;
+    let stored: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT access_token_encrypted FROM github_user_connections WHERE workspace_id = $1")
+            .bind(workspace.to_string())
+            .fetch_all(state.database().pool())
+            .await
+            .map_err(|_| TokenError::Database)?;
+    let tokens = stored.iter().filter_map(|token| decrypt_secret(&key, token).ok()).collect();
+    Ok(Some(Revocation { client, tokens }))
+}
+
+/// The member's own access token (`None`: not connected or unreadable), to revoke on GitHub at disconnect.
+pub(crate) async fn member_token(state: &IntegrationState, workspace: &Id, user: &Id) -> Result<Option<Revocation>, TokenError> {
+    let Ok(client) = app_client(state, workspace).await else { return Ok(None) };
+    let key = state.encryption_key().ok_or(TokenError::Database)?;
+    let Some(stored) = load(state, &key, workspace, user).await.ok().flatten() else { return Ok(None) };
+    Ok(Some(Revocation { client, tokens: vec![stored.token.token] }))
 }
 
 struct Stored {
@@ -153,6 +217,10 @@ pub async fn user_token(
     workspace: &Id,
     user: &Id,
 ) -> Result<UserToken, TokenError> {
+    // Orbit first: a guest, a suspended member or a bot never uses a GitHub token, also one stored before.
+    if !github_person(state, workspace, user).await? {
+        return Err(TokenError::NotConnected);
+    }
     let client = app_client(state, workspace).await?;
     let key = state.encryption_key().ok_or(TokenError::Database)?;
     let stored = load(state, &key, workspace, user)
@@ -209,7 +277,7 @@ pub async fn user_token(
                 .map_err(|_| TokenError::Database)?;
             let mut tx = state
                 .database()
-                .immediate_transaction()
+                .workspace_transaction(*workspace)
                 .await
                 .map_err(|_| TokenError::Database)?;
             let updated = sqlx::query(
@@ -282,7 +350,7 @@ async fn mark_broken_if(
 ) -> Result<(), TokenError> {
     let mut tx = state
         .database()
-        .immediate_transaction()
+        .workspace_transaction(*workspace)
         .await
         .map_err(|_| TokenError::Database)?;
     sqlx::query(
@@ -310,7 +378,7 @@ pub async fn mark_broken(
     let key = state.encryption_key().ok_or(TokenError::Database)?;
     let mut tx = state
         .database()
-        .immediate_transaction()
+        .workspace_transaction(*workspace)
         .await
         .map_err(|_| TokenError::Database)?;
     let stored: Option<Vec<u8>> = sqlx::query_scalar(
