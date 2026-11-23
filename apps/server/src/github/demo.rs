@@ -934,6 +934,10 @@ async fn handle(State(demo): State<Shared>, request: Request<Body>) -> Response 
     let Some(path) = path.strip_prefix("/github/api/") else {
         return not_found();
     };
+    // a disconnect revokes the member's token with the app's client (Basic authentication)
+    if method == axum::http::Method::DELETE && path.starts_with("applications/") && path.ends_with("/token") {
+        return StatusCode::NO_CONTENT.into_response();
+    }
     let Some((_, viewer)) = demo.tokens.get(&auth).cloned() else {
         return reply(401, json!({ "message": "Bad credentials" }));
     };

@@ -518,6 +518,32 @@ const UNCHECKED: &[&str] = &[
     // GitHub needs a public HTTPS origin and an installed App.
     "start_github_manifest",
     "save_github_project_connection",
+    // Pull requests need a repository connected to a project and the member's GitHub connection, and finishing a
+    // connection needs GitHub's callback first (`tests/github_*.rs` check guests, suspended members and bots).
+    "list_github_project_pulls",
+    "get_github_pull",
+    "list_github_pull_files",
+    "get_github_pull_contents",
+    "list_github_pull_threads",
+    "list_github_pull_conversation",
+    "get_github_pull_merge_base",
+    "create_github_review_comment",
+    "update_github_review_comment",
+    "delete_github_review_comment",
+    "reply_github_review_thread",
+    "resolve_github_review_thread",
+    "unresolve_github_review_thread",
+    "submit_github_review",
+    "discard_github_review",
+    "merge_github_pull",
+    "delete_github_pull_branch",
+    "mark_github_file_viewed",
+    "unmark_github_file_viewed",
+    "finish_github_connection",
+    // A valid body needs a Client ID and secret from GitHub, or the app's own return URL; the sweep's sample is
+    // refused with 422 after the access check.
+    "save_github_app_client",
+    "start_github_connection",
     // S3 needs a reachable endpoint.
     "save_workspace_bucket",
     // Records made by background work or by other features: exports, notifications, page

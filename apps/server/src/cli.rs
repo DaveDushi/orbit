@@ -1345,7 +1345,7 @@ async fn install_seed_data(
     let mut output = "development seed data installed\nusers: test@example.com, member@example.com\npassword: password\nregistration: open\nmail: Mailpit at 127.0.0.1:11025 unless a mail server is set"
         .to_owned();
     if orbit_server::github::demo::enabled() {
-        output.push_str(&match app_key {
+        output.push_str(match app_key {
             Some(key) => match orbit_server::github::demo::seed_demo(
                 &demo_database,
                 &key,
