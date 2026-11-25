@@ -134,8 +134,10 @@ export function useAppScheme(): Scheme {
   return chosen ?? (system === 'dark' ? 'dark' : 'light')
 }
 
+/**
+ * The colours of the nearest `ColorScope` (the root layout mounts `AppColorScope`). Reads only the scope: a store
+ * subscription here would render every coloured component again when the appearance changes.
+ */
 export function useTheme(): Theme {
-  const scope = use(ColorScopeContext)
-  const scheme = useAppScheme()
-  return scope ? { ...scope, fonts } : { scheme, colors: palettes[scheme], fonts }
+  return { ...(use(ColorScopeContext) ?? { scheme: 'light', colors: palettes.light }), fonts }
 }

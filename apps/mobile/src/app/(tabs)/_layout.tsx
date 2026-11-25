@@ -29,7 +29,8 @@ export default function TabsLayout() {
   if (guest && !guestMayOpen(pathname)) return <Redirect href={guestHome} />
   return (
     <DrawerProvider>
-      <Tabs tabBar={(props) => (
+      {/* a tab that is not open stays mounted but hidden (React Activity): a move to another tab does not render it again */}
+      <Tabs activityEnabled tabBar={(props) => (
           <>
             <ConnectionBanner status={live} />
             <AskDonnaBar />

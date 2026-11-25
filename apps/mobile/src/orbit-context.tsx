@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, type ReactNode, use, useEffect, useRef, useState } from 'react'
+import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState } from 'react'
 
 import { isGuestRole } from './data/guest'
 import { keys } from './data/keys'
@@ -42,7 +42,7 @@ export function OrbitProvider({ children, noWorkspace }: { children: ReactNode; 
   // The workspace that was left: its data goes from memory and from the disk cache.
   const queryClient = useQueryClient()
   const shown = useRef<string | null>(null)
-  const live = list.data?.filter((workspace) => !workspace.deleted_at) ?? []
+  const live = useMemo(() => list.data?.filter((workspace) => !workspace.deleted_at) ?? [], [list.data])
   const workspaceId = chosen === undefined ? null : ((live.find((item) => item.id === chosen) ?? live[0])?.id ?? null)
   useEffect(() => {
     const left = shown.current
@@ -50,23 +50,26 @@ export function OrbitProvider({ children, noWorkspace }: { children: ReactNode; 
     if (left && workspaceId && left !== workspaceId) queryClient.removeQueries({ predicate: (query) => isWorkspaceQuery(query.queryKey, left) })
   }, [queryClient, workspaceId])
 
+  const workspace = live.find((item) => item.id === workspaceId)
+  // one value until the session or the workspace changes: a new object would render every `useOrbit()` again
+  const value = useMemo(() => {
+    if (!workspace) return null
+    const selectWorkspace = (id: string) => {
+      setChosen(id)
+      void saveWorkspaceId(id)
+    }
+    return { client, session, user, workspace, workspaceId: workspace.id, workspaces: live, selectWorkspace, signOut, setUser }
+  }, [client, session, user, workspace, live, signOut, setUser])
+
   if (!list.data) {
     if (list.isError) return <ErrorView error={list.error} onRetry={() => void list.refetch()} />
     return <LoadingView />
   }
   if (chosen === undefined) return <LoadingView />
 
-  const workspace = live.find((item) => item.id === workspaceId)
-  if (!workspace) return noWorkspace
+  if (!value) return noWorkspace
 
-  const selectWorkspace = (id: string) => {
-    setChosen(id)
-    void saveWorkspaceId(id)
-  }
-
-  return (
-    <OrbitContext value={{ client, session, user, workspace, workspaceId: workspace.id, workspaces: live, selectWorkspace, signOut, setUser }}>{children}</OrbitContext>
-  )
+  return <OrbitContext value={value}>{children}</OrbitContext>
 }
 
 export function useOrbit(): Orbit {

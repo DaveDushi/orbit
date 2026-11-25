@@ -18,7 +18,7 @@ import { OrbitProvider } from '../orbit-context'
 import { ProfileSheetProvider } from '../components/ProfileSheet'
 import { PersistedCache } from '../query-cache'
 import { SessionProvider, useSession } from '../session-context'
-import { fonts, loadAppearance, palettes, type Theme, useTheme } from '../theme'
+import { fonts, loadAppearance, palettes, type Theme } from '../theme'
 import { AppColorScope, useAppPalette } from '../theme/ColorScope'
 import { Button, EmptyState } from '../ui'
 
@@ -61,14 +61,16 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
     SplashScreen.hide()
   }, [])
   return (
-    <View className="flex-1 bg-background">
-      <EmptyState
-        icon="danger"
-        title="Something went wrong"
-        description="This part of Orbit stopped working. Try again, or restart the app."
-        action={<Button label="Try again" onPress={() => void retry()} />}
-      />
-    </View>
+    <AppColorScope>
+      <View className="flex-1 bg-background">
+        <EmptyState
+          icon="danger"
+          title="Something went wrong"
+          description="This part of Orbit stopped working. Try again, or restart the app."
+          action={<Button label="Try again" onPress={() => void retry()} />}
+        />
+      </View>
+    </AppColorScope>
   )
 }
 
@@ -87,7 +89,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   const { state } = useSession()
   // the root is above `AppColorScope`, so it reads the app's colours itself (custom theme in the new UI)
   const palette = useAppPalette()
-  const theme = { ...useTheme(), scheme: palette.scheme, colors: { ...palettes[palette.scheme], ...palette.colors } }
+  const theme: Theme = { fonts, scheme: palette.scheme, colors: { ...palettes[palette.scheme], ...palette.colors } }
   const [schemeLoaded, setSchemeLoaded] = useState(false)
   const ready = fontsReady && schemeLoaded && state.status !== 'loading'
 
