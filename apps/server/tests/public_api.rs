@@ -13,13 +13,13 @@ use orbit_server::repositories::identity::{IdentityRepository, SetupRequest};
 use orbit_server::repositories::pages::{
     CreatePage, PageChanges, PageRepository, SpaceRequest, revision,
 };
+use orbit_server::repositories::task_filter::{DisplayOptions, ViewState, parse_filter};
 use orbit_server::repositories::tasks::{CreateTask, TaskRepository};
+use orbit_server::repositories::views::{ViewCreate, ViewRepository, Visibility};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-mod collab_support;
-#[allow(dead_code)] // `collab_support` needs it; the shared-database tests live elsewhere.
-mod shared_postgres;
+use crate::collab_support;
 
 struct Fixture {
     database: TestDatabase,
@@ -1976,6 +1976,147 @@ async fn priority_sort_desc_lists_the_highest_priority_first() {
 }
 
 #[tokio::test]
+async fn a_saved_view_lists_its_tasks_with_its_filter_and_order() {
+    let f = Fixture::new().await;
+    let (token, _) = f.token(&[ApiTokenScope::TasksWrite], false).await;
+    let status = f.first_status(f.project).await;
+    for (title, priority) in [("B high", "high"), ("Low", "low"), ("A high", "high")] {
+        let (code, _) = f
+            .call(
+                Some(&token),
+                "POST",
+                "/tasks",
+                Some(json!({"project_id": f.project, "status_id": status, "title": title, "priority": priority})),
+            )
+            .await;
+        assert_eq!(code, StatusCode::CREATED);
+    }
+    // The view names no project: the token's grant still keeps "Secret task" out.
+    let (code, view) = f
+        .call(
+            Some(&token),
+            "POST",
+            "/views",
+            Some(json!({
+                "name": "High",
+                "visibility": "personal",
+                "state": {
+                    "filter": {"op": "and", "children": [
+                        {"field": "priority", "operator": "is", "value": ["high"]}
+                    ]},
+                    "display": {
+                        "layout": "list", "group_by": "status", "sub_group_by": "none",
+                        "order_by": "title", "order_direction": "asc",
+                        "properties": ["id"], "show_completed": "all",
+                        "show_empty_groups": false, "sub_issues": "nested"
+                    }
+                }
+            })),
+        )
+        .await;
+    assert_eq!(code, StatusCode::CREATED, "{view}");
+    let view_id = view["id"].as_str().unwrap();
+    let titles = |page: &Value| {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|task| task["title"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let (code, page) = f
+        .call(
+            Some(&token),
+            "GET",
+            &format!("/tasks?view_id={view_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{page}");
+    assert_eq!(titles(&page), ["A high", "B high"]);
+    // An explicit sort wins over the view's order; other filters narrow the view.
+    let (_, page) = f
+        .call(
+            Some(&token),
+            "GET",
+            &format!("/tasks?view_id={view_id}&sort=title&order=desc"),
+            None,
+        )
+        .await;
+    assert_eq!(titles(&page), ["B high", "A high"]);
+    let (_, page) = f
+        .call(
+            Some(&token),
+            "GET",
+            &format!("/tasks?view_id={view_id}&q=B"),
+            None,
+        )
+        .await;
+    assert_eq!(titles(&page), ["B high"]);
+    // An unknown view is not found, and a service account has no views.
+    let (code, _) = f
+        .call(
+            Some(&token),
+            "GET",
+            &format!("/tasks?view_id={}", Id::new_v7()),
+            None,
+        )
+        .await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    let (service, _) = f.token(&[ApiTokenScope::TasksRead], true).await;
+    let (code, _) = f
+        .call(
+            Some(&service),
+            "GET",
+            &format!("/tasks?view_id={view_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_foreign_view_id_is_not_found_as_a_missing_one() {
+    let f = Fixture::new().await;
+    let (token, _) = f.token(&[ApiTokenScope::TasksRead], false).await;
+    // the answer without what changes per request
+    let answer = |code: StatusCode, body: Value| {
+        (
+            code,
+            body["code"].clone(),
+            body["title"].clone(),
+            body["detail"].clone(),
+        )
+    };
+    let (code, body) = f
+        .call(
+            Some(&token),
+            "GET",
+            &format!("/tasks?view_id={}", Id::new_v7()),
+            None,
+        )
+        .await;
+    let missing = answer(code, body);
+    assert_eq!(missing.0, StatusCode::NOT_FOUND);
+    for (why, view_id) in foreign_views(&f.database, f.workspace, f.user, f.other_project).await {
+        let (code, body) = f
+            .call(
+                Some(&token),
+                "GET",
+                &format!("/tasks?view_id={view_id}"),
+                None,
+            )
+            .await;
+        assert_eq!(answer(code, body), missing, "{why}");
+        // the view routes answer the same
+        let (code, body) = f
+            .call(Some(&token), "GET", &format!("/views/{view_id}"), None)
+            .await;
+        assert_eq!(answer(code, body), missing, "{why}: GET /views/{{id}}");
+    }
+}
+
+#[tokio::test]
 async fn a_token_without_the_scope_gets_403_also_for_an_invalid_body() {
     let f = Fixture::new().await;
     let (read_only, _) = f.token(&[ApiTokenScope::TasksRead], false).await;
@@ -3134,4 +3275,84 @@ async fn idempotency_keys_make_task_and_comment_creates_safe_to_retry() {
         .call_with(Some(&reader), "POST", "/tasks", Some(body), &key)
         .await;
     assert_eq!(code, StatusCode::FORBIDDEN, "{problem}");
+}
+
+/// Views that the fixture's token must not use, each with why: another member's personal view,
+/// a view that names a project outside the grant, and the token user's own view in another
+/// workspace. Each must answer exactly as a missing view does.
+async fn foreign_views(
+    database: &TestDatabase,
+    workspace: Id,
+    user: Id,
+    other_project: Id,
+) -> Vec<(&'static str, Id)> {
+    let views = ViewRepository::new((**database).clone());
+    let view = |filter: Value, visibility: Visibility| ViewCreate {
+        name: "Foreign".into(),
+        description: String::new(),
+        icon: None,
+        color: None,
+        visibility,
+        state: ViewState {
+            filter: parse_filter(&filter).unwrap(),
+            display: DisplayOptions::default(),
+        },
+    };
+    let anything = json!({"op": "and", "children": []});
+    let now = TimestampMillis::now().as_millis();
+    // a teammate, and a second workspace that the token user owns; the workspace and its owner
+    // membership reference each other (deferred foreign key): one transaction
+    let teammate = Id::new_v7();
+    let other_workspace = Id::new_v7();
+    let membership = Id::new_v7();
+    let mut tx = database.immediate_transaction().await.unwrap();
+    sqlx::query("INSERT INTO users (id, email, normalized_email, display_name, password_hash, created_at, updated_at) VALUES ($1, 'mate@example.com', 'mate@example.com', 'Mate', 'x', $2, $2)")
+        .bind(teammate.to_string()).bind(now).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO memberships (id, workspace_id, user_id, role, created_at, updated_at) VALUES ($1, $2, $3, 'member', $4, $4)")
+        .bind(Id::new_v7().to_string()).bind(workspace.to_string()).bind(teammate.to_string()).bind(now)
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO workspaces (id, name, owner_membership_id, created_at, updated_at) VALUES ($1, 'Other', $2, $3, $3)")
+        .bind(other_workspace.to_string()).bind(membership.to_string()).bind(now)
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO memberships (id, workspace_id, user_id, role, created_at, updated_at) VALUES ($1, $2, $3, 'owner', $4, $4)")
+        .bind(membership.to_string()).bind(other_workspace.to_string()).bind(user.to_string()).bind(now)
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let private = views
+        .create_view(
+            workspace,
+            teammate,
+            view(anything.clone(), Visibility::Personal),
+            "test",
+        )
+        .await
+        .unwrap();
+    let outside_grant = views
+        .create_view(
+            workspace,
+            user,
+            view(
+                json!({"op": "and", "children": [
+                    {"field": "project", "operator": "is", "value": [other_project.to_string()]}
+                ]}),
+                Visibility::Personal,
+            ),
+            "test",
+        )
+        .await
+        .unwrap();
+    let elsewhere = views
+        .create_view(
+            other_workspace,
+            user,
+            view(anything, Visibility::Workspace),
+            "test",
+        )
+        .await
+        .unwrap();
+    vec![
+        ("another member's personal view", private.id),
+        ("a view outside the grant", outside_grant.id),
+        ("a view of another workspace", elsewhere.id),
+    ]
 }

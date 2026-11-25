@@ -6,6 +6,12 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-11-25
+- iPhone app, from its next update: Account settings → Appearance has Font (Noto Sans, Geist, Inter, IBM Plex Sans, System, Literata, Mono), Text size (Small to Extra large) and, with the New UI layout, Per app colors: own colors for Docs, Chat and Tasks (first Notion, Slack and Linear).
+- iPhone chat: a message shows up to 3 cards for its links and task keys (an Orbit task or Docs page, or another site's preview), and a typed task key such as GEN-12 opens its task. Only projects you can see get a link or a card.
+- Help on touch screens: on the web, tap the small (i) icon to see its help; in the iPhone app, tap a settings card's underlined title.
+- API and MCP: GET /tasks and list_tasks take view_id to list the tasks of a saved view that you can see, inside the token's projects.
+
 ## 2026-11-23
 - Your own AI clients (MCP) and API tokens can do more: task relations, activity, trash and restore, milestones, cycles, labels, bulk changes, saved views, notifications, files up to 1 MiB, doc comments, versions, search and favorites, and due dates. Everything stays inside the projects and permissions you approved.
 - New access level **Manage** for Tasks and Docs (Settings → API tokens, and the consent page of a client): other deletes, project setup, and moving, trashing and locking docs. Tokens and connections you already have do not get it: make a new token or connect again. Deleting a task forever through them now needs **Manage** too, and still an owner or admin (moving it to the trash needs only Write). In the iPhone app, the level comes with its next update.
@@ -42,7 +48,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Donna can move Docs pages, tasks, and Drive files and folders to the trash, many at once after one yes from you. You can restore them from the trash. Donna also writes tables and links on Docs pages correctly now, and older pages with broken tables are repaired.
 - Chat webhooks can read their channel: in Edit channel → Integrations, open the webhook's ⋯ menu and turn on "Can read this channel". It is off by default; only the channel's creator and workspace owners and admins can change it. iPhone notifications now come also while you use Orbit on another device, and a tap opens the message in its own workspace. When you ask Donna, the notification comes with her answer, not when she starts working.
 - Connect your own agent to Orbit: members can use Codex CLI, Claude Code or another MCP client on their own computer with Orbit's public MCP address. Approve the workspaces and projects once in the browser; Settings → Agentic → Connected apps stops it.
-
-## 2026-11-15
-- Donna sees images you send in Chat or in the Ask Donna panel (screenshots, photos): she looks at them herself, with no need to put them in Drive. She sees only images that you can open.
-- Label rules now apply to tasks that already have the label: when an owner or admin adds a rule, turns one on, maps an owner: name to a member, or turns on the owner:<name> switch, the open tasks with that label get the person at once. Done and cancelled tasks stay as they are.

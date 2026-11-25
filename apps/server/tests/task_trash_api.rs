@@ -1,7 +1,7 @@
 //! The tasks trash: owners and admins delete a trashed task or project forever, or empty the
 //! whole trash; members only look at it and restore. A private project's trash stays private.
 
-mod task_support;
+use crate::task_support;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};

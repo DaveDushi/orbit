@@ -20,7 +20,7 @@ import { useOpenProfile } from '../ProfileSheet'
 import { ProfilePicture } from '../settings/ProfilePicture'
 import { AgentCard } from './AgentCard'
 import { EgressCard } from './EgressCard'
-import { LinkPreviews } from './LinkPreviews'
+import { LinkCards } from './LinkCards'
 import { TaskLinkedText } from './TaskLink'
 import { BotAvatar, BotBadge } from './BotAvatar'
 import { Emoji } from './EmojiPicker'
@@ -167,7 +167,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           {!message.deleted && isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversation_id} messageId={message.id} /> : null}
           {message.sticker ? <Sticker url={message.sticker.url} name={message.sticker.name} /> : message.sticker_id && !message.deleted ? <Text className="text-[12px] text-muted-foreground">Sticker was deleted</Text> : null}
           {!message.deleted && message.attachments.length > 0 ? <Attachments files={message.attachments} hasText={body !== ''} /> : null}
-          {!message.deleted && !card ? <LinkPreviews body={message.body} /> : null}
+          {!message.deleted && !card ? <LinkCards body={message.body} /> : null}
           {!message.deleted && message.reactions.length > 0 ? (
             <View className="flex-row flex-wrap gap-1 mt-1">
               {message.reactions.map((reaction) => {

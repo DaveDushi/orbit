@@ -9,7 +9,7 @@ import { useAuthOptions } from '../../hooks/account'
 import { useImprovementsEnabled } from '../../hooks/improvements'
 import { useOrbit } from '../../orbit-context'
 import { alpha, cssColors, setSchemePreference, useLayout, useTheme } from '../../theme'
-import { Icon, IconButton, type IconName, KeyboardView, PaneHeader, PickerSheet, SafeAreaView, Spinner, Text } from '../../ui'
+import { HelpTip, Icon, IconButton, type IconName, KeyboardView, PaneHeader, PickerSheet, SafeAreaView, Spinner, Text } from '../../ui'
 import { MenuButton } from '../Drawer'
 
 export { ACCOUNT_NAV, ADMIN_NAV, allowedNav, WORKSPACE_NAV }
@@ -93,14 +93,24 @@ export function AdminShell({ children, refreshing, onRefresh }: { children: Reac
   )
 }
 
-/** The web `SettingsCard`: a title strip (with its actions) on the card surface, the body on a panel below a hairline. */
+/**
+ * The web `SettingsCard`: a title strip (with its actions) on the card surface, the body on a panel below a hairline.
+ * A description hides behind the underlined title: a tap on the title shows it in a tooltip, as the web does.
+ */
 export function SettingsCard({ title, description, actions, flush = false, children }: { title: string; description?: string; actions?: ReactNode; flush?: boolean; children?: ReactNode }) {
   return (
     <View className="rounded-lg bg-card shadow-[0_0_0_1px_var(--color-border)]">
       <View className="min-h-12 justify-center gap-2 py-2.5 pr-2 pl-4">
-        <View>
-          <Text className="font-noto-medium text-[14px] leading-[20px] text-foreground">{title}</Text>
-          {description ? <Text className="font-noto-medium text-[12px] leading-[16px] mt-0.5 text-muted-foreground">{description}</Text> : null}
+        <View className="flex-row">
+          {description ? (
+            <HelpTip text={description} label={title} className="min-w-0 shrink">
+              <Text className="font-noto-medium text-[14px] leading-[20px] text-foreground underline">{title}</Text>
+            </HelpTip>
+          ) : (
+            <Text accessibilityRole="header" className="font-noto-medium text-[14px] leading-[20px] text-foreground">
+              {title}
+            </Text>
+          )}
         </View>
         {actions ? <View className="flex-row flex-wrap gap-2">{actions}</View> : null}
       </View>
@@ -209,8 +219,8 @@ export type BadgeTone = 'primary' | 'secondary' | 'outline' | 'destructive'
 /** The web `Badge`: a 20px pill. */
 export function Badge({ label, tone = 'primary' }: { label: string; tone?: BadgeTone }) {
   return (
-    <View className={`h-5 justify-center rounded-full border px-2 ${BADGE[tone].box}`}>
-      <Text className={`font-noto-medium text-[12px] leading-[16px] ${BADGE[tone].text}`}>{label}</Text>
+    <View className={`h-5 max-w-full shrink justify-center rounded-full border px-2 ${BADGE[tone].box}`}>
+      <Text numberOfLines={1} className={`font-noto-medium text-[12px] leading-[16px] ${BADGE[tone].text}`}>{label}</Text>
     </View>
   )
 }
@@ -234,6 +244,8 @@ export function Toggle({ value, label, onChange, disabled }: { value: boolean; l
       trackColor={{ false: colors.input, true: colors.primary }}
       thumbColor={cssColors.white}
       ios_backgroundColor={colors.input}
+      // React Native's iOS Switch sets alignSelf: 'flex-start', which puts it at the top of a centered row
+      style={{ alignSelf: 'center' }}
       // react-native-web paints the on thumb teal unless told otherwise
       {...({ activeThumbColor: cssColors.white } as object)}
     />

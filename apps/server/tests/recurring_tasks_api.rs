@@ -1,7 +1,7 @@
 //! Recurring tasks: completing an occurrence creates the next one, with its due date in the time
 //! zone of the member who set the rule, and never a second one for the same occurrence.
 
-mod task_support;
+use crate::task_support;
 
 use axum::http::StatusCode;
 use orbit_platform::Row;

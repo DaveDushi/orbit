@@ -77,7 +77,7 @@
 - A background loop (job worker, scheduler, attachment reconciliation, integrity job) must treat `orbit_platform::is_transient_lock_error` as "retry on the next round", never as fatal: any service error stops the whole server (`AppError::Background`), and SQLite returns "database is locked" after the 5 s busy timeout (2026-11-05).
 
 ## Full Rust test run and disk space
-- `cargo test -p orbit-platform -p orbit-server` with the default debug info makes about 75 test binaries of up to 800 MB each (over 45 GB): it filled this VM's disk on 2026-11-11, and the link failed with "Bus error". Run full suites with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0` (about 8 GB of `target`), and remove `target` afterwards.
+- The server's integration tests are one test binary, `it` (`apps/server/tests/it.rs`, about 400 MB; the whole server suite used 5 GB of `target` on 2026-11-25). Before that, `cargo test -p orbit-platform -p orbit-server` made about 75 test binaries of up to 800 MB each and filled this VM's disk (2026-11-11). Remove `target` after a full run.
 
 ## Jean run environments share ports
 - `jean.json` gives every worktree the same ports (web 18888, API 18080), and `just dev` uses `--strictPort`. Before you trust a run environment, check who owns the ports (`ss -ltnp | grep -E ':18080|:18888'`, then `readlink /proc/<pid>/cwd`): another worktree's Vite server can answer on 18888 with its own code (2026-10-20).
@@ -90,6 +90,7 @@
   (2026-09-25). Check new virtual tables against `integrity_check` with the bundled SQLite, not the system one.
 
 ## Project visibility
+- A resource that the caller may not use must answer exactly as a missing one on every surface: REST maps `TokenApiError::NotAvailable` and `Task(NotFound)` to the same 404, but MCP gave two texts ("Resource is not available" / "Task resource is not available"), so a view id outside the grant told that the view exists (fixed 2026-11-25). Test such checks by comparing the whole answer with that of a random id, on REST and MCP.
 - Projects can be private (#37). Every new query that reads projects, tasks or anything inside them (comments, labels, files, notifications, counts or titles of related tasks) must filter with `repositories/project_access.rs` (`ProjectScope::of(actor)`, or `user_sees_*_sql` for other users), never with `workspace_id` alone. Server-side work (integrations, automation) uses `ProjectScope::All` on purpose.
 
 ## API retry load

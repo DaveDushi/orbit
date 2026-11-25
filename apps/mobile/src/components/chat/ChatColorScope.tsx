@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo } from 'react'
 
 import { customSidebarTheme, customThemeColors, customThemeScheme } from '../../data/custom-theme'
-import { useCustomTheme, useLayout } from '../../theme'
+import { useCustomThemeOf, useLayout } from '../../theme'
 import { ColorScope } from '../../theme/ColorScope'
 
 /**
@@ -9,7 +9,8 @@ import { ColorScope } from '../../theme/ColorScope'
  * colours, the other chat screens in the page colours. The new UI already has the theme on the whole app.
  */
 export function ChatColorScope({ surface, children }: { surface: 'list' | 'page'; children: ReactNode }) {
-  const theme = useCustomTheme()
+  // under Per app, the Chat colours
+  const theme = useCustomThemeOf('chat')
   const classic = useLayout() === 'classic'
   const scope = useMemo(() => {
     if (!theme || !classic) return null

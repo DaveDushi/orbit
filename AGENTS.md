@@ -74,12 +74,30 @@ Every change must work on both.
   duplicate version or a missing Postgres file. Do not add migrations by hand to a list, and never rename or edit
   0001–0100.
 - **Tests:** run the tests that cover your change on both databases:
-  `cargo test -p orbit-server --test <name>`, then the same with
+  `cargo test -p orbit-server --test it -- <file>::`, then the same with
   `ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit`. Tests that only make sense on SQLite
   start with `if orbit_platform::testing_postgres() { return; }` and a one-line reason.
 - **Postgres setup:** the database must use `LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8' LOCALE 'C.UTF-8'`
   (Orbit refuses other databases), and the server needs `ORBIT_APP_KEY`. S3 for files and backups stays optional
   and is set in Admin → Storage. Operator details: [`docs/operations.md`](docs/operations.md).
+
+## Tests: one test binary, build only the tests you need
+
+All files in `apps/server/tests/` are modules of one test binary, `it` (`tests/it.rs`): one link step and one file in
+`target/`, not one 150–400 MB program per file. A new test file needs a `mod <file>;` line in `tests/it.rs` (a guard
+test fails without it). Shared helpers (`shared_postgres`, `collab_support`, `task_support`) are declared once there;
+a test file imports them with `use crate::<helper>;`.
+
+- Run one file with `cargo test -p orbit-server --test it -- <file>::`, several files with
+  `-- public_api:: mcp_api::`, and one test with `<file>::<test_name>`.
+- A filtered run still compiles the whole `it` binary.
+- In a worktree, do not run the full Rust suite: no `just test`, `just check`, `cargo test --workspace`, or a run of
+  `it` without a filter. Many worktrees build on one disk at the same time.
+- Run only the test files that cover your change (find them with a search in `apps/server/tests/` for the route,
+  function or table you changed). For another crate, use `cargo test -p <crate> --lib`.
+- When you change a signature that other code calls, run `cargo check -p orbit-server --tests`. It compiles all
+  test files without linking a test program, so it finds broken callers in tests for little disk and CPU.
+- Run the full suite only when the user asks for it.
 
 ## Development mail: Mailpit
 

@@ -1,7 +1,7 @@
 import { View } from 'react-native'
 
 import { avatarColors, userColor } from '../data/color'
-import { presenceColors, useTheme } from '../theme'
+import { presenceColors, useTheme, useUiScale } from '../theme'
 import { Text } from './Text'
 
 export type Presence = 'online' | 'idle' | 'dnd' | 'offline' | 'invisible'
@@ -25,17 +25,20 @@ export interface AvatarProps {
 }
 
 /** The web `UserAvatar` fallback: initials on a tint of the person's color over the muted surface. */
-export function Avatar({ id, name, size = 24, presence, surface }: AvatarProps) {
+export function Avatar({ id, name, size: baseSize = 24, presence, surface }: AvatarProps) {
   const { colors } = useTheme()
+  // Text size scales the avatar; the initials are sized from the base size, as `Text` scales them itself
+  const scale = useUiScale()
+  const size = baseSize * scale
   const look = avatarColors(userColor(id), colors.muted, colors.foreground)
   return (
     <View accessibilityLabel={name} style={{ width: size, height: size }}>
       <View className="items-center justify-center overflow-hidden rounded-full" style={{ width: size, height: size, backgroundColor: look.background }}>
-        <Text className="font-noto-semibold" style={{ color: look.text, fontSize: Math.max(9, Math.round(size * 0.38)), lineHeight: size }}>
+        <Text className="font-noto-semibold" style={{ color: look.text, fontSize: Math.max(9, Math.round(baseSize * 0.38)), lineHeight: baseSize }}>
           {initialsOf(name)}
         </Text>
       </View>
-      {presence ? <PresenceBadge presence={presence} size={size <= 24 ? 8 : size <= 40 ? 10 : size < 64 ? 12 : 14} surface={surface ?? colors.background} /> : null}
+      {presence ? <PresenceBadge presence={presence} size={(baseSize <= 24 ? 8 : baseSize <= 40 ? 10 : baseSize < 64 ? 12 : 14) * scale} surface={surface ?? colors.background} /> : null}
     </View>
   )
 }
