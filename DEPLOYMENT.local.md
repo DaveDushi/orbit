@@ -286,6 +286,19 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### November 25, 2026 iPhone build 22: link cards, task keys, Appearance fonts and colors (TestFlight internal; server 46101ff)
+
+Built from `main` at `97bdf6b4` (= the 46101ff deployment below plus its notes commit, docs only) after that deploy was
+verified. The iPhone changes and the mobile checks are in that section (mobile `tsc` clean, `bun test src` 359 pass).
+New JS packages only (5 `@expo-google-fonts/*`), no new native module, `app.json`/`eas.json` unchanged, so
+`eas build --non-interactive --no-wait` from the main checkout.
+
+EAS build `b483f247-70d3-4104-a243-1fbaf49c21e0`, build number 22 (version 1.0.0, commit `97bdf6b4`, ~4 min).
+Submission `acef02c9-0257-4ef6-8550-b1e3676223e0` with the App Manager ASC key (~38 min in the submission queue;
+eas.json changed only for the run and restored; the temporary `AuthKey.p8` deleted). ASC build
+`3f687db7-af1e-47b0-b885-cccae18306fd`: `VALID` ~3 min after the submission, internal state `IN_BETA_TESTING`, external
+`READY_FOR_BETA_SUBMISSION` (not submitted, not in the external group). Scripts and logs: `/root/ops/iphone-build22/`.
+
 ### November 25, 2026 upgrade: view_id on GET /tasks and MCP, iPhone link cards and Appearance (web + agent text; no migration)
 
 `main` from `4f605cec` to `46101ff0` (two `--no-ff` merges, both clean: `mobile-task-links` (1 commit, `291e76ad`) as
