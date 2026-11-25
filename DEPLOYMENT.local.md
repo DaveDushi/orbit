@@ -7,8 +7,9 @@ Private team trial; upstream explicitly labels Orbit alpha, not production-ready
   `ORBIT_PUBLIC_URL` use `https://orbit.easytomanage.com`; `orbit.wellrox.com` answers a 301 to it. Local checks need
   `-H 'Host: orbit.easytomanage.com'` (with `Host: orbit.wellrox.com` they get the 301).
 - The exe.dev hostname `wellrox-orbit.exe.xyz` still reaches nginx, but browser writes must originate from the canonical URL.
-- Source: DaveDushi/orbit, commit 26e0714d836a7c2cab01a6ea5fdddfe1969cf933 on `main`
-  (helpdesk: a forwarded customer needs own-domain proof; schema 20261123132531, 130 rows; November 23, 2026).
+- Source: DaveDushi/orbit, commit 46101ff0b41cc201460cf577b681246d9b47d191 on `main`
+  (merge of `mobile-task-links` and `upstream-1125`: view_id on GET /tasks and MCP, iPhone link cards and Appearance;
+  schema 20261123132531, 130 rows; November 25, 2026).
 - Agent sandbox: installed for the Arthur pilot (Part A, 2026-11-19): broker + egress proxy, `ORBIT_AGENT_SANDBOX_KEY_FILE`
   in `/etc/orbit/orbit.env`, `AGENT_SANDBOX_BROKER_SOCKET` for the sidecar. Host guards live since 2026-11-16
   (`deploy/host-guards/README.md`). No agent has `sandbox_shell` ticked and no host is allowed: nothing runs until the
@@ -26,11 +27,13 @@ Private team trial; upstream explicitly labels Orbit alpha, not production-ready
   MCP routes through the hooks gateway (`/etc/orbit-hooks-gateway/nginx.conf`, proposal `/tmp/mcpo/gateway/proposal.diff`).
   Binaries before d8d3eb4 refuse this key: a rollback to them also needs `/etc/orbit/orbit.env.before-d8d3eb4`.
 - Binary extracted from the image built locally on this VM from that commit
-  (`orbit:26e0714`); fork commits have no published upstream image.
-- Image ID: sha256:1c3ae74d5a5fb01001919ba1558017a3c5f6ffd12e4a5bccdc375abbb18ea0e6
+  (`orbit:46101ff`); fork commits have no published upstream image.
+- Image ID: sha256:04fdcbaf8b6389fb4b64eb62b4b5c16e8d5a95cad90e8347d4bc2f95dcdfd5aa
 - Database pool: `ORBIT_DATABASE_MAX_CONNECTIONS` is not set (since 78f8c7d): SQLite keeps its default of 5, the same pool
   as before. Raise it only for Postgres (default 20 there).
-- Team agent sidecar code (`/opt/orbit-agent`): commit 80223ab (sandbox_shell `hosts`, egress card answers; what's new 2026-11-23: more token and MCP tools, the Manage
+- Team agent sidecar code (`/opt/orbit-agent`): commit 46101ff (what's new 2026-11-25: iPhone Appearance fonts, text size and
+  per app colors, iPhone link cards and task keys, tap help on touch screens; aboutOrbit: iPhone link cards, Appearance, tap
+  help, view_id; before: sandbox_shell `hosts`, egress card answers; what's new 2026-11-23: more token and MCP tools, the Manage
   level (permanent task delete needs Manage, merged into that line), the internet access card fix and Allow all, the MCP tool filter and Turn all on/off;
   aboutOrbit: token tools and Manage, agent tools filter and all on/off; 2026-11-22: project icons; 2026-11-21: phone dialogs as bottom sheets,
   info tip fix; 2026-11-19: external agents with Push URL,
@@ -282,6 +285,60 @@ the images with these names. After cleanup, the rollback commands of older upgra
 It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-agent`.
 
 ## Verification performed
+
+### November 25, 2026 upgrade: view_id on GET /tasks and MCP, iPhone link cards and Appearance (web + agent text; no migration)
+
+`main` from `4f605cec` to `46101ff0` (two `--no-ff` merges, both clean: `mobile-task-links` (1 commit, `291e76ad`) as
+`9bf86983`, then `upstream-1125` (13 commits, head `81db4053`, already containing `291e76ad`) as `46101ff0`). Server:
+public API `GET /workspaces/{id}/tasks?view_id=` and the MCP task list take a saved view (#162; a missing or foreign
+view answers the same 404). Web: the (i) help opens on tap. iPhone (next build): typed task keys link to their task,
+link cards for tasks, pages and URLs, Appearance Font / Text size / Per app colors (5 `@expo-google-fonts/*` JS packages,
+no new native module), card title help as a tooltip, iOS switch and badge fixes, hidden tabs no longer re-render. Build:
+all server integration tests in one `it` binary, dev profile with less debug info, `RUST_MIN_STACK` 8 MiB for tests.
+What's new `## 2026-11-25` (3 lines) and aboutOrbit came with the merge; sidecar `src` copied (`package.json`/lock
+unchanged). No env, nginx, gateway or schema change.
+
+Checks on the merged `main` (after `bun install --frozen-lockfile` and agent `npm ci`): mobile `tsc` clean, `bun test src`
+359 pass; web `tsc` clean; agent `tsc` clean, `npm test` 131 pass, 0 fail (40 skipped: sandbox tests need a test broker);
+`orbit-build cargo test -p orbit-server --test it -- public_api:: mcp_api::` 57/57 on SQLite and 57/57 on Postgres.
+`target` (2.4 GB) removed after.
+
+Deploy id `20261125T145754Z-1928791`. `orbit:46101ff` (image
+`sha256:04fdcbaf8b6389fb4b64eb62b4b5c16e8d5a95cad90e8347d4bc2f95dcdfd5aa`, label = the full commit; built 14:59 to 15:38
+UTC after the merges); `deploy/smoke.sh` passed. The binary carries revision `46101ff0…`. Hot dry run on a copy: applied
+0, schema unchanged, quick_check ok.
+
+Switch (`/root/ops/upstream-1125/switch.sh`): stopped 16:00:11 UTC; snapshot `01a2136f-9b87-736d-9361-2f22ec5d9da3`
+with `/usr/local/bin/orbit-26e0714`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-46101ff.sqlite`; new binary on a copy: applied 0, schema unchanged; sidecar
+data `/var/backups/orbit-agent/orbit-agent-before-46101ff.tgz`, old code `/opt/orbit-agent.before-46101ff`; ready 16:00:33
+(22 s down). Sandbox egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=46101ff`,
+`ROLLBACK_TAG=26e0714`, `ROLLBACK_BACKUP=01a2136f-…`.
+
+Verified (signed out; no sign-in, token or test data on production): `orbit`, `orbit-agent`, nginx, sandbox egress active,
+0 restarts; readiness local and `https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision
+`46101ff0…`; running binary = `orbit-46101ff` = proxy copy; `/opt/orbit-agent/src` = `main`; schema 20261123132531 (130
+rows), quick_check ok; sidecar `/health` ok (`mock: false`); `/auth/me` 401; web `/` 200. `GET
+/api/public/v1/workspaces/{ws}/tasks?view_id=…` with a real or random workspace, a real or random view, no token or a bad
+token: 8 times the same 401 body (no hint that a view exists); the signed-in 404 for a missing and a foreign view is
+covered by the `public_api` tests above. Journal of `orbit`, `orbit-agent`, egress since 16:00:10: 0 errors, only the 2
+known startup WARN lines. `vm-health`: all OK except nginx = the switch window only (76 connection-refused lines at
+16:00, 0 5xx) and **`r2-backup` FAIL "list failed Unauthorized"**: the read-only monitoring token in
+`/root/ops/r2-backup.env` (unchanged since 2026-11-23, OK at the 26e0714 deploy) is refused by R2; not from this deploy
+(the check is a curl with its own token). Orbit's hourly `backup.scheduled` job succeeds (15:08 UTC). Open Ops item:
+check or renew that token. Scripts and logs: `/root/ops/upstream-1125/`.
+
+Rollback to `26e0714` (same schema, so only the binary, the proxy copy and sidecar code):
+
+```sh
+sudo bash /root/ops/upstream-1125/rollback.sh
+# = stop orbit-agent orbit; then:
+install -m 755 /usr/local/bin/orbit-26e0714 /usr/local/bin/orbit
+# also the proxy copy /usr/local/lib/orbit-sandbox/orbit; /opt/orbit-agent.before-46101ff back; start orbit, orbit-agent;
+#   restart orbit-sandbox-egress; vm-health.conf.before-46101ff back
+# Only for a data problem (work after 16:00 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+```
 
 ### November 23, 2026 upgrade: helpdesk forwards need own-domain proof (server only; no migration)
 
