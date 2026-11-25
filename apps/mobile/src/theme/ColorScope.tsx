@@ -1,9 +1,9 @@
-import { type ReactNode, useMemo } from 'react'
+import { type ReactElement, type ReactNode, useMemo } from 'react'
 import { ScopedTheme, ScopedVariables } from 'uniwind'
 
-import { colorVariables, customThemeColors } from '../data/custom-theme'
+import { type AppSection, appSectionOf, colorVariables, customThemeColors } from '../data/custom-theme'
 import { mix } from '../data/color'
-import { type Colors, ColorScopeContext, cssColors, palettes, type Scheme, useAppCustomTheme, useAppScheme, useLayout } from './index'
+import { type Colors, ColorScopeContext, cssColors, palettes, type Scheme, useAppCustomTheme, useLayout, useOpenSection, useSchemeOf } from './index'
 
 /**
  * Colours a part of the screen: Uniwind's classes (`bg-background`, `dark:`) and `useTheme().colors` below it. The web
@@ -22,12 +22,13 @@ export function ColorScope({ scheme, colors, children }: { scheme: Scheme; color
 }
 
 /**
- * The app's colours: the chosen scheme, and in the new UI the custom theme, and the selected row in the sidebar's own
- * colour (a bit darker, lighter in dark mode) like the web's `:root[data-new-ui]`.
+ * The app's colours in one part of the app (`null`: outside Docs, Chat and Tasks): the chosen scheme, and in the new UI
+ * the custom theme, and the selected row in the sidebar's own colour (a bit darker, lighter in dark mode) like the
+ * web's `:root[data-new-ui]`.
  */
-export function useAppPalette(): { scheme: Scheme; colors: Partial<Colors> } {
-  const scheme = useAppScheme()
-  const custom = useAppCustomTheme()
+export function useAppPalette(part: AppSection | null): { scheme: Scheme; colors: Partial<Colors> } {
+  const custom = useAppCustomTheme(part)
+  const scheme = useSchemeOf(custom)
   const newUi = useLayout() === 'new'
   return useMemo(() => {
     if (!newUi) return { scheme, colors: {} }
@@ -37,12 +38,26 @@ export function useAppPalette(): { scheme: Scheme; colors: Partial<Colors> } {
   }, [scheme, custom, newUi])
 }
 
-/** Puts the app's colours (`useAppPalette`) on everything below. Mount once, at the root. */
-export function AppColorScope({ children }: { children: ReactNode }) {
-  const { scheme, colors } = useAppPalette()
+/** Puts the app's colours of one part of the app (`useAppPalette`) on everything below. */
+export function AppColorScope({ part = null, children }: { part?: AppSection | null; children: ReactNode }) {
+  const { scheme, colors } = useAppPalette(part)
   return (
     <ColorScope scheme={scheme} colors={colors}>
       {children}
     </ColorScope>
   )
+}
+
+/** The colours of the part of the app that is open, for what all parts share: the drawer, the dock and the banners. */
+export function OpenColorScope({ children }: { children: ReactNode }) {
+  return <AppColorScope part={useOpenSection()}>{children}</AppColorScope>
+}
+
+/**
+ * A navigator's `screenLayout`: Per app gives Docs, Chat and Tasks their own colours that do not change with the open
+ * page, so a move to another part of the app does not render the hidden screens again.
+ */
+export function partScreenLayout({ route, children }: { route: { name: string }; children: ReactElement }) {
+  const part = appSectionOf(`/${route.name}`)
+  return part ? <AppColorScope part={part}>{children}</AppColorScope> : children
 }

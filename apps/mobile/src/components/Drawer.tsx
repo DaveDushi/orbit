@@ -9,7 +9,7 @@ import { useIsGuest, useOrbit } from '../orbit-context'
 import { useChatBadge, useProjects, useUnreadNotifications } from '../queries'
 import { splitAlpha } from '../data/color'
 import { customSidebarTheme } from '../data/custom-theme'
-import { alpha, cssColors, mix, useAppCustomTheme, useButtonStyle, useLayout, useTheme } from '../theme'
+import { alpha, cssColors, mix, useAppCustomTheme, useButtonStyle, useLayout, useOpenSection, useTheme } from '../theme'
 import { ColorScope } from '../theme/ColorScope'
 import { Avatar, CountBadge, Icon, type IconName, IconButton } from '../ui'
 import { AccountMenu } from './AccountMenu'
@@ -168,7 +168,7 @@ function Drawer({
   onClose: () => void
 }) {
   // the new UI's custom theme colours the drawer with its sidebar colour (the web's `appSidebarTheme`)
-  const custom = useAppCustomTheme()
+  const custom = useAppCustomTheme(useOpenSection())
   const sidebarTheme = useMemo(() => (custom ? customSidebarTheme(custom) : null), [custom])
   const panel = <DrawerPanel mounted={mounted} width={width} onClose={onClose} />
   return (

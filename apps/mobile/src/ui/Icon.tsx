@@ -2,7 +2,7 @@ import type { ColorValue } from 'react-native'
 import { SvgXml } from 'react-native-svg'
 
 import { type IconName, icons } from './icons.gen'
-import { useTheme } from '../theme'
+import { useTheme, useUiScale } from '../theme'
 
 export type { IconName }
 
@@ -15,5 +15,6 @@ export interface IconProps {
 
 export function Icon({ name, size = 20, color }: IconProps) {
   const { colors } = useTheme()
-  return <SvgXml xml={icons[name]} width={size} height={size} color={color ?? colors.foreground} />
+  const scaled = size * useUiScale()
+  return <SvgXml xml={icons[name]} width={scaled} height={scaled} color={color ?? colors.foreground} />
 }

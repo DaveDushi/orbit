@@ -12,6 +12,7 @@ import { guestHome, guestMayOpen } from '../../data/guest'
 import { useLiveUpdates } from '../../live'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { usePushNotifications } from '../../push'
+import { OpenColorScope, partScreenLayout } from '../../theme/ColorScope'
 import { hasPendingShare } from '../../share-intent'
 import { useTheme } from '../../theme'
 
@@ -30,14 +31,14 @@ export default function TabsLayout() {
   return (
     <DrawerProvider>
       {/* a tab that is not open stays mounted but hidden (React Activity): a move to another tab does not render it again */}
-      <Tabs activityEnabled tabBar={(props) => (
-          <>
+      <Tabs activityEnabled screenLayout={partScreenLayout} tabBar={(props) => (
+          <OpenColorScope>
             <ConnectionBanner status={live} />
             <AskDonnaBar />
             <MailServerBanner />
             <BillingBanner />
             <Dock {...props} />
-          </>
+          </OpenColorScope>
         )} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.background } }}>
         <Tabs.Screen name="index" />
         <Tabs.Screen name="tasks" />
