@@ -9,7 +9,9 @@ use orbit_server::mcp::{McpState, router};
 use orbit_server::repositories::api_tokens::{ApiTokenRepository, ApiTokenScope};
 use orbit_server::repositories::identity::{IdentityRepository, SetupRequest};
 use orbit_server::repositories::pages::revision;
+use orbit_server::repositories::task_filter::{DisplayOptions, ViewState, parse_filter};
 use orbit_server::repositories::tasks::{CreateTask, TaskRecord, TaskRepository};
+use orbit_server::repositories::views::{ViewCreate, ViewRepository, Visibility};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -294,6 +296,79 @@ async fn task_reads_are_filtered_before_pagination_and_hide_related_projects() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn list_tasks_answers_a_foreign_view_id_as_a_missing_one() {
+    let fixture = Fixture::new().await;
+    let missing = fixture
+        .tool("list_tasks", json!({"view_id": Id::new_v7()}))
+        .await;
+    assert_eq!(missing["result"]["isError"], true, "{missing}");
+    for (why, view_id) in foreign_views(
+        &fixture.database,
+        fixture.workspace,
+        fixture.user,
+        fixture.other_project,
+    )
+    .await
+    {
+        let answer = fixture
+            .tool("list_tasks", json!({"view_id": view_id}))
+            .await;
+        assert_eq!(answer["result"], missing["result"], "{why}");
+    }
+}
+
+#[tokio::test]
+async fn list_tasks_with_a_view_id_lists_the_view_s_tasks_within_the_grant() {
+    let fixture = Fixture::new().await;
+    create_task(
+        &fixture.tasks,
+        &fixture.database,
+        fixture.workspace,
+        fixture.user,
+        fixture.project,
+        "Release notes",
+    )
+    .await;
+    // The view matches "task" in both projects; the grant keeps "Secret task" out.
+    let view = ViewRepository::new((*fixture.database).clone())
+        .create_view(
+            fixture.workspace,
+            fixture.user,
+            ViewCreate {
+                name: "Tasks".into(),
+                description: String::new(),
+                icon: None,
+                color: None,
+                visibility: Visibility::Personal,
+                state: ViewState {
+                    filter: parse_filter(&json!({"op": "and", "children": [
+                        {"field": "text", "operator": "contains", "value": "task"}
+                    ]}))
+                    .unwrap(),
+                    display: DisplayOptions::default(),
+                },
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+    let list = fixture
+        .tool("list_tasks", json!({"view_id": view.id}))
+        .await;
+    let titles: Vec<&str> = list["result"]["structuredContent"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| task["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Approved task"]);
+    let missing = fixture
+        .tool("list_tasks", json!({"view_id": Id::new_v7()}))
+        .await;
+    assert_eq!(missing["result"]["isError"], true);
 }
 
 #[tokio::test]
@@ -1670,4 +1745,84 @@ async fn doc_and_chat_reads_report_database_errors_as_errors() {
         let failed = f.tool(name, arguments).await;
         assert_eq!(failed["error"]["code"], -32603, "{name}: {failed}");
     }
+}
+
+/// Views that the fixture's token must not use, each with why: another member's personal view,
+/// a view that names a project outside the grant, and the token user's own view in another
+/// workspace. Each must answer exactly as a missing view does.
+async fn foreign_views(
+    database: &TestDatabase,
+    workspace: Id,
+    user: Id,
+    other_project: Id,
+) -> Vec<(&'static str, Id)> {
+    let views = ViewRepository::new((**database).clone());
+    let view = |filter: Value, visibility: Visibility| ViewCreate {
+        name: "Foreign".into(),
+        description: String::new(),
+        icon: None,
+        color: None,
+        visibility,
+        state: ViewState {
+            filter: parse_filter(&filter).unwrap(),
+            display: DisplayOptions::default(),
+        },
+    };
+    let anything = json!({"op": "and", "children": []});
+    let now = TimestampMillis::now().as_millis();
+    // a teammate, and a second workspace that the token user owns; the workspace and its owner
+    // membership reference each other (deferred foreign key): one transaction
+    let teammate = Id::new_v7();
+    let other_workspace = Id::new_v7();
+    let membership = Id::new_v7();
+    let mut tx = database.immediate_transaction().await.unwrap();
+    sqlx::query("INSERT INTO users (id, email, normalized_email, display_name, password_hash, created_at, updated_at) VALUES ($1, 'mate@example.com', 'mate@example.com', 'Mate', 'x', $2, $2)")
+        .bind(teammate.to_string()).bind(now).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO memberships (id, workspace_id, user_id, role, created_at, updated_at) VALUES ($1, $2, $3, 'member', $4, $4)")
+        .bind(Id::new_v7().to_string()).bind(workspace.to_string()).bind(teammate.to_string()).bind(now)
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO workspaces (id, name, owner_membership_id, created_at, updated_at) VALUES ($1, 'Other', $2, $3, $3)")
+        .bind(other_workspace.to_string()).bind(membership.to_string()).bind(now)
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO memberships (id, workspace_id, user_id, role, created_at, updated_at) VALUES ($1, $2, $3, 'owner', $4, $4)")
+        .bind(membership.to_string()).bind(other_workspace.to_string()).bind(user.to_string()).bind(now)
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let private = views
+        .create_view(
+            workspace,
+            teammate,
+            view(anything.clone(), Visibility::Personal),
+            "test",
+        )
+        .await
+        .unwrap();
+    let outside_grant = views
+        .create_view(
+            workspace,
+            user,
+            view(
+                json!({"op": "and", "children": [
+                    {"field": "project", "operator": "is", "value": [other_project.to_string()]}
+                ]}),
+                Visibility::Personal,
+            ),
+            "test",
+        )
+        .await
+        .unwrap();
+    let elsewhere = views
+        .create_view(
+            other_workspace,
+            user,
+            view(anything, Visibility::Workspace),
+            "test",
+        )
+        .await
+        .unwrap();
+    vec![
+        ("another member's personal view", private.id),
+        ("a view outside the grant", outside_grant.id),
+        ("a view of another workspace", elsewhere.id),
+    ]
 }

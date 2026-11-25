@@ -260,7 +260,9 @@ of this task, as a UUID or an identifier such as `ENG-12`; the task must be in a
 identifier), `sort` (`created_at`, `updated_at`, `priority`, `due_date`,
 `title` or `estimate`; default `created_at`; tasks without an estimate come last), `order` (`desc` or `asc`; default `desc`; with
 `sort=priority`, `desc` gives `urgent` first and `none` last),
-`cursor` and `limit`. Keep the same parameters when you send `cursor`.
+`view_id` (only the tasks of a saved view from `GET /views`, with its filter, its "show completed" option
+and, without `sort` and `order`, its order; personal tokens only; a view that the token cannot use answers
+`404` as a missing one does), `cursor` and `limit`. Keep the same parameters when you send `cursor`.
 
 ```bash
 curl -sS -G "$ORBIT_WS/tasks" -H "Authorization: Bearer $ORBIT_TOKEN" \

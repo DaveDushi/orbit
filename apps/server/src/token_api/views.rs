@@ -188,7 +188,8 @@ impl Authorized<'_> {
         if self.view_in_grant(view.state.as_ref()) {
             Ok(view)
         } else {
-            Err(TokenApiError::NotAvailable)
+            // the same error as a missing view, on REST and MCP: an id must not tell that a view exists
+            Err(TaskError::NotFound.into())
         }
     }
 
