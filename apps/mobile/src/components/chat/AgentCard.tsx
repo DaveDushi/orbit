@@ -1,7 +1,7 @@
 import { catalog, type UiSpec } from '@agent/ui-catalog'
+import { findTypedTaskIds } from '@orbit/api/taskIds'
 import { defineRegistry, JSONUIProvider, Renderer } from '@json-render/react-native'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
 import { createContext, use, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import Svg, { Circle, G, Line, Path, Polyline, Text as SvgText } from 'react-native-svg'
@@ -9,14 +9,14 @@ import Svg, { Circle, G, Line, Path, Polyline, Text as SvgText } from 'react-nat
 import { type AgentCard as Card, type CardValues, type SentAction, sentOf } from '../../data/agent-card'
 import { sendCardAction, sentCardActions } from '../../data/chat-api'
 import { keys } from '../../data/keys'
-import { identifier } from '../../data/tasks'
 import { markdownToText } from '../../data/markdown'
 import { showError } from '../../hooks/chat'
 import { useIsGuest, useOrbit } from '../../orbit-context'
-import { useProjects, useTasks } from '../../queries'
+import { useProjects } from '../../queries'
 import { useTheme } from '../../theme'
 import { Button, Icon, Input, PickerSheet, Spinner, Text } from '../../ui'
 import { DayPicker } from '../tasks/DayPicker'
+import { TaskLink, useOpenTaskId } from './TaskLink'
 
 /**
  * What the buttons and forms of one card need, as on the web: whether the agent still writes the card (no taps yet),
@@ -34,21 +34,16 @@ const CardContext = createContext<CardState>({ live: false, pending: null, sent:
 /** The element's id, which json-render does not pass to a component: `withIds` puts it in the props of the render copy. */
 const idOf = (props: object): string => (props as { id?: string }).id ?? ''
 
-/** The task of an id like GEN-12 in the workspace, to open it. */
-function useTaskOf() {
-  const tasks = useTasks()
-  const projects = useProjects()
-  return (ref: string) => (tasks.data ?? []).find((task) => identifier(task, projects.data ?? []) === ref)
-}
-
-/** A text that is a task id of the workspace links to its task; any other text stays as it is. */
+/** A text that is a task id of the workspace (`GEN-12`, in any case) links to its task; any other text stays as it is. */
 function TaskText({ text, className = '' }: { text: string; className?: string }) {
-  const task = useTaskOf()(text)
-  if (!task) return <Text className={`text-[14px] leading-[20px] ${className}`}>{text}</Text>
+  const guest = useIsGuest()
+  const projects = useProjects(!guest).data
+  const [match] = findTypedTaskIds(text, (projects ?? []).map((project) => project.key))
+  if (!match || match.escaped || match.start !== 0 || match.end !== text.length) return <Text className={`text-[14px] leading-[20px] ${className}`}>{text}</Text>
   return (
-    <Text accessibilityRole="link" onPress={() => router.push(`/tasks/${task.id}`)} className={`font-noto-medium text-[14px] leading-[20px] text-primary ${className}`}>
+    <TaskLink identifier={match.identifier} className={`text-[14px] leading-[20px] ${className}`}>
       {text}
-    </Text>
+    </TaskLink>
   )
 }
 
@@ -185,10 +180,10 @@ function Chart({ kind, title, x_label, y_label, series }: ChartProps) {
 
 function CardButton({ props }: { props: { label: string; style?: 'primary' | 'secondary' | 'danger'; action: 'reply' | 'open_task'; params?: Record<string, unknown> } }) {
   const { live, pending, sent, send } = use(CardContext)
-  const taskOf = useTaskOf()
+  const openTask = useOpenTaskId()
   const id = idOf(props)
   const variant = props.style === 'danger' ? 'destructive' : props.style === 'primary' ? 'primary' : 'outline'
-  const task = props.action === 'open_task' && typeof props.params?.task === 'string' ? taskOf(props.params.task) : undefined
+  const task = typeof props.params?.task === 'string' ? props.params.task : null
   const done = props.action === 'reply' && sent.has(id)
   return (
     <View className="max-w-full flex-row items-center gap-2">
@@ -200,7 +195,7 @@ function CardButton({ props }: { props: { label: string; style?: 'primary' | 'se
         loading={pending === id}
         // One tap at a time for each card, none while the agent still writes it, and each button once.
         disabled={props.action === 'open_task' ? !task : live || done || pending !== null}
-        onPress={() => (props.action === 'open_task' ? task && router.push(`/tasks/${task.id}`) : send(id))}
+        onPress={() => (props.action === 'open_task' ? task && void openTask(task) : send(id))}
       />
       {done ? <SentMark /> : null}
     </View>

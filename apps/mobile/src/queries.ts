@@ -8,9 +8,10 @@ import * as api from './data/orbit'
 import * as taskApi from './data/task-api'
 import { useOrbit } from './orbit-context'
 
-export function useProjects() {
+/** `enabled` is off for a guest: it has no tasks. */
+export function useProjects(enabled = true) {
   const { client, workspaceId } = useOrbit()
-  return useQuery({ queryKey: keys.projects(workspaceId), queryFn: () => api.projects(client, workspaceId) })
+  return useQuery({ queryKey: keys.projects(workspaceId), queryFn: () => api.projects(client, workspaceId), enabled })
 }
 
 /** The statuses of every project. Reads the project list through the cache, so a refresh of one refreshes both. */
