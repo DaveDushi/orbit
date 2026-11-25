@@ -10,6 +10,7 @@ import { authorName, fileNote, fileToOpen, hasReaction, isImage } from '../../da
 import type { ChatFileRecord } from '../../data/chat-api'
 import { relativeAgo, timeOfDay } from '../../data/format'
 import { splitTables, type TextPart } from '../../data/markdown'
+import { unmarkTaskIds } from '../../data/task-links'
 import type { MessageRecord } from '../../data/orbit'
 import { showError, useServerImage } from '../../hooks/chat'
 import { useOrbit } from '../../orbit-context'
@@ -20,6 +21,7 @@ import { ProfilePicture } from '../settings/ProfilePicture'
 import { AgentCard } from './AgentCard'
 import { EgressCard } from './EgressCard'
 import { LinkPreviews } from './LinkPreviews'
+import { TaskLinkedText } from './TaskLink'
 import { BotAvatar, BotBadge } from './BotAvatar'
 import { Emoji } from './EmojiPicker'
 
@@ -30,6 +32,8 @@ export interface MessageHandlers {
   pictureOf: (userId: string) => string | null
   /** A stored body as shown: mentions as names, markdown as plain text. */
   text: (body: string) => string
+  /** `text` with its task identifiers marked (`markTaskIds`). */
+  linked: (body: string) => string
   onLongPress: (message: MessageRecord) => void
   onReact: (message: MessageRecord, emoji: string) => void
   onAddReaction: (message: MessageRecord) => void
@@ -44,10 +48,10 @@ export interface MessageHandlers {
  * (96–220px), and wraps at words inside that.
  */
 function MessageTable({ table }: { table: Extract<TextPart, { kind: 'table' }> }) {
-  const widths = table.header.map((head, index) => Math.min(220, Math.max(96, Math.max(head.length, ...table.rows.map((row) => row[index]!.length)) * 7.5 + 20)))
+  const widths = table.header.map((head, index) => Math.min(220, Math.max(96, Math.max(unmarkTaskIds(head).length, ...table.rows.map((row) => unmarkTaskIds(row[index]!).length)) * 7.5 + 20)))
   const cell = (text: string, index: number, head: boolean) => (
     <Text key={index} style={{ width: widths[index], textAlign: table.right[index] ? 'right' : 'left' }} className={`px-2.5 py-1.5 text-[13px] leading-[18px] ${head ? 'font-noto-semibold' : ''}`}>
-      {text}
+      <TaskLinkedText text={text} />
     </Text>
   )
   return (
@@ -105,7 +109,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
     )
   }
 
-  const body = message.deleted ? 'Message deleted.' : handlers.text(message.body)
+  const body = message.deleted ? 'Message deleted.' : handlers.linked(message.body)
   const card = message.deleted ? null : agentCardOf(message.blocks)
   return (
     <Pressable
@@ -149,7 +153,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
               <MessageTable key={index} table={part} />
             ) : (
               <Text key={index} className={`text-[14px] leading-[21px] ${message.deleted ? 'text-muted-foreground' : 'text-foreground/85'}`}>
-                {part.text}
+                <TaskLinkedText text={part.text} />
                 {index === parts.length - 1 && message.edited_at && !message.deleted ? <Text className="text-[11px] text-muted-foreground"> (edited)</Text> : null}
               </Text>
             ),
