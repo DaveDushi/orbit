@@ -45,7 +45,7 @@ export function useMessageText() {
     authorOf: (message: Parameters<typeof authorName>[0]) => authorName(message, nameOf),
     pictureOf: (userId: string) => members?.find((member) => member.user_id === userId)?.avatar_url ?? null,
     text: (body: string) => markdownToText(decodeMentions(body, people, channels)),
-    linked: (body: string) => markdownToText(decodeMentions(markTaskIds(body, taskKeys), people, channels)),
+    linked: (body: string) => markdownToText(decodeMentions(markTaskIds(body, taskKeys), people, channels, true)),
   }
 }
 

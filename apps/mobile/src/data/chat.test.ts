@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { markdownToText } from './markdown'
 import {
   authorName,
   buildMessageRows,
@@ -13,6 +14,9 @@ import {
   conversationTitle,
   customEmojiName,
   decodeMentions,
+  mentionsYou,
+  splitMentions,
+  unmarkMentions,
   emojiGroups,
   fileNote,
   fileSize,
@@ -441,3 +445,29 @@ test('a bot\'s icon emoji is found by its shortcode, in any case', () => {
   expect(emojiNamed(groups, 'nope')).toBeNull()
 })
 
+
+test('a shown message marks its mentions, which the row draws as the web does; markdown and task marks keep them', () => {
+  const people = [{ id: 'u1', name: 'Ada Lovelace' }]
+  const shown = markdownToText(decodeMentions('**hi <@u1>** see <#c1>, <!here> GEN-1', people, [{ id: 'c1', name: 'general' }], true))
+  expect(splitMentions(shown)).toEqual([
+    { text: 'hi ', mention: false },
+    { text: '@Ada Lovelace', mention: true },
+    { text: ' see ', mention: false },
+    { text: '#general', mention: true },
+    { text: ', ', mention: false },
+    { text: '@here', mention: true },
+    { text: ' GEN-1', mention: false },
+  ])
+  expect(unmarkMentions(shown)).toBe('hi @Ada Lovelace see #general, @here GEN-1')
+  // a typed @name that is no token stays text
+  expect(splitMentions(decodeMentions('mail @Ada Lovelace', people, [], true))).toEqual([{ text: 'mail @Ada Lovelace', mention: false }])
+})
+
+test('a row is tinted when someone else names you, @channel or @here; not your own, not a deleted one', () => {
+  const message = { author_id: 'u2', bot: null, deleted: false, mentions: { user_ids: ['u1'], channel: false, here: false } }
+  expect(mentionsYou(message, 'u1')).toBe(true)
+  expect(mentionsYou({ ...message, mentions: { user_ids: [], channel: false, here: true } }, 'u1')).toBe(true)
+  expect(mentionsYou({ ...message, mentions: { user_ids: ['u3'], channel: false, here: false } }, 'u1')).toBe(false)
+  expect(mentionsYou({ ...message, author_id: 'u1', mentions: { user_ids: [], channel: true, here: false } }, 'u1')).toBe(false)
+  expect(mentionsYou({ ...message, deleted: true }, 'u1')).toBe(false)
+})
