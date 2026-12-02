@@ -2041,3 +2041,104 @@ async fn thread_replies_reach_the_external_agent_that_answered_without_a_mention
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn send_message_takes_a_display_only_card_and_refuses_actions() {
+    let fixture = Fixture::new().await;
+    let channel = fixture.channel("sales", "public").await;
+    let other = fixture.channel("elsewhere", "public").await;
+    let muse = fixture
+        .create_external(json!({ "name": "Muse", "channel_ids": [channel], "scopes": ["chat:write"] }))
+        .await;
+    let token = fixture.token(&muse).await;
+    let card = |elements: Value| {
+        json!([{ "type": "ui", "version": 1, "title": "Daily sales",
+            "spec": { "root": "card", "elements": elements } }])
+    };
+    let table = card(json!({
+        "card": { "type": "Card", "props": { "title": "Daily sales" }, "children": ["note", "table"] },
+        "note": { "type": "Text", "props": { "text": "**3** stores" } },
+        "table": { "type": "Table", "props": {
+            "columns": [{ "key": "store", "label": "Store" }, { "key": "total", "label": "Total", "align": "right" }],
+            "rows": [{ "store": "North", "total": 1200 }] } },
+    }));
+    let chart = card(json!({
+        "card": { "type": "Stack", "children": ["chart"] },
+        "chart": { "type": "Chart", "props": { "kind": "bar", "series": [{ "name": "Total", "points": [{ "x": "Mon", "y": 3 }] }] } },
+    }));
+    for blocks in [table, chart] {
+        let sent = fixture
+            .tool(
+                &token,
+                "send_message",
+                json!({"conversation_id": channel, "text": "Daily sales", "blocks": blocks}),
+            )
+            .await;
+        assert!(!not_available(&sent), "{sent}");
+        let stored: String = sqlx::query_scalar("SELECT blocks FROM chat_messages WHERE id = $1")
+            .bind(sent["structuredContent"]["message_id"].as_str().unwrap())
+            .fetch_one(fixture.database.pool())
+            .await
+            .unwrap();
+        let stored: Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(stored[0]["type"], "ui");
+        assert_eq!(stored[0]["block_id"], "ui0");
+        assert_eq!(stored[0]["spec"], blocks[0]["spec"]);
+    }
+
+    // Nothing that acts, nothing live, one ui card only, and only where the agent may post.
+    let button = card(json!({
+        "card": { "type": "Card", "children": ["go"] },
+        "go": { "type": "Button", "props": { "label": "Go", "action": "reply" } },
+    }));
+    let form = card(json!({ "card": { "type": "Form", "props": { "fields": [{ "name": "a", "label": "A", "kind": "text" }] } } }));
+    let tasks = card(json!({ "card": { "type": "TaskList", "props": { "tasks": [] } } }));
+    let mut live = card(json!({ "card": { "type": "Text", "props": { "text": "hi" } } }));
+    live[0]["live"] = json!(true);
+    let text_card = json!({ "type": "ui", "version": 1, "title": "A", "spec": { "root": "t", "elements": { "t": { "type": "Text", "props": { "text": "hi" } } } } });
+    let refused = [
+        (button, "must be Card, Stack, Details, Text, Table or Chart"),
+        (form, "must be Card, Stack, Details, Text, Table or Chart"),
+        (tasks, "must be Card, Stack, Details, Text, Table or Chart"),
+        (live, "live: must be false"),
+        (json!([text_card, text_card]), "one card"),
+        (json!([{ "type": "section", "text": { "type": "mrkdwn", "text": "hi" } }]), "must be a ui block"),
+        (card(json!({ "card": { "type": "Text", "props": { "text": "hi", "href": "https://x.test" } } })), "no prop `href`"),
+    ];
+    for (blocks, problem) in refused {
+        let result = fixture
+            .tool(
+                &token,
+                "send_message",
+                json!({"conversation_id": channel, "text": "Daily sales", "blocks": blocks}),
+            )
+            .await;
+        assert!(not_available(&result), "{blocks}");
+        assert!(result.to_string().contains(problem), "{problem}: {result}");
+    }
+    let card_only = fixture
+        .tool(
+            &token,
+            "send_message",
+            json!({"conversation_id": channel, "blocks": card(json!({ "card": { "type": "Text", "props": { "text": "hi" } } }))}),
+        )
+        .await;
+    assert!(not_available(&card_only), "text stays required: {card_only}");
+    let outside = fixture
+        .tool(
+            &token,
+            "send_message",
+            json!({"conversation_id": other, "text": "Daily sales", "blocks": card(json!({ "card": { "type": "Text", "props": { "text": "hi" } } }))}),
+        )
+        .await;
+    assert!(not_available(&outside), "{outside}");
+    assert_eq!(
+        fixture
+            .count(
+                "SELECT COUNT(*) FROM chat_messages WHERE blocks IS NOT NULL AND author_id = $1",
+                muse["user_id"].as_str().unwrap()
+            )
+            .await,
+        2
+    );
+}

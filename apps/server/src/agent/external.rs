@@ -45,7 +45,7 @@ use crate::agent_scope::{self, AgentLimits};
 use crate::audit::{self, AuditOutcome};
 use crate::push::PushService;
 use crate::repositories::api_tokens::{ApiTokenPrincipal, ApiTokenScope};
-use crate::repositories::chat::{ChatError, SendInput};
+use crate::repositories::chat::{BlocksError, ChatError, SendInput, parse_external_agent_blocks};
 use crate::repositories::membership;
 use crate::repositories::project_access::user_sees_project_sql;
 use crate::task_routes::{ApiError, ApiJson, request_id_value};
@@ -1075,6 +1075,15 @@ struct SendArgs {
     text: String,
     /// Reply in this thread: the event's thread_ts. Leave out for the main list.
     thread_ts: Option<String>,
+    /// A card under the text: at most one block {"type": "ui", "version": 1, "title", "spec":
+    /// {"root": id, "elements": {id: {"type", "props", "children": [ids]}}}}. Display components
+    /// only: Card {title?, description?} and Stack {direction?: row|column} and Details {summary}
+    /// with children; Text {text (Markdown), tone?}; Table {columns: [{key, label, align?}] (at
+    /// most 8), rows: [{key: text or number}] (at most 200)}; Chart {kind: bar|line, title?,
+    /// x_label?, y_label?, series: [{name, points: [{x, y (number)}]}] (at most 3 series of 100
+    /// points)}. text stays required: search, notifications and apps that cannot show the card
+    /// use it.
+    blocks: Option<Vec<Value>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1104,7 +1113,7 @@ pub(crate) fn tools(limits: &AgentLimits) -> Vec<Tool> {
     if limits.chat_write {
         tools.push(crate::mcp::write_definition::<SendArgs>(
             "send_message",
-            "Post a message as this agent in a conversation on its card. To answer an event, use its conversation_id and thread_ts.",
+            "Post a message as this agent in a conversation on its card. To answer an event, use its conversation_id and thread_ts. Tables in text must be GFM tables; for a native table or chart, add a display-only card in blocks.",
             false,
         ));
         tools.push(crate::mcp::write_definition::<StatusArgs>(
@@ -1192,6 +1201,7 @@ pub(crate) async fn call(
                 conversation_id,
                 thread,
                 args.text,
+                args.blocks,
             )
             .await
         }
@@ -1468,7 +1478,9 @@ pub(super) async fn pending(
         .collect())
 }
 
-/// Posts `text` as the agent. The conversation must be on its card and the bot in it.
+/// Posts `text`, with an optional display-only card, as the agent. The conversation must be on
+/// its card and the bot in it.
+#[allow(clippy::too_many_arguments)]
 async fn send(
     state: &AgentState,
     runtime: &Arc<Runtime>,
@@ -1477,7 +1489,15 @@ async fn send(
     conversation_id: Id,
     thread: Option<Id>,
     text: String,
+    blocks: Option<Vec<Value>>,
 ) -> Result<CallToolResult, ErrorData> {
+    let blocks = match blocks
+        .map(|blocks| parse_external_agent_blocks(&Value::Array(blocks)))
+        .transpose()
+    {
+        Ok(blocks) => blocks.filter(|blocks| !blocks.is_empty()),
+        Err(BlocksError(detail)) => return text_error(&detail),
+    };
     if !runtime.allow_send(limits.profile_id) {
         return text_error("Rate limit: at most 60 messages a minute. Try again in a minute.");
     }
@@ -1522,7 +1542,8 @@ async fn send(
             .publish(
                 workspace_id,
                 bot,
-                chat.chat.send_message(workspace_id, bot, input),
+                chat.chat
+                    .send_message_with_blocks(workspace_id, bot, input, blocks),
             )
             .await?;
         PushService::of(&database).chat_message(&written.value);

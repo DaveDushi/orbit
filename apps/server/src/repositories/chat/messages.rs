@@ -307,6 +307,19 @@ impl ChatRepository {
         actor_id: Id,
         input: SendInput,
     ) -> Result<Written<MessageRecord>, ChatError> {
+        self.send_message_with_blocks(workspace_id, actor_id, input, None)
+            .await
+    }
+
+    /// [`Self::send_message`] with a card under the text: an external agent's checked `ui`
+    /// block (`parse_external_agent_blocks`).
+    pub async fn send_message_with_blocks(
+        &self,
+        workspace_id: Id,
+        actor_id: Id,
+        input: SendInput,
+        blocks: Option<Vec<MessageBlock>>,
+    ) -> Result<Written<MessageRecord>, ChatError> {
         let body = clean_body(
             &input.body,
             !input.file_ids.is_empty() || input.sticker_id.is_some(),
@@ -390,7 +403,7 @@ impl ChatRepository {
                 sticker_id: sticker.as_ref().map(|sticker| sticker.id),
                 sticker,
                 bot: None,
-                blocks: None,
+                blocks,
                 now,
             },
         )

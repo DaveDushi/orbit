@@ -66,6 +66,11 @@ under a name of its own (for example `orbit-muse`), authenticate as above, and o
 server can use an agent token from the agent's card instead. The inbox tools and a loop recipe are in
 [Orbit MCP](mcp.md#external-agents).
 
+The agent's messages are Markdown. Write a table in `text` as a GFM table (a header row, then a separator row such as
+`|---|--:|`), or it shows as plain lines. For a native table or chart, add a display-only card in `blocks` of
+`send_message`; `text` stays required. The shape and a Table and a Chart example are in
+[Orbit MCP → Cards from external agents](mcp.md#cards-from-external-agents).
+
 ## Good to know
 
 - An access token is valid for 15 minutes. The agent renews it automatically for 30 days after its last use. After

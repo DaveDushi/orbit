@@ -284,6 +284,35 @@ pub fn parse_agent_blocks(value: &Value) -> Result<Vec<MessageBlock>, BlocksErro
     Ok(blocks)
 }
 
+/// The components an external agent's card may use: display only. Buttons, forms and task lists
+/// act or open things, and external agents get no clicks (`.ai/external-agents-design.md` §8).
+const DISPLAY_COMPONENTS: [&str; 6] = ["Card", "Stack", "Details", "Text", "Table", "Chart"];
+
+/// The card an external agent sends with `send_message`: [`parse_agent_blocks`], then only
+/// display components, and never `live` (only the team agent's answer grows while it writes).
+pub fn parse_external_agent_blocks(value: &Value) -> Result<Vec<MessageBlock>, BlocksError> {
+    let blocks = parse_agent_blocks(value)?;
+    for (index, block) in blocks.iter().enumerate() {
+        let MessageBlock::Ui { spec, live, .. } = block else {
+            continue;
+        };
+        if *live {
+            return Err(fail(format!("blocks[{index}].live"), "must be false"));
+        }
+        let elements = spec.get("elements").and_then(Value::as_object);
+        if let Some(id) = elements.into_iter().flatten().find_map(|(id, element)| {
+            let kind = element.get("type").and_then(Value::as_str).unwrap_or("");
+            (!DISPLAY_COMPONENTS.contains(&kind)).then_some(id)
+        }) {
+            return Err(fail(
+                format!("blocks[{index}].spec.elements.{id}.type"),
+                "must be Card, Stack, Details, Text, Table or Chart",
+            ));
+        }
+    }
+    Ok(blocks)
+}
+
 /// A card of a stored message.
 pub struct FoundUi<'a> {
     pub title: &'a str,
