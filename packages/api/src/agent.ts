@@ -240,11 +240,17 @@ export interface ExternalAgentCard {
   connections: { id: string; client_name: string; approved_by: string | null; created_at: number }[]
   /** Where Orbit pushes its inputs (owners and admins only; `null`: no push). Absent on older servers. */
   push_url?: string | null
+  /** How pushes are signed (owners and admins only). Absent on older servers. */
+  push_format?: AgentPushFormat | null
   /** After the newest push try: `failing` = the last try of an input failed, so it waits for `wait_for_messages`. */
   push_state?: 'ok' | 'retrying' | 'failing' | null
   /** The newest 20 push tries, newest first (owners and admins only). */
   deliveries?: AgentPushDelivery[]
 }
+
+/** `orbit`: Slack's `v0` signature with Orbit's secret. `logicpair`: LogicPair's automation trigger (`x-lp-signature`) with the
+ * secret LogicPair made; a 2xx only starts the routine, so the message stays for `wait_for_messages`. */
+export type AgentPushFormat = 'orbit' | 'logicpair'
 
 /** One push try: `status` is the receiver's HTTP status, `null` when it did not answer (`error` says why). */
 export interface AgentPushDelivery {
@@ -265,6 +271,9 @@ export interface ExternalAgentInput {
   allow_dms?: boolean
   /** https on a public host; `''` turns push off. */
   push_url?: string
+  push_format?: AgentPushFormat
+  /** The signing secret the receiver made (LogicPair's), replacing the stored one; `''` leaves it. Needed to turn `logicpair` on. */
+  push_secret?: string
 }
 
 /** A new agent token: `token` is shown this once. */

@@ -743,6 +743,16 @@ loop every 2 seconds on each server), so a server agent needs no `wait_for_messa
   **Rotate** replaces it at once (audit `agent_profile.push_secret_rotate`). Both are for owners and admins
   (`GET …/agents/{id}/push-secret`, `POST …/agents/{id}/push-secret/rotate`). It is never in the card, the logs or the
   audit details; the audit log of a card change says only whether push is on (`push`), not the URL.
+- **LogicPair routine trigger.** The card's push signature can be **LogicPair routine trigger** (`push_format =
+  'logicpair'`, migration `20261202143046_external_agent_push_format`) instead of Orbit's. The Push URL is the
+  routine's `https://agent.…/agents/automation-trigger/<token>`, and the secret is the **Event signing secret** from
+  LogicPair's Tenant Console, pasted on the card (`push_secret` in the card body, 16 to 256 printable characters,
+  sealed like Orbit's; required when LogicPair is turned on). Each push then has `X-LP-Timestamp` (epoch milliseconds),
+  `Idempotency-Key` (the `event_id`) and `X-LP-Signature`: the hex HMAC-SHA256 of `JSON.stringify([timestamp, "POST",
+  path, idempotencyKey])` followed by the body bytes, where `path` is the URL's path (the token included). The trigger
+  only starts the routine and does not read the body, so a 2xx sets `delivered_at` but does **not** acknowledge the
+  input: the routine gets it with `wait_for_messages` and acks it there. The audit log of a card change says
+  `push_format` and whether a secret was pasted (`push_secret_set`), never the secret.
 - **Local receivers (development only).** `ORBIT_AGENT_PUSH_ALLOW_LOCAL=1` lets the Push URL be http and local, for a
   receiver on the developer's machine. It works only with `ORBIT_ENV=development` (a server bound to loopback); in any
   other mode the server refuses to start with it set to 1.

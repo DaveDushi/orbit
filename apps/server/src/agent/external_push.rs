@@ -8,6 +8,11 @@
 //!   acknowledges the input. After the last try the input stays for `wait_for_messages`, and the
 //!   card shows "push failing". Each try is claimed with one `UPDATE`, so several servers on one
 //!   database never send the same try twice.
+//! - **LogicPair:** with `push_format = 'logicpair'` the push is signed for LogicPair's automation
+//!   trigger instead (`Signing::LogicPair`: `X-LP-Timestamp`, `X-LP-Signature`, `Idempotency-Key`
+//!   = `event_id`), with the secret LogicPair made, pasted on the card. The trigger only starts a
+//!   routine and does not read the body, so a 2xx sets `delivered_at` but does not acknowledge the
+//!   input: the routine gets it from `wait_for_messages`.
 //! - **DNS:** the push client keeps no connections, so each send resolves the host again through
 //!   `PublicResolver` (a name that now points at a local address is refused).
 //! - **Local receivers:** `ORBIT_AGENT_PUSH_ALLOW_LOCAL=1` lets the URL be http and local, for
@@ -31,6 +36,7 @@ use super::AgentState;
 use super::external::{Event, PushDue, acknowledge, load_external, pending, principal_of};
 use super::profiles::{RequestIdExtension, SaveError, invalid, manager, not_found, save_failure};
 use crate::audit::{self, AuditOutcome};
+use crate::chat_routes::interactions::Signing;
 use crate::repositories::membership;
 use crate::task_routes::{ApiError, request_id_value};
 
@@ -90,6 +96,72 @@ pub(super) fn checked_push_url(
         .map_err(|_| "The Push URL must be an https address on a public host.")
 }
 
+/// How pushes are signed (`agent_profiles.push_format`).
+const PUSH_FORMATS: [&str; 2] = ["orbit", "logicpair"];
+
+/// A card body's push format and pasted signing secret (the receiver made it), checked. `None`
+/// leaves each one.
+pub(super) fn checked_push_signing(
+    state: &AgentState,
+    format: Option<&str>,
+    secret: Option<&str>,
+) -> Result<(Option<&'static str>, Option<String>), &'static str> {
+    let format = format
+        .map(|format| {
+            PUSH_FORMATS
+                .into_iter()
+                .find(|known| *known == format)
+                .ok_or("The push format must be orbit or logicpair.")
+        })
+        .transpose()?;
+    let secret = secret.map(str::trim).filter(|secret| !secret.is_empty());
+    if let Some(secret) = secret {
+        if state.app_key.is_none() {
+            return Err("Push needs the server's app key (ORBIT_APP_KEY).");
+        }
+        if !(16..=256).contains(&secret.len()) || !secret.chars().all(|c| c.is_ascii_graphic()) {
+            return Err("The signing secret must be 16 to 256 characters, with no spaces.");
+        }
+    }
+    Ok((format, secret.map(str::to_owned)))
+}
+
+/// Sets the push format and a pasted signing secret in the card's write transaction, after the
+/// Push URL. LogicPair signs with its own secret, so a card that turns LogicPair on must bring it.
+pub(super) async fn set_push_signing(
+    conn: &mut AnyConnection,
+    state: &AgentState,
+    profile_id: Id,
+    format: Option<&str>,
+    secret: Option<&str>,
+) -> Result<(), SaveError> {
+    if let Some(format) = format {
+        let before: String =
+            sqlx::query_scalar("SELECT push_format FROM agent_profiles WHERE id = $1")
+                .bind(profile_id.to_string())
+                .fetch_one(&mut *conn)
+                .await?;
+        if format == "logicpair" && before != "logicpair" && secret.is_none() {
+            return Err(SaveError::Invalid(
+                "Paste the event signing secret from LogicPair's Tenant Console.",
+            ));
+        }
+        sqlx::query("UPDATE agent_profiles SET push_format = $1 WHERE id = $2")
+            .bind(format)
+            .bind(profile_id.to_string())
+            .execute(&mut *conn)
+            .await?;
+    }
+    if let (Some(secret), Some(key)) = (secret, &state.app_key) {
+        sqlx::query("UPDATE agent_profiles SET push_secret = $1 WHERE id = $2")
+            .bind(seal(key, secret)?)
+            .bind(profile_id.to_string())
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Sets the Push URL in the card's write transaction. A new URL pushes only inputs from now on;
 /// the first one makes the signing secret.
 pub(super) async fn set_push_url(
@@ -111,7 +183,7 @@ pub(super) async fn set_push_url(
     if url.is_some()
         && let Some(key) = &state.app_key
     {
-        let sealed = seal(key)?.1;
+        let sealed = seal(key, &generate_opaque_token())?;
         sqlx::query(
             "UPDATE agent_profiles SET push_secret = $1 WHERE id = $2 AND push_secret IS NULL",
         )
@@ -123,12 +195,10 @@ pub(super) async fn set_push_url(
     Ok(())
 }
 
-/// A new signing secret and its sealed form.
-fn seal(key: &[u8; 32]) -> Result<(String, Vec<u8>), SaveError> {
-    let secret = generate_opaque_token();
-    let sealed = crate::secret_box::encrypt_secret(key, &secret)
-        .map_err(|()| SaveError::Invalid("The signing secret could not be stored."))?;
-    Ok((secret, sealed))
+/// The sealed form of a signing secret.
+fn seal(key: &[u8; 32], secret: &str) -> Result<Vec<u8>, SaveError> {
+    crate::secret_box::encrypt_secret(key, secret)
+        .map_err(|()| SaveError::Invalid("The signing secret could not be stored."))
 }
 
 async fn reveal_secret(
@@ -217,7 +287,8 @@ async fn signing_secret(
                 ));
             }
             None => {
-                let (secret, sealed) = seal(&key)?;
+                let secret = generate_opaque_token();
+                let sealed = seal(&key, &secret)?;
                 sqlx::query("UPDATE agent_profiles SET push_secret = $1 WHERE id = $2")
                     .bind(sealed)
                     .bind(agent_id.to_string())
@@ -331,7 +402,7 @@ pub async fn run_round(state: &AgentState) -> Result<usize, sqlx::Error> {
         return Ok(0);
     };
     let rows = sqlx::query(
-        "SELECT id, push_url, push_secret, push_since FROM agent_profiles WHERE kind = 'external' \
+        "SELECT id, push_url, push_secret, push_since, push_format FROM agent_profiles WHERE kind = 'external' \
          AND deleted_at IS NULL AND push_url IS NOT NULL AND push_secret IS NOT NULL",
     )
     .fetch_all(state.database().pool())
@@ -345,6 +416,7 @@ pub async fn run_round(state: &AgentState) -> Result<usize, sqlx::Error> {
             row.get("push_url"),
             row.get("push_secret"),
             row.get::<Option<i64>, _>("push_since").unwrap_or_default(),
+            row.get::<String, _>("push_format") == "logicpair",
         ))
     });
     let mut delivered = 0;
@@ -355,7 +427,8 @@ pub async fn run_round(state: &AgentState) -> Result<usize, sqlx::Error> {
 }
 
 /// Sends the due inputs of one agent, oldest first. A failed try ends this agent's round, so a
-/// receiver that is down costs one timeout per round.
+/// receiver that is down costs one timeout per round. `logicpair`: signed for LogicPair, and a
+/// 2xx leaves the input for `wait_for_messages`.
 async fn push_agent(
     state: &AgentState,
     key: &[u8; 32],
@@ -363,6 +436,7 @@ async fn push_agent(
     url: String,
     sealed: Vec<u8>,
     since: i64,
+    logicpair: bool,
 ) -> Result<usize, sqlx::Error> {
     let database = state.database();
     let Some(principal) = principal_of(database, profile_id, profile_id).await? else {
@@ -403,10 +477,17 @@ async fn push_agent(
             continue;
         }
         let body = payload(principal.workspace_id, profile_id, &event).to_string();
+        let signing = if logicpair {
+            Signing::LogicPair {
+                idempotency_key: &event.event_id,
+            }
+        } else {
+            Signing::Slack
+        };
         let started = Instant::now();
         let result = state
             .push
-            .post_signed(&url, &secret, "application/json", body)
+            .post_signed(&url, &secret, signing, "application/json", body)
             .await;
         let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         let (status, error) = match result {
@@ -423,7 +504,7 @@ async fn push_agent(
             .bind(&message_id)
             .execute(database.pool())
             .await?;
-            if let Ok(id) = message_id.parse() {
+            if !logicpair && let Ok(id) = message_id.parse() {
                 acknowledge(database, limits.user_id, id).await?;
             }
             delivered += 1;

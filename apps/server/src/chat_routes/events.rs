@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::{IntoParams, ToSchema};
 
+use super::interactions::Signing;
 use super::{ChatState, RequestIdExtension, problem};
 use crate::repositories::chat::{
     ChatError, EventTarget, MessageCursor, MessageKind, MessageRecord,
@@ -65,6 +66,7 @@ pub(crate) fn send_message_events(state: &ChatState, workspace_id: Id, message: 
                 .post_signed(
                     &target.request_url,
                     &target.signing_secret,
+                    Signing::Slack,
                     "application/json",
                     event.to_string(),
                 )

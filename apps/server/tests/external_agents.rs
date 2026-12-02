@@ -1588,6 +1588,35 @@ impl Receiver {
         assert_eq!(header("x-slack-request-timestamp"), timestamp);
         serde_json::from_str(&body).unwrap()
     }
+
+    /// The body of push `index`, after its LogicPair signature was checked with `secret`: hex
+    /// HMAC-SHA256 of `JSON.stringify([ts, "POST", path, idempotencyKey])` and the body, a
+    /// timestamp in milliseconds within 5 minutes.
+    fn verified_logicpair(&self, index: usize, secret: &str, path: &str) -> Value {
+        use hmac::{Hmac, Mac};
+        let (headers, body) = self.hits.lock().unwrap()[index].clone();
+        let header = |name: &str| headers.get(name).unwrap().to_str().unwrap().to_owned();
+        let timestamp = header("x-lp-timestamp");
+        let key = header("idempotency-key");
+        let age = TimestampMillis::now()
+            .as_millis()
+            .abs_diff(timestamp.parse().unwrap());
+        assert!(age < 300_000, "the timestamp is fresh");
+        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(json!([timestamp, "POST", path, key]).to_string().as_bytes());
+        mac.update(body.as_bytes());
+        let expected: String = mac
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(header("x-lp-signature"), expected);
+        assert!(headers.get("x-orbit-signature").is_none());
+        let event: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(event["event_id"], key, "the event is the idempotency key");
+        event
+    }
 }
 
 impl Fixture {
@@ -1869,6 +1898,97 @@ async fn pushes_are_signed_retried_and_then_left_for_pull() {
             .await
             .unwrap();
     assert_eq!(cleared, (None, None));
+}
+
+#[tokio::test]
+async fn logicpair_pushes_use_its_secret_and_leave_the_input_for_pull() {
+    let fixture = Fixture::new().await;
+    let receiver = Receiver::start().await;
+    let channel = fixture.channel("ops", "public").await;
+    let muse = fixture
+        .create_external(json!({ "name": "Muse", "channel_ids": [channel] }))
+        .await;
+    let muse_id = muse["user_id"].as_str().unwrap();
+    let token = fixture.token(&muse).await;
+    let path = format!("/agents/{}/external", muse["id"].as_str().unwrap());
+    let url = format!("{}/events", receiver.url);
+    let secret = "lp_0123456789abcdef0123456789abcdef";
+
+    // LogicPair signs with the secret it made: turning it on needs that secret.
+    for body in [
+        json!({ "push_url": url, "push_format": "logicpair" }),
+        json!({ "push_url": url, "push_format": "logicpair", "push_secret": "short" }),
+        json!({ "push_url": url, "push_format": "logicpair", "push_secret": "has a space in it ok" }),
+        json!({ "push_url": url, "push_format": "zapier", "push_secret": secret }),
+    ] {
+        let (status, _) = fixture
+            .api(&fixture.owner, "PATCH", &path, Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    let (status, saved) = fixture
+        .api(
+            &fixture.owner,
+            "PATCH",
+            &path,
+            Some(json!({ "push_url": url, "push_format": "logicpair", "push_secret": format!(" {secret} ") })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["external"]["push_format"], "logicpair");
+    // Saving the card again keeps the secret.
+    let (status, _) = fixture
+        .api(
+            &fixture.owner,
+            "PATCH",
+            &path,
+            Some(json!({ "name": "Muse", "push_format": "logicpair", "push_secret": "" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Signed for LogicPair; a 2xx starts the routine but does not acknowledge the input.
+    let message = fixture
+        .send(&fixture.owner, &channel, &format!("<@{muse_id}> summarize"))
+        .await;
+    assert_eq!(fixture.push_round().await, 1);
+    let event = receiver.verified_logicpair(0, secret, "/events");
+    assert_eq!(event["event_id"], format!("Ev{message}"));
+    let (attempts, next, delivered, acked) = fixture.input(&message).await;
+    assert_eq!((attempts, next), (1, None));
+    assert!(delivered.is_some() && acked.is_none());
+    assert_eq!(fixture.card(&fixture.owner).await["push_state"], "ok");
+    // Not pushed again; the routine pulls it and acknowledges it.
+    fixture.push_round().await;
+    assert_eq!(receiver.count(), 1);
+    let pulled = fixture.wait(&token, 0, &[]).await;
+    assert_eq!(pulled.len(), 1);
+    assert_eq!(pulled[0]["event_id"], format!("Ev{message}"));
+    assert!(
+        fixture
+            .wait(&token, 0, &[&format!("Ev{message}")])
+            .await
+            .is_empty()
+    );
+    assert!(fixture.input(&message).await.3.is_some());
+
+    // Back to Orbit's signature: Orbit's secret is revealed and used again.
+    let (status, saved) = fixture
+        .api(
+            &fixture.owner,
+            "PATCH",
+            &path,
+            Some(json!({ "push_format": "orbit" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["external"]["push_format"], "orbit");
+    let (_, revealed) = fixture.push_secret(&fixture.owner, &muse, true).await;
+    fixture
+        .send(&fixture.owner, &channel, &format!("<@{muse_id}> again"))
+        .await;
+    assert_eq!(fixture.push_round().await, 1);
+    receiver.verified(1, revealed["signing_secret"].as_str().unwrap());
 }
 
 #[tokio::test]

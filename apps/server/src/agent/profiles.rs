@@ -861,6 +861,7 @@ async fn list_agents(
             external.tokens.clear();
             external.connections.clear();
             external.push_url = None;
+            external.push_format = None;
             external.push_state = None;
             external.deliveries.clear();
         }

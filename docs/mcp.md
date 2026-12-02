@@ -498,6 +498,9 @@ the `event` has `channel`, `user`, `text`, `ts`, `thread_ts`). Answer `2xx` quic
 (`conversation_id` = `event.channel`, `thread_ts` = `event.thread_ts`) using an agent token. A pushed event (2xx) is
 acknowledged; one that fails 4 tries (at once, after 10 s, 60 s and 5 min) stays for `wait_for_messages`, so a server
 can call `wait_for_messages` with `timeout_seconds` 0 now and then to catch them.
+A LogicPair routine trigger is the other push signature on the card: paste the routine's trigger URL and
+LogicPair's event signing secret; each event starts the routine, which reads and acks it with `wait_for_messages`
+([Push](agent.md#push)).
 
 ### A loop with `claude -p` or `codex exec`
 

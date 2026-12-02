@@ -96,6 +96,7 @@ impl ClickSender {
         self.post_signed(
             &click.request_url,
             &click.signing_secret,
+            Signing::Slack,
             "application/x-www-form-urlencoded",
             body,
         )
@@ -108,6 +109,7 @@ impl ClickSender {
         &self,
         request_url: &str,
         signing_secret: &str,
+        signing: Signing<'_>,
         content_type: &'static str,
         body: String,
     ) -> Result<u16, &'static str> {
@@ -116,20 +118,38 @@ impl ClickSender {
             return Err("blocked_address");
         }
         let _permit = self.sends.acquire().await.map_err(|_| "unavailable")?;
-        let timestamp = std::time::SystemTime::now()
+        let since_epoch = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
-            .to_string();
-        let signature = sign(signing_secret, &timestamp, &body);
-        let response = self
-            .client
-            .post(url)
+            .unwrap_or_default();
+        let request = match signing {
+            Signing::Slack => {
+                let timestamp = since_epoch.as_secs().to_string();
+                let signature = sign(signing_secret, &timestamp, &body);
+                self.client
+                    .post(url)
+                    .header("X-Slack-Request-Timestamp", &timestamp)
+                    .header("X-Slack-Signature", &signature)
+                    .header("X-Orbit-Request-Timestamp", &timestamp)
+                    .header("X-Orbit-Signature", &signature)
+            }
+            Signing::LogicPair { idempotency_key } => {
+                let timestamp = since_epoch.as_millis().to_string();
+                let signature = sign_logicpair(
+                    signing_secret,
+                    &timestamp,
+                    url.path(),
+                    idempotency_key,
+                    &body,
+                );
+                self.client
+                    .post(url)
+                    .header("X-LP-Timestamp", &timestamp)
+                    .header("X-LP-Signature", &signature)
+                    .header("Idempotency-Key", idempotency_key)
+            }
+        };
+        let response = request
             .header("Content-Type", content_type)
-            .header("X-Slack-Request-Timestamp", &timestamp)
-            .header("X-Slack-Signature", &signature)
-            .header("X-Orbit-Request-Timestamp", &timestamp)
-            .header("X-Orbit-Signature", &signature)
             .body(body)
             .send()
             .await
@@ -146,6 +166,16 @@ impl ClickSender {
     }
 }
 
+/// How [`ClickSender::post_signed`] signs a body.
+#[derive(Clone, Copy)]
+pub(crate) enum Signing<'a> {
+    /// Slack's `v0` signature (seconds), in Slack's and Orbit's headers.
+    Slack,
+    /// LogicPair's automation trigger: `X-LP-Timestamp` in milliseconds, `X-LP-Signature`
+    /// ([`sign_logicpair`]) and `Idempotency-Key`, so LogicPair runs a retried push once.
+    LogicPair { idempotency_key: &'a str },
+}
+
 /// Slack's request signature: `v0=` and the hex HMAC-SHA256 of `v0:{timestamp}:{body}`.
 fn sign(secret: &str, timestamp: &str, body: &str) -> String {
     let mut mac =
@@ -154,6 +184,27 @@ fn sign(secret: &str, timestamp: &str, body: &str) -> String {
     let digest = mac.finalize().into_bytes();
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("v0={hex}")
+}
+
+/// LogicPair's request signature: the hex HMAC-SHA256 of `JSON.stringify([timestamp, "POST",
+/// path, idempotency_key])` followed by the body.
+fn sign_logicpair(
+    secret: &str,
+    timestamp: &str,
+    path: &str,
+    idempotency_key: &str,
+    body: &str,
+) -> String {
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes a key of any length");
+    mac.update(
+        serde_json::json!([timestamp, "POST", path, idempotency_key])
+            .to_string()
+            .as_bytes(),
+    );
+    mac.update(body.as_bytes());
+    let digest = mac.finalize().into_bytes();
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -422,4 +473,25 @@ pub(crate) async fn list_chat_webhook_deliveries(
             )
             .await,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sign_logicpair;
+
+    #[test]
+    fn logicpair_signature_matches_its_node_example() {
+        // `crypto.createHmac("sha256", secret).update(JSON.stringify([ts, "POST", path, key]))
+        // .update(body).digest("hex")`, from LogicPair's docs, run in Node.
+        assert_eq!(
+            sign_logicpair(
+                "lp_secret",
+                "1764681600000",
+                "/agents/automation-trigger/93fb7aede8b243dd8c6ab677cab78c81",
+                "Ev019ad5c0-0000-7000-8000-000000000001",
+                r#"{"type":"event_callback"}"#,
+            ),
+            "5e93c1800d3d1fa5697bddb6707bda8d443f15ff1f22d7ef1a5d01ae34901b9d"
+        );
+    }
 }

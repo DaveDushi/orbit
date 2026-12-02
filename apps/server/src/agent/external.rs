@@ -92,6 +92,10 @@ pub(super) struct ExternalBody {
     allow_dms: Option<bool>,
     /// Where Orbit pushes the agent's inputs (https, public host); empty turns push off.
     push_url: Option<String>,
+    /// How pushes are signed: `orbit` or `logicpair` (`external_push`).
+    push_format: Option<String>,
+    /// A signing secret the receiver made (LogicPair's), replacing the stored one; empty leaves it.
+    push_secret: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -137,6 +141,8 @@ pub(super) struct ExternalView {
     /// Push (`external_push`), for owners and admins only: the URL, `ok` / `retrying` /
     /// `failing` after the newest try, and the newest 20 tries.
     pub(super) push_url: Option<String>,
+    /// `orbit` or `logicpair`.
+    pub(super) push_format: Option<String>,
     pub(super) push_state: Option<&'static str>,
     pub(super) deliveries: Vec<super::external_push::DeliveryView>,
 }
@@ -268,6 +274,12 @@ async fn create_external(
     };
     let push_url = super::external_push::checked_push_url(&state, body.push_url.as_deref())
         .map_err(|detail| invalid(detail, &uri, &request_id))?;
+    let (push_format, push_secret) = super::external_push::checked_push_signing(
+        &state,
+        body.push_format.as_deref(),
+        body.push_secret.as_deref(),
+    )
+    .map_err(|detail| invalid(detail, &uri, &request_id))?;
     // The hash of a random secret that is thrown away: no password signs in as the agent.
     let password_hash = PasswordService::default()
         .hash(&generate_opaque_token())
@@ -351,6 +363,14 @@ async fn create_external(
             super::external_push::set_push_url(&mut tx, &state, profile_id, url.as_deref(), now)
                 .await?;
         }
+        super::external_push::set_push_signing(
+            &mut tx,
+            &state,
+            profile_id,
+            push_format,
+            push_secret.as_deref(),
+        )
+        .await?;
         audit::record(
             &mut tx,
             workspace_id,
@@ -361,7 +381,8 @@ async fn create_external(
             Some(profile_id),
             &request,
             json!({ "name": name, "kind": "external", "scopes": scopes, "channels": channels.len(), "projects": projects.len(),
-                "push": push_url.as_ref().is_some_and(Option::is_some) }),
+                "push": push_url.as_ref().is_some_and(Option::is_some), "push_format": push_format,
+                "push_secret_set": push_secret.is_some() }),
             now,
         )
         .await?;
@@ -410,6 +431,12 @@ async fn update_external(
         .map_err(|detail| invalid(detail, &uri, &request_id))?;
     let push_url = super::external_push::checked_push_url(&state, body.push_url.as_deref())
         .map_err(|detail| invalid(detail, &uri, &request_id))?;
+    let (push_format, push_secret) = super::external_push::checked_push_signing(
+        &state,
+        body.push_format.as_deref(),
+        body.push_secret.as_deref(),
+    )
+    .map_err(|detail| invalid(detail, &uri, &request_id))?;
     let database = state.database();
     let request = request_id_value(request_id.as_ref()).to_owned();
     async {
@@ -456,6 +483,14 @@ async fn update_external(
             super::external_push::set_push_url(&mut tx, &state, agent_id, url.as_deref(), now)
                 .await?;
         }
+        super::external_push::set_push_signing(
+            &mut tx,
+            &state,
+            agent_id,
+            push_format,
+            push_secret.as_deref(),
+        )
+        .await?;
         audit::record(
             &mut tx,
             workspace_id,
@@ -468,7 +503,8 @@ async fn update_external(
             json!({ "name": name, "kind": "external", "scopes": scopes, "allow_dms": body.allow_dms,
                 "channels": body.channel_ids.as_ref().map(Vec::len), "projects": body.project_ids.as_ref().map(Vec::len),
                 // Never the URL itself: its path can be a credential.
-                "push": push_url.as_ref().map(Option::is_some) }),
+                "push": push_url.as_ref().map(Option::is_some), "push_format": push_format,
+                "push_secret_set": push_secret.is_some() }),
             now,
         )
         .await?;
@@ -657,7 +693,7 @@ pub(super) async fn view(
     profile_id: &str,
 ) -> Result<Option<ExternalView>, sqlx::Error> {
     let Some(row) = sqlx::query(
-        "SELECT scopes, allow_dms, last_seen_at, push_url FROM agent_profiles WHERE id = $1 AND kind = 'external'",
+        "SELECT scopes, allow_dms, last_seen_at, push_url, push_format FROM agent_profiles WHERE id = $1 AND kind = 'external'",
     )
     .bind(profile_id)
     .fetch_optional(&mut *conn)
@@ -726,6 +762,7 @@ pub(super) async fn view(
         tokens,
         connections,
         push_url: row.get("push_url"),
+        push_format: row.get("push_format"),
         push_state: super::external_push::push_state(&deliveries),
         deliveries,
     }))

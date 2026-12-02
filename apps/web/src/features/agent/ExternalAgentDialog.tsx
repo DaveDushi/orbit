@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { type AgentProfile, type ExternalAgentScope, type IssuedAgentToken } from '@orbit/api/agent'
+import { type AgentProfile, type AgentPushFormat, type ExternalAgentScope, type IssuedAgentToken } from '@orbit/api/agent'
 import { mcpSetup } from '@orbit/api/mcp'
 import { ApiProblem } from '@orbit/api/problem'
 import { CopyCodeButton } from '@/components/common/CopyCodeButton'
@@ -24,6 +24,10 @@ import { deliveryLabel, lastSeenLabel, PUSH_STATE_LABELS, SCOPE_ROWS } from './e
 
 const DAYS = [30, 90, 365] as const
 const DEFAULT_SCOPES: ExternalAgentScope[] = ['tasks:read', 'chat:read', 'chat:write']
+const PUSH_FORMATS: { value: AgentPushFormat; label: string }[] = [
+  { value: 'orbit', label: 'Orbit signature (Slack style)' },
+  { value: 'logicpair', label: 'LogicPair routine trigger' },
+]
 
 const date = (millis: number) => new Date(millis).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 
@@ -44,6 +48,8 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
   const [scopes, setScopes] = useState<ExternalAgentScope[]>(card?.scopes ?? DEFAULT_SCOPES)
   const [allowDms, setAllowDms] = useState(card?.allow_dms ?? true)
   const [pushUrl, setPushUrl] = useState(card?.push_url ?? '')
+  const [pushFormat, setPushFormat] = useState<AgentPushFormat>(card?.push_format ?? 'orbit')
+  const [pushSecret, setPushSecret] = useState('')
   const [avatar, setAvatar] = useState<{ blob: Blob; url: string } | null | undefined>(undefined)
   const avatarUrl = avatar === undefined ? agent?.avatar_url : (avatar?.url ?? null)
   const toggle = <T,>(list: T[], item: T, on: boolean) => (on ? [...list, item] : list.filter((own) => own !== item))
@@ -72,13 +78,14 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
     save.mutate(
       {
         id: agent?.id ?? null,
-        input: { name: name.trim(), channel_ids: channelIds, project_ids: projectIds, scopes: scopes.filter((scope) => scope !== 'tasks:read'), allow_dms: allowDms, push_url: pushUrl.trim() },
+        input: { name: name.trim(), channel_ids: channelIds, project_ids: projectIds, scopes: scopes.filter((scope) => scope !== 'tasks:read'), allow_dms: allowDms, push_url: pushUrl.trim(), push_format: pushFormat, push_secret: pushSecret.trim() },
         avatar: avatar === undefined ? undefined : (avatar?.blob ?? null),
       },
       {
         onSuccess: (saved) => {
           toast(`${saved.name} saved`)
           setAvatar(undefined)
+          setPushSecret('')
           onSaved(saved)
         },
       },
@@ -164,9 +171,22 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-foreground">Push (for a server)</legend>
           <Input id="external-agent-push-url" aria-label="Push URL" type="url" placeholder="https://agent.example.com/orbit/events" value={pushUrl} onChange={(event) => { save.reset(); setPushUrl(event.target.value) }} />
+          <Select items={PUSH_FORMATS} value={pushFormat} onValueChange={(value) => { save.reset(); setPushFormat(value as AgentPushFormat) }}>
+            <SelectTrigger className="w-56" aria-label="Push signature"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {PUSH_FORMATS.map((format) => <SelectItem key={format.value} value={format.value}>{format.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {pushFormat === 'logicpair' ? (
+            <Input id="external-agent-push-secret" aria-label="LogicPair event signing secret" type="password" autoComplete="off"
+              placeholder={card?.push_format === 'logicpair' ? 'Paste a new secret to replace the saved one' : 'Event signing secret from LogicPair'}
+              value={pushSecret} onChange={(event) => { save.reset(); setPushSecret(event.target.value) }} />
+          ) : null}
           <p className="text-xs text-muted-foreground">
-            Orbit sends each message for the agent to this https address at once, signed like Slack events (X-Orbit-Signature). If it does not answer with 2xx, Orbit tries again after
-            10 s, 60 s and 5 min; then the message waits for wait_for_messages. Leave it empty to only pull.
+            {pushFormat === 'logicpair'
+              ? 'Paste the routine\'s trigger URL (https://agent.…/agents/automation-trigger/…) and the event signing secret from LogicPair\'s Tenant Console. Each message starts the routine (x-lp-signature, Idempotency-Key = event_id); the routine reads and acknowledges it with wait_for_messages.'
+              : 'Orbit sends each message for the agent to this https address at once, signed like Slack events (X-Orbit-Signature).'}{' '}
+            If it does not answer with 2xx, Orbit tries again after 10 s, 60 s and 5 min; then the message waits for wait_for_messages. Leave the URL empty to only pull.
           </p>
           {agent ? <Push agent={agent} /> : null}
         </fieldset>
@@ -181,25 +201,34 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
   )
 }
 
-/** The push signing secret (Reveal, Rotate) and the newest push tries. */
+/** The push signing secret (Reveal, Rotate; LogicPair makes its own) and the newest push tries. */
 function Push({ agent }: { agent: AgentProfile }) {
   const { workspace } = useWorkspace()
   const secret = useAgentPushSecret(workspace.id)
   // The card while the dialog is open: tries come in the background.
   const card = (useAgentProfiles(workspace.id, true, 5_000).data?.agents.find((own) => own.id === agent.id) ?? agent).external
   const deliveries = card?.deliveries ?? []
+  const logicpair = card?.push_format === 'logicpair'
   const failed = (error: unknown) => toast.error(error instanceof ApiProblem ? error.detail : 'That did not work. Try again.')
 
   return (
     <div data-slot="external-agent-push" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] font-medium text-foreground">Signing secret</span>
-        <Button type="button" size="sm" variant="outline" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: false }, { onError: failed })}>Reveal</Button>
-        <Button type="button" size="sm" variant="ghost" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: true }, { onSuccess: () => toast('New signing secret: pushes use it now.'), onError: failed })}>Rotate</Button>
+        {logicpair ? null : (
+          <>
+            <span className="text-[13px] font-medium text-foreground">Signing secret</span>
+            <Button type="button" size="sm" variant="outline" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: false }, { onError: failed })}>Reveal</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: true }, { onSuccess: () => toast('New signing secret: pushes use it now.'), onError: failed })}>Rotate</Button>
+          </>
+        )}
         {card?.push_state ? <Badge variant={card.push_state === 'failing' ? 'destructive' : card.push_state === 'retrying' ? 'outline' : 'secondary'}>{PUSH_STATE_LABELS[card.push_state]}</Badge> : null}
       </div>
-      {secret.data ? <CodeBlock text={secret.data} /> : null}
-      <p className="text-xs text-muted-foreground">Check X-Orbit-Signature: v0= and the hex HMAC-SHA256 of v0:{'{timestamp}'}:{'{body}'} with this secret; refuse a timestamp older than 5 minutes. Use event_id to drop repeats.</p>
+      {logicpair ? null : (
+        <>
+          {secret.data ? <CodeBlock text={secret.data} /> : null}
+          <p className="text-xs text-muted-foreground">Check X-Orbit-Signature: v0= and the hex HMAC-SHA256 of v0:{'{timestamp}'}:{'{body}'} with this secret; refuse a timestamp older than 5 minutes. Use event_id to drop repeats.</p>
+        </>
+      )}
       {deliveries.length ? (
         <div className="flex flex-col gap-1">
           <p className="text-[13px] font-medium text-foreground">Last pushes</p>
