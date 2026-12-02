@@ -122,6 +122,9 @@ export default defineConfig({
     },
   ],
   build: {
+    // A font stays a file: CSP has no `font-src`, so `default-src 'self'` blocks a `data:` font (KaTeX's smallest woff2
+    // is under the 4 kB inline limit). Other small assets keep the default rule.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/i.test(file) ? false : undefined),
     // The lazy pages share many small modules. Without this, each set of pages that shares them gets its own chunk
     // (about 100 requests for one page). Rolldown merges a shared chunk under 100 kB into the closest one.
     // The merge can make shared chunks that import each other; a module then runs before one it needs, and the built app
