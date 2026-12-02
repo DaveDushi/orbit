@@ -14,6 +14,8 @@
 - A rebuilt table becomes the *newest* FK child, and SQLite runs parent-delete cascades newest-child first. A `RESTRICT` reference to the rebuilt table (e.g. `tasks.status_id`) can then block a cascade that used to work. Hard deletes must delete the restricting children explicitly first.
 
 ## Build VM tooling
+- `/usr/bin/just` on the VM is 1.21.0 and cannot parse the justfile (`[positional-arguments]`), so every `just` recipe fails there, also on main. Run the recipe's own commands, for example `orbit-build bash -c 'cd apps/agent && npm run typecheck && npm test'` for `just agent-test` (2026-12-02).
+- React Native Web drops `accessibilityState` (no `aria-checked`/`aria-selected` in the Expo web preview). Use the `aria-checked`/`aria-selected` props: React Native maps them to `accessibilityState` on iOS too (2026-12-02).
 - The VM's system Node is 18, but Vite/rolldown and Playwright need Node 20+. Build the web app with `bun --bun run build` (also under `orbit-build`) and run Playwright scripts with `bun`, not `node`. The same holds for the Expo CLI (`bunx --bun expo export …`; plain `bunx expo export` fails with `configs.toReversed is not a function`); `eas-cli` needs a real Node 20+ in `PATH` (under `bun --bun` its upload fails with "Request body of 0 bytes"). The server embeds `apps/web/dist`, so a fresh worktree needs this web build before any `cargo test -p orbit-server`.
 - `bun run api:generate` (`just api`) runs `openapi-ts` on the system Node and fails on Node 18 after it has emptied `packages/api/src/generated`. Run it with `PATH=/root/.local/node/bin:$PATH bun --bun run api:generate`, and regenerate `openapi.json` first (`target/debug/orbit openapi --output …`) if the failed run deleted it.
 
@@ -228,6 +230,8 @@
   (`'{Backspace}'.repeat(value.length)`) (Notion import pane, 2026-09-25).
 - shadcn checkbox fills need a `dark:` twin (`dark:data-checked:bg-primary`) to beat `dark:bg-input/30`; a new state such as
   `data-indeterminate` needs `dark:data-indeterminate:bg-primary` too, or it renders as an outline in dark mode only.
+- A Base UI `Checkbox` inside a `<label>` gets `aria-labelledby` to that label, which wins over its `aria-label`. Put extra screen
+  reader words in the label as an `sr-only` span (agent editor section checkboxes, 2026-12-02).
 
 
 ## Realtime refresh pauses while a draft is focused

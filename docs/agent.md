@@ -127,11 +127,11 @@ agent has:
 | Name | The same rules as the default agent's name; no other account may have it. People `@mention` it by name or by its handle: the name in lowercase with hyphens (`Research Bot` → `@research-bot`, `-2` on a clash in the workspace), kept in sync on a rename. The handle is the part before `@` of the bot user's email `<handle>@agents.orbit.invalid` (never shown; `apps/server/src/agent/handle.rs`). External agents get one the same way. |
 | Avatar | PNG, JPEG or WebP, at most 512 KiB (the form makes a 256 px square). |
 | Instructions | At most 8,000 characters. They go into the system prompt in an `<agent-instructions>` block after the fixed rules and About Orbit, and cannot change the rules or the approvals. |
-| Tools | A subset of the default agent's tools. **Orbit enforces it**: an agent session of this agent reaches only the routes its tools need (`agent::profiles::route_need`, checked in `agent::scope`; any other route is refused), the Drive route checks the exact tool, and the sidecar offers the model only these tools and blocks any other call. |
+| Tools | A subset of the default agent's tools. **Orbit enforces it**: an agent session of this agent reaches only the routes its tools need (`agent::profiles::route_need`, checked in `agent::scope`; any other route is refused), the Drive route checks the exact tool, and the sidecar offers the model only these tools and blocks any other call. The form has **Select all** / **Clear all** for the whole tool list and a checkbox per tool group (checked, unchecked or mixed); ticking all gives no more than the ticked names: the driver's role still limits every call. |
 | Model and thinking level | From the models the agent service offers; empty: the installation's **Default model**. |
 | Answer level | Short, Normal or Thorough; see [Answer level](#answer-level). |
-| Channels | Every channel, or chosen channels. Direct messages with it always work. |
-| Connected services | Ticks per workspace integration (`integration_ids`); see below. The form has no separate `use_integration` tick: the tool is on exactly when a service is ticked. |
+| Channels | Every channel, or chosen channels (an **All channels listed** checkbox ticks the channels the form shows; at most 100). Direct messages with it always work. |
+| Connected services | Ticks per workspace integration (`integration_ids`), with an **All connected services** checkbox; see below. The form has no separate `use_integration` tick: the tool is on exactly when a service is ticked. |
 
 - People reach an agent like a person: `@mention` it in one of its channels (the answer comes in the thread under
   the message) or send it a DM. It acts **as the driver**, with the same write approvals, ChatGPT payer and limits as
