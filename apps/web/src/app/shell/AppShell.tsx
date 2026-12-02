@@ -36,7 +36,7 @@ import { SidebarResizeHandle, usePageListWidth } from './pageListWidth'
 import { MobileDock } from './MobileDock'
 import { ProfilePopoverProvider } from './ProfilePopover'
 import { NoWorkspaceShell } from './NoWorkspaceShell'
-import { useAppSidebarTheme } from '@/lib/customTheme'
+import { setOpenPage, useAppSidebarTheme } from '@/lib/customTheme'
 import { MenuSurfaceContext } from '@/components/ui/menuSurface'
 import { useSidebarMenuSurface } from './sidebarMenu'
 import { hostsPageList, SidebarSlotContext } from './sidebarSlot'
@@ -109,7 +109,12 @@ function Shell() {
   const [pageListSlot, setPageListSlot] = useState<HTMLElement | null>(null)
   // Account settings → Appearance → Custom colours the sidebar too, not only chat
   const sidebarTheme = useAppSidebarTheme()
-  // the sidebar's menus share one look and the custom theme
+  // Appearance → Per app colours docs, chat and tasks each in their own way; before paint, so no page shows wrong colours
+  useLayoutEffect(() => {
+    setOpenPage(pathname)
+    return () => setOpenPage(null)
+  }, [pathname])
+  // the sidebar menus share one look and the custom theme
   const menuSurface = useSidebarMenuSurface()
   // The Ask bar and its panel: on a computer, on every page but Chat (`pageContextFor`), never for a guest
   const askDonna = useAskDonna()
