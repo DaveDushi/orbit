@@ -9,7 +9,7 @@
  */
 
 import type { Context } from "@earendil-works/chord/context";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineExtension, defineTool, hook, section, ToolTask } from "@earendil-works/pi-durable";
 import type { PromptInput, ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 

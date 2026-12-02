@@ -59,7 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		host: env.AGENT_HOST ?? "127.0.0.1",
 		port: Number(env.AGENT_PORT ?? 8790),
 		dataDir: env.AGENT_DATA_DIR ?? join(process.cwd(), "data"),
-		model: env.AGENT_MODEL ?? "gpt-6.1-sol",
+		model: env.AGENT_MODEL ?? "gpt-6.2-sol",
 		mock: env.AGENT_MOCK === "1",
 		forwardedProto: env.ORBIT_FORWARDED_PROTO || undefined,
 		maxRunsPerUser: Number(env.AGENT_MAX_RUNS_PER_USER ?? 3),

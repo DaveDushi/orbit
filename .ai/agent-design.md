@@ -8,8 +8,8 @@ answers. Read it before you change `apps/agent`, `apps/server/src/agent/` or the
 - **Orbit (Rust)** owns identity, permissions, chat, the input queue (`agent_inputs`), thread state
   (`agent_threads`), the encrypted ChatGPT tokens (`agent_credentials`) and short-lived agent sessions
   (`agent_sessions`). Code: `apps/server/src/agent/`, migration `0062_agent.sql`.
-- **The sidecar (Node, `apps/agent`)** runs Pi Durable (`@earendil-works/pi-durable` 1.4.0, `pi-ai` 1.4.0,
-  `chord` 1.4.0, exact pins). It owns transcripts and runs. It has no shell, no file tools and no database access. Its
+- **The sidecar (Node, `apps/agent`)** runs Pi Durable (`@earendil-works/pi-durable` 1.7.0, `pi-ai` 1.7.0,
+  `chord` 1.7.0, `pi-codemode` 1.7.0, exact pins; tool schemas use `typebox` 1.3.27 directly). It owns transcripts and runs. It has no shell, no file tools and no database access. Its
   only tools call Orbit's public API with a bearer session of one user.
 - **The agent in chat** is one bot user (named `Orbit Agent` until an installation admin renames it in Admin → AI
   agent; no password, no sessions) with a membership in every workspace. People `@`-mention it like a teammate. It answers in the thread and edits one progress message while it
@@ -197,7 +197,7 @@ tests, the account settings navigation and routes in the web and mobile apps. `a
 
 ## Decisions that need the owner
 
-- ChatGPT models available through the Codex backend change over time; the default is `gpt-6.1-sol`
+- ChatGPT models available through the Codex backend change over time; the default is `gpt-6.2-sol`
   (`AGENT_MODEL`). Pi marks the `openai-codex` provider "legacy" (superseded by Sign in with ChatGPT, which needs a
   localhost callback). If OpenAI turns the Codex device flow off, switch to the paste-the-redirect-URL flow.
 - The bot user shows in member lists. Removing it from a workspace turns the agent off there.
@@ -451,7 +451,7 @@ The sidecar stays stateless for memory.
 Status: built on branch `agent-compaction` (2026-10-29). Code: `apps/agent/src/compaction.ts`.
 
 The main list of a DM with the agent is one Pi conversation forever, and a busy thread can grow without end. Pi
-Durable compacts on its own, but relative to the model's window: for `gpt-6.1-sol` (500k) only near 451k
+Durable compacts on its own, but relative to the model's window: for `gpt-6.2-sol` (500k through ChatGPT sign-in; 1.05M only on the API) only near 451k
 (background) and 484k (blocking). Orbit compacts at a fixed size instead, `AGENT_COMPACT_TOKENS` (default 250000):
 
 - **Numbers.** Above 250k tokens of context a compaction starts in the background; the run goes on, and the summary
@@ -469,7 +469,7 @@ Durable compacts on its own, but relative to the model's window: for `gpt-6.1-so
 - **Summary model.** A `beforeCompact` hook in the `orbit` extension (every conversation selects it) writes the
   summary with `AGENT_COMPACT_MODEL` (`gpt-6-luna`) and `AGENT_COMPACT_THINKING` (`high`), not with the
   conversation's model. Luna's input costs about 1/20 of Sol's on the driver's plan, and the summary needs reading
-  more than reasoning; high thinking keeps its quality. Pi 1.4.0 has no compaction-model setting and does not export
+  more than reasoning; high thinking keeps its quality. Pi 1.7.0 has no compaction-model setting and does not export
   its summary prompt, so `compaction.ts` has a short equivalent with the same sections and Pi's `instructions`. The
   request has the same session id, so the same payer. When the source plus 30k (thinking and summary) does not fit
   Luna's 272k window, or the request fails after 2 retries, the hook returns nothing and Pi summarizes with the

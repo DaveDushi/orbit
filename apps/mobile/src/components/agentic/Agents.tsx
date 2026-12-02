@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Image, View } from 'react-native'
 import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, type AgentProfile, type AgentProfiles, type AnswerLevel } from '@orbit/api/agent'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
+import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 
 import { ConfirmDialog, type ConfirmRequest } from '../settings/Dialog'
 import { CheckRow, SelectField } from '../settings/Fields'
@@ -127,6 +128,12 @@ function AgentRow({ first = false, id, name, avatarUrl, badges, line, instructio
 
 const toggled = (list: string[], item: string, on: boolean) => (on ? [...list, item] : list.filter((own) => own !== item))
 
+/** A section's checkbox: checked, unchecked or mixed. A tap ticks all of the section, or none when all are ticked. */
+function SectionCheck({ label, name, selected, items, onChange }: { label: string; name?: string; selected: string[]; items: string[]; onChange: (next: string[]) => void }) {
+  const state = selectionOf(selected, items)
+  return <CheckRow header label={label} name={name} checked={state === 'all'} mixed={state === 'some'} onChange={() => onChange(toggleSection(selected, items))} />
+}
+
 /** Create or edit one agent, or edit the default agent. The avatar is uploaded after the agent is saved. */
 function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; editing: Editing; onClose: () => void }) {
   const { user } = useOrbit()
@@ -162,6 +169,11 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
   const sandboxShown = !isDefault && form.tools.includes(SANDBOX_TOOL) && !(sandbox.isError && sandboxOff(sandbox.error))
   const sandboxValues = sandboxEdit && sandboxShown ? sandboxInput(sandboxEdit) : undefined
   const busy = save.isPending || saveSandbox.isPending
+  const groups = toolGroups(profiles.tools)
+  const toolNames = groups.flatMap(([, tools]) => tools.map((tool) => tool.name))
+  const toolsOn = toolNames.filter((tool) => form.tools.includes(tool)).length
+  const serviceIds = profiles.integrations.map((integration) => integration.id)
+  const channelIds = channels.map((channel) => channel.id)
 
   const chooseAvatar = () => {
     setAvatarError(null)
@@ -211,9 +223,16 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
           <View className="gap-2">
             <FieldLabel>Tools</FieldLabel>
             <OptionHint>Orbit refuses every tool that is not ticked, whatever the instructions say.</OptionHint>
-            {toolGroups(profiles.tools).map(([group, tools]) => (
+            <View className="flex-row flex-wrap items-center gap-2">
+              <Button label="Select all" size="sm" variant="outline" disabled={toolsOn === toolNames.length} onPress={() => set({ tools: withSelection(form.tools, toolNames, true) })} />
+              <Button label="Clear all" size="sm" variant="outline" disabled={toolsOn === 0} onPress={() => set({ tools: withSelection(form.tools, toolNames, false) })} />
+              <Text accessibilityLiveRegion="polite" className="text-[12px] text-muted-foreground">{toolsOn} of {toolNames.length} tools ticked</Text>
+            </View>
+            {groups.map(([group, tools]) => (
               <View key={group} className="gap-0.5">
-                <Text className="mt-2 text-[12px] font-noto-medium text-muted-foreground">{group}</Text>
+                <View className="mt-2">
+                  <SectionCheck label={group} name={`${group} (all tools of the group)`} selected={form.tools} items={tools.map((tool) => tool.name)} onChange={(next) => set({ tools: next })} />
+                </View>
                 {tools.map((tool) => <CheckRow key={tool.name} mono label={tool.name} hint={tool.writes ? 'writes' : undefined} checked={form.tools.includes(tool.name)} onChange={(on) => set({ tools: toggled(form.tools, tool.name, on) })} />)}
               </View>
             ))}
@@ -247,6 +266,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
             <OptionHint>No connected services yet. Owners and admins add them in Agentic → Workspace on the web.</OptionHint>
           ) : (
             <>
+              <SectionCheck label="All connected services" selected={form.services} items={serviceIds} onChange={(services) => set({ services })} />
               {profiles.integrations.map((integration) => <CheckRow key={integration.id} label={integration.name} hint={integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'} checked={form.services.includes(integration.id)} onChange={(on) => set({ services: toggled(form.services, integration.id, on) })} />)}
               <OptionHint>
                 Orbit refuses every service that is not ticked, and each service's role rule still applies.{' '}
@@ -275,6 +295,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
               <Toggle label="Every channel" value={form.allChannels} onChange={(allChannels) => set({ allChannels })} />
             </View>
           )}
+          {(form.allChannels && !external) || channels.length === 0 ? null : <SectionCheck label="All channels listed" selected={form.channelIds} items={channelIds} onChange={(next) => set({ channelIds: next })} />}
           {form.allChannels && !external ? null : channels.map((channel) => <CheckRow key={channel.id} label={`#${channel.name}`} checked={form.channelIds.includes(channel.id)} onChange={(on) => set({ channelIds: toggled(form.channelIds, channel.id, on) })} />)}
           {external ? (
             <>

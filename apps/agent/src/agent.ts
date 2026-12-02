@@ -11,7 +11,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels, type Models } from "@earendil-works/pi-ai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import type { ThinkingLevel } from "@earendil-works/pi-ai";
-import { configure, createRegistry, Harness, ProviderDoc, UsageDoc, watchEvents, type UsageState, type AgentEvent, type Conversation, type ConversationId, type SettledSubmissionRecord, type SubmissionId } from "@earendil-works/pi-durable";
+import { configure, createRegistry, Harness, ProviderDoc, UsageDoc, type UsageState, type Conversation, type ConversationId, type ConversationView, type EntryRecord, type LiveState, type SettledSubmissionRecord, type SubmissionId } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 import { compactionSettings } from "./compaction.ts";
@@ -251,10 +251,21 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
  * Whether a call that starts is a step people see: a script's calls are (code mode is how the agent works), the script
  * and `find_tools` are not; a saved script's run is one step. `scripts` collects the ids of the run's `codemode` calls.
  */
-function shownStep(event: { toolName: string; toolCallId: string; parentToolCallId?: string }, scripts: Set<string>): boolean {
-	if (event.parentToolCallId) return scripts.has(event.parentToolCallId);
-	if (event.toolName === "codemode") scripts.add(event.toolCallId);
-	return event.toolName !== "codemode" && event.toolName !== "find_tools";
+function shownStep(call: { name: string; callId: string; parentCallId?: string }, scripts: Set<string>): boolean {
+	if (call.parentCallId) return scripts.has(call.parentCallId);
+	if (call.name === "codemode") scripts.add(call.callId);
+	return call.name !== "codemode" && call.name !== "find_tools";
+}
+
+/** A model-issued call's arguments: Pi keeps them in the answer that made the call, not in its live slot. */
+function callArguments(entries: readonly EntryRecord[], callId: string): Record<string, unknown> {
+	for (const entry of entries.toReversed()) {
+		for (const message of entry.model ?? []) {
+			if (message.role !== "assistant") continue;
+			for (const block of message.content) if (block.type === "toolCall" && block.id === callId) return block.arguments;
+		}
+	}
+	return {};
 }
 
 /**
@@ -264,6 +275,8 @@ function shownStep(event: { toolName: string; toolCallId: string; parentToolCall
 class Progress {
 	readonly steps: string[] = [];
 	readonly #scripts = new Set<string>();
+	/** The calls already counted, model-issued and nested. */
+	readonly #started = new Set<string>();
 	/** The text blocks of the message being written, by content index. */
 	#parts: string[] = [];
 	/** The last part of the card being written that passed the catalog. */
@@ -276,25 +289,21 @@ class Progress {
 		this.#edit = edit;
 	}
 
-	apply(events: readonly AgentEvent[]): void {
-		for (const event of events) {
-			if (event.type === "tool_execution_start" && shownStep(event, this.#scripts)) {
-				this.steps.push((TOOL_LABELS[event.toolName] ?? (() => event.toolName.replaceAll("_", " ")))(event.args));
-				this.#parts = [];
-				this.#card = null;
-			} else if (event.type === "message_start" || event.type === "snapshot") {
-				// A batch starts the message with what it has so far; a snapshot replaces the batches a slow listener missed.
-				const message = event.type === "message_start" ? event.message : event.generation?.message;
-				this.#parts = message?.role === "assistant" ? message.content.map((block) => (block.type === "text" ? block.text : "")) : [];
-			} else if (event.type === "message_update") {
-				// Batched updates may carry whole blocks or the whole message instead of deltas.
-				for (const change of event.changes) {
-					if (change.type === "text_delta") this.#parts[change.contentIndex] = (this.#parts[change.contentIndex] ?? "") + change.delta;
-					else if ((change.type === "text_start" || change.type === "block") && change.block.type === "text") this.#parts[change.contentIndex] = change.block.text;
-					else if (change.type === "message") this.#parts = change.message.content.map((block) => (block.type === "text" ? block.text : ""));
-				}
-			}
+	/** Takes the conversation's newest view: the calls that started since the last one, and the text being written. */
+	apply(view: ConversationView): void {
+		const live = view.docs["pi.live"] as LiveState | undefined;
+		for (const slot of [...(live?.tools ?? []), ...(live?.nestedTools ?? [])]) {
+			if (slot.status === "pending" || this.#started.has(slot.callId)) continue;
+			this.#started.add(slot.callId);
+			if (!shownStep(slot, this.#scripts)) continue;
+			const args = "arguments" in slot ? slot.arguments : callArguments(view.entries, slot.callId);
+			this.steps.push((TOOL_LABELS[slot.name] ?? (() => slot.name.replaceAll("_", " ")))(args));
+			this.#card = null;
 		}
+		// The text of a tool round's answer is done with; the next answer's text replaces it.
+		const message = live?.generation?.message;
+		if (live?.tools?.length) this.#parts = [];
+		else if (message) this.#parts = message.content.map((block) => (block.type === "text" ? block.text : ""));
 		this.#timer ??= setTimeout(
 			() => {
 				this.#timer = undefined;
@@ -438,7 +447,7 @@ export class Agent {
 		);
 		// A failed Harness (storage error) ends the process; the supervisor starts it again and Pi resumes.
 		void this.#harness.closed.then((end) => {
-			if (end.reason === "failed" && !this.#stopped) {
+			if (end.kind === "failed" && !this.#stopped) {
 				console.error("Pi harness failed; exiting so the supervisor restarts the agent", end);
 				process.exit(1);
 			}
@@ -817,13 +826,16 @@ export class Agent {
 		const edit = (body: string, blocks?: unknown[], notify = false) =>
 			onTask ? comment(body) : run.progressMessageId ? this.#orbit.editMessage(run.progressMessageId, state.workspaceId, run.title ? `${run.title}\n\n${body}` : body, blocks, agentUserId, notify) : Promise.resolve();
 		const progress = new Progress(edit);
-		const events = await watchEvents(this.#harness, conversationId, context);
-		events.start(async (batch) => progress.apply(batch));
+		const watch = await conversation.watch(context);
+		progress.apply(watch.value);
+		watch.start(async (call) => {
+			if (call.kind === "value") progress.apply(call.value);
+		});
 		let settled: SettledSubmissionRecord;
 		try {
 			settled = await submission.wait(context);
 		} finally {
-			await events.stop();
+			await watch.stop();
 			await progress.stop();
 		}
 		const after = ((await this.#harness.snapshot(ThreadDoc, conversationId, context)) as ThreadState | undefined) ?? state;

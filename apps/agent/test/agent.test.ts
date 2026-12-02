@@ -309,6 +309,8 @@ test("the push goes with the answer: the 'Working on it' message and progress ed
 		const thread = id();
 		const first = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> create task "Write docs"` });
 		await until("Ann's answer", () => progressOf(orbit, first).startsWith("Done (create_task)"));
+		// The answer lists its steps: a script's call, with its arguments (the script itself is no step).
+		assert.match(progressOf(orbit, first), /\n\n_Creating task “Write docs”_$/);
 		await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
 		const progress = orbit.messages.get(`agent:${first}`)!;
 		assert.equal(progress.silent, true);
@@ -322,6 +324,8 @@ test("the push goes with the answer: the 'Working on it' message and progress ed
 		assert.ok(question && !question.silent);
 		const waiting = orbit.messages.get(`agent:${asking}`)!;
 		assert.ok(orbit.edits.filter((edit) => edit.id === waiting.id).every((edit) => !edit.notify), JSON.stringify(orbit.edits));
+		// A call the model makes itself is a step too, labelled with the arguments of its answer.
+		assert.match(progressOf(orbit, asking), /_Asking .*Bob_$/);
 	} finally {
 		await agent.stop();
 		orbit.server.close();

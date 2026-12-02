@@ -113,13 +113,13 @@ const source: Message[] = [
 	{ role: "assistant", content: [{ type: "text", text: "Planned." }], api: "x", provider: PROVIDER, model: "gpt-6.1-sol", usage: undefined as never, stopReason: "stop", timestamp: 2 } as Message,
 ];
 const summary = () => fauxAssistantMessage(fauxText("## Goal\nLaunch"));
-type BeforeCompact = (compaction: { messages: readonly Message[]; instructions?: string }, api: HookApi, context: typeof BACKGROUND_CONTEXT) => Promise<{ summary: string } | undefined>;
+type BeforeCompact = (compaction: { messages: readonly Message[]; instructions?: string }, api: HookApi, context: typeof BACKGROUND_CONTEXT) => Promise<{ kind: "summary"; summary: string } | undefined>;
 const beforeCompact = (compactWith: CompactWith) => (compactionHook(compactWith).handlers as { beforeCompact: BeforeCompact }).beforeCompact;
 
 test("the summary is written by Luna with high thinking and billed to the conversation's payer", async () => {
 	const { models, seen } = routed(summary);
 	const result = await beforeCompact(LUNA)({ messages: source }, hookApi(models), BACKGROUND_CONTEXT);
-	assert.deepEqual(result, { summary: "## Goal\nLaunch" });
+	assert.deepEqual(result, { kind: "summary", summary: "## Goal\nLaunch" });
 	assert.deepEqual(seen, [{ payer: ANN, model: "gpt-6-luna", sessionId: SESSION, reasoning: "high" }]);
 });
 
@@ -149,7 +149,7 @@ test("a summary is memoized: a hook that runs again after a restart reuses it", 
 	const api = hookApi(models);
 	const hook = beforeCompact(LUNA);
 	await hook({ messages: source }, api, BACKGROUND_CONTEXT);
-	assert.deepEqual(await hook({ messages: source }, api, BACKGROUND_CONTEXT), { summary: "## Goal\nLaunch" });
+	assert.deepEqual(await hook({ messages: source }, api, BACKGROUND_CONTEXT), { kind: "summary", summary: "## Goal\nLaunch" });
 	assert.equal(seen.length, 1);
 });
 

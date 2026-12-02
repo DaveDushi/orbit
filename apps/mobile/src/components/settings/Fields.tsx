@@ -41,15 +41,19 @@ export function SelectField({ label, value, options, onChange, placeholder, desc
   )
 }
 
-/** A checkbox row: the web's `<label><Checkbox/>…</label>`. */
-export function CheckRow({ label, checked, onChange, hint, mono = false }: { label: string; checked: boolean; onChange: (checked: boolean) => void; hint?: string; mono?: boolean }) {
+/**
+ * A checkbox row: the web's `<label><Checkbox/>…</label>`. `mixed` shows a section checkbox with some of its items ticked;
+ * `header` styles it as a section's title, and `name` is its screen reader name when the label alone says too little.
+ */
+export function CheckRow({ label, checked, onChange, hint, mono = false, mixed = false, header = false, name }: { label: string; checked: boolean; onChange: (checked: boolean) => void; hint?: string; mono?: boolean; mixed?: boolean; header?: boolean; name?: string }) {
   const { colors } = useTheme()
+  const filled = checked || mixed
   return (
-    <Pressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked }} onPress={() => onChange(!checked)} className="min-h-9 flex-row items-center gap-2.5 py-1">
-      <View className={`size-[18px] rounded-[5px] border items-center justify-center ${checked ? 'bg-primary border-primary' : 'border-input dark:bg-input/30'}`}>
-        {checked ? <Icon name="check" size={13} color={colors.primaryForeground} /> : null}
+    <Pressable accessibilityRole="checkbox" accessibilityLabel={name ?? label} aria-checked={mixed ? 'mixed' : checked} onPress={() => onChange(!checked)} className="min-h-9 flex-row items-center gap-2.5 py-1">
+      <View className={`size-[18px] rounded-[5px] border items-center justify-center ${filled ? 'bg-primary border-primary' : 'border-input dark:bg-input/30'}`}>
+        {filled ? <Icon name={mixed ? 'minus' : 'check'} size={13} color={colors.primaryForeground} /> : null}
       </View>
-      <Text numberOfLines={1} className={`shrink ${mono ? 'font-mono text-[13px]' : 'text-[14px]'}`}>{label}</Text>
+      <Text numberOfLines={1} className={`shrink ${header ? 'text-[12px] font-noto-medium text-muted-foreground' : mono ? 'font-mono text-[13px]' : 'text-[14px]'}`}>{label}</Text>
       {hint ? <Text className="text-[11px] text-muted-foreground">{hint}</Text> : null}
     </Pressable>
   )

@@ -11,7 +11,7 @@
  * and only for an agent that has `media_shell`. Without the sandbox they are stored but cannot run.
  */
 
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 

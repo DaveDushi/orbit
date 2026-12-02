@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
 import { ApiProblem } from '@orbit/api/problem'
+import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { Modal } from '@/components/common/Modal'
 import { SettingsCard } from '@/components/common/SettingsCard'
@@ -182,6 +183,18 @@ function toolGroups(profiles: AgentProfiles) {
   return [...groups.entries()]
 }
 
+/** A section's checkbox: checked, unchecked or mixed. A click ticks all of the section, or none when all are ticked. */
+function SectionCheck({ label, more, selected, items, onToggle }: { label: string; more?: string; selected: string[]; items: string[]; onToggle: () => void }) {
+  const state = selectionOf(selected, items)
+  return (
+    <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+      <Checkbox checked={state === 'all'} indeterminate={state === 'some'} onCheckedChange={onToggle} />
+      {label}
+      {more ? <span className="sr-only"> {more}</span> : null}
+    </label>
+  )
+}
+
 /** Create or edit one agent, or edit the default agent. The avatar is uploaded after the agent is saved. */
 function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; editing: Exclude<Editing, { kind: 'external' }>; onClose: () => void }) {
   const { workspace } = useWorkspace()
@@ -209,6 +222,11 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   if (agent?.model && !models.some((option) => option.value === agent.model)) models.push({ value: agent.model, label: agent.model })
   const levels = [{ value: DEFAULT, label: 'Default' }, ...profiles.thinking_levels.map((level) => ({ value: level, label: level }))]
   const toggle = (list: string[], item: string, on: boolean) => (on ? [...list, item] : list.filter((own) => own !== item))
+  const groups = toolGroups(profiles)
+  const toolNames = groups.flatMap(([, items]) => items.map((tool) => tool.name))
+  const toolsOn = toolNames.filter((tool) => tools.includes(tool)).length
+  const serviceIds = profiles.integrations.map((integration) => integration.id)
+  const channelChoices = channels.map((channel) => channel.id)
   const avatarUrl = avatar === undefined ? agent?.avatar_url : (avatar?.url ?? null)
   // The sandbox settings of a saved custom agent; `sandboxEdit` is null until they change.
   const sandbox = useAgentSandbox(workspace.id, custom?.id ?? null)
@@ -294,10 +312,15 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
         {isDefault ? null : <fieldset className="flex flex-col gap-3">
           <legend className="mb-1 text-sm font-medium text-foreground">Tools</legend>
           <p className="-mt-1 text-xs text-muted-foreground">Orbit refuses every tool that is not ticked, whatever the instructions say.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="xs" variant="outline" disabled={toolsOn === toolNames.length} onClick={() => setTools((list) => withSelection(list, toolNames, true))}>Select all</Button>
+            <Button type="button" size="xs" variant="outline" disabled={toolsOn === 0} onClick={() => setTools((list) => withSelection(list, toolNames, false))}>Clear all</Button>
+            <span className="text-xs text-muted-foreground" aria-live="polite">{toolsOn} of {toolNames.length} tools ticked</span>
+          </div>
           <div className="grid grid-cols-1 gap-4 min-[700px]:grid-cols-2">
-            {toolGroups(profiles).map(([group, items]) => (
+            {groups.map(([group, items]) => (
               <div key={group} className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">{group}</span>
+                <SectionCheck label={group} more="(all tools of the group)" selected={tools} items={items.map((tool) => tool.name)} onToggle={() => setTools((list) => toggleSection(list, items.map((tool) => tool.name)))} />
                 {items.map((tool) => (
                   <label key={tool.name} className="flex items-center gap-2 text-sm text-foreground">
                     <Checkbox checked={tools.includes(tool.name)} onCheckedChange={(on) => setTools((list) => toggle(list, tool.name, on))} />
@@ -328,6 +351,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             <p className="text-xs text-muted-foreground">No connected services yet. Owners and admins add them in Agentic → Workspace.</p>
           ) : (
             <>
+              <SectionCheck label="All connected services" selected={services} items={serviceIds} onToggle={() => setServices((list) => toggleSection(list, serviceIds))} />
               <div className="grid grid-cols-1 gap-1.5 min-[700px]:grid-cols-2">
                 {profiles.integrations.map((integration) => (
                   <label key={integration.id} className="flex items-center gap-2 text-sm text-foreground">
@@ -386,6 +410,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             <Switch checked={allChannels} onCheckedChange={setAllChannels} />
             Every channel
           </label>
+          {allChannels || channels.length === 0 ? null : <SectionCheck label="All channels listed" selected={channelIds} items={channelChoices} onToggle={() => setChannelIds((list) => toggleSection(list, channelChoices))} />}
           {allChannels ? null : (
             <div className="grid grid-cols-1 gap-1.5 min-[700px]:grid-cols-2">
               {channels.map((channel) => (
