@@ -2106,7 +2106,7 @@ export type GroupOp = 'and' | 'or';
 export type HomeCard = {
     /**
      * `my_tasks`, `due_soon`, `overdue`, `inbox`, `activity`, `unread_chat`, `recent_docs`,
-     * `recent_files`, `ask_donna` or `routines`. Other ids are dropped.
+     * `recent_files`, `ask_donna`, `routines` or `apps`. Other ids are dropped.
      */
     id: string;
     /**

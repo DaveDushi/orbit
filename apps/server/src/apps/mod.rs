@@ -69,7 +69,16 @@ pub(crate) const CLIENT_PREFIX: &str = "orbit-app-";
 /// Orbit's: the URL rules refuse that, and the frame route checks it again. The app's sign-in tabs
 /// are normal tabs (`allow-popups-to-escape-sandbox`): a sandboxed tab cannot load a page with
 /// `Cross-Origin-Opener-Policy`, which Orbit's own sign-in pages send.
+/// The flags: scripts run; the app keeps its own origin (its cookies and storage); forms submit;
+/// popups open (sign-in, links) as normal tabs; downloads work. Not given: `allow-top-navigation*`
+/// (the app cannot move the Orbit tab away), `allow-modals`, `allow-presentation`,
+/// `allow-pointer-lock` and `allow-storage-access-by-user-activation`.
 const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads";
+/// The browser features the frame passes on to the app, for its own origin only (an `allow` entry
+/// without an origin means the frame's `src`): full screen (video, maps, slides) and writing to
+/// the clipboard ("Copy" buttons). Nothing else: no camera, microphone, location or payment, which
+/// Orbit's `Permissions-Policy` also turns off. The Orbit page's frame has the same `allow`.
+const ALLOW: &str = "fullscreen; clipboard-write";
 
 #[derive(Clone)]
 pub struct AppsState {
@@ -292,7 +301,7 @@ pub fn frame_html(name: &str, app: &Url) -> String {
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{name}</title>\
          <style>html,body{{margin:0;height:100%}}iframe{{display:block;border:0;width:100%;height:100%}}</style></head>\
-         <body><iframe data-src=\"{src}\" title=\"{name}\" sandbox=\"{SANDBOX}\" referrerpolicy=\"strict-origin\"></iframe></body></html>"
+         <body><iframe data-src=\"{src}\" title=\"{name}\" sandbox=\"{SANDBOX}\" allow=\"{ALLOW}\" referrerpolicy=\"strict-origin\"></iframe></body></html>"
     )
 }
 
@@ -1097,6 +1106,11 @@ mod tests {
             "{html}"
         );
         assert!(!html.contains(" src="), "{html}");
+        // Only these two features reach the app.
+        assert!(
+            html.contains(" allow=\"fullscreen; clipboard-write\" "),
+            "{html}"
+        );
         assert_eq!(
             frame_csp(&app, &[], false).unwrap(),
             "default-src 'none'; style-src 'unsafe-inline'; frame-src https://app.example.com; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"

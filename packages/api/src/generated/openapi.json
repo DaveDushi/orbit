@@ -74253,7 +74253,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "`my_tasks`, `due_soon`, `overdue`, `inbox`, `activity`, `unread_chat`, `recent_docs`,\n`recent_files`, `ask_donna` or `routines`. Other ids are dropped."
+            "description": "`my_tasks`, `due_soon`, `overdue`, `inbox`, `activity`, `unread_chat`, `recent_docs`,\n`recent_files`, `ask_donna`, `routines` or `apps`. Other ids are dropped."
           },
           "limit": {
             "type": [

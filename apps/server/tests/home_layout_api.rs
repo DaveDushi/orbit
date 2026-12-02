@@ -182,7 +182,7 @@ async fn a_member_gets_the_default_then_their_saved_layout() {
         ids(&layout),
         ["overdue", "due_soon", "inbox", "recent_docs", "unread_chat"]
     );
-    assert_eq!(layout["available"].as_array().unwrap().len(), 10);
+    assert_eq!(layout["available"].as_array().unwrap().len(), 11);
 
     let (status, saved) = fixture
         .put(

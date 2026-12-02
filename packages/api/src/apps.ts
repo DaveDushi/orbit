@@ -57,6 +57,21 @@ const json = { 'Content-Type': 'application/json' }
 /** The address of the wrapper document that frames an app. */
 export const appFrameUrl = (workspaceId: string, slug: string) => `${apps(workspaceId)}/${encodeURIComponent(slug)}/frame`
 
+/**
+ * The site an app shows, for the header and the Home card: the host with its port (`app.example.com`,
+ * `localhost:3000`), without `www.`, in its ASCII form (an `xn--` name is not dressed as a look-alike). `null` for an
+ * address that does not parse or is not http(s).
+ */
+export function appHost(url: string): string | null {
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null
+    return parsed.host.replace(/^www\./, '') || null
+  } catch {
+    return null
+  }
+}
+
 export async function readApps(client: Client, workspaceId: string): Promise<WorkspaceApp[]> {
   const { data } = await client.get({ url: apps(workspaceId), throwOnError: true })
   return (data as { items: WorkspaceApp[] }).items

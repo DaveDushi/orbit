@@ -22,6 +22,9 @@ import { useRoutines } from '@/features/scheduled/api'
 import { useConversations, useConversationStates } from '@/features/chat/api/queries'
 import { useChatContext } from '@/features/chat/api/chatContext'
 import { conversationTitle, unreadGroups } from '@/features/chat/lib/sidebar'
+import { appHost } from '@orbit/api/apps'
+import { useApps } from '@/features/apps/api'
+import { appIcon } from '@/features/apps/appIcons'
 import { useAskDonnaContext } from '@/features/askDonna/askDonnaContext'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { docsHidden } from '@/app/shell/productNavigation'
@@ -206,6 +209,28 @@ function RoutinesCard({ limit }: { limit: number }) {
   ))
 }
 
+/** The workspace's apps this member may open (the sidebar's list), with the site each one shows. */
+function AppsCard({ limit }: { limit: number }) {
+  const { workspace } = useWorkspace()
+  const apps = useApps(workspace.id)
+  if (apps.isPending) return null
+  const rows = (apps.data ?? []).slice(0, limit)
+  if (rows.length === 0) return <CardEmpty>No apps yet. Owners and admins add them in Settings → Apps.</CardEmpty>
+  return rows.map((app) => {
+    const Icon = appIcon(app.icon)
+    const row = (
+      <>
+        <Icon className="size-4 shrink-0 text-muted-foreground/70" />
+        <span className="flex-1 truncate text-[13px]">{app.name}</span>
+        <RowMeta className="max-w-[45%] truncate">{appHost(app.url)}</RowMeta>
+      </>
+    )
+    return app.open_mode === 'new_tab'
+      ? <CardRow key={app.slug} to={app.url} target="_blank" rel="noopener noreferrer" aria-label={`${app.name}, opens in a new tab`}>{row}</CardRow>
+      : <CardRow key={app.slug} to={`/apps/${app.slug}`}>{row}</CardRow>
+  })
+}
+
 function AskDonnaCard() {
   const { ask, enabled } = useAskDonnaContext()
   const [text, setText] = useState('')
@@ -245,6 +270,8 @@ export function HomeCardBody({ id, limit }: { id: string; limit: number }) {
       return <RecentFilesCard limit={limit} />
     case 'routines':
       return <RoutinesCard limit={limit} />
+    case 'apps':
+      return <AppsCard limit={limit} />
     case 'ask_donna':
       return <AskDonnaCard />
     default:
