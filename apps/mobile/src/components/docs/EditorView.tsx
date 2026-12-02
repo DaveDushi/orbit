@@ -70,6 +70,10 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
       openDriveFile: whileMounted(mounted, async (workspace: string, node: string, name: string) => {
         await openFile(await downloadUrl(client, workspace, node), name).catch(() => {})
       }),
+      // only Orbit's own files: the token goes to this server and nowhere else
+      openFile: whileMounted(mounted, async (url: string, name: string) => {
+        if (url.startsWith('/api/')) await openFile(`${session.server}${url}`, name, session.token).catch(() => {})
+      }),
       // the editor already filters links; the app checks again before it hands one to the OS
       openUrl: whileMounted(mounted, async (url: string) => {
         if (isSafeLinkHref(url)) void Linking.openURL(url).catch(() => {})

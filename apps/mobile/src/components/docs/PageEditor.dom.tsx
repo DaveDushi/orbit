@@ -83,6 +83,8 @@ export interface PageEditorProps {
   /** Opens a Drive file block's file in the app's file preview. */
   openDriveFile: (workspaceId: string, nodeId: string, name: string) => Promise<void>
   openUrl: (url: string) => Promise<void>
+  /** Opens an Orbit file of a file block (`/api/…`) in the app's file preview (it plays audio and video, shows PDF and text). */
+  openFile: (url: string, name: string) => Promise<void>
   onStatus: (state: CollabState) => Promise<void>
   onProblem: (problem: CollabProblem) => Promise<void>
   /** Handshakes keep failing: the screen checks the page over REST. */
@@ -425,7 +427,16 @@ function Editor({ kind, connection, editable, theme, server, actions, editorRef 
   }, [editor, editorRef, actions])
 
   return (
-    <div ref={rootRef} className="orbit-editor-root">
+    <div
+      ref={rootRef}
+      className="orbit-editor-root"
+      onClick={(event) => {
+        // A tap on a file block opens its Orbit file in the app's preview (web: the file beside the page).
+        const block = (event.target as Element).closest('.bn-block-content[data-content-type="file"]')
+        const url = block?.getAttribute('data-url') ?? ''
+        if (url.startsWith('/api/')) void actions.current.openFile(url, block?.getAttribute('data-name') || 'file')
+      }}
+    >
       <BlockNoteViewRaw
         editor={editor}
         editable={mountEditable}

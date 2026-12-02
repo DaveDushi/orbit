@@ -8,6 +8,7 @@ import {
   type ReactCustomBlockImplementation,
   type ReactInlineContentImplementation,
 } from '@blocknote/react'
+import { createElement } from 'react'
 import { codeBlockSpec, type CodeBlockOptions } from './codeHighlight'
 
 /** Media blocks without page-file support: video and audio stay out (images and files upload as page files). */
@@ -82,6 +83,8 @@ const mathConfig = {
   content: 'none',
 } as const
 
+type FileBlockConfig = (typeof baseBlockSpecs)['file']['config']
+type FileImplementation = ReactCustomBlockImplementation<FileBlockConfig>
 type PageBlockImplementation = ReactCustomBlockImplementation<typeof pageBlockConfig>
 type DriveFileImplementation = ReactCustomBlockImplementation<typeof driveFileBlockConfig>
 type CalloutImplementation = ReactCustomBlockImplementation<typeof calloutBlockConfig>
@@ -95,6 +98,8 @@ export interface EditorViews {
   callout: { render: CalloutImplementation['render']; toExternalHTML?: CalloutImplementation['toExternalHTML'] }
   mention: { render: MentionImplementation['render'] }
   math: { render: MathImplementation['render'] }
+  /** The file block's view (same props as BlockNote's, so stored documents stay as they are). Default: BlockNote's. */
+  file?: { render: FileImplementation['render'] }
   codeBlock: CodeBlockOptions
 }
 
@@ -103,10 +108,26 @@ export function createEditorSchemas(views: EditorViews) {
   const callout = createReactBlockSpec(calloutBlockConfig, views.callout)
   const mention = createReactInlineContentSpec(mentionConfig, views.mention)
   const math = createReactInlineContentSpec(mathConfig, views.math)
+  const fileBlock = baseBlockSpecs.file
+  const file = views.file
+    ? createReactBlockSpec(fileBlock.config, {
+        meta: fileBlock.implementation.meta,
+        parse: fileBlock.implementation.parse,
+        render: views.file.render,
+        // Copy and export: a link with its caption, as BlockNote writes it.
+        toExternalHTML: ({ block }) => {
+          const { url, name, caption } = block.props
+          if (!url) return createElement('p', null, 'Add file')
+          const link = createElement('a', { href: url }, name || url)
+          return caption ? createElement('figure', null, link, createElement('figcaption', null, caption)) : link
+        },
+      })()
+    : fileBlock
 
   const pageEditorSchema = BlockNoteSchema.create({
     blockSpecs: {
       ...baseBlockSpecs,
+      file,
       codeBlock,
       page: createReactBlockSpec(pageBlockConfig, views.page)(),
       driveFile: createReactBlockSpec(driveFileBlockConfig, views.driveFile)(),
@@ -122,6 +143,7 @@ export function createEditorSchemas(views: EditorViews) {
   const taskEditorSchema = BlockNoteSchema.create({
     blockSpecs: {
       ...baseBlockSpecs,
+      file,
       codeBlock,
       callout: callout(),
     },

@@ -1023,6 +1023,43 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn downloads_answer_one_byte_range_with_the_size_of_the_current_version() {
+    let fixture = Fixture::new(UploadLimits::default()).await;
+    let owner = fixture.owner_cookie.clone();
+    let (page, file) = fixture.page_with_file("note.txt", b"0123456789").await;
+    let uri = fixture.file_uri(&page, &file);
+    let ranged = |range: &'static str| {
+        Request::builder()
+            .uri(uri.clone())
+            .header(header::COOKIE, owner.clone())
+            .header(header::RANGE, range)
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let whole = fixture.download(&owner, &uri).await;
+    assert_eq!(whole.status(), StatusCode::OK);
+    assert_eq!(whole.headers()[header::ACCEPT_RANGES], "bytes");
+    assert_eq!(whole.headers()[header::CONTENT_LENGTH], "10");
+
+    let part = fixture.app.clone().oneshot(ranged("bytes=2-5")).await.unwrap();
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 2-5/10");
+    assert_eq!(part.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(body_bytes(part).await, b"2345");
+
+    // A save makes a new blob: the range is of the new bytes.
+    let (status, saved) = fixture
+        .save(&owner, &page, &file, json!({"expected_version": 1, "text": "abc"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let part = fixture.app.clone().oneshot(ranged("bytes=1-")).await.unwrap();
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 1-2/3");
+    assert_eq!(body_bytes(part).await, b"bc");
+}
+
+#[tokio::test]
 async fn a_save_makes_a_version_and_a_stale_save_overwrites_nothing() {
     let fixture = Fixture::new(UploadLimits::default()).await;
     let owner = fixture.owner_cookie.clone();

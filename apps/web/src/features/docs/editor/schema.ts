@@ -3,6 +3,7 @@ import { createEditorSchemas, type TaskEditorSchema } from '@orbit/editor/schema
 import { CalloutExternalView, CalloutView } from './CalloutBlock'
 import { codeBlockOptions } from './codeBlock'
 import { DriveFileBlockView, DriveFileExternalView } from './DriveFileBlock'
+import { FileBlockView } from './FileBlockView'
 import { PageBlockExternalView, PageBlockView } from './PageBlockCard'
 import { MathInlineView } from './MathInline'
 import { PageMentionView } from './PageMentionChip'
@@ -13,6 +14,7 @@ export const { pageEditorSchema, taskEditorSchema } = createEditorSchemas({
   callout: { render: CalloutView, toExternalHTML: CalloutExternalView },
   mention: { render: PageMentionView },
   math: { render: MathInlineView },
+  file: { render: FileBlockView },
   codeBlock: codeBlockOptions,
 })
 

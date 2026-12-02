@@ -8,6 +8,9 @@
 //! `page_file_versions` (a person can restore it), and needs the version it was based on, so a stale
 //! save answers a conflict and overwrites nothing.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use orbit_platform::{
     AuthorizedAttachment, BlobDownload, Database, Flag, Id, Row, StagedUpload, TimestampMillis,
     UploadError, UploadService,
@@ -257,18 +260,40 @@ impl PageFileRepository {
         file_id: Id,
         actor_id: Id,
     ) -> Result<BlobDownload, PageFileError> {
+        Ok(self
+            .download_sized(workspace_id, page_id, file_id, actor_id)
+            .await?
+            .0)
+    }
+
+    /// [`Self::download`] and the file's size in bytes, read with the blob it opens (a save at the
+    /// same time cannot mix the two). For `Range` answers.
+    pub async fn download_sized(
+        &self,
+        workspace_id: Id,
+        page_id: Id,
+        file_id: Id,
+        actor_id: Id,
+    ) -> Result<(BlobDownload, u64), PageFileError> {
         let database = self.database.clone();
-        self.uploads
+        let size = Arc::new(AtomicU64::new(0));
+        let seen = Arc::clone(&size);
+        let download = self
+            .uploads
             .download(move || async move {
-                authorized_file(&database, workspace_id, page_id, file_id, actor_id)
-                    .await
-                    .map_err(upload_error)
+                let (file, bytes) =
+                    authorized_file(&database, workspace_id, page_id, file_id, actor_id)
+                        .await
+                        .map_err(upload_error)?;
+                seen.store(bytes, Ordering::Relaxed);
+                Ok(file)
             })
             .await
             .map_err(|error| match error {
                 UploadError::Unauthorized => PageFileError::NotFound,
                 error => PageFileError::Upload(error),
-            })
+            })?;
+        Ok((download, size.load(Ordering::Relaxed)))
     }
 }
 
@@ -772,10 +797,11 @@ async fn authorized_file(
     page_id: Id,
     file_id: Id,
     actor_id: Id,
-) -> Result<AuthorizedAttachment, PageFileError> {
+) -> Result<(AuthorizedAttachment, u64), PageFileError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT attachment_blobs.storage_key AS storage_key, attachment_blobs.deleted_at AS deleted_at, \
-         page_files.mime_type AS mime_type, page_files.file_name AS file_name FROM page_files \
+         page_files.mime_type AS mime_type, page_files.file_name AS file_name, \
+         page_files.size_bytes AS size_bytes FROM page_files \
          JOIN attachment_blobs ON attachment_blobs.id = page_files.blob_id \
          AND attachment_blobs.workspace_id = page_files.workspace_id \
          JOIN pages ON pages.id = page_files.page_id AND pages.workspace_id = page_files.workspace_id \
@@ -794,12 +820,16 @@ async fn authorized_file(
     .fetch_optional(database.pool())
     .await?
     .ok_or(PageFileError::NotFound)?;
-    Ok(AuthorizedAttachment {
-        storage_key: row.try_get("storage_key")?,
-        media_type: row.try_get("mime_type")?,
-        display_name: row.try_get("file_name")?,
-        deleted: row.try_get::<Option<i64>, _>("deleted_at")?.is_some(),
-    })
+    let size = u64::try_from(row.try_get::<i64, _>("size_bytes")?).unwrap_or(0);
+    Ok((
+        AuthorizedAttachment {
+            storage_key: row.try_get("storage_key")?,
+            media_type: row.try_get("mime_type")?,
+            display_name: row.try_get("file_name")?,
+            deleted: row.try_get::<Option<i64>, _>("deleted_at")?.is_some(),
+        },
+        size,
+    ))
 }
 
 #[cfg(test)]
