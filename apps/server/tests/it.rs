@@ -4,6 +4,7 @@
 #![recursion_limit = "256"]
 
 mod collab_support;
+mod fake_github;
 mod shared_postgres;
 mod task_support;
 
@@ -42,6 +43,11 @@ mod export_api;
 mod export_markdown;
 mod external_agents;
 mod github_comments;
+mod github_connect;
+mod github_demo;
+mod github_notifications;
+mod github_pulls;
+mod github_reviews;
 mod guest_access;
 mod home_layout_api;
 mod improvements_api;
@@ -90,6 +96,7 @@ mod two_factor_api;
 mod views_api;
 mod workspace_export_api;
 mod workspace_logo_api;
+mod workspace_roles_api;
 mod workspace_storage_api;
 mod workspaces_api;
 

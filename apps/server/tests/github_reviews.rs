@@ -1,10 +1,8 @@
 //! Commenting, reviewing and merging with the member's own GitHub token (plan 3 of PR review).
-#![recursion_limit = "256"]
 
-mod fake_github;
 
 use axum::http::StatusCode;
-use fake_github::{GithubFixture, fixture, json_body};
+use crate::fake_github::{GithubFixture, fixture, json_body};
 use serde_json::{Value, json};
 
 fn pull_path(fixture: &GithubFixture, rest: &str) -> String {

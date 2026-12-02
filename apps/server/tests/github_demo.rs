@@ -1,12 +1,11 @@
 //! The development demo GitHub: seeded rows plus a local fake, so the PR review screens show sample data with no real
 //! GitHub App. Every request goes through the real routes, as in the app.
 
-mod fake_github;
 
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use fake_github::{GithubFixture, KEY, ORIGIN, fixture, json_body};
+use crate::fake_github::{GithubFixture, KEY, ORIGIN, fixture, json_body};
 use orbit_platform::{HttpPlatformLayer, OriginPolicy};
 use orbit_server::auth_routes::CookieMode;
 use orbit_server::github::GithubEndpoints;

@@ -1,10 +1,9 @@
 //! The workspace GitHub App's OAuth client (upgrade in place, replace), and connecting a GitHub account for each
 //! member: OAuth state, PKCE, who may connect, tokens never in answers.
 
-mod fake_github;
 
 use axum::http::StatusCode;
-use fake_github::{
+use crate::fake_github::{
     APP_ORIGIN, KEY, decrypt_for_test, fixture, json_body, location, query_param, GithubFixture,
 };
 use orbit_platform::{Row, TimestampMillis};
