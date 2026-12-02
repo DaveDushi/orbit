@@ -8,6 +8,7 @@ import { useOpenProfile } from '../../../components/ProfileSheet'
 import { Badge } from '../../../components/settings/Shell'
 import { conversationPermissions, conversationTitle } from '../../../data/chat'
 import * as chat from '../../../data/chat-api'
+import { presenceOf, usePresence } from '../../../data/chat-presence'
 import { confirmAction, useChatWrite, useIsChatAdmin } from '../../../hooks/chat'
 import { useOrbit } from '../../../orbit-context'
 import { useConversations, useMembers, usePeople } from '../../../queries'
@@ -30,6 +31,7 @@ export default function MembersScreen() {
 function MembersScreenContent() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { user } = useOrbit()
+  const presence = usePresence()
   const { colors } = useTheme()
   const conversations = useConversations()
   const members = useMembers()
@@ -70,7 +72,7 @@ function MembersScreenContent() {
                 onPress={() => openProfile(member.user_id, member.display_name)}
                 className="flex-1 h-12 flex-row items-center gap-3 px-2 rounded-md active:bg-muted/80"
               >
-                <Avatar id={member.user_id} name={member.display_name} size={32} />
+                <Avatar id={member.user_id} name={member.display_name} size={32} presence={member.user_id === user.id ? user.status.presence : presenceOf(presence, member.user_id).status} />
                 <Text numberOfLines={1} className="font-noto-medium text-[15px] shrink">
                   {member.display_name}
                   {member.user_id === user.id ? ' (you)' : ''}

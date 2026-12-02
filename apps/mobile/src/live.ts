@@ -4,6 +4,7 @@ import * as Network from 'expo-network'
 import { useEffect, useState } from 'react'
 import { AppState, Platform } from 'react-native'
 
+import { currentPresence, presenceFromHello, resetPresence, setPresenceMap, withPresenceSignal } from './data/chat-presence'
 import { chatKeys, keys, workspaceDataKeys } from './data/keys'
 import {
   chatResyncKeys,
@@ -34,7 +35,7 @@ export type LiveStatus = 'live' | 'connecting'
 
 /**
  * Keeps the workspace's queries fresh while the app is open: the workspace events socket marks task, project, inbox,
- * docs and Drive queries stale, and the live socket patches chat in place. Both send the session as a bearer token in
+ * docs and Drive queries stale, and the live socket patches chat in place and keeps who is online (`data/chat-presence.ts`). Both send the session as a bearer token in
  * the upgrade. In the background both close; back in the foreground, online again or on another network they connect
  * at once. After any gap the app fetches again what it shows, so nothing needs a pull to refresh.
  */
@@ -100,6 +101,9 @@ export function useLiveUpdates(): LiveStatus {
         const frame = parseLiveFrame(raw)
         if (!frame) return
         cursor.read(frame)
+        // who is online: the whole list with each `hello`, then one member per signal
+        if (frame.type === 'hello') setPresenceMap(presenceFromHello(frame.presence))
+        if (frame.type === 'event' && frame.topic === 'presence') setPresenceMap(withPresenceSignal(currentPresence(), frame.event))
         if (frame.type === 'resync') queue.add(chatResyncKeys(workspaceId))
         if (frame.type === 'event' && frame.topic === 'chat' && isChatEvent(frame.event)) {
           applyChatEvents(queryClient, workspaceId, [frame.event])
@@ -134,6 +138,7 @@ export function useLiveUpdates(): LiveStatus {
       queue.dispose()
       events.close()
       live.close()
+      resetPresence()
     }
   }, [client, queryClient, session, workspaceId])
 

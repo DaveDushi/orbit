@@ -10,6 +10,7 @@ import { Emoji } from '../../components/chat/EmojiPicker'
 import { ActionSheet, type SheetItem } from '../../components/chat/Sheet'
 import { chatSections, conversationBadge, conversationTitle, unreadThreadCount } from '../../data/chat'
 import * as chat from '../../data/chat-api'
+import { presenceOf, usePresence } from '../../data/chat-presence'
 import type { CategoryRecord, ConversationRecord, ConversationStateRecord } from '../../data/orbit'
 import { useOwnStatus } from '../../hooks/account'
 import { confirmAction, useChatWrite, useFollowedThreads, useIsChatAdmin } from '../../hooks/chat'
@@ -247,9 +248,10 @@ function ConversationRow({ conversation, title, state, userId }: { conversation:
   const badge = conversationBadge(conversation, state, userId)
   const [options, setOptions] = useState(false)
   const peer = conversation.member_ids.find((id) => id !== userId) ?? userId
+  const presence = usePresence()
   const leading =
     conversation.kind === 'dm' ? (
-      <Avatar id={peer} name={title} size={20} presence={peer === userId ? undefined : 'offline'} surface={colors.card} />
+      <Avatar id={peer} name={title} size={20} presence={peer === userId ? undefined : presenceOf(presence, peer).status} surface={colors.card} />
     ) : (
       <View accessibilityLabel={conversation.kind === 'private' ? 'Private channel' : undefined}>
         <Glyph icon={conversation.kind === 'private' ? 'lock' : 'hashtag'} />
