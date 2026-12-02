@@ -24,6 +24,7 @@ function renderPage(requests: string[] = [], viewer: { id: string; root: boolean
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const request = input as Request
     const url = new URL(request.url)
+    if (url.pathname === '/api/v1/admin/users/summary') return Response.json({ users: 4, active: { daily: 1, weekly: 2, monthly: 3 }, trials: null })
     requests.push(`${request.method} ${url.pathname}${url.search}`)
     if (request.method === 'PUT' && url.pathname.endsWith('/email')) {
       const { email } = await request.json() as { email: string }

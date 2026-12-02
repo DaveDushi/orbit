@@ -682,6 +682,11 @@ turns its routes, navigation and shortcuts off.
   link to the new address, confirmed on `/confirm-email` via `POST /api/v1/auth/email-change/confirm`; other sessions
   are signed out, the old address gets a notice, and on Orbit Cloud the owned workspaces' Stripe customers get the new
   address through the `billing.stripe_customer_email` job). Taken addresses get the same answer and no email.
+- Admin → Users (web and mobile) starts with Overview (people: accounts minus deleted ones and agent users; on Orbit
+  Cloud also ongoing and expired trials) and Active users (daily, weekly, monthly: people with a signed-in session
+  whose `last_activity_at` is within 24 h, 7 days, 30 days; the agent's own sessions in `agent_sessions` and API tokens
+  do not count). `GET /api/v1/admin/users/summary`, instance admins only (`IdentityRepository::active_user_counts`,
+  `billing::trial_counts`). The user list stays paged (upstream made it search-only).
 - Admin → Users → Manage → Change email (web and mobile; `PUT /api/v1/admin/users/{user_id}/email`, admins only,
   with or without a mail server) sets the new address at once, verified, with no confirmation email. It shares
   `apply_email_change` (`repositories/account.rs`) with the link confirmation: pending email change and password
@@ -732,6 +737,8 @@ turns its routes, navigation and shortcuts off.
   `README.txt`, streamed to a temp file, then stored at `exports/{ws}/{id}.zip` in the attachment tier (workspace
   bucket, installation bucket, or `<backups>/exports/`). Retention deletes it 7 days after it is ready. Layout:
   `docs/operations.md` → Workspace export. The iPhone has Settings → Export too.
+- Settings → Import (web `ImportPage`, iPhone `settings/import.tsx`) lists the in-app importers: only Notion (Docs →
+  Import) today. The wellrox-cloud Drive import is an operator CLI (`orbit drive import-wellrox-cloud`).
 - Admin → General → Suggest a change (off by default; `docs/improvements.md`): installation admins send change
   requests from the account menu (dialog, at most 4,000 characters, with page path, window size and build revision)
   and follow them on Admin → Feedback & fixes (`/admin/feedback`, `features/improvements/`), where a `new` one can be

@@ -8,16 +8,17 @@ import { AdminShell, Badge, type BadgeTone, Note, RowText, SettingsCard, Setting
 import { type AdminAction, adminActionBlocked, adminActions, adminBadges, type AdminUser } from '../../../../data/admin-api'
 import { shortDate } from '../../../../data/format'
 import { useAuthOptions } from '../../../../hooks/account'
-import { useAdminUserWrites, useAdminUsers } from '../../../../hooks/admin'
+import { useAdminUserSummary, useAdminUserWrites, useAdminUsers } from '../../../../hooks/admin'
 import { useOrbit } from '../../../../orbit-context'
 import { errorMessage } from '../../../../session-context'
 import { alpha, useTheme } from '../../../../theme'
-import { Avatar, Button, Icon, Input } from '../../../../ui'
+import { Avatar, Button, Icon, Input, Text } from '../../../../ui'
 
 const BADGE_TONE: Record<string, BadgeTone> = { Root: 'primary', Admin: 'secondary', '2FA': 'outline', Suspended: 'destructive', Deleted: 'secondary' }
 
 /** The web's Admin → Users: every account on the instance, searched on the server, with the Manage menu. */
 export default function AdminUsersScreen() {
+  const summary = useAdminUserSummary()
   const { user: viewer, setUser } = useOrbit()
   const { colors } = useTheme()
   const [query, setQuery] = useState('')
@@ -115,8 +116,36 @@ export default function AdminUsersScreen() {
     : []
 
   return (
-    <AdminShell refreshing={users.isRefetching} onRefresh={() => void users.refetch()}>
-      <SettingsCard title="Users" description="Every account on this Orbit instance." flush>
+    <AdminShell
+      refreshing={users.isRefetching}
+      onRefresh={() => {
+        void users.refetch()
+        void summary.refetch()
+      }}
+    >
+      <SettingsCard title="Overview" description="Deleted accounts, agents and deleted workspaces are not counted. A trial belongs to a workspace." flush>
+        <StatGrid
+          stats={[
+            { label: 'Users', value: summary.data?.users },
+            ...(summary.data?.trials
+              ? [
+                  { label: 'Trials ongoing', value: summary.data.trials.ongoing },
+                  { label: 'Trials expired', value: summary.data.trials.expired },
+                ]
+              : []),
+          ]}
+        />
+      </SettingsCard>
+      <SettingsCard title="Active users" description="People who used Orbit while signed in (web, desktop or iPhone) during the last 24 hours, 7 days and 30 days. API tokens and the agent's work for a person do not count." flush>
+        <StatGrid
+          stats={[
+            { label: 'Daily', value: summary.data?.active.daily },
+            { label: 'Weekly', value: summary.data?.active.weekly },
+            { label: 'Monthly', value: summary.data?.active.monthly },
+          ]}
+        />
+      </SettingsCard>
+      <SettingsCard title="Users" flush>
         <View className="p-3 border-b border-border">
           <View className="h-8 flex-row items-center gap-2 px-2.5 rounded-lg border border-input">
             <Icon name="search" size={14} color={alpha(colors.mutedForeground, 0.7)} />
@@ -206,5 +235,19 @@ export default function AdminUsersScreen() {
         />
       </Dialog>
     </AdminShell>
+  )
+}
+
+/** The web's `StatGrid`: labelled numbers side by side, `–` until they load. */
+function StatGrid({ stats }: { stats: { label: string; value: number | undefined }[] }) {
+  return (
+    <View className="flex-row">
+      {stats.map((stat, index) => (
+        <View key={stat.label} className={`flex-1 gap-1 px-4 py-3 ${index > 0 ? 'border-l border-border' : ''}`}>
+          <Text className="text-[12px] leading-[16px] text-muted-foreground">{stat.label}</Text>
+          <Text className="font-noto-semibold text-[20px] leading-[28px] text-foreground tabular-nums">{stat.value ?? '–'}</Text>
+        </View>
+      ))}
+    </View>
   )
 }

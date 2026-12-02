@@ -285,6 +285,7 @@ pub fn workspace_router(state: WorkspaceState) -> Router {
             post(start_image_compression),
         )
         .route("/api/v1/admin/users", get(list_admin_users))
+        .route("/api/v1/admin/users/summary", get(get_admin_user_summary))
         .route(
             "/api/v1/admin/users/{user_id}/suspension",
             post(set_account_suspension),
@@ -1755,6 +1756,59 @@ async fn list_admin_users(
             .cause(error)
         })?;
     Ok(Json(Page { items, next_cursor }))
+}
+
+/// How many people and trials this instance has, for the Admin area.
+#[derive(Serialize, ToSchema)]
+struct AdminUserSummary {
+    /// Accounts of people: deleted accounts and agents excluded.
+    users: i64,
+    /// People active in the last day, week and month.
+    active: crate::repositories::identity::ActiveUserCounts,
+    /// Workspaces by trial state; `null` on a self-hosted server, which has no trials.
+    trials: Option<crate::repositories::billing::TrialCounts>,
+}
+
+/// The number of accounts, of daily, weekly and monthly active users, and of ongoing and expired trials. Instance
+/// admins only.
+#[utoipa::path(get, path = "/api/v1/admin/users/summary", responses((status = 200, body = AdminUserSummary)))]
+async fn get_admin_user_summary(
+    State(state): State<WorkspaceState>,
+    headers: HeaderMap,
+    request_id: Option<Extension<RequestId>>,
+) -> Result<Json<AdminUserSummary>, ApiError> {
+    let instance = "/api/v1/admin/users/summary";
+    let session = authenticate(&state, &headers, instance, request_id.as_ref()).await?;
+    require_installation_admin(&state, session.user.id, instance, request_id.as_ref()).await?;
+    let internal = |error: String| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "Internal server error",
+            "An unexpected error occurred. Use the request ID when contacting support.",
+            instance,
+            request_id.as_ref(),
+        )
+        .cause(error)
+    };
+    let users = state
+        .identity
+        .count_users()
+        .await
+        .map_err(|error| internal(error.to_string()))?;
+    let active = state
+        .identity
+        .active_user_counts()
+        .await
+        .map_err(|error| internal(error.to_string()))?;
+    let trials = crate::repositories::billing::trial_counts(state.identity.database())
+        .await
+        .map_err(|error| internal(error.to_string()))?;
+    Ok(Json(AdminUserSummary {
+        users,
+        active,
+        trials,
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]

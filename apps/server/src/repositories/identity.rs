@@ -242,6 +242,28 @@ pub enum AdminAccountError {
     Unavailable(#[from] sqlx::Error),
 }
 
+/// People with a signed-in session used in a rolling window, for the Admin area. API tokens, agent users and the
+/// sessions the agent uses to act as a person do not count.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema)]
+pub struct ActiveUserCounts {
+    /// Used Orbit in the last 24 hours.
+    pub daily: i64,
+    /// Used Orbit in the last 7 days.
+    pub weekly: i64,
+    /// Used Orbit in the last 30 days.
+    pub monthly: i64,
+}
+
+/// The `users` rows that are people: not deleted, and not an agent (the default agent bot or an agent profile). A
+/// macro, so the queries stay static SQL.
+macro_rules! person_account {
+    () => {
+        "users.deleted_at IS NULL \
+         AND NOT EXISTS (SELECT 1 FROM agent_bot WHERE agent_bot.user_id = users.id) \
+         AND NOT EXISTS (SELECT 1 FROM agent_profiles WHERE agent_profiles.user_id = users.id)"
+    };
+}
+
 /// One account as the root user's Admin area lists it.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct AdminUser {
@@ -851,6 +873,47 @@ impl IdentityRepository {
         .await?;
         transaction.commit().await?;
         Ok(RootAccount { user_id, session })
+    }
+
+    /// Accounts of people on this instance (`person_account!`): deleted (anonymized) accounts and agents excluded.
+    pub async fn count_users(&self) -> Result<i64, IdentityError> {
+        Ok(sqlx::query_scalar::<_, i64>(concat!(
+            "SELECT COUNT(*) FROM users WHERE ",
+            person_account!()
+        ))
+        .fetch_one(self.database.pool())
+        .await?)
+    }
+
+    /// People (`person_account!`) with a signed-in session used in the last 24 hours, 7 days and 30 days. A signed-out
+    /// session keeps its last activity, and a session stays for 30 idle days, so the table holds every session used
+    /// in the last 30 days. The agent's sessions (`agent_sessions`, also for sandbox calls) act for a person without
+    /// that person, so they do not count.
+    pub async fn active_user_counts(&self) -> Result<ActiveUserCounts, IdentityError> {
+        const DAY: i64 = 24 * 60 * 60 * 1_000;
+        let now = self.database.database_now().await?.as_millis();
+        let row = sqlx::query(concat!(
+            "SELECT \
+               COUNT(CASE WHEN active.last_active_at >= $1 THEN 1 END) AS daily, \
+               COUNT(CASE WHEN active.last_active_at >= $2 THEN 1 END) AS weekly, \
+               COUNT(CASE WHEN active.last_active_at >= $3 THEN 1 END) AS monthly \
+             FROM (SELECT MAX(sessions.last_activity_at) AS last_active_at \
+               FROM sessions JOIN users ON users.id = sessions.user_id \
+               WHERE ",
+            person_account!(),
+            " AND NOT EXISTS (SELECT 1 FROM agent_sessions WHERE agent_sessions.session_id = sessions.id) \
+               GROUP BY sessions.user_id) AS active"
+        ))
+        .bind(now - DAY)
+        .bind(now - 7 * DAY)
+        .bind(now - 30 * DAY)
+        .fetch_one(self.database.pool())
+        .await?;
+        Ok(ActiveUserCounts {
+            daily: row.get("daily"),
+            weekly: row.get("weekly"),
+            monthly: row.get("monthly"),
+        })
     }
 
     /// One page of accounts on this instance: the root user, then instance admins, then everyone else, oldest

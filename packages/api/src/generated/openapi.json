@@ -19490,6 +19490,113 @@
         ]
       }
     },
+    "/api/v1/admin/users/summary": {
+      "get": {
+        "tags": [
+          "crate::workspace_routes"
+        ],
+        "summary": "The number of accounts, of daily, weekly and monthly active users, and of ongoing and expired trials. Instance\nadmins only.",
+        "operationId": "get_admin_user_summary",
+        "parameters": [
+          {
+            "name": "X-Orbit-Contract",
+            "in": "header",
+            "description": "Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_proxy_headers",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "installation_admin_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "contract_mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "internal_error or another documented stable code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users/{user_id}/admin": {
       "put": {
         "tags": [
@@ -68986,6 +69093,32 @@
         ],
         "description": "What an integration sends to a click's `response_url`: a message as for the incoming hook, and\nwhat to do with it (Slack's fields)."
       },
+      "ActiveUserCounts": {
+        "type": "object",
+        "description": "People with a signed-in session used in a rolling window, for the Admin area. API tokens, agent users and the\nsessions the agent uses to act as a person do not count.",
+        "required": [
+          "daily",
+          "weekly",
+          "monthly"
+        ],
+        "properties": {
+          "daily": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Used Orbit in the last 24 hours."
+          },
+          "monthly": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Used Orbit in the last 30 days."
+          },
+          "weekly": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Used Orbit in the last 7 days."
+          }
+        }
+      },
       "AdminEmailBody": {
         "type": "object",
         "required": [
@@ -69059,6 +69192,36 @@
             "type": "integer",
             "format": "int64",
             "description": "Workspaces the account is a member of, deleted workspaces excluded."
+          }
+        }
+      },
+      "AdminUserSummary": {
+        "type": "object",
+        "description": "How many people and trials this instance has, for the Admin area.",
+        "required": [
+          "users",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "$ref": "#/components/schemas/ActiveUserCounts",
+            "description": "People active in the last day, week and month."
+          },
+          "trials": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TrialCounts",
+                "description": "Workspaces by trial state; `null` on a self-hosted server, which has no trials."
+              }
+            ]
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts of people: deleted accounts and agents excluded."
           }
         }
       },
@@ -87897,6 +88060,26 @@
           }
         ],
         "description": "A task in the trash (or in a trashed project), with who moved it there. It carries its\nstatus and labels: the status and label lists leave out trashed projects."
+      },
+      "TrialCounts": {
+        "type": "object",
+        "description": "Workspaces by trial state, for the Admin area. Deleted workspaces are not counted.",
+        "required": [
+          "ongoing",
+          "expired"
+        ],
+        "properties": {
+          "expired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The trial ended without a subscription, so the workspace is read-only."
+          },
+          "ongoing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On a trial now: writable within the trial limits."
+          }
+        }
       },
       "TrialView": {
         "type": "object",
