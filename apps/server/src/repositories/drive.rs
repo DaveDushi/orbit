@@ -1689,16 +1689,18 @@ async fn chain(
     Ok(links)
 }
 
-/// Whether `user_id` (a member of the conversation's workspace, not a guest) reads the conversation.
+/// Whether `user_id` (a member of the conversation's workspace, not a guest) reads the conversation (an external
+/// agent's bot user: only one on its card, `crate::agent_scope`).
 async fn conversation_readable(
     connection: &mut AnyConnection,
     conversation_id: &str,
     user_id: Id,
 ) -> Result<bool, DriveError> {
-    let readable: i64 = sqlx::query_scalar(
+    let readable: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM chat_conversations c WHERE c.id = $1 AND (c.kind = 'public' \
-         OR EXISTS (SELECT 1 FROM chat_members m WHERE m.conversation_id = c.id AND m.user_id = $2))",
-    )
+         OR EXISTS (SELECT 1 FROM chat_members m WHERE m.conversation_id = c.id AND m.user_id = $2)) AND {}",
+        crate::agent_scope::drive_conversation_sql("c", user_id)
+    )))
     .bind(conversation_id)
     .bind(user_id.to_string())
     .fetch_one(&mut *connection)
@@ -1715,7 +1717,7 @@ pub(crate) enum Visible {
 }
 
 /// Keeps the nodes (`alias`) that `user_id` can see: those outside chat folders, and those of conversations the
-/// user reads.
+/// user reads (for an external agent's bot user, only those on its card: `crate::agent_scope`).
 fn push_visible(query: &mut SqlBuilder, alias: &str, user_id: Id) {
     query.push(format!(
         " AND ({alias}.chat_conversation_id IS NULL OR EXISTS (SELECT 1 FROM chat_conversations vc \
@@ -1723,7 +1725,10 @@ fn push_visible(query: &mut SqlBuilder, alias: &str, user_id: Id) {
          WHERE vm.conversation_id = vc.id AND vm.user_id = "
     ));
     query.push_bind(user_id.to_string());
-    query.push("))))");
+    query.push(format!(
+        ")) AND {}))",
+        crate::agent_scope::drive_conversation_sql("vc", user_id)
+    ));
 }
 
 /// As [`chain`], for a live node only.

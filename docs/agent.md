@@ -684,15 +684,19 @@ push).
 | Channels | Chosen channels only, never "every channel". A private channel only when an owner or admin who is in it ticks it. Orbit adds the bot user to the ticked channels. |
 | Allow direct messages | On by default. Off: DMs with it start nothing and its MCP tools cannot read or post in DMs. |
 | Projects | Its tasks, and the docs of these projects' teamspaces. A private project also needs the agent on the project's member list. |
-| Permissions | `tasks:read` always; `tasks:write`, `docs:read`, `docs:write`, `chat:read`, `chat:write`. A new agent has `chat:read chat:write`. No Drive permission: Drive has no rights per folder, so nothing could keep it to the card. |
+| Permissions | `tasks:read` always; `tasks:write`, `docs:read`, `docs:write`, `chat:read`, `chat:write`, `drive:read`, `drive:write`. A new agent has `chat:read chat:write`; an owner or admin ticks the others. |
 | Push (for a server) | **Push URL** (https on a public host), the signing secret (**Reveal**, **Rotate**), the push state and the last 20 tries. Owners and admins only; members see none of it. See [Push](#push). |
 | Connection | The OAuth command, **Agent token** (create: 30, 90 or 365 days, shown once; revoke), the OAuth connections (**Disconnect**) and "Seen …" (its last MCP call). |
 
 - **What it reaches.** Every MCP call checks both the bot user's own access (it is a normal member) and the card
   (`agent_scope.rs`): conversations on the card (and DMs when allowed), projects on the card that the bot sees, docs in
-  those projects' teamspaces. An ID outside the card answers exactly like an unknown ID. `list_conversations` and
-  `search_messages` filter in SQL. It never gets `delete_task` or `create_project`, and cannot post `@channel` or `@here`.
-- **Writes need no yes**: the card is the limit. Each write (message, task, comment, doc) is in the workspace audit log
+  the global teamspaces (no project link) and in those projects' teamspaces (never a private doc or another project's
+  teamspace), and the workspace's Drive, where chat files (the folders of a conversation) show only for its card's
+  conversations. Drive has no rights per folder, so `drive:read` is the whole shared Drive. An ID outside the card
+  answers exactly like an unknown ID. `list_conversations` and `search_messages` filter in SQL. A tool that needs a
+  permission the card does not have answers "This agent's card does not allow …". It never gets `delete_task`,
+  `create_project` or `drive_trash`, and cannot post `@channel` or `@here`.
+- **Writes need no yes**: the card is the limit. Each write (message, task, comment, doc, Drive) is in the workspace audit log
   as `external_agent.write`, with the tool and the IDs.
 - **No silent join.** A mention in a channel that is not on its card does not reach it and it does not join: Orbit
   answers in the person's DM with the agent and names its channels (the agent service's poll answers it; without one,

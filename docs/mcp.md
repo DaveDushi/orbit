@@ -480,8 +480,10 @@ call ends the older one with `[]`.
 
 Limits per agent: 60 `send_message` and 600 tool calls a minute (on each server). The agent gets only the shared tools
 that existed before the wider tool set: reading projects, tasks, statuses, labels, milestones, cycles, members,
-comments, docs and chat, and `create_task`, `update_task`, `create_comment`, `create_doc` and `update_doc`, as its card
-allows. Every other tool (also each new one, until `agent_allowed` in `mcp.rs` names it) is unknown to it.
+comments, docs (also `search_docs`) and chat, the Drive tools except `drive_trash`, and `create_task`, `update_task`,
+`create_comment`, `create_doc` and `update_doc`, as its card allows. Every other tool (also each new one, until
+`agent_allowed` in `mcp.rs` names it) is unknown to it. A tool that needs a permission the card lacks answers "This
+agent's card does not allow drive:read …" (owners and admins tick it in Settings → Agentic → Agents).
 
 **Connect with OAuth (Claude Code, Codex).** Add the MCP address as usual (`claude mcp add … orbit-muse <MCP
 address>`), authenticate, and on Orbit's consent page choose **Connect as → Agent Muse**. The page shows the agent's

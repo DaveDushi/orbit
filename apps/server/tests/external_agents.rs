@@ -13,12 +13,14 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use base64::Engine;
 use orbit_platform::{
-    AttachmentMutationCoordinator, AuthenticatedUser, Id, LocalBlobStore, PasswordService,
-    TestDatabase, TimestampMillis, UploadLimits, UploadService,
+    AttachmentMutationCoordinator, AuthenticatedUser, Id, LocalBlobStore, ObjectStorage,
+    ObjectStorageState, PasswordService, S3Bucket, TestDatabase, TimestampMillis, UploadLimits,
+    UploadService, start_fake_s3,
 };
 use orbit_server::agent::{AgentConfig, AgentState};
 use orbit_server::auth_routes::CookieMode;
 use orbit_server::chat_routes::{ChatState, chat_router};
+use orbit_server::drive::DriveService;
 use orbit_server::mcp::{McpState, router as mcp_router};
 use orbit_server::oauth::{OAuthState, router as oauth_router};
 use orbit_server::repositories::api_tokens::ApiTokenRepository;
@@ -115,6 +117,11 @@ impl Fixture {
         .with_local_push(local_push);
         let oauth = OAuthState::new(Arc::clone(&identity), CookieMode::secure(), ORIGIN);
         let tasks = TaskRepository::new((*database).clone());
+        let storage = ObjectStorage::default();
+        storage.configure(ObjectStorageState {
+            bucket: Some(S3Bucket::new(start_fake_s3().await).unwrap()),
+            ..Default::default()
+        });
         let mcp = mcp_router(
             McpState::new(
                 Arc::new(ApiTokenRepository::new((*database).clone())),
@@ -125,6 +132,8 @@ impl Fixture {
                 Arc::new(ChatRepository::new((*database).clone(), uploads)),
             )
             .with_oauth(oauth.clone())
+            .with_drive(DriveService::new((*database).clone(), storage))
+            .with_file_parser(env!("CARGO_BIN_EXE_orbit"))
             .with_agents(agent.clone()),
             ORIGIN,
         );
@@ -452,10 +461,10 @@ async fn owners_and_admins_make_external_agents_and_tokens_are_kept_as_hashes() 
             &fixture.owner,
             "POST",
             "/agents/external",
-            Some(json!({ "name": "Muse", "scopes": ["drive:read"] })),
+            Some(json!({ "name": "Muse", "scopes": ["drive:manage"] })),
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "no Drive scope");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "unknown scope");
 
     let agent = fixture.create_external(json!({ "name": "Muse" })).await;
     assert_eq!(agent["kind"], "external");
@@ -705,6 +714,7 @@ async fn every_tool_family_keeps_to_the_card() {
         "list_projects",
         "list_task_statuses",
         "list_tasks",
+        "search_docs",
         "search_messages",
         "send_message",
         "set_status",
@@ -716,8 +726,7 @@ async fn every_tool_family_keeps_to_the_card() {
     for hidden in [
         "delete_task",
         "create_project",
-        "drive_list",
-        "drive_read",
+        "drive_trash",
         "bulk_update_tasks",
         "reorder_tasks",
         "restore_task",
@@ -743,7 +752,6 @@ async fn every_tool_family_keeps_to_the_card() {
         "move_doc",
         "restore_doc",
         "list_doc_trash",
-        "search_docs",
         "list_teamspaces",
         "list_doc_versions",
         "duplicate_doc",
@@ -792,7 +800,7 @@ async fn every_tool_family_keeps_to_the_card() {
             .await
     ));
 
-    // Docs: only in the teamspaces of its projects.
+    // Docs: global teamspaces and its projects' teamspaces, never another project's.
     let now = TimestampMillis::now().as_millis();
     let (linked, other_space) = (Id::new_v7(), Id::new_v7());
     for (id, name, project, position) in [
@@ -825,7 +833,6 @@ async fn every_tool_family_keeps_to_the_card() {
     for refused in [
         json!({"title": "X", "teamspace_id": other_space}),
         json!({"title": "X", "private": true}),
-        json!({"title": "X"}),
     ] {
         let result = fixture.tool(&token, "create_doc", refused.clone()).await;
         assert!(not_available(&result), "{refused}: {result}");
@@ -1046,6 +1053,251 @@ async fn a_doc_on_the_card_shows_no_titles_or_drive_names_from_outside_it() {
         after
             .iter()
             .any(|block| block["props"]["pageId"] == secret.to_string())
+    );
+}
+
+#[tokio::test]
+async fn docs_and_drive_keep_to_the_card_and_say_which_permission_is_missing() {
+    let fixture = Fixture::new().await;
+    let on_card = fixture.channel("on-card", "public").await;
+    let off_card = fixture.channel("off-card", "public").await;
+    let other_project = fixture.project("Other", "OTH", false).await;
+    let agent = fixture
+        .create_external(json!({
+            "name": "Muse",
+            "channel_ids": [on_card],
+            "project_ids": [fixture.project_id],
+            "scopes": ["docs:read", "drive:read", "drive:write"],
+            "allow_dms": false,
+        }))
+        .await;
+    assert_eq!(
+        agent["external"]["scopes"],
+        json!(["tasks:read", "docs:read", "drive:read", "drive:write"])
+    );
+    let token = fixture.token(&agent).await;
+    let bot = agent["user_id"].as_str().unwrap();
+    // A second agent with the default card: chat only.
+    let plain = fixture.create_external(json!({ "name": "Plain" })).await;
+    let plain_token = fixture.token(&plain).await;
+
+    // Docs: the global teamspace (not linked to a project), its project's teamspace; not another
+    // project's teamspace, not a private doc.
+    let now = TimestampMillis::now().as_millis();
+    let global: String = sqlx::query_scalar(
+        "SELECT id FROM teamspaces WHERE workspace_id = $1 ORDER BY position, id LIMIT 1",
+    )
+    .bind(fixture.workspace_id.to_string())
+    .fetch_one(fixture.database.pool())
+    .await
+    .unwrap();
+    let global: Id = global.parse().unwrap();
+    let (linked, other_space) = (Id::new_v7(), Id::new_v7());
+    for (id, name, project, position) in [
+        (linked, "Project docs", fixture.project_id, 10_i64),
+        (other_space, "Elsewhere", other_project, 11),
+    ] {
+        sqlx::query(
+            "INSERT INTO teamspaces (id, workspace_id, name, position, version, created_by, created_at, updated_at, project_id) \
+             VALUES ($1, $2, $3, $4, 0, $5, $6, $6, $7)",
+        )
+        .bind(id.to_string())
+        .bind(fixture.workspace_id.to_string())
+        .bind(name)
+        .bind(position)
+        .bind(fixture.owner.id.to_string())
+        .bind(now)
+        .bind(project.to_string())
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    }
+    let pages = PageRepository::new((*fixture.database).clone());
+    let doc = |space: Option<Id>, title: &str| {
+        let pages = &pages;
+        let title = title.to_owned();
+        async move {
+            pages
+                .create_page_with_content(
+                    fixture.workspace_id,
+                    fixture.owner.id,
+                    orbit_server::repositories::pages::CreatePage {
+                        parent_id: None,
+                        space: orbit_server::repositories::pages::SpaceRequest {
+                            teamspace_id: space,
+                            private: space.is_none().then_some(true),
+                        },
+                        title,
+                        icon: None,
+                        position: None,
+                    },
+                    &[],
+                    "test",
+                    TimestampMillis::now(),
+                )
+                .await
+                .unwrap()
+                .id
+        }
+    };
+    let handbook = doc(Some(global), "Handbook plan").await;
+    doc(Some(linked), "Roadmap plan").await;
+    let layoff = doc(Some(other_space), "Layoff plan").await;
+    let diary = doc(None, "Diary plan").await;
+
+    let listed = fixture.tool(&token, "list_docs", json!({})).await;
+    let text = listed.to_string();
+    assert!(
+        text.contains("Handbook plan") && text.contains("Roadmap plan"),
+        "{listed}"
+    );
+    assert!(
+        !text.contains("Layoff plan") && !text.contains("Diary plan"),
+        "{listed}"
+    );
+    let found = fixture
+        .tool(&token, "search_docs", json!({"query": "plan"}))
+        .await;
+    let text = found.to_string();
+    assert!(
+        text.contains("Handbook plan") && text.contains("Roadmap plan"),
+        "{found}"
+    );
+    assert!(
+        !text.contains("Layoff plan") && !text.contains("Diary plan"),
+        "{found}"
+    );
+    assert!(!not_available(
+        &fixture
+            .tool(&token, "get_doc", json!({"page_id": handbook}))
+            .await
+    ));
+    let unknown = fixture
+        .tool(&token, "get_doc", json!({"page_id": Id::new_v7()}))
+        .await;
+    for id in [layoff, diary] {
+        let refused = fixture
+            .tool(&token, "get_doc", json!({"page_id": id}))
+            .await;
+        assert!(not_available(&refused), "{refused}");
+        assert_eq!(refused, unknown, "no existence leak");
+    }
+
+    // Drive: the workspace's files; the chat files of its card's conversations only.
+    let uploaded = fixture
+        .tool(
+            &token,
+            "drive_upload_text",
+            json!({"name": "notes.txt", "text": "hello from the drive"}),
+        )
+        .await;
+    assert!(!not_available(&uploaded), "{uploaded}");
+    let file: String = sqlx::query_scalar("SELECT id FROM drive_nodes WHERE name = 'notes.txt'")
+        .fetch_one(fixture.database.pool())
+        .await
+        .unwrap();
+    let dm = fixture
+        .chat(
+            &fixture.owner,
+            "POST",
+            "/dms",
+            Some(json!({ "user_ids": [bot] })),
+        )
+        .await["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut chat_folders = Vec::new();
+    for (name, conversation) in [
+        ("Files of on-card", &on_card),
+        ("Files of off-card", &off_card),
+        ("Files of the DM", &dm),
+    ] {
+        let id = Id::new_v7();
+        sqlx::query(
+            "INSERT INTO drive_nodes (id, workspace_id, parent_id, kind, name, name_lower, created_at, updated_at, \
+             chat_conversation_id, chat_root) VALUES ($1, $2, NULL, 'folder', $3, $4, $5, $5, $6, 1)",
+        )
+        .bind(id.to_string())
+        .bind(fixture.workspace_id.to_string())
+        .bind(name)
+        .bind(name.to_lowercase())
+        .bind(now)
+        .bind(conversation.as_str())
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+        chat_folders.push(id);
+    }
+    let listed = fixture.tool(&token, "drive_list", json!({})).await;
+    let text = listed.to_string();
+    assert!(
+        text.contains("notes.txt") && text.contains("Files of on-card"),
+        "{listed}"
+    );
+    assert!(
+        !text.contains("Files of off-card") && !text.contains("Files of the DM"),
+        "{listed}"
+    );
+    let read = fixture
+        .tool(&token, "drive_read", json!({"node_id": file}))
+        .await;
+    assert!(read.to_string().contains("hello from the drive"), "{read}");
+    let found = fixture
+        .tool(&token, "drive_search", json!({"query": "files of"}))
+        .await;
+    let text = found.to_string();
+    assert!(text.contains("Files of on-card"), "{found}");
+    assert!(
+        !text.contains("Files of off-card") && !text.contains("Files of the DM"),
+        "{found}"
+    );
+    let unknown = fixture
+        .tool(&token, "drive_info", json!({"node_id": Id::new_v7()}))
+        .await;
+    for id in &chat_folders[1..] {
+        let refused = fixture
+            .tool(&token, "drive_info", json!({"node_id": id}))
+            .await;
+        assert!(not_available(&refused), "{refused}");
+        assert_eq!(refused, unknown, "no existence leak");
+    }
+    // It never moves a Drive item to the trash.
+    let (_, body) = fixture
+        .rpc(
+            &token,
+            "tools/call",
+            json!({"name": "drive_trash", "arguments": {"node_ids": [file]}}),
+        )
+        .await;
+    assert_eq!(body["error"]["message"], "Unknown tool", "{body}");
+    assert_eq!(
+        fixture
+            .count(
+                "SELECT COUNT(*) FROM audit_events WHERE action = 'external_agent.write' AND actor_id = $1",
+                bot,
+            )
+            .await,
+        1
+    );
+
+    // Without the permission on its card, the tool says which one is missing (not an empty list).
+    for (name, scope) in [
+        ("list_docs", "docs:read"),
+        ("search_docs", "docs:read"),
+        ("drive_list", "drive:read"),
+        ("drive_create_folder", "drive:write"),
+    ] {
+        let refused = fixture.tool(&plain_token, name, json!({})).await;
+        assert!(not_available(&refused), "{name}: {refused}");
+        assert!(refused.to_string().contains(scope), "{name}: {refused}");
+    }
+    let names = fixture.tool_names(&plain_token).await;
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.starts_with("drive_") || name.ends_with("_docs")),
+        "{names:?}"
     );
 }
 

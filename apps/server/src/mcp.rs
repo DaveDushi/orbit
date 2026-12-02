@@ -299,7 +299,7 @@ struct TaskTools {
 }
 
 /// The shared tools of an external agent. A new tool stays off agents until it is named here: the
-/// card's scopes limit them further. It deletes no task and makes no project.
+/// card's scopes limit them further. It deletes no task, makes no project and trashes no Drive item.
 fn agent_allowed(name: &str) -> bool {
     agent_write(name)
         || matches!(
@@ -316,6 +316,11 @@ fn agent_allowed(name: &str) -> bool {
                 | "list_comments"
                 | "list_docs"
                 | "get_doc"
+                | "search_docs"
+                | "drive_list"
+                | "drive_search"
+                | "drive_info"
+                | "drive_read"
                 | "list_conversations"
                 | "list_messages"
                 | "get_thread"
@@ -327,7 +332,15 @@ fn agent_allowed(name: &str) -> bool {
 fn agent_write(name: &str) -> bool {
     matches!(
         name,
-        "create_task" | "update_task" | "create_comment" | "create_doc" | "update_doc"
+        "create_task"
+            | "update_task"
+            | "create_comment"
+            | "create_doc"
+            | "update_doc"
+            | "drive_create_folder"
+            | "drive_upload_text"
+            | "drive_move"
+            | "drive_rename"
     )
 }
 
@@ -957,6 +970,13 @@ impl TaskTools {
                 )
                 .await;
             }
+            // Say which permission the card lacks, so an admin knows what to turn on.
+            if let Some(scope) = required_scope(&request.name).filter(|s| !principal.allows(*s)) {
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                    "This agent's card does not allow {}. An owner or admin can turn it on in Settings → Agentic → Agents.",
+                    scope.as_str()
+                ))]));
+            }
         }
         let Some(scope) = required_scope(&request.name) else {
             let _: EmptyArgs = arguments(&request)?;
@@ -975,8 +995,33 @@ impl TaskTools {
                     "Resource is not available",
                 )]));
             };
-            return crate::mcp_drive::call(&drive.service, &drive.reader, principal, &request)
+            let result =
+                crate::mcp_drive::call(&drive.service, &drive.reader, principal, &request).await?;
+            if principal.agent.is_some()
+                && agent_write(&request.name)
+                && result.is_error != Some(true)
+                && let Some(agents) = &self.agents
+            {
+                crate::agent::external::audit_write(
+                    agents.state.database(),
+                    principal,
+                    &request.name,
+                    // IDs and the name only: never an uploaded text.
+                    Value::Object(
+                        request
+                            .arguments
+                            .iter()
+                            .flatten()
+                            .filter(|(key, _)| {
+                                matches!(key.as_str(), "node_id" | "parent_id" | "name")
+                            })
+                            .map(|(key, value)| (key.clone(), value.clone()))
+                            .collect(),
+                    ),
+                )
                 .await;
+            }
+            return Ok(result);
         }
         if let Some(result) = module_call(&api, &request).await {
             return match result? {

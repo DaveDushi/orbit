@@ -223,8 +223,8 @@ export interface AgentProfile {
   external?: ExternalAgentCard
 }
 
-/** The permissions an external agent can have. `tasks:read` is always on; Drive is not offered. */
-export const EXTERNAL_AGENT_SCOPES = ['tasks:read', 'tasks:write', 'docs:read', 'docs:write', 'chat:read', 'chat:write'] as const
+/** The permissions an external agent can have. `tasks:read` is always on. */
+export const EXTERNAL_AGENT_SCOPES = ['tasks:read', 'tasks:write', 'docs:read', 'docs:write', 'chat:read', 'chat:write', 'drive:read', 'drive:write'] as const
 export type ExternalAgentScope = (typeof EXTERNAL_AGENT_SCOPES)[number]
 
 /** What an external agent's card adds: its limits and, for owners and admins, its credentials. */

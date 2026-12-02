@@ -5,8 +5,12 @@
 //! - **Conversations:** a channel on its card's list (`agent_profile_channels`), or a DM or group
 //!   DM when its card allows DMs. Never another channel, even a public one.
 //! - **Projects:** the projects on its card that the bot user sees (`ApiTokenPrincipal::project_ids`
-//!   is built from them, so every task tool already keeps to them); docs only in the teamspaces of
-//!   those projects.
+//!   is built from them, so every task tool already keeps to them).
+//! - **Docs** (with a docs scope): the workspace's global teamspaces (no project link) and the
+//!   teamspaces of its projects; never a private space or another project's teamspace.
+//! - **Drive** (with a Drive scope): the workspace's Drive as its bot user sees it, but the files of
+//!   chat (`drive_nodes.chat_conversation_id`) only of conversations on its card
+//!   ([`drive_conversation_sql`]).
 //!
 //! An ID outside the card answers exactly like an unknown ID, so nothing tells that it exists.
 //! Lists filter in SQL ([`AgentLimits::conversation_sql`]), not after the fetch.
@@ -85,8 +89,9 @@ pub fn project_allowed(approved: &[Id], project_id: Id) -> bool {
     approved.contains(&project_id)
 }
 
-/// Whether the agent may use a doc in this teamspace: one linked to a project on its card. Private
-/// docs (`None`) and the docs of other teamspaces are out. `None` limits (a person) allow all.
+/// Whether the agent may use a doc in this teamspace: a global one (no project link) or one linked to
+/// a project on its card. Private docs (`None`) and the teamspaces of other projects are out. `None`
+/// limits (a person) allow all.
 pub async fn teamspace_allowed(
     conn: &mut AnyConnection,
     limits: Option<&AgentLimits>,
@@ -104,17 +109,40 @@ pub async fn teamspace_allowed(
             .bind(teamspace_id.to_string())
             .fetch_optional(&mut *conn)
             .await?;
-    Ok(project
-        .flatten()
-        .and_then(|id| id.parse().ok())
-        .is_some_and(|project| project_allowed(approved, project)))
+    Ok(match project {
+        None => false,
+        Some(project) => teamspace_project_allowed(approved, project.as_deref()),
+    })
+}
+
+/// Whether a teamspace with this stored `project_id` is open to the agent: a global one, or one of
+/// its projects.
+#[must_use]
+pub fn teamspace_project_allowed(approved: &[Id], project_id: Option<&str>) -> bool {
+    project_id.is_none_or(|id| {
+        id.parse()
+            .is_ok_and(|project| project_allowed(approved, project))
+    })
+}
+
+/// The SQL condition that `user_id` may see the Drive files of chat conversation `alias`, on top of
+/// reading it: always for a person, and only a conversation on its card
+/// ([`AgentLimits::conversation_sql`]) for an external agent's bot user. The ID is a parsed UUID, so
+/// it is safe as a literal.
+#[must_use]
+pub fn drive_conversation_sql(alias: &str, user_id: Id) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM agent_profiles dap WHERE dap.user_id = '{user_id}' AND dap.kind = 'external' \
+         AND NOT (({alias}.kind = 'dm' AND dap.allow_dms = 1) OR {alias}.id IN (SELECT dac.conversation_id \
+         FROM agent_profile_channels dac WHERE dac.agent_id = dap.id)))"
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use orbit_platform::Id;
 
-    use super::{AgentLimits, project_allowed};
+    use super::{AgentLimits, project_allowed, teamspace_project_allowed};
 
     #[test]
     fn the_conversation_condition_keeps_dms_only_when_allowed() {
@@ -141,5 +169,14 @@ mod tests {
         assert!(project_allowed(&[one], one));
         assert!(!project_allowed(&[one], two));
         assert!(!project_allowed(&[], one));
+    }
+
+    #[test]
+    fn global_teamspaces_and_card_projects_teamspaces_are_allowed() {
+        let (one, two) = (Id::new_v7(), Id::new_v7());
+        assert!(teamspace_project_allowed(&[], None));
+        assert!(teamspace_project_allowed(&[one], Some(&one.to_string())));
+        assert!(!teamspace_project_allowed(&[one], Some(&two.to_string())));
+        assert!(!teamspace_project_allowed(&[one], Some("not-an-id")));
     }
 }

@@ -1414,7 +1414,8 @@ impl Authorized<'_> {
             .pages(p.workspace_id, p.actor_id)
             .await
             .map_err(hidden_page)?;
-        // An external agent: only the docs of its projects' teamspaces (`crate::agent_scope`).
+        // An external agent: only the docs of global teamspaces and its projects' teamspaces
+        // (`crate::agent_scope`).
         if p.agent.is_some() {
             let allowed = self.agent_teamspaces().await?;
             list.items
@@ -1442,24 +1443,25 @@ impl Authorized<'_> {
         Ok(list)
     }
 
-    /// The teamspaces whose docs an external agent may use: those linked to its card's projects
-    /// that its bot user sees (`crate::agent_scope`).
-    async fn agent_teamspaces(&self) -> Result<HashSet<Id>> {
-        Ok(sqlx::query(
-            "SELECT id, project_id FROM teamspaces WHERE workspace_id = $1 AND project_id IS NOT NULL",
+    /// The teamspaces whose docs an external agent may use: the global ones (no project link) and
+    /// those linked to its card's projects that its bot user sees (`crate::agent_scope`).
+    pub(crate) async fn agent_teamspaces(&self) -> Result<HashSet<Id>> {
+        Ok(
+            sqlx::query("SELECT id, project_id FROM teamspaces WHERE workspace_id = $1")
+                .bind(self.principal.workspace_id.to_string())
+                .fetch_all(self.api.tasks.database().pool())
+                .await
+                .map_err(TaskError::from)?
+                .iter()
+                .filter(|row| {
+                    crate::agent_scope::teamspace_project_allowed(
+                        &self.principal.project_ids,
+                        row.get::<Option<String>, _>("project_id").as_deref(),
+                    )
+                })
+                .filter_map(|row| row.get::<String, _>("id").parse().ok())
+                .collect(),
         )
-        .bind(self.principal.workspace_id.to_string())
-        .fetch_all(self.api.tasks.database().pool())
-        .await
-        .map_err(TaskError::from)?
-        .iter()
-        .filter(|row| {
-            row.get::<String, _>("project_id")
-                .parse()
-                .is_ok_and(|project| self.approved(project))
-        })
-        .filter_map(|row| row.get::<String, _>("id").parse().ok())
-        .collect())
     }
 
     pub async fn get_doc(&self, page_id: Id) -> Result<DocView> {
@@ -1522,8 +1524,8 @@ impl Authorized<'_> {
 
     /// How the links of `blocks` show: the titles of the linked pages and the Drive files that
     /// the actor can see. An external agent gets the intersection of its bot user's access and its
-    /// card (`crate::agent_scope`): only the titles of docs in its projects' teamspaces, and no
-    /// Drive names, as it has no Drive scope. Others show as "Untitled" and a locked file.
+    /// card (`crate::agent_scope`): only the titles of docs it may read, and Drive names only with
+    /// `drive:read`. Others show as "Untitled" and a locked file.
     async fn doc_links(&self, pages: &PageRepository, blocks: &[Value]) -> Result<DocLinks> {
         let p = self.principal;
         let mut linked = HashSet::new();
@@ -1550,9 +1552,10 @@ impl Authorized<'_> {
                 }
             }
         }
-        let drive = match p.agent {
-            Some(_) => HashMap::new(),
-            None => self.drive_files(blocks).await?,
+        let drive = if p.agent.is_none() || p.allows(ApiTokenScope::DriveRead) {
+            self.drive_files(blocks).await?
+        } else {
+            HashMap::new()
         };
         Ok(DocLinks(titles, drive))
     }
@@ -1570,7 +1573,7 @@ impl Authorized<'_> {
         Ok(resolve_all(&mut connection, self.principal.actor_id, &refs).await?)
     }
 
-    pub async fn create_doc(&self, input: NewDoc) -> Result<DocView> {
+    pub async fn create_doc(&self, mut input: NewDoc) -> Result<DocView> {
         let pages = self.content(ApiTokenScope::DocsWrite, &self.api.pages)?;
         validate_doc_input(
             Some(&input.title),
@@ -1585,13 +1588,26 @@ impl Authorized<'_> {
             return Err(PageError::TooLarge.into());
         }
         let p = self.principal;
-        // An external agent writes only in its projects' teamspaces: under a doc there, or at the
-        // root of one; never private or in the default space.
+        // An external agent writes only where it reads: under a doc there, or at the root of a
+        // global teamspace or one of its projects'; never in a private space.
         if p.agent.is_some() {
             match input.parent_id {
                 Some(parent) => self.doc_allowed(pages, parent).await?,
                 None if input.private == Some(true) => return Err(TokenApiError::NotAvailable),
-                None => self.teamspace_allowed(input.teamspace_id).await?,
+                None => {
+                    // No teamspace: the default one (the first), named here so the check and the
+                    // write use the same one.
+                    if input.teamspace_id.is_none() {
+                        input.teamspace_id = sqlx::query_scalar::<_, String>(
+                            "SELECT id FROM teamspaces WHERE workspace_id = $1 ORDER BY position, id LIMIT 1",
+                        )
+                        .bind(p.workspace_id.to_string())
+                        .fetch_optional(self.api.tasks.database().pool())
+                        .await?
+                        .and_then(|id| id.parse().ok());
+                    }
+                    self.teamspace_allowed(input.teamspace_id).await?;
+                }
             }
         }
         let page = pages
