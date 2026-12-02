@@ -719,7 +719,7 @@ fn problem(
             StatusCode::LOCKED,
             "page_locked",
             "Page locked",
-            "The page is locked. Unlock it to change its files.",
+            "The page is locked. Unlock it to add or change its files.",
             instance,
             request_id,
         ),

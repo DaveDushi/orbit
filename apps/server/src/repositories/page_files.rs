@@ -135,8 +135,8 @@ impl PageFileRepository {
         &self.uploads
     }
 
-    /// Succeeds when `actor_id` may attach files to the page: a member of the live workspace and
-    /// the page is live and visible to them. Run before reading an upload body.
+    /// Succeeds when `actor_id` may attach files to the page: a member of the live workspace, the
+    /// page is live and visible to them, and it is not locked. Run before reading an upload body.
     pub async fn authorize_upload(
         &self,
         workspace_id: Id,
@@ -144,7 +144,7 @@ impl PageFileRepository {
         actor_id: Id,
     ) -> Result<(), PageFileError> {
         let mut connection = self.database.pool().acquire().await?;
-        require_live_page(&mut connection, workspace_id, page_id, actor_id).await
+        require_unlocked_page(&mut connection, workspace_id, page_id, actor_id).await
     }
 
     /// Turns a staged upload into a file of the page (re-checking access in the same
@@ -168,7 +168,7 @@ impl PageFileRepository {
         let prepared = finalization.prepare(upload).await?;
         let now = self.database.database_now().await?;
         let mut tx = self.database.immediate_transaction().await?;
-        require_live_page(&mut tx, workspace_id, page_id, actor_id).await?;
+        require_unlocked_page(&mut tx, workspace_id, page_id, actor_id).await?;
         let blob = finalization
             .finalize_blob_in_transaction(&mut tx, &prepared, now)
             .await?;
@@ -282,7 +282,7 @@ impl PageFileRepository {
         actor_id: Id,
     ) -> Result<Vec<PageFile>, PageFileError> {
         let mut connection = self.database.pool().acquire().await?;
-        require_live_page(&mut connection, workspace_id, page_id, actor_id).await?;
+        live_page_locked(&mut connection, workspace_id, page_id, actor_id).await?;
         let rows = sqlx::query(
             "SELECT page_files.*, pages.locked_at AS locked_at FROM page_files \
              JOIN pages ON pages.id = page_files.page_id \
@@ -738,31 +738,45 @@ pub(super) async fn page_has_file(
     Ok(found)
 }
 
-async fn require_live_page(
+/// Whether the page is locked; `NotFound` when the page is missing, trashed, or not visible to
+/// `actor_id`.
+async fn live_page_locked(
     connection: &mut sqlx::AnyConnection,
     workspace_id: Id,
     page_id: Id,
     actor_id: Id,
-) -> Result<(), PageFileError> {
-    let Flag(allowed) = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT EXISTS(SELECT 1 FROM pages \
+) -> Result<bool, PageFileError> {
+    let locked: Option<Flag> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT CASE WHEN pages.locked_at IS NULL THEN 0 ELSE 1 END FROM pages \
          JOIN workspaces ON workspaces.id = pages.workspace_id \
          JOIN memberships ON memberships.workspace_id = pages.workspace_id AND memberships.user_id = $1 \
          AND memberships.role <> 'guest' \
          WHERE pages.id = $2 AND pages.workspace_id = $3 AND pages.deleted_at IS NULL \
-         AND workspaces.deleted_at IS NULL AND {visible})",
+         AND workspaces.deleted_at IS NULL AND {visible}",
         visible = visible(4)
     )))
     .bind(actor_id.to_string())
     .bind(page_id.to_string())
     .bind(workspace_id.to_string())
     .bind(actor_id.to_string())
-    .fetch_one(connection)
+    .fetch_optional(connection)
     .await?;
-    if allowed {
-        Ok(())
+    locked
+        .map(|Flag(locked)| locked)
+        .ok_or(PageFileError::NotFound)
+}
+
+/// A locked page refuses new files.
+async fn require_unlocked_page(
+    connection: &mut sqlx::AnyConnection,
+    workspace_id: Id,
+    page_id: Id,
+    actor_id: Id,
+) -> Result<(), PageFileError> {
+    if live_page_locked(connection, workspace_id, page_id, actor_id).await? {
+        Err(PageFileError::Locked)
     } else {
-        Err(PageFileError::NotFound)
+        Ok(())
     }
 }
 
