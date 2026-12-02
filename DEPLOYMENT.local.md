@@ -286,6 +286,59 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 2, 2026 upgrade: LogicPair routine trigger as an external agent's push signature (1 migration)
+
+`main` from `ba0e2285` to `9cd30a49` (one commit on `main`). An external agent's card has a push signature choice: Orbit's
+(Slack-style `v0`, as before) or **LogicPair routine trigger**: `X-LP-Timestamp` (ms), `Idempotency-Key` (= `event_id`) and
+`X-LP-Signature` (hex HMAC-SHA256 of `JSON.stringify([ts, "POST", path, key])` + body) with the event signing secret pasted
+from LogicPair's Tenant Console. A LogicPair 2xx sets `delivered_at` but does not acknowledge the input (the routine reads
+it with `wait_for_messages`). Migration `20261202143046_external_agent_push_format` (additive: `agent_profiles.push_format`
+TEXT NOT NULL DEFAULT 'orbit', CHECK orbit/logicpair). No env, nginx or gateway change. What's new `## 2026-12-02` (1 line;
+oldest entry dropped to keep 8); sidecar `src` copied (`package.json`/lock unchanged).
+
+Checks before the deploy: `orbit-build cargo test -p orbit-server --lib --test it -- external_agents chat_apps public_hooks`
+21/21 and the lib tests (LogicPair signature equals LogicPair's Node example) on SQLite; the Postgres migration SQL in a
+rolled-back transaction on `orbit-dev-pg`; web and `packages/api` `tsc` clean. Not done: the Postgres suite, a browser check
+of the card.
+
+Deploy id `20261202T153522Z-1027094`. `orbit:9cd30a4` (image
+`sha256:f57e10a5ff0be38203289410fe6c2df80e2bee9d2d1c955f175f8a00e7e74c28`, label = the full commit; built 15:35 to 16:36
+UTC, mostly waiting for the build lock); `deploy/smoke.sh` passed. Hot dry run on a copy (netns, S3 cleared, copy deleted
+after): applied 1 then 0, schema 20261202143046 (131 rows), `push_format` = orbit on all 8 agent rows, counts of all 192
+tables and the old checksums unchanged, integrity_check ok, 0 foreign-key rows, new binary serves; rollback rehearsal:
+46101ff refuses (exit 1), `rollback-schema.sql`, schema equal to the source, 46101ff serves, migrate again equal. The
+stopped dry run in the switch window again (without serve).
+
+Switch (`/root/ops/logicpair-push/switch.sh`): stopped 16:37:28 UTC; snapshot `01a2379e-75d1-742b-99bf-238ee17c9304` with
+`/usr/local/bin/orbit-46101ff`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-9cd30a4.sqlite`; sidecar data
+`/var/backups/orbit-agent/orbit-agent-before-9cd30a4.tgz`, old code `/opt/orbit-agent.before-9cd30a4`; ready 16:38:12 (44 s
+down). Sandbox egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=9cd30a4`, `ROLLBACK_TAG=46101ff`,
+`ROLLBACK_BACKUP=01a2379e-…`.
+
+Verified (signed out; no sign-in, token or test data on production): `orbit`, `orbit-agent`, nginx, sandbox egress active,
+0 restarts; readiness local and `https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision
+`9cd30a49…`; running binary = `orbit-9cd30a4` = proxy copy; `/opt/orbit-agent/src` = `main`; schema 20261202143046 (131
+rows), `push_format` orbit ×8, quick_check ok; `/auth/me` 401, `…/push-secret` with no session 401; journal of `orbit`,
+`orbit-agent`, egress since 16:38: 0 errors. `vm-health`: all OK except nginx = the switch window only (69
+connection-refused lines at 16:37–16:38, 0 5xx) and the known `r2-backup` FAIL (monitoring token, open since 2026-11-25).
+Not done: a signed-in push to LogicPair (needs the user's routine URL and secret on the card). Scripts and logs:
+`/root/ops/logicpair-push/`.
+
+Rollback to `46101ff` (schema step first: 46101ff refuses the unknown migration; lost: each agent's push format, and a
+pasted LogicPair secret then signs Orbit-style pushes until rotated):
+
+```sh
+sudo bash /root/ops/logicpair-push/rollback.sh
+# = stop orbit-agent orbit; .backup to /var/backups/orbit/pre-migration/orbit-before-rollback-to-46101ff.sqlite;
+#   sqlite3 /var/lib/orbit/orbit.sqlite < /root/ops/logicpair-push/rollback-schema.sql; then:
+install -m 755 /usr/local/bin/orbit-46101ff /usr/local/bin/orbit
+# also the proxy copy, /opt/orbit-agent.before-9cd30a4 back; start orbit, orbit-agent; restart orbit-sandbox-egress;
+#   vm-health.conf.before-9cd30a4 back
+# Only for a data problem (work after 16:37 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+```
+
 ### November 25, 2026 iPhone build 22: link cards, task keys, Appearance fonts and colors (TestFlight internal; server 46101ff)
 
 Built from `main` at `97bdf6b4` (= the 46101ff deployment below plus its notes commit, docs only) after that deploy was
