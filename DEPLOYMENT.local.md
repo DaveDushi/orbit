@@ -286,6 +286,81 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 2, 2026 upgrade: wave 1: custom roles, GitHub pull request review, Pi 1.7.0, mobile gaps, rich agent messages (5 migrations)
+
+`main` from `8abc8dd6` (tag `pre-wave1-merge`; production `9cd30a49` + its notes commit) to `a07409aa` (five local `--no-ff`
+merges, approved by the user on 2026-12-02): `upstream-small-fixes` (11 commits, head `4235b219`: one first-load loader,
+shared list pager for Sessions, task source URL, emoji shortcodes, return to the page after sign-in, Postgres `sslmode`,
+`orbit db`, S3 credential errors keep serving, per-kind pending sign-in caps, no uploads to locked docs) as `42f6a3c4`;
+`roles-pr-review` (22 commits, head `f5773641`: custom workspace roles, Settings → Roles, project grants, `projects.manage`
+for members, project creators; GitHub pull request review with per-member GitHub connections and PR inbox notices) as
+`ec56ad0e`; `agent-models-select-all` (2 commits, head `c50b8d82`: Pi 1.7.0, `gpt-6.2-sol` default, Select all / Clear all
+in the agent editor) as `387756a4`; `mobile-gaps` (8 commits, head `086c6c27`, iPhone only) as `07b459e8`;
+`agent-rich-messages` (3 commits, head `55fb0353`: GFM tables with 1+ dashes per separator cell on web and iPhone, iPhone
+chat Markdown like the web, display-only cards from external agents) as `a07409aa`. Migrations (SQLite + Postgres):
+`20261122200100_custom_workspace_roles`, `20261122200200_project_role_grants`, `20261122200300_project_created_by`,
+`20261122200400_member_project_grants`, `20261123100025_github_pull_review` (rebuilds `notifications` for 3 GitHub kinds).
+All 5 versions are **older** than production's last (`20261202143046`): Orbit's runner (`crates/platform/src/db/migrate.rs`)
+applies every catalog version missing from `schema_migrations`, and refuses only applied versions it does not know; proved on
+the copy below. Sidecar `package.json`/lock changed (Pi `@earendil-works/*` 1.4.0 → 1.7.0, `typebox`): new code in
+`/opt/orbit-agent.new-a07409a` with `npm ci --omit=dev` (97 packages, `/opt/orbit-node/bin/node` + `npm-cli.js`) before the
+window. Pi's `pi.sqlite` schema is unchanged (pi-durable SQLite migrations file identical, version 2), so the old sidecar
+reads the data after a rollback. What's new `## 2026-12-02`: 2 lines (Members' project rights, Settings → Roles) came with
+the merge. No env (`AGENT_MODEL` unset, so the new default applies), nginx or gateway change.
+
+Deploy id `20261202T191805Z-1186437`. `orbit:a07409a` (image
+`sha256:9b3cc3d6fb9c879ebdc71fd447a2421dda97b91ea2af8332d12e53a402929321`, label = the full commit; built 19:18 to 19:59 UTC,
+BuildKit 6 GiB, 0 OOM); `deploy/smoke.sh` passed. Hot dry run on a copy (`/root/ops/wave1/dryrun.sh`; netns, S3 cleared,
+copy deleted after): source schema 20261202143046 (131 rows), 192 tables, 29,679 rows; applied 5 then 0, schema
+20261202143046 (136 rows), the 5 new tables empty and 5 new columns present, counts of all 192 tables (incl. the rebuilt
+`notifications`) and the old checksums unchanged, integrity_check ok, 0 foreign-key rows, new binary serves (0 errors).
+Rollback rehearsal with rows in every new table and column: 9cd30a4 refuses (exit 1), `rollback-schema.sql` (=
+`scripts/rollback/20261123100025_github_pull_review.sqlite.sql` + `rollback-schema-roles.sql`), schema equal to the source,
+counts unchanged, 9cd30a4 serves, migrate again equal. **Optional creator backfill**
+(`/root/custom-roles-test/backfill-creators.sql`) on the copy only: 1 row (`projects.manage` for rachel@wellrox.com on
+"Rachel’s Product Requests", Wellrox); a second run adds 0; 0 foreign-key rows. **Not run on production** (waits for the
+user). The stopped dry run in the switch window gave the same results (without serve).
+
+Switch (`/root/ops/wave1/switch.sh`): stopped 19:59:44 UTC (`orbit-agent` took to 20:00:14 to stop); snapshot
+`01a23857-e5cc-7676-a8ac-a228bcb5afdb` with `/usr/local/bin/orbit-9cd30a4`, verified, `backup-rehearsal.sh` passed; plain
+copy `/var/backups/orbit/pre-migration/orbit-before-a07409a.sqlite`; sidecar data
+`/var/backups/orbit-agent/orbit-agent-before-a07409a.tgz`, old code `/opt/orbit-agent.before-a07409a`; ready 20:00:46 (62 s
+down). Sandbox egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=a07409a`, `ROLLBACK_TAG=9cd30a4`,
+`ROLLBACK_BACKUP=01a23857-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `a07409aa…`; running binary =
+`orbit-a07409a` = proxy copy; `/opt/orbit-agent/src` = `main`, Pi 1.7.0; schema 20261202143046 (136 rows, the 5 versions
+present), quick_check ok; sidecar `/health` ok (`mock: false`, sandbox true), `/models` default `gpt-6.2-sol` (10 models
+listed, `gpt-6.2-sol` among them); `/auth/me` and `…/roles` with no session 401; web `/` 200. Journal of `orbit`,
+`orbit-agent`, egress since 20:00:40: 0 errors, only the 2 known startup WARN lines. **Signed in as David Dusi**
+(temporary session row inserted live, `__Host-orbit_session` through a socat TLS hop on 127.0.0.1:8443, read-only
+Playwright `ui-check.ts`, every API write aborted (none tried), `POST /auth/logout` 204, session revoked, token, pem and
+socat removed): `/`, Tasks, Docs, Chat, Drive, Settings, Agentic render; Settings → Roles shows Roles and Project access
+(`GET …/roles` 200, no roles yet), also dark; Members (14) shows the pager, Next page enabled, page 2 has Previous page; a
+real Shmulik DM message (`01a237c1-…`, separator `|---|--:|--:|--:|`) renders as a table with right-aligned number
+columns (desktop and 390 px phone), no raw separator text; 0 console errors. Screenshots:
+`/root/.local/share/com.jean.desktop/pasted-images/wave1-deploy/`. `vm-health`: all OK except nginx = the switch window
+only (70 connection-refused lines at 20:00, 0 5xx), the known `r2-backup` FAIL (monitoring token, open since 2026-11-25),
+and `git-owner` (root-owned files from the merges and other sessions; chowned back to exedev after). Not done: the
+Postgres suite for this merge, a GitHub PR review flow on production (no member connected), the iPhone app (next build).
+Scripts and logs: `/root/ops/wave1/`.
+
+Rollback to `9cd30a4` (schema step first: 9cd30a4 refuses the 5 unknown migrations; lost: custom roles and their grants,
+member project grants, project creators, members' GitHub connections and pull request notices):
+
+```sh
+sudo bash /root/ops/wave1/rollback.sh
+# = stop orbit-agent orbit; .backup to /var/backups/orbit/pre-migration/orbit-before-rollback-to-9cd30a4.sqlite;
+#   sqlite3 /var/lib/orbit/orbit.sqlite < /root/ops/wave1/rollback-schema.sql; then:
+install -m 755 /usr/local/bin/orbit-9cd30a4 /usr/local/bin/orbit
+# also the proxy copy, /opt/orbit-agent.before-a07409a back (Pi 1.4.0; pi.sqlite needs no change); start orbit, orbit-agent;
+#   restart orbit-sandbox-egress; vm-health.conf.before-a07409a back
+# Only for a data problem (work after 19:59 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+# Sidecar data, only if needed: sudo rm -rf /var/lib/orbit-agent && sudo tar -C /var/lib -xzf /var/backups/orbit-agent/orbit-agent-before-a07409a.tgz
+```
+
 ### December 2, 2026 upgrade: LogicPair routine trigger as an external agent's push signature (1 migration)
 
 `main` from `ba0e2285` to `9cd30a49` (one commit on `main`). An external agent's card has a push signature choice: Orbit's
