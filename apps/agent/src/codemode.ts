@@ -16,7 +16,7 @@
  */
 
 import type { Context } from "@earendil-works/chord/context";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { PromptSection, ToolExecutionApi } from "@earendil-works/pi-durable";

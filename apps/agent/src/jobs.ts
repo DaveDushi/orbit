@@ -15,7 +15,7 @@
  */
 
 import type { Context } from "@earendil-works/chord/context";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { ConversationId, ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 import type { CodemodeGlobal } from "@earendil-works/pi-durable/codemode";
@@ -308,7 +308,9 @@ export function jobTools(asDriver: Driver, orbit: () => OrbitClient) {
 				running.set(api.conversationId, entry);
 				let result: ToolExecutionResult;
 				try {
-					result = await jobCodemode.execute({ code: `// @options: {"timeout_ms": ${JOB_TIMEOUT_MS}}\n${job.code}` }, api, context);
+					const returned = await jobCodemode.execute({ code: `// @options: {"timeout_ms": ${JOB_TIMEOUT_MS}}\n${job.code}` }, api, context);
+					// The code-mode tool returns a result; it does not park (sleep or wait) as Pi tools may.
+					result = "kind" in returned ? { output: [{ type: "text", text: "The script stopped to wait, which a job cannot do." }], isError: true } : returned;
 				} finally {
 					running.delete(api.conversationId);
 				}

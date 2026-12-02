@@ -1,11 +1,11 @@
 /**
- * When a conversation compacts. Pi compacts relative to each model's context window (near 451k of gpt-6.1-sol's
- * 500k); Orbit compacts at a fixed size, `AGENT_COMPACT_TOKENS`, so a DM with the agent that never ends does not
+ * When a conversation compacts. Pi compacts relative to each model's context window (near 451k of gpt-6.2-sol's
+ * 500k through ChatGPT sign-in; the API's 1.05M window does not apply to the Codex backend); Orbit compacts at a fixed size, `AGENT_COMPACT_TOKENS`, so a DM with the agent that never ends does not
  * fill the window, and writes the summary with a cheaper model (`AGENT_COMPACT_MODEL`). Reasons:
  * .ai/agent-design.md, "Compaction".
  */
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message, Models, ThinkingLevel } from "@earendil-works/pi-ai";
 import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry";
@@ -49,7 +49,7 @@ const TOOL_RESULT_CHARS = 2_000;
 const MEMO = "orbit-summary";
 const FALLBACK = "\u0000fallback";
 
-// Pi 1.4.0 does not export its summary prompt; this one asks for the same sections.
+// Pi 1.7.0 does not export its summary prompt; this one asks for the same sections.
 const SYSTEM = "You are a context summarization assistant. Read the conversation between a user and an AI assistant and write the summary in the format asked. Do not continue the conversation and do not answer its questions.";
 const FORMAT = `Summarize the conversation above as a checkpoint that another model will use to continue the work. If it starts with an earlier summary, keep that information and add the newer messages to it.
 
@@ -151,7 +151,7 @@ export function compactionHook(compactWith: CompactWith) {
 				}
 				result = await api.memo<string>(MEMO, summary ?? FALLBACK, context);
 			}
-			return result === FALLBACK ? undefined : { summary: result };
+			return result === FALLBACK ? undefined : { kind: "summary", summary: result };
 		},
 	});
 }

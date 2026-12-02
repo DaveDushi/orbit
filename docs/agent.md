@@ -278,7 +278,7 @@ dropped `agent_preferences`.
 ## Code mode, saved scripts and test runs
 
 - **Code mode** (every agent, the default agent and custom ones). The `codemode` tool of Pi Durable
-  (`@earendil-works/pi-durable/codemode` 1.4.0 with `@earendil-works/pi-codemode` 1.4.0, `apps/agent/src/codemode.ts`)
+  (`@earendil-works/pi-durable/codemode` 1.7.0 with `@earendil-works/pi-codemode` 1.7.0, `apps/agent/src/codemode.ts`)
   runs a short JavaScript the model writes, in a QuickJS sandbox: no network, no files, no timers, no modules, 256 MiB
   heap, 5 minutes. The script's only power is `await tools.<name>(args)`: a nested call of one of **this agent's own
   tools**. Each nested call goes through the same hook as a call of the model (a custom agent's tool list, the run's
@@ -592,7 +592,7 @@ it calls Orbit back. Both sides share one secret.
 | `ORBIT_FORWARDED_PROTO` | none | Set `https` when Orbit runs in production on loopback: Orbit accepts the header only from a trusted proxy address (`ORBIT_TRUSTED_PROXIES` must contain the agent's address, for example `127.0.0.1/32`). |
 | `AGENT_HOST`, `AGENT_PORT` | `127.0.0.1`, `8790` | Where the agent listens. Keep it on loopback or a private network. |
 | `AGENT_DATA_DIR` | `./data` | Pi Durable's SQLite file (`pi.sqlite`): transcripts and runs. Back it up with Orbit's data. |
-| `AGENT_MODEL` | `gpt-6.1-sol` | The ChatGPT (Codex) model id of runs while the Default model card has **Default**. |
+| `AGENT_MODEL` | `gpt-6.2-sol` | The ChatGPT (Codex) model id of runs while the Default model card has **Default**. Agent cards and the Default model card that name a model keep it. |
 | `AGENT_MAX_RUNS_PER_USER` | `3` | Runs one person can have going at the same time; more wait. |
 | `AGENT_MAX_TOOL_CALLS` | `40` | Tool calls per run. |
 | `AGENT_MEMORY_TOKENS` | `3000` | Tokens of memory the agent reads at the start of each run (team and private together; `0` turns it off). It is paid by the driver's ChatGPT account. |

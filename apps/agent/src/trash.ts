@@ -4,7 +4,7 @@
  * "yes" in the thread, for exactly these arguments. One call takes many pages and tasks, so a batch needs one approval.
  */
 
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 
 import { untrusted } from "./files.ts";
