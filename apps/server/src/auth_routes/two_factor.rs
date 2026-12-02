@@ -29,7 +29,8 @@ use crate::secret_box::{decrypt_secret, encrypt_secret};
 
 /// How long a sign-in waits for its second factor, and a passkey ceremony for the browser.
 const PENDING_LIFETIME_MILLIS: i64 = 5 * 60 * 1_000;
-/// Pending entries kept at most. Passkey sign-in starts without an account, so this bounds the rows it can add.
+/// Pending entries of one kind kept at most. Passkey sign-in starts without an account, so this bounds the rows it
+/// can add; each kind has its own budget, so a flood of passkey starts cannot block two-factor sign-in.
 const MAX_PENDING: usize = 10_000;
 /// Wrong codes one sign-in may try before the password is needed again.
 const MAX_CODE_ATTEMPTS: u8 = 5;
@@ -53,6 +54,22 @@ pub(super) enum Pending {
     PasskeyLogin {
         state: Box<DiscoverableAuthentication>,
     },
+}
+
+impl Pending {
+    /// The serde tag, which [`encode`] writes first in the payload.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Login { .. } => "login",
+            Self::PasskeyRegistration { .. } => "passkey_registration",
+            Self::PasskeyLogin { .. } => "passkey_login",
+        }
+    }
+}
+
+/// A `LIKE` pattern for the stored payloads of one kind.
+fn kind_pattern(kind: &str) -> String {
+    format!("{{\"kind\":\"{kind}\"%")
 }
 
 pub(super) struct PendingStore {
@@ -81,9 +98,11 @@ impl PendingStore {
             .bind(now.as_millis())
             .execute(&mut *transaction)
             .await?;
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM auth_pending")
-            .fetch_one(&mut *transaction)
-            .await?;
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM auth_pending WHERE payload_json LIKE $1")
+                .bind(kind_pattern(pending.kind()))
+                .fetch_one(&mut *transaction)
+                .await?;
         if count >= i64::try_from(MAX_PENDING).unwrap_or(i64::MAX) {
             return Ok(None);
         }
