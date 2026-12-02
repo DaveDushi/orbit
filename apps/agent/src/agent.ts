@@ -832,6 +832,9 @@ export class Agent {
 			const tokens = totalTokens(await this.#harness.snapshot(UsageDoc, conversationId, context)) - run.tokensAtStart;
 			await this.#orbit.runUsage(run.inputId, agentUserId, Math.max(0, tokens)).catch((error: unknown) => console.warn("agent: reporting the run's tokens failed", String(error)));
 		}
+		// Orbit shows the agent as offline while its model's usage limit is reached, and online again after a run that succeeds.
+		const failed = settled.status !== "done" || settled.type !== "input";
+		await this.#orbit.runHealth(agentUserId, failed ? `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}` : null).catch((error: unknown) => console.warn("agent: reporting the run's health failed", String(error)));
 		const people = await this.peopleOf(state.workspaceId);
 		const answer = await this.#answer(conversation, settled, after, progress.steps, people);
 		const routine = after.routineRun?.reported === false ? after.routineRun : null;

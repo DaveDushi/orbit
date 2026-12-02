@@ -18,6 +18,7 @@ import {
   workspaceEventKeys,
 } from './data/live'
 import { currentUser } from './data/orbit'
+import { currentPresence, presenceFromHello, setPresenceMap, withPresenceEvent } from './data/presence'
 import { reconnectingSocket, type SocketLike } from './data/socket'
 import { applyChatEvents } from './chat-cache'
 import { useOrbit } from './orbit-context'
@@ -101,6 +102,8 @@ export function useLiveUpdates(): LiveStatus {
         if (!frame) return
         cursor.read(frame)
         if (frame.type === 'resync') queue.add(chatResyncKeys(workspaceId))
+        if (frame.type === 'hello') setPresenceMap(presenceFromHello(frame.presence))
+        if (frame.type === 'event' && frame.topic === 'presence') setPresenceMap(withPresenceEvent(currentPresence(), frame.event))
         if (frame.type === 'event' && frame.topic === 'chat' && isChatEvent(frame.event)) {
           applyChatEvents(queryClient, workspaceId, [frame.event])
         }
@@ -134,6 +137,7 @@ export function useLiveUpdates(): LiveStatus {
       queue.dispose()
       events.close()
       live.close()
+      setPresenceMap(new Map())
     }
   }, [client, queryClient, session, workspaceId])
 

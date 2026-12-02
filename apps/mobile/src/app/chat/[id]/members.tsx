@@ -7,6 +7,7 @@ import { ChatPane } from '../../../components/chat/Pane'
 import { useOpenProfile } from '../../../components/ProfileSheet'
 import { Badge } from '../../../components/settings/Shell'
 import { conversationPermissions, conversationTitle } from '../../../data/chat'
+import { usePresenceMap } from '../../../data/presence'
 import * as chat from '../../../data/chat-api'
 import { confirmAction, useChatWrite, useIsChatAdmin } from '../../../hooks/chat'
 import { useOrbit } from '../../../orbit-context'
@@ -31,6 +32,7 @@ function MembersScreenContent() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { user } = useOrbit()
   const { colors } = useTheme()
+  const presence = usePresenceMap()
   const conversations = useConversations()
   const members = useMembers()
   const people = usePeople()
@@ -70,7 +72,7 @@ function MembersScreenContent() {
                 onPress={() => openProfile(member.user_id, member.display_name)}
                 className="flex-1 h-12 flex-row items-center gap-3 px-2 rounded-md active:bg-muted/80"
               >
-                <Avatar id={member.user_id} name={member.display_name} size={32} />
+                <Avatar id={member.user_id} name={member.display_name} size={32} presence={presence.get(member.user_id) ?? 'offline'} />
                 <Text numberOfLines={1} className="font-noto-medium text-[15px] shrink">
                   {member.display_name}
                   {member.user_id === user.id ? ' (you)' : ''}

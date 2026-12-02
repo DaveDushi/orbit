@@ -439,7 +439,7 @@ async fn push_agent(
                 .execute(database.pool())
                 .await?;
         }
-        record_delivery(
+        let flipped = record_delivery(
             database,
             profile_id,
             &event.event_id,
@@ -449,6 +449,9 @@ async fn push_agent(
             duration_ms,
         )
         .await?;
+        if flipped {
+            super::presence::announce(database, limits.user_id).await;
+        }
         if !ok {
             break;
         }
@@ -456,7 +459,9 @@ async fn push_agent(
     Ok(delivered)
 }
 
-/// Keeps one try for the card, and drops the ones past the newest 20.
+/// Keeps one try for the card, and drops the ones past the newest 20. `true` when the push state
+/// changed between delivered and failed: the agent shows as online or offline now
+/// (`agent::presence`).
 async fn record_delivery(
     database: &orbit_platform::Database,
     profile_id: Id,
@@ -465,8 +470,16 @@ async fn record_delivery(
     status: Option<u16>,
     error: Option<&str>,
     duration_ms: i64,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
+    let delivered = |status: Option<i64>| status.is_some_and(|status| (200..300).contains(&status));
     let mut tx = database.immediate_transaction().await?;
+    let before = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT status FROM agent_push_deliveries WHERE agent_id = $1 \
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(profile_id.to_string())
+    .fetch_optional(&mut *tx)
+    .await?;
     sqlx::query(
         "INSERT INTO agent_push_deliveries (id, agent_id, event_id, attempt, status, error, duration_ms, \
          created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -491,7 +504,8 @@ async fn record_delivery(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(())
+    // No try before: the agent showed as online.
+    Ok(before.is_none_or(delivered) != delivered(status.map(i64::from)))
 }
 
 /// The Slack Events API body of one input, as chat webhook events have it (`events.rs`):

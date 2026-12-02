@@ -11,6 +11,7 @@
  *   search tasks "words"            list projects                         read messages
  *   ask @Name "Question"           show prompt (answers with the system prompt, to check names and team instructions)
  *   show model (answers with the run's model and thinking level)
+ *   hit usage limit (the model call fails with ChatGPT's usage limit error: the agent shows as offline until a run succeeds)
  *   what's new (answers with the version section of the system prompt)
  *   remember "Fact"                 remember privately "Fact"             recall "words"
  *   recall privately "words"        what do you remember about "word"
@@ -463,6 +464,9 @@ export function respond(transcript: readonly Message[], modelId = "mock", thinki
 	const instruction = newestInstruction(messages);
 	if (/show a broken card/i.test(instruction)) {
 		return fauxAssistantMessage(fauxText(`Here is a card.\n\n\`\`\`spec\n{"op":"add","path":"/root","value":"x"}\n{"op":"add","path":"/elements/x","value":{"type":"Iframe","props":{}}}\n\`\`\``));
+	}
+	if (/hit (?:the )?usage limit/i.test(instruction)) {
+		return fauxAssistantMessage([], { stopReason: "error", errorMessage: "You have hit your ChatGPT usage limit (plus plan). Try again in ~30 min." });
 	}
 	if (/show (?:the )?model/i.test(instruction)) {
 		return fauxAssistantMessage(fauxText(`Model: ${modelId}, thinking: ${thinking ?? "default"}`));

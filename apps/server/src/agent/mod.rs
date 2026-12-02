@@ -19,6 +19,7 @@ pub mod memory;
 mod memory_routes;
 mod oauth;
 mod outbound;
+pub mod presence;
 pub mod profiles;
 pub(crate) mod routes;
 pub mod sandbox;
@@ -48,6 +49,7 @@ pub fn router(state: AgentState) -> axum::Router {
         .merge(external_push::router(state.clone()))
         .merge(skills::router(state.clone()))
         .merge(sandbox::router(state.clone()))
+        .merge(presence::router(state.clone()))
         .merge(crate::scheduled::router(state))
 }
 

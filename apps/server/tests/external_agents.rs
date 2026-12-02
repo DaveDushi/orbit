@@ -2041,3 +2041,182 @@ async fn thread_replies_reach_the_external_agent_that_answered_without_a_mention
             .is_empty()
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Presence: agents show as online unless they cannot answer
+
+impl Fixture {
+    /// The agents that show as online in the live socket's first frame.
+    async fn online_agents(&self) -> Vec<String> {
+        orbit_server::agent::presence::online_agents(&self.database, self.workspace_id)
+            .await
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    async fn health(&self, agent_user_id: &str, error: Option<&str>) {
+        let request = Request::post("/api/internal/agent/health")
+            .header(header::HOST, "orbit.test")
+            .header(header::AUTHORIZATION, format!("Bearer {SECRET}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "agent_user_id": agent_user_id, "error": error }).to_string(),
+            ))
+            .unwrap();
+        let (status, body) = self.send_request(request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+}
+
+/// The `presence` frames of one agent that a member's connection got so far.
+fn presence_frames(attached: &mut orbit_server::live::Attached, user_id: &str) -> Vec<String> {
+    let mut seen = Vec::new();
+    while let Ok(frame) = attached.frames.try_recv() {
+        let frame: Value = serde_json::from_str(&frame.text).unwrap();
+        if frame["topic"] == "presence" && frame["event"]["user_id"] == user_id {
+            seen.push(frame["event"]["status"].as_str().unwrap().to_owned());
+        }
+    }
+    seen
+}
+
+#[tokio::test]
+async fn an_external_agent_is_offline_without_a_credential_or_when_its_push_fails() {
+    let fixture = Fixture::new().await;
+    let receiver = Receiver::start().await;
+    let channel = fixture.channel("ops", "public").await;
+    let muse = fixture
+        .create_external(json!({ "name": "Muse", "channel_ids": [channel] }))
+        .await;
+    let muse_id = muse["user_id"].as_str().unwrap().to_owned();
+    let hub = orbit_server::live::LiveHub::of(&fixture.database);
+    let mut owner = hub.connect(
+        fixture.workspace_id,
+        fixture.owner.id,
+        false,
+        Default::default(),
+    );
+
+    // Not connected yet: no token, no OAuth connection.
+    assert!(!fixture.online_agents().await.contains(&muse_id));
+    let (status, issued) = fixture
+        .api(
+            &fixture.owner,
+            "POST",
+            &format!("/agents/{}/tokens", muse["id"].as_str().unwrap()),
+            Some(json!({ "expires_in_days": 30 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(fixture.online_agents().await.contains(&muse_id));
+    assert_eq!(presence_frames(&mut owner, &muse_id), ["online"]);
+
+    // A push that fails takes it offline; the next one that is delivered brings it back.
+    fixture
+        .set_push(&fixture.owner, &muse, &format!("{}/events", receiver.url))
+        .await;
+    receiver.status.store(500, Ordering::SeqCst);
+    let message = fixture
+        .send(&fixture.owner, &channel, &format!("<@{muse_id}> hello"))
+        .await;
+    fixture.push_round().await;
+    assert!(!fixture.online_agents().await.contains(&muse_id));
+    assert_eq!(presence_frames(&mut owner, &muse_id), ["offline"]);
+    // Another failure changes nothing that members see.
+    fixture.make_due(&message).await;
+    fixture.push_round().await;
+    assert!(presence_frames(&mut owner, &muse_id).is_empty());
+    receiver.status.store(200, Ordering::SeqCst);
+    fixture.make_due(&message).await;
+    assert_eq!(fixture.push_round().await, 1);
+    assert!(fixture.online_agents().await.contains(&muse_id));
+    assert_eq!(presence_frames(&mut owner, &muse_id), ["online"]);
+
+    // Its only token revoked: offline.
+    let (status, _) = fixture
+        .api(
+            &fixture.owner,
+            "DELETE",
+            &format!(
+                "/agents/{}/tokens/{}",
+                muse["id"].as_str().unwrap(),
+                issued["id"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!fixture.online_agents().await.contains(&muse_id));
+    assert_eq!(presence_frames(&mut owner, &muse_id), ["offline"]);
+}
+
+#[tokio::test]
+async fn an_internal_agent_is_offline_after_a_usage_limit_until_a_run_succeeds() {
+    let fixture = Fixture::new().await;
+    let (status, helper) = fixture
+        .api(
+            &fixture.owner,
+            "POST",
+            "/agents",
+            Some(json!({ "name": "Helper", "tools": ["read_page"], "all_channels": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{helper}");
+    let helper_id = helper["user_id"].as_str().unwrap().to_owned();
+    let hub = orbit_server::live::LiveHub::of(&fixture.database);
+    let mut owner = hub.connect(
+        fixture.workspace_id,
+        fixture.owner.id,
+        false,
+        Default::default(),
+    );
+    assert!(fixture.online_agents().await.contains(&helper_id));
+
+    // Another failure (a stopped run) changes nothing.
+    fixture
+        .health(&helper_id, Some("aborted: the run was stopped"))
+        .await;
+    assert!(fixture.online_agents().await.contains(&helper_id));
+    assert!(presence_frames(&mut owner, &helper_id).is_empty());
+
+    fixture
+        .health(
+            &helper_id,
+            Some("error: You have hit your ChatGPT usage limit (plus plan). Try again in ~30 min."),
+        )
+        .await;
+    assert!(!fixture.online_agents().await.contains(&helper_id));
+    assert_eq!(presence_frames(&mut owner, &helper_id), ["offline"]);
+
+    // The limit's reset time passed: online at the next connection, also before a run.
+    sqlx::query("UPDATE agent_usage_limits SET resets_at = 1 WHERE agent_user_id = $1")
+        .bind(&helper_id)
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    assert!(fixture.online_agents().await.contains(&helper_id));
+
+    fixture.health(&helper_id, Some("insufficient_quota")).await;
+    assert!(!fixture.online_agents().await.contains(&helper_id));
+    assert_eq!(presence_frames(&mut owner, &helper_id), ["offline"]);
+    fixture.health(&helper_id, None).await;
+    assert!(fixture.online_agents().await.contains(&helper_id));
+    assert_eq!(presence_frames(&mut owner, &helper_id), ["online"]);
+    // A success when it was online sends nothing.
+    fixture.health(&helper_id, None).await;
+    assert!(presence_frames(&mut owner, &helper_id).is_empty());
+
+    // Past its model tokens for this month: offline too.
+    sqlx::query(
+        "INSERT INTO agent_sandbox_settings (agent_user_id, workspace_id, model_tokens_month, updated_at) \
+         VALUES ($1, $2, 0, 0)",
+    )
+    .bind(&helper_id)
+    .bind(fixture.workspace_id.to_string())
+    .execute(fixture.database.pool())
+    .await
+    .unwrap();
+    assert!(!fixture.online_agents().await.contains(&helper_id));
+}

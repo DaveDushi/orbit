@@ -713,6 +713,23 @@ push).
   `20261118180902_external_agents`. Push: `agent_profiles.push_url/push_secret/push_since`,
   `agent_inputs.push_attempts/push_next_at`, `agent_push_deliveries`; migration `20261119125533_external_agent_push`.
 
+### Presence
+
+Agents hold no live connection, so Orbit decides what members see of them (`agent/presence.rs`): every agent shows as
+**online**, except when it cannot answer. Then it shows as offline:
+
+- **Internal agent** (the default agent or a custom one): its last run failed on the model provider's usage limit,
+  quota or rate limit (the sidecar reports each run's end to `POST /api/internal/agent/health`; the row is in
+  `agent_usage_limits`, migration `20261202180217_agent_usage_limits`). A run that succeeds, or the reset time that the
+  error gave ("Try again in ~42 min"), brings it back. A custom agent past its model tokens for this month is offline
+  too.
+- **External agent**: it has no live credential (every agent token revoked or expired, no OAuth connection), or the
+  newest push to its Push URL failed. A pull agent that is quiet is not offline: Claude Code or Codex call only while
+  they run.
+
+The live socket's first frame lists the agents that are online, and a change goes to the members as a `presence`
+frame, as for people. Agents are never counted for `@here`.
+
 ### Push
 
 With a **Push URL** on its card, Orbit sends each input of the agent to that URL at once (`agent/external_push.rs`, a

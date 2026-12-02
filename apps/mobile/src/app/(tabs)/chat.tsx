@@ -12,6 +12,7 @@ import { chatSections, conversationBadge, conversationTitle, unreadThreadCount }
 import * as chat from '../../data/chat-api'
 import type { CategoryRecord, ConversationRecord, ConversationStateRecord } from '../../data/orbit'
 import { useOwnStatus } from '../../hooks/account'
+import { usePresenceOf } from '../../data/presence'
 import { confirmAction, useChatWrite, useFollowedThreads, useIsChatAdmin } from '../../hooks/chat'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useChatCategories, useChatStates, useChatBadge, useConversations, usePeople } from '../../queries'
@@ -247,9 +248,10 @@ function ConversationRow({ conversation, title, state, userId }: { conversation:
   const badge = conversationBadge(conversation, state, userId)
   const [options, setOptions] = useState(false)
   const peer = conversation.member_ids.find((id) => id !== userId) ?? userId
+  const peerPresence = usePresenceOf(peer)
   const leading =
     conversation.kind === 'dm' ? (
-      <Avatar id={peer} name={title} size={20} presence={peer === userId ? undefined : 'offline'} surface={colors.card} />
+      <Avatar id={peer} name={title} size={20} presence={peer === userId ? undefined : peerPresence} surface={colors.card} />
     ) : (
       <View accessibilityLabel={conversation.kind === 'private' ? 'Private channel' : undefined}>
         <Glyph icon={conversation.kind === 'private' ? 'lock' : 'hashtag'} />

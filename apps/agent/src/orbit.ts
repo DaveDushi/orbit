@@ -308,6 +308,11 @@ export class OrbitClient {
 		await this.internal("POST", `/runs/${runId}/usage`, { agent_user_id: agentUserId, tokens });
 	}
 
+	/** The end of a run: `error` is why it failed (`null`: it succeeded). A usage limit error shows the agent as offline until a run succeeds. */
+	async runHealth(agentUserId: string | null, error: string | null): Promise<void> {
+		await this.internal("POST", "/health", { ...(agentUserId ? { agent_user_id: agentUserId } : {}), error });
+	}
+
 	async readCredential(userId: string): Promise<Record<string, unknown> | undefined> {
 		const result = (await this.internal("GET", `/credentials/${userId}`)) as { credential: Record<string, unknown> | null };
 		return result.credential ?? undefined;

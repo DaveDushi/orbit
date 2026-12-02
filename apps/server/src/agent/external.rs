@@ -543,6 +543,7 @@ async fn create_token(
     }
     .await
     .map_err(|error| save_failure(error, &uri, &request_id))?;
+    super::presence::announce_profile(database, agent_id).await;
     Ok(Json(json!({
         "id": token_id.to_string(),
         "token": token,
@@ -648,6 +649,7 @@ async fn revoke_one(
     }
     .await
     .map_err(|error| save_failure(error, &uri, &request_id))?;
+    super::presence::announce_profile(database, agent_id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
