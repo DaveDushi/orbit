@@ -29,6 +29,7 @@ use utoipa::ToSchema;
 
 use crate::auth_routes::CookieMode;
 use crate::file_content::FileReader;
+use crate::image_proxy::ImageProxy;
 use crate::link_preview::LinkPreviewer;
 use crate::live::{LiveHub, NewEvent, Recipients};
 use crate::mail::Mailer;
@@ -45,6 +46,8 @@ pub struct ChatState {
     pub(crate) hub: LiveHub,
     pub(crate) cookie_mode: CookieMode,
     pub(crate) link_previews: Arc<LinkPreviewer>,
+    /// Loads outside images for `/api/v1/image`.
+    pub(crate) image_proxy: Arc<ImageProxy>,
     pub(crate) reader: FileReader,
     /// The origin of the webhook URLs that Orbit shows and of `response_url`
     /// (`ORBIT_PUBLIC_HOOKS_URL`, else `ORBIT_PUBLIC_ORIGIN`).
@@ -71,6 +74,7 @@ impl ChatState {
             identity,
             cookie_mode,
             link_previews: Arc::new(LinkPreviewer::default()),
+            image_proxy: Arc::new(ImageProxy::new()),
             reader: FileReader::new(),
             public_origin: Arc::from(""),
             app_key: None,
@@ -100,6 +104,13 @@ impl ChatState {
     pub fn with_interactivity(mut self, app_key: Option<[u8; 32]>, development: bool) -> Self {
         self.app_key = app_key;
         self.clicks = Arc::new(interactions::ClickSender::new(development));
+        self
+    }
+
+    /// Loads outside images with `proxy` (the app's, whose limit follows Admin → Limits; tests name local hosts).
+    #[must_use]
+    pub fn with_image_proxy(mut self, proxy: Arc<ImageProxy>) -> Self {
+        self.image_proxy = proxy;
         self
     }
 
@@ -371,6 +382,7 @@ fn json_router(state: ChatState) -> Router {
             "/api/v1/workspaces/{workspace_id}/chat/link-preview",
             get(links::get_chat_link_preview),
         )
+        .route("/api/v1/image", get(links::get_content_image))
         .route(
             "/api/v1/workspaces/{workspace_id}/chat/emoji",
             get(emoji::list_chat_emoji)
@@ -596,12 +608,17 @@ fn problem(
         ),
         ChatError::Conflict(detail) => (StatusCode::CONFLICT, "chat_conflict", "Conflict", detail),
         ChatError::Invalid { field } => return validation(field, instance, request_id),
-        ChatError::TooLong => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "chat_message_too_long",
-            "Message too long",
-            "A message can have at most 4000 characters.",
-        ),
+        ChatError::TooLong { max } => {
+            return ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "chat_message_too_long",
+                "Message too long",
+                "",
+                instance,
+                request_id,
+            )
+            .with_detail(format!("A message can have at most {max} characters."));
+        }
         ChatError::RateLimited(detail) => (
             StatusCode::TOO_MANY_REQUESTS,
             "chat_rate_limited",

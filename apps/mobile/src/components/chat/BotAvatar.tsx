@@ -1,9 +1,11 @@
+import { proxiedImageUrl } from '@orbit/editor/outsideUrl'
 import { useState } from 'react'
 import { Image, View } from 'react-native'
 
 import { emojiNamed } from '../../data/chat'
 import type { MessageRecord } from '../../data/orbit'
-import { useCustomEmoji, useEmojiGroups } from '../../hooks/chat'
+import { useCustomEmoji, useEmojiGroups, useServerImage } from '../../hooks/chat'
+import { useOrbit } from '../../orbit-context'
 import { useTheme } from '../../theme'
 import { Icon, Text } from '../../ui'
 import { Emoji } from './EmojiPicker'
@@ -20,15 +22,17 @@ function useNamedEmoji(name: string | null | undefined): string | null {
 
 /**
  * The web `BotAvatar`: an integration's emoji (`icon_emoji`) or icon, else a chip on the muted surface. The icon is an
- * https image of another host, so it loads without the session's token.
+ * https image of another host: it loads through Orbit's image proxy, so that host does not learn who reads.
  */
 export function BotAvatar({ bot, size }: { bot: Pick<Bot, 'name' | 'icon_url'> & { icon_emoji?: string | null }; size: number }) {
   const { colors } = useTheme()
+  const { session } = useOrbit()
+  const image = useServerImage()
   const emoji = useNamedEmoji(bot.icon_emoji)
   const [failed, setFailed] = useState<string | null>(null)
   const url = bot.icon_url?.startsWith('https://') ? bot.icon_url : null
   if (url && !emoji && failed !== url) {
-    return <Image accessibilityLabel={bot.name} source={{ uri: url }} onError={() => setFailed(url)} className="rounded-full bg-muted" style={{ width: size, height: size }} />
+    return <Image accessibilityLabel={bot.name} source={image(proxiedImageUrl(url, new URL(session.server).origin))} onError={() => setFailed(url)} className="rounded-full bg-muted" style={{ width: size, height: size }} />
   }
   return (
     <View accessibilityLabel={bot.name} className="items-center justify-center rounded-full bg-muted" style={{ width: size, height: size }}>

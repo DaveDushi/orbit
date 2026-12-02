@@ -3,6 +3,7 @@
 // mentionify -> linkify. Custom regex parser, zero dependencies. Shared by
 // message content and embed cards.
 import { Fragment } from 'react'
+import { proxiedImageUrl } from '@orbit/editor/outsideUrl'
 import { appNavigate, internalPath } from './navigateBridge'
 import { CodeBlock } from '@/components/common/CodeBlock'
 import { Emoji } from '@/components/common/Emoji'
@@ -236,8 +237,9 @@ export function renderMarkdownText(text: string, keyPrefix: string, mentionToken
       const markdownImage = token.match(/^!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)$/)
       const src = markdownImage?.[2] || htmlSource
       const alt = markdownImage?.[1] ?? htmlAlt ?? 'Image'
+      // An image of another server loads through Orbit, so that server does not learn who read the text (a tracking pixel).
       parts.push(src && /^https?:\/\//i.test(src)
-        ? <img key={key} src={src} alt={alt} loading="lazy" className="my-2 block h-auto max-w-full rounded-md" />
+        ? <img key={key} src={proxiedImageUrl(src, window.location.origin)} alt={alt} loading="lazy" className="my-2 block h-auto max-w-full rounded-md" />
         : token)
     } else if (token.startsWith('[')) {
       const linkMatch = token.match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/)

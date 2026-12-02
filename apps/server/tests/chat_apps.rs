@@ -493,6 +493,24 @@ async fn only_a_webhook_with_events_reads_its_channel() {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
+    // A text longer than the chat message limit (Admin → Limits) is cut to it, as Slack cuts.
+    sqlx::query("UPDATE instance_settings SET chat_message_max_chars = 100 WHERE id = 1")
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    let status = fixture
+        .post_hook(&url, json!({ "text": "z".repeat(5000) }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let body: String = sqlx::query_scalar(
+        "SELECT body FROM chat_messages WHERE body LIKE 'zzz%' ORDER BY row_id DESC LIMIT 1",
+    )
+    .fetch_one(fixture.database.pool())
+    .await
+    .unwrap();
+    assert_eq!(body.chars().count(), 100);
+    assert!(body.ends_with('…'));
+
     // Turning the request URL off turns events off, and the secret reads nothing again.
     let record = fixture.set_events(&general, &webhook, None, true).await;
     assert_eq!(record["events"], false);

@@ -525,8 +525,8 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   other relative paths are dropped.
 
 Not supported yet: video and audio blocks, offline storage of co-edited content (IndexedDB; edits live only in the open
-tab while disconnected), presence dots in the page tree, teamspace membership or per-page sharing, comment reactions, templates, export and ZIP import. The production CSP allows external https images (`img-src 'self' data: blob: https:`), so external image
-blocks and cover URLs load; the image host then sees the viewer's IP. Plain http images stay blocked.
+tab while disconnected), presence dots in the page tree, teamspace membership or per-page sharing, comment reactions, templates, export and ZIP import. External image blocks, covers and chat images load through Orbit's image proxy
+(`GET /api/v1/image`, `@orbit/editor/outsideUrl`), so the image host sees Orbit's address, not the viewer's.
 
 ## Support email (helpdesk)
 

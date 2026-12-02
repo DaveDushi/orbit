@@ -1,4 +1,5 @@
 import { collabStatusLabel, type CollabProblem, type CollabState } from '@orbit/editor/collab/session'
+import { proxiedImageUrl } from '@orbit/editor/outsideUrl'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
@@ -14,12 +15,13 @@ import { IconDialog } from '../../../components/docs/IconDialog'
 import { EditorView, useCaretFollow } from '../../../components/docs/EditorView'
 import type { PageEditorRef } from '../../../components/docs/PageEditor.dom'
 import { ActionSheet, ConfirmDialog, type ConfirmRequest, PromptDialog, type PromptRequest, type SheetAction } from '../../../components/settings/Dialog'
-import { absoluteUrl, descendantsOf, pageTitle, spaceKeyOf, spaceMove, trashPrompt, validCoverUrl, visibleThreads } from '../../../data/docs'
+import { descendantsOf, pageTitle, spaceKeyOf, spaceMove, trashPrompt, validCoverUrl, visibleThreads } from '../../../data/docs'
 import { exportUrl, lockPage, moveDocPage, restoreVersion } from '../../../data/docs-api'
 import { keys } from '../../../data/keys'
 import * as api from '../../../data/orbit'
 import { BLOCK_KINDS, type BlockKind, type EditorCommand, type FormatState, IDLE_FORMAT, PROBLEM_RESPONSES, type ProblemResponse } from '../../../data/page-editor'
 import { pickImage } from '../../../hooks/account'
+import { useServerImage } from '../../../hooks/chat'
 import { useLinkedTasks } from '../../../hooks/tasks'
 import { useDuplicatePage, useFavorites, usePageThreads, useSavePage, useToggleFavorite, useTrashPage, useUploadPageImage } from '../../../hooks/docs'
 import { useOrbit } from '../../../orbit-context'
@@ -36,6 +38,7 @@ import { Button, CountBadge, ErrorView, Icon, IconButton, KeyboardView, LoadingV
 export default function DocScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { client, workspaceId, session } = useOrbit()
+  const serverImage = useServerImage()
   const { colors } = useTheme()
   const page = useQuery({ queryKey: keys.page(workspaceId, id), queryFn: () => api.page(client, workspaceId, id) })
   usePublishPageItem('doc', id, page.data?.title)
@@ -264,7 +267,8 @@ export default function DocScreen() {
               <View>
                 <Image
                   accessibilityLabel="Cover"
-                  source={{ uri: absoluteUrl(session.server, page.data.cover_url), headers: page.data.cover_url.startsWith('/') ? { Authorization: `Bearer ${session.token}` } : undefined }}
+                  // a cover on another server loads through Orbit, which hides the reader from it
+                  source={serverImage(proxiedImageUrl(page.data.cover_url, new URL(session.server).origin))}
                   className="h-35 w-full bg-muted"
                   resizeMode="cover"
                 />

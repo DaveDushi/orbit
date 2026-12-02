@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 
 import { AdminShell, Note, SettingsCard } from '../../../../components/settings/Shell'
-import { limitsBody, limitsDraft, type LimitsView } from '../../../../data/admin-api'
+import { CHAT_CHARS_MAX, CHAT_CHARS_MIN, IMAGE_FETCHES_MAX, limitsBody, limitsDraft, type LimitsView } from '../../../../data/admin-api'
 import { useInstanceSettings, useSaveLimits } from '../../../../hooks/admin'
 import { errorMessage } from '../../../../session-context'
 import { Button, Input } from '../../../../ui'
@@ -42,7 +42,7 @@ function LimitsCard({ limits }: { limits: LimitsView }) {
   }
 
   return (
-    <SettingsCard title="Limits" description="What one account and one workspace may use. Empty or 0 means no limit. A lower limit removes nothing that exists.">
+    <SettingsCard title="Limits" description="What one account and one workspace may use. Empty or 0 means no limit, except for chat messages and images. A lower limit removes or cuts nothing that exists.">
       <View className="gap-4">
         <Input
           label="Workspaces per account"
@@ -60,7 +60,23 @@ function LimitsCard({ limits }: { limits: LimitsView }) {
           onChangeText={(storageGb) => edit({ storageGb })}
           description="Files, emoji and stickers of one workspace, each file counted once."
         />
-        {invalid ? <Note error>Enter a number, or leave the field empty for no limit.</Note> : null}
+        <Input
+          label="Chat message length (characters)"
+          keyboardType="number-pad"
+          value={draft.chatChars}
+          onChangeText={(chatChars) => edit({ chatChars })}
+          description={`The most characters a new or edited chat message can have: ${CHAT_CHARS_MIN}–${CHAT_CHARS_MAX}. Existing messages keep their text; a longer one must be shortened to be edited.`}
+        />
+        <Input
+          label="Outside images loaded at once per server"
+          keyboardType="number-pad"
+          value={draft.imageFetches}
+          onChangeText={(imageFetches) => edit({ imageFetches })}
+          description="Images from other servers load through Orbit, so those servers do not learn who reads them. More wait, up to 10 seconds; one user has at most 6 at once. Every server applies a change within a minute."
+        />
+        {invalid ? (
+          <Note error>{`Enter a number, or leave the field empty for no limit. The chat message length is ${CHAT_CHARS_MIN}–${CHAT_CHARS_MAX}, the images 1–${IMAGE_FETCHES_MAX}.`}</Note>
+        ) : null}
         {save.isError ? <Note error>{errorMessage(save.error)}</Note> : null}
         {save.isSuccess ? <Note>Limits saved.</Note> : null}
         <View className="flex-row justify-end">

@@ -466,7 +466,7 @@ also get its inputs pushed to a **Push URL** instead of calling `wait_for_messag
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `wait_for_messages` | Optional `timeout_seconds` (0–50, default 30), `ack` (event IDs, at most 100) | `events`: the agent's pending inputs, oldest first, at most 20. Acknowledges `ack` first; waits for a new input up to the timeout, else returns `[]`. |
-| `send_message` | Required `conversation_id`, `text` (Markdown, at most 4,000 characters, `<@user_id>` mentions); optional `thread_ts` | Posts as the agent: `message_id`, `conversation_id`, `thread_ts`. Needs `chat:write`. No `@channel` or `@here`. |
+| `send_message` | Required `conversation_id`, `text` (Markdown, at most the chat message limit of Admin → Limits, 20,000 characters by default, `<@user_id>` mentions); optional `thread_ts` | Posts as the agent: `message_id`, `conversation_id`, `thread_ts`. Needs `chat:write`. No `@channel` or `@here`. |
 | `set_status` | Required `conversation_id`, `state` (`working` or `idle`); optional `thread_ts` | People see the agent typing in the thread for 2 minutes, or until `idle` or its next message. Needs `chat:write`. |
 
 An event has `event_id` (`Ev<id>`), `type` (`app_mention` in a channel, `message` in a DM or a reply in a thread where

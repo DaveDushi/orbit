@@ -233,7 +233,7 @@ async fn post(
             Ok(Ok(written.value))
         }
         Err(ChatError::Unavailable(error)) => Err(error),
-        Err(ChatError::TooLong) => Ok(Err("Not sent: the message is too long.")),
+        Err(ChatError::TooLong { .. }) => Ok(Err("Not sent: the message is too long.")),
         Err(ChatError::Forbidden(reason)) => Ok(Err(reason)),
         Err(error) => {
             tracing::warn!(%error, "scheduled message");

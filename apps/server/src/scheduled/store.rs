@@ -21,7 +21,6 @@ pub const MAX_SCHEDULED_PER_USER: i64 = 100;
 pub const MAX_AHEAD_MS: i64 = 366 * 24 * 60 * 60 * 1000;
 pub const NAME_MAX_CHARS: usize = 80;
 pub const PROMPT_MAX_CHARS: usize = 4000;
-pub const BODY_MAX_CHARS: usize = 4000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScheduledError {
@@ -622,6 +621,17 @@ impl Store {
         Self { database }
     }
 
+    /// The most characters a scheduled message or reminder can have: the chat message limit (Admin → Limits).
+    async fn body_max_chars(&self) -> Result<usize, ScheduledError> {
+        Ok(
+            crate::repositories::instance_settings::InstanceSettingsRepository::new(
+                self.database.clone(),
+            )
+            .chat_message_max_chars()
+            .await?,
+        )
+    }
+
     /// Own routines; every routine of the workspace for those who manage routines.
     pub async fn list_routines(
         &self,
@@ -1050,9 +1060,9 @@ impl Store {
     ) -> Result<ScheduledRecord, ScheduledError> {
         let body = clean_text(
             &input.body,
-            BODY_MAX_CHARS,
+            self.body_max_chars().await?,
             "Write the message.",
-            "The message can have at most 4,000 characters.",
+            "The message is longer than the chat message limit (Admin → Limits).",
         )?;
         let mut tx = self.database.immediate_transaction().await?;
         member(&mut tx, workspace_id, user_id).await?;
@@ -1133,9 +1143,9 @@ impl Store {
     ) -> Result<Preview<NewScheduled>, ScheduledError> {
         let body = clean_text(
             &input.body,
-            BODY_MAX_CHARS,
+            self.body_max_chars().await?,
             "Write the message.",
-            "The message can have at most 4,000 characters.",
+            "The message is longer than the chat message limit (Admin → Limits).",
         )?;
         let mut conn = self.database.pool().acquire().await?;
         member(&mut conn, workspace_id, user_id).await?;
@@ -1180,15 +1190,17 @@ impl Store {
         change: ScheduledChange,
         now: TimestampMillis,
     ) -> Result<ScheduledRecord, ScheduledError> {
+        // Read before the write transaction: the limit is another table's row.
+        let body_max_chars = self.body_max_chars().await?;
         let mut tx = self.database.immediate_transaction().await?;
         member(&mut tx, workspace_id, user_id).await?;
         let current = load_scheduled(&mut tx, workspace_id, user_id, id).await?;
         let body = match change.body {
             Some(body) => clean_text(
                 &body,
-                BODY_MAX_CHARS,
+                body_max_chars,
                 "Write the message.",
-                "The message can have at most 4,000 characters.",
+                "The message is longer than the chat message limit (Admin → Limits).",
             )?,
             None => current.body,
         };

@@ -18388,7 +18388,7 @@
         "tags": [
           "crate::workspace_routes"
         ],
-        "summary": "Saves the limits of a shared installation; `null` or 0 is unlimited. A lower limit refuses new workspaces and\nuploads only: nothing that exists is removed.",
+        "summary": "Saves the limits of a shared installation; `null` or 0 is unlimited. A lower limit refuses new workspaces,\nuploads and chat messages only: nothing that exists is removed or cut.",
         "operationId": "save_limits",
         "parameters": [
           {
@@ -18405,7 +18405,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LimitsView"
+                "$ref": "#/components/schemas/LimitsBody"
               }
             }
           },
@@ -25036,6 +25036,115 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "internal_error or another documented stable code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/image": {
+      "get": {
+        "tags": [
+          "crate::chat_routes::links"
+        ],
+        "summary": "An image on another server, for a signed-in user: the outside images of messages, pages, comments and link\ncards load through Orbit, so the other server sees Orbit's address, not the reader's, and gets no cookie and\nno `Referer`. Nothing is stored. Public targets only on every hop (at most 3 redirects), at most 5 MB and\n10 s, PNG/JPEG/GIF/WebP/AVIF only (sniffed from the bytes); at most 6 fetches at once for one user and the\nAdmin → Limits number for the server.",
+        "operationId": "get_content_image",
+        "parameters": [
+          {
+            "name": "u",
+            "in": "query",
+            "description": "An absolute `http(s)` image URL on another server.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Orbit-Contract",
+            "in": "header",
+            "description": "Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentImageBytes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_proxy_headers",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "contract_mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProblem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "image_unavailable: not a public http(s) URL, not an allowed image, too large, or the other server failed"
           },
           "default": {
             "description": "internal_error or another documented stable code",
@@ -69496,12 +69605,19 @@
           "registration_open",
           "email_enabled",
           "passkeys_enabled",
-          "billing_enabled"
+          "billing_enabled",
+          "chat_message_max_chars"
         ],
         "properties": {
           "billing_enabled": {
             "type": "boolean",
             "description": "Orbit Cloud: workspaces need a subscription (Settings → Billing) to be writable."
+          },
+          "chat_message_max_chars": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most characters a chat message can have (Admin → Limits).",
+            "minimum": 0
           },
           "email_enabled": {
             "type": "boolean",
@@ -71216,7 +71332,7 @@
           },
           "body": {
             "type": "string",
-            "description": "Markdown source, at most 4000 characters. Mentions are tokens: `<@user_id>`,\n`<#conversation_id>`, `<!channel>`, `<!here>`."
+            "description": "Markdown source, at most the message limit (Admin → Limits, 20,000 characters by\ndefault; 422 `chat_message_too_long`). Mentions are tokens: `<@user_id>`,\n`<#conversation_id>`, `<!channel>`, `<!here>`."
           },
           "file_ids": {
             "type": "array",
@@ -72216,6 +72332,11 @@
             ]
           }
         }
+      },
+      "ContentImageBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "Image bytes in the API description."
       },
       "ContextElement": {
         "oneOf": [
@@ -74443,7 +74564,7 @@
               "string",
               "null"
             ],
-            "description": "Slack mrkdwn or Markdown; mentions are tokens: `<@user_id>`, `<#channel_id>`,\n`<!channel>`, `<!here>`. Longer than 4000 characters, it is cut. With `blocks` or\n`attachments` it is the plain text for notifications and search, and may be left out."
+            "description": "Slack mrkdwn or Markdown; mentions are tokens: `<@user_id>`, `<#channel_id>`,\n`<!channel>`, `<!here>`. Longer than the message limit (Admin → Limits, 20,000 characters\nby default), it is cut. With `blocks` or `attachments` it is the plain text for\nnotifications and search, and may be left out."
           },
           "thread_ts": {
             "type": [
@@ -74981,10 +75102,69 @@
           "timeline"
         ]
       },
+      "LimitsBody": {
+        "type": "object",
+        "description": "New limits for a shared installation. `null` or 0 is unlimited.",
+        "properties": {
+          "chat_message_max_chars": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The most characters a new or edited chat message can have: 100–40000. Omitted: unchanged. A lower limit\ndoes not change existing messages; it applies when one is edited.",
+            "minimum": 0
+          },
+          "image_proxy_fetches": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Outside images that one server loads at once: 1–256. Omitted: unchanged.",
+            "minimum": 0
+          },
+          "max_owned_workspaces": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Workspaces (not in the trash) one account may own. Instance admins are not limited.",
+            "minimum": 0
+          },
+          "workspace_storage_quota_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes of files one workspace may store.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "LimitsView": {
         "type": "object",
         "description": "Limits for a shared installation. `null` is unlimited.",
+        "required": [
+          "image_proxy_fetches",
+          "chat_message_max_chars"
+        ],
         "properties": {
+          "chat_message_max_chars": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most characters a new or edited chat message can have. Existing messages keep their text.",
+            "minimum": 0
+          },
+          "image_proxy_fetches": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Outside images (1–256) that one server loads at once through Orbit (`GET /api/v1/image`). More wait, up\nto 10 seconds; one user has at most 6 at once.",
+            "minimum": 0
+          },
           "max_owned_workspaces": {
             "type": [
               "integer",
@@ -75003,8 +75183,7 @@
             "description": "Bytes of files one workspace may store: attachments, page and chat files, emoji and stickers. A file is\ncounted once per workspace, however often it is attached.",
             "minimum": 0
           }
-        },
-        "additionalProperties": false
+        }
       },
       "LinkDocBody": {
         "type": "object",

@@ -43,6 +43,7 @@ import type {
   InstanceSettingsView,
   JobLimitsBody,
   JobLimitView,
+  LimitsBody,
   LimitsView,
   PageAuditEvent,
   RecoveryLink,
@@ -177,7 +178,7 @@ export async function sendTestEmail(client: OrbitClient): Promise<void> {
   await sendTestEmailRequest({ client, throwOnError: true })
 }
 
-export async function saveLimits(client: OrbitClient, body: LimitsView): Promise<InstanceSettingsView> {
+export async function saveLimits(client: OrbitClient, body: LimitsBody): Promise<InstanceSettingsView> {
   return (await saveLimitsRequest({ client, body, throwOnError: true })).data
 }
 
@@ -318,20 +319,41 @@ export function parseLimit(value: string, scale = 1): number | null | undefined 
   return number === 0 ? null : Math.round(number * scale)
 }
 
-/** The Limits form's fields: workspaces per account, and storage per workspace in GB. */
-export function limitsDraft(limits: LimitsView): { workspaces: string; storageGb: string } {
+export const CHAT_CHARS_MIN = 100
+export const CHAT_CHARS_MAX = 40_000
+export const IMAGE_FETCHES_MAX = 256
+
+export interface LimitsDraft {
+  workspaces: string
+  storageGb: string
+  chatChars: string
+  imageFetches: string
+}
+
+/** The Limits form's fields: workspaces per account, storage per workspace in GB, chat message length and outside images at once. */
+export function limitsDraft(limits: LimitsView): LimitsDraft {
   return {
     workspaces: limits.max_owned_workspaces ? String(limits.max_owned_workspaces) : '',
     storageGb: limits.workspace_storage_quota_bytes ? String(limits.workspace_storage_quota_bytes / BYTES_PER_GB) : '',
+    chatChars: String(limits.chat_message_max_chars),
+    imageFetches: String(limits.image_proxy_fetches),
   }
 }
 
-/** What the Limits form saves, or `null` when a field is not a number. */
-export function limitsBody(draft: { workspaces: string; storageGb: string }): LimitsView | null {
+/** A whole number in `min`–`max`, or `undefined`. */
+function inRange(value: string, min: number, max: number): number | undefined {
+  const number = Number(value)
+  return value.trim() !== '' && Number.isInteger(number) && number >= min && number <= max ? number : undefined
+}
+
+/** What the Limits form saves, or `null` when a field is not valid (the chat length and image count always have a limit). */
+export function limitsBody(draft: LimitsDraft): LimitsBody | null {
   const workspaces = parseLimit(draft.workspaces)
   const storage = parseLimit(draft.storageGb, BYTES_PER_GB)
-  if (workspaces === undefined || storage === undefined) return null
-  return { max_owned_workspaces: workspaces, workspace_storage_quota_bytes: storage }
+  const chat = inRange(draft.chatChars, CHAT_CHARS_MIN, CHAT_CHARS_MAX)
+  const images = inRange(draft.imageFetches, 1, IMAGE_FETCHES_MAX)
+  if (workspaces === undefined || storage === undefined || chat === undefined || images === undefined) return null
+  return { max_owned_workspaces: workspaces, workspace_storage_quota_bytes: storage, chat_message_max_chars: chat, image_proxy_fetches: images }
 }
 
 export interface S3Draft {

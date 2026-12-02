@@ -7,7 +7,7 @@ const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
 
 const STORAGE = { s3: null, attachments_in_s3: false, backups_in_s3: false, backup_schedule: 'off', s3_keep_deleted_days: 40, checking: false, files_to_move: 0, move_error: null }
-const LIMITS = { max_owned_workspaces: 10, workspace_storage_quota_bytes: 5_000_000_000 }
+const LIMITS = { max_owned_workspaces: 10, workspace_storage_quota_bytes: 5_000_000_000, image_proxy_fetches: 32, chat_message_max_chars: 20_000 }
 
 test('registration needs a mail server', async () => {
   globalThis.fetch = (async () => Response.json({ registration_open: false, smtp: null, storage: STORAGE, limits: LIMITS })) as unknown as typeof fetch

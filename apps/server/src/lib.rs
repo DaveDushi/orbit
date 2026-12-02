@@ -22,6 +22,7 @@ pub mod file_content;
 pub mod file_parse;
 pub mod github_comments;
 pub mod image_compression;
+pub mod image_proxy;
 pub mod import_routes;
 pub mod improvements;
 pub mod integration_routes;

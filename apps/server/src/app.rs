@@ -84,6 +84,8 @@ pub struct App {
     production_services: Option<ProductionServices>,
     /// Set when the server stops: readiness fails, so a load balancer takes it out.
     draining: Arc<AtomicBool>,
+    /// Loads outside images for `/api/v1/image`; its limit follows Admin → Limits.
+    image_proxy: Arc<crate::image_proxy::ImageProxy>,
 }
 
 struct ProductionServices {
@@ -359,6 +361,7 @@ impl App {
             .map_err(AppError::Config)?,
         );
         let scheduled = agent.clone();
+        let image_proxy = Arc::new(crate::image_proxy::ImageProxy::new());
         let chat = ChatState::new(
             Arc::clone(&identity),
             attachment_state.uploads.clone(),
@@ -367,6 +370,7 @@ impl App {
         .with_drive(drive.clone())
         .with_public_origin(config.http.hooks_origin())
         .with_mailer(mailer.clone())
+        .with_image_proxy(Arc::clone(&image_proxy))
         .with_interactivity(
             app_key,
             config.environment == orbit_platform::EnvironmentMode::Development,
@@ -552,6 +556,7 @@ impl App {
             agent: scheduled,
             production_services: Some(production_services),
             draining,
+            image_proxy,
         })
     }
 
@@ -698,6 +703,14 @@ impl App {
             &mut services,
             "routines and scheduled messages",
             crate::scheduled::run_service(agent, token),
+        );
+        let database = self.database.clone();
+        let image_proxy = Arc::clone(&self.image_proxy);
+        let token = service_shutdown.clone();
+        spawn_service(
+            &mut services,
+            "image proxy limit",
+            follow_image_proxy_limit(database, image_proxy, token),
         );
         let agent = self.agent.clone();
         let token = service_shutdown.clone();
@@ -1264,6 +1277,27 @@ async fn run_scheduler_service(
                 tracing::warn!(%error, "scheduler: the database is busy; retrying on the next round");
             }
             Some(Err(error)) => return Err(error.to_string()),
+        }
+        tokio::select! {
+            () = shutdown.cancelled() => return Ok(()),
+            () = tokio::time::sleep(Duration::from_secs(60)) => {}
+        }
+    }
+}
+
+/// Applies the saved image proxy limit (Admin → Limits) now and every minute, so a change reaches every server
+/// without a restart. A failed read keeps the current limit until the next round.
+async fn follow_image_proxy_limit(
+    database: Database,
+    proxy: Arc<crate::image_proxy::ImageProxy>,
+    shutdown: CancellationToken,
+) -> Result<(), String> {
+    let settings =
+        crate::repositories::instance_settings::InstanceSettingsRepository::new(database);
+    loop {
+        match settings.limits().await {
+            Ok(limits) => proxy.set_max_fetches(limits.image_proxy_fetches as usize),
+            Err(error) => tracing::warn!(%error, "the image proxy limit could not be read"),
         }
         tokio::select! {
             () = shutdown.cancelled() => return Ok(()),

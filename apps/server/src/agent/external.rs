@@ -1071,7 +1071,8 @@ struct WaitArgs {
 struct SendArgs {
     /// The conversation_id of the event (or another conversation on your card).
     conversation_id: String,
-    /// Markdown, at most 4,000 characters. Mention people as <@user_id>. No @channel or @here.
+    /// Markdown, at most the chat message limit (Admin → Limits, 20,000 characters by default). Mention people as
+    /// <@user_id>. No @channel or @here.
     text: String,
     /// Reply in this thread: the event's thread_ts. Leave out for the main list.
     thread_ts: Option<String>,
@@ -1535,7 +1536,10 @@ async fn send(
             return Err(ErrorData::internal_error("Service is unavailable", None));
         }
         Ok(Err(ChatError::Invalid { field: "body" })) => {
-            return text_error("text must be 1 to 4,000 characters");
+            return text_error("text must not be empty");
+        }
+        Ok(Err(ChatError::TooLong { max })) => {
+            return text_error(&format!("text must be at most {max} characters"));
         }
         Ok(Err(error)) => {
             tracing::debug!(%error, "external agent message refused");
