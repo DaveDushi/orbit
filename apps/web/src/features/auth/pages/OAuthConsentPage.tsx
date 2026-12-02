@@ -9,6 +9,7 @@ import { LoadingScreen } from '@/components/common/LoadingScreen'
 import { WorkspaceLogo } from '@/components/common/WorkspaceLogo'
 import { AccessPicker, ProjectPicker, type ScopeResource } from '@/components/common/ScopeAccess'
 import { AuthBrand, AuthCard } from '@/features/auth/components/AuthForm'
+import { loginPath } from '@/features/auth/returnTo'
 import { currentUserQueryOptions } from '@/features/auth/api'
 import { createApiClient } from '@/api/client'
 import { oauthRequest, type ConsentAgent, type OAuthConsent } from '@/features/auth/oauth'
@@ -91,7 +92,7 @@ export function OAuthConsentPage() {
     <p role="status" className="text-sm text-muted-foreground">{copyState === 'copied' ? 'Callback URL copied.' : copyState === 'failed' ? 'Could not copy. Select the URL above and copy it manually.' : 'Keep this page open until the terminal confirms the result.'}</p>
   </div></AuthCard>
   if (user.isPending) return <LoadingScreen />
-  if (user.data === null) return <Navigate to={`/login?return_to=${encodeURIComponent(`/oauth/consent?request=${request}`)}`} replace />
+  if (user.data === null) return <Navigate to={loginPath(`/oauth/consent?request=${request}`)} replace />
   const complete = chosen.length > 0 && chosen.every(({ id }) => pickOf(id).all || (pickOf(id).selected.length > 0 && pickOf(id).selected.length <= 100))
   return <AuthCard><div className="grid gap-5">
     <AuthBrand />

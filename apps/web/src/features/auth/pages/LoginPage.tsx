@@ -9,7 +9,8 @@ import { initialLoginValues } from '@/features/auth/authState'
 import { AuthForm, AuthInput } from '@/features/auth/components/AuthForm'
 import { isPasskeyCancel, passkeysSupported } from '@/features/auth/passkey'
 
-import { appSignInDestination, oauthLoginDestination } from '@/features/auth/oauth'
+import { appSignInDestination } from '@/features/auth/oauth'
+import { loginDestination } from '@/features/auth/returnTo'
 
 export function LoginPage() {
   const [params] = useSearchParams()
@@ -29,7 +30,7 @@ export function LoginPage() {
   const signedIn = () => {
     const appSignIn = appSignInDestination(params.get('return_to'))
     if (appSignIn) window.location.replace(appSignIn)
-    else void navigate(oauthLoginDestination(params.get('return_to')), { replace: true })
+    else void navigate(loginDestination(params.get('return_to')), { replace: true })
   }
 
   const backToPassword = (error: Error | null = null) => {
