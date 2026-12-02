@@ -3,7 +3,7 @@ import { Modal, Platform, Pressable, ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useTheme } from '../../theme'
-import { Button, Icon, type IconName, KeyboardSheetRoot, KeyboardView, SafeAreaView, Text } from '../../ui'
+import { BottomSheet, Button, Icon, type IconName, KeyboardSheetRoot, KeyboardView, SafeAreaView, Text } from '../../ui'
 
 export interface SheetItem {
   key: string
@@ -24,42 +24,36 @@ export function ActionSheet({ visible, title, header, items, onClose }: { visibl
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} className="flex-1 bg-foreground/40 dark:bg-black/40" />
-      <View
-        accessibilityViewIsModal
-        className="max-h-[80%] bg-popover rounded-t-[12px] border-t border-border p-2" style={{ paddingBottom: Math.max(8, insets.bottom) }}
-      >
-        {title ? (
-          <Text numberOfLines={1} className="font-noto-semibold text-[13px] px-3 pt-1 pb-2 text-muted-foreground">
-            {title}
-          </Text>
-        ) : null}
-        {header}
-        <ScrollView bounces={false}>
-          <View className={`${header ? 'pt-1' : 'pt-0'}`}>
-            {items.map((item) => (
-              <Pressable
-                key={item.key}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                accessibilityState={{ disabled: item.disabled, selected: item.selected }}
-                disabled={item.disabled}
-                onPress={() => {
-                  onClose()
-                  item.onPress()
-                }}
-                className={`h-11 flex-row items-center gap-3 px-3 rounded-md active:bg-muted ${item.disabled ? 'opacity-50' : 'opacity-100'}`}
-              >
-                {item.icon ? <Icon name={item.icon} size={20} color={item.destructive ? colors.destructive : colors.foreground} /> : null}
-                <Text className={`text-[14px] flex-1 ${item.destructive ? 'text-destructive' : 'text-popover-foreground'}`}>{item.label}</Text>
-                {item.selected ? <Icon name="check" size={18} color={colors.primary} /> : null}
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
-      </View>
-    </Modal>
+    <BottomSheet visible={visible} onClose={onClose} className="bg-popover rounded-t-[12px] border-t border-border p-2" style={{ paddingBottom: Math.max(8, insets.bottom) }}>
+      {title ? (
+        <Text numberOfLines={1} className="font-noto-semibold text-[13px] px-3 pt-1 pb-2 text-muted-foreground">
+          {title}
+        </Text>
+      ) : null}
+      {header}
+      <ScrollView bounces={false}>
+        <View className={`${header ? 'pt-1' : 'pt-0'}`}>
+          {items.map((item) => (
+            <Pressable
+              key={item.key}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+              accessibilityState={{ disabled: item.disabled, selected: item.selected }}
+              disabled={item.disabled}
+              onPress={() => {
+                onClose()
+                item.onPress()
+              }}
+              className={`h-11 flex-row items-center gap-3 px-3 rounded-md active:bg-muted ${item.disabled ? 'opacity-50' : 'opacity-100'}`}
+            >
+              {item.icon ? <Icon name={item.icon} size={20} color={item.destructive ? colors.destructive : colors.foreground} /> : null}
+              <Text className={`text-[14px] flex-1 ${item.destructive ? 'text-destructive' : 'text-popover-foreground'}`}>{item.label}</Text>
+              {item.selected ? <Icon name="check" size={18} color={colors.primary} /> : null}
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+    </BottomSheet>
   )
 }
 

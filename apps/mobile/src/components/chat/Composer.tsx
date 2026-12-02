@@ -263,12 +263,12 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
   const mention = useMentionField({ text: draft, setText: setDraft, ...state.mentions })
   const focused = mention.focused
   const input = useRef<TextInputInstance>(null)
-  // Reply and Edit open the keyboard. They run from the message's action sheet, so wait until it has closed: iOS
-  // drops a focus while a Modal is still on screen.
+  // Reply and Edit open the keyboard. They run from the message's action sheet, so wait until it has slid away (180ms):
+  // iOS drops a focus while a Modal is still on screen, and the web's Modal takes the focus back.
   const target = mode.kind === 'edit' ? mode.message.id : mode.replyTo?.id
   useEffect(() => {
     if (!target) return
-    const timer = setTimeout(() => input.current?.focus(), Platform.OS === 'web' ? 0 : 350)
+    const timer = setTimeout(() => input.current?.focus(), 350)
     return () => clearTimeout(timer)
   }, [target])
   const append = (text: string) => setDraft(`${draft}${draft && !draft.endsWith(' ') ? ' ' : ''}${text}`)
