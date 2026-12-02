@@ -124,12 +124,12 @@ export function TaskRow({ task, statuses, labels, users, assignees, project, mil
       {has('status') ? <StatusPicker task={task} statuses={statuses} onRequestDuplicate={() => onRequestDuplicate(task)} /> : null}
       {!has('id') && task.blocked ? <BlockedIndicator /> : null}
       {showParent && task.parent ? (
-        <span className="flex min-w-32 flex-1 items-center gap-1.5 text-[13px]">
+        <span className="flex min-w-32 flex-1 items-center gap-1.5 text-[0.8125rem]">
           <Tip label={`Open ${refIdentifier(task.parent)}`}>
             <Button
               type="button"
               variant="link"
-              className="h-auto max-w-[40%] shrink justify-start p-0 text-[13px] font-normal text-muted-foreground hover:text-foreground"
+              className="h-auto max-w-[40%] shrink justify-start p-0 text-[0.8125rem] font-normal text-muted-foreground hover:text-foreground"
               onClick={(event) => {
                 event.stopPropagation()
                 onOpen(task.parent!.id)
@@ -142,7 +142,7 @@ export function TaskRow({ task, statuses, labels, users, assignees, project, mil
           <span className="min-w-0 flex-1 truncate font-medium"><LinkifiedText text={task.title || 'Untitled'} /></span>
         </span>
       ) : (
-        <span className="min-w-32 flex-1 truncate text-[13px] font-medium"><LinkifiedText text={task.title || 'Untitled'} /></span>
+        <span className="min-w-32 flex-1 truncate text-[0.8125rem] font-medium"><LinkifiedText text={task.title || 'Untitled'} /></span>
       )}
       {has('labels') && task.labels.length > 0 ? (
         // capped and shrinkable, so many or long labels never widen the row or move the columns after it

@@ -174,9 +174,9 @@ function SignInCard({ name, url, reason, popupBlocked, onSignIn, onReload, onSho
   return (
     <div data-slot="app-sign-in-card" className="absolute inset-0 z-10 grid place-items-center bg-background/35 p-4">
       <div role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-reason`} className="w-full max-w-[360px] rounded-xl border bg-card p-5 text-center text-card-foreground shadow-xl">
-        <h2 id={`${id}-title`} className="m-0 text-[15px] font-semibold">Sign in to {name}</h2>
-        <p id={`${id}-reason`} className="m-0 mt-1.5 text-[13px] text-muted-foreground">{CARD_REASONS[reason](name)}</p>
-        {popupBlocked ? <p role="alert" className="m-0 mt-2 text-[13px] text-destructive">Your browser blocked the sign-in window. Allow pop-ups for Orbit, then try again.</p> : null}
+        <h2 id={`${id}-title`} className="m-0 text-[0.9375rem] font-semibold">Sign in to {name}</h2>
+        <p id={`${id}-reason`} className="m-0 mt-1.5 text-[0.8125rem] text-muted-foreground">{CARD_REASONS[reason](name)}</p>
+        {popupBlocked ? <p role="alert" className="m-0 mt-2 text-[0.8125rem] text-destructive">Your browser blocked the sign-in window. Allow pop-ups for Orbit, then try again.</p> : null}
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <Button type="button" onClick={onSignIn}>Sign in to app</Button>
           <Button variant="outline" nativeButton={false} render={<a href={url} target="_blank" rel="noopener noreferrer" />}>Open in a new tab</Button>

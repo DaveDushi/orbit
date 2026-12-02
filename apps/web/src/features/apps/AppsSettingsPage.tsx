@@ -70,7 +70,7 @@ function AppList({ items, canSignIn, onSecret }: { items: ManagedApp[]; canSignI
               <Link to={`/settings/apps/${app.id}`} aria-label={`Settings of ${app.name}`} className="flex min-w-0 flex-1 items-center gap-3 outline-none hover:opacity-80 focus-visible:underline">
                 <RowIcon>{createElement(appIcon(app.icon))}</RowIcon>
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-medium text-foreground">{app.name}</span>
+                  <span className="truncate text-[0.8125rem] font-medium text-foreground">{app.name}</span>
                   <span className="truncate text-xs text-muted-foreground/70">{app.url}</span>
                 </span>
               </Link>
@@ -151,7 +151,7 @@ function Copyable({ label, value }: { label: string; value: string }) {
     <SettingsRow className="flex-nowrap">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-xs text-muted-foreground/70">{label}</span>
-        <code className="text-[13px] [overflow-wrap:anywhere] text-foreground">{value}</code>
+        <code className="text-[0.8125rem] [overflow-wrap:anywhere] text-foreground">{value}</code>
       </div>
       <Button variant="ghost" size="icon" type="button" aria-label={`Copy ${label}`} onClick={() => {
         void navigator.clipboard.writeText(value).then(() => toast('Copied'))

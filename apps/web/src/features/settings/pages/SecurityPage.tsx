@@ -79,7 +79,7 @@ function AuthenticatorCard() {
         <SettingsRow className="flex-nowrap">
           <RowIcon><Mobile /></RowIcon>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+            <span className="flex items-center gap-2 text-[0.8125rem] font-medium text-foreground">
               Two-factor sign-in
               {enabled ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}
             </span>
@@ -270,7 +270,7 @@ function RecoveryCodesStep({ codes, title, onDone }: { codes: string[]; title: s
           Save these recovery codes somewhere safe. Each one signs you in once if you lose your authenticator app. They are shown only now.
         </DialogDescription>
       </DialogHeader>
-      <ul aria-label="Recovery codes" className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg bg-muted p-4 font-mono text-[13px] text-foreground">
+      <ul aria-label="Recovery codes" className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg bg-muted p-4 font-mono text-[0.8125rem] text-foreground">
         {codes.map((code) => <li key={code}>{code}</li>)}
       </ul>
       <DialogFooter>
@@ -328,18 +328,18 @@ function PasskeysCard() {
       flush
     >
       <div className="flex flex-col divide-y">
-        {options.data && !available ? <SettingsRow className="text-[13px] text-muted-foreground">Passkeys need Orbit to be opened at a domain name.</SettingsRow> : null}
-        {available && !supported ? <SettingsRow className="text-[13px] text-muted-foreground">This browser does not support passkeys.</SettingsRow> : null}
-        {!adding && add.isPending ? <SettingsRow role="status" className="text-[13px] text-muted-foreground">Confirm the new passkey in your browser…</SettingsRow> : null}
-        {addError ? <SettingsRow role="alert" className="text-[13px] text-destructive">{addError}</SettingsRow> : null}
+        {options.data && !available ? <SettingsRow className="text-[0.8125rem] text-muted-foreground">Passkeys need Orbit to be opened at a domain name.</SettingsRow> : null}
+        {available && !supported ? <SettingsRow className="text-[0.8125rem] text-muted-foreground">This browser does not support passkeys.</SettingsRow> : null}
+        {!adding && add.isPending ? <SettingsRow role="status" className="text-[0.8125rem] text-muted-foreground">Confirm the new passkey in your browser…</SettingsRow> : null}
+        {addError ? <SettingsRow role="alert" className="text-[0.8125rem] text-destructive">{addError}</SettingsRow> : null}
         {passkeys.isPending ? <SettingsRow><LoadingText>Loading passkeys…</LoadingText></SettingsRow> : null}
         {passkeys.isError ? <SettingsRow role="alert">Passkeys could not be loaded. <Button variant="ghost" onClick={() => void passkeys.refetch()}>Retry</Button></SettingsRow> : null}
-        {passkeys.isSuccess && list.length === 0 && available ? <SettingsRow className="text-[13px] text-muted-foreground">No passkeys yet.</SettingsRow> : null}
+        {passkeys.isSuccess && list.length === 0 && available ? <SettingsRow className="text-[0.8125rem] text-muted-foreground">No passkeys yet.</SettingsRow> : null}
         {list.map((passkey) => (
           <SettingsRow key={passkey.id} className="flex-nowrap" data-passkey={passkey.id}>
             <RowIcon><FingerScan /></RowIcon>
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-[13px] font-medium text-foreground">{passkey.name}</span>
+              <span className="truncate text-[0.8125rem] font-medium text-foreground">{passkey.name}</span>
               <span className="text-xs text-muted-foreground/70">
                 Added {ago(passkey.created_at)} · {passkey.last_used_at ? `Last used ${ago(passkey.last_used_at)}` : 'Never used'}
               </span>
@@ -381,7 +381,7 @@ function AddPasskeyDialog({ add, onAdd, onClose }: { add: ReturnType<typeof useA
             </Field>
             <PasswordField value={password} onChange={setPassword} />
           </FieldGroup>
-          {error ? <p role="alert" className="text-[13px] text-destructive">{error}</p> : null}
+          {error ? <p role="alert" className="text-[0.8125rem] text-destructive">{error}</p> : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={add.isPending || !password || !name.trim()}>{add.isPending ? 'Checking…' : 'Add passkey'}</Button>

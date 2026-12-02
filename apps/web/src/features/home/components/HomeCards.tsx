@@ -35,7 +35,7 @@ function CardRow({ className, ...props }: ComponentProps<typeof Link>) {
 }
 
 function CardEmpty({ children }: { children: ReactNode }) {
-  return <div data-slot="card-empty" className="p-4 text-[13px] text-muted-foreground/70">{children}</div>
+  return <div data-slot="card-empty" className="p-4 text-[0.8125rem] text-muted-foreground/70">{children}</div>
 }
 
 /** Quiet trailing detail of a row (identifier, time). */
@@ -88,7 +88,7 @@ function TasksCard({ card, limit }: { card: string; limit: number }) {
     <CardRow key={task.id} to={taskPath(task)}>
       <TaskStatusIcon status={statuses.data.find((status) => status.id === task.statusId)} />
       <RowMeta>{task.identifier}</RowMeta>
-      <span className="flex-1 truncate text-[13px]">{task.title}</span>
+      <span className="flex-1 truncate text-[0.8125rem]">{task.title}</span>
       {task.dueAt ? <RowMeta className={cn(dueLabel(task.dueAt, now) === 'Overdue' && 'text-destructive')}>{dueLabel(task.dueAt, now)}</RowMeta> : null}
     </CardRow>
   ))
@@ -105,7 +105,7 @@ function NotificationRows({ notifications, icon: Icon }: { notifications: Notifi
     return (
       <CardRow key={notification.id} to={notificationTarget(notification) ?? '/inbox'}>
         <Icon className="size-4 shrink-0 text-muted-foreground/70" />
-        <span className="flex-1 truncate text-[13px]">{notificationCopy(notification, page?.title, actor?.name).title}</span>
+        <span className="flex-1 truncate text-[0.8125rem]">{notificationCopy(notification, page?.title, actor?.name).title}</span>
         <RowMeta>{relativeTime(notification.created_at)}</RowMeta>
       </CardRow>
     )
@@ -141,7 +141,7 @@ function UnreadChatCard({ limit }: { limit: number }) {
   return unread.map(({ conversation, state }) => (
     <CardRow key={conversation.id} to={`/chat/${conversation.id}`}>
       <MessageText className="size-4 shrink-0 text-muted-foreground/70" />
-      <span className="flex-1 truncate text-[13px]">
+      <span className="flex-1 truncate text-[0.8125rem]">
         {conversation.kind === 'dm' ? '' : '#'}
         {conversationTitle(conversation, members, currentUserId ?? '')}
       </span>
@@ -159,7 +159,7 @@ function RecentDocsCard({ limit }: { limit: number }) {
   return recent.map((page) => (
     <CardRow key={page.id} to={`/docs/${page.id}`}>
       {page.icon ? <Emoji value={page.icon} /> : <FileText className="size-4 shrink-0 text-muted-foreground/70" />}
-      <span className="flex-1 truncate text-[13px]">{page.title.trim() || 'Untitled'}</span>
+      <span className="flex-1 truncate text-[0.8125rem]">{page.title.trim() || 'Untitled'}</span>
       <RowMeta>{relativeTime(page.updated_at)}</RowMeta>
     </CardRow>
   ))
@@ -180,7 +180,7 @@ function RecentFilesCard({ limit }: { limit: number }) {
   return recent.map((node) => (
     <CardRow key={node.id} to={node.parent_id ? `/drive/${node.parent_id}` : '/drive'}>
       <Folder2 className="size-4 shrink-0 text-muted-foreground/70" />
-      <span className="flex-1 truncate text-[13px]">{node.name}</span>
+      <span className="flex-1 truncate text-[0.8125rem]">{node.name}</span>
       <RowMeta>{relativeTime(node.updated_at)}</RowMeta>
     </CardRow>
   ))
@@ -196,7 +196,7 @@ function RoutinesCard({ limit }: { limit: number }) {
   return rows.map((routine) => (
     <CardRow key={routine.id} to="/settings/agentic/routines">
       <Repeat className="size-4 shrink-0 text-muted-foreground/70" />
-      <span className="flex-1 truncate text-[13px]">{routine.name}</span>
+      <span className="flex-1 truncate text-[0.8125rem]">{routine.name}</span>
       <RowMeta>
         {routine.status === 'paused' || routine.next_run_at === null
           ? 'Paused'

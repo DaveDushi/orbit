@@ -110,7 +110,7 @@ export function MemoryPage() {
             return (
               <SettingsRow key={memory.position} className="flex-nowrap items-start">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <p className="text-[13px] break-words text-foreground">{memory.body}</p>
+                  <p className="text-[0.8125rem] break-words text-foreground">{memory.body}</p>
                   <p className="text-xs text-muted-foreground/70">
                     #{memory.position} · {memory.author_name ?? 'Former member'} · {relativeTime(memory.created_at)}
                     {source ? (
@@ -146,7 +146,7 @@ export function MemoryPage() {
             {summaries.map((line: AgentMemoryLine) => (
               <SettingsRow key={`${line.lo}-${line.hi}`} className="flex-nowrap items-start">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <p className="text-[13px] break-words text-foreground">{line.body}</p>
+                  <p className="text-[0.8125rem] break-words text-foreground">{line.body}</p>
                   <p className="text-xs text-muted-foreground/70">Memories #{line.lo}–#{line.hi}</p>
                 </div>
                 {canDelete ? (

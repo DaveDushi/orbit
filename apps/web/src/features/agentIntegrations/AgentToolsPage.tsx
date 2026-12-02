@@ -110,7 +110,7 @@ export function AgentToolsPage() {
 /** Fields that most tools do not need. Collapsed fields stay in the form, so they keep their values and are still sent. */
 function Advanced({ fields, className, children, ...props }: ComponentProps<'details'> & { fields: string }) {
   return <details className={cn('min-w-0', className)} {...props}>
-    <summary className="cursor-pointer text-[13px] font-medium text-foreground select-none">Advanced <span className="font-normal text-muted-foreground">{fields}</span></summary>
+    <summary className="cursor-pointer text-[0.8125rem] font-medium text-foreground select-none">Advanced <span className="font-normal text-muted-foreground">{fields}</span></summary>
     <div className="mt-3">{children}</div>
   </details>
 }
@@ -289,7 +289,7 @@ function IntegrationRow({ integration }: { integration: AgentIntegration }) {
     <SettingsRow>
       <RowIcon>{integration.kind === 'mcp' ? <Category /> : <Code />}</RowIcon>
       <div className="flex min-w-48 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-foreground">{integration.name}<Badge variant="secondary">{integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'}</Badge></span>
+        <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-medium text-foreground">{integration.name}<Badge variant="secondary">{integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'}</Badge></span>
         <code className="truncate text-xs text-muted-foreground">{integration.url}</code>
         <span className="text-xs text-muted-foreground/70">{integrationStatus(integration)}</span>
         {signIn ? <span className={cn('text-xs', signIn.warning ? 'font-medium text-destructive' : 'text-muted-foreground')} role={signIn.warning ? 'alert' : undefined}>{signIn.text}</span> : null}
@@ -377,7 +377,7 @@ function IntegrationDetails({ integration }: { integration: AgentIntegration }) 
     </SettingsRow> : null}
     {integration.kind === 'http' ? <SettingsRow className="flex-nowrap">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[13px] font-medium text-foreground">Run GraphQL reads without approval</span>
+        <span className="text-[0.8125rem] font-medium text-foreground">Run GraphQL reads without approval</span>
         <span className="text-xs text-muted-foreground/70">Only one query at exactly the GraphQL path. Mutations and other POST paths still need a yes. Reads can return customer data to the agent and the thread.{integration.graphql_reads_enabled && !integration.allowed_methods.includes('POST') ? ' Allow POST above, or the agent cannot send them.' : ''}{integration.graphql_read_path ? '' : ' Set a GraphQL path under Advanced first.'}</span>
       </div>
       <Switch aria-label="Run GraphQL reads without approval" checked={integration.graphql_reads_enabled} disabled={update.isPending || !integration.graphql_read_path} onCheckedChange={(on) => save({ graphql_reads_enabled: on })} />
@@ -418,7 +418,7 @@ function IntegrationDetails({ integration }: { integration: AgentIntegration }) 
     {filtering && shown.length === 0 ? <SettingsRow className="text-muted-foreground">No tools match “{filter.trim()}”.</SettingsRow> : null}
     {shown.map((tool) => <SettingsRow className="flex-nowrap" key={tool.name}>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-foreground"><code>{tool.name}</code>{tool.read_only ? <Badge variant="secondary">Read-only</Badge> : <Badge variant="outline">Needs approval</Badge>}</span>
+        <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-medium text-foreground"><code>{tool.name}</code>{tool.read_only ? <Badge variant="secondary">Read-only</Badge> : <Badge variant="outline">Needs approval</Badge>}</span>
         {tool.description ? <span className="line-clamp-2 text-xs text-muted-foreground/70">{tool.description}</span> : null}
       </div>
       <Switch aria-label={`Allow ${tool.name}`} checked={tool.enabled} disabled={update.isPending} onCheckedChange={(on) => save({ enabled_tools: toggled(enabled, tool.name, on) })} />

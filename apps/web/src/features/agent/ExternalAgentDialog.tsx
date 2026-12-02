@@ -118,7 +118,7 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
                 <label key={channel.id} className="flex items-center gap-2 text-sm text-foreground">
                   <Checkbox checked={channelIds.includes(channel.id)} onCheckedChange={(on) => setChannelIds((list) => toggle(list, channel.id, on))} />
                   #{channel.name}
-                  {channel.kind === 'private' ? <span className="text-[11px] text-muted-foreground">private</span> : null}
+                  {channel.kind === 'private' ? <span className="text-[0.6875rem] text-muted-foreground">private</span> : null}
                 </label>
               ))}
             </div>
@@ -193,7 +193,7 @@ function Push({ agent }: { agent: AgentProfile }) {
   return (
     <div data-slot="external-agent-push" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] font-medium text-foreground">Signing secret</span>
+        <span className="text-[0.8125rem] font-medium text-foreground">Signing secret</span>
         <Button type="button" size="sm" variant="outline" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: false }, { onError: failed })}>Reveal</Button>
         <Button type="button" size="sm" variant="ghost" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: true }, { onSuccess: () => toast('New signing secret: pushes use it now.'), onError: failed })}>Rotate</Button>
         {card?.push_state ? <Badge variant={card.push_state === 'failing' ? 'destructive' : card.push_state === 'retrying' ? 'outline' : 'secondary'}>{PUSH_STATE_LABELS[card.push_state]}</Badge> : null}
@@ -202,7 +202,7 @@ function Push({ agent }: { agent: AgentProfile }) {
       <p className="text-xs text-muted-foreground">Check X-Orbit-Signature: v0= and the hex HMAC-SHA256 of v0:{'{timestamp}'}:{'{body}'} with this secret; refuse a timestamp older than 5 minutes. Use event_id to drop repeats.</p>
       {deliveries.length ? (
         <div className="flex flex-col gap-1">
-          <p className="text-[13px] font-medium text-foreground">Last pushes</p>
+          <p className="text-[0.8125rem] font-medium text-foreground">Last pushes</p>
           <ul data-slot="external-agent-deliveries" className="flex flex-col">
             {deliveries.map((delivery) => (
               <li key={`${delivery.event_id}-${delivery.attempt}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-xs not-last:border-b not-last:border-border">
@@ -238,7 +238,7 @@ function Connection({ agent }: { agent: AgentProfile }) {
         <span className="text-xs text-muted-foreground">{lastSeenLabel(card?.last_seen_at)}</span>
       </div>
       <div className="flex flex-col gap-1.5">
-        <p className="text-[13px] font-medium text-foreground">Connect with OAuth (Claude Code, Codex)</p>
+        <p className="text-[0.8125rem] font-medium text-foreground">Connect with OAuth (Claude Code, Codex)</p>
         <CodeBlock text={`claude mcp add --scope user --transport http ${server} ${url}`} />
         <p className="text-xs text-muted-foreground">
           Then in Claude Code: /mcp → Authenticate (or codex mcp add {server} --url {url} and codex mcp login {server}). On Orbit's page, an owner or admin chooses
@@ -246,7 +246,7 @@ function Connection({ agent }: { agent: AgentProfile }) {
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <p className="text-[13px] font-medium text-foreground">Agent token (for a server)</p>
+        <p className="text-[0.8125rem] font-medium text-foreground">Agent token (for a server)</p>
         <div className="flex flex-wrap items-center gap-2">
           <Select items={DAYS.map((value) => ({ value: String(value), label: `${value} days` }))} value={String(days)} onValueChange={(value) => setDays(Number(value) as (typeof DAYS)[number])}>
             <SelectTrigger className="w-32" aria-label="Token expiry"><SelectValue /></SelectTrigger>
@@ -279,7 +279,7 @@ function Connection({ agent }: { agent: AgentProfile }) {
       </div>
       {card?.connections.length ? (
         <div className="flex flex-col gap-1.5">
-          <p className="text-[13px] font-medium text-foreground">OAuth connections</p>
+          <p className="text-[0.8125rem] font-medium text-foreground">OAuth connections</p>
           <ul className="flex flex-col">
             {card.connections.map((connection) => (
               <li key={connection.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm not-last:border-b not-last:border-border">

@@ -387,7 +387,7 @@ export function DrivePage({ view }: { view?: 'trash' }) {
         }}
       >
         <PaneHeader className="flex-wrap">
-          <nav aria-label="Breadcrumbs" className="flex min-w-0 flex-1 items-center gap-1 text-[13px]">
+          <nav aria-label="Breadcrumbs" className="flex min-w-0 flex-1 items-center gap-1 text-[0.8125rem]">
             {searching ? (
               <PaneTitle render={<h1 />}>{title}</PaneTitle>
             ) : (
@@ -423,7 +423,7 @@ export function DrivePage({ view }: { view?: 'trash' }) {
         <div className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto border-b px-3 whitespace-nowrap">
           {selectedNodes.length > 0 ? (
             <>
-              <span className="shrink-0 text-[13px] font-medium">{selectedNodes.length} selected</span>
+              <span className="shrink-0 text-[0.8125rem] font-medium">{selectedNodes.length} selected</span>
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void download(selectedNodes)}>
                 <DocumentDownload className="size-3.5" /> Download
               </Button>
@@ -629,7 +629,7 @@ function DriveFolders({ workspaceId, selected, trash = false, onSelect, onDropNo
             type="button"
             aria-current={trash ? 'page' : undefined}
             className={cn(
-              'flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground',
+              'flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground',
               trash && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
             onClick={() => navigate('/drive/trash')}
@@ -740,7 +740,7 @@ function ListRow({
       draggable
       data-node-kind={node.kind}
       className={cn(
-        'group/row flex h-10 cursor-default items-center gap-3 border-b px-3 text-[13px] outline-none select-none hover:bg-black/3 focus-visible:bg-black/4 dark:hover:bg-white/4',
+        'group/row flex h-10 cursor-default items-center gap-3 border-b px-3 text-[0.8125rem] outline-none select-none hover:bg-black/3 focus-visible:bg-black/4 dark:hover:bg-white/4',
         selected && 'bg-primary/8 hover:bg-primary/10 dark:bg-primary/15',
         drop.over && 'ring-2 ring-primary/60 ring-inset',
       )}
@@ -847,13 +847,13 @@ function GridCard({ entry, searching, selected, onClick, onToggle, onOpen, onDra
           <NodeIcon node={node} className="size-10" />
         )}
         {node.media?.duration_ms != null ? (
-          <span className="absolute right-1.5 bottom-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums">
+          <span className="absolute right-1.5 bottom-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[0.6875rem] font-medium text-white tabular-nums">
             {duration(node.media.duration_ms)}
           </span>
         ) : null}
       </div>
       <div className="flex flex-col gap-0.5 px-2.5 py-2">
-        <span className="truncate text-[13px] font-medium">{node.name}</span>
+        <span className="truncate text-[0.8125rem] font-medium">{node.name}</span>
         <span className="truncate text-xs text-muted-foreground">
           {searching ? entry.folder_path || 'My Drive' : node.size == null ? 'Folder' : formatBytes(node.size)}
         </span>

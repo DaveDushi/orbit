@@ -63,14 +63,14 @@ export function TimelineHeader({ range, pxPerDay, today, lane, milestones, cycle
         <span
           key={tick.x}
           // weekends step back so the working week reads first
-          className={cn('absolute h-6 text-center text-[11px] leading-6 text-muted-foreground tabular-nums', lane ? 'top-12' : 'top-7', [0, 6].includes(dayAt(range, Math.round(tick.x / pxPerDay)).getDay()) && 'text-muted-foreground/50')}
+          className={cn('absolute h-6 text-center text-[0.6875rem] leading-6 text-muted-foreground tabular-nums', lane ? 'top-12' : 'top-7', [0, 6].includes(dayAt(range, Math.round(tick.x / pxPerDay)).getDay()) && 'text-muted-foreground/50')}
           style={{ left: tick.x, width: pxPerDay }}
         >
           {tick.label}
         </span>
       ))}
       <span
-        className={cn('absolute mt-0.5 -translate-x-1/2 rounded-full bg-primary px-1.5 text-[11px] leading-5 font-semibold text-primary-foreground tabular-nums', lane ? 'top-12' : 'top-7')}
+        className={cn('absolute mt-0.5 -translate-x-1/2 rounded-full bg-primary px-1.5 text-[0.6875rem] leading-5 font-semibold text-primary-foreground tabular-nums', lane ? 'top-12' : 'top-7')}
         style={{ left: todayX }}
         aria-label={`Today, ${format(today, 'MMM d')}`}
       >

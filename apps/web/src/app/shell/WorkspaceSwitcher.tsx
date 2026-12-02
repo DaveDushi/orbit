@@ -26,7 +26,7 @@ export function WorkspaceSwitcher({ collapsed = false, topbar = false }: { colla
           render={<Button variant="ghost" className="-ml-1 h-8 min-w-0 justify-start gap-1.5 rounded-lg px-2" aria-label={`Workspace: ${workspace.name}`} />}
         >
           <WorkspaceLogo workspace={workspace} />
-          <span className="truncate text-[13px] font-semibold text-foreground">{workspace.name}</span>
+          <span className="truncate text-[0.8125rem] font-semibold text-foreground">{workspace.name}</span>
           <ChevronExpandY className="size-4 shrink-0 text-muted-foreground/70" />
         </PopoverTrigger>
       ) : (
@@ -37,7 +37,7 @@ export function WorkspaceSwitcher({ collapsed = false, topbar = false }: { colla
           }
         >
           {workspace.logo_url ? <WorkspaceLogo workspace={workspace} className="self-center" /> : null}
-          {collapsed && workspace.logo_url ? null : <span className="truncate text-[17px] font-bold tracking-[-0.02em] text-foreground">{collapsed ? workspace.name.charAt(0) : workspace.name}</span>}
+          {collapsed && workspace.logo_url ? null : <span className="truncate text-[1.0625rem] font-bold tracking-[-0.02em] text-foreground">{collapsed ? workspace.name.charAt(0) : workspace.name}</span>}
           {!collapsed ? <ChevronDown className="size-[13px] shrink-0 text-muted-foreground/70" /> : null}
         </PopoverTrigger>
       </Tip>
@@ -75,7 +75,7 @@ function WorkspaceMenu({ onSelect, createWorkspace }: { onSelect: () => void; cr
 
   if (creating) return (
     <form className="flex w-60 max-w-full flex-col gap-2 p-2" onSubmit={(event) => { event.preventDefault(); void create() }}>
-      <Label className="mb-1.5 h-4 gap-1 text-[13px] leading-4 font-medium text-muted-foreground" htmlFor={inputId}>New workspace</Label>
+      <Label className="mb-1.5 h-4 gap-1 text-[0.8125rem] leading-4 font-medium text-muted-foreground" htmlFor={inputId}>New workspace</Label>
       <Input id={inputId} autoFocus required value={name} disabled={createWorkspace.isPending} onChange={(event) => setName(event.target.value)} />
       {createWorkspace.isError ? <p role="alert" className="text-xs text-destructive">{createWorkspace.error instanceof ApiProblem ? createWorkspace.error.detail : 'Workspace creation failed. Try again.'}</p> : null}
       <Button type="submit" disabled={!name.trim() || createWorkspace.isPending}>{createWorkspace.isPending ? 'Creating…' : 'Create workspace'}</Button>
