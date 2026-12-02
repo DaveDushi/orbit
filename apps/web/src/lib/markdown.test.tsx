@@ -49,6 +49,16 @@ test('renders tables with inline Markdown and horizontal overflow', () => {
   expect(table.querySelectorAll('th')[1].dataset.align).toBe('right')
 })
 
+test('a GFM separator of one or two dashes per cell makes a table, with its alignment', () => {
+  // An external agent's sales report (`|---|--:|--:|`) showed as raw text: the rule wanted 3+ dashes (2026-12-02).
+  const view = preview('| Day | Orders | Total |\n|---|--:|:-:|\n| Mon | 12 | 340 |')
+  const heads = [...view.getByRole('table').querySelectorAll('th')]
+  expect(heads.map((head) => head.dataset.align)).toEqual(['left', 'right', 'center'])
+  expect(view.getByRole('table').querySelectorAll('tbody tr')).toHaveLength(1)
+  expect(preview('| A | B |\n|-|-|\n| 1 | 2 |').container.querySelectorAll('table')).toHaveLength(1)
+  expect(preview('| A | B |\n| x | - |').container.querySelector('table')).toBeNull()
+})
+
 test('a table cell of one short word (an order number) stays on one line; text cells wrap', () => {
   // The message's wrap-anywhere squeezed the first column of a phone's table to a few letters (2026-11-10).
   const view = preview('| Order | Customer | Total |\n| --- | --- | ---: |\n| #SO-2026-004512 | Nordwind Handelsgesellschaft mbH | 1,249.90 € |')

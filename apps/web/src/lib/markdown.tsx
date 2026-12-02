@@ -408,7 +408,7 @@ export function renderMarkdownBlocks(text: string, keyPrefix: string, mentionTok
 
     const headers = tableCells(line)
     const separator = tableCells(lines[i + 1] || '')
-    if (headers && separator && headers.length === separator.length && separator.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+    if (headers && separator && headers.length === separator.length && separator.every((cell) => /^:?-+:?$/.test(cell))) {
       const start = i
       i += 2
       const rows: string[][] = []

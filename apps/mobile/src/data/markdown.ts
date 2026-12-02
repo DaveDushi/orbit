@@ -81,7 +81,7 @@ export function splitTables(text: string): TextPart[] {
   for (let i = 0; i < lines.length; i++) {
     const header = tableCells(lines[i]!)
     const separator = tableCells(lines[i + 1] ?? '')
-    if (!header || !separator || header.length !== separator.length || !separator.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+    if (!header || !separator || header.length !== separator.length || !separator.every((cell) => /^:?-+:?$/.test(cell))) {
       plain.push(lines[i]!)
       continue
     }

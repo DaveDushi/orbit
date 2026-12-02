@@ -55,3 +55,10 @@ test('tables come apart from the text around them, with their cells and right-al
   expect(splitTables('a | b\nno table here')).toEqual([{ kind: 'text', text: 'a | b\nno table here' }])
   expect(splitTables('')).toEqual([])
 })
+
+test('a GFM separator of one or two dashes per cell makes a table', () => {
+  // An external agent's sales report (`|---|--:|--:|`) showed as raw text: the rule wanted 3+ dashes (2026-12-02).
+  expect(splitTables('| Day | Total |\n|---|--:|\n| Mon | 340 |')).toEqual([{ kind: 'table', header: ['Day', 'Total'], rows: [['Mon', '340']], right: [false, true] }])
+  expect(splitTables('| A | B |\n|-|:-:|')).toEqual([{ kind: 'table', header: ['A', 'B'], rows: [], right: [false, false] }])
+  expect(splitTables('| A | B |\n| x | - |')).toEqual([{ kind: 'text', text: '| A | B |\n| x | - |' }])
+})
