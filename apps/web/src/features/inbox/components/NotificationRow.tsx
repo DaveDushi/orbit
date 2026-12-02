@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Tip } from '@/components/common/Tip'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
 import { relativeTime } from '@/lib/format'
-import { notificationCopy } from '@/features/inbox/api'
+import { ProviderMark } from '@/components/common/icons/ProviderMark'
+import { notificationCopy, notificationLine } from '@/features/inbox/api'
 import type { useNotificationRows } from '@/features/inbox/useNotificationRows'
 
 type Rows = ReturnType<typeof useNotificationRows>
@@ -34,7 +35,7 @@ export function NotificationRow({ notification, rows, onOpen }: { notification: 
           <span className="truncate text-[13px] text-foreground data-unread:font-semibold" data-unread={unread || undefined}>
             {copy.title}
           </span>
-          <span className="truncate text-xs text-muted-foreground/70">{actor ? `${actor.name} · ${copy.body}` : copy.body}</span>
+          <span className="truncate text-xs text-muted-foreground/70">{notificationLine(notification, copy.body, actor?.name)}</span>
         </span>
         <span
           className="shrink-0 text-xs text-muted-foreground/70 tabular-nums transition-opacity duration-100 group-has-[[data-slot=notification-read]:focus-visible]/row:opacity-0 data-unread:hover-fine:group-hover/row:opacity-0"
@@ -44,11 +45,18 @@ export function NotificationRow({ notification, rows, onOpen }: { notification: 
         </span>
       </Button>
       {/* over the spacer: 12px padding, the 8px unread column and the 10px gap */}
-      <ProfileTrigger userId={actor?.id} name={actor?.name ?? 'Unknown'} kind="avatar" className="absolute top-1/2 left-[30px] flex -translate-y-1/2">
-        <Avatar className="size-7">
-          <AvatarFallback>{(actor?.name ?? '?').charAt(0).toUpperCase()}</AvatarFallback>
-        </Avatar>
-      </ProfileTrigger>
+      {notification.kind.startsWith('github_') && notification.actor_github_login ? (
+        // who acted on GitHub has no Orbit account: the GitHub mark
+        <span aria-hidden="true" className="pointer-events-none absolute top-1/2 left-[30px] flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-muted text-foreground [&_svg]:size-4">
+          <ProviderMark provider="github" />
+        </span>
+      ) : (
+        <ProfileTrigger userId={actor?.id} name={actor?.name ?? 'Unknown'} kind="avatar" className="absolute top-1/2 left-[30px] flex -translate-y-1/2">
+          <Avatar className="size-7">
+            <AvatarFallback>{(actor?.name ?? '?').charAt(0).toUpperCase()}</AvatarFallback>
+          </Avatar>
+        </ProfileTrigger>
+      )}
       {/* over the time on hover: a pointer that reaches the row can clear it without opening it; touch opens or marks all */}
       {unread ? (
         <Tip label="Mark as read">

@@ -27,4 +27,8 @@ export interface User {
   can: MemberAbilities
   /** The account is suspended: it cannot sign in, be mentioned or be notified. */
   suspended?: boolean
+  /** The custom role an ordinary member holds on top of the member role. */
+  customRole?: { id: string; name: string } | null
+  /** An active ordinary member, not an agent: may hold a custom role and project access. */
+  canHoldCustomRole?: boolean
 }

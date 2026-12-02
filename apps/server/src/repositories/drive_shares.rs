@@ -106,7 +106,7 @@ impl DriveShareRepository {
             now,
         )
         .await?;
-        let share = load_share(&mut transaction, workspace_id, id, actor)
+        let share = load_share(&mut transaction, workspace_id, id, &actor)
             .await?
             .ok_or(DriveError::NotFound)?;
         transaction.commit().await?;
@@ -132,7 +132,7 @@ impl DriveShareRepository {
         .fetch_all(&mut *connection)
         .await?;
         rows.iter()
-            .map(|row| share_from_row(row, actor).map_err(Into::into))
+            .map(|row| share_from_row(row, &actor).map_err(Into::into))
             .collect()
     }
 
@@ -147,7 +147,7 @@ impl DriveShareRepository {
     ) -> Result<DriveShare, DriveError> {
         let mut transaction = self.database.immediate_transaction().await?;
         let actor = require_actor(&mut transaction, workspace_id, user_id).await?;
-        let share = load_share(&mut transaction, workspace_id, share_id, actor)
+        let share = load_share(&mut transaction, workspace_id, share_id, &actor)
             .await?
             .ok_or(DriveError::NotFound)?;
         if !share.can_revoke {
@@ -173,7 +173,7 @@ impl DriveShareRepository {
             )
             .await?;
         }
-        let share = load_share(&mut transaction, workspace_id, share_id, actor)
+        let share = load_share(&mut transaction, workspace_id, share_id, &actor)
             .await?
             .ok_or(DriveError::NotFound)?;
         transaction.commit().await?;
@@ -318,7 +318,7 @@ async fn load_share(
     connection: &mut AnyConnection,
     workspace_id: Id,
     share_id: Id,
-    actor: Actor,
+    actor: &Actor,
 ) -> Result<Option<DriveShare>, sqlx::Error> {
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {SHARE_COLUMNS} FROM drive_shares WHERE id = $1 AND workspace_id = $2"
@@ -332,7 +332,7 @@ async fn load_share(
     .transpose()
 }
 
-fn share_from_row(row: &sqlx::any::AnyRow, actor: Actor) -> Result<DriveShare, sqlx::Error> {
+fn share_from_row(row: &sqlx::any::AnyRow, actor: &Actor) -> Result<DriveShare, sqlx::Error> {
     let created_by = optional_id(row.try_get("created_by")?)?;
     Ok(DriveShare {
         id: parse_id(row.try_get("id")?)?,

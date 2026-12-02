@@ -36,6 +36,7 @@ export interface NavFlags {
 export const WORKSPACE_NAV: readonly SettingsNavItem[] = [
   { href: '/settings', label: 'General', icon: 'settings' },
   { href: '/settings/members', label: 'Members', icon: 'people' },
+  { href: '/settings/roles', label: 'Roles', icon: 'shieldUser', permission: 'roles.manage' },
   { href: '/settings/billing', label: 'Billing', icon: 'card', cloud: true },
   { href: '/settings/emoji', label: 'Emoji', icon: 'emojiHappy', permission: 'chat.manage' },
   { href: '/settings/stickers', label: 'Stickers', icon: 'sticker', permission: 'chat.manage' },
@@ -69,6 +70,7 @@ export const ACCOUNT_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/profile', label: 'Profile', icon: 'user' },
   { href: '/settings/security', label: 'Security', icon: 'lock' },
   { href: '/settings/sessions', label: 'Sessions', icon: 'shield' },
+  { href: '/settings/github-account', label: 'GitHub', icon: 'link2' },
   { href: '/settings/blocked-people', label: 'Blocked people', icon: 'shieldCross' },
   { href: '/settings/appearance', label: 'Appearance', icon: 'brush' },
   { href: '/settings/notifications', label: 'Notifications', icon: 'bell' },

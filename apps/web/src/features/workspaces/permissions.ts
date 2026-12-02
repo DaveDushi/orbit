@@ -1,15 +1,21 @@
 import { useContext } from 'react'
+import { canIn } from '@orbit/api/permissions'
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { useCurrentUser } from '@/features/auth/api'
 import { useWorkspace, WorkspaceContext } from './workspaceContext'
 
 /**
- * Whether the caller's role holds `permission` in the current workspace. The list comes with the
+ * Whether the caller holds `permission` in the current workspace, from their role or custom role. The list comes with the
  * workspace record (rules: `crates/orbit/src/policy.rs`), so this never makes a request.
  * It only decides what to show: the server checks the same table on every call.
  */
 export function useCan(permission: Permission): boolean {
   return useWorkspace().workspace.permissions.includes(permission)
+}
+
+/** As `canIn`, in the current workspace. */
+export function useCanIn(permission: Permission, projectId: string | undefined): boolean {
+  return canIn(useWorkspace().workspace, permission, projectId)
 }
 
 /**
@@ -29,3 +35,5 @@ export function useIsInstallationAdmin(): boolean {
 export function useIsRoot(): boolean {
   return useCurrentUser().data?.root ?? false
 }
+
+export { canIn, canPurgeTask } from '@orbit/api/permissions'

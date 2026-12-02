@@ -3,13 +3,16 @@
 //! project, or anything inside one (tasks, comments, labels, statuses, attachments, relations,
 //! notifications), puts one of these conditions in its `WHERE`.
 
-use orbit_domain::{Actor, Policy, WorkspaceRole};
+use orbit_domain::{Actor, Permission, Policy, WorkspaceRole};
 use orbit_platform::{Flag, Id};
 use sqlx::Any;
 
-/// The projects a reader sees. `All` is for owners, admins and work the server does itself
-/// (integrations, automation, retention); `Member` sees workspace-wide projects and the private
-/// ones that list the user.
+use super::membership::may_hold_grants_sql;
+
+/// The projects a reader sees. `All` is for owners, admins, members who hold
+/// `projects.view_private` workspace-wide, and work the server does itself (integrations,
+/// automation, retention); `Member` sees workspace-wide projects and the private ones that list
+/// the user or that they hold `projects.view_private` for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProjectScope {
     All,
@@ -18,7 +21,7 @@ pub(crate) enum ProjectScope {
 
 impl ProjectScope {
     #[must_use]
-    pub(crate) fn of(actor: Actor) -> Self {
+    pub(crate) fn of(actor: &Actor) -> Self {
         if actor.sees_all_projects() {
             Self::All
         } else {
@@ -36,7 +39,9 @@ impl ProjectScope {
             Self::Member(user_id) => format!(
                 "EXISTS (SELECT 1 FROM projects AS scope_project WHERE scope_project.id = {project_id_sql} \
                  AND (scope_project.private = 0 OR EXISTS (SELECT 1 FROM project_members AS scope_member \
-                 WHERE scope_member.project_id = scope_project.id AND scope_member.user_id = '{user_id}')))"
+                 WHERE scope_member.project_id = scope_project.id AND scope_member.user_id = '{user_id}') \
+                 OR {granted}))",
+                granted = view_private_sql("scope_project", &format!("'{user_id}'")),
             ),
         }
     }
@@ -52,6 +57,24 @@ impl ProjectScope {
             ),
         }
     }
+}
+
+/// SQL condition: the user holds `projects.view_private` for the project row `project`: from their
+/// custom role (workspace-wide or for this project) or as a direct grant. It binds nothing.
+fn view_private_sql(project: &str, user_id_sql: &str) -> String {
+    let permission = Permission::ProjectsViewPrivate.as_str();
+    format!(
+        "EXISTS (SELECT 1 FROM memberships AS viewer WHERE viewer.workspace_id = {project}.workspace_id \
+         AND viewer.user_id = {user_id_sql} AND {holder} \
+         AND (EXISTS (SELECT 1 FROM workspace_roles AS viewer_role WHERE viewer_role.id = viewer.custom_role_id \
+         AND viewer_role.workspace_id = viewer.workspace_id AND (viewer_role.permissions LIKE '%\"{permission}\"%' \
+         OR EXISTS (SELECT 1 FROM workspace_role_projects AS role_grant WHERE role_grant.role_id = viewer_role.id \
+         AND role_grant.project_id = {project}.id AND role_grant.permission = '{permission}'))) \
+         OR EXISTS (SELECT 1 FROM member_project_grants AS direct_grant WHERE direct_grant.project_id = {project}.id \
+         AND direct_grant.user_id = viewer.user_id AND direct_grant.workspace_id = viewer.workspace_id \
+         AND direct_grant.permission = '{permission}')))",
+        holder = may_hold_grants_sql("viewer"),
+    )
 }
 
 /// SQL condition: the user whose id is the expression `user_id_sql` sees the project whose id is
@@ -80,9 +103,10 @@ pub(crate) fn user_sees_project_sql(project_id_sql: &str, user_id_sql: &str) -> 
          WHERE seen_project.id = {project_id_sql} AND seen_membership.user_id = {user_id_sql} \
          AND (seen_membership.role IN ('', {see_all}) OR (seen_membership.role IN ('', {see_open}) \
          AND (seen_project.private = 0 OR EXISTS (SELECT 1 FROM project_members AS seen_member \
-         WHERE seen_member.project_id = seen_project.id AND seen_member.user_id = seen_membership.user_id)))))",
+         WHERE seen_member.project_id = seen_project.id AND seen_member.user_id = seen_membership.user_id) OR {granted}))))",
         see_all = roles(true),
         see_open = roles(false),
+        granted = view_private_sql("seen_project", "seen_membership.user_id"),
     )
 }
 

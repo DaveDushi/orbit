@@ -21,7 +21,12 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, Permission[]> = {
     "drive.purge",
     "drive.shares.manage",
     "routines.manage",
-    "label_rules.manage"
+    "label_rules.manage",
+    "roles.manage",
+    "projects.view_private",
+    "tasks.purge",
+    "projects.manage",
+    "agents.manage"
   ],
   "guest": [],
   "member": [],
@@ -46,6 +51,11 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, Permission[]> = {
     "drive.purge",
     "drive.shares.manage",
     "routines.manage",
-    "label_rules.manage"
+    "label_rules.manage",
+    "roles.manage",
+    "projects.view_private",
+    "tasks.purge",
+    "projects.manage",
+    "agents.manage"
   ]
 }

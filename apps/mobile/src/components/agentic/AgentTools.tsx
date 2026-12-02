@@ -46,7 +46,7 @@ function useToolWrites() {
  */
 export function AgentToolsCard() {
   const { client, workspace, workspaceId } = useOrbit()
-  const canManage = workspace.permissions.includes('integrations.manage')
+  const canManage = workspace.permissions.includes('agents.manage')
   const list = useQuery({ queryKey: toolsKey(workspaceId), queryFn: () => readAgentIntegrations(client, workspaceId), enabled: canManage })
   const [adding, setAdding] = useState(false)
   if (!canManage) return null

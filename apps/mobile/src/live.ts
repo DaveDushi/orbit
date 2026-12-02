@@ -8,6 +8,7 @@ import { chatKeys, keys, workspaceDataKeys } from './data/keys'
 import {
   chatResyncKeys,
   createRefreshQueue,
+  githubPullKeys,
   LiveCursor,
   type NetworkSnapshot,
   networkReconnects,
@@ -82,6 +83,8 @@ export function useLiveUpdates(): LiveStatus {
         after = event.sequence
         queue.add(workspaceEventKeys(event, workspaceId))
         if (workspaceEventChangesProfile(event)) currentUser(client).then(setUser, () => undefined)
+        // best effort: GitHub may refuse (no connection, an outage); the workspace refresh never waits for it
+        for (const queryKey of githubPullKeys(event, workspaceId)) void queryClient.invalidateQueries({ queryKey, exact: true }).catch(() => {})
       },
     })
 

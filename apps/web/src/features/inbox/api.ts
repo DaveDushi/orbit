@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { pullPath, type PullRef } from '@orbit/api/github'
 import { apiClient } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import {
@@ -119,8 +120,19 @@ export function useMarkAllNotificationsRead(workspaceId: string) {
   })
 }
 
-/** Where a notification leads: the task, the page with the comment thread open, the page at the mention, the chat message, or the chat reports. */
+/** The pull request a GitHub notice is about; it opens over the Inbox. */
+export function notificationPull(notification: NotificationRecord): PullRef | null {
+  if (!notification.kind.startsWith('github_')) return null
+  const [owner, repo] = (notification.github_repository ?? '').split('/')
+  return owner && repo && notification.github_pull_number ? { owner, repo, number: notification.github_pull_number } : null
+}
+
+/** Where a notification leads: the task, the page with the comment thread open, the page at the mention, the chat message, the chat reports, or the pull request. */
 export function notificationTarget(notification: NotificationRecord): string | null {
+  if (notification.kind.startsWith('github_')) {
+    const [owner, repo] = (notification.github_repository ?? '').split('/')
+    return owner && repo && notification.github_pull_number ? pullPath({ owner, repo, number: notification.github_pull_number }) : null
+  }
   if (notification.kind === 'chat_reported') return '/settings/reports'
   if (notification.kind === 'chat_mentioned' && notification.chat_conversation_id) {
     const message = notification.chat_message_id ? `?m=${encodeURIComponent(notification.chat_message_id)}` : ''
@@ -136,6 +148,13 @@ export function notificationTarget(notification: NotificationRecord): string | n
   }
   // the task page replaces the id with the identifier once the task loads
   return notification.task_id ? taskPath({ id: notification.task_id }) : null
+}
+
+/** The second line of a notice: the actor and the body. A GitHub notice names who acted in its title, so it shows
+ *  the body alone. */
+export function notificationLine(notification: NotificationRecord, body: string, actorName: string | undefined): string {
+  if (!actorName || notification.kind.startsWith('github_')) return body
+  return `${actorName} · ${body}`
 }
 
 /** Mentions in task comments and descriptions, page comments, page bodies and chat. */
@@ -160,6 +179,16 @@ export function notificationActor(
 }
 
 export function notificationCopy(notification: NotificationRecord, pageTitle?: string, actorName?: string): { title: string; body: string } {
+  if (notification.kind.startsWith('github_')) {
+    // a member who connected that GitHub account, else the GitHub login
+    const who = actorName ?? 'Someone'
+    const body = `${notification.github_repository ?? ''}#${notification.github_pull_number ?? ''}`
+    if (notification.kind === 'github_review_requested') return { title: `${who} asked for your review`, body }
+    if (notification.kind === 'github_merged') return { title: `${who} merged your pull request`, body }
+    if (notification.github_review_state === 'approved') return { title: `${who} approved your pull request`, body }
+    if (notification.github_review_state === 'changes_requested') return { title: `${who} requested changes`, body }
+    return { title: `${who} commented on your pull request`, body }
+  }
   if (notification.kind === 'chat_mentioned') {
     return { title: `${actorName ?? 'Someone'} mentioned you in chat`, body: 'Open the conversation to see the message.' }
   }

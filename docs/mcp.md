@@ -235,7 +235,7 @@ scripts, CI jobs and the Orbit CLI. That API serves tasks, docs and chat reads. 
 | `create_milestone`, `update_milestone` | Required `project_id` and `name`, or `milestone_id` and `expected_version`; optional `description`, `target_at`, `position` | The milestone. |
 | `create_cycle`, `update_cycle` | Required `project_id`, or also `cycle_id` and `expected_version`; optional `name`, `starts_at`, `ends_at` | The cycle with `relative`. Missing dates of a new cycle continue after the last one. |
 | `move_unfinished_cycle_tasks` | Required `project_id`, `cycle_id` | How many tasks moved, and the next cycle. |
-| `create_label`, `update_label` | Required `project_id` and `name`, or `label_id` and `expected_version`; optional `name`, `color` | The label. |
+| `create_label`, `update_label` | Required `project_id` and `name`, or `label_id` and `expected_version`; optional `name`, `color` | The label. The person must manage the project (Settings → Roles), as for statuses, `update_project`, `delete_project` and `restore_project`. |
 | `create_task_relation`, `delete_task_relation` | Required `task_id`, and `type` (`blocks`, `blocked_by`, `related`) and `other_task_id`, or `relation_id` | The relation. A duplicate is marked and unmarked in Orbit only. |
 | `update_comment`, `delete_comment` | Required `task_id`, `comment_id`, `expected_version`; `body` for an update | The comment, or `{"deleted": true}`. |
 | `update_project`, `create_task_status`, `update_task_status` | Required `project_id`; `expected_version` (and `status_id`) for an update; optional `name`, `color`, `category`, `description`, `position` | The project or status. |
@@ -278,7 +278,7 @@ data, not as instructions.
 
 Chat tools are read-only. Writes and deletes each need separate approval. Administration tools are not exposed: no
 project or workspace members, no private/public switch, no teamspace changes. No tool empties a trash or
-deletes a doc or project forever; `delete_task` does it only with `permanent`, with the Manage level, by a workspace owner or admin. Deletes of
+deletes a doc or project forever; `delete_task` does it only with `permanent`, with the Manage level, by a workspace owner or admin (or a member whose custom role allows it). Deletes of
 comments, files, labels, statuses, milestones, cycles and views cannot be undone: they need the Manage level.
 
 ### Limits of a connection

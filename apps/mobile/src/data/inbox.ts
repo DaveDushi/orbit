@@ -1,7 +1,12 @@
 import type { NotificationRecord } from './orbit'
+import { pullRoute } from './pull-route'
 
-/** Where a notification leads in the app: the chat message in its conversation, the page, the task or the chat reports, as on the web. */
+/** Where a notification leads in the app: the pull request, the chat message in its conversation, the page, the task or the chat reports, as on the web. */
 export function notificationTarget(notification: NotificationRecord): string | null {
+  if (notification.kind.startsWith('github_')) {
+    const [owner, repo] = (notification.github_repository ?? '').split('/')
+    return owner && repo && notification.github_pull_number ? pullRoute({ owner, repo, number: notification.github_pull_number }) : null
+  }
   if (notification.kind === 'chat_mentioned' && notification.chat_conversation_id) {
     const message = notification.chat_message_id ? `?message=${encodeURIComponent(notification.chat_message_id)}` : ''
     return `/chat/${notification.chat_conversation_id}${message}`
@@ -9,6 +14,13 @@ export function notificationTarget(notification: NotificationRecord): string | n
   if (notification.kind === 'chat_reported') return '/settings/reports'
   if (notification.page_id) return `/docs/${notification.page_id}`
   return notification.task_id ? `/tasks/${notification.task_id}` : null
+}
+
+/** The second line of a notice (the web's `notificationLine`): the actor and the body, except for GitHub notices
+ *  (their title names who acted). */
+export function notificationLine(notification: NotificationRecord, body: string, actorName: string | undefined): string {
+  if (!actorName || notification.kind.startsWith('github_')) return body
+  return `${actorName} · ${body}`
 }
 
 /** The Activity "Mentions" tab. */
@@ -28,6 +40,16 @@ export function notificationActor(
 export function notificationCopy(notification: NotificationRecord, pageTitle: string | undefined, actorName: string | undefined): { title: string; body: string } {
   const actor = actorName ?? 'Someone'
   const page = pageTitle === undefined ? 'a page' : `“${pageTitle.trim() || 'Untitled'}”`
+  if (notification.kind.startsWith('github_')) {
+    // a member who connected that GitHub account, else the GitHub login
+    const who = actor
+    const body = `${notification.github_repository ?? ''}#${notification.github_pull_number ?? ''}`
+    if (notification.kind === 'github_review_requested') return { title: `${who} asked for your review`, body }
+    if (notification.kind === 'github_merged') return { title: `${who} merged your pull request`, body }
+    if (notification.github_review_state === 'approved') return { title: `${who} approved your pull request`, body }
+    if (notification.github_review_state === 'changes_requested') return { title: `${who} requested changes`, body }
+    return { title: `${who} commented on your pull request`, body }
+  }
   switch (notification.kind) {
     case 'chat_mentioned':
       return { title: `${actor} mentioned you in chat`, body: 'Open the conversation to see the message.' }

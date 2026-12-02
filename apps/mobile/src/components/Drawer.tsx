@@ -7,6 +7,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 
 import { useIsGuest, useOrbit } from '../orbit-context'
 import { useChatBadge, useProjects, useUnreadNotifications } from '../queries'
+import { useGithubSettings } from '../hooks/github'
 import { splitAlpha } from '../data/color'
 import { customSidebarTheme } from '../data/custom-theme'
 import { alpha, cssColors, mix, useAppCustomTheme, useButtonStyle, useLayout, useOpenSection, useTheme } from '../theme'
@@ -381,6 +382,7 @@ function TasksArea({ view, project, pathname, onBack, go }: { view?: string; pro
   const projects = useProjects().data ?? []
   const favorites = favoriteViews(useViews().data ?? [])
   const onTasks = pathname === '/tasks'
+  const connected = useGithubSettings(projects.length > 0).data?.connected_projects ?? []
   const [creating, setCreating] = useState(false)
   const current = { view, project }
   const row = (link: NavLink) => <NavRow key={String(link.href)} link={link} onPress={() => go(link.href)} />
@@ -398,6 +400,8 @@ function TasksArea({ view, project, pathname, onBack, go }: { view?: string; pro
           <Section label="Projects" />
           {row({ label: 'All projects', icon: 'folder', href: tasksHref(current, { project: null }), active: onTasks && !project })}
           {projects.map((item) => row({ label: item.name, icon: 'folder', project: item, href: tasksHref(current, { project: item.id }), active: onTasks && project === item.id }))}
+          {/* the open project's pull requests, when it has a GitHub repository (the web's hover link on the project) */}
+          {project && connected.includes(project) ? row({ label: 'Pull requests', icon: 'code', href: `/tasks/project/${project}/pulls`, active: pathname === `/tasks/project/${project}/pulls` }) : null}
         </>
       ) : <Section label="Projects" />}
       <NavRow link={{ label: 'New project', icon: 'plus', href: '/tasks', active: false }} onPress={() => setCreating(true)} />

@@ -5,7 +5,7 @@
 //! blocker's own list: clients hide the blocked person's messages from it, and the blocked person
 //! cannot open or write a DM with the blocker.
 
-use orbit_domain::{Actor, Permission, WorkspaceRole};
+use orbit_domain::{Actor, Permission, ProjectGrants, WorkspaceRole};
 use orbit_platform::{Flag, Id, Row, TimestampMillis};
 use serde::{Deserialize, Serialize};
 use sqlx::AnyConnection;
@@ -18,6 +18,7 @@ use super::{
     load_actor, load_message, load_message_access, parse_id, parse_optional_id,
 };
 use crate::auth_routes::avatar_url;
+use crate::repositories::membership::{custom_role_join, parse_permissions};
 
 /// Characters in the note of a report.
 pub const REPORT_NOTE_MAX_CHARS: usize = 500;
@@ -383,18 +384,20 @@ async fn require_chat_manager(
         Ok(actor)
     } else {
         Err(ChatError::Forbidden(
-            "Only workspace owners and admins can see reports.",
+            "You cannot see reports in this workspace.",
         ))
     }
 }
 
-/// The members who can act on a report: those whose role can manage chat.
+/// The members who can act on a report: those whose role (or custom role) can manage chat.
 async fn chat_managers(conn: &mut AnyConnection, workspace_id: Id) -> Result<Vec<Id>, ChatError> {
-    let rows = sqlx::query(
-        "SELECT m.user_id, m.role FROM memberships m \
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT m.user_id, m.role, r.permissions FROM memberships m \
          JOIN users u ON u.id = m.user_id AND u.suspended_at IS NULL \
+         LEFT JOIN workspace_roles r ON {} \
          WHERE m.workspace_id = $1 ORDER BY m.user_id",
-    )
+        custom_role_join("m", "r")
+    )))
     .bind(workspace_id.to_string())
     .fetch_all(&mut *conn)
     .await?;
@@ -404,7 +407,12 @@ async fn chat_managers(conn: &mut AnyConnection, workspace_id: Id) -> Result<Vec
         let Some(role) = WorkspaceRole::parse(&row.get::<String, _>("role")) else {
             continue;
         };
-        if (Actor { user_id, role }).can(Permission::ChatManage) {
+        let permissions: Option<String> = row.get("permissions");
+        let actor = Actor::new(user_id, role).with_custom_role(
+            parse_permissions(permissions.as_deref()),
+            ProjectGrants::default(),
+        );
+        if actor.can(Permission::ChatManage) {
             managers.push(user_id);
         }
     }

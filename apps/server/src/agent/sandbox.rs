@@ -1867,7 +1867,7 @@ async fn answer_request(
         &mut tx,
         workspace_id,
         user,
-        actor.can(Permission::WorkspaceUpdate),
+        actor.can(Permission::AgentsManage),
         egress_request,
         answer,
         always,
@@ -2260,7 +2260,7 @@ async fn member_of(
     let mut conn = state.database().pool().acquire().await?;
     Ok(membership::actor(&mut *conn, workspace_id, user)
         .await?
-        .map(|actor| actor.can(Permission::WorkspaceUpdate)))
+        .map(|actor| actor.can(Permission::AgentsManage)))
 }
 
 async fn conversation_requests(
@@ -2419,7 +2419,7 @@ async fn managed_agent(
     else {
         return Ok(Err(ManageRefused::NotFound));
     };
-    if !actor.can(Permission::WorkspaceUpdate) {
+    if !actor.can(Permission::AgentsManage) {
         return Ok(Err(ManageRefused::Forbidden));
     }
     Ok(Ok(agent_user))

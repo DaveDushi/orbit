@@ -63,7 +63,7 @@ fn chat_card(id: &str) -> Option<bool> {
 }
 
 /// Known cards the caller may use, each once, with the limit moved into its range.
-fn allowed(cards: &[HomeCard], actor: orbit_domain::Actor) -> Vec<HomeCard> {
+fn allowed(cards: &[HomeCard], actor: &orbit_domain::Actor) -> Vec<HomeCard> {
     let mut kept: Vec<HomeCard> = Vec::new();
     for card in cards {
         let usable = chat_card(&card.id).is_some_and(|chat| actor.can_use_home_card(chat));
@@ -97,7 +97,7 @@ impl WorkspaceRepository {
             .fetch_optional(self.database.pool())
             .await?
             .map(|row| decode(row.get::<String, _>("cards_json").as_str()));
-        Ok(layout_for(stored, actor))
+        Ok(layout_for(stored, &actor))
     }
 
     /// Saves the caller's layout from `workspace_id` and returns it as read back. Cards the
@@ -112,7 +112,7 @@ impl WorkspaceRepository {
     ) -> Result<HomeLayout, WorkspaceError> {
         let mut transaction = self.database.immediate_transaction().await?;
         let actor = require_chat_actor(&mut *transaction, workspace_id, actor_id).await?;
-        let mut kept = allowed(cards, actor);
+        let mut kept = allowed(cards, &actor);
         let stored = sqlx::query("SELECT cards_json FROM home_layouts WHERE user_id = $1")
             .bind(actor_id.to_string())
             .fetch_optional(&mut *transaction)
@@ -138,11 +138,11 @@ impl WorkspaceRepository {
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        Ok(layout_for(Some(kept), actor))
+        Ok(layout_for(Some(kept), &actor))
     }
 }
 
-fn layout_for(stored: Option<Vec<HomeCard>>, actor: orbit_domain::Actor) -> HomeLayout {
+fn layout_for(stored: Option<Vec<HomeCard>>, actor: &orbit_domain::Actor) -> HomeLayout {
     let customized = stored.is_some();
     let cards = stored.unwrap_or_else(|| {
         DEFAULT_CARDS

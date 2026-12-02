@@ -8,6 +8,14 @@ import {
   changeMemberRole,
   changePassword as changePasswordRequest,
   createInvitation,
+  createRole,
+  deleteRole,
+  listProjectGrants,
+  listRoles,
+  revokeProjectGrant,
+  setProjectGrant,
+  setMemberCustomRole,
+  updateRole,
   deleteAccount as deleteAccountRequest,
   deleteStorageFile as deleteStorageFileRequest,
   disableTwoFactor,
@@ -44,7 +52,12 @@ import type {
   AuthProblem,
   OwnedWorkspace,
   InvitationRecord,
+  MemberProjectGrant,
   NotificationPrefs,
+  Permission,
+  ProjectGrantBody,
+  RoleProjectGrant,
+  RolesResponse,
   S3Body,
   SessionRecord,
   TotpSetup,
@@ -52,16 +65,18 @@ import type {
   UserStatus,
   WorkspaceBucketView,
   WorkspaceRole,
+  WorkspaceRoleRecord,
   WorkspaceStorage,
 } from '@orbit/api/generated/types.gen'
 
+import { permissionLabel } from '@orbit/api/permissions'
 import { ApiProblem } from '@orbit/api/problem'
 
 import type { MemberRecord, OrbitClient, User, WorkspaceRecord } from './orbit'
 import type { OAuthConnections } from '@orbit/api/mcp'
 import { STORAGE_FILES_PAGE } from '@orbit/api/storage'
 
-export type { InvitationRecord, NotificationPrefs, OwnedWorkspace, SessionRecord, TotpSetup, TwoFactorStatus, WorkspaceBucketView, WorkspaceStorage }
+export type { InvitationRecord, MemberProjectGrant, NotificationPrefs, OwnedWorkspace, RoleProjectGrant, RolesResponse, SessionRecord, TotpSetup, TwoFactorStatus, WorkspaceBucketView, WorkspaceRoleRecord, WorkspaceStorage }
 
 /** Query keys of the account (not per workspace) and of the workspace settings. */
 export const accountKeys = {
@@ -72,6 +87,10 @@ export const accountKeys = {
   oauthConnections: ['account', 'oauth-connections'] as const,
   /** Under the `members` prefix, so the workspace events socket refreshes it with the members. */
   invitations: (workspaceId: string) => ['members', workspaceId, 'invitations'] as const,
+  /** Under the `members` prefix too: a member's custom role changes the role's member count. */
+  roles: (workspaceId: string) => ['members', workspaceId, 'roles'] as const,
+  /** Under the `members` prefix too: a member who leaves takes their project grants along. */
+  projectGrants: (workspaceId: string) => ['members', workspaceId, 'project-grants'] as const,
   storage: (workspaceId: string) => ['workspace-storage', workspaceId] as const,
   bucket: (workspaceId: string) => ['workspace-bucket', workspaceId] as const,
   authOptions: ['auth-options'] as const,
@@ -230,6 +249,7 @@ export const NOTIFICATION_CHOICES: readonly { field: keyof NotificationPrefs; la
   { field: 'task_assigned', label: 'Tasks assigned to me' },
   { field: 'mentions', label: 'Mentions in comments and pages' },
   { field: 'followed_tasks', label: 'Comments and status changes on tasks I follow' },
+  { field: 'github', label: 'GitHub pull requests' },
 ]
 
 // ---- workspace
@@ -314,30 +334,111 @@ export async function authOptions(client: OrbitClient): Promise<AuthOptions> {
 
 export const roleLabel = (role: WorkspaceRole | string) => role.charAt(0).toUpperCase() + role.slice(1)
 
-export type MemberAction = { kind: 'role'; role: 'admin' | 'member' } | { kind: 'transfer' } | { kind: 'suspend' } | { kind: 'resume' } | { kind: 'remove' }
+export type MemberAction = { kind: 'role'; role: 'admin' | 'member' } | { kind: 'customRole' } | { kind: 'transfer' } | { kind: 'suspend' } | { kind: 'resume' } | { kind: 'remove' }
 
 /**
  * What the Manage menu offers on a member's row: none on your own row; the server decides the rest. A guest can only
- * become a member ("Convert to member"); nobody becomes a guest.
+ * become a member ("Convert to member"); nobody becomes a guest. Only an ordinary member takes a custom role, and only
+ * from someone who manages roles (`canManageRoles`).
  */
-export function memberActions(member: MemberRecord, myUserId: string): MemberAction[] {
+export function memberActions(member: MemberRecord, myUserId: string, canManageRoles = false): MemberAction[] {
   if (member.user_id === myUserId) return []
   const choices = member.role === 'guest' ? (['member'] as const) : (['admin', 'member'] as const)
   const roles = member.can_change_role ? choices.filter((role) => role !== member.role) : []
   return [
     ...roles.map((role): MemberAction => ({ kind: 'role', role })),
+    ...(canManageRoles && (member.can_hold_custom_role || member.custom_role) ? [{ kind: 'customRole' } as const] : []),
     ...(member.can_transfer_ownership ? [{ kind: 'transfer' } as const] : []),
     ...(member.can_suspend ? [{ kind: member.suspended_at ? 'resume' : 'suspend' } as const] : []),
     ...(member.can_remove ? [{ kind: 'remove' } as const] : []),
   ]
 }
 
-/** Members matching a search over name, email and role, by name. */
+/** Members matching a search over name, email, role and custom role, by name. */
 export function filterMembers(members: readonly MemberRecord[], search: string): MemberRecord[] {
   const query = search.trim().toLowerCase()
   return members
-    .filter((member) => !query || [member.display_name, member.email, member.role].some((value) => value.toLowerCase().includes(query)))
+    .filter((member) => !query || [member.display_name, member.email, member.role, member.custom_role?.name ?? ''].some((value) => value.toLowerCase().includes(query)))
     .sort((a, b) => a.display_name.localeCompare(b.display_name))
+}
+
+/** Gives an ordinary member a custom role, or takes it away with `null`. */
+export async function setCustomRole(client: OrbitClient, workspaceId: string, member: Pick<MemberRecord, 'id' | 'version'>, roleId: string | null): Promise<void> {
+  await setMemberCustomRole({ client, path: { workspace_id: workspaceId, membership_id: member.id }, body: { role_id: roleId, expected_version: member.version }, throwOnError: true })
+}
+
+// ---- custom roles
+
+/** The roles and the permissions a role may carry, in the server's display order. */
+export async function workspaceRoles(client: OrbitClient, workspaceId: string): Promise<RolesResponse> {
+  return (await listRoles({ client, path: { workspace_id: workspaceId }, throwOnError: true })).data
+}
+
+export interface RoleDraft {
+  name: string
+  /** Workspace-wide: they apply in every project too. */
+  permissions: Permission[]
+  /** Every project grant the role keeps; an edit replaces the role's grants with these. */
+  projectGrants: RoleProjectGrant[]
+}
+
+/** The body fields of a draft; a grant with no permission on is dropped. */
+function roleBody(draft: RoleDraft) {
+  return {
+    name: draft.name.trim(),
+    permissions: draft.permissions,
+    project_grants: draft.projectGrants.filter((grant) => grant.permissions.length > 0).map(({ project_id, permissions }) => ({ project_id, permissions })),
+  }
+}
+
+export async function createWorkspaceRole(client: OrbitClient, workspaceId: string, draft: RoleDraft): Promise<WorkspaceRoleRecord> {
+  return (await createRole({ client, path: { workspace_id: workspaceId }, body: roleBody(draft), throwOnError: true })).data
+}
+
+export async function updateWorkspaceRole(client: OrbitClient, workspaceId: string, role: Pick<WorkspaceRoleRecord, 'id' | 'version'>, draft: RoleDraft): Promise<WorkspaceRoleRecord> {
+  return (await updateRole({ client, path: { workspace_id: workspaceId, role_id: role.id }, body: { expected_version: role.version, ...roleBody(draft) }, throwOnError: true })).data
+}
+
+/** The server sends each grant's project name, which the generated `RoleProjectGrant` does not list yet. */
+type NamedGrant = RoleProjectGrant & { project_name?: string }
+
+/** A granted project's name: the project list's, else the grant's own, for a project the list does not show. */
+export function grantProjectName(grant: NamedGrant, projects: readonly { id: string; name: string }[]): string {
+  return projects.find((project) => project.id === grant.project_id)?.name ?? grant.project_name ?? 'Unknown project'
+}
+
+/** The role list's per-project lines: `Website: Moderate comments, Permanently delete tasks`. */
+export function projectGrantLines(role: Pick<WorkspaceRoleRecord, 'project_grants'>, projects: readonly { id: string; name: string }[]): string[] {
+  return role.project_grants.map((grant) => `${grantProjectName(grant, projects)}: ${grant.permissions.map((permission) => permissionLabel(permission)).join(', ')}`)
+}
+
+/** Its members become ordinary members. */
+export async function deleteWorkspaceRole(client: OrbitClient, workspaceId: string, roleId: string): Promise<void> {
+  await deleteRole({ client, path: { workspace_id: workspaceId, role_id: roleId }, throwOnError: true })
+}
+
+/** The permissions members hold directly in single projects, outside any role: a project's creator manages it this way. */
+export async function memberProjectGrants(client: OrbitClient, workspaceId: string): Promise<MemberProjectGrant[]> {
+  return (await listProjectGrants({ client, path: { workspace_id: workspaceId }, throwOnError: true })).data
+}
+
+/** Replaces what the member holds directly in the project. The server takes project-scoped permissions only, for a member whose base role is Member. */
+export async function setMemberProjectGrant(client: OrbitClient, workspaceId: string, grant: ProjectGrantBody): Promise<void> {
+  await setProjectGrant({ client, path: { workspace_id: workspaceId }, body: { project_id: grant.project_id, user_id: grant.user_id, permissions: grant.permissions }, throwOnError: true })
+}
+
+/** Takes away every permission the member holds directly in the project. */
+export async function revokeMemberProjectGrant(client: OrbitClient, workspaceId: string, grant: Pick<MemberProjectGrant, 'project_id' | 'user_id'>): Promise<void> {
+  await revokeProjectGrant({ client, path: { workspace_id: workspaceId, project_id: grant.project_id, user_id: grant.user_id }, throwOnError: true })
+}
+
+/** The role list's line: `3 members · 2 permissions`, and `· 1 project` with project grants. */
+export function roleSummary(role: Pick<WorkspaceRoleRecord, 'member_count' | 'permissions' | 'project_grants'>): string {
+  const members = `${role.member_count} ${role.member_count === 1 ? 'member' : 'members'}`
+  const count = role.permissions.length
+  const projects = role.project_grants.length
+  const grants = projects === 0 ? '' : ` · ${projects} ${projects === 1 ? 'project' : 'projects'}`
+  return `${members} · ${count === 0 && projects === 0 ? 'no extra permissions' : `${count} ${count === 1 ? 'permission' : 'permissions'}`}${grants}`
 }
 
 export async function changeRole(client: OrbitClient, workspaceId: string, member: MemberRecord, role: 'admin' | 'member'): Promise<void> {

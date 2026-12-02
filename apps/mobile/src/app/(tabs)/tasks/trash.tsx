@@ -1,3 +1,4 @@
+import { canIn, canPurgeTask } from '@orbit/api/permissions'
 import { daysUntilPurge, filterTrash, trashIdentifier } from '@orbit/api/trash'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
@@ -19,8 +20,8 @@ import { ProjectMark } from '../../../ui/ProjectMark'
 type Entry = { kind: 'project'; project: ProjectRecord } | { kind: 'task'; task: TaskRecord }
 
 /**
- * The web's task Trash: trashed projects (with their tasks), then trashed tasks. Swipe right restores; swipe left (for
- * owners and admins, the server's `pages.purge`) deletes forever after a confirmation; a tap has both.
+ * The web's task Trash: trashed projects (with their tasks), then trashed tasks. Swipe right restores (a project: for
+ * those who manage it); swipe left (for those who may purge) deletes forever after a confirmation; a tap has both.
  */
 export default function TaskTrashScreen() {
   const { colors } = useTheme()
@@ -32,7 +33,11 @@ export default function TaskTrashScreen() {
   const [search, setSearch] = useState('')
   const [menu, setMenu] = useState<{ title: string; actions: SheetAction[] } | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
-  const canPurge = workspace.permissions.includes('pages.purge')
+  // emptying the whole trash takes the workspace-wide permission
+  const canEmpty = workspace.permissions.includes('pages.purge')
+  const projectOf = (entry: Entry) => (entry.kind === 'project' ? entry.project.id : entry.task.project_id)
+  const canPurge = (entry: Entry) => canPurgeTask(workspace, projectOf(entry))
+  const canRestore = (entry: Entry) => entry.kind === 'task' || canIn(workspace, 'projects.manage', entry.project.id)
   const muted = alpha(colors.mutedForeground, 0.7)
 
   /** Takes the entry off the list at once; an error puts it back. Either way the task lists and projects refresh. */
@@ -83,8 +88,8 @@ export default function TaskTrashScreen() {
     setMenu({
       title: nameOf(entry),
       actions: [
-        { label: entry.kind === 'project' ? 'Restore project' : 'Restore', icon: 'rotateLeft', onPress: () => write.mutate({ entry, action: 'restore' }) },
-        ...(canPurge ? [{ label: 'Delete forever', icon: 'trash' as const, destructive: true, onPress: () => purge(entry) }] : []),
+        ...(canRestore(entry) ? [{ label: entry.kind === 'project' ? 'Restore project' : 'Restore', icon: 'rotateLeft' as const, onPress: () => write.mutate({ entry, action: 'restore' }) }] : [{ label: 'Restore project', detail: 'Restoring needs permission to manage this project.', icon: 'rotateLeft' as const, disabled: true, onPress: () => {} }]),
+        ...(canPurge(entry) ? [{ label: 'Delete forever', icon: 'trash' as const, destructive: true, onPress: () => purge(entry) }] : []),
       ],
     })
   const requestEmpty = () => {
@@ -107,7 +112,7 @@ export default function TaskTrashScreen() {
         <IconButton icon="back" label="Back to tasks" color={muted} onPress={() => (router.canGoBack() ? router.back() : router.navigate('/tasks'))} />
         <Icon name="trash" size={15} color={colors.mutedForeground} />
         <Text className="font-noto-semibold text-[13px] flex-1">Trash</Text>
-        {canPurge && total > 0 ? <Button label="Empty trash" size="sm" variant="ghost" disabled={empty.isPending} onPress={requestEmpty} /> : null}
+        {canEmpty && total > 0 ? <Button label="Empty trash" size="sm" variant="ghost" disabled={empty.isPending} onPress={requestEmpty} /> : null}
         {total > 0 ? (
           <View className="h-8.5 mt-1 basis-full flex-row items-center border border-input rounded-lg bg-input/30">
             <View className="w-5.5 items-end">
@@ -150,8 +155,8 @@ export default function TaskTrashScreen() {
             return (
               <SwipeRow
                 key={`${entry.kind}:${entry.kind === 'task' ? entry.task.id : entry.project.id}`}
-                left={{ label: 'Restore', icon: 'rotateLeft', tone: 'primary', onSwipe: () => write.mutate({ entry, action: 'restore' }) }}
-                right={canPurge ? { label: 'Delete', icon: 'trash', tone: 'destructive', onSwipe: () => purge(entry) } : undefined}
+                left={canRestore(entry) ? { label: 'Restore', icon: 'rotateLeft', tone: 'primary', onSwipe: () => write.mutate({ entry, action: 'restore' }) } : undefined}
+                right={canPurge(entry) ? { label: 'Delete', icon: 'trash', tone: 'destructive', onSwipe: () => purge(entry) } : undefined}
               >
                 <Pressable
                   accessibilityRole="button"
@@ -174,7 +179,7 @@ export default function TaskTrashScreen() {
                       {detail}
                     </Text>
                   </View>
-                  <IconButton icon="rotateLeft" label={`Restore ${nameOf(entry)}`} size={32} color={colors.mutedForeground} onPress={() => write.mutate({ entry, action: 'restore' })} />
+                  {canRestore(entry) ? <IconButton icon="rotateLeft" label={`Restore ${nameOf(entry)}`} size={32} color={colors.mutedForeground} onPress={() => write.mutate({ entry, action: 'restore' })} /> : null}
                 </Pressable>
               </SwipeRow>
             )

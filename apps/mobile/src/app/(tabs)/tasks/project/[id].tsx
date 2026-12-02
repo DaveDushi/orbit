@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
+import { canIn } from '@orbit/api/permissions'
 import type { LabelRecord, ProjectRecord, StatusRecord } from '@orbit/api/generated/types.gen'
 
 import { ChoiceGroup, FormSheet } from '../../../../components/chat/Sheet'
@@ -39,6 +40,12 @@ import { ProjectMark } from '../../../../ui/ProjectMark'
 /** The server's limit for a project icon. */
 const MAX_ICON_BYTES = 512 * 1024
 
+interface ReadOnlyCard {
+  project: ProjectRecord
+  /** The caller cannot manage the project: the card shows, without controls. */
+  readOnly: boolean
+}
+
 /** The project's milestones and cycles have their own page: one row here leads to it. */
 function PlanningCard({ project }: { project: ProjectRecord }) {
   const { colors } = useTheme()
@@ -55,11 +62,14 @@ function PlanningCard({ project }: { project: ProjectRecord }) {
 
 /**
  * The web's project settings on one page: General, Statuses, Planning (a link to the milestones and cycles), Docs,
- * Access, Labels, Sub-issues and Danger zone. Every member may change a project, as on the web (the server decides).
+ * Access, Labels, Sub-issues and Danger zone. Without `projects.manage` for this project those cards are read-only (the
+ * server decides); Planning and Docs stay open to every member.
  * GitHub and the label rules open the web app in this app.
  */
 export default function ProjectSettingsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
+  const { workspace } = useOrbit()
+  const readOnly = !canIn(workspace, 'projects.manage', id)
   const projects = useProjects()
   const project = projects.data?.find((item) => item.id === id)
   return (
@@ -69,18 +79,19 @@ export default function ProjectSettingsScreen() {
       {projects.isSuccess && !project ? <Note>This project does not exist or was removed.</Note> : null}
       {project ? (
         <>
-          <GeneralCard key={`${project.id}:${project.name}:${project.key}:${project.color}`} project={project} />
-          <StatusesCard project={project} />
+          {readOnly ? <Note>You can view these settings. Changing them needs permission to manage this project.</Note> : null}
+          <GeneralCard key={`${project.id}:${project.name}:${project.key}:${project.color}`} project={project} readOnly={readOnly} />
+          <StatusesCard project={project} readOnly={readOnly} />
           <PlanningCard project={project} />
           <ProjectDocsCard project={project} />
-          <AccessCard project={project} />
-          <LabelsCard project={project} />
+          <AccessCard project={project} readOnly={readOnly} />
+          <LabelsCard project={project} readOnly={readOnly} />
           <ProjectRulesCard projectId={project.id} />
-          <SubIssuesCard project={project} />
+          <SubIssuesCard project={project} readOnly={readOnly} />
           <SettingsCard title="In the web app" description="These open the web app in this app. Sign in there if it asks." flush>
             <WebSetupRow first path={`/tasks/projects/${project.id}/settings/github`} label="GitHub" description="Connect a GitHub repository: GitHub's install pages work in a browser." icon="link2" />
           </SettingsCard>
-          <DangerZone project={project} />
+          {readOnly ? null : <DangerZone project={project} />}
         </>
       ) : null}
     </SettingsShell>
@@ -88,13 +99,21 @@ export default function ProjectSettingsScreen() {
 }
 
 /** Name, tag and colour: edits stay local until Save. */
-function GeneralCard({ project }: { project: ProjectRecord }) {
+function GeneralCard({ project, readOnly }: ReadOnlyCard) {
   const { update } = useProjectWrites(project.id)
   const [draft, setDraft] = useState<ProjectDraft>(() => projectDraftOf(project))
   const set = (change: Partial<ProjectDraft>) => setDraft((current) => ({ ...current, ...change }))
   const dirty = draftChanged(project, draft)
   return (
     <SettingsCard title="General" description="Name, tag, color and icon of this project.">
+      {readOnly ? (
+        <View className="flex-row items-center gap-3">
+          <View className="size-9 items-center justify-center rounded-md border border-border">
+            <ProjectMark project={project} className="size-3 rounded-[3px]" iconSize={34} />
+          </View>
+          <RowText title={project.name} subtitle={`Tag ${project.key}`} />
+        </View>
+      ) : (
       <View className="gap-4">
         <Input label="Name" value={draft.name} onChangeText={(name) => set({ name })} />
         <Input label="Tag" value={draft.key} maxLength={5} autoCapitalize="characters" autoCorrect={false} placeholder="INF" onChangeText={(key) => set({ key: projectKey(key) })} description={`Short prefix used in task ids, for example ${draft.key || project.key}-101.`} />
@@ -111,6 +130,7 @@ function GeneralCard({ project }: { project: ProjectRecord }) {
           </View>
         ) : null}
       </View>
+      )}
     </SettingsCard>
   )
 }
@@ -145,7 +165,7 @@ function IconField({ project }: { project: ProjectRecord }) {
 
 type StatusEditing = { mode: 'new'; category: string } | { mode: 'edit'; status: StatusRecord }
 
-function StatusesCard({ project }: { project: ProjectRecord }) {
+function StatusesCard({ project, readOnly }: ReadOnlyCard) {
   const { colors } = useTheme()
   const statuses = useStatuses()
   const tasks = useTasks()
@@ -168,7 +188,7 @@ function StatusesCard({ project }: { project: ProjectRecord }) {
               <View key={category}>
                 <View className="flex-row items-center justify-between bg-muted px-4 py-1.5">
                   <Text className="text-[13px] text-muted-foreground">{CATEGORY_LABEL[category]}</Text>
-                  {category === 'duplicate' ? null : <IconButton icon="plus" label={`Add ${CATEGORY_LABEL[category].toLowerCase()} status`} color={colors.mutedForeground} onPress={() => setEditing({ mode: 'new', category })} />}
+                  {category === 'duplicate' || readOnly ? null : <IconButton icon="plus" label={`Add ${CATEGORY_LABEL[category].toLowerCase()} status`} color={colors.mutedForeground} onPress={() => setEditing({ mode: 'new', category })} />}
                 </View>
                 {own.map((status, index) => {
                   const count = countFor(status.id)
@@ -180,24 +200,28 @@ function StatusesCard({ project }: { project: ProjectRecord }) {
                         <StatusIcon status={status} size={16} />
                       </View>
                       <RowText title={`${status.name}${status.id === defaultStatus?.id ? ' · Default' : ''}`} subtitle={status.description || (count > 0 ? `${count} ${count === 1 ? 'task' : 'tasks'}` : undefined)} />
-                      <IconButton icon="arrowUp" label={`Move ${status.name} up`} color={colors.mutedForeground} disabled={!up || writes.reorder.isPending} onPress={() => up && writes.reorder.mutate(up)} />
-                      <IconButton icon="arrowDown" label={`Move ${status.name} down`} color={colors.mutedForeground} disabled={!down || writes.reorder.isPending} onPress={() => down && writes.reorder.mutate(down)} />
-                      <IconButton icon="edit" label={`Edit ${status.name}`} color={colors.mutedForeground} onPress={() => setEditing({ mode: 'edit', status })} />
-                      <IconButton
-                        icon="trash"
-                        label={`Delete ${status.name}`}
-                        color={colors.mutedForeground}
-                        disabled={!canDeleteStatus(status, all)}
-                        onPress={() =>
-                          setConfirm({
-                            title: `Delete "${status.name}"?`,
-                            description: count > 0 ? `${count} ${count === 1 ? 'task uses' : 'tasks use'} this status. They will move to the next status of the project.` : 'This status is not used by any task.',
-                            confirmLabel: 'Delete',
-                            danger: true,
-                            onConfirm: () => writes.removeStatus.mutate(status),
-                          })
-                        }
-                      />
+                      {readOnly ? null : (
+                        <>
+                          <IconButton icon="arrowUp" label={`Move ${status.name} up`} color={colors.mutedForeground} disabled={!up || writes.reorder.isPending} onPress={() => up && writes.reorder.mutate(up)} />
+                          <IconButton icon="arrowDown" label={`Move ${status.name} down`} color={colors.mutedForeground} disabled={!down || writes.reorder.isPending} onPress={() => down && writes.reorder.mutate(down)} />
+                          <IconButton icon="edit" label={`Edit ${status.name}`} color={colors.mutedForeground} onPress={() => setEditing({ mode: 'edit', status })} />
+                          <IconButton
+                            icon="trash"
+                            label={`Delete ${status.name}`}
+                            color={colors.mutedForeground}
+                            disabled={!canDeleteStatus(status, all)}
+                            onPress={() =>
+                              setConfirm({
+                                title: `Delete "${status.name}"?`,
+                                description: count > 0 ? `${count} ${count === 1 ? 'task uses' : 'tasks use'} this status. They will move to the next status of the project.` : 'This status is not used by any task.',
+                                confirmLabel: 'Delete',
+                                danger: true,
+                                onConfirm: () => writes.removeStatus.mutate(status),
+                              })
+                            }
+                          />
+                        </>
+                      )}
                     </SettingsRow>
                   )
                 })}
@@ -251,7 +275,7 @@ const VISIBILITY = [
 ] as const
 
 /** Workspace or Private, saved on choice. A private project lists its members; owners and admins see it without being listed. */
-function AccessCard({ project }: { project: ProjectRecord }) {
+function AccessCard({ project, readOnly }: ReadOnlyCard) {
   const { user, workspace } = useOrbit()
   const { update } = useProjectWrites(project.id)
   const listedQuery = useProjectMembers(project.id, project.private)
@@ -259,7 +283,7 @@ function AccessCard({ project }: { project: ProjectRecord }) {
   const { add, remove } = useProjectMemberWrites(project.id)
   const [adding, setAdding] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
-  const seesEveryProject = workspace.role === 'owner' || workspace.role === 'admin'
+  const seesAnyway = canIn(workspace, 'projects.view_private', project.id)
   const isPrivate = update.isPending ? (update.variables?.private ?? project.private) : project.private
   const memberIds = listedQuery.data?.map((member) => member.user_id) ?? []
   const listed = team.filter((person) => memberIds.includes(person.user_id)).sort((a, b) => a.display_name.localeCompare(b.display_name))
@@ -272,7 +296,7 @@ function AccessCard({ project }: { project: ProjectRecord }) {
     update.mutate(projectUpdate(project, { private: wantPrivate }))
   }
   const removeMember = (userId: string) => {
-    const leaving = userId === user.id && !seesEveryProject
+    const leaving = userId === user.id && !seesAnyway
     if (!leaving) {
       remove.mutate(userId)
       return
@@ -287,21 +311,21 @@ function AccessCard({ project }: { project: ProjectRecord }) {
   }
 
   return (
-    <SettingsCard title="Access" description="Who can see this project and its tasks." actions={isPrivate && project.private ? <Button label="Add people" variant="outline" size="sm" icon="userAdd" onPress={() => setAdding(true)} /> : null}>
+    <SettingsCard title="Access" description="Who can see this project and its tasks." actions={isPrivate && project.private && !readOnly ? <Button label="Add people" variant="outline" size="sm" icon="userAdd" onPress={() => setAdding(true)} /> : null}>
       <View className="gap-4">
-        <ChoiceGroup label="Visibility" value={isPrivate ? 'private' : 'workspace'} options={VISIBILITY} onChange={choose} />
+        {readOnly ? <RowText title={isPrivate ? 'Private' : 'Workspace'} subtitle={VISIBILITY[isPrivate ? 1 : 0].description} /> : <ChoiceGroup label="Visibility" value={isPrivate ? 'private' : 'workspace'} options={VISIBILITY} onChange={choose} />}
         {update.isError ? <Note error>Couldn’t change who can see this project. Try again.</Note> : null}
         {isPrivate && project.private ? (
           <View className="gap-2">
-            <OptionHint>Workspace owners and admins always have access, also when they are not listed.</OptionHint>
+            <OptionHint>Workspace owners and admins, and members whose role shows private projects, have access also when they are not listed.</OptionHint>
             {listedQuery.isPending ? <Note loading>Loading members…</Note> : null}
             {listedQuery.isError ? <Note error>The members could not be loaded.</Note> : null}
-            {listedQuery.isSuccess && listed.length === 0 ? <Note>Nobody is listed yet. Add the people who should see this project.</Note> : null}
+            {listedQuery.isSuccess && listed.length === 0 ? <Note>{readOnly ? 'Nobody is listed yet.' : 'Nobody is listed yet. Add the people who should see this project.'}</Note> : null}
             {listed.map((person) => (
               <View key={person.user_id} className="flex-row items-center gap-3 py-1.5">
                 <ProfilePicture id={person.user_id} name={person.display_name} url={person.avatar_url} size={28} />
                 <Text numberOfLines={1} className="flex-1 font-noto-medium text-[14px]">{person.user_id === user.id ? `${person.display_name} (you)` : person.display_name}</Text>
-                <Button label={person.user_id === user.id ? 'Leave' : 'Remove'} variant="ghost" size="sm" disabled={remove.isPending} onPress={() => removeMember(person.user_id)} />
+                {readOnly && person.user_id !== user.id ? null : <Button label={person.user_id === user.id ? 'Leave' : 'Remove'} variant="ghost" size="sm" disabled={remove.isPending} onPress={() => removeMember(person.user_id)} />}
               </View>
             ))}
             {add.isError ? <Note error>Couldn’t add these people. Guests and suspended members cannot join a project.</Note> : null}
@@ -328,7 +352,7 @@ function AddPeopleSheet({ people, busy, onClose, onAdd }: { people: { user_id: s
 const LABEL_COLORS = LABEL_PALETTE.map((swatch) => swatch.color)
 
 /** The project's labels: create, rename, recolor and delete. Other projects keep their own. */
-function LabelsCard({ project }: { project: ProjectRecord }) {
+function LabelsCard({ project, readOnly }: ReadOnlyCard) {
   const { colors } = useTheme()
   const labels = useLabels()
   const writes = useProjectWrites(project.id)
@@ -337,7 +361,7 @@ function LabelsCard({ project }: { project: ProjectRecord }) {
   const sorted = projectLabels(labels.data ?? [], project.id).sort((a, b) => a.name.localeCompare(b.name))
   const failed = [writes.addLabel, writes.saveLabel, writes.removeLabel].find((mutation) => mutation.isError)
   return (
-    <SettingsCard title="Labels" description="Labels for the tasks of this project. Each project has its own." actions={<Button label="New label" size="sm" variant="outline" icon="plus" onPress={() => setEditing('new')} />} flush>
+    <SettingsCard title="Labels" description="Labels for the tasks of this project. Each project has its own." actions={readOnly ? null : <Button label="New label" size="sm" variant="outline" icon="plus" onPress={() => setEditing('new')} />} flush>
       {labels.isPending ? <View className="p-4"><Note loading>Loading labels…</Note></View> : null}
       {labels.isError ? <View className="p-4"><Note error>Labels could not be loaded.</Note></View> : null}
       {labels.isSuccess && sorted.length === 0 ? <View className="p-4"><Note>No labels yet.</Note></View> : null}
@@ -345,14 +369,18 @@ function LabelsCard({ project }: { project: ProjectRecord }) {
         <SettingsRow key={label.id} first={index === 0}>
           <View className="size-2.5 rounded-full" style={{ backgroundColor: label.color }} />
           <RowText title={label.name} />
-          <IconButton icon="edit" label={`Edit ${label.name}`} color={colors.mutedForeground} onPress={() => setEditing(label)} />
-          <IconButton
-            icon="trash"
-            label={`Delete ${label.name}`}
-            color={colors.mutedForeground}
-            disabled={writes.removeLabel.isPending}
-            onPress={() => setConfirm({ title: `Delete ${label.name}?`, description: 'The label is removed from all tasks of this project. You cannot undo this.', confirmLabel: 'Delete', danger: true, onConfirm: () => writes.removeLabel.mutate(label) })}
-          />
+          {readOnly ? null : (
+            <>
+              <IconButton icon="edit" label={`Edit ${label.name}`} color={colors.mutedForeground} onPress={() => setEditing(label)} />
+              <IconButton
+                icon="trash"
+                label={`Delete ${label.name}`}
+                color={colors.mutedForeground}
+                disabled={writes.removeLabel.isPending}
+                onPress={() => setConfirm({ title: `Delete ${label.name}?`, description: 'The label is removed from all tasks of this project. You cannot undo this.', confirmLabel: 'Delete', danger: true, onConfirm: () => writes.removeLabel.mutate(label) })}
+              />
+            </>
+          )}
         </SettingsRow>
       ))}
       {failed ? <View className="p-4"><Note error>The label could not be saved. It may have been changed by someone else; try again.</Note></View> : null}
@@ -393,7 +421,7 @@ const SUB_ISSUE_SETTINGS = [
 ] as const
 
 /** Saves on toggle: each switch is one decision, sent with the project's current version. */
-function SubIssuesCard({ project }: { project: ProjectRecord }) {
+function SubIssuesCard({ project, readOnly }: ReadOnlyCard) {
   const { update } = useProjectWrites(project.id)
   const value = (field: (typeof SUB_ISSUE_SETTINGS)[number]['field']) => (update.isPending ? (update.variables?.[field] ?? project[field]) : project[field]) ?? true
   return (
@@ -404,7 +432,7 @@ function SubIssuesCard({ project }: { project: ProjectRecord }) {
             <OptionText title={setting.label}>
               <OptionHint>{setting.description}</OptionHint>
             </OptionText>
-            <Toggle label={setting.label} value={value(setting.field)} disabled={update.isPending} onChange={(checked) => update.mutate(projectUpdate(project, { [setting.field]: checked }))} />
+            <Toggle label={setting.label} value={value(setting.field)} disabled={readOnly || update.isPending} onChange={(checked) => update.mutate(projectUpdate(project, { [setting.field]: checked }))} />
           </View>
         ))}
         {update.isError ? <Note error>Couldn’t save the sub-issue settings. Try again.</Note> : null}

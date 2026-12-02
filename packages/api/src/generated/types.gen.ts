@@ -1544,6 +1544,22 @@ export type CustomEmojiRecord = {
     url: string;
 };
 
+export type CustomRoleBody = {
+    expected_version: number;
+    /**
+     * The custom role to give, or `null` to take the member's custom role away.
+     */
+    role_id?: string | null;
+};
+
+/**
+ * A custom role, as a member's row names it.
+ */
+export type CustomRoleRef = {
+    id: string;
+    name: string;
+};
+
 export type CustomStickerRecord = {
     /**
      * A GIF.
@@ -2034,6 +2050,84 @@ export type ForwardedRecord = {
     message_id: string;
 };
 
+export type GithubActor = {
+    avatar_url: string;
+    login: string;
+};
+
+/**
+ * The OAuth client of an app from before PR review, copied from the app's settings on GitHub.
+ */
+export type GithubAppClientBody = {
+    client_id: string;
+    client_secret: string;
+    /**
+     * Replace a stored client: every member's GitHub connection ends.
+     */
+    replace?: boolean | null;
+};
+
+export type GithubCheckRun = {
+    name: string;
+    /**
+     * `success`, `failure`, `pending` or `neutral`.
+     */
+    state: string;
+    url?: string | null;
+};
+
+export type GithubChecksSummary = {
+    runs: Array<GithubCheckRun>;
+    /**
+     * `success`, `failure`, `pending` or `none`.
+     */
+    state: string;
+};
+
+export type GithubCommentBody = {
+    /**
+     * Markdown.
+     */
+    body: string;
+};
+
+export type GithubConnectFinish = {
+    /**
+     * The `token` GitHub's callback put in the return URL.
+     */
+    token: string;
+};
+
+export type GithubConnectStart = {
+    /**
+     * `web` or `mobile`.
+     */
+    client: string;
+    /**
+     * Mobile only: where the browser returns (the app's sign-in redirect URI).
+     */
+    return_url?: string | null;
+};
+
+export type GithubConnectUrl = {
+    authorize_url: string;
+};
+
+export type GithubConnection = {
+    login?: string | null;
+    /**
+     * `connected`, `disconnected`, `broken` (connect again), `unavailable` (no app) or `needs_recreate`.
+     */
+    status: string;
+};
+
+export type GithubFileContents = {
+    /**
+     * `null` for binary files and files over 1 MiB.
+     */
+    text?: string | null;
+};
+
 export type GithubLink = {
     /**
      * `issue` or `pull_request`.
@@ -2067,6 +2161,78 @@ export type GithubManifestStart = {
     manifest: unknown;
 };
 
+export type GithubMergeBase = {
+    /**
+     * The commit GitHub diffs the pull request against (the old side of every file).
+     */
+    sha: string;
+};
+
+export type GithubMergeInfo = {
+    /**
+     * Why merging is not possible now, for the person.
+     */
+    blocked_reason?: string | null;
+    default_method?: string | null;
+    /**
+     * `mergeable`, `conflicting` or `unknown` (GitHub still computes it).
+     */
+    mergeable: string;
+    /**
+     * The merge methods the repository allows: `merge`, `squash`, `rebase`.
+     */
+    methods: Array<string>;
+};
+
+export type GithubMergePull = {
+    commit_message?: string | null;
+    commit_title?: string | null;
+    /**
+     * The head commit the member saw; GitHub refuses the merge when new commits came in.
+     */
+    expected_head_sha: string;
+    /**
+     * `merge`, `squash` or `rebase`.
+     */
+    method: string;
+};
+
+export type GithubMergeResult = {
+    /**
+     * The merge commit.
+     */
+    sha: string;
+};
+
+export type GithubNewReviewComment = {
+    /**
+     * Markdown.
+     */
+    body: string;
+    /**
+     * The head commit of the diff the member commented on. When the pull request has moved on, the comment is
+     * refused (409) instead of landing on another line.
+     */
+    head_sha?: string | null;
+    line: number;
+    /**
+     * `pending` (in the member's review, seen when it is submitted) or `single` (posted now).
+     */
+    mode: string;
+    path: string;
+    /**
+     * `LEFT` (old file) or `RIGHT` (new file).
+     */
+    side: string;
+    start_line?: number | null;
+    start_side?: string | null;
+};
+
+export type GithubPendingReview = {
+    comment_count: number;
+    id: string;
+};
+
 export type GithubProjectConnectionBody = {
     installation_id: number;
     label: string;
@@ -2079,8 +2245,121 @@ export type GithubProjectSettings = {
     install_url?: string | null;
     key_configured: boolean;
     label?: string | null;
+    /**
+     * The app has no OAuth client yet (an App from before PR review): an owner or admin upgrades it in place.
+     */
+    needs_recreate: boolean;
     repositories: Array<GithubRepositoryOption>;
     repository?: string | null;
+};
+
+export type GithubPullDetail = {
+    additions: number;
+    author: GithubActor;
+    base_ref: string;
+    base_sha: string;
+    /**
+     * Markdown.
+     */
+    body: string;
+    changed_files: number;
+    checks: GithubChecksSummary;
+    deletions: number;
+    head_ref: string;
+    head_sha: string;
+    html_url: string;
+    merge: GithubMergeInfo;
+    /**
+     * GitHub's node id of the pull request.
+     */
+    node_id: string;
+    number: number;
+    repository: string;
+    /**
+     * `open`, `draft`, `merged` or `closed`.
+     */
+    state: string;
+    /**
+     * Orbit tasks linked to this pull request that the member can see.
+     */
+    tasks: Array<GithubPullTaskRef>;
+    title: string;
+    viewer: GithubPullViewer;
+};
+
+export type GithubPullFile = {
+    additions: number;
+    deletions: number;
+    /**
+     * The unified diff hunks; `null` when GitHub does not send them (binary or very large files).
+     */
+    patch?: string | null;
+    path: string;
+    previous_path?: string | null;
+    /**
+     * GitHub's status: `added`, `removed`, `modified`, `renamed`, `copied`, `changed` or `unchanged`.
+     */
+    status: string;
+    viewed: boolean;
+};
+
+export type GithubPullList = {
+    items: Array<GithubPullSummary>;
+    /**
+     * Pass back as `cursor` for the next page; `null` on the last page.
+     */
+    next_cursor?: string | null;
+};
+
+export type GithubPullSummary = {
+    author: GithubActor;
+    comments: number;
+    number: number;
+    repository: string;
+    /**
+     * `open`, `draft`, `merged` or `closed`.
+     */
+    state: string;
+    title: string;
+    /**
+     * Unix milliseconds.
+     */
+    updated_at: number;
+};
+
+export type GithubPullTaskRef = {
+    task_id: string;
+    title: string;
+};
+
+export type GithubPullThreads = {
+    pending_review?: null | GithubPendingReview;
+    threads: Array<GithubReviewThread>;
+};
+
+export type GithubPullTimelineItem = {
+    author: GithubActor;
+    body: string;
+    created_at: number;
+    /**
+     * `comment` or `review`.
+     */
+    kind: string;
+    /**
+     * For reviews: `approved`, `changes_requested` or `commented`.
+     */
+    review_state?: string | null;
+};
+
+export type GithubPullViewer = {
+    can_comment: boolean;
+    can_merge: boolean;
+    can_review: boolean;
+    is_author: boolean;
+    /**
+     * The member's GitHub login.
+     */
+    login: string;
 };
 
 export type GithubRepositoryOption = {
@@ -2088,11 +2367,87 @@ export type GithubRepositoryOption = {
     repository: string;
 };
 
+export type GithubReviewComment = {
+    author: GithubActor;
+    /**
+     * Markdown.
+     */
+    body: string;
+    can_edit: boolean;
+    /**
+     * Unix milliseconds.
+     */
+    created_at: number;
+    database_id: number;
+    /**
+     * GitHub's node id.
+     */
+    id: string;
+    /**
+     * In the member's pending review (not visible to others yet).
+     */
+    pending: boolean;
+};
+
+export type GithubReviewThread = {
+    can_reply: boolean;
+    can_resolve: boolean;
+    comments: Array<GithubReviewComment>;
+    /**
+     * GitHub's node id.
+     */
+    id: string;
+    is_outdated: boolean;
+    is_resolved: boolean;
+    /**
+     * `null` when the thread is outdated and no longer on a line.
+     */
+    line?: number | null;
+    path: string;
+    /**
+     * `LEFT` (the old file) or `RIGHT` (the new file).
+     */
+    side: string;
+    start_line?: number | null;
+    start_side?: string | null;
+};
+
+export type GithubSubmitReview = {
+    /**
+     * The review summary (markdown); may be empty for an approval.
+     */
+    body: string;
+    /**
+     * `COMMENT`, `APPROVE` or `REQUEST_CHANGES`.
+     */
+    event: string;
+};
+
+export type GithubViewedFile = {
+    path: string;
+};
+
 export type GithubWorkspaceSettings = {
     app_slug?: string | null;
+    /**
+     * The OAuth callback URLs the App must list on GitHub (from this server's configuration).
+     */
+    callback_urls: Array<string>;
     can_manage: boolean;
+    /**
+     * The caller is an owner or admin: only they save or replace the OAuth client.
+     */
+    can_manage_client: boolean;
+    /**
+     * The projects with a connected repository that the member sees (for their pull request lists).
+     */
+    connected_projects: Array<string>;
     install_url?: string | null;
     key_configured: boolean;
+    /**
+     * The app has no OAuth client yet (an App from before PR review): an owner or admin upgrades it in place.
+     */
+    needs_recreate: boolean;
     repositories: Array<GithubRepositoryOption>;
 };
 
@@ -3192,6 +3547,18 @@ export type MemberProfile = {
     user_id: string;
 };
 
+/**
+ * A project permission that one member holds in one project, apart from any role. A member who
+ * creates a project holds `projects.manage` this way until an owner or admin revokes it.
+ */
+export type MemberProjectGrant = {
+    display_name: string;
+    permissions: Array<Permission>;
+    project_id: string;
+    project_name: string;
+    user_id: string;
+};
+
 export type MemberRecord = {
     /**
      * The member's profile picture; absent while they have none.
@@ -3201,6 +3568,10 @@ export type MemberRecord = {
      * Whether the caller may change this member's role.
      */
     can_change_role: boolean;
+    /**
+     * Whether the member may hold a custom role and project access: an active ordinary member, not an agent.
+     */
+    can_hold_custom_role: boolean;
     /**
      * Whether the caller may remove this member (for the caller's own row: leave).
      */
@@ -3214,6 +3585,7 @@ export type MemberRecord = {
      */
     can_transfer_ownership: boolean;
     created_at: string;
+    custom_role?: null | CustomRoleRef;
     display_name: string;
     email: string;
     id: string;
@@ -3432,6 +3804,10 @@ export type NotificationPrefs = {
      */
     followed_tasks?: boolean;
     /**
+     * GitHub pull request notices. Missing in a request from an older app: on.
+     */
+    github?: boolean;
+    /**
      * Mentions in task comments, pages and page comments.
      */
     mentions: boolean;
@@ -3462,13 +3838,24 @@ export type NotificationRecord = {
      */
     comment_id?: string | null;
     created_at: string;
+    github_pull_number?: number | null;
+    /**
+     * GitHub notices (`github_review_requested`, `github_review`, `github_merged`): the repository (`owner/repo`)
+     * and the pull request number. Who acted is `actor_user_id` or `actor_github_login`.
+     */
+    github_repository?: string | null;
+    /**
+     * A `github_review`'s result: `approved`, `changes_requested` or `commented`.
+     */
+    github_review_state?: string | null;
     id: string;
     /**
      * `task_assigned`, `comment_mentioned` (task comment), `description_mentioned` (task
      * description), `task_commented` (a new note on a followed task), `task_status_changed` (a
      * followed task's new status), `page_comment_mentioned`, `page_mentioned` (an @mention in a
-     * page body), `chat_mentioned` (a chat message) or `chat_reported` (a member reported a chat
-     * message).
+     * page body), `chat_mentioned` (a chat message), `chat_reported` (a member reported a chat
+     * message), or a GitHub pull request notice: `github_review_requested`, `github_review`,
+     * `github_merged`.
      */
     kind: string;
     /**
@@ -4266,6 +4653,10 @@ export type PageMemberRecord = {
          */
         can_change_role: boolean;
         /**
+         * Whether the member may hold a custom role and project access: an active ordinary member, not an agent.
+         */
+        can_hold_custom_role: boolean;
+        /**
          * Whether the caller may remove this member (for the caller's own row: leave).
          */
         can_remove: boolean;
@@ -4278,6 +4669,7 @@ export type PageMemberRecord = {
          */
         can_transfer_ownership: boolean;
         created_at: string;
+        custom_role?: null | CustomRoleRef;
         display_name: string;
         email: string;
         id: string;
@@ -4316,13 +4708,24 @@ export type PageNotificationRecord = {
          */
         comment_id?: string | null;
         created_at: string;
+        github_pull_number?: number | null;
+        /**
+         * GitHub notices (`github_review_requested`, `github_review`, `github_merged`): the repository (`owner/repo`)
+         * and the pull request number. Who acted is `actor_user_id` or `actor_github_login`.
+         */
+        github_repository?: string | null;
+        /**
+         * A `github_review`'s result: `approved`, `changes_requested` or `commented`.
+         */
+        github_review_state?: string | null;
         id: string;
         /**
          * `task_assigned`, `comment_mentioned` (task comment), `description_mentioned` (task
          * description), `task_commented` (a new note on a followed task), `task_status_changed` (a
          * followed task's new status), `page_comment_mentioned`, `page_mentioned` (an @mention in a
-         * page body), `chat_mentioned` (a chat message) or `chat_reported` (a member reported a chat
-         * message).
+         * page body), `chat_mentioned` (a chat message), `chat_reported` (a member reported a chat
+         * message), or a GitHub pull request notice: `github_review_requested`, `github_review`,
+         * `github_merged`.
          */
         kind: string;
         /**
@@ -4594,7 +4997,7 @@ export type PasswordConfirmationBody = {
  * A workspace capability that depends on the member's role. Actions open to
  * every member (tasks, projects, attachments, docs) are not listed here.
  */
-export type Permission = 'workspace.update' | 'workspace.delete' | 'workspace.transfer' | 'members.manage' | 'audit.view' | 'api_tokens.manage' | 'integrations.manage' | 'teamspaces.delete' | 'pages.purge' | 'views.manage_shared' | 'comments.moderate' | 'chat.manage' | 'billing.manage' | 'storage.manage' | 'agent_memory.manage' | 'apps.manage' | 'workspace.export' | 'drive.purge' | 'drive.shares.manage' | 'routines.manage' | 'label_rules.manage';
+export type Permission = 'workspace.update' | 'workspace.delete' | 'workspace.transfer' | 'members.manage' | 'audit.view' | 'api_tokens.manage' | 'integrations.manage' | 'teamspaces.delete' | 'pages.purge' | 'views.manage_shared' | 'comments.moderate' | 'chat.manage' | 'billing.manage' | 'storage.manage' | 'agent_memory.manage' | 'apps.manage' | 'workspace.export' | 'drive.purge' | 'drive.shares.manage' | 'routines.manage' | 'label_rules.manage' | 'roles.manage' | 'projects.view_private' | 'tasks.purge' | 'projects.manage' | 'agents.manage';
 
 export type PlanInterval = 'month' | 'year';
 
@@ -4686,6 +5089,15 @@ export type ProjectBody = {
     private?: boolean;
 };
 
+export type ProjectGrantBody = {
+    /**
+     * Replaces what the member holds directly in the project. Only project-scoped permissions.
+     */
+    permissions: Array<Permission>;
+    project_id: string;
+    user_id: string;
+};
+
 export type ProjectMemberBody = {
     /**
      * An active workspace member who is not a guest.
@@ -4707,6 +5119,14 @@ export type ProjectOrder = {
      * Live projects in the caller's order. Projects not listed follow them, by name.
      */
     project_ids: Array<string>;
+};
+
+/**
+ * The project-scoped permissions a member holds in one project.
+ */
+export type ProjectPermissions = {
+    permissions: Array<Permission>;
+    project_id: string;
 };
 
 export type ProjectRecord = {
@@ -5965,6 +6385,11 @@ export type PublicWorkspaceGrant = {
     scopes: Array<ApiTokenScope>;
 };
 
+/**
+ * The search filters of the project PR list.
+ */
+export type PullFilter = 'open' | 'review' | 'mine' | 'merged' | 'closed';
+
 export type PushBadge = {
     /**
      * Unread chat (as the Chat tab counts it) plus unread inbox notifications, in every
@@ -6318,6 +6743,58 @@ export type RoleBody = 'owner' | 'admin' | 'member' | 'guest';
 export type RoleChangeBody = {
     expected_version: number;
     role: RoleBody;
+};
+
+export type RoleCreateBody = {
+    /**
+     * 1–40 characters after trimming; not Owner, Admin, Member or Guest.
+     */
+    name: string;
+    /**
+     * What a member with this role may do beyond an ordinary member. Only grantable permissions.
+     */
+    permissions: Array<Permission>;
+    /**
+     * What the role also grants in single projects.
+     */
+    project_grants?: Array<RoleProjectGrant>;
+};
+
+/**
+ * Project-scoped permissions that a role holds in one project.
+ */
+export type RoleProjectGrant = {
+    /**
+     * Only project-scoped permissions (`Permission::is_project_scoped`).
+     */
+    permissions: Array<Permission>;
+    project_id: string;
+    /**
+     * The project's name; ignored in requests.
+     */
+    project_name?: string;
+};
+
+export type RoleUpdateBody = {
+    expected_version: number;
+    name?: string | null;
+    permissions?: Array<Permission> | null;
+    /**
+     * Replaces the role's project grants; absent: unchanged.
+     */
+    project_grants?: Array<RoleProjectGrant> | null;
+};
+
+export type RolesResponse = {
+    /**
+     * The permissions a custom role may carry, in display order.
+     */
+    grantable_permissions: Array<Permission>;
+    items: Array<WorkspaceRoleRecord>;
+    /**
+     * The grantable permissions that a role may also hold for single projects.
+     */
+    project_permissions: Array<Permission>;
 };
 
 export type S3Body = {
@@ -7759,14 +8236,38 @@ export type WorkspaceRecord = {
     logo_url?: string | null;
     name: string;
     /**
-     * What the caller's role may do in this workspace.
+     * What the caller may do in this workspace, from their role and custom role.
      */
     permissions: Array<Permission>;
+    /**
+     * What the caller may do in single projects, beyond `permissions` (trashed projects too).
+     */
+    project_permissions: Array<ProjectPermissions>;
     role: WorkspaceRole;
     version: number;
 };
 
 export type WorkspaceRole = 'owner' | 'admin' | 'member' | 'guest';
+
+export type WorkspaceRoleRecord = {
+    created_at: string;
+    id: string;
+    /**
+     * How many members hold the role.
+     */
+    member_count: number;
+    name: string;
+    /**
+     * What a member with this role may do beyond an ordinary member.
+     */
+    permissions: Array<Permission>;
+    /**
+     * What the role grants in single projects, beyond its workspace-wide permissions.
+     */
+    project_grants: Array<RoleProjectGrant>;
+    updated_at: string;
+    version: number;
+};
 
 /**
  * How many bytes of files a workspace stores, and its quota.
@@ -13259,7 +13760,8 @@ export type PublicDeleteTaskData = {
         /**
          * `true` deletes the task and its sub-issues forever instead of moving them to the trash,
          * also when the task is already in the trash. Needs `tasks:manage` (the Manage level) and a
-         * token of a workspace owner or admin.
+         * token of a workspace owner or admin, or of a member whose custom role may permanently delete
+         * tasks in the project.
          */
         permanent?: boolean;
     };
@@ -19497,6 +19999,60 @@ export type GithubManifestCallbackResponses = {
 };
 
 export type GithubManifestCallbackResponse = GithubManifestCallbackResponses[keyof GithubManifestCallbackResponses];
+
+export type GithubConnectionCallbackData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: {
+        code?: string;
+        state?: string;
+    };
+    url: '/api/v1/integrations/github/user/callback';
+};
+
+export type GithubConnectionCallbackErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GithubConnectionCallbackError = GithubConnectionCallbackErrors[keyof GithubConnectionCallbackErrors];
+
+export type GithubConnectionCallbackResponses = {
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GithubConnectionCallbackResponse = GithubConnectionCallbackResponses[keyof GithubConnectionCallbackResponses];
 
 export type GithubWebhookData = {
     body: unknown;
@@ -27543,6 +28099,75 @@ export type GithubWorkspaceSettingsResponses = {
 
 export type GithubWorkspaceSettingsResponse = GithubWorkspaceSettingsResponses[keyof GithubWorkspaceSettingsResponses];
 
+export type SaveGithubAppClientData = {
+    body: GithubAppClientBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/client';
+};
+
+export type SaveGithubAppClientErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_owner_required
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_client_exists, github_client_missing
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_github_client
+     */
+    422: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * app_key_missing
+     */
+    503: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type SaveGithubAppClientError = SaveGithubAppClientErrors[keyof SaveGithubAppClientErrors];
+
+export type SaveGithubAppClientResponses = {
+    /**
+     * OAuth client saved
+     */
+    204: void;
+};
+
+export type SaveGithubAppClientResponse = SaveGithubAppClientResponses[keyof SaveGithubAppClientResponses];
+
 export type StartGithubManifestData = {
     body: GithubManifestBody;
     headers?: {
@@ -27608,6 +28233,1597 @@ export type StartGithubManifestResponses = {
 };
 
 export type StartGithubManifestResponse = StartGithubManifestResponses[keyof StartGithubManifestResponses];
+
+export type DeleteGithubConnectionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/me';
+};
+
+export type DeleteGithubConnectionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type DeleteGithubConnectionError = DeleteGithubConnectionErrors[keyof DeleteGithubConnectionErrors];
+
+export type DeleteGithubConnectionResponses = {
+    /**
+     * Disconnected
+     */
+    204: void;
+};
+
+export type DeleteGithubConnectionResponse = DeleteGithubConnectionResponses[keyof DeleteGithubConnectionResponses];
+
+export type GithubConnectionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/me';
+};
+
+export type GithubConnectionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GithubConnectionError = GithubConnectionErrors[keyof GithubConnectionErrors];
+
+export type GithubConnectionResponses = {
+    200: GithubConnection;
+};
+
+export type GithubConnectionResponse = GithubConnectionResponses[keyof GithubConnectionResponses];
+
+export type StartGithubConnectionData = {
+    body: GithubConnectStart;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/me';
+};
+
+export type StartGithubConnectionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_redirect
+     */
+    422: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * app_key_missing
+     */
+    503: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type StartGithubConnectionError = StartGithubConnectionErrors[keyof StartGithubConnectionErrors];
+
+export type StartGithubConnectionResponses = {
+    200: GithubConnectUrl;
+};
+
+export type StartGithubConnectionResponse = StartGithubConnectionResponses[keyof StartGithubConnectionResponses];
+
+export type FinishGithubConnectionData = {
+    body: GithubConnectFinish;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/me/finish';
+};
+
+export type FinishGithubConnectionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_connect_mismatch
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_account_taken
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_connect_failed
+     */
+    422: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * app_key_missing
+     */
+    503: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type FinishGithubConnectionError = FinishGithubConnectionErrors[keyof FinishGithubConnectionErrors];
+
+export type FinishGithubConnectionResponses = {
+    200: GithubConnection;
+};
+
+export type FinishGithubConnectionResponse = FinishGithubConnectionResponses[keyof FinishGithubConnectionResponses];
+
+export type GetGithubPullData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}';
+};
+
+export type GetGithubPullErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GetGithubPullError = GetGithubPullErrors[keyof GetGithubPullErrors];
+
+export type GetGithubPullResponses = {
+    200: GithubPullDetail;
+};
+
+export type GetGithubPullResponse = GetGithubPullResponses[keyof GetGithubPullResponses];
+
+export type DeleteGithubPullBranchData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/branch';
+};
+
+export type DeleteGithubPullBranchErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused, branch_not_deletable
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type DeleteGithubPullBranchError = DeleteGithubPullBranchErrors[keyof DeleteGithubPullBranchErrors];
+
+export type DeleteGithubPullBranchResponses = {
+    /**
+     * Head branch deleted
+     */
+    204: void;
+};
+
+export type DeleteGithubPullBranchResponse = DeleteGithubPullBranchResponses[keyof DeleteGithubPullBranchResponses];
+
+export type CreateGithubReviewCommentData = {
+    body: GithubNewReviewComment;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/comments';
+};
+
+export type CreateGithubReviewCommentErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate, pull_head_changed
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused, invalid_review_comment
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type CreateGithubReviewCommentError = CreateGithubReviewCommentErrors[keyof CreateGithubReviewCommentErrors];
+
+export type CreateGithubReviewCommentResponses = {
+    200: GithubReviewThread;
+};
+
+export type CreateGithubReviewCommentResponse = CreateGithubReviewCommentResponses[keyof CreateGithubReviewCommentResponses];
+
+export type DeleteGithubReviewCommentData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+        comment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/comments/{comment_id}';
+};
+
+export type DeleteGithubReviewCommentErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type DeleteGithubReviewCommentError = DeleteGithubReviewCommentErrors[keyof DeleteGithubReviewCommentErrors];
+
+export type DeleteGithubReviewCommentResponses = {
+    /**
+     * Deleted on GitHub
+     */
+    204: void;
+};
+
+export type DeleteGithubReviewCommentResponse = DeleteGithubReviewCommentResponses[keyof DeleteGithubReviewCommentResponses];
+
+export type UpdateGithubReviewCommentData = {
+    body: GithubCommentBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+        comment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/comments/{comment_id}';
+};
+
+export type UpdateGithubReviewCommentErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused, invalid_review_comment
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type UpdateGithubReviewCommentError = UpdateGithubReviewCommentErrors[keyof UpdateGithubReviewCommentErrors];
+
+export type UpdateGithubReviewCommentResponses = {
+    200: GithubReviewComment;
+};
+
+export type UpdateGithubReviewCommentResponse = UpdateGithubReviewCommentResponses[keyof UpdateGithubReviewCommentResponses];
+
+export type GetGithubPullContentsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query: {
+        path: string;
+        ref: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/contents';
+};
+
+export type GetGithubPullContentsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GetGithubPullContentsError = GetGithubPullContentsErrors[keyof GetGithubPullContentsErrors];
+
+export type GetGithubPullContentsResponses = {
+    200: GithubFileContents;
+};
+
+export type GetGithubPullContentsResponse = GetGithubPullContentsResponses[keyof GetGithubPullContentsResponses];
+
+export type ListGithubPullConversationData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/conversation';
+};
+
+export type ListGithubPullConversationErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListGithubPullConversationError = ListGithubPullConversationErrors[keyof ListGithubPullConversationErrors];
+
+export type ListGithubPullConversationResponses = {
+    200: Array<GithubPullTimelineItem>;
+};
+
+export type ListGithubPullConversationResponse = ListGithubPullConversationResponses[keyof ListGithubPullConversationResponses];
+
+export type ListGithubPullFilesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/files';
+};
+
+export type ListGithubPullFilesErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListGithubPullFilesError = ListGithubPullFilesErrors[keyof ListGithubPullFilesErrors];
+
+export type ListGithubPullFilesResponses = {
+    200: Array<GithubPullFile>;
+};
+
+export type ListGithubPullFilesResponse = ListGithubPullFilesResponses[keyof ListGithubPullFilesResponses];
+
+export type MergeGithubPullData = {
+    body: GithubMergePull;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/merge';
+};
+
+export type MergeGithubPullErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate, pull_head_changed
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused, invalid_merge, merge_blocked
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type MergeGithubPullError = MergeGithubPullErrors[keyof MergeGithubPullErrors];
+
+export type MergeGithubPullResponses = {
+    200: GithubMergeResult;
+};
+
+export type MergeGithubPullResponse = MergeGithubPullResponses[keyof MergeGithubPullResponses];
+
+export type GetGithubPullMergeBaseData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/merge-base';
+};
+
+export type GetGithubPullMergeBaseErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GetGithubPullMergeBaseError = GetGithubPullMergeBaseErrors[keyof GetGithubPullMergeBaseErrors];
+
+export type GetGithubPullMergeBaseResponses = {
+    200: GithubMergeBase;
+};
+
+export type GetGithubPullMergeBaseResponse = GetGithubPullMergeBaseResponses[keyof GetGithubPullMergeBaseResponses];
+
+export type DiscardGithubReviewData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/review';
+};
+
+export type DiscardGithubReviewErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found, no_pending_review
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type DiscardGithubReviewError = DiscardGithubReviewErrors[keyof DiscardGithubReviewErrors];
+
+export type DiscardGithubReviewResponses = {
+    /**
+     * Pending review discarded
+     */
+    204: void;
+};
+
+export type DiscardGithubReviewResponse = DiscardGithubReviewResponses[keyof DiscardGithubReviewResponses];
+
+export type SubmitGithubReviewData = {
+    body: GithubSubmitReview;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/review';
+};
+
+export type SubmitGithubReviewErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused, invalid_review, cannot_review_own_pull, review_empty
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type SubmitGithubReviewError = SubmitGithubReviewErrors[keyof SubmitGithubReviewErrors];
+
+export type SubmitGithubReviewResponses = {
+    /**
+     * Review submitted on GitHub
+     */
+    204: void;
+};
+
+export type SubmitGithubReviewResponse = SubmitGithubReviewResponses[keyof SubmitGithubReviewResponses];
+
+export type ListGithubPullThreadsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/threads';
+};
+
+export type ListGithubPullThreadsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListGithubPullThreadsError = ListGithubPullThreadsErrors[keyof ListGithubPullThreadsErrors];
+
+export type ListGithubPullThreadsResponses = {
+    200: GithubPullThreads;
+};
+
+export type ListGithubPullThreadsResponse = ListGithubPullThreadsResponses[keyof ListGithubPullThreadsResponses];
+
+export type ReplyGithubReviewThreadData = {
+    body: GithubCommentBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/threads/{thread_id}/replies';
+};
+
+export type ReplyGithubReviewThreadErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused, invalid_review_comment
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ReplyGithubReviewThreadError = ReplyGithubReviewThreadErrors[keyof ReplyGithubReviewThreadErrors];
+
+export type ReplyGithubReviewThreadResponses = {
+    200: GithubReviewComment;
+};
+
+export type ReplyGithubReviewThreadResponse = ReplyGithubReviewThreadResponses[keyof ReplyGithubReviewThreadResponses];
+
+export type UnresolveGithubReviewThreadData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/threads/{thread_id}/resolved';
+};
+
+export type UnresolveGithubReviewThreadErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type UnresolveGithubReviewThreadError = UnresolveGithubReviewThreadErrors[keyof UnresolveGithubReviewThreadErrors];
+
+export type UnresolveGithubReviewThreadResponses = {
+    200: GithubReviewThread;
+};
+
+export type UnresolveGithubReviewThreadResponse = UnresolveGithubReviewThreadResponses[keyof UnresolveGithubReviewThreadResponses];
+
+export type ResolveGithubReviewThreadData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/threads/{thread_id}/resolved';
+};
+
+export type ResolveGithubReviewThreadErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ResolveGithubReviewThreadError = ResolveGithubReviewThreadErrors[keyof ResolveGithubReviewThreadErrors];
+
+export type ResolveGithubReviewThreadResponses = {
+    200: GithubReviewThread;
+};
+
+export type ResolveGithubReviewThreadResponse = ResolveGithubReviewThreadResponses[keyof ResolveGithubReviewThreadResponses];
+
+export type UnmarkGithubFileViewedData = {
+    body: GithubViewedFile;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/viewed';
+};
+
+export type UnmarkGithubFileViewedErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type UnmarkGithubFileViewedError = UnmarkGithubFileViewedErrors[keyof UnmarkGithubFileViewedErrors];
+
+export type UnmarkGithubFileViewedResponses = {
+    /**
+     * Marked as not viewed on GitHub
+     */
+    204: void;
+};
+
+export type UnmarkGithubFileViewedResponse = UnmarkGithubFileViewedResponses[keyof UnmarkGithubFileViewedResponses];
+
+export type MarkGithubFileViewedData = {
+    body: GithubViewedFile;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        owner: string;
+        repo: string;
+        number: number;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/viewed';
+};
+
+export type MarkGithubFileViewedErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, github_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * github_refused
+     */
+    422: WorkspaceProblem;
+    /**
+     * github_rate_limited
+     */
+    429: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * github_unavailable
+     */
+    502: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type MarkGithubFileViewedError = MarkGithubFileViewedErrors[keyof MarkGithubFileViewedErrors];
+
+export type MarkGithubFileViewedResponses = {
+    /**
+     * Marked as viewed on GitHub
+     */
+    204: void;
+};
+
+export type MarkGithubFileViewedResponse = MarkGithubFileViewedResponses[keyof MarkGithubFileViewedResponses];
 
 export type GetHomeLayoutData = {
     body?: never;
@@ -28628,6 +30844,69 @@ export type ChangeMemberRoleResponses = {
 };
 
 export type ChangeMemberRoleResponse = ChangeMemberRoleResponses[keyof ChangeMemberRoleResponses];
+
+export type SetMemberCustomRoleData = {
+    body: CustomRoleBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        membership_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/members/{membership_id}/custom-role';
+};
+
+export type SetMemberCustomRoleErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, workspace_conflict, conflict
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_role
+     */
+    422: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type SetMemberCustomRoleError = SetMemberCustomRoleErrors[keyof SetMemberCustomRoleErrors];
+
+export type SetMemberCustomRoleResponses = {
+    204: void;
+};
+
+export type SetMemberCustomRoleResponse = SetMemberCustomRoleResponses[keyof SetMemberCustomRoleResponses];
 
 export type SetMemberSuspensionData = {
     body: SuspensionBody;
@@ -31799,6 +34078,186 @@ export type PutMemberNoteResponses = {
 
 export type PutMemberNoteResponse = PutMemberNoteResponses[keyof PutMemberNoteResponses];
 
+export type ListProjectGrantsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/project-grants';
+};
+
+export type ListProjectGrantsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListProjectGrantsError = ListProjectGrantsErrors[keyof ListProjectGrantsErrors];
+
+export type ListProjectGrantsResponses = {
+    200: Array<MemberProjectGrant>;
+};
+
+export type ListProjectGrantsResponse = ListProjectGrantsResponses[keyof ListProjectGrantsResponses];
+
+export type SetProjectGrantData = {
+    body: ProjectGrantBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/project-grants';
+};
+
+export type SetProjectGrantErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_role
+     */
+    422: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type SetProjectGrantError = SetProjectGrantErrors[keyof SetProjectGrantErrors];
+
+export type SetProjectGrantResponses = {
+    204: void;
+};
+
+export type SetProjectGrantResponse = SetProjectGrantResponses[keyof SetProjectGrantResponses];
+
+export type RevokeProjectGrantData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        project_id: string;
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/project-grants/{project_id}/{user_id}';
+};
+
+export type RevokeProjectGrantErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type RevokeProjectGrantError = RevokeProjectGrantErrors[keyof RevokeProjectGrantErrors];
+
+export type RevokeProjectGrantResponses = {
+    204: void;
+};
+
+export type RevokeProjectGrantResponse = RevokeProjectGrantResponses[keyof RevokeProjectGrantResponses];
+
 export type GetProjectOrderData = {
     body?: never;
     headers?: {
@@ -32232,7 +34691,7 @@ export type DeleteProjectErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -32291,7 +34750,7 @@ export type UpdateProjectErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -32816,6 +35275,81 @@ export type SaveGithubProjectConnectionResponses = {
 };
 
 export type SaveGithubProjectConnectionResponse = SaveGithubProjectConnectionResponses[keyof SaveGithubProjectConnectionResponses];
+
+export type ListGithubProjectPullsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        project_id: string;
+    };
+    query?: {
+        filter?: PullFilter;
+        q?: string;
+        cursor?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/projects/{project_id}/github/pulls';
+};
+
+export type ListGithubProjectPullsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * github_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * github_workspace_not_found, github_project_not_found, pull_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, github_not_connected, github_reconnect, github_app_missing, github_app_recreate
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * github_refused
+     */
+    422: TaskProblem;
+    /**
+     * github_rate_limited
+     */
+    429: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * github_unavailable
+     */
+    502: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListGithubProjectPullsError = ListGithubProjectPullsErrors[keyof ListGithubProjectPullsErrors];
+
+export type ListGithubProjectPullsResponses = {
+    200: GithubPullList;
+};
+
+export type ListGithubProjectPullsResponse = ListGithubProjectPullsResponses[keyof ListGithubProjectPullsResponses];
 
 export type RemoveProjectIconData = {
     body?: never;
@@ -33391,7 +35925,7 @@ export type CreateLabelErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -33457,7 +35991,7 @@ export type DeleteLabelErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -33517,7 +36051,7 @@ export type UpdateLabelErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -33635,7 +36169,7 @@ export type AddProjectMemberErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -33695,7 +36229,7 @@ export type RemoveProjectMemberErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -34120,7 +36654,7 @@ export type RestoreProjectErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -34237,7 +36771,7 @@ export type CreateStatusErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -34300,7 +36834,7 @@ export type ReorderStatusesErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -34366,7 +36900,7 @@ export type DeleteStatusErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -34430,7 +36964,7 @@ export type UpdateStatusErrors = {
      */
     401: TaskProblem;
     /**
-     * origin_forbidden
+     * origin_forbidden, task_action_forbidden
      */
     403: TaskProblem;
     /**
@@ -34850,6 +37384,248 @@ export type RestoreWorkspaceResponses = {
 };
 
 export type RestoreWorkspaceResponse = RestoreWorkspaceResponses[keyof RestoreWorkspaceResponses];
+
+export type ListRolesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/roles';
+};
+
+export type ListRolesErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListRolesError = ListRolesErrors[keyof ListRolesErrors];
+
+export type ListRolesResponses = {
+    200: RolesResponse;
+};
+
+export type ListRolesResponse = ListRolesResponses[keyof ListRolesResponses];
+
+export type CreateRoleData = {
+    body: RoleCreateBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/roles';
+};
+
+export type CreateRoleErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, role_name_taken
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_role
+     */
+    422: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type CreateRoleError = CreateRoleErrors[keyof CreateRoleErrors];
+
+export type CreateRoleResponses = {
+    201: WorkspaceRoleRecord;
+};
+
+export type CreateRoleResponse = CreateRoleResponses[keyof CreateRoleResponses];
+
+export type DeleteRoleData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        role_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/roles/{role_id}';
+};
+
+export type DeleteRoleErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type DeleteRoleError = DeleteRoleErrors[keyof DeleteRoleErrors];
+
+export type DeleteRoleResponses = {
+    204: void;
+};
+
+export type DeleteRoleResponse = DeleteRoleResponses[keyof DeleteRoleResponses];
+
+export type UpdateRoleData = {
+    body: RoleUpdateBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        role_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/roles/{role_id}';
+};
+
+export type UpdateRoleErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden, workspace_action_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * workspace_resource_not_found
+     */
+    404: WorkspaceProblem;
+    /**
+     * contract_mismatch, workspace_conflict, conflict, role_name_taken
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_role
+     */
+    422: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type UpdateRoleError = UpdateRoleErrors[keyof UpdateRoleErrors];
+
+export type UpdateRoleResponses = {
+    200: WorkspaceRoleRecord;
+};
+
+export type UpdateRoleResponse = UpdateRoleResponses[keyof UpdateRoleResponses];
 
 export type GetWorkspaceStorageData = {
     body?: never;

@@ -3,6 +3,10 @@ type TaskFilters = Readonly<Record<string, string | number | boolean | undefined
 const workspace = (workspaceId: string) => ['workspace', workspaceId] as const
 
 export const queryKeys = {
+  github: {
+    /** The signed-in member's GitHub connection in this workspace. */
+    connection: (workspaceId: string) => [...workspace(workspaceId), 'github', 'me'] as const,
+  },
   setup: ['setup-status'] as const,
   currentUser: ['current-user'] as const,
   sessions: ['sessions'] as const,
@@ -28,6 +32,10 @@ export const queryKeys = {
   /** What the profile popover shows of one member beside the members list, with the caller's private note. */
   memberProfile: (workspaceId: string, userId: string) => [...workspace(workspaceId), 'profiles', userId] as const,
   invitations: (workspaceId: string) => [...workspace(workspaceId), 'invitations'] as const,
+  /** The workspace's custom roles and the permissions they may carry. */
+  roles: (workspaceId: string) => [...workspace(workspaceId), 'roles'] as const,
+  /** Permissions members hold directly in single projects, such as a project's creator. */
+  projectGrants: (workspaceId: string) => [...workspace(workspaceId), 'project-grants'] as const,
   apiTokens: (workspaceId: string) => [...workspace(workspaceId), 'api-tokens'] as const,
   /** Full workspace exports (ZIP archives) that have not expired. */
   workspaceExports: (workspaceId: string) => [...workspace(workspaceId), 'exports'] as const,

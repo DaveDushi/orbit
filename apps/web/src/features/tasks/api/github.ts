@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/api/client'
-import { deleteGithubProjectConnection, githubProjectSettings, githubWorkspaceSettings, saveGithubProjectConnection, startGithubManifest } from '@orbit/api/generated/sdk.gen'
+import { deleteGithubProjectConnection, githubProjectSettings, githubWorkspaceSettings, saveGithubAppClient, saveGithubProjectConnection, startGithubManifest } from '@orbit/api/generated/sdk.gen'
 import type { GithubProjectConnectionBody } from '@orbit/api/generated/types.gen'
 import { queryKeys } from '@/api/queryKeys'
 
 const key = (workspaceId: string, projectId: string) => [...queryKeys.workspace(workspaceId), 'github-project', projectId] as const
 
-export function useGithubWorkspaceSettings(workspaceId: string) {
+export function useGithubWorkspaceSettings(workspaceId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...queryKeys.workspace(workspaceId), 'github-workspace'],
     queryFn: async () => {
       const { data } = await githubWorkspaceSettings({ client: apiClient, path: { workspace_id: workspaceId }, throwOnError: true })
@@ -38,6 +39,17 @@ export function useStartGithubManifest(workspaceId: string) {
   })
 }
 
+/** Saves the App's OAuth client: upgrades an App from before PR review in place, or (`replace`) swaps the stored one. */
+export function useSaveGithubAppClient(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: { client_id: string; client_secret: string; replace?: boolean }) => {
+      await saveGithubAppClient({ client: apiClient, path: { workspace_id: workspaceId }, body, throwOnError: true })
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.workspace(workspaceId) }),
+  })
+}
+
 export function useSaveGithubProjectConnection(workspaceId: string, projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -46,7 +58,10 @@ export function useSaveGithubProjectConnection(workspaceId: string, projectId: s
       if (!data) throw new Error('GitHub settings response was empty.')
       return data
     },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key(workspaceId, projectId) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: key(workspaceId, projectId) })
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.workspace(workspaceId), 'github-workspace'] })
+    },
   })
 }
 
@@ -56,6 +71,9 @@ export function useDeleteGithubProjectConnection(workspaceId: string, projectId:
     mutationFn: async () => {
       await deleteGithubProjectConnection({ client: apiClient, path: { workspace_id: workspaceId, project_id: projectId }, throwOnError: true })
     },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key(workspaceId, projectId) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: key(workspaceId, projectId) })
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.workspace(workspaceId), 'github-workspace'] })
+    },
   })
 }

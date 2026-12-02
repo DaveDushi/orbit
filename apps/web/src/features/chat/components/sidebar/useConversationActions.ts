@@ -1,3 +1,4 @@
+import { useContext } from 'react'
 import { toast } from 'sonner'
 import { confirmAction } from '@/components/common/confirmAction'
 import { useChatContext } from '@/features/chat/api/chatContext'
@@ -6,12 +7,14 @@ import { useConversationState } from '@/features/chat/api/queries'
 import type { Conversation, NotifyLevel } from '@/features/chat/api/types'
 import { conversationPath } from '@/features/chat/chatRoutes'
 import { useMembers } from '@/features/workspaces/api'
+import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 
-/** The current user is a workspace owner or admin: they manage every channel and the shared categories. */
+/** The current user manages chat (an owner, an admin, or `chat.manage` of a custom role): every channel and the shared categories. */
 export function useIsChatAdmin(): boolean {
   const { workspaceId, currentUserId } = useChatContext()
   const role = useMembers(workspaceId).data?.find((member) => member.id === currentUserId)?.role
-  return role === 'Owner' || role === 'Admin'
+  const granted = useContext(WorkspaceContext)?.workspace.permissions.includes('chat.manage') ?? false
+  return granted || role === 'Owner' || role === 'Admin'
 }
 
 /**

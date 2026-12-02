@@ -5,7 +5,7 @@ import { Alert, FlatList, Pressable, RefreshControl, View } from 'react-native'
 
 import { MenuButton } from '../../components/Drawer'
 import { relativeTime } from '../../data/format'
-import { isMention, notificationActor, notificationCopy, notificationTarget } from '../../data/inbox'
+import { isMention, notificationActor, notificationCopy, notificationLine, notificationTarget } from '../../data/inbox'
 import { keys } from '../../data/keys'
 import * as api from '../../data/orbit'
 import type { NotificationRecord } from '../../data/orbit'
@@ -14,7 +14,7 @@ import { useOrbit } from '../../orbit-context'
 import { useNotifications, usePages, usePeople } from '../../queries'
 import { errorMessage } from '../../session-context'
 import { useTheme } from '../../theme'
-import { Avatar, Button, CountBadge, EmptyState, ErrorView, HeaderTitle, LoadingView, PaneHeader, SafeAreaView, Text } from '../../ui'
+import { Avatar, Button, CountBadge, EmptyState, ErrorView, HeaderTitle, Icon, LoadingView, PaneHeader, SafeAreaView, Text } from '../../ui'
 
 type Tab = 'all' | 'unread' | 'mentions'
 const TABS: { value: Tab; label: string }[] = [
@@ -125,6 +125,11 @@ export default function ActivityScreen() {
                 <View className="w-2 items-center">{unread ? <View accessibilityLabel="Unread" className="size-2 rounded-full bg-primary" /> : null}</View>
                 {actor?.id ? (
                   <Avatar id={actor.id} name={actor.name} size={28} />
+                ) : item.kind.startsWith('github_') ? (
+                  // who acted on GitHub has no Orbit account: a code glyph
+                  <View className="size-7 rounded-full items-center justify-center bg-muted">
+                    <Icon name="code" size={16} color={colors.mutedForeground} />
+                  </View>
                 ) : (
                   <View className="size-7 rounded-full items-center justify-center bg-muted">
                     <Text className="text-[14px] leading-[20px] text-muted-foreground">{(actor?.name ?? '?').charAt(0).toUpperCase()}</Text>
@@ -135,7 +140,7 @@ export default function ActivityScreen() {
                     {copy.title}
                   </Text>
                   <Text numberOfLines={1} className="text-[12px] leading-[16px] text-muted-foreground/70">
-                    {actor ? `${actor.name} · ${copy.body}` : copy.body}
+                    {notificationLine(item, copy.body, actor?.name)}
                   </Text>
                 </View>
                 <Text className="text-[12px] leading-[16px] text-muted-foreground/70">{relativeTime(item.created_at)}</Text>

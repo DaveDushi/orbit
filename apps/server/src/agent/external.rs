@@ -296,7 +296,7 @@ async fn create_external(
         let mut tx = database.immediate_transaction().await?;
         let allowed = membership::actor(&mut *tx, workspace_id, actor.user_id)
             .await?
-            .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+            .is_some_and(|actor| actor.can(Permission::AgentsManage));
         if !allowed {
             return Err(SaveError::Forbidden);
         }
@@ -443,7 +443,7 @@ async fn update_external(
         let mut tx = database.immediate_transaction().await?;
         let allowed = membership::actor(&mut *tx, workspace_id, actor.user_id)
             .await?
-            .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+            .is_some_and(|actor| actor.can(Permission::AgentsManage));
         if !allowed {
             return Err(SaveError::Forbidden);
         }

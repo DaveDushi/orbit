@@ -34,7 +34,7 @@ test('Feedback & fixes shows only while Suggest a change is on', () => {
 
 describe('the Settings page sections', () => {
   const view = (sections: ReturnType<typeof settingsSections>) => Object.fromEntries(sections.map((section) => [section.title, labels(section.items)]))
-  const ACCOUNT = ['Profile', 'Security', 'Sessions', 'Blocked people', 'Appearance', 'Notifications']
+  const ACCOUNT = ['Profile', 'Security', 'Sessions', 'GitHub', 'Blocked people', 'Appearance', 'Notifications']
 
   test('an instance admin who owns the workspace sees Workspace, Account and Admin, without General in Workspace', () => {
     expect(view(settingsSections(OWNER, { agent: true }, false, true))).toEqual({
@@ -49,7 +49,7 @@ describe('the Settings page sections', () => {
   })
 
   test('a guest sees only Account', () => {
-    expect(view(settingsSections([], { cloud: true, agent: true }, true, false))).toEqual({ Account: ACCOUNT })
+    expect(view(settingsSections([], { cloud: true, agent: true }, true, false))).toEqual({ Account: ACCOUNT.filter((label) => label !== 'GitHub') })
   })
 
   test('Admin follows the instance admin flag, not the workspace role', () => {

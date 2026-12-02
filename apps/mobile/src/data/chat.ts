@@ -206,8 +206,8 @@ export const newNonce = () => `${Date.now().toString(36)}-${Math.random().toStri
 
 // ---- who may do what
 
-/** Workspace owners and admins manage every channel and the shared categories. */
-export const isChatAdmin = (role: MemberRecord['role'] | undefined) => role === 'owner' || role === 'admin'
+/** Workspace owners and admins, and custom roles with `chat.manage`, manage every channel and the shared categories. */
+export const isChatAdmin = (role: MemberRecord['role'] | undefined, granted = false) => granted || role === 'owner' || role === 'admin'
 
 export interface ConversationPermissions {
   /** Edit name, topic, category and visibility. The creator, or an admin. */

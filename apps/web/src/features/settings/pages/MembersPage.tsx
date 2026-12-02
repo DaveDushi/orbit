@@ -13,13 +13,13 @@ import { presenceOf, usePresence } from '@/features/realtime/presence'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tip } from '@/components/common/Tip'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAuthOptions, useCurrentUser } from '@/features/auth/api'
-import { useChangeMemberRole, useCreateInvitation, useInvitations, useMembers, useRemoveMember, useRevokeInvitation, useSetMemberSuspension, useTransferOwnership } from '@/features/workspaces/api'
+import { useChangeMemberRole, useCreateInvitation, useInvitations, useMembers, useRemoveMember, useRevokeInvitation, useSetMemberCustomRole, useSetMemberSuspension, useTransferOwnership, useWorkspaceRoles } from '@/features/workspaces/api'
 import { useCan } from '@/features/workspaces/permissions'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import type { User } from '@/features/workspaces/models'
@@ -45,7 +45,8 @@ const SORT_OPTIONS: { value: Sort; label: string }[] = [
   { value: 'email_asc', label: 'Email A–Z' },
   { value: 'role', label: 'Role' },
 ]
-const INVITE_ROLE_OPTIONS = INVITABLE_ROLES.map((role) => ({ value: role, label: role }))
+/** Only owners and admins make admins: a custom role that manages members cannot (the server refuses). */
+const inviteRoleOptions = (mayMakeAdmins: boolean) => INVITABLE_ROLES.filter((role) => mayMakeAdmins || role !== 'Admin').map((role) => ({ value: role, label: role }))
 const EMPTY_USERS: User[] = []
 
 function initial(user: User) {
@@ -66,7 +67,11 @@ export function MembersPage() {
   const removeMember = useRemoveMember(workspace.id)
   const transferOwnership = useTransferOwnership(workspace.id)
   const suspension = useSetMemberSuspension(workspace.id)
-  const memberSaving = useSlowPending(changeRole.isPending || removeMember.isPending || transferOwnership.isPending || suspension.isPending)
+  const canManageRoles = useCan('roles.manage')
+  const inviteOptions = inviteRoleOptions(workspace.role !== 'member')
+  const customRoles = useWorkspaceRoles(workspace.id, canManageRoles).data?.items ?? []
+  const setCustomRole = useSetMemberCustomRole(workspace.id)
+  const memberSaving = useSlowPending(changeRole.isPending || removeMember.isPending || transferOwnership.isPending || suspension.isPending || setCustomRole.isPending)
   const users = membersQuery.data ?? EMPTY_USERS
   const pendingInvitations = invitations.data?.items.filter((invitation) => invitation.status === 'pending') ?? []
 
@@ -83,11 +88,14 @@ export function MembersPage() {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
 
+  // a custom role adds to the member role only; an admin or owner already holds every grantable permission
+  const offersCustomRoles = (user: User) => canManageRoles && ((user.canHoldCustomRole && customRoles.length > 0) || Boolean(user.customRole))
+
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
     const list = users.filter((u) => {
       const matchesSearch =
-        !query || [u.name, u.email, u.role].some((v) => v.toLowerCase().includes(query))
+        !query || [u.name, u.email, u.role, u.customRole?.name ?? ''].some((v) => v.toLowerCase().includes(query))
       const matchesRole = roleFilter === 'all' || u.role === roleFilter
       return matchesSearch && matchesRole
     })
@@ -268,12 +276,13 @@ export function MembersPage() {
                     {user.suspended ? <Badge variant="destructive">Suspended</Badge> : null}
                   </div>
                   <div className="truncate text-xs text-muted-foreground">{user.email || `@${user.handle}`}</div>
-                  <div>
+                  <div className="flex min-w-0 flex-wrap gap-1">
                     {user.role === 'Guest' ? <GuestBadge className="h-5 text-xs" /> : <Badge variant="secondary">{user.role}</Badge>}
+                    {user.customRole ? <Badge variant="outline" className="max-w-full truncate" title={user.customRole.name}>{user.customRole.name}</Badge> : null}
                   </div>
                   <div className="flex justify-end">
                     {/* Your own row has no menu; the abilities themselves come from the server. */}
-                    {currentUser.data && user.id !== currentUser.data.id && (user.can.changeRole || user.can.remove || user.can.suspend) ? (
+                    {currentUser.data && user.id !== currentUser.data.id && (user.can.changeRole || user.can.remove || user.can.suspend || offersCustomRoles(user)) ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={<Button variant="outline" size="sm" className="text-[11px]" />}
@@ -295,6 +304,24 @@ export function MembersPage() {
                               Make {role.toLowerCase()}
                             </DropdownMenuItem>
                           ))}
+                          {offersCustomRoles(user) ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuGroup>
+                                <DropdownMenuLabel>Custom role</DropdownMenuLabel>
+                                {customRoles.filter((role) => user.canHoldCustomRole && role.id !== user.customRole?.id).map((role) => (
+                                  <DropdownMenuItem key={role.id} onClick={() => setCustomRole.mutate({ membershipId: user.membershipId, version: user.version, roleId: role.id })}>
+                                    Give {role.name}
+                                  </DropdownMenuItem>
+                                ))}
+                                {user.customRole ? (
+                                  <DropdownMenuItem onClick={() => setCustomRole.mutate({ membershipId: user.membershipId, version: user.version, roleId: null })}>
+                                    Remove custom role
+                                  </DropdownMenuItem>
+                                ) : null}
+                              </DropdownMenuGroup>
+                            </>
+                          ) : null}
                           {user.can.transferOwnership ? (
                             <DropdownMenuItem onClick={async () => {
                               if (await confirmAction({ title: `Transfer ownership of ${workspace.name} to ${user.name}?`, confirmLabel: 'Transfer ownership', danger: true })) {
@@ -352,6 +379,7 @@ export function MembersPage() {
         {changeRole.isError ? <p role="alert" className="text-destructive">Role change failed. <Button variant="ghost" onClick={() => changeRole.variables && changeRole.mutate(changeRole.variables)}>Retry</Button></p> : null}
         {removeMember.isError ? <p role="alert" className="text-destructive">Member removal failed. <Button variant="ghost" onClick={() => removeMember.variables && removeMember.mutate(removeMember.variables)}>Retry</Button></p> : null}
         {transferOwnership.isError ? <p role="alert" className="text-destructive">Ownership transfer failed. <Button variant="ghost" onClick={() => transferOwnership.variables && transferOwnership.mutate(transferOwnership.variables)}>Retry</Button></p> : null}
+        {setCustomRole.isError ? <p role="alert" className="text-destructive">{setCustomRole.error instanceof ApiProblem ? setCustomRole.error.detail : 'The custom role could not be changed.'}</p> : null}
         {memberSaving ? <p role="status">Saving member change…</p> : null}
       </SettingsCard>
 
@@ -393,12 +421,12 @@ export function MembersPage() {
                 <FieldLabel htmlFor="invite-role">
                   Role
                 </FieldLabel>
-                <Select items={INVITE_ROLE_OPTIONS} value={inviteRole} onValueChange={(value) => setInviteRole(value as InvitableRole)}>
+                <Select items={inviteOptions} value={inviteRole} onValueChange={(value) => setInviteRole(value as InvitableRole)}>
                   <SelectTrigger id="invite-role">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {INVITE_ROLE_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+                    {inviteOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </Field>

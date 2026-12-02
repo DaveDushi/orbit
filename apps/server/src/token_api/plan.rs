@@ -352,9 +352,9 @@ fn cycle_error(error: TaskError) -> TokenApiError {
 /// The project is already approved, so a refusal is the manage permission.
 pub(super) fn manage_forbidden(error: TaskError) -> TokenApiError {
     match error {
-        TaskError::Forbidden => TokenApiError::Forbidden(
-            "Deleting statuses and labels needs a member who may manage the project",
-        ),
+        TaskError::Forbidden => {
+            TokenApiError::Forbidden("This needs a member who may manage the project")
+        }
         error => error.into(),
     }
 }

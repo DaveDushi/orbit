@@ -66,12 +66,17 @@ async fn database_github_app_routes_issues_without_orbit_tokens() {
     );
     assert_eq!(
         manifest["manifest"]["default_events"],
-        json!(["issues", "issue_comment", "pull_request"])
+        json!([
+            "issues", "issue_comment", "pull_request", "pull_request_review", "pull_request_review_comment",
+            "pull_request_review_thread", "check_suite", "check_run", "status"
+        ])
     );
-    // Comment sync posts, edits and deletes comments on issues and pull requests.
+    // Comment sync posts, edits and deletes comments on issues and pull requests; members merge with their own
+    // token, which GitHub limits to what both the App and the person may do.
     assert_eq!(
         manifest["manifest"]["default_permissions"],
-        json!({"issues": "write", "pull_requests": "write"})
+        json!({"issues": "write", "pull_requests": "write", "contents": "write",
+            "checks": "read", "statuses": "read", "metadata": "read"})
     );
     assert_eq!(manifest["manifest"]["public"], false);
     assert_eq!(

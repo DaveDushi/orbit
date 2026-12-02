@@ -491,7 +491,7 @@ struct DeleteArgs {
     expected_version: u64,
     /// Delete the task and its sub-issues forever instead of moving them to the trash. It also
     /// works for a task in the trash. Needs the Manage level (tasks:manage) and a workspace owner
-    /// or admin.
+    /// or admin, or a member whose custom role may permanently delete tasks in the project.
     #[serde(default)]
     permanent: bool,
 }
@@ -700,7 +700,7 @@ fn tools() -> Vec<Tool> {
         ),
         write_definition::<DeleteArgs>(
             "delete_task",
-            "Move a task and its sub-issues to the trash for 30 days using its current version. With permanent: true, delete them forever instead (also a task in the trash); this cannot be undone and needs the Manage level (tasks:manage) and a workspace owner or admin.",
+            "Move a task and its sub-issues to the trash for 30 days using its current version. With permanent: true, delete them forever instead (also a task in the trash); this cannot be undone and needs the Manage level (tasks:manage) and a workspace owner or admin, or a member whose custom role may permanently delete tasks in the project.",
             true,
         ),
         definition::<DocsArgs>(
@@ -1279,9 +1279,9 @@ fn tool_error(error: TokenApiError) -> Result<CallToolResult, ErrorData> {
         TokenApiError::PurgeNeedsManage => text(
             "Deleting a task forever needs a connection with the Manage level for tasks (tasks:manage). Reconnect and choose Manage, or leave out permanent to move the task to the trash.",
         ),
-        TokenApiError::PurgeForbidden => {
-            text("Only workspace owners and administrators may delete tasks forever")
-        }
+        TokenApiError::PurgeForbidden => text(
+            "Only workspace owners and administrators, or members whose custom role allows it, may delete tasks forever",
+        ),
         TokenApiError::Conflict(message) | TokenApiError::Forbidden(message) => text(message),
         TokenApiError::TooLarge { detail, .. } => text(detail),
         TokenApiError::Task(error) => text(match error {

@@ -54,11 +54,11 @@ export function useChatWrite() {
   }
 }
 
-/** Your workspace role makes you a chat admin (owner or admin): you manage every channel and the categories. */
+/** You are a chat admin (an owner, an admin, or `chat.manage` of a custom role): you manage every channel and the categories. */
 export function useIsChatAdmin(): boolean {
-  const { user } = useOrbit()
+  const { user, workspace } = useOrbit()
   const members = useMembers()
-  return isChatAdmin(members.data?.find((member) => member.user_id === user.id)?.role)
+  return isChatAdmin(members.data?.find((member) => member.user_id === user.id)?.role, workspace.permissions.includes('chat.manage'))
 }
 
 export function useBlocks() {

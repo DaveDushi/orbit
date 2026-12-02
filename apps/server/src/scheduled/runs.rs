@@ -226,7 +226,7 @@ impl Store {
     ) -> Result<Vec<RunRecord>, ScheduledError> {
         let mut conn = self.database.pool().acquire().await?;
         let actor = member(&mut conn, workspace_id, user_id).await?;
-        super::store::load_routine(&mut conn, workspace_id, routine_id, actor).await?;
+        super::store::load_routine(&mut conn, workspace_id, routine_id, &actor).await?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{RUN_SELECT} WHERE routine_id = $1 ORDER BY started_at DESC, id DESC LIMIT $2"
         )))

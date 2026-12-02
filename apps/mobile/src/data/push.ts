@@ -5,6 +5,8 @@
 import { getPushBadge, registerPushDevice, unregisterPushDeviceByBody } from '@orbit/api/generated/sdk.gen'
 
 import type { OrbitClient } from './orbit'
+import { parsePullParam } from '@orbit/api/github'
+import { pullRoute } from './pull-route'
 
 /** Registers this phone's APNs token for the signed-in session; signing out (or the session ending) stops it. */
 export async function registerDevice(client: OrbitClient, token: string, label: string): Promise<void> {
@@ -33,8 +35,13 @@ export function appPathOf(url: unknown): string {
     const thread = new URLSearchParams(query).get('thread')
     return thread && /^[\w-]+$/.test(thread) ? `/chat/thread/${thread}` : `/chat/${chat[1]}`
   }
-  if (path === '/activity') return '/activity'
+  if (path === '/activity') {
+    // a pull request notice (`?pr=owner/repo/n`) opens the pull request over the current tab
+    const pull = parsePullParam(new URLSearchParams(query).get('pr'))
+    return pull ? pullRoute(pull) : '/activity'
+  }
   if (path === '/profile/notifications') return '/settings/notifications'
+  if (path === '/profile/github') return '/settings/github-account'
   return '/'
 }
 

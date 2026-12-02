@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use axum::body::to_bytes;
 use axum::extract::{Extension, FromRequest, Path, Query, Request, State};
@@ -8,7 +9,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use hmac::{Hmac, Mac};
-use orbit_domain::Permission;
+use orbit_domain::{Permission, WorkspaceRole};
 use orbit_platform::{Flag, Id, Problem, RequestId, Row, TimestampMillis, generate_opaque_token};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,11 @@ use crate::audit::{self, AuditOutcome};
 use crate::auth_routes::{CookieMode, request_session};
 use crate::billing::WorkspaceAccess;
 use crate::billing::guard::READ_ONLY_DETAIL;
+use crate::github::{GithubClient, GithubEndpoints};
+use crate::github_user_routes::{
+    delete_github_connection, finish_github_connection, github_connection, github_connection_callback,
+    start_github_connection,
+};
 use crate::repositories::api_tokens::{ApiTokenError, ApiTokenRepository, ApiTokenScope};
 use crate::repositories::billing;
 use crate::repositories::identity::IdentityRepository;
@@ -63,11 +69,17 @@ async fn record_github_change(
     .map_err(|error| ApiError::internal(request_id).cause(error))
 }
 
+/// One lock for each (workspace, user) whose GitHub token this process is renewing.
+type RefreshLocks = Arc<Mutex<HashMap<(Id, Id), Arc<tokio::sync::Mutex<()>>>>>;
+
 #[derive(Clone)]
 pub struct IntegrationState {
     tokens: Arc<ApiTokenRepository>,
     tasks: Arc<TaskRepository>,
     github_settings: Option<GithubSettings>,
+    /// The phone app's origin (`ORBIT_PUBLIC_APP_URL`): its GitHub connection returns there.
+    app_origin: Option<String>,
+    refresh_locks: RefreshLocks,
 }
 
 #[derive(Clone)]
@@ -77,7 +89,7 @@ struct GithubSettings {
     public_origin: String,
     allow_request_origin: bool,
     encryption_key: Option<[u8; 32]>,
-    client: reqwest::Client,
+    github: GithubClient,
 }
 
 impl IntegrationState {
@@ -87,6 +99,8 @@ impl IntegrationState {
             tokens,
             tasks,
             github_settings: None,
+            app_origin: None,
+            refresh_locks: RefreshLocks::default(),
         }
     }
 
@@ -105,9 +119,92 @@ impl IntegrationState {
             public_origin,
             allow_request_origin,
             encryption_key,
-            client: reqwest::Client::new(),
+            github: GithubClient::default(),
         });
         self
+    }
+
+    /// Points GitHub at other URLs (tests). Call after [`Self::with_github_settings`].
+    #[must_use]
+    pub fn with_github_endpoints(mut self, endpoints: GithubEndpoints) -> Self {
+        if let Some(settings) = self.github_settings.as_mut() {
+            settings.github = GithubClient::new(endpoints);
+        }
+        self
+    }
+
+    /// The phone app's origin (`ORBIT_PUBLIC_APP_URL`), the second OAuth callback origin of the GitHub App.
+    #[must_use]
+    pub fn with_app_origin(mut self, origin: Option<&str>) -> Self {
+        self.app_origin = origin.map(|origin| origin.trim_end_matches('/').to_owned());
+        self
+    }
+
+    pub(crate) fn database(&self) -> &orbit_platform::Database {
+        self.tasks.database()
+    }
+
+    pub(crate) fn github_client(&self) -> Option<&GithubClient> {
+        self.github_settings.as_ref().map(|settings| &settings.github)
+    }
+
+    pub(crate) fn encryption_key(&self) -> Option<[u8; 32]> {
+        self.github_settings
+            .as_ref()
+            .and_then(|settings| settings.encryption_key)
+    }
+
+    pub(crate) fn public_origin(&self) -> &str {
+        self.github_settings
+            .as_ref()
+            .map_or("", |settings| settings.public_origin.as_str())
+    }
+
+    pub(crate) fn app_key(&self, request_id: Option<&RequestId>) -> Result<[u8; 32], ApiError> {
+        app_key(github_settings_context(self, request_id)?, request_id)
+    }
+
+    pub(crate) async fn session_user(
+        &self,
+        headers: &HeaderMap,
+        request_id: Option<&RequestId>,
+    ) -> Result<Id, ApiError> {
+        github_session_user(self, headers, request_id).await
+    }
+
+    /// The one return URL of the phone app (its sign-in redirect URI).
+    pub(crate) fn native_redirect_allowed(url: &str) -> bool {
+        url == "orbit://auth/callback"
+    }
+
+    /// The origin of the OAuth callback URL for a connect flow of `client` (`web` or `mobile`), from configuration
+    /// only, never from the request: the phone app returns on `ORBIT_PUBLIC_APP_URL` when it is set (the public
+    /// origin can be behind a login gateway that the system browser of a phone cannot pass).
+    pub(crate) fn callback_origin(&self, client: &str) -> String {
+        match (client, &self.app_origin) {
+            ("mobile", Some(origin)) => origin.clone(),
+            _ => self.public_origin().trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// Every OAuth callback URL the GitHub App must list.
+    pub(crate) fn callback_urls(&self) -> Vec<String> {
+        let mut urls = vec![crate::github_user_routes::callback_url(self.public_origin())];
+        if let Some(origin) = &self.app_origin {
+            urls.push(crate::github_user_routes::callback_url(origin));
+        }
+        urls.dedup();
+        urls
+    }
+
+    pub(crate) fn refresh_lock(&self, workspace: &Id, user: &Id) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .refresh_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // drop the locks nobody holds, so the map does not keep one for every member who ever refreshed
+        locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+        Arc::clone(locks.entry((*workspace, *user)).or_default())
     }
 }
 
@@ -133,6 +230,88 @@ pub fn integration_router(state: IntegrationState) -> Router {
             "/api/v1/workspaces/{workspace_id}/github/manifest",
             post(start_github_manifest),
         )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/client",
+            axum::routing::put(save_github_app_client),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/me",
+            get(github_connection)
+                .post(start_github_connection)
+                .delete(delete_github_connection),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/projects/{project_id}/github/pulls",
+            get(crate::github_pull_routes::list_github_project_pulls),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}",
+            get(crate::github_pull_routes::get_github_pull),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/files",
+            get(crate::github_pull_routes::list_github_pull_files),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/contents",
+            get(crate::github_pull_routes::get_github_pull_contents),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/threads",
+            get(crate::github_pull_routes::list_github_pull_threads),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/comments",
+            post(crate::github_pull_routes::create_github_review_comment),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/comments/{comment_id}",
+            axum::routing::patch(crate::github_pull_routes::update_github_review_comment)
+                .delete(crate::github_pull_routes::delete_github_review_comment),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/threads/{thread_id}/replies",
+            post(crate::github_pull_routes::reply_github_review_thread),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/threads/{thread_id}/resolved",
+            axum::routing::put(crate::github_pull_routes::resolve_github_review_thread)
+                .delete(crate::github_pull_routes::unresolve_github_review_thread),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/review",
+            post(crate::github_pull_routes::submit_github_review)
+                .delete(crate::github_pull_routes::discard_github_review),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/merge",
+            post(crate::github_pull_routes::merge_github_pull),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/branch",
+            axum::routing::delete(crate::github_pull_routes::delete_github_pull_branch),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/merge-base",
+            get(crate::github_pull_routes::get_github_pull_merge_base),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/conversation",
+            get(crate::github_pull_routes::list_github_pull_conversation),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/pulls/{owner}/{repo}/{number}/viewed",
+            axum::routing::put(crate::github_pull_routes::mark_github_file_viewed)
+                .delete(crate::github_pull_routes::unmark_github_file_viewed),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/github/me/finish",
+            post(finish_github_connection),
+        )
+        .route(
+            "/api/v1/integrations/github/user/callback",
+            get(github_connection_callback),
+        )
         .with_state(state)
 }
 
@@ -151,21 +330,41 @@ pub struct GithubProjectSettings {
     repositories: Vec<GithubRepositoryOption>,
     can_manage: bool,
     key_configured: bool,
+    /// The app has no OAuth client yet (an App from before PR review): an owner or admin upgrades it in place.
+    needs_recreate: bool,
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct GithubWorkspaceSettings {
+    /// The projects with a connected repository that the member sees (for their pull request lists).
+    connected_projects: Vec<String>,
+    /// The caller is an owner or admin: only they save or replace the OAuth client.
+    can_manage_client: bool,
+    /// The OAuth callback URLs the App must list on GitHub (from this server's configuration).
+    callback_urls: Vec<String>,
     app_slug: Option<String>,
     install_url: Option<String>,
     repositories: Vec<GithubRepositoryOption>,
     can_manage: bool,
     key_configured: bool,
+    /// The app has no OAuth client yet (an App from before PR review): an owner or admin upgrades it in place.
+    needs_recreate: bool,
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct GithubManifestStart {
     action: String,
     manifest: Value,
+}
+
+/// The OAuth client of an app from before PR review, copied from the app's settings on GitHub.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GithubAppClientBody {
+    client_id: String,
+    client_secret: String,
+    /// Replace a stored client: every member's GitHub connection ends.
+    replace: Option<bool>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -238,7 +437,7 @@ async fn github_session_user(
     Ok(session.user.id)
 }
 
-async fn github_workspace_access(
+pub(crate) async fn github_workspace_access(
     state: &IntegrationState,
     headers: &HeaderMap,
     workspace: &str,
@@ -269,7 +468,7 @@ async fn github_workspace_access(
     Ok((workspace_id, actor.can(Permission::IntegrationsManage)))
 }
 
-async fn github_project_access(
+pub(crate) async fn github_project_access(
     state: &IntegrationState,
     headers: &HeaderMap,
     workspace: &str,
@@ -350,14 +549,28 @@ pub(crate) async fn github_workspace_settings(
     request_id: Option<Extension<RequestId>>,
 ) -> Result<Json<GithubWorkspaceSettings>, ApiError> {
     let id = request_id.as_ref().map(|Extension(id)| id);
-    let (_, can_manage) = github_workspace_access(&state, &headers, &workspace, id).await?;
-    let app: Option<String> =
-        sqlx::query_scalar("SELECT slug FROM github_apps WHERE workspace_id = $1")
-            .bind(&workspace)
-            .fetch_optional(state.tasks.database().pool())
-            .await
-            .map_err(|error| ApiError::internal(id).cause(error))?;
+    let (workspace_id, can_manage) = github_workspace_access(&state, &headers, &workspace, id).await?;
+    let user = github_session_user(&state, &headers, id).await?;
+    let (app, needs_recreate) = github_app_slug(&state, &workspace, id).await?;
+    let can_manage_client = membership::actor(state.tasks.database().pool(), workspace_id, user)
+        .await
+        .map_err(|error| ApiError::internal(id).cause(error))?
+        .is_some_and(|actor| matches!(actor.role, WorkspaceRole::Owner | WorkspaceRole::Admin));
+    let connected_projects: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT c.project_id FROM github_project_connections c JOIN projects p ON p.id = c.project_id \
+         WHERE c.workspace_id = $1 AND p.deleted_at IS NULL AND {} ORDER BY c.project_id",
+        user_sees_project_sql("p.id", "$2")
+    )))
+    .bind(&workspace)
+    .bind(user.to_string())
+    .fetch_all(state.tasks.database().pool())
+    .await
+    .map_err(|error| ApiError::internal(id).cause(error))?;
     Ok(Json(GithubWorkspaceSettings {
+        connected_projects,
+        needs_recreate,
+        can_manage_client,
+        callback_urls: state.callback_urls(),
         install_url: app
             .as_ref()
             .map(|slug| format!("https://github.com/apps/{slug}/installations/new")),
@@ -381,15 +594,11 @@ pub(crate) async fn github_project_settings(
     let request_id = request_id.as_ref().map(|Extension(id)| id);
     let (_, _, can_manage) =
         github_project_access(&state, &headers, &workspace, &project, request_id).await?;
-    let app: Option<String> =
-        sqlx::query_scalar("SELECT slug FROM github_apps WHERE workspace_id = $1")
-            .bind(&workspace)
-            .fetch_optional(state.tasks.database().pool())
-            .await
-            .map_err(|error| ApiError::internal(request_id).cause(error))?;
+    let (app, needs_recreate) = github_app_slug(&state, &workspace, request_id).await?;
     let connection = sqlx::query("SELECT repository, label FROM github_project_connections WHERE workspace_id = $1 AND project_id = $2")
         .bind(&workspace).bind(&project).fetch_optional(state.tasks.database().pool()).await.map_err(|error| ApiError::internal(request_id).cause(error))?;
     Ok(Json(GithubProjectSettings {
+        needs_recreate,
         install_url: app
             .as_ref()
             .map(|slug| format!("https://github.com/apps/{slug}/installations/new")),
@@ -402,6 +611,23 @@ pub(crate) async fn github_project_settings(
             .github_settings
             .as_ref()
             .is_some_and(|settings| settings.encryption_key.is_some()),
+    }))
+}
+
+/// The workspace app's slug, and whether it predates PR review (no OAuth client).
+async fn github_app_slug(
+    state: &IntegrationState,
+    workspace: &str,
+    request_id: Option<&RequestId>,
+) -> Result<(Option<String>, bool), ApiError> {
+    let row = sqlx::query("SELECT slug, client_id FROM github_apps WHERE workspace_id = $1")
+        .bind(workspace)
+        .fetch_optional(state.tasks.database().pool())
+        .await
+        .map_err(|_| ApiError::internal(request_id))?;
+    Ok(row.map_or((None, false), |row| {
+        let client: Option<String> = row.get("client_id");
+        (Some(row.get("slug")), client.is_none())
     }))
 }
 
@@ -594,13 +820,10 @@ pub(crate) async fn start_github_manifest(
             id,
         ));
     }
-    let Flag(exists) =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM github_apps WHERE workspace_id = $1)")
-            .bind(&workspace)
-            .fetch_one(state.tasks.database().pool())
-            .await
-            .map_err(|error| ApiError::internal(id).cause(error))?;
-    if exists {
+    // An existing App is changed in place on GitHub (and its OAuth client saved here), never replaced: replacing it
+    // would drop its installations and project connections and stop the task sync.
+    let (app, _) = github_app_slug(&state, &workspace, id).await?;
+    if app.is_some() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "github_app_exists",
@@ -633,11 +856,151 @@ pub(crate) async fn start_github_manifest(
             "hook_attributes": { "url": format!("{origin}/api/v1/integrations/github/webhook"), "active": true },
             "redirect_url": format!("{origin}/api/v1/integrations/github/manifest/callback"),
             "setup_url": format!("{origin}/settings/github?workspace={workspace}&github=installed"),
+            "callback_urls": state.callback_urls(),
             "public": false,
-            "default_permissions": { "issues": "write", "pull_requests": "write" },
-            "default_events": ["issues", "issue_comment", "pull_request"]
+            "default_permissions": {
+                "issues": "write", "pull_requests": "write", "contents": "write",
+                "checks": "read", "statuses": "read", "metadata": "read"
+            },
+            "default_events": [
+                "issues", "issue_comment", "pull_request", "pull_request_review", "pull_request_review_comment",
+                "pull_request_review_thread", "check_suite", "check_run", "status"
+            ]
         }),
     }))
+}
+
+/// Saves the OAuth client of the workspace's GitHub App (Client ID and a client secret from the App's settings on
+/// GitHub). An App from before PR review is upgraded in place: its installations and project connections stay.
+/// `replace` swaps a stored client (a lost or leaked secret): every member's GitHub connection ends then, because
+/// their tokens belong to the old client. Owners and admins only, not a custom role with `integrations.manage`:
+/// the client secret lets its holder act as the App for every member who connects.
+#[utoipa::path(put, path = "/api/v1/workspaces/{workspace_id}/github/client", params(("workspace_id" = String, Path)), request_body = GithubAppClientBody, responses((status = 204, description = "OAuth client saved")))]
+pub(crate) async fn save_github_app_client(
+    State(state): State<IntegrationState>,
+    Path(workspace): Path<String>,
+    headers: HeaderMap,
+    request_id: Option<Extension<RequestId>>,
+    ApiJson(body): ApiJson<GithubAppClientBody>,
+) -> Result<StatusCode, ApiError> {
+    let id = request_id.as_ref().map(|Extension(id)| id);
+    let settings = github_settings_context(&state, id)?;
+    let key = app_key(settings, id)?;
+    let (workspace_id, user) = github_owner_or_admin(&state, &headers, &workspace, id).await?;
+    let client_id = body.client_id.trim();
+    let client_secret = body.client_secret.trim();
+    let token = |value: &str, max: usize| {
+        !value.is_empty()
+            && value.len() <= max
+            && value
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-')
+    };
+    if !token(client_id, 100) || !token(client_secret, 200) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_github_client",
+            "Invalid OAuth client",
+            "Copy the Client ID and a new client secret from the app's settings on GitHub.",
+            id,
+        ));
+    }
+    let replace = body.replace.unwrap_or(false);
+    // Read before the transaction: the old client and the members' tokens, to revoke them on GitHub after the commit.
+    let revoke = if replace {
+        crate::github::user_tokens::workspace_tokens(&state, &workspace_id)
+            .await
+            .unwrap_or_default()
+    } else {
+        None
+    };
+    let secret = encrypt_github_secret(&key, client_secret)
+        .map_err(|()| ApiError::internal(id).cause("could not encrypt the secret"))?;
+    let mut tx = state
+        .tasks
+        .database()
+        .workspace_transaction(workspace_id)
+        .await
+        .map_err(|error| ApiError::internal(id).cause(error))?;
+    let condition = if replace { "client_id IS NOT NULL" } else { "client_id IS NULL" };
+    let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE github_apps SET client_id = $1, client_secret_encrypted = $2 WHERE workspace_id = $3 AND {condition}"
+    )))
+    .bind(client_id)
+    .bind(secret)
+    .bind(&workspace)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| ApiError::internal(id).cause(error))?;
+    if updated.rows_affected() != 1 {
+        let (code, title, detail) = if replace {
+            ("github_client_missing", "Nothing to replace", "This workspace's GitHub App has no OAuth client yet. Save one first.")
+        } else {
+            ("github_client_exists", "OAuth client saved already", "This workspace's GitHub App has an OAuth client. Replace it to use a new one.")
+        };
+        return Err(ApiError::new(StatusCode::CONFLICT, code, title, detail, id));
+    }
+    let mut disconnected = 0;
+    if replace {
+        disconnected = sqlx::query("DELETE FROM github_user_connections WHERE workspace_id = $1")
+            .bind(&workspace)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ApiError::internal(id).cause(error))?
+            .rows_affected();
+        sqlx::query("DELETE FROM github_user_authorizations WHERE workspace_id = $1")
+            .bind(&workspace)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| ApiError::internal(id).cause(error))?;
+    }
+    audit::record(
+        &mut tx,
+        workspace_id,
+        Some(user),
+        if replace { "github.app.client_replaced" } else { "github.app.upgraded" },
+        AuditOutcome::Success,
+        "github",
+        None,
+        id.map_or("github-client", RequestId::as_str),
+        // never the secret: only how many members lost their connection
+        serde_json::json!({ "disconnected_members": disconnected }),
+        TimestampMillis::now(),
+    )
+    .await
+    .map_err(|error| ApiError::internal(id).cause(error))?;
+    tx.commit()
+        .await
+        .map_err(|error| ApiError::internal(id).cause(error))?;
+    if let (Some(revoke), Some(github)) = (revoke, state.github_client().cloned()) {
+        tokio::spawn(async move { revoke.revoke_all(&github).await });
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The caller as an owner or admin of the workspace. A custom role's `integrations.manage` is not enough for the
+/// GitHub App's OAuth client.
+async fn github_owner_or_admin(
+    state: &IntegrationState,
+    headers: &HeaderMap,
+    workspace: &str,
+    request_id: Option<&RequestId>,
+) -> Result<(Id, Id), ApiError> {
+    let (workspace_id, _) = github_workspace_access(state, headers, workspace, request_id).await?;
+    let user = github_session_user(state, headers, request_id).await?;
+    let actor = membership::actor(state.tasks.database().pool(), workspace_id, user)
+        .await
+        .map_err(|error| ApiError::internal(request_id).cause(error))?;
+    if actor.is_some_and(|actor| matches!(actor.role, WorkspaceRole::Owner | WorkspaceRole::Admin)) {
+        return Ok((workspace_id, user));
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "github_owner_required",
+        "Owner or admin required",
+        "Only a workspace owner or admin can change the GitHub App's OAuth client.",
+        request_id,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -646,6 +1009,10 @@ struct GithubManifestConversion {
     slug: String,
     pem: String,
     webhook_secret: String,
+    #[serde(default)]
+    client_id: Option<String>,
+    #[serde(default)]
+    client_secret: Option<String>,
 }
 
 #[utoipa::path(get, path = "/api/v1/integrations/github/manifest/callback", params(("code" = String, Query), ("state" = String, Query)), responses((status = 303, description = "Return to workspace settings")))]
@@ -666,7 +1033,14 @@ pub(crate) async fn github_manifest_callback(
     })?;
     let settings = github_settings_context(&state, id)?;
     let key = app_key(settings, id)?;
-    if query.state.len() > 200 || query.code.len() > 200 || query.code.is_empty() {
+    if query.state.len() > 200
+        || query.code.len() > 200
+        || query.code.is_empty()
+        || !query
+            .code
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "invalid_github_registration",
@@ -695,50 +1069,34 @@ pub(crate) async fn github_manifest_callback(
     })?;
     let workspace: String = pending.get("workspace_id");
     let registered_origin: String = pending.get("public_origin");
-    let response = settings
-        .client
-        .post(format!(
-            "https://api.github.com/app-manifests/{}/conversions",
-            query.code
-        ))
-        .header("User-Agent", "Orbit")
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .send()
+    let app: GithubManifestConversion = settings
+        .github
+        .rest(
+            "",
+            reqwest::Method::POST,
+            &format!("app-manifests/{}/conversions", query.code),
+            None,
+        )
         .await
-        .map_err(|_| {
+        .map_err(|error| {
+            let detail = match error {
+                crate::github::GithubError::Network => "Orbit could not contact GitHub.",
+                _ => "GitHub did not accept the registration code.",
+            };
             ApiError::new(
                 StatusCode::BAD_GATEWAY,
                 "github_registration_failed",
                 "GitHub registration failed",
-                "Orbit could not contact GitHub.",
+                detail,
                 id,
             )
         })?;
-    if !response.status().is_success() {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "github_registration_failed",
-            "GitHub registration failed",
-            "GitHub did not accept the registration code.",
-            id,
-        ));
-    }
-    let app: GithubManifestConversion = response.json().await.map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "github_registration_failed",
-            "GitHub registration failed",
-            "GitHub returned an invalid App registration.",
-            id,
-        )
-    })?;
-    store_github_app(&state, &workspace, &hash, &key, &app, id).await?;
     let return_origin = if registered_origin.is_empty() {
         settings.public_origin.as_str()
     } else {
         registered_origin.as_str()
     };
+    store_github_app(&state, &workspace, &hash, &key, &app, id).await?;
     Ok(Redirect::to(&format!(
         "{}/settings/github?workspace={workspace}&github=registered",
         return_origin.trim_end_matches('/')
@@ -760,6 +1118,13 @@ async fn store_github_app(
         .map_err(|()| ApiError::internal(id).cause("could not encrypt the secret"))?;
     let secret = encrypt_github_secret(key, &app.webhook_secret)
         .map_err(|()| ApiError::internal(id).cause("could not encrypt the secret"))?;
+    let client_secret = app
+        .client_secret
+        .as_deref()
+        .filter(|_| app.client_id.is_some())
+        .map(|value| encrypt_github_secret(key, value))
+        .transpose()
+        .map_err(|()| ApiError::internal(id).cause("could not encrypt the secret"))?;
     let mut tx = state
         .tasks
         .database()
@@ -778,8 +1143,10 @@ async fn store_github_app(
             id,
         ));
     }
-    let inserted = sqlx::query("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at) VALUES ($1, $2, $3, $4, $5, $6)")
-        .bind(workspace).bind(app.id).bind(&app.slug).bind(pem).bind(secret).bind(TimestampMillis::now().as_millis()).execute(&mut *tx).await;
+    let inserted = sqlx::query("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at, client_id, client_secret_encrypted) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
+        .bind(workspace).bind(app.id).bind(&app.slug).bind(pem).bind(secret).bind(TimestampMillis::now().as_millis())
+        .bind(app.client_id.as_deref().filter(|_| client_secret.is_some())).bind(client_secret)
+        .execute(&mut *tx).await;
     match inserted {
         Ok(_) => {}
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
@@ -942,12 +1309,24 @@ async fn github_webhook_from_database(
         update_github_installation(state, &workspace, &payload, &event, action, id).await?;
         return Ok(StatusCode::OK);
     }
+    let workspace_id: Id = workspace.parse().map_err(|error| ApiError::internal(id).cause(error))?;
+    let changed = crate::github::notify::changed_pulls(&event, &payload);
+    let notice = crate::github::notify::is_notice_event(&event);
+    if (notice || !changed.is_empty()) && !read_only(state, workspace_id, id).await? {
+        // A notice or refresh failure must not fail the delivery: GitHub would retry it and the task sync below.
+        if notice
+            && let Err(error) = crate::github::notify::notify_pull_event(state, &workspace_id, &event, &payload).await
+        {
+            tracing::warn!(%workspace_id, event, %error, "GitHub notice not written");
+        }
+        let request = id.map_or("github-webhook", RequestId::as_str);
+        if let Err(error) = crate::github::notify::record_pull_changes(state, &workspace_id, &changed, request).await {
+            tracing::warn!(%workspace_id, event, %error, "GitHub pull request change not sent to viewers");
+        }
+    }
     if !matches!(event.as_str(), "issues" | "pull_request" | "issue_comment") {
         return Ok(StatusCode::ACCEPTED);
     }
-    let workspace_id: Id = workspace
-        .parse()
-        .map_err(|error| ApiError::internal(id).cause(error))?;
     if read_only(state, workspace_id, id).await? {
         // A 2xx keeps GitHub from disabling the hook; the change is dropped.
         tracing::info!(%workspace_id, event, "GitHub event dropped: the workspace is read-only");
@@ -1328,7 +1707,7 @@ fn valid_repository(value: &str) -> bool {
     matches!((parts.next(), parts.next(), parts.next()), (Some(owner), Some(repo), None) if valid(owner) && valid(repo))
 }
 
-pub(crate) struct ApiJson<T>(T);
+pub(crate) struct ApiJson<T>(pub(crate) T);
 
 impl<S, T> FromRequest<S> for ApiJson<T>
 where
@@ -1628,7 +2007,7 @@ impl ApiError {
         self
     }
 
-    fn new(
+    pub(crate) fn new(
         status: StatusCode,
         code: &str,
         title: &str,
@@ -1653,7 +2032,7 @@ impl ApiError {
         }
     }
 
-    fn internal(request_id: Option<&RequestId>) -> Self {
+    pub(crate) fn internal(request_id: Option<&RequestId>) -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",
@@ -1754,6 +2133,8 @@ mod tests {
             slug: "orbit-test".to_owned(),
             pem: "private-key".to_owned(),
             webhook_secret: "hook-secret".to_owned(),
+            client_id: Some("Iv1.abc".to_owned()),
+            client_secret: Some("s3cret".to_owned()),
         };
         assert!(
             store_github_app(

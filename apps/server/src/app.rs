@@ -379,6 +379,16 @@ impl App {
             app_key,
             config.environment == orbit_platform::EnvironmentMode::Development,
         );
+        // Development only: sample pull requests from a local stand-in for GitHub (`ORBIT_DEV_DEMO_GITHUB=1`).
+        let github_endpoints = if config.environment == orbit_platform::EnvironmentMode::Development
+            && crate::github::demo::enabled()
+        {
+            let base = crate::github::demo::start_demo_github().await;
+            tracing::info!(%base, "demo GitHub with sample pull requests");
+            crate::github::GithubEndpoints::local(&base)
+        } else {
+            crate::github::GithubEndpoints::production()
+        };
         let oauth = crate::oauth::OAuthState::new(
             Arc::clone(&identity),
             cookie_mode,
@@ -509,7 +519,9 @@ impl App {
                     config.http.public_origin.clone(),
                     config.environment == orbit_platform::EnvironmentMode::Development,
                     app_key,
-                ),
+                )
+                .with_github_endpoints(github_endpoints)
+                .with_app_origin(config.http.app_origin()),
                 imports: ImportState::new(Arc::clone(&identity), notion_imports, cookie_mode),
                 chat,
                 support: crate::support_routes::SupportState::new(

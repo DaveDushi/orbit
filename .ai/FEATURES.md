@@ -37,8 +37,8 @@ Home, Profile and webhooks still use isolated frontend seed data. Their routes s
 Core files: `TasksPage.tsx`, `components/TaskList.tsx`, `components/TaskBoard.tsx`, `components/TaskDetail.tsx`, `ProjectSettingsPage.tsx`.
 
 - Sidebar projects: color square (or the project's icon image), project name, hover settings gear.
-- Project icon (Project settings → General → Icon, web and iPhone; everyone who may change the project's settings, so
-  every member who sees the project; never guests): `PUT/DELETE/GET /projects/{id}/icon` (multipart `file`,
+- Project icon (Project settings → General → Icon, web and iPhone; those who hold `projects.manage` for the project;
+  everyone who sees the project reads it; never guests): `PUT/DELETE/GET /projects/{id}/icon` (multipart `file`,
   PNG/JPEG/WebP by magic bytes, ≤512 KiB, SVG refused; the apps crop to a 256 px square). Table `project_icons` → a
   metered attachment blob of the workspace, in every blob-reference list (as the workspace logo; largest files kind
   `project_icon`); remove, replace, project purge and workspace purge free the file. `GET` follows the project's
@@ -172,7 +172,7 @@ Core files: server `repositories/tasks/milestones.rs`, `repositories/tasks/cycle
 - Categories are Unstarted, Started, Completed, Cancelled.
 - Project settings can add, edit, delete, and reorder statuses inside a category.
 - General project settings use a local draft and bottom unsaved-changes bar.
-- Access (#37, migration 20261113100100): a project is Workspace (every non-guest member) or Private (members listed in `project_members`, plus workspace owners and admins, who are not listed). Project settings → Access switches it and adds or removes people (anyone who sees the project may; creating or making it private lists the actor). The rule is `Policy::can_see_project`; `repositories/project_access.rs` is its only SQL form (`ProjectScope`, `user_sees_project_sql`). An unseen project and everything in it (tasks, comments, labels, statuses, files, relations, parent/duplicate data, inbox, push, collab, API tokens, OAuth/MCP grants) answers like a missing one. Assigning someone who cannot see the project is 422; web and mobile assignee and mention pickers offer only people who see it. Private projects show a lock (sidebar/drawer, pickers). Known gaps: the `blocked` flag and activity metadata can still reflect a private related task; existing assignees keep their assignment after losing access.
+- Access (#37, migration 20261113100100): a project is Workspace (every non-guest member) or Private (members listed in `project_members`, plus workspace owners and admins, who are not listed). Project settings → Access switches it and adds or removes people (`projects.manage`; a listed member may remove themselves; creating or making it private lists the actor). `projects.view_private` (custom role, or a direct grant) shows private projects without being listed. The rule is `Policy::can_see_project`; `repositories/project_access.rs` is its only SQL form (`ProjectScope`, `user_sees_project_sql`). An unseen project and everything in it (tasks, comments, labels, statuses, files, relations, parent/duplicate data, inbox, push, collab, API tokens, OAuth/MCP grants) answers like a missing one. Assigning someone who cannot see the project is 422; web and mobile assignee and mention pickers offer only people who see it. Private projects show a lock (sidebar/drawer, pickers). Known gaps: the `blocked` flag and activity metadata can still reflect a private related task; existing assignees keep their assignment after losing access.
 
 ## Docs
 
@@ -709,7 +709,33 @@ turns its routes, navigation and shortcuts off.
   account (`users.deleted_at`, "Deleted user", `deleted-<id>@deleted.invalid`) and removes its sign-in methods,
   sessions, tokens, personal data and memberships; refused with `owns_workspaces` (lists them) and `root_account`.
   Admin → Users shows it as Deleted and cannot reinstate it. Mobile has both flows in Settings → Profile.
-- Workspace Settings: General, Members, Sessions.
+- Workspace Settings: General, Members, Roles, Sessions.
+- Custom roles (#73, upstream 632519e9; migrations 20261122200100-200400): Settings → Roles (owner/admin, `roles.manage`)
+  makes workspace roles: extra permissions that an ordinary member holds on top of the member role (`workspace_roles`,
+  `memberships.custom_role_id`; `Actor::with_custom_role` in `crates/orbit/src/policy.rs`). Project-scoped permissions
+  (`Permission::is_project_scoped`: `comments.moderate`, `tasks.purge`, `projects.view_private`, `projects.manage`) can
+  also be held for single projects, by a role (`workspace_role_projects`) or directly by a member
+  (`member_project_grants`, "Project access"); `Actor::can_in` checks them.
+  - Changing a project (settings, visibility, icon, delete/restore, members, statuses, labels) takes `projects.manage`.
+    A plain member works inside the project; creating projects, milestones and cycles stays open. A member who creates
+    a project gets `projects.manage` for it (`projects.created_by` is stored; a service account gets none).
+  - Not grantable (`Permission::is_grantable`): `workspace.delete`, `workspace.transfer`, `billing.manage`,
+    `roles.manage`, `api_tokens.manage` (a service account acts as the owner), `storage.manage`, `apps.manage`,
+    `agents.manage`, `agent_memory.manage`, `routines.manage`. `agents.manage` (owner/admin) gates every agent setup
+    route, so `workspace.update` and `integrations.manage` of a role reach no agent setting. Workspace storage files
+    (list, delete) take `storage.manage`.
+  - `repositories/membership.rs` is the one place that loads grants, and `may_hold_grants_sql` says who may hold any: an
+    active (not suspended, not deleted) `member` who is no agent's bot user. `project_access.rs` is the only SQL form of
+    `projects.view_private`. A permission is no longer proof that the person sees every project: check the project scope
+    too (label rules, support mailboxes and Empty trash do).
+  - Grants end when the base role changes (`workspace_roles::drop_grants`), on an ownership transfer, and with the
+    membership. Deleting a role takes it from its members. A member who manages members never makes or changes admins.
+  - Routes (session only; no token, MCP or agent session): `GET/POST /roles`, `PATCH/DELETE /roles/{id}`,
+    `GET/PUT /project-grants`, `DELETE /project-grants/{project_id}/{user_id}`, `PUT /members/{id}/custom-role`. Every
+    change is audited, refreshes the workspace record in open apps (`realtime.rs`) and re-checks open task sockets. Tokens,
+    MCP connections, Donna and routines act with the person's rights of the moment.
+  - Clients gate with `canIn` / `canPurgeTask` (`packages/api/src/permissions.ts`) on `permissions` and
+    `project_permissions` of the workspace record.
 - Workspace logo (Settings → General, owner/admin `workspace.update`; members and guests get 403):
   `PUT/DELETE /api/v1/workspaces/{id}/logo` (multipart `file`, PNG/JPEG/WebP by magic bytes, ≤512 KiB, SVG refused;
   the apps crop to a 256 px square like avatars). Stored like avatars: table `workspace_logos` → an unmetered

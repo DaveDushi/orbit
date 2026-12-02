@@ -134,6 +134,8 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="chat/threads" />
         <Stack.Screen name="chat/browse" />
         <Stack.Screen name="share" />
+        {/* a pull request opens over the tab it came from (chat, inbox, a task), like the web's overlay */}
+        <Stack.Screen name="pulls" options={{ presentation: 'fullScreenModal' }} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" />

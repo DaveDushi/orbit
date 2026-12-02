@@ -10,6 +10,8 @@ import { useMembers } from '@/features/workspaces/api'
 import { useIsGuest } from '@/features/workspaces/permissions'
 import { ChatLinkCard, ChatLinkChip } from './ChatLinkCard'
 import { orbitLinkTarget, taskTitleFromMessage } from './chatPageLib'
+import { parseGithubPullUrl } from '@orbit/api/github'
+import { GithubPullCard } from '@/features/pulls/components/GithubPullCard'
 
 /** What chat messages need from the other features, for the chat page and the Ask panel. */
 export function useChatPageHost(): ChatHost {
@@ -22,6 +24,9 @@ export function useChatPageHost(): ChatHost {
   const projects = useProjects(workspaceId, !guest).data
   return {
     renderLinkCard: (url) => {
+      // a GitHub pull request: a card for a reader whose GitHub account can see it, else nothing (no generic preview)
+      const pullRef = guest ? null : parseGithubPullUrl(url)
+      if (pullRef) return <GithubPullCard workspaceId={workspaceId} pullRef={pullRef} />
       const target = guest ? null : orbitLinkTarget(url, window.location.origin)
       return target ? <ChatLinkCard kind={target.kind} id={target.id} /> : null
     },

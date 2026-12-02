@@ -16,6 +16,7 @@ const HTTP_BIND_ENV: &str = "ORBIT_BIND";
 const HTTP_PUBLIC_ORIGIN_ENV: &str = "ORBIT_PUBLIC_ORIGIN";
 const HTTP_PUBLIC_HOOKS_URL_ENV: &str = "ORBIT_PUBLIC_HOOKS_URL";
 const HTTP_PUBLIC_MCP_URL_ENV: &str = "ORBIT_PUBLIC_MCP_URL";
+const HTTP_PUBLIC_APP_URL_ENV: &str = "ORBIT_PUBLIC_APP_URL";
 const HTTP_TRUSTED_PROXIES_ENV: &str = "ORBIT_TRUSTED_PROXIES";
 const HTTP_SHUTDOWN_DELAY_ENV: &str = "ORBIT_SHUTDOWN_DELAY_SECONDS";
 const ENVIRONMENT_ENV: &str = "ORBIT_ENV";
@@ -113,6 +114,9 @@ pub struct HttpConfig {
     /// A second origin for `/mcp` and its OAuth endpoints, for a gateway that lets only those
     /// through (agents outside a login gateway). Consent stays on `public_origin`. `None`: off.
     pub public_mcp_url: Option<String>,
+    /// A second origin of the whole app, for the phone app outside a login gateway. The GitHub App lists the
+    /// OAuth callback on both origins, and the phone app's GitHub connection returns there. `None`: off.
+    pub public_app_url: Option<String>,
     pub trusted_proxies: Vec<IpNet>,
     /// How long the server still serves after a stop signal while `/health/ready` reports 503,
     /// so a load balancer takes it out first.
@@ -127,6 +131,7 @@ impl Default for HttpConfig {
             public_origin: "http://127.0.0.1:8080".to_owned(),
             public_hooks_url: None,
             public_mcp_url: None,
+            public_app_url: None,
             trusted_proxies: Vec::new(),
             shutdown_delay_seconds: 0,
         }
@@ -147,6 +152,14 @@ impl HttpConfig {
     #[must_use]
     pub fn mcp_origin(&self) -> Option<&str> {
         self.public_mcp_url
+            .as_deref()
+            .map(|origin| origin.trim_end_matches('/'))
+    }
+
+    /// The phone app's origin without a trailing slash, when it is set.
+    #[must_use]
+    pub fn app_origin(&self) -> Option<&str> {
+        self.public_app_url
             .as_deref()
             .map(|origin| origin.trim_end_matches('/'))
     }
@@ -743,6 +756,7 @@ impl Config {
                 self.http.public_hooks_url.as_ref(),
             ),
             (HTTP_PUBLIC_MCP_URL_ENV, self.http.public_mcp_url.as_ref()),
+            (HTTP_PUBLIC_APP_URL_ENV, self.http.public_app_url.as_ref()),
         ] {
             if value.is_some_and(|value| !valid_origin(value)) {
                 return Err(ConfigError::InvalidSetting {
@@ -883,6 +897,9 @@ fn apply_environment(
                 Some(value.trim().to_owned()).filter(|value| !value.is_empty());
         } else if key == HTTP_PUBLIC_MCP_URL_ENV {
             config.http.public_mcp_url =
+                Some(value.trim().to_owned()).filter(|value| !value.is_empty());
+        } else if key == HTTP_PUBLIC_APP_URL_ENV {
+            config.http.public_app_url =
                 Some(value.trim().to_owned()).filter(|value| !value.is_empty());
         } else if key == HTTP_TRUSTED_PROXIES_ENV {
             config.http.trusted_proxies = value

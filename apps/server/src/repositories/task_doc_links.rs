@@ -161,7 +161,7 @@ impl TaskRepository {
         actor_id: Id,
     ) -> Result<Vec<LinkedTask>, TaskError> {
         let pool = self.database().pool();
-        let scope = ProjectScope::of(require_access(pool, workspace_id, actor_id).await?);
+        let scope = ProjectScope::of(&require_access(pool, workspace_id, actor_id).await?);
         if !page_visible(pool, workspace_id, page_id, actor_id).await? {
             return Err(TaskError::NotFound);
         }
@@ -210,7 +210,7 @@ impl TaskRepository {
         now: TimestampMillis,
     ) -> Result<LinkedDoc, TaskError> {
         let mut tx = self.database().immediate_transaction().await?;
-        let scope = ProjectScope::of(require_access_tx(&mut tx, workspace_id, actor_id).await?);
+        let scope = ProjectScope::of(&require_access_tx(&mut tx, workspace_id, actor_id).await?);
         require_task_in_tx(&mut tx, scope, workspace_id, task_id).await?;
         if !page_visible(&mut *tx, workspace_id, page_id, actor_id).await? {
             return Err(TaskError::Invalid { field: "page_id" });
@@ -267,7 +267,7 @@ impl TaskRepository {
         now: TimestampMillis,
     ) -> Result<(), TaskError> {
         let mut tx = self.database().immediate_transaction().await?;
-        let scope = ProjectScope::of(require_access_tx(&mut tx, workspace_id, actor_id).await?);
+        let scope = ProjectScope::of(&require_access_tx(&mut tx, workspace_id, actor_id).await?);
         require_task_in_tx(&mut tx, scope, workspace_id, task_id).await?;
         if !page_visible(&mut *tx, workspace_id, page_id, actor_id).await? {
             return Err(TaskError::NotFound);

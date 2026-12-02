@@ -74,7 +74,7 @@ const toggled = <T,>(list: readonly T[], value: T, on: boolean) => (on ? [...lis
 /** Agentic → Workspace → Tools: MCP servers and HTTP APIs the team agent may call. Owners and admins only. */
 export function AgentToolsPage() {
   const { workspace } = useWorkspace()
-  const canManage = useCan('integrations.manage')
+  const canManage = useCan('agents.manage')
   const integrations = useAgentIntegrations(workspace.id, canManage)
   const [adding, setAdding] = useState(false)
   const [search, setSearch] = useSearchParams()

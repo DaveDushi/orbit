@@ -513,7 +513,7 @@ async fn list_project_members(
         .map_err(|error| task_problem(error, instance, request_id.as_ref()))
 }
 
-/// Adds a member. Anyone who sees the project may; adding a member again returns their row.
+/// Adds a member, for those who manage the project; adding a member again returns their row.
 #[utoipa::path(post, path = "/api/v1/workspaces/{workspace_id}/projects/{project_id}/members", params(("workspace_id" = String, Path), ("project_id" = String, Path)), request_body = ProjectMemberBody, responses((status = 201, body = ProjectMemberRecord)))]
 async fn add_project_member(
     State(state): State<TaskState>,

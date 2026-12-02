@@ -703,7 +703,7 @@ pub(super) async fn manager(
     request_id: &RequestIdExtension,
 ) -> Result<(Id, orbit_domain::Actor), ApiError> {
     let (workspace_id, actor) = member(state, headers, workspace_id, uri, request_id).await?;
-    if !actor.can(Permission::WorkspaceUpdate) {
+    if !actor.can(Permission::AgentsManage) {
         return Err(forbidden(uri, request_id));
     }
     Ok((workspace_id, actor))
@@ -851,7 +851,7 @@ async fn list_agents(
     let mut agents = agent_views(state.database(), workspace_id, None)
         .await
         .map_err(|error| unavailable(&error, &uri, &request_id))?;
-    let can_manage = actor.can(Permission::WorkspaceUpdate);
+    let can_manage = actor.can(Permission::AgentsManage);
     // An external agent's credentials are for owners and admins only.
     for external in agents
         .iter_mut()
@@ -1172,7 +1172,7 @@ async fn create_agent(
         let mut tx = database.immediate_transaction().await?;
         let allowed = membership::actor(&mut *tx, workspace_id, actor.user_id)
             .await?
-            .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+            .is_some_and(|actor| actor.can(Permission::AgentsManage));
         if !allowed {
             return Err(SaveError::Forbidden);
         }
@@ -1352,7 +1352,7 @@ async fn update_agent(
         let mut tx = database.immediate_transaction().await?;
         let allowed = membership::actor(&mut *tx, workspace_id, actor.user_id)
             .await?
-            .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+            .is_some_and(|actor| actor.can(Permission::AgentsManage));
         if !allowed {
             return Err(SaveError::Forbidden);
         }
@@ -1467,7 +1467,7 @@ async fn delete_agent(
         let mut tx = database.immediate_transaction().await?;
         let allowed = membership::actor(&mut *tx, workspace_id, actor.user_id)
             .await?
-            .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+            .is_some_and(|actor| actor.can(Permission::AgentsManage));
         if !allowed {
             return Err(SaveError::Forbidden);
         }
@@ -1806,7 +1806,7 @@ async fn update_default(
         let mut tx = database.immediate_transaction().await?;
         let allowed = membership::actor(&mut *tx, workspace_id, actor.user_id)
             .await?
-            .is_some_and(|actor| actor.can(Permission::WorkspaceUpdate));
+            .is_some_and(|actor| actor.can(Permission::AgentsManage));
         if !allowed {
             return Err(SaveError::Forbidden);
         }

@@ -26,19 +26,20 @@ interface Person {
   suspended?: boolean
 }
 
-/** The creator of a channel and workspace owners and admins can edit it, archive it and (private) manage its members. */
-export function canManageChannel(conversation: Pick<Conversation, 'kind' | 'createdBy'>, user: Pick<Person, 'id' | 'role'> | undefined): boolean {
+/** The creator of a channel and those who manage chat (`manager`, or an owner or admin) can edit it, archive it and (private) manage its members. */
+export function canManageChannel(conversation: Pick<Conversation, 'kind' | 'createdBy'>, user: Pick<Person, 'id' | 'role'> | undefined, manager = false): boolean {
   if (!user || conversation.kind === 'dm') return false
-  return user.role === 'Owner' || user.role === 'Admin' || conversation.createdBy === user.id
+  return manager || user.role === 'Owner' || user.role === 'Admin' || conversation.createdBy === user.id
 }
 
 /** "Add people" shows to those who manage a private channel and to every member of a public one; never in `#general` or a DM. */
 export function canAddPeople(
   conversation: Pick<Conversation, 'kind' | 'createdBy' | 'isMember' | 'isDefault' | 'archived'>,
   user: Pick<Person, 'id' | 'role'> | undefined,
+  manager = false,
 ): boolean {
   if (conversation.kind === 'dm' || conversation.isDefault || conversation.archived) return false
-  return conversation.kind === 'private' ? canManageChannel(conversation, user) : conversation.isMember
+  return conversation.kind === 'private' ? canManageChannel(conversation, user, manager) : conversation.isMember
 }
 
 /** People a picker can offer: not the current user, not suspended, and not the ones in `excludeIds`. By name. */

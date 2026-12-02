@@ -8,6 +8,8 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 
 ## 2026-12-02
 - External agents (Settings → Agents, an external agent's card → Push): the push can now start a LogicPair routine. Choose **LogicPair routine trigger**, paste the routine's trigger URL and LogicPair's event signing secret, and each message for the agent starts the routine, which reads it with wait_for_messages.
+- Members: you can no longer change a project's settings, icon, access and member list, statuses and labels, or delete or restore it, unless an owner or admin gives you that right (Settings → Roles → Project access). You still work in your projects as before. If you created a project, you get the right to it back after the owner confirms. Owners and admins see no change.
+- Owners and admins: new page Settings → Roles. Make a custom role with extra permissions (for example manage projects, see private projects, moderate comments) and give it to a member in Members, or give one member rights in one project. In the iPhone app, the page comes with its next update.
 
 ## 2026-11-25
 - iPhone app, from its next update: Account settings → Appearance has Font (Noto Sans, Geist, Inter, IBM Plex Sans, System, Literata, Mono), Text size (Small to Extra large) and, with the New UI layout, Per app colors: own colors for Docs, Chat and Tasks (first Notion, Slack and Linear).
@@ -22,7 +24,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Agent tools: each connected service's tool list (Settings → Agentic → Workspace → Connected services) has a filter box and **Turn all on** / **Turn all off** buttons. With a filter, they change only the tools shown ("Turn on 5 shown"). Also in the iPhone app with its next update.
 
 ## 2026-11-22
-- Projects can have their own icon: in Project settings → General, use **Upload icon** to pick a picture (PNG, JPEG or WebP, cropped to a square). It shows in place of the color dot in the sidebar, on tasks, in pickers, filters and the docs sidebar. **Remove** brings the color back. Everyone who sees the project can change it. In the iPhone app, icons come with its next update.
+- Projects can have their own icon: in Project settings → General, use **Upload icon** to pick a picture (PNG, JPEG or WebP, cropped to a square). It shows in place of the color dot in the sidebar, on tasks, in pickers, filters and the docs sidebar. **Remove** brings the color back. In the iPhone app, icons come with its next update.
 
 ## 2026-11-21
 - On a phone, dialogs (for example New channel or Report) now open at the bottom of the screen and move up above the keyboard while you type, so the fields and buttons stay in view. A long dialog scrolls, and its buttons stay at the bottom.

@@ -16,7 +16,7 @@ use super::project_access::ProjectScope;
 use super::tasks::{
     TaskError, record_mutation, require_access, require_access_tx, require_project_tx,
 };
-use super::workspaces::{WorkspaceError, require_permission};
+use super::workspaces::WorkspaceError;
 
 /// Name of the teamspace every new workspace starts with.
 pub const DEFAULT_TEAMSPACE_NAME: &str = "General";
@@ -128,7 +128,7 @@ impl TeamspaceRepository {
         actor_id: Id,
     ) -> Result<TeamspaceList, TeamspaceError> {
         let scope =
-            ProjectScope::of(require_access(self.database.pool(), workspace_id, actor_id).await?);
+            ProjectScope::of(&require_access(self.database.pool(), workspace_id, actor_id).await?);
         let mut connection = self.database.pool().acquire().await?;
         ordered_teamspaces(&mut connection, workspace_id, scope).await
     }
@@ -205,7 +205,7 @@ impl TeamspaceRepository {
         now: TimestampMillis,
     ) -> Result<TeamspaceRecord, TeamspaceError> {
         let mut tx = self.database.immediate_transaction().await?;
-        let scope = ProjectScope::of(require_access_tx(&mut tx, workspace_id, actor_id).await?);
+        let scope = ProjectScope::of(&require_access_tx(&mut tx, workspace_id, actor_id).await?);
         let current = teamspace_in_tx(&mut tx, workspace_id, teamspace_id, scope).await?;
         check_version(expected_version, &current)?;
         let name = changes.name.unwrap_or_else(|| current.name.clone());
@@ -293,7 +293,7 @@ impl TeamspaceRepository {
         now: TimestampMillis,
     ) -> Result<TeamspaceList, TeamspaceError> {
         let mut tx = self.database.immediate_transaction().await?;
-        let scope = ProjectScope::of(require_access_tx(&mut tx, workspace_id, actor_id).await?);
+        let scope = ProjectScope::of(&require_access_tx(&mut tx, workspace_id, actor_id).await?);
         let current = teamspace_in_tx(&mut tx, workspace_id, teamspace_id, scope).await?;
         check_version(expected_version, &current)?;
         let mut order = sqlx::query_scalar::<_, String>(
@@ -351,7 +351,7 @@ impl TeamspaceRepository {
         Ok(list)
     }
 
-    /// Deletes an empty teamspace together with its trashed pages. Requires owner or admin.
+    /// Deletes an empty teamspace together with its trashed pages. Requires `teamspaces.delete`.
     pub async fn delete_teamspace(
         &self,
         workspace_id: Id,
@@ -387,16 +387,12 @@ impl TeamspaceRepository {
         now: TimestampMillis,
     ) -> Result<(), TeamspaceError> {
         let mut tx = self.database.immediate_transaction().await?;
-        require_permission(
-            &mut tx,
-            workspace_id,
-            actor_id,
-            Permission::TeamspacesDelete,
-        )
-        .await?;
-        // Owners and admins (the only ones who may delete) see every project.
-        let current =
-            teamspace_in_tx(&mut tx, workspace_id, teamspace_id, ProjectScope::All).await?;
+        let actor = require_access_tx(&mut tx, workspace_id, actor_id).await?;
+        if !actor.can(Permission::TeamspacesDelete) {
+            return Err(TeamspaceError::Forbidden);
+        }
+        let scope = ProjectScope::of(&actor);
+        let current = teamspace_in_tx(&mut tx, workspace_id, teamspace_id, scope).await?;
         check_version(expected_version, &current)?;
         let (teamspaces, live_pages): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM teamspaces WHERE workspace_id = $1), \

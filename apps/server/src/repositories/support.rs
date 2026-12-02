@@ -466,7 +466,7 @@ fn clean_input(
     })
 }
 
-/// Owners and admins set up mailboxes, of a live project of their workspace.
+/// Owners, admins and custom roles with `integrations.manage` set up mailboxes, of a live project that they see.
 async fn require_manager(
     tx: &mut Transaction<'_, Any>,
     workspace_id: Id,
@@ -476,9 +476,10 @@ async fn require_manager(
     let actor = membership::actor(&mut **tx, workspace_id, actor_id)
         .await?
         .ok_or(TaskError::NotFound)?;
-    let Flag(live) = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL)",
-    )
+    let Flag(live) = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND {})",
+        ProjectScope::of(&actor).project("projects.id")
+    )))
     .bind(project_id.to_string())
     .bind(workspace_id.to_string())
     .fetch_one(&mut **tx)
@@ -1603,7 +1604,7 @@ impl SupportRepository {
     ) -> Result<TicketView, TaskError> {
         let mut tx = self.database.pool().begin().await?;
         let actor = require_access_tx_read(&mut tx, workspace_id, actor_id).await?;
-        let scope = ProjectScope::of(actor);
+        let scope = ProjectScope::of(&actor);
         task_in_tx(&mut tx, scope, workspace_id, task_id, false).await?;
         let messages = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {MESSAGE_COLUMNS} FROM support_messages WHERE workspace_id = $1 AND task_id = $2 \
@@ -1700,7 +1701,7 @@ impl SupportRepository {
         let actor = require_access_tx(&mut tx, workspace_id, actor_id).await?;
         let task = task_in_tx(
             &mut tx,
-            ProjectScope::of(actor),
+            ProjectScope::of(&actor),
             workspace_id,
             task_id,
             false,
@@ -1832,7 +1833,7 @@ impl SupportRepository {
         // The task's access decides, as for its other content.
         task_in_tx(
             &mut tx,
-            ProjectScope::of(actor),
+            ProjectScope::of(&actor),
             workspace_id,
             message.task_id,
             false,
