@@ -5,8 +5,8 @@ import * as DocumentPicker from 'expo-document-picker'
 import { requireOptionalNativeModule } from 'expo'
 import type { PasteEventPayload, TextInputWrapperViewProps } from 'expo-paste-input'
 import * as ImagePicker from 'expo-image-picker'
-import { type ComponentType, type ReactNode, useMemo, useState } from 'react'
-import { Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { type ComponentType, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { Image, Platform, Pressable, ScrollView, type TextInputInstance, View } from 'react-native'
 import { TextInput } from '../../ui/scaled'
 
 import type { PageContext } from '../../data/ask-donna'
@@ -262,6 +262,15 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
   const { draft, setDraft, mode } = state
   const mention = useMentionField({ text: draft, setText: setDraft, ...state.mentions })
   const focused = mention.focused
+  const input = useRef<TextInputInstance>(null)
+  // Reply and Edit open the keyboard. They run from the message's action sheet, so wait until it has closed: iOS
+  // drops a focus while a Modal is still on screen.
+  const target = mode.kind === 'edit' ? mode.message.id : mode.replyTo?.id
+  useEffect(() => {
+    if (!target) return
+    const timer = setTimeout(() => input.current?.focus(), Platform.OS === 'web' ? 0 : 350)
+    return () => clearTimeout(timer)
+  }, [target])
   const append = (text: string) => setDraft(`${draft}${draft && !draft.endsWith(' ') ? ' ' : ''}${text}`)
   // A pasted photo (the edit menu's Paste, or the keyboard's "Paste from Screenshots") becomes an attachment.
   const onPaste = (payload: PasteEventPayload) => {
@@ -336,6 +345,7 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
         <PasteField onPaste={onPaste}>
           <TextInput
             {...mention.inputProps}
+            ref={input}
             value={draft}
             placeholder={placeholder}
             placeholderTextColor={colors.mutedForeground}
