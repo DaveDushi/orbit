@@ -107,6 +107,27 @@ fn the_markdown_of_a_document_writes_back_the_same_document() {
 }
 
 #[test]
+fn a_formula_survives_an_agent_edit_of_its_paragraph() {
+    let base = vec![
+        json!({"id": "m1", "type": "paragraph", "props": {}, "content": [
+            {"type": "text", "text": "Energy is ", "styles": {}},
+            {"type": "math", "props": {"latex": "E=mc^2"}},
+            {"type": "text", "text": " today.", "styles": {}}
+        ], "children": []}),
+        json!({"id": "m2", "type": "codeBlock", "props": {"language": "latex"}, "content": [
+            {"type": "text", "text": "\\frac{a}{b}", "styles": {}}
+        ], "children": []}),
+    ];
+    let markdown = md(&base);
+    assert_eq!(merge(&base, &markdown, &[], &KeepLinks), base);
+    let merged = merge(&base, &edit(&markdown, "today", "now"), &[], &KeepLinks);
+    let content = find(&merged, "m1").unwrap()["content"].as_array().unwrap();
+    assert_eq!(content[1], json!({"type": "math", "props": {"latex": "E=mc^2"}}));
+    assert_eq!(content[2]["text"], " now.");
+    assert_eq!(find(&merged, "m2").unwrap(), &base[1]);
+}
+
+#[test]
 fn editing_one_paragraph_keeps_its_id_props_and_untouched_styles() {
     let base = exercise();
     let markdown = edit(&md(&base), "second line", "2nd line");

@@ -4,6 +4,7 @@ import { CalloutExternalView, CalloutView } from './CalloutBlock'
 import { codeBlockOptions } from './codeBlock'
 import { DriveFileBlockView, DriveFileExternalView } from './DriveFileBlock'
 import { PageBlockExternalView, PageBlockView } from './PageBlockCard'
+import { MathInlineView } from './MathInline'
 import { PageMentionView } from './PageMentionChip'
 
 export const { pageEditorSchema, taskEditorSchema } = createEditorSchemas({
@@ -11,6 +12,7 @@ export const { pageEditorSchema, taskEditorSchema } = createEditorSchemas({
   driveFile: { render: DriveFileBlockView, toExternalHTML: DriveFileExternalView },
   callout: { render: CalloutView, toExternalHTML: CalloutExternalView },
   mention: { render: PageMentionView },
+  math: { render: MathInlineView },
   codeBlock: codeBlockOptions,
 })
 
