@@ -20,7 +20,7 @@ Orbit reads its configuration only from environment variables that start with `O
 | `ORBIT_TRUSTED_PROXIES` | none | Comma-separated CIDRs of the reverse proxies, for example `127.0.0.1/32,::1/128`. Production requires at least one, also in the image. Orbit reads the client IP and `https` from forwarding headers only on connections from these networks. In the image, add `127.0.0.1/32`: the container healthcheck connects from loopback. Do not trust `0.0.0.0/0` or `::/0`: anyone who reaches the port could then fake their IP address (and get around rate limits) and HTTPS. Orbit logs a warning at startup for such a network. |
 | `ORBIT_SHUTDOWN_DELAY_SECONDS` | `0` | 0 to 300. Use it behind a load balancer: after SIGTERM, `/health/ready` reports 503 and the server continues to serve for this time. See [Orbit Cloud](#deployment). |
 | `ORBIT_DATABASE_PATH` | `data/orbit.sqlite` | The SQLite database file. Keep the database, attachment directory and backup directory separate. |
-| `ORBIT_DATABASE_URL` | none | Postgres instead of SQLite, for example `postgres://orbit:password@db.internal:5432/orbit`. See [Postgres](#postgres). |
+| `ORBIT_DATABASE_URL` | none | Postgres instead of SQLite, for example `postgres://orbit:password@db.internal:5432/orbit`. For TLS, add `?sslmode=require` or `verify-full`. See [Postgres](#postgres). |
 | `ORBIT_DATABASE_MAX_CONNECTIONS` | `5` (SQLite), `20` (Postgres) | 1 to 500. The size of each database pool. On Postgres, a server opens two pools of this size. See [Orbit Cloud](#deployment). |
 | `ORBIT_WRITE_LOCK` | `workspace` | Postgres only. `workspace`: writes in different workspaces can run at the same time. `global`: all writes run one at a time. See [Orbit Cloud](#deployment). |
 | `ORBIT_ATTACHMENTS_PATH` | `data/attachments` | |
@@ -120,6 +120,16 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml start orbit
 
 `root set` makes the account root, gives it Admin access and reinstates it if it was suspended. The previous root user stays an instance admin; remove that in Admin → Users if needed. The change is in the audit log as `instance.root_changed`. On upgrade, Orbit makes the oldest account with Admin access the root user, which is the account created at setup.
 
+## Opening a SQL shell
+
+`orbit db` opens the configured database in an interactive shell: `psql` for Postgres, `sqlite3` for SQLite. The Docker image includes both clients. Changes that you make in the shell skip all of Orbit's checks: make a backup first. With Compose: `docker compose --env-file deploy/.env -f deploy/compose.yaml exec orbit /orbit db`.
+
+For a binary installed as a systemd service, run it as the service user with the service's environment file, so the shell opens the same database and SQLite's `-wal`/`-shm` files keep their owner (install `sqlite3` or `postgresql-client` first):
+
+```bash
+sudo systemd-run --pty --wait --collect --uid=orbit -p EnvironmentFile=/etc/orbit/orbit.env /usr/local/bin/orbit db
+```
+
 ## Email, registration and the app key
 
 Orbit sends email only for invitations, open-registration sign-up links, password reset links and email changes. The root user saves the SMTP server in **Admin → Settings → Email** and checks it with **Send test email**. Without a mail server, invitations are shared as links and password recovery works as described below. Orbit Cloud is different: it always needs a mail server (see [Billing](#billing-orbit-cloud)).
@@ -167,6 +177,8 @@ With `ORBIT_DATABASE_URL`, the database is on another host. `ORBIT_APP_KEY` encr
 Files and backups still go to `ORBIT_ATTACHMENTS_PATH` and `ORBIT_BACKUPS_PATH` on this server until the root user saves a bucket in **Admin → Storage** and turns on attachments and backups in S3. Do that to make the server replaceable; pre-migration backups always stay local.
 
 Several servers can share one Postgres database; see [Orbit Cloud](#orbit-cloud-one-postgres-several-orbit-servers).
+
+**TLS.** Set `sslmode` in `ORBIT_DATABASE_URL`: `prefer` (the default: TLS when the server offers it), `require` (TLS or no connection; the certificate is not checked), `verify-ca` (also a trusted CA) or `verify-full` (also the host name; use it on a network that you do not control). Orbit trusts the public web CAs built into the binary, not the system CA store. For a private CA, set `sslrootcert` to its PEM file; for a client certificate, `sslcert` and an unencrypted `sslkey`. `orbit db` gives the same URL to `psql`, which does not trust the public web CAs: with `verify-ca` or `verify-full` and no `sslrootcert`, Orbit connects but `orbit db` does not.
 
 ## Orbit Cloud: one Postgres, several Orbit servers
 

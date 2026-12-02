@@ -738,6 +738,49 @@ async fn server_side_bytes_go_through_the_same_checks() {
 }
 
 #[tokio::test]
+async fn a_locked_page_refuses_new_files_but_lists_its_files() {
+    let fixture = Fixture::new(UploadLimits::default()).await;
+    let owner = fixture.owner_cookie.clone();
+    let (page, _) = fixture.page_with_file("before.png", PNG).await;
+    let lock = format!("{}/{page}/lock", fixture.pages_uri());
+    let (status, _) = fixture
+        .call(&owner, "POST", &lock, Some(json!({"locked": true})))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, refused) = fixture.upload(&owner, &page, "after.png", PNG).await;
+    assert_eq!(status, StatusCode::LOCKED, "{refused}");
+    assert_eq!(refused["code"], "page_locked");
+    let repository = PageFileRepository::new((*fixture.database).clone(), fixture.uploads.clone());
+    let refused = repository
+        .create_from_bytes(
+            fixture.workspace_id.parse().unwrap(),
+            page.parse().unwrap(),
+            fixture.owner_id,
+            "import.png",
+            PNG,
+            "import",
+        )
+        .await;
+    assert!(matches!(refused, Err(PageFileError::Locked)));
+    assert_eq!(fixture.count("SELECT COUNT(*) FROM page_files").await, 1);
+    assert!(fixture.store.temporary_files().await.unwrap().is_empty());
+
+    let (status, files) = fixture
+        .call(&owner, "GET", &fixture.files_uri(&page), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{files}");
+    assert_eq!(files["items"].as_array().unwrap().len(), 1, "{files}");
+
+    let (status, _) = fixture
+        .call(&owner, "POST", &lock, Some(json!({"locked": false})))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, added) = fixture.upload(&owner, &page, "after.png", PNG).await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+}
+
+#[tokio::test]
 async fn duplicates_share_files_and_point_at_their_own_copies() {
     let fixture = Fixture::new(UploadLimits::default()).await;
     let owner = fixture.owner_cookie.clone();

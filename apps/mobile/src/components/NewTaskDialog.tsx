@@ -30,7 +30,7 @@ import { useOrbit } from '../orbit-context'
 import { useCycles, useLabels, useMilestones, usePeople, useProjects, useStatuses } from '../queries'
 import { errorMessage } from '../session-context'
 import { alpha, cssColors, useTheme } from '../theme'
-import { Avatar, Button, Icon, type IconName, IconButton, KeyboardView, PriorityIcon, StatusIcon, Text } from '../ui'
+import { Avatar, Button, Icon, type IconName, IconButton, Input, KeyboardView, PriorityIcon, StatusIcon, Text } from '../ui'
 import { type FileSource, pickFiles } from './tasks/files'
 import { CycleChoices, Dot, DueDateChoices, EstimateChoices, LabelChoices, MenuChoices, MilestoneChoices, PeopleChoices, PriorityChoices, StatusChoices, TaskChoices } from './tasks/pickers'
 import { Sheet, SheetList, SheetRow, useSheet } from './tasks/Sheet'
@@ -42,7 +42,7 @@ const PENDING_RELATIONS = RELATION_OPTIONS.filter((option): option is { kind: Pe
 const RELATION_LABEL: Record<PendingKind, string> = { blocks: 'Blocks', blocked_by: 'Blocked by', related: 'Related to' }
 
 type DialogSheet =
-  | { kind: 'project' | 'status' | 'priority' | 'assignees' | 'labels' | 'due' | 'milestone' | 'cycle' | 'estimate' | 'parent-menu' | 'relation-menu' | 'attach' }
+  | { kind: 'project' | 'status' | 'priority' | 'assignees' | 'labels' | 'due' | 'milestone' | 'cycle' | 'estimate' | 'source' | 'parent-menu' | 'relation-menu' | 'attach' }
   | { kind: 'pick-task'; purpose: 'parent' | PendingKind }
 
 function sheetTitle(sheet: DialogSheet | null): string {
@@ -66,6 +66,8 @@ function sheetTitle(sheet: DialogSheet | null): string {
       return 'Cycle'
     case 'estimate':
       return 'Estimate'
+    case 'source':
+      return 'Source URL'
     case 'parent-menu':
       return 'Parent'
     case 'relation-menu':
@@ -112,6 +114,7 @@ export function NewTaskDialog({ defaults, onClose }: { defaults: NewTaskDefaults
   const [cycleId, setCycleId] = useState<string | null>(null)
   const [estimate, setEstimate] = useState<number | null>(null)
   const [parent, setParent] = useState<api.TaskRecord | null>(null)
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null)
   const [relations, setRelations] = useState<readonly { kind: PendingKind; task: api.TaskRecord }[]>([])
   const [files, setFiles] = useState<readonly PickedFile[]>([])
   const [createMore, setCreateMore] = useState(false)
@@ -135,7 +138,7 @@ export function NewTaskDialog({ defaults, onClose }: { defaults: NewTaskDefaults
       const task = await taskApi.createTaskWith(
         client,
         workspaceId,
-        taskApi.newTaskBody({ title, description: files.length > 0 ? '' : description, projectId: project.id, statusId: status.id, priority, assigneeIds, labelIds, dueAt: due?.end ?? null, dueStartAt: due?.start ?? null, parentId: parent?.id ?? null, milestoneId: milestone?.id ?? null, cycleId: cycle?.id ?? null, estimate }),
+        taskApi.newTaskBody({ title, description: files.length > 0 ? '' : description, projectId: project.id, statusId: status.id, priority, assigneeIds, labelIds, dueAt: due?.end ?? null, dueStartAt: due?.start ?? null, parentId: parent?.id ?? null, milestoneId: milestone?.id ?? null, cycleId: cycle?.id ?? null, estimate, sourceUrl }),
       )
       const problems: string[] = []
       if (relations.length > 0) {
@@ -312,6 +315,10 @@ export function NewTaskDialog({ defaults, onClose }: { defaults: NewTaskDefaults
                 {parent ? <Text className="text-[12.8px] leading-[18px] text-muted-foreground">{identifier(parent, projects.data ?? [])}</Text> : null}
                 <ChipText>{parent ? parent.title || 'Untitled' : 'Parent'}</ChipText>
               </Chip>
+              <Chip label={sourceUrl ? `Source: ${sourceUrl}` : 'Source'} onPress={() => sheets.open({ kind: 'source' })}>
+                <Icon name="link2" size={14} color={colors.mutedForeground} />
+                <ChipText>{sourceUrl ? sourceUrl.replace(/^https?:\/\//, '').split('/')[0] : 'Source'}</ChipText>
+              </Chip>
             </View>
             {create.isError ? <Text className="text-[12px] text-destructive">{errorMessage(create.error)}</Text> : null}
           </ScrollView>
@@ -419,6 +426,15 @@ export function NewTaskDialog({ defaults, onClose }: { defaults: NewTaskDefaults
             }}
           />
         ) : null}
+        {sheet?.kind === 'source' ? (
+          <SourceField
+            value={sourceUrl}
+            onSave={(next) => {
+              sheets.close()
+              setSourceUrl(next)
+            }}
+          />
+        ) : null}
         {sheet?.kind === 'parent-menu' ? (
           <MenuChoices
             items={[
@@ -510,6 +526,18 @@ function Pending({ label, onRemove, children }: { label: string; onRemove: () =>
     <View className="h-6.5 max-w-full flex-row items-center gap-1 pl-2 pr-0.5 rounded-md border border-border">
       {children}
       <IconButton icon="close" label={label} size={20} iconSize={12} color={colors.mutedForeground} onPress={onRemove} />
+    </View>
+  )
+}
+
+/** The web's Source popover: one URL field; an empty field removes the source. */
+function SourceField({ value, onSave }: { value: string | null; onSave: (value: string | null) => void }) {
+  const [text, setText] = useState(value ?? '')
+  const save = () => onSave(text.trim() || null)
+  return (
+    <View className="gap-3 px-4 pb-4">
+      <Input label="Source URL" value={text} onChangeText={setText} placeholder="https://..." keyboardType="url" autoCapitalize="none" autoCorrect={false} autoFocus returnKeyType="done" onSubmitEditing={save} />
+      <Button label="Save" onPress={save} />
     </View>
   )
 }

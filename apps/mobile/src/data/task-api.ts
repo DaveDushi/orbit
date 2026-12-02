@@ -106,6 +106,7 @@ export function newTaskBody(draft: {
   milestoneId: string | null
   cycleId: string | null
   estimate: number | null
+  sourceUrl?: string | null
 }): CreateTaskBody {
   const description = draft.description.trim()
   return {
@@ -122,6 +123,7 @@ export function newTaskBody(draft: {
     milestone_id: draft.milestoneId,
     cycle_id: draft.cycleId,
     estimate: draft.estimate,
+    ...(draft.sourceUrl ? { source_url: draft.sourceUrl } : {}),
   }
 }
 
