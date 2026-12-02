@@ -7,10 +7,11 @@ import { canChangeComment, canDeleteThread, paragraphBlocks, visibleThreads } fr
 import { relativeAgo } from '../../data/format'
 import { useAddComment, usePageThreads, useThreadAction } from '../../hooks/docs'
 import { useOrbit } from '../../orbit-context'
-import { usePeople } from '../../queries'
+import { useMentionPeople, usePeople } from '../../queries'
 import { errorMessage } from '../../session-context'
 import { alpha, useTheme } from '../../theme'
 import { Avatar, Button, IconButton, KeyboardSheetRoot, KeyboardView, LoadingView, PaneHeader, SafeAreaView, Text } from '../../ui'
+import { MentionSuggestions, useMentionField } from '../MentionSuggestions'
 import { ActionSheet, PromptDialog, type PromptRequest, type SheetAction } from '../settings/Dialog'
 
 /**
@@ -24,6 +25,7 @@ export function CommentsSheet({ pageId, visible, onClose }: { pageId: string; vi
   const threads = usePageThreads(pageId)
   const add = useAddComment(pageId)
   const [text, setText] = useState('')
+  const mention = useMentionField({ text, setText, people: useMentionPeople() })
   const list = visibleThreads(threads.data ?? [])
   const submit = () => {
     if (!text.trim()) return
@@ -54,13 +56,16 @@ export function CommentsSheet({ pageId, visible, onClose }: { pageId: string; vi
                 ))}
               </ScrollView>
             )}
-            <View className="flex-row items-end gap-2 p-3 border-t border-border">
+            <View className="border-t border-border">
+              <MentionSuggestions query={mention.query} suggestions={mention.suggestions} onPick={mention.pick} className="mx-2 mt-2" />
+            </View>
+            <View className="flex-row items-end gap-2 p-3">
               <TextInput
+                {...mention.inputProps}
                 accessibilityLabel="Comment on this page"
                 placeholder="Comment on this page"
                 placeholderTextColor={colors.mutedForeground}
                 value={text}
-                onChangeText={setText}
                 multiline
                 className="font-noto text-[15px] leading-[1.45] flex-1 max-h-30 min-h-9 px-2.5 py-[7px] rounded-lg border border-input text-foreground"
               />
@@ -81,6 +86,7 @@ function ThreadCard({ pageId, thread }: { pageId: string; thread: PageThread }) 
   const reply = useAddComment(pageId)
   const act = useThreadAction(pageId)
   const [text, setText] = useState('')
+  const mention = useMentionField({ text, setText, people: useMentionPeople() })
   const [menu, setMenu] = useState<SheetAction[] | null>(null)
   const [prompt, setPrompt] = useState<PromptRequest | null>(null)
   const nameOf = (id: string) => people.find((person) => person.id === id)?.name ?? 'Someone'
@@ -96,7 +102,7 @@ function ThreadCard({ pageId, thread }: { pageId: string; thread: PageThread }) 
           label: 'Comment',
           initial: comment.body_text.trim(),
           confirmLabel: 'Save',
-          onSubmit: (value) => act.mutateAsync({ kind: 'edit', threadId: thread.id, commentId: comment.id, body: paragraphBlocks(value) }),
+          onSubmit: (value) => act.mutateAsync({ kind: 'edit', threadId: thread.id, commentId: comment.id, body: paragraphBlocks(value, undefined, people) }),
         }),
     },
     { label: 'Delete', icon: 'trash', destructive: true, onPress: () => act.mutate({ kind: 'delete-comment', threadId: thread.id, commentId: comment.id }) },
@@ -144,13 +150,14 @@ function ThreadCard({ pageId, thread }: { pageId: string; thread: PageThread }) 
           </View>
         </View>
       ))}
+      <MentionSuggestions query={mention.query} suggestions={mention.suggestions} onPick={mention.pick} className="-mx-1 rounded-md border border-border bg-popover" />
       <View className="flex-row items-center gap-2">
         <TextInput
+          {...mention.inputProps}
           accessibilityLabel="Reply"
           placeholder="Reply…"
           placeholderTextColor={colors.mutedForeground}
           value={text}
-          onChangeText={setText}
           className="font-noto text-[14px] leading-[1.45] flex-1 h-8 px-2.5 py-0 rounded-md bg-muted text-foreground"
         />
         {text.trim() ? <Button label="Reply" size="sm" loading={reply.isPending} onPress={() => reply.mutate({ text, threadId: thread.id }, { onSuccess: () => setText('') })} /> : null}

@@ -11,6 +11,7 @@ import { EditorToolbar } from '../../../components/docs/EditorToolbar'
 import { EditorView, useCaretFollow } from '../../../components/docs/EditorView'
 import type { PageEditorRef } from '../../../components/docs/PageEditor.dom'
 import { ActionSheet, type SheetAction } from '../../../components/settings/Dialog'
+import { MentionSuggestions, useMentionField } from '../../../components/MentionSuggestions'
 import { Attachments, type ShownFile } from '../../../components/tasks/Attachments'
 import { type FileSource, pickFiles } from '../../../components/tasks/files'
 import {
@@ -39,6 +40,7 @@ import * as api from '../../../data/orbit'
 import type { GithubLink } from '@orbit/api/generated/types.gen'
 import { recurrenceLabel } from '@orbit/api/recurrence'
 import { markdownToText } from '../../../data/markdown'
+import { mentionedUserIds } from '../../../data/mentions'
 import { BLOCK_KINDS, type BlockKind, type EditorCommand, type FormatState, IDLE_FORMAT, problemResponses, type ProblemResponse } from '../../../data/page-editor'
 import * as taskApi from '../../../data/task-api'
 import {
@@ -64,7 +66,7 @@ import {
 } from '../../../data/tasks'
 import { useAdoptSubIssue, useCommentAttachments, useCreateTask, useDocLinkWrites, useLinkedDocs, useRelationWrites, useSetFollowing, useSubIssues, useTaskAttachments, useTaskFollowers, useTaskGithubLinks, useTaskRelations, useTaskWrite, taskKeys } from '../../../hooks/tasks'
 import { useOrbit } from '../../../orbit-context'
-import { useCycles, useLabels, useMilestones, usePeople, useProjects, useStatuses } from '../../../queries'
+import { useCycles, useLabels, useMentionPeople, useMilestones, usePeople, useProjects, useStatuses } from '../../../queries'
 import { usePublishPageItem } from '../../../components/AskDonna'
 import { errorMessage } from '../../../session-context'
 import { alpha, useTheme } from '../../../theme'
@@ -173,7 +175,9 @@ export default function TaskScreen() {
 
   const sendComment = useMutation({
     mutationFn: (body: string) =>
-      composing?.kind === 'edit' ? api.editComment(client, workspaceId, composing.comment, body) : api.addComment(client, workspaceId, id, body, composing?.comment.id ?? null),
+      composing?.kind === 'edit'
+        ? api.editComment(client, workspaceId, composing.comment, body)
+        : api.addComment(client, workspaceId, id, body, composing?.comment.id ?? null, mentionedUserIds(body, people)),
     onSuccess: (comment) => {
       setDraft('')
       setDraftFiles([])
@@ -1069,14 +1073,13 @@ function CommentComposer({
   onAttach: () => void
 }) {
   const { colors, scheme } = useTheme()
-  const [focused, setFocused] = useState(false)
+  const mention = useMentionField({ text: value, setText: onChangeText, people: useMentionPeople() })
   return (
-    <View className={`mt-3 rounded-lg border bg-card/50 ${focused ? 'border-ring/50' : 'border-border'}`}>
+    <View className={`mt-3 rounded-lg border bg-card/50 ${mention.focused ? 'border-ring/50' : 'border-border'}`}>
+      <MentionSuggestions query={mention.query} suggestions={mention.suggestions} onPick={mention.pick} className="border-b border-border" />
       <TextInput
+        {...mention.inputProps}
         value={value}
-        onChangeText={onChangeText}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
         placeholder="Leave a comment… Use @ to mention"
         placeholderTextColor={colors.mutedForeground}
         selectionColor={colors.primary}

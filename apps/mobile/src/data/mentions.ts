@@ -1,7 +1,8 @@
 /**
- * Mentions in the composer, as on the web (`features/chat/lib/mentionTokens.ts`, `lib/useMentionAutocomplete.ts`):
- * the field shows `@Ada Lovelace` and `#general`, the stored body has `<@id>` and `<#id>`, so the server notifies the
- * person. No React, so the tests drive it.
+ * Mentions in a text field, as on the web (`features/chat/lib/mentionTokens.ts`, `lib/useMentionAutocomplete.ts`):
+ * the field shows `@Ada Lovelace` and `#general`. A chat body stores `<@id>` and `<#id>`, a task comment sends the
+ * mentioned ids with its markdown, a page comment holds `mention` nodes, so the server notifies the person. No React,
+ * so the tests drive it.
  */
 import type { Person } from './chat'
 
@@ -15,57 +16,109 @@ interface Candidate {
   label: string
   /** The length of the name as written: lower case can change the length of a string ("İ"). */
   length: number
-  token: string
+  target: MentionTarget
+}
+
+/** What a typed mention names: a person, a conversation, or everyone (`@channel`, `@here`). */
+export type MentionTarget = { kind: 'user'; id: string; name: string } | { kind: 'channel'; id: string; name: string } | { kind: 'global'; name: 'channel' | 'here' }
+
+/** One mention in typed text: `[start, end)` holds the `@` or `#` and the name. */
+export interface MentionMatch {
+  start: number
+  end: number
+  target: MentionTarget
 }
 
 /** What `@…` and `#…` can match, longest name first so "Ann Lee" wins over "Ann". */
 function candidates(people: readonly Person[], channels: readonly Person[]) {
   const byLength = (a: Candidate, b: Candidate) => b.label.length - a.label.length
+  const everyone: Candidate[] = [
+    { label: 'channel', length: 7, target: { kind: 'global', name: 'channel' } },
+    { label: 'here', length: 4, target: { kind: 'global', name: 'here' } },
+  ]
   const users = [
-    { label: 'channel', length: 7, token: '<!channel>' },
-    { label: 'here', length: 4, token: '<!here>' },
-    ...people.map((person) => ({ label: person.name.toLowerCase(), length: person.name.length, token: `<@${person.id}>` })),
+    ...everyone,
+    ...people.map((person): Candidate => ({ label: person.name.toLowerCase(), length: person.name.length, target: { kind: 'user', id: person.id, name: person.name } })),
   ]
     .filter((item) => item.label)
     .sort(byLength)
   const rooms = channels
-    .map((channel) => ({ label: channel.name.toLowerCase(), length: channel.name.length, token: `<#${channel.id}>` }))
+    .map((channel): Candidate => ({ label: channel.name.toLowerCase(), length: channel.name.length, target: { kind: 'channel', id: channel.id, name: channel.name } }))
     .filter((item) => item.label)
     .sort(byLength)
   return { users, rooms }
 }
 
 /**
- * Composer text to the stored body. A name matches without regard to case, must start after a word boundary and end at
- * one, and the longest name wins ("@Ada Lovelace" before "@Ada"). Code is left alone.
+ * Every `@Name`, `#name`, `@channel` and `@here` in typed text, in order. A name matches without regard to case, must
+ * start after a word boundary and end at one, and the longest name wins ("@Ada Lovelace" before "@Ada"). Code is left
+ * alone.
  */
-export function encodeMentions(text: string, people: readonly Person[], channels: readonly Person[]): string {
+export function findMentions(text: string, people: readonly Person[], channels: readonly Person[]): MentionMatch[] {
   const { users, rooms } = candidates(people, channels)
-  let out = ''
+  const matches: MentionMatch[] = []
+  let offset = 0
   text.split(CODE).forEach((part, partIndex) => {
     // `split` with a capturing group puts the code segments at the odd indexes
-    if (partIndex % 2 === 1) {
-      out += part
-      return
-    }
-    let index = 0
-    while (index < part.length) {
-      const char = part[index]
-      const list = char === '@' ? users : char === '#' ? rooms : null
-      const match =
-        list && isBoundary(part[index - 1])
-          ? list.find((item) => part.slice(index + 1, index + 1 + item.length).toLowerCase() === item.label && isBoundary(part[index + 1 + item.length]))
-          : undefined
-      if (match) {
-        out += match.token
-        index += 1 + match.length
-      } else {
-        out += char
-        index += 1
+    if (partIndex % 2 === 0) {
+      let index = 0
+      while (index < part.length) {
+        const char = part[index]
+        const list = char === '@' ? users : char === '#' ? rooms : null
+        const match =
+          list && isBoundary(part[index - 1])
+            ? list.find((item) => part.slice(index + 1, index + 1 + item.length).toLowerCase() === item.label && isBoundary(part[index + 1 + item.length]))
+            : undefined
+        if (match) {
+          matches.push({ start: offset + index, end: offset + index + 1 + match.length, target: match.target })
+          index += 1 + match.length
+        } else {
+          index += 1
+        }
       }
     }
+    offset += part.length
   })
-  return out
+  return matches
+}
+
+const token = (target: MentionTarget) => (target.kind === 'global' ? `<!${target.name}>` : target.kind === 'user' ? `<@${target.id}>` : `<#${target.id}>`)
+
+/** Composer text to the stored chat body: `@Ada Lovelace` becomes `<@u1>`, `#general` `<#c1>`, `@here` `<!here>`. */
+export function encodeMentions(text: string, people: readonly Person[], channels: readonly Person[]): string {
+  let out = ''
+  let cursor = 0
+  for (const match of findMentions(text, people, channels)) {
+    out += text.slice(cursor, match.start) + token(match.target)
+    cursor = match.end
+  }
+  return out + text.slice(cursor)
+}
+
+/** The people a typed text names, each once, in order: a task comment sends them with its markdown, as the web does. */
+export function mentionedUserIds(text: string, people: readonly Person[]): string[] {
+  const ids: string[] = []
+  for (const { target } of findMentions(text, people, [])) {
+    if (target.kind === 'user' && !ids.includes(target.id)) ids.push(target.id)
+  }
+  return ids
+}
+
+/** One line of a page comment as BlockNote inline content: text runs, and a `mention` node for each `@Name`. */
+export function mentionInlineContent(line: string, people: readonly Person[]): Record<string, unknown>[] {
+  const content: Record<string, unknown>[] = []
+  const text = (value: string) => {
+    if (value) content.push({ type: 'text', text: value, styles: {} })
+  }
+  let cursor = 0
+  for (const { start, end, target } of findMentions(line, people, [])) {
+    if (target.kind !== 'user') continue
+    text(line.slice(cursor, start))
+    content.push({ type: 'mention', props: { userId: target.id, name: target.name } })
+    cursor = end
+  }
+  text(line.slice(cursor))
+  return content
 }
 
 /** `@…` or `#…` being typed just before the cursor. */
