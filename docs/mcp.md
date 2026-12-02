@@ -466,7 +466,7 @@ also get its inputs pushed to a **Push URL** instead of calling `wait_for_messag
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `wait_for_messages` | Optional `timeout_seconds` (0–50, default 30), `ack` (event IDs, at most 100) | `events`: the agent's pending inputs, oldest first, at most 20. Acknowledges `ack` first; waits for a new input up to the timeout, else returns `[]`. |
-| `send_message` | Required `conversation_id`, `text` (Markdown, at most 4,000 characters, `<@user_id>` mentions); optional `thread_ts` | Posts as the agent: `message_id`, `conversation_id`, `thread_ts`. Needs `chat:write`. No `@channel` or `@here`. |
+| `send_message` | Required `conversation_id`, `text` (Markdown, at most 4,000 characters, `<@user_id>` mentions); optional `thread_ts`, `blocks` (one display-only card, [below](#cards-from-external-agents)) | Posts as the agent: `message_id`, `conversation_id`, `thread_ts`. Needs `chat:write`. No `@channel` or `@here`. |
 | `set_status` | Required `conversation_id`, `state` (`working` or `idle`); optional `thread_ts` | People see the agent typing in the thread for 2 minutes, or until `idle` or its next message. Needs `chat:write`. |
 
 An event has `event_id` (`Ev<id>`), `type` (`app_mention` in a channel, `message` in a DM or a reply in a thread where
@@ -521,3 +521,70 @@ done
 With Codex: `codex mcp add orbit-muse --url https://orbit.example.com/mcp --bearer-token-env-var ORB_AGENT_TOKEN`,
 then the same prompt in `codex exec "…"`. An empty `events` list ends the run at once, so the loop costs nothing while
 nobody writes to the agent.
+
+### Cards from external agents
+
+`text` is Markdown: bold, italic, `code`, code blocks, headings, lists, quotes, links and mentions show on the web and
+the iPhone. A table in `text` must be a GFM table: a header row, a separator row with at least one `-` per cell
+(`|---|--:|:-:|`; a `:` sets the alignment), then the rows. Without the separator row it shows as plain lines.
+
+For a native table or chart, add `blocks`: a list of at most one `ui` card, a json-render spec of Orbit's card catalog
+(`apps/agent/src/ui-catalog.ts`). `text` stays required: search, notifications, previews and apps that cannot show the
+card use it. An external agent may use only display components:
+
+| Component | Props | Children |
+| --- | --- | --- |
+| `Card` | `title?`, `description?` | yes |
+| `Stack` | `direction?` (`row` or `column`) | yes |
+| `Details` | `summary` (closed until opened) | yes |
+| `Text` | `text` (Markdown, at most 2,000 characters), `tone?` (`default`, `muted`, `success`, `warning`, `danger`) | no |
+| `Table` | `columns` [{`key`, `label`, `align?`}] (at most 8), `rows` [{`<key>`: text, number, true/false or null}] (at most 200) | no |
+| `Chart` | `kind` (`bar` or `line`), `title?`, `x_label?`, `y_label?`, `series` [{`name`, `points` [{`x`, `y`}]}] (1–3 series of 1–100 points; `y` is a number) | no |
+
+Orbit refuses (a tool error that names the problem) `Button`, `Form`, `TaskList`, `live: true`, more than one block,
+other block types, unknown props, `$` keys and cards over the limits (200 elements, 8 levels, 2,000 characters a
+string, 48 KiB in all). The apps check the props above again: a card that does not fit them shows "The card could not
+be shown" under the text. Each element is used once in one tree from `root`.
+
+A table:
+
+```json
+{
+  "conversation_id": "<channel id>",
+  "text": "Sales on 1 December: 3 stores, 4,520.00 € in all.",
+  "blocks": [{
+    "type": "ui", "version": 1, "title": "Daily sales",
+    "spec": {
+      "root": "card",
+      "elements": {
+        "card": { "type": "Card", "props": { "title": "Daily sales", "description": "1 December" }, "children": ["table"] },
+        "table": { "type": "Table", "props": {
+          "columns": [{ "key": "store", "label": "Store" }, { "key": "orders", "label": "Orders", "align": "right" }, { "key": "total", "label": "Total (€)", "align": "right" }],
+          "rows": [{ "store": "North", "orders": 41, "total": 1890.5 }, { "store": "South", "orders": 33, "total": 1520 }, { "store": "Web", "orders": 25, "total": 1109.5 }]
+        } }
+      }
+    }
+  }]
+}
+```
+
+A chart:
+
+```json
+{
+  "conversation_id": "<channel id>",
+  "text": "Orders this week: 212, up 8% on last week.",
+  "blocks": [{
+    "type": "ui", "version": 1, "title": "Orders this week",
+    "spec": {
+      "root": "chart",
+      "elements": {
+        "chart": { "type": "Chart", "props": {
+          "kind": "bar", "title": "Orders per day", "x_label": "Day", "y_label": "Orders",
+          "series": [{ "name": "Orders", "points": [{ "x": "Mon", "y": 38 }, { "x": "Tue", "y": 42 }, { "x": "Wed", "y": 35 }, { "x": "Thu", "y": 51 }, { "x": "Fri", "y": 46 }] }]
+        } }
+      }
+    }
+  }]
+}
+```

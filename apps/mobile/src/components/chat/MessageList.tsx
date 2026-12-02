@@ -27,8 +27,8 @@ import { ActionSheet, type SheetItem } from './Sheet'
 export type ListRow = MessageRow | { type: 'pending'; key: string; pending: PendingMessage }
 
 /**
- * Names, pictures and shown text for message rows: members by id, mentions decoded, markdown flattened. `linked` also
- * marks the task identifiers of the projects the reader sees (a guest sees none), for `TaskLinkedText`.
+ * Names, pictures and shown text for message rows: members by id, mentions decoded, markdown flattened. `linked` keeps
+ * the markdown (`MarkdownBlocks`) and marks the task identifiers of the projects the reader sees (a guest sees none).
  */
 export function useMessageText() {
   const people = usePeople()
@@ -45,7 +45,7 @@ export function useMessageText() {
     authorOf: (message: Parameters<typeof authorName>[0]) => authorName(message, nameOf),
     pictureOf: (userId: string) => members?.find((member) => member.user_id === userId)?.avatar_url ?? null,
     text: (body: string) => markdownToText(decodeMentions(body, people, channels)),
-    linked: (body: string) => markdownToText(decodeMentions(markTaskIds(body, taskKeys), people, channels, true)),
+    linked: (body: string) => decodeMentions(markTaskIds(body, taskKeys), people, channels, true),
   }
 }
 

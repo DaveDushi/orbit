@@ -1,0 +1,143 @@
+import * as WebBrowser from 'expo-web-browser'
+import { Fragment, type ReactNode, useMemo } from 'react'
+import { ScrollView, View } from 'react-native'
+
+import { inlineSpans, type MarkdownBlock, markdownBlocks, type MarkdownTable as Table, type Span } from '../../data/markdown'
+import { unmarkMentions } from '../../data/chat'
+import { unmarkTaskIds } from '../../data/task-links'
+import { Text } from '../../ui'
+import { NativeText } from '../../ui/scaled'
+import { TaskLinkedText } from './TaskLink'
+
+/** A marked text without its marks: task identifiers and mentions. */
+const unmark = (text: string) => unmarkMentions(unmarkTaskIds(text))
+
+const openUrl = (url: string) => void WebBrowser.openBrowserAsync(url).catch(() => undefined)
+
+/** Styled runs inside a `Text`: bold, italic, underline, strike, inline code and http(s) links, as on the web. */
+export function Spans({ spans }: { spans: readonly Span[] }) {
+  return spans.map((span, index) => {
+    // A link or code is one piece: no task link inside it (`markTaskIds` marks none there).
+    const content = span.href || span.code ? unmark(span.text) : <TaskLinkedText text={span.text} />
+    const classes = [
+      span.bold && 'font-noto-bold',
+      span.italic && 'italic',
+      span.underline && 'underline',
+      span.strike && 'line-through',
+      span.code && 'font-mono text-[12px] bg-muted text-foreground',
+      span.href && 'text-primary',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    if (!classes) return <Fragment key={index}>{content}</Fragment>
+    const href = span.href
+    return (
+      <NativeText key={index} className={classes} accessibilityRole={href ? 'link' : undefined} onPress={href ? () => openUrl(href) : undefined}>
+        {content}
+      </NativeText>
+    )
+  })
+}
+
+const plainLength = (cell: string) => unmark(inlineSpans(cell).map((span) => span.text).join('')).length
+
+/**
+ * A Markdown table of a message, as on the web: it scrolls sideways, each column as wide as its longest cell needs
+ * (96–220px), and wraps at words inside that.
+ */
+function MarkdownTable({ table }: { table: Table }) {
+  const widths = table.header.map((head, index) => Math.min(220, Math.max(96, Math.max(plainLength(head), ...table.rows.map((row) => plainLength(row[index]!))) * 7.5 + 20)))
+  const cell = (text: string, index: number, head: boolean) => (
+    <Text key={index} style={{ width: widths[index], textAlign: table.right[index] ? 'right' : 'left' }} className={`px-2.5 py-1.5 text-[13px] leading-[18px] ${head ? 'font-noto-semibold' : ''}`}>
+      <Spans spans={inlineSpans(text)} />
+    </Text>
+  )
+  return (
+    <ScrollView horizontal className="my-1.5" contentContainerClassName="min-w-full">
+      <View>
+        <View className="flex-row border-b border-border">{table.header.map((head, index) => cell(head, index, true))}</View>
+        {table.rows.map((row, rowIndex) => (
+          <View key={rowIndex} className="flex-row border-b border-border/50">
+            {row.map((text, index) => cell(text, index, false))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  )
+}
+
+const HEADING = ['text-[24px] leading-[32px]', 'text-[20px] leading-[28px]', 'text-[18px] leading-[24px]']
+
+function Block({ block, className, suffix }: { block: MarkdownBlock; className: string; suffix: ReactNode }) {
+  switch (block.kind) {
+    case 'text':
+      return (
+        <Text className={className}>
+          <Spans spans={block.spans} />
+          {suffix}
+        </Text>
+      )
+    case 'heading':
+      return (
+        <Text accessibilityRole="header" className={`mt-1 font-noto-bold text-foreground ${HEADING[block.level - 1] ?? 'text-[16px] leading-[24px]'}`}>
+          <Spans spans={block.spans} />
+        </Text>
+      )
+    case 'subtext':
+      return (
+        <Text className="text-[12px] leading-[16px] text-muted-foreground">
+          <Spans spans={block.spans} />
+        </Text>
+      )
+    case 'list':
+      return (
+        <View className="my-0.5">
+          {block.items.map((item, index) => (
+            <View key={index} className="flex-row" style={{ paddingLeft: 4 + item.depth * 16 }}>
+              <Text className={`${className} min-w-4 pr-1.5`}>{item.marker}</Text>
+              <Text className={`${className} flex-1`}>
+                <Spans spans={item.spans} />
+              </Text>
+            </View>
+          ))}
+        </View>
+      )
+    case 'quote':
+      return (
+        <View className="my-0.5 border-l-4 border-muted-foreground/40 pl-3">
+          <Text className={className}>
+            <Spans spans={block.spans} />
+          </Text>
+        </View>
+      )
+    case 'code':
+      return (
+        <ScrollView horizontal className="my-1 rounded-lg border border-border bg-muted/20" contentContainerClassName="min-w-full">
+          <Text className="p-3 font-mono text-[13px] leading-[20px] text-foreground/85">{unmark(block.text)}</Text>
+        </ScrollView>
+      )
+    case 'rule':
+      return <View className="my-3 h-px bg-border" />
+    case 'gap':
+      return <View className="h-2.5" />
+    case 'table':
+      return <MarkdownTable table={block} />
+  }
+}
+
+/**
+ * A message's Markdown at phone size, as the web's `renderMarkdownBlocks` shows it. `className` styles the body text;
+ * `suffix` (the "(edited)" note) ends the last paragraph, or follows the last block.
+ */
+export function MarkdownBlocks({ text, className, suffix }: { text: string; className: string; suffix?: ReactNode }) {
+  const blocks = useMemo(() => markdownBlocks(text), [text])
+  const last = blocks[blocks.length - 1]
+  return (
+    <>
+      {blocks.map((block, index) => (
+        <Block key={index} block={block} className={className} suffix={index === blocks.length - 1 ? suffix : null} />
+      ))}
+      {suffix && last?.kind !== 'text' ? <Text className={className}>{suffix}</Text> : null}
+    </>
+  )
+}

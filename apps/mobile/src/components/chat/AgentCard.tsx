@@ -9,13 +9,13 @@ import Svg, { Circle, G, Line, Path, Polyline, Text as SvgText } from 'react-nat
 import { type AgentCard as Card, type CardValues, type SentAction, sentOf } from '../../data/agent-card'
 import { sendCardAction, sentCardActions } from '../../data/chat-api'
 import { keys } from '../../data/keys'
-import { markdownToText } from '../../data/markdown'
 import { showError } from '../../hooks/chat'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useProjects } from '../../queries'
 import { useTheme } from '../../theme'
 import { Button, Icon, Input, PickerSheet, Spinner, Text } from '../../ui'
 import { DayPicker } from '../tasks/DayPicker'
+import { MarkdownBlocks } from './Markdown'
 import { TaskLink, useOpenTaskId } from './TaskLink'
 
 /**
@@ -335,7 +335,11 @@ const { registry } = defineRegistry(catalog, {
     ),
     Details: ({ props, children }) => <Details summary={props.summary}>{children}</Details>,
     Stack: ({ props, children }) => <View className={props.direction === 'row' ? 'flex-row flex-wrap items-center gap-2' : 'gap-2'}>{children}</View>,
-    Text: ({ props }) => <Text className={`text-[14px] leading-[21px] ${TONES[props.tone ?? 'default']}`}>{markdownToText(props.text)}</Text>,
+    Text: ({ props }) => (
+      <View>
+        <MarkdownBlocks text={props.text} className={`text-[14px] leading-[21px] ${TONES[props.tone ?? 'default']}`} />
+      </View>
+    ),
     Table: ({ props }) => (
       <ScrollView horizontal className="rounded-md border border-border" contentContainerClassName="min-w-full">
         <View className="min-w-full">
