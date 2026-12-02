@@ -9,8 +9,6 @@ import { agentCardOf } from '../../data/agent-card'
 import { authorName, fileNote, fileToOpen, hasReaction, isImage } from '../../data/chat'
 import type { ChatFileRecord } from '../../data/chat-api'
 import { relativeAgo, timeOfDay } from '../../data/format'
-import { splitTables, type TextPart } from '../../data/markdown'
-import { unmarkTaskIds } from '../../data/task-links'
 import type { MessageRecord } from '../../data/orbit'
 import { showError, useServerImage } from '../../hooks/chat'
 import { useOrbit } from '../../orbit-context'
@@ -21,7 +19,7 @@ import { ProfilePicture } from '../settings/ProfilePicture'
 import { AgentCard } from './AgentCard'
 import { EgressCard } from './EgressCard'
 import { LinkCards } from './LinkCards'
-import { TaskLinkedText } from './TaskLink'
+import { MarkdownBlocks } from './Markdown'
 import { BotAvatar, BotBadge } from './BotAvatar'
 import { Emoji } from './EmojiPicker'
 
@@ -30,9 +28,9 @@ export interface MessageHandlers {
   nameOf: (userId: string) => string
   /** The author's picture (a person's or a bot's), or `null` for the initials. */
   pictureOf: (userId: string) => string | null
-  /** A stored body as shown: mentions as names, markdown as plain text. */
+  /** A stored body as plain text: mentions as names, without the markdown (quotes, previews). */
   text: (body: string) => string
-  /** `text` with its task identifiers marked (`markTaskIds`). */
+  /** A stored body as Markdown, with mentions as names and its task identifiers marked (`markTaskIds`). */
   linked: (body: string) => string
   onLongPress: (message: MessageRecord) => void
   onReact: (message: MessageRecord, emoji: string) => void
@@ -41,31 +39,6 @@ export interface MessageHandlers {
   onOpenThread?: (message: MessageRecord) => void
   /** You blocked this person: their messages start collapsed. */
   isBlocked: (userId: string) => boolean
-}
-
-/**
- * A Markdown table of a message, as on the web: it scrolls sideways, each column as wide as its longest cell needs
- * (96–220px), and wraps at words inside that.
- */
-function MessageTable({ table }: { table: Extract<TextPart, { kind: 'table' }> }) {
-  const widths = table.header.map((head, index) => Math.min(220, Math.max(96, Math.max(unmarkTaskIds(head).length, ...table.rows.map((row) => unmarkTaskIds(row[index]!).length)) * 7.5 + 20)))
-  const cell = (text: string, index: number, head: boolean) => (
-    <Text key={index} style={{ width: widths[index], textAlign: table.right[index] ? 'right' : 'left' }} className={`px-2.5 py-1.5 text-[13px] leading-[18px] ${head ? 'font-noto-semibold' : ''}`}>
-      <TaskLinkedText text={text} />
-    </Text>
-  )
-  return (
-    <ScrollView horizontal className="my-1.5" contentContainerClassName="min-w-full">
-      <View>
-        <View className="flex-row border-b border-border">{table.header.map((head, index) => cell(head, index, true))}</View>
-        {table.rows.map((row, rowIndex) => (
-          <View key={rowIndex} className="flex-row border-b border-border/50">
-            {row.map((text, index) => cell(text, index, false))}
-          </View>
-        ))}
-      </View>
-    </ScrollView>
-  )
 }
 
 /**
@@ -148,15 +121,10 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
               <Text className="text-[12px] leading-[16px] text-muted-foreground">Forwarded from {authorName(message.forwarded, handlers.nameOf)}</Text>
             </View>
           ) : null}
-          {(message.deleted ? [{ kind: 'text', text: body } as const] : splitTables(body)).map((part, index, parts) =>
-            part.kind === 'table' ? (
-              <MessageTable key={index} table={part} />
-            ) : (
-              <Text key={index} className={`text-[14px] leading-[21px] ${message.deleted ? 'text-muted-foreground' : 'text-foreground/85'}`}>
-                <TaskLinkedText text={part.text} />
-                {index === parts.length - 1 && message.edited_at && !message.deleted ? <Text className="text-[11px] text-muted-foreground"> (edited)</Text> : null}
-              </Text>
-            ),
+          {message.deleted ? (
+            <Text className="text-[14px] leading-[21px] text-muted-foreground">{body}</Text>
+          ) : (
+            <MarkdownBlocks text={body} className="text-[14px] leading-[21px] text-foreground/85" suffix={message.edited_at ? <Text className="text-[11px] text-muted-foreground"> (edited)</Text> : null} />
           )}
           {card === 'invalid' ? (
             // A card this app's catalog does not fit: the text above stands alone.
