@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 
 import { decodeMentions } from './chat'
-import { encodeMentions, insertMention, mentionQueryAt, mentionSuggestions } from './mentions'
+import { paragraphBlocks } from './docs'
+import { encodeMentions, insertMention, mentionedUserIds, mentionQueryAt, mentionSuggestions } from './mentions'
 
 const people = [
   { id: 'u1', name: 'Ada' },
@@ -51,5 +52,25 @@ describe('mentionSuggestions and insertMention', () => {
 
   test('replaces the query and puts the cursor after the space', () => {
     expect(insertMention('hi @ad there', { trigger: '@', start: 3, end: 6, query: 'ad' }, 'Ada Lovelace')).toEqual({ text: 'hi @Ada Lovelace  there', cursor: 17 })
+  })
+})
+
+describe('task and page comments', () => {
+  test('a task comment names each mentioned person once, in order; @channel, code and unknown names are no person', () => {
+    expect(mentionedUserIds('@Bob and @ada lovelace, @bob again, @channel `@Ada` @Nobody', people)).toEqual(['u3', 'u2'])
+    expect(mentionedUserIds('no mentions', people)).toEqual([])
+  })
+
+  test('a page comment line holds a mention node for each @Name, between its text runs', () => {
+    expect(paragraphBlocks('Hi @Ada Lovelace!\n@Bob', () => 'b', people).map((block) => block.content)).toEqual([
+      [
+        { type: 'text', text: 'Hi ', styles: {} },
+        { type: 'mention', props: { userId: 'u2', name: 'Ada Lovelace' } },
+        { type: 'text', text: '!', styles: {} },
+      ],
+      [{ type: 'mention', props: { userId: 'u3', name: 'Bob' } }],
+    ])
+    // without people (or for @here) the line stays text
+    expect(paragraphBlocks('Hi @Ada @here', () => 'b')[0]!.content).toEqual([{ type: 'text', text: 'Hi @Ada @here', styles: {} }])
   })
 })

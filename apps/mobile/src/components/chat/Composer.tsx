@@ -6,13 +6,13 @@ import { requireOptionalNativeModule } from 'expo'
 import type { PasteEventPayload, TextInputWrapperViewProps } from 'expo-paste-input'
 import * as ImagePicker from 'expo-image-picker'
 import { type ComponentType, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { Image, Platform, Pressable, ScrollView, type TextInputInstance, View } from 'react-native'
 import { TextInput } from '../../ui/scaled'
 
 import type { PageContext } from '../../data/ask-donna'
 import { authorName, decodeMentions, newNonce, type Person, type ThreadPages, upsertThreadMessage } from '../../data/chat'
 import * as chat from '../../data/chat-api'
-import { encodeMentions, insertMention, type MentionQuery, mentionQueryAt, mentionSuggestions, notifiesEveryone } from '../../data/mentions'
+import { encodeMentions, notifiesEveryone } from '../../data/mentions'
 import type { MessageRecord } from '../../data/orbit'
 import { confirmAction, showError } from '../../hooks/chat'
 
@@ -21,8 +21,9 @@ import { useScheduleMessage } from '../../hooks/scheduled'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useConversations, useMembers } from '../../queries'
 import { useTheme } from '../../theme'
-import { Avatar, Icon, IconButton, Spinner, Text } from '../../ui'
+import { Icon, IconButton, Spinner, Text } from '../../ui'
 import { uploadPart } from '../../upload-part'
+import { MentionSuggestions, useMentionField } from '../MentionSuggestions'
 import { EmojiPicker } from './EmojiPicker'
 import { MicButton } from './MicButton'
 import { ScheduledBar, SendLaterSheet } from './SendLater'
@@ -252,26 +253,24 @@ export type ComposerState = ReturnType<typeof useComposer>
  */
 export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: ComposerState; placeholder: string; nameOf: (userId: string) => string; alsoSendTo?: string }) {
   const { colors, scheme } = useTheme()
-  const [focused, setFocused] = useState(false)
   const [attachOpen, setAttachOpen] = useState(false)
   const [sendMenu, setSendMenu] = useState(false)
   const [stickerOpen, setStickerOpen] = useState(false)
   const stickers = useStickers().data ?? []
   const [laterOpen, setLaterOpen] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
-  const [cursor, setCursor] = useState<number | null>(null)
-  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(blurTimer.current), [])
   const { draft, setDraft, mode } = state
-  // a mention being typed at the cursor (the end while the field has not said where the cursor is)
-  const mention: MentionQuery | null = focused ? mentionQueryAt(draft, cursor ?? draft.length) : null
-  const suggestions = mention ? mentionSuggestions(mention, mention.trigger === '#' ? [] : state.mentions.people, state.mentions.channels, { everyone: state.mentions.everyone }) : []
-  const pickMention = (name: string) => {
-    if (!mention) return
-    const next = insertMention(draft, mention, name)
-    setDraft(next.text)
-    setCursor(next.cursor)
-  }
+  const mention = useMentionField({ text: draft, setText: setDraft, ...state.mentions })
+  const focused = mention.focused
+  const input = useRef<TextInputInstance>(null)
+  // Reply and Edit open the keyboard. They run from the message's action sheet, so wait until it has slid away (180ms):
+  // iOS drops a focus while a Modal is still on screen, and the web's Modal takes the focus back.
+  const target = mode.kind === 'edit' ? mode.message.id : mode.replyTo?.id
+  useEffect(() => {
+    if (!target) return
+    const timer = setTimeout(() => input.current?.focus(), 350)
+    return () => clearTimeout(timer)
+  }, [target])
   const append = (text: string) => setDraft(`${draft}${draft && !draft.endsWith(' ') ? ' ' : ''}${text}`)
   // A pasted photo (the edit menu's Paste, or the keyboard's "Paste from Screenshots") becomes an attachment.
   const onPaste = (payload: PasteEventPayload) => {
@@ -342,42 +341,12 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
             ))}
           </ScrollView>
         ) : null}
-        {suggestions.length > 0 ? (
-          <View accessibilityRole="menu" accessibilityLabel={mention?.trigger === '#' ? 'Channels' : 'People'} className="p-1 border-b border-border">
-            {suggestions.map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="menuitem"
-                accessibilityLabel={`${mention?.trigger}${item.name}`}
-                onPress={() => pickMention(item.name)}
-                className="h-9 flex-row items-center gap-2 px-2 rounded-md active:bg-muted"
-              >
-                {mention?.trigger === '#' ? <Icon name="hashtag" size={16} color={colors.mutedForeground} /> : item.note ? <Icon name="people" size={16} color={colors.mutedForeground} /> : <Avatar id={item.id} name={item.name} size={20} />}
-                <Text numberOfLines={1} className="font-noto-medium text-[14px] shrink">
-                  {item.name}
-                </Text>
-                {item.note ? <Text className="text-[12px] text-muted-foreground">{item.note}</Text> : null}
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
+        <MentionSuggestions query={mention.query} suggestions={mention.suggestions} onPick={mention.pick} className="border-b border-border" />
         <PasteField onPaste={onPaste}>
           <TextInput
+            {...mention.inputProps}
+            ref={input}
             value={draft}
-            onChangeText={(text) => {
-              setDraft(text)
-              // typing at the end: the selection event can come after the change
-              if (cursor === null || cursor >= draft.length) setCursor(text.length)
-            }}
-            onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
-            onFocus={() => {
-              clearTimeout(blurTimer.current)
-              setFocused(true)
-            }}
-            // a tap on a suggestion can blur the field before the press lands (the web does): the list stays a moment
-            onBlur={() => {
-              blurTimer.current = setTimeout(() => setFocused(false), 250)
-            }}
             placeholder={placeholder}
             placeholderTextColor={colors.mutedForeground}
             selectionColor={colors.primary}

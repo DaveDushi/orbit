@@ -1,6 +1,13 @@
-import { View } from 'react-native'
+import { useQuery } from '@tanstack/react-query'
+import { useCallback, useState } from 'react'
+import { Image, View } from 'react-native'
 
+import { serverHeaders } from '../data/chat-api'
 import { avatarColors, userColor } from '../data/color'
+import { absoluteUrl } from '../data/docs'
+import { keys } from '../data/keys'
+import { type MemberRecord, members } from '../data/orbit'
+import { useOrbitIfSignedIn } from '../orbit-context'
 import { presenceColors, useTheme, useUiScale } from '../theme'
 import { Text } from './Text'
 
@@ -22,21 +29,47 @@ export interface AvatarProps {
   presence?: Presence
   /** The color behind the avatar: the badge's ring and cut-outs take it. */
   surface?: string
+  /** The picture's path, when the caller knows it (`null`: none). Else the signed-in user's own, or the member's. */
+  url?: string | null
 }
 
-/** The web `UserAvatar` fallback: initials on a tint of the person's color over the muted surface. */
-export function Avatar({ id, name, size: baseSize = 24, presence, surface }: AvatarProps) {
+/**
+ * The person's picture (`/api/v1/users/{id}/avatar?v=…`), as the web reads it: the signed-in user's from the session,
+ * everyone else's from the workspace members. `null` without a session or a picture.
+ */
+function usePicture(id: string, url: string | null | undefined): { uri: string; headers: Record<string, string> } | null {
+  const orbit = useOrbitIfSignedIn()
+  // `select`: the avatar renders again only when its own picture changes, not on every fetch of the member list
+  const { data: memberPath } = useQuery({
+    queryKey: keys.members(orbit?.workspaceId ?? ''),
+    queryFn: () => members(orbit!.client, orbit!.workspaceId),
+    enabled: !!orbit && url === undefined && id !== orbit.user.id,
+    select: useCallback((list: MemberRecord[]) => list.find((member) => member.user_id === id)?.avatar_url ?? null, [id]),
+  })
+  if (!orbit) return null
+  const path = url !== undefined ? url : id === orbit.user.id ? orbit.user.avatar_url : memberPath
+  if (!path) return null
+  // the endpoint needs the session: native Image sends no cookie, so the bearer token goes in a header (never the URL)
+  const uri = absoluteUrl(orbit.session.server, path)
+  return { uri, headers: serverHeaders(orbit.session.server, uri, orbit.session.token) }
+}
+
+/** The web `UserAvatar`: the person's picture over the fallback, initials on a tint of their color over the muted surface. */
+export function Avatar({ id, name, size: baseSize = 24, presence, surface, url }: AvatarProps) {
   const { colors } = useTheme()
   // Text size scales the avatar; the initials are sized from the base size, as `Text` scales them itself
   const scale = useUiScale()
   const size = baseSize * scale
   const look = avatarColors(userColor(id), colors.muted, colors.foreground)
+  const picture = usePicture(id, url)
+  const [failed, setFailed] = useState<string | null>(null)
   return (
     <View accessibilityLabel={name} style={{ width: size, height: size }}>
       <View className="items-center justify-center overflow-hidden rounded-full" style={{ width: size, height: size, backgroundColor: look.background }}>
         <Text className="font-noto-semibold" style={{ color: look.text, fontSize: Math.max(9, Math.round(baseSize * 0.38)), lineHeight: baseSize }}>
           {initialsOf(name)}
         </Text>
+        {picture && failed !== picture.uri ? <Image source={picture} onError={() => setFailed(picture.uri)} className="absolute inset-0" style={{ width: size, height: size }} /> : null}
       </View>
       {presence ? <PresenceBadge presence={presence} size={(baseSize <= 24 ? 8 : baseSize <= 40 ? 10 : baseSize < 64 ? 12 : 14) * scale} surface={surface ?? colors.background} /> : null}
     </View>

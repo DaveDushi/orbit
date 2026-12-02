@@ -72,21 +72,22 @@ export function githubPullKeys(event: WorkspaceEvent, workspaceId: string): (rea
 // ---- `/api/v1/workspaces/{id}/live`
 
 export type LiveFrame =
-  | { type: 'hello'; epoch: string; seq: number }
+  /** `presence`: who does not show as offline, as sent (`presenceFromHello`). */
+  | { type: 'hello'; epoch: string; seq: number; presence?: unknown }
   | { type: 'resync' }
   | { type: 'event'; seq: number | null; topic: string; event: unknown }
 
 /** `null` for frames the app has no use for (`ping`, typing, presence without a topic) and for garbage. */
 export function parseLiveFrame(raw: unknown): LiveFrame | null {
   if (typeof raw !== 'string') return null
-  let frame: { type?: unknown; epoch?: unknown; seq?: unknown; topic?: unknown; event?: unknown }
+  let frame: { type?: unknown; epoch?: unknown; seq?: unknown; topic?: unknown; event?: unknown; presence?: unknown }
   try {
     frame = JSON.parse(raw)
   } catch {
     return null
   }
   if (frame === null || typeof frame !== 'object') return null
-  if (frame.type === 'hello') return { type: 'hello', epoch: String(frame.epoch ?? ''), seq: typeof frame.seq === 'number' ? frame.seq : 0 }
+  if (frame.type === 'hello') return { type: 'hello', epoch: String(frame.epoch ?? ''), seq: typeof frame.seq === 'number' ? frame.seq : 0, presence: frame.presence }
   if (frame.type === 'resync') return { type: 'resync' }
   if (typeof frame.topic === 'string') return { type: 'event', seq: typeof frame.seq === 'number' ? frame.seq : null, topic: frame.topic, event: frame.event }
   return null

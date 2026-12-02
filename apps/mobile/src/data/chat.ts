@@ -106,14 +106,38 @@ export function chatSections(
 
 const MENTION = /<@([^<>\s]+)>|<#([^<>\s]+)>|<!(channel|here)>/g
 
-/** Stored body to the text shown: `<@u1>` becomes `@Ada Lovelace`, `<#c1>` becomes `#general`. */
-export function decodeMentions(body: string, people: readonly Person[], conversations: readonly Person[]): string {
+/** Marks around a mention in a shown message: private-use characters, so no typed text has them (as `markTaskIds`). */
+const MENTION_OPEN = '\uE002'
+const MENTION_CLOSE = '\uE003'
+const MARKED_MENTION = /\uE002([^\uE002\uE003]*)\uE003/
+
+/**
+ * Stored body to the text shown: `<@u1>` becomes `@Ada Lovelace`, `<#c1>` becomes `#general`. `marked` puts marks
+ * around each mention: they outlast markdown, so the row can show it as the web does (`splitMentions`).
+ */
+export function decodeMentions(body: string, people: readonly Person[], conversations: readonly Person[], marked = false): string {
+  const mark = (text: string) => (marked ? `${MENTION_OPEN}${text}${MENTION_CLOSE}` : text)
   return body.replace(MENTION, (_token, userId?: string, conversationId?: string, global?: string) => {
-    if (global) return `@${global}`
-    if (userId) return `@${people.find((person) => person.id === userId)?.name ?? 'unknown'}`
-    return `#${conversations.find((conversation) => conversation.id === conversationId)?.name ?? 'unknown'}`
+    if (global) return mark(`@${global}`)
+    if (userId) return mark(`@${people.find((person) => person.id === userId)?.name ?? 'unknown'}`)
+    return mark(`#${conversations.find((conversation) => conversation.id === conversationId)?.name ?? 'unknown'}`)
   })
 }
+
+/** A marked text as parts: plain text, and mentions (`@Ada`, `#general`, `@here`). */
+export function splitMentions(text: string): { text: string; mention: boolean }[] {
+  return text
+    .split(MARKED_MENTION)
+    .map((part, index) => ({ text: part, mention: index % 2 === 1 }))
+    .filter((part) => part.text !== '')
+}
+
+/** A marked text as plain text. */
+export const unmarkMentions = (text: string) => text.replace(/[\uE002\uE003]/g, '')
+
+/** The web's `data-mentioned` row: someone else's message that names you, `@channel` or `@here`. */
+export const mentionsYou = (message: Pick<MessageRecord, 'author_id' | 'bot' | 'deleted' | 'mentions'>, userId: string) =>
+  !message.deleted && !isOwnMessage(message, userId) && (message.mentions.user_ids.includes(userId) || message.mentions.channel || message.mentions.here)
 
 /** The main list of a conversation holds root messages and system rows; a thread reply only when also sent to the channel. */
 export const inMainList = (message: MessageRecord) => message.thread_root_id === null || message.also_in_channel

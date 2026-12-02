@@ -7,7 +7,7 @@ import { Image, Modal, Platform, Pressable, ScrollView, Share, useWindowDimensio
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { agentCardOf } from '../../data/agent-card'
-import { authorName, fileNote, fileToOpen, hasReaction, isImage } from '../../data/chat'
+import { authorName, fileNote, fileToOpen, hasReaction, isImage, mentionsYou, unmarkMentions } from '../../data/chat'
 import type { ChatFileRecord } from '../../data/chat-api'
 import { relativeAgo, timeOfDay } from '../../data/format'
 import { splitTables, type TextPart } from '../../data/markdown'
@@ -34,7 +34,7 @@ export interface MessageHandlers {
   pictureOf: (userId: string) => string | null
   /** A stored body as shown: mentions as names, markdown as plain text. */
   text: (body: string) => string
-  /** `text` with its task identifiers marked (`markTaskIds`). */
+  /** `text` with its mentions and task identifiers marked (`decodeMentions`, `markTaskIds`). */
   linked: (body: string) => string
   onLongPress: (message: MessageRecord) => void
   onReact: (message: MessageRecord, emoji: string) => void
@@ -50,7 +50,8 @@ export interface MessageHandlers {
  * (96–220px), and wraps at words inside that.
  */
 function MessageTable({ table }: { table: Extract<TextPart, { kind: 'table' }> }) {
-  const widths = table.header.map((head, index) => Math.min(220, Math.max(96, Math.max(unmarkTaskIds(head).length, ...table.rows.map((row) => unmarkTaskIds(row[index]!).length)) * 7.5 + 20)))
+  const plain = (text: string) => unmarkMentions(unmarkTaskIds(text))
+  const widths = table.header.map((head, index) => Math.min(220, Math.max(96, Math.max(plain(head).length, ...table.rows.map((row) => plain(row[index]!).length)) * 7.5 + 20)))
   const cell = (text: string, index: number, head: boolean) => (
     <Text key={index} style={{ width: widths[index], textAlign: table.right[index] ? 'right' : 'left' }} className={`px-2.5 py-1.5 text-[13px] leading-[18px] ${head ? 'font-noto-semibold' : ''}`}>
       <TaskLinkedText text={text} />
@@ -120,7 +121,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
       onLongPress={() => handlers.onLongPress(message)}
       delayLongPress={350}
       accessibilityHint="Long press for actions"
-      className={`${highlighted ? 'bg-primary/12' : 'active:bg-muted/50'} ${groupStart ? 'mt-2' : 'mt-0'}`}
+      className={`${highlighted ? 'bg-primary/12' : mentionsYou(message, user.id) ? 'bg-primary/8' : ''} ${groupStart ? 'mt-2' : 'mt-0'}`}
     >
       {message.reply_to ? <Quote author={authorName(message.reply_to, handlers.nameOf)} body={message.reply_to.sticker && !message.reply_to.body ? 'Sticker' : handlers.text(message.reply_to.body)} /> : null}
       <View className={`flex-row gap-2 px-3 pb-0.5 ${groupStart ? 'pt-1' : 'pt-0.5'}`}>

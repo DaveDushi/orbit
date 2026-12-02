@@ -1,4 +1,5 @@
-import { Text as RNText, TextInput as RNTextInput, type StyleProp, StyleSheet, type TextInputProps, type TextProps, type TextStyle, useWindowDimensions } from 'react-native'
+import type { Ref } from 'react'
+import { Text as RNText, TextInput as RNTextInput, type StyleProp, StyleSheet, type TextInputInstance, type TextInputProps, type TextProps, type TextStyle, useWindowDimensions } from 'react-native'
 import { useResolveClassNames } from 'uniwind'
 
 import { useTypography } from '../theme'
@@ -34,6 +35,6 @@ export function NativeText({ style, ...props }: TextProps) {
  * React Native's `TextInput` with the app's font scaling, at 16px like every web field on a phone
  * (`max-md:text-[16px]!` in the web's index.css). The style wins over a size in `className`, as `!` does there.
  */
-export function TextInput({ style, ...props }: TextInputProps) {
+export function TextInput({ style, ...props }: TextInputProps & { ref?: Ref<TextInputInstance> }) {
   return <RNTextInput {...useFontScaling()} {...props} style={useAppearanceStyle(props.className, [style, { fontSize: 16 }])} />
 }

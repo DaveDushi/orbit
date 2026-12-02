@@ -61,6 +61,16 @@ export function usePeople(): Person[] {
   return useMemo(() => (members.data ?? []).map((member) => ({ id: member.user_id, name: member.display_name })), [members.data])
 }
 
+/** Who `@` offers in a task or page comment: members who are not suspended, not you. */
+export function useMentionPeople(): Person[] {
+  const { user } = useOrbit()
+  const members = useMembers()
+  return useMemo(
+    () => (members.data ?? []).filter((member) => !member.suspended_at && member.user_id !== user.id).map((member) => ({ id: member.user_id, name: member.display_name })),
+    [members.data, user.id],
+  )
+}
+
 export function useConversations() {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: keys.conversations(workspaceId), queryFn: () => api.conversations(client, workspaceId) })

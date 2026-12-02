@@ -1,7 +1,7 @@
 import type { Href } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { type ReactNode, useState } from 'react'
-import { Modal, Pressable, ScrollView, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../data/legal'
@@ -11,7 +11,7 @@ import { useImprovementsEnabled } from '../hooks/improvements'
 import { useOrbit } from '../orbit-context'
 import { errorMessage } from '../session-context'
 import { useTheme } from '../theme'
-import { Icon, type IconName, type PickerSurface, StatusMark, Text } from '../ui'
+import { BottomSheet, Icon, type IconName, type PickerSurface, StatusMark, Text } from '../ui'
 import { Emoji } from './chat/EmojiPicker'
 import { CustomStatusSheet } from './CustomStatusSheet'
 import { SuggestChangeDialog } from './settings/Improvements'
@@ -60,77 +60,74 @@ export function AccountMenu({
 
   return (
     <>
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
-        <Pressable accessibilityLabel="Close" onPress={close} className="flex-1 bg-foreground/40 dark:bg-black/40" />
-        <View accessibilityViewIsModal className={`max-h-[85%] rounded-t-[12px] border-t border-border p-2 ${SURFACE[surface]}`} style={{ paddingBottom: Math.max(8, insets.bottom) }}>
-          <ScrollView bounces={false}>
-            <View className="min-w-0 px-3 pt-1 pb-2">
-              <Text numberOfLines={1} className="font-noto-semibold text-[15px] leading-[20px]">
-                {user.display_name}
+      <BottomSheet visible={visible} onClose={close} statusBarTranslucent maxHeight={0.85} className={`rounded-t-[12px] border-t border-border p-2 ${SURFACE[surface]}`} style={{ paddingBottom: Math.max(8, insets.bottom) }}>
+        <ScrollView bounces={false}>
+          <View className="min-w-0 px-3 pt-1 pb-2">
+            <Text numberOfLines={1} className="font-noto-semibold text-[15px] leading-[20px]">
+              {user.display_name}
+            </Text>
+            {custom ? (
+              <View className="min-w-0 flex-row items-center gap-1">
+                {status.emoji ? <Emoji value={status.emoji} size={16} /> : null}
+                {status.text ? (
+                  <Text numberOfLines={1} className="flex-1 text-[13px] leading-[18px] text-muted-foreground">
+                    {status.text}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <Text numberOfLines={1} className="text-[13px] leading-[18px] text-muted-foreground/70">
+                {user.email}
               </Text>
-              {custom ? (
-                <View className="min-w-0 flex-row items-center gap-1">
-                  {status.emoji ? <Emoji value={status.emoji} size={16} /> : null}
-                  {status.text ? (
-                    <Text numberOfLines={1} className="flex-1 text-[13px] leading-[18px] text-muted-foreground">
-                      {status.text}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : (
-                <Text numberOfLines={1} className="text-[13px] leading-[18px] text-muted-foreground/70">
-                  {user.email}
-                </Text>
-              )}
-            </View>
-            <Separator />
-            <View accessibilityRole="radiogroup" accessibilityLabel="Status">
-              {PRESENCE_OPTIONS.map((option) => (
-                <Row
-                  key={option.value}
-                  label={option.label}
-                  description={option.description}
-                  leading={<StatusMark presence={option.value} size={10} surface={sheetColor} />}
-                  selected={status.presence === option.value}
-                  onPress={run(() => {
-                    if (option.value !== status.presence) setStatus.mutate(withPresence(status, option.value))
-                  })}
-                />
-              ))}
-            </View>
-            <Separator />
-            <Row icon={custom ? 'edit' : 'smile'} label={custom ? 'Edit custom status' : 'Set custom status…'} onPress={run(() => setEditing(true))} />
-            {custom ? <Row icon="x" label="Clear custom status" onPress={run(() => setStatus.mutate(withoutCustomStatus(status)))} /> : null}
-            <Separator />
-            <Row icon="user" label="Account settings" onPress={run(() => onNavigate('/settings/profile'))} />
-            <Row icon="brush" label="Appearance" onPress={run(() => onNavigate('/settings/appearance'))} />
-            {canSuggest ? <Row icon="lampOn" label="Suggest a change" onPress={run(() => setSuggesting(true))} /> : null}
-            <Separator />
-            {PRIVACY_POLICY_URL ? <Row icon="shield" label="Privacy policy" onPress={run(() => void WebBrowser.openBrowserAsync(PRIVACY_POLICY_URL).catch(() => undefined))} /> : null}
-            {TERMS_OF_SERVICE_URL ? <Row icon="docs" label="Terms of service" onPress={run(() => void WebBrowser.openBrowserAsync(TERMS_OF_SERVICE_URL).catch(() => undefined))} /> : null}
-            {PRIVACY_POLICY_URL || TERMS_OF_SERVICE_URL ? <Separator /> : null}
-            <Row
-              icon="logout"
-              label={signingOut ? 'Logging out…' : 'Log out'}
-              destructive
-              disabled={signingOut}
-              onPress={() => {
-                setSigningOut(true)
-                setSignOutError(null)
-                signOut().catch((error: unknown) => {
-                  setSigningOut(false)
-                  setSignOutError(errorMessage(error))
-                })
-              }}
-            />
-            {signOutError ? (
-              <Text accessibilityRole="alert" className="px-3 py-1.5 text-[13px] leading-[18px] text-destructive">
-                {`Could not log out. ${signOutError}`}
-              </Text>
-            ) : null}
-          </ScrollView>
-        </View>
-      </Modal>
+            )}
+          </View>
+          <Separator />
+          <View accessibilityRole="radiogroup" accessibilityLabel="Status">
+            {PRESENCE_OPTIONS.map((option) => (
+              <Row
+                key={option.value}
+                label={option.label}
+                description={option.description}
+                leading={<StatusMark presence={option.value} size={10} surface={sheetColor} />}
+                selected={status.presence === option.value}
+                onPress={run(() => {
+                  if (option.value !== status.presence) setStatus.mutate(withPresence(status, option.value))
+                })}
+              />
+            ))}
+          </View>
+          <Separator />
+          <Row icon={custom ? 'edit' : 'smile'} label={custom ? 'Edit custom status' : 'Set custom status…'} onPress={run(() => setEditing(true))} />
+          {custom ? <Row icon="x" label="Clear custom status" onPress={run(() => setStatus.mutate(withoutCustomStatus(status)))} /> : null}
+          <Separator />
+          <Row icon="user" label="Account settings" onPress={run(() => onNavigate('/settings/profile'))} />
+          <Row icon="brush" label="Appearance" onPress={run(() => onNavigate('/settings/appearance'))} />
+          {canSuggest ? <Row icon="lampOn" label="Suggest a change" onPress={run(() => setSuggesting(true))} /> : null}
+          <Separator />
+          {PRIVACY_POLICY_URL ? <Row icon="shield" label="Privacy policy" onPress={run(() => void WebBrowser.openBrowserAsync(PRIVACY_POLICY_URL).catch(() => undefined))} /> : null}
+          {TERMS_OF_SERVICE_URL ? <Row icon="docs" label="Terms of service" onPress={run(() => void WebBrowser.openBrowserAsync(TERMS_OF_SERVICE_URL).catch(() => undefined))} /> : null}
+          {PRIVACY_POLICY_URL || TERMS_OF_SERVICE_URL ? <Separator /> : null}
+          <Row
+            icon="logout"
+            label={signingOut ? 'Logging out…' : 'Log out'}
+            destructive
+            disabled={signingOut}
+            onPress={() => {
+              setSigningOut(true)
+              setSignOutError(null)
+              signOut().catch((error: unknown) => {
+                setSigningOut(false)
+                setSignOutError(errorMessage(error))
+              })
+            }}
+          />
+          {signOutError ? (
+            <Text accessibilityRole="alert" className="px-3 py-1.5 text-[13px] leading-[18px] text-destructive">
+              {`Could not log out. ${signOutError}`}
+            </Text>
+          ) : null}
+        </ScrollView>
+      </BottomSheet>
       {editing ? <CustomStatusSheet onClose={() => setEditing(false)} /> : null}
       <SuggestChangeDialog visible={suggesting} onClose={() => setSuggesting(false)} />
     </>

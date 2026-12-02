@@ -1,11 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 
+import { splitMentions } from '../../data/chat'
 import { keys } from '../../data/keys'
 import * as api from '../../data/orbit'
 import { loadedTask, splitTaskIds } from '../../data/task-links'
 import { showError } from '../../hooks/chat'
 import { useOrbit } from '../../orbit-context'
+import { useTheme } from '../../theme'
 import { Text } from '../../ui'
 
 /**
@@ -37,15 +39,27 @@ export function TaskLink({ identifier, children, className = '' }: { identifier:
   )
 }
 
-/** A shown text with its marked task identifiers (`markTaskIds`) as links, inside a `Text`. */
+/**
+ * A shown text with its marked mentions (`decodeMentions`) as the web shows them, primary text on a primary tint, and
+ * its marked task identifiers (`markTaskIds`) as links, inside a `Text`.
+ */
 export function TaskLinkedText({ text }: { text: string }) {
-  return splitTaskIds(text).map((part, index) =>
-    part.task ? (
-      <TaskLink key={index} identifier={part.text}>
-        {part.text}
-      </TaskLink>
+  const { scheme } = useTheme()
+  return splitMentions(text).map((mention, mentionIndex) =>
+    mention.mention ? (
+      <Text key={mentionIndex} className={`font-noto-medium text-primary ${scheme === 'dark' ? 'bg-primary/20' : 'bg-primary/10'}`}>
+        {mention.text}
+      </Text>
     ) : (
-      part.text
+      splitTaskIds(mention.text).map((part, index) =>
+        part.task ? (
+          <TaskLink key={`${mentionIndex}-${index}`} identifier={part.text}>
+            {part.text}
+          </TaskLink>
+        ) : (
+          part.text
+        ),
+      )
     ),
   )
 }

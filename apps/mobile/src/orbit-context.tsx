@@ -78,6 +78,11 @@ export function useOrbit(): Orbit {
   return value
 }
 
+/** The signed-in session and workspace, or `null` outside `OrbitProvider` (a shared view such as `Avatar`). */
+export function useOrbitIfSignedIn(): Orbit | null {
+  return use(OrbitContext)
+}
+
 /** A guest of the current workspace: it sees only Chat, its own channels and the people in them (`data/guest.ts`). */
 export function useIsGuest(): boolean {
   return isGuestRole(useOrbit().workspace.role)
