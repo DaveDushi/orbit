@@ -9,7 +9,7 @@ import { useAuthOptions } from '../../hooks/account'
 import { useImprovementsEnabled } from '../../hooks/improvements'
 import { useOrbit } from '../../orbit-context'
 import { alpha, cssColors, setSchemePreference, useLayout, useTheme } from '../../theme'
-import { HelpTip, Icon, IconButton, type IconName, KeyboardView, PaneHeader, PickerSheet, SafeAreaView, Spinner, Text } from '../../ui'
+import { HelpTip, Icon, IconButton, type IconName, KeyboardView, LabelTip, PaneHeader, PickerSheet, SafeAreaView, Spinner, Text } from '../../ui'
 import { MenuButton } from '../Drawer'
 
 export { ACCOUNT_NAV, ADMIN_NAV, allowedNav, WORKSPACE_NAV }
@@ -162,10 +162,10 @@ export function RowText({ title, subtitle, badges }: { title: string; subtitle?:
 }
 
 /** A switch row's title and its explanation lines, which may wrap (unlike `RowText`'s two-line subtitle). */
-export function OptionText({ title, children }: { title: string; children?: ReactNode }) {
+export function OptionText({ title, help, children }: { title: string; /** Help behind an info icon (the web `InfoTip`). */ help?: string; children?: ReactNode }) {
   return (
     <View className="flex-1 min-w-0 gap-0.5">
-      <Text className="font-noto-medium text-[13px]">{title}</Text>
+      {help ? <LabelTip label={title} text={help} className="font-noto-medium text-[13px]" /> : <Text className="font-noto-medium text-[13px]">{title}</Text>}
       {children}
     </View>
   )

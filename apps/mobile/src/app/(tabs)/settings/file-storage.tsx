@@ -4,13 +4,13 @@ import { useState } from 'react'
 import { View } from 'react-native'
 
 import { ConfirmDialog, type ConfirmRequest } from '../../../components/settings/Dialog'
-import { FieldLabel, Note, OptionHint, SettingsCard, SettingsShell, Toggle, WORKSPACE_NAV } from '../../../components/settings/Shell'
+import { Note, OptionHint, SettingsCard, SettingsShell, Toggle, WORKSPACE_NAV } from '../../../components/settings/Shell'
 import { bucketMovedText, bucketMovingText, formatBytes, storageUse, type WorkspaceBucketView } from '../../../data/account-api'
 import { s3Body, s3Draft } from '../../../data/admin-api'
 import { useDeleteStorageFile, useWorkspaceBucket, useWorkspaceBucketWrites, useWorkspaceStorage } from '../../../hooks/account'
 import { useOrbit } from '../../../orbit-context'
 import { errorMessage } from '../../../session-context'
-import { Button, Input, Spinner, Text } from '../../../ui'
+import { Button, Input, Spinner, Text, LabelTip } from '../../../ui'
 
 const TITLE = 'Own bucket'
 const DESCRIPTION =
@@ -111,8 +111,7 @@ function BucketCard({ view }: { view: WorkspaceBucketView }) {
         />
         <View className="flex-row items-center gap-3">
           <View className="flex-1 min-w-0">
-            <FieldLabel>Path-style URLs</FieldLabel>
-            <OptionHint>MinIO and some other S3-compatible services.</OptionHint>
+            <LabelTip label="Path-style URLs" text="For MinIO and some other S3-compatible services." />
           </View>
           <Toggle label="Path-style URLs" value={draft.path_style} onChange={(path_style) => edit({ path_style })} />
         </View>

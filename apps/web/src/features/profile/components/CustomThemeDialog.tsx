@@ -3,9 +3,10 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import { useTheme, type Theme } from '@/lib/themeContext'
 import { Copy, Hashtag } from 'reicon-react'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import {
@@ -134,8 +135,8 @@ function CustomThemeForm({ value, onSave }: { value: CustomTheme | null; onSave:
           </section>
 
           <Field data-invalid={codeError || undefined} className="gap-1.5">
-            <FieldLabel htmlFor={codeId} className="text-xs font-medium text-muted-foreground">
-              Share code
+            <FieldLabel htmlFor={codeId} className="items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              Share code <InfoTip text="Paste a code that someone shared, or copy yours." />
             </FieldLabel>
             <InputGroup>
               <InputGroupInput
@@ -145,7 +146,7 @@ function CustomThemeForm({ value, onSave }: { value: CustomTheme | null; onSave:
                 spellCheck={false}
                 autoComplete="off"
                 aria-invalid={codeError || undefined}
-                aria-describedby={`${codeId}-hint`}
+                aria-describedby={codeError ? `${codeId}-hint` : undefined}
                 className="font-mono text-xs"
                 onChange={(event) => {
                   const parsed = parseCustomTheme(event.target.value)
@@ -170,11 +171,7 @@ function CustomThemeForm({ value, onSave }: { value: CustomTheme | null; onSave:
             </InputGroup>
             {codeError ? (
               <FieldError id={`${codeId}-hint`}>A code is four hex colours, for example #3f0e40,#1164a3,#ecb22e,#ffffff.</FieldError>
-            ) : (
-              <FieldDescription id={`${codeId}-hint`} className="text-xs">
-                Paste a code that someone shared, or copy yours.
-              </FieldDescription>
-            )}
+            ) : null}
           </Field>
         </div>
       </div>
@@ -272,10 +269,10 @@ function ColorField({ label, hint, value, onChange }: { label: string; hint: str
           }}
         />
       </label>
-      <label htmlFor={id} className="flex min-w-0 flex-1 flex-col leading-tight">
-        <span className="truncate text-sm">{label}</span>
-        <span className="truncate text-xs text-muted-foreground">{hint}</span>
-      </label>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <label htmlFor={id} className="truncate text-sm leading-tight">{label}</label>
+        <InfoTip text={hint} />
+      </div>
       <Input
         id={id}
         value={text}

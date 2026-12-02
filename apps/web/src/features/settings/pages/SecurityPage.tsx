@@ -6,10 +6,11 @@ import { ApiProblem } from '@orbit/api/problem'
 import type { PasskeyRecord, TotpSetup } from '@orbit/api/generated/types.gen'
 import { confirmAction } from '@/components/common/confirmAction'
 import { SettingsCard } from '@/components/common/SettingsCard'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import { useAuthOptions } from '@/features/auth/api'
@@ -375,9 +376,8 @@ function AddPasskeyDialog({ add, onAdd, onClose }: { add: ReturnType<typeof useA
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor={nameId}>Name</FieldLabel>
+              <FieldLabel htmlFor={nameId} className="items-center gap-1.5">Name <InfoTip text={'So you can tell your passkeys apart, e.g. "MacBook" or "YubiKey".'} /></FieldLabel>
               <Input id={nameId} required maxLength={64} value={name} onChange={(event) => setName(event.target.value)} />
-              <FieldDescription>So you can tell your passkeys apart, e.g. "MacBook" or "YubiKey".</FieldDescription>
             </Field>
             <PasswordField value={password} onChange={setPassword} />
           </FieldGroup>

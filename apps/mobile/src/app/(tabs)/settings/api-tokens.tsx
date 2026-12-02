@@ -80,9 +80,7 @@ export default function ApiTokensScreen() {
               const level = tokens.accessLevel(resource, form.scopes)
               return (
                 <View key={resource.name} className="gap-2">
-                  <OptionText title={resource.name}>
-                    <OptionHint>{resource.hint}</OptionHint>
-                  </OptionText>
+                  <OptionText title={resource.name} help={resource.hint} />
                   <View accessibilityRole="radiogroup" accessibilityLabel={resource.name} className="flex-row flex-wrap gap-1.5">
                     {LEVELS.filter((option) => option.value !== 'manage' || resource.manage).map((option) => {
                       const available = tokens.levelAvailable(resource, option.value)
@@ -135,7 +133,7 @@ export default function ApiTokensScreen() {
         </View>
       </SettingsCard>
 
-      <SettingsCard title="Active API tokens" description="Revoke tokens that are no longer in use." flush>
+      <SettingsCard title="Active API tokens" flush>
         {list.isPending ? <View className="p-4"><Note loading>Loading API tokens…</Note></View> : null}
         {list.isError ? <View className="p-4"><Note error>API tokens could not be loaded.</Note></View> : null}
         {list.data?.length === 0 ? <View className="p-4"><Note>No active API tokens.</Note></View> : null}

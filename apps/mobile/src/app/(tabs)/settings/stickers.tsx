@@ -93,7 +93,7 @@ export default function StickersScreen() {
                   setName(text)
                   setProblem(null)
                 }}
-                description="2 to 30 characters. People find the sticker by this name."
+                help="2 to 30 characters. People find the sticker by this name."
               />
               <View className="flex-row">
                 <Button label="Add sticker" loading={create.isPending} disabled={!file || !name.trim()} onPress={() => void submit()} />

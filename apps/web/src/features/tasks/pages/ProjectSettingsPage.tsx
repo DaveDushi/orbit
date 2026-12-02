@@ -133,7 +133,7 @@ export function ProjectSettingsPage() {
               {section === 'general' ? <ProjectGeneralCard key={`${project.id}:${project.name}:${project.key}:${project.color}`} project={project} onPendingChange={setGeneralPending} /> : null}
 
               {section === 'statuses' ? (
-              <SettingsCard title="Statuses" description="The workflow a task goes through from start to completion." flush>
+              <SettingsCard title="Statuses" flush>
                 <div className="flex flex-col py-3 pr-3 pl-[18px]">
                   {CATEGORY_ORDER.map((category) => {
                     const own = statuses.filter((s) => s.category === category)
@@ -401,7 +401,7 @@ function ProjectGeneralCard({ project, onPendingChange }: { project: Project; on
 
   return (
     <>
-      <SettingsCard title="General" description="Name, tag, color and icon of this project.">
+      <SettingsCard title="General">
         <div className="grid grid-cols-2 gap-4 max-[899px]:grid-cols-1">
           <div className="w-full min-w-0">
             <Label className="mb-1.5 text-[0.8125rem] text-muted-foreground" htmlFor="project-name">
@@ -672,10 +672,10 @@ function SubIssueSettingsCard({ project }: { project: Project }) {
       <div className="flex flex-col divide-y divide-border">
         {SUB_ISSUE_SETTINGS.map((setting) => (
           <div key={setting.field} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-medium text-foreground">{setting.label}</span>
-              <span className="text-xs text-muted-foreground">{setting.description}</span>
-            </div>
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+              {setting.label}
+              <InfoTip text={setting.description} />
+            </span>
             <Switch aria-label={setting.label} checked={value(setting.field)} onCheckedChange={(checked: boolean) => save(setting.field, checked)} />
           </div>
         ))}

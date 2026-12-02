@@ -2,6 +2,7 @@ import { type TextInputProps, View } from 'react-native'
 import { TextInput } from './scaled'
 
 import { useTheme } from '../theme'
+import { LabelTip } from './LabelTip'
 import { Text } from './Text'
 
 export interface InputProps extends Omit<TextInputProps, 'style'> {
@@ -10,15 +11,19 @@ export interface InputProps extends Omit<TextInputProps, 'style'> {
   required?: boolean
   /** Quiet help under the field; `error` replaces it. */
   description?: string
+  /** Help text behind an info icon next to the label (the web `InfoTip`). */
+  help?: string
   error?: string
 }
 
 /** The web `Input` at phone size: a 32px field (16px text, so iOS does not zoom) under a 14px label. */
-export function Input({ label, required = false, description, error, multiline, ...props }: InputProps) {
+export function Input({ label, required = false, description, help, error, multiline, ...props }: InputProps) {
   const { colors, scheme } = useTheme()
   return (
     <View className="gap-2">
-      {label ? (
+      {label && help ? (
+        <LabelTip label={label} text={help} required={required} />
+      ) : label ? (
         <Text className="font-noto-medium text-[14px] leading-[19.25px]">
           {label}
           {required ? <Text className="font-noto-semibold text-[14px] leading-[19.25px] text-primary">{'  *'}</Text> : null}
