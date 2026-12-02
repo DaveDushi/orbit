@@ -6,14 +6,17 @@ import { Button } from '@/components/ui/button'
  * of the mark. Sizes are multiples of 11px so the pixels stay crisp.
  */
 export function OrbitLoader() {
+  // The chase runs on the page's clock, so a new loader (the next loading stage) goes on where the last one was.
+  const [phase] = useState(() => -(performance.now() % 1600))
+  const stroke = (index: number) => ({ animationDelay: `${phase + index * 320}ms` })
   return (
     <svg data-slot="orbit-loader" viewBox="0 0 11 11" shapeRendering="crispEdges" aria-hidden="true" className="size-[66px]">
       <path fill="#742f4d" d="M1 1h2v8H1zM3 9h2v2H3zM5 5h2v4H5zM7 9h2v2H7zM9 1h2v8H9z" />
-      <path fill="#f2458f" d="M0 0h2v8H0z" className="animate-orbit-chase motion-reduce:animate-none" />
-      <path fill="#f2458f" d="M2 8h2v2H2z" className="animate-orbit-chase [animation-delay:320ms] motion-reduce:animate-none" />
-      <path fill="#f2458f" d="M4 4h2v4H4z" className="animate-orbit-chase [animation-delay:640ms] motion-reduce:animate-none" />
-      <path fill="#f2458f" d="M6 8h2v2H6z" className="animate-orbit-chase [animation-delay:960ms] motion-reduce:animate-none" />
-      <path fill="#f2458f" d="M8 0h2v8H8z" className="animate-orbit-chase [animation-delay:1280ms] motion-reduce:animate-none" />
+      <path fill="#f2458f" d="M0 0h2v8H0z" style={stroke(0)} className="animate-orbit-chase motion-reduce:animate-none" />
+      <path fill="#f2458f" d="M2 8h2v2H2z" style={stroke(1)} className="animate-orbit-chase motion-reduce:animate-none" />
+      <path fill="#f2458f" d="M4 4h2v4H4z" style={stroke(2)} className="animate-orbit-chase motion-reduce:animate-none" />
+      <path fill="#f2458f" d="M6 8h2v2H6z" style={stroke(3)} className="animate-orbit-chase motion-reduce:animate-none" />
+      <path fill="#f2458f" d="M8 0h2v8H8z" style={stroke(4)} className="animate-orbit-chase motion-reduce:animate-none" />
     </svg>
   )
 }
