@@ -202,13 +202,26 @@ impl Connection {
 
 /// What the others see of a member who does not show as offline.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(super) struct Shown {
+pub(crate) struct Shown {
     user_id: Id,
     /// `online`, `idle` or `dnd`.
     status: &'static str,
     emoji: Option<String>,
     text: Option<String>,
     expires_at: Option<TimestampMillis>,
+}
+
+impl Shown {
+    /// An agent that can answer (`agent::presence`): online, with no custom status.
+    pub(crate) fn agent(user_id: Id) -> Self {
+        Self {
+            user_id,
+            status: "online",
+            emoji: None,
+            text: None,
+            expires_at: None,
+        }
+    }
 }
 
 /// A new connection: its frames, and the members who show as online when it connected.
@@ -777,6 +790,13 @@ impl LiveHub {
             recipients: recipients.clone(),
             frame: text.to_string(),
         });
+    }
+
+    /// An agent can answer again (`online`) or cannot (offline): every member of the workspace, on
+    /// every server, sees it. Agents hold no connection, so they are never in [`Self::online`].
+    pub fn agent_presence(&self, workspace_id: Id, user_id: Id, online: bool) {
+        let event = presence_event(user_id, online.then(|| Shown::agent(user_id)));
+        self.signal(workspace_id, &Recipients::Workspace, "presence", &event);
     }
 
     /// The members with a connection to any server (or one that closed a moment ago).

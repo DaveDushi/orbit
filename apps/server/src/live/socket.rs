@@ -241,11 +241,21 @@ async fn opening(
         }
         _ => None,
     };
+    // Agents hold no connection: the ones that can answer show as online (`agent::presence`).
+    let mut presence = attached.presence.clone();
+    if !guest {
+        presence.extend(
+            crate::agent::presence::online_agents(state.identity.database(), workspace_id)
+                .await?
+                .into_iter()
+                .map(super::hub::Shown::agent),
+        );
+    }
     let hello = json!({
         "type": "hello",
         "epoch": epoch,
         "seq": newest,
-        "presence": attached.presence,
+        "presence": presence,
     })
     .to_string();
     Ok(Opening {

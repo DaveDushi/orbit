@@ -1682,6 +1682,7 @@ async fn run_usage(
         Ok(Some(counted)) => {
             if counted {
                 send_budget_notices(&state, &agent, now).await;
+                super::presence::announce(state.database(), body.agent_user_id).await;
             }
             Ok(Json(json!({ "counted": counted })).into_response())
         }

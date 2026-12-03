@@ -878,6 +878,11 @@ async fn approve(
         .unwrap_or(&state.origin);
     callback.query_pairs_mut().append_pair("iss", issuer);
     tx.commit().await?;
+    if input.approved
+        && let Some(agent) = input.agent_id
+    {
+        crate::agent::presence::announce_profile(&state.database, agent).await;
+    }
     Ok(Json(json!({"redirect_uri": callback.as_str()})))
 }
 
