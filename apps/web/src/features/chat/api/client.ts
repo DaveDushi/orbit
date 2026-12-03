@@ -10,6 +10,7 @@ import type {
   Conversation,
   ConversationKind,
   ConversationState,
+  DmDeletion,
   FollowedThread,
   LinkPreview,
   Message,
@@ -140,6 +141,8 @@ export interface ChatClient {
   restoreRead(previous: { states: ConversationState[]; threads: ThreadState[] }): Promise<void>
   setNotify(conversationId: string, notify: NotifyLevel): Promise<ConversationState>
   setFavorite(conversationId: string, favorite: boolean): Promise<ConversationState>
+  /** Closes a DM in the user's own list (and reads it), or shows it again. */
+  setHidden(conversationId: string, hidden: boolean): Promise<ConversationState>
   setThreadFollow(rootId: string, following: boolean): Promise<ThreadState>
 
   createChannel(input: ChannelInput): Promise<Conversation>
@@ -147,6 +150,10 @@ export interface ChatClient {
   archiveChannel(conversationId: string): Promise<void>
   joinChannel(conversationId: string): Promise<Conversation>
   leaveChannel(conversationId: string): Promise<void>
+  /** What `deleteDm` would remove; fails when the user may not delete it. */
+  dmDeletion(conversationId: string): Promise<DmDeletion>
+  /** Deletes a DM whose other people are all deleted or suspended, for everyone and forever (owners and admins). */
+  deleteDm(conversationId: string): Promise<void>
   addMembers(conversationId: string, userIds: string[]): Promise<Conversation>
   removeMember(conversationId: string, userId: string): Promise<Conversation>
   /** Returns the existing DM for this exact set of members (plus the current user), or makes one. */

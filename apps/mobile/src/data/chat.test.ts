@@ -12,6 +12,7 @@ import {
   conversationActions,
   conversationPermissions,
   conversationTitle,
+  dmPeersGone,
   customEmojiName,
   decodeMentions,
   mentionsYou,
@@ -70,6 +71,7 @@ const state = (conversation_id: string, fields: Partial<ConversationStateRecord>
   mention_count: 0,
   notify: 'all',
   unread_count: 0,
+  hidden: false,
   ...fields,
 })
 
@@ -189,16 +191,39 @@ const member = (user_id: string, display_name: string, fields: Partial<MemberRec
 test('row and header sheets follow the web menu: a member of a private channel they made', () => {
   const channel = conversation('secret', { kind: 'private', member_ids: ['me', 'ada'] })
   const permissions = conversationPermissions(channel, 'me', false)
-  expect(permissions).toEqual({ canManage: true, canArchive: true, canLeave: true, canAddPeople: true, canRemovePeople: true })
+  expect(permissions).toEqual({ canManage: true, canArchive: true, canLeave: true, canAddPeople: true, canRemovePeople: true, canHide: false, canDelete: false })
   expect(conversationActions('row', state('secret', { unread_count: 2 }), permissions)).toEqual(['mark-read', 'favorite', 'notify', 'edit', 'integrations', 'leave', 'archive'])
   expect(conversationActions('header', state('secret', {}), permissions)).toEqual(['threads', 'pins', 'files', 'members', 'favorite', 'notify', 'edit', 'integrations', 'leave', 'archive'])
 })
 
 test('#general: an admin edits it but cannot archive it or add people; a plain member only stars and mutes', () => {
   const general = conversation('general', { is_default: true, created_by: 'ada' })
-  expect(conversationPermissions(general, 'me', true)).toEqual({ canManage: true, canArchive: false, canLeave: false, canAddPeople: false, canRemovePeople: false })
+  expect(conversationPermissions(general, 'me', true)).toEqual({ canManage: true, canArchive: false, canLeave: false, canAddPeople: false, canRemovePeople: false, canHide: false, canDelete: false })
   expect(conversationActions('row', state('general', {}), conversationPermissions(general, 'me', false))).toEqual(['favorite', 'notify'])
   expect(conversationPermissions(conversation('dm', { kind: 'dm', member_ids: ['me', 'ada'] }), 'me', true).canAddPeople).toBe(false)
+})
+
+test('a DM: every member hides it; an owner or admin deletes it only when everyone else is gone', () => {
+  const members = [member('me', 'Me', { role: 'owner' }), member('ada', 'Ada'), member('bot', 'Bot (deleted)', { suspended_at: '2026-12-01T00:00:00Z' })]
+  const withBot = conversation('dm-bot', { kind: 'dm', member_ids: ['me', 'bot'] })
+  const withAda = conversation('dm-ada', { kind: 'dm', member_ids: ['me', 'ada'] })
+  expect(dmPeersGone(withBot, members, 'me')).toBe(true)
+  // removed from the workspace: the member row went with the membership
+  expect(dmPeersGone(conversation('dm-gone', { kind: 'dm', member_ids: ['me'] }), members, 'me')).toBe(true)
+  expect(dmPeersGone(withAda, members, 'me')).toBe(false)
+  expect(dmPeersGone(conversation('notes', { kind: 'dm', member_ids: ['me'], self_dm: true }), members, 'me')).toBe(false)
+  expect(conversationActions('row', state('dm-bot', {}), conversationPermissions(withBot, 'me', true, true))).toEqual(['favorite', 'notify', 'hide', 'delete'])
+  expect(conversationActions('row', state('dm-ada', {}), conversationPermissions(withAda, 'me', true, false))).toEqual(['favorite', 'notify', 'hide'])
+})
+
+test('a hidden DM leaves the Chat list, also from Favorites', () => {
+  const dms = [
+    conversation('dm-shown', { kind: 'dm', member_ids: ['me', 'ada'] }),
+    conversation('dm-hidden', { kind: 'dm', member_ids: ['me', 'bob'] }),
+    conversation('dm-starred', { kind: 'dm', member_ids: ['me', 'cy'] }),
+  ]
+  const states = [state('dm-hidden', { hidden: true }), state('dm-starred', { hidden: true, favorite: true })]
+  expect(chatSections(dms, [], states, 'me').map((section) => [section.key, section.conversations.map((item) => item.id)])).toEqual([['dms', ['dm-shown']]])
 })
 
 test('an integration message shows the integration, is nobody\'s own, and groups apart from its creator', () => {

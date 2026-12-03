@@ -18,6 +18,8 @@ import {
   updateChatWebhook,
   addChatReaction,
   archiveChatChannel,
+  chatDmDeletion,
+  deleteChatDm,
   clickChatAction,
   blockChatUser,
   createChatCategory,
@@ -121,6 +123,16 @@ export async function updateChannel(client: OrbitClient, workspaceId: string, co
 
 export async function archiveChannel(client: OrbitClient, workspaceId: string, conversationId: string): Promise<ChatWrite<ConversationRecord>> {
   return write((await archiveChatChannel(inConversation(client, workspaceId, conversationId))).data)
+}
+
+/** What `deleteDm` would remove, for the confirm. */
+export async function dmDeletion(client: OrbitClient, workspaceId: string, conversationId: string): Promise<{ messages: number; files: number }> {
+  return (await chatDmDeletion(inConversation(client, workspaceId, conversationId))).data
+}
+
+/** Deletes a DM whose other people are all deleted or suspended, for everyone and forever (owners and admins). */
+export async function deleteDm(client: OrbitClient, workspaceId: string, conversationId: string): Promise<ChatWrite<true>> {
+  return eventsOnly((await deleteChatDm(inConversation(client, workspaceId, conversationId))).data)
 }
 
 /** A public channel you are not in yet (Browse channels). */

@@ -44,7 +44,8 @@ pub use blocks::{
     BlocksError, MARKDOWN_MAX_CHARS, MessageBlock, check_message_blocks, parse_blocks,
 };
 pub use conversations::{
-    ChannelCreate, ChannelUpdate, MAX_GUEST_CHANNELS, join_invited_channels, require_guest_channels,
+    ChannelCreate, ChannelUpdate, DmDeletionRecord, MAX_GUEST_CHANNELS, join_invited_channels,
+    require_guest_channels,
 };
 pub use emoji::{CustomEmojiImage, CustomEmojiRecord, EMOJI_MAX_BYTES};
 pub use files::{ChatFileSource, SentChatFile};
@@ -444,6 +445,8 @@ pub struct ConversationStateRecord {
     pub mention_count: i64,
     pub notify: NotifyLevel,
     pub favorite: bool,
+    /// The member closed this DM in their list; the next message in it opens it again.
+    pub hidden: bool,
 }
 
 /// The caller's state in one thread.
@@ -789,6 +792,7 @@ fn conversation_from_row(row: &AnyRow) -> Result<Conversation, ChatError> {
 struct Member {
     notify: NotifyLevel,
     favorite: bool,
+    hidden: bool,
     last_read_message_id: Option<Id>,
     read_count: i64,
     mention_count: i64,
@@ -809,17 +813,19 @@ impl Member {
             mention_count: self.mention_count + broadcasts,
             notify: self.notify,
             favorite: self.favorite,
+            hidden: self.hidden,
         }
     }
 }
 
-const MEMBER_COLUMNS: &str = "m.notify, m.favorite, m.last_read_message_id, m.read_count, \
+const MEMBER_COLUMNS: &str = "m.notify, m.favorite, m.hidden, m.last_read_message_id, m.read_count, \
      m.mention_count, m.broadcast_count";
 
 fn member_from_row(row: &AnyRow) -> Result<Member, ChatError> {
     Ok(Member {
         notify: NotifyLevel::from_db(row.get::<String, _>("notify").as_str())?,
         favorite: row.get("favorite"),
+        hidden: row.get("hidden"),
         last_read_message_id: parse_optional_id(row.get("last_read_message_id"))?,
         read_count: row.get("read_count"),
         mention_count: row.get("mention_count"),

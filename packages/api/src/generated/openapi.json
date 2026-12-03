@@ -30332,6 +30332,147 @@
       }
     },
     "/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}": {
+      "delete": {
+        "tags": [
+          "crate::chat_routes::conversations"
+        ],
+        "summary": "Deletes a DM for everyone, forever. Workspace owners and admins who are in it, only when everyone else in it\nis deleted, suspended or removed from the workspace.",
+        "operationId": "delete_chat_dm",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Orbit-Contract",
+            "in": "header",
+            "description": "Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEvents"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_proxy_headers",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "origin_forbidden, chat_forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "contract_mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "validation_failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "internal_error or another documented stable code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      },
       "patch": {
         "tags": [
           "crate::chat_routes::conversations"
@@ -30523,6 +30664,149 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChatWrite_ConversationRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_proxy_headers",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "origin_forbidden, chat_forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "contract_mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "validation_failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "internal_error or another documented stable code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}/deletion": {
+      "get": {
+        "tags": [
+          "crate::chat_routes::conversations"
+        ],
+        "summary": "What deleting the DM for good removes, for the confirm. Same checks as the delete.",
+        "operationId": "chat_dm_deletion",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Orbit-Contract",
+            "in": "header",
+            "description": "Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DmDeletionRecord"
                 }
               }
             }
@@ -76933,6 +77217,13 @@
               "null"
             ]
           },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "DMs only: close it in the caller's list (it is read too). The next message opens it again."
+          },
           "notify": {
             "oneOf": [
               {
@@ -77228,7 +77519,8 @@
               "unread_count",
               "mention_count",
               "notify",
-              "favorite"
+              "favorite",
+              "hidden"
             ],
             "properties": {
               "conversation_id": {
@@ -77236,6 +77528,10 @@
               },
               "favorite": {
                 "type": "boolean"
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "The member closed this DM in their list; the next message in it opens it again."
               },
               "last_read_message_id": {
                 "type": [
@@ -78024,7 +78320,8 @@
           "unread_count",
           "mention_count",
           "notify",
-          "favorite"
+          "favorite",
+          "hidden"
         ],
         "properties": {
           "conversation_id": {
@@ -78032,6 +78329,10 @@
           },
           "favorite": {
             "type": "boolean"
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "The member closed this DM in their list; the next message in it opens it again."
           },
           "last_read_message_id": {
             "type": [
@@ -78636,6 +78937,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "DmDeletionRecord": {
+        "type": "object",
+        "description": "The events of a new conversation: the conversation, and each member's state in it.\nWhat deleting a DM for good removes.",
+        "required": [
+          "messages",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files sent in it and the files of its Drive folder."
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages and thread replies."
+          }
+        }
       },
       "DocKind": {
         "type": "string",

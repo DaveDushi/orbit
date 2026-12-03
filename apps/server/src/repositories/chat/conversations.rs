@@ -2,9 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use orbit_domain::{Actor, Permission};
+use orbit_domain::{Actor, Permission, WorkspaceRole};
 use orbit_platform::{Flag, Id, Row, TimestampMillis};
+use serde::Serialize;
 use sqlx::AnyConnection;
+use utoipa::ToSchema;
 
 use super::messages::add_system_row;
 use super::state::emit_state;
@@ -502,6 +504,17 @@ impl ChatRepository {
         .await?;
         if let Some(existing) = existing {
             let id = parse_id(existing)?;
+            // The caller closed it before: opening it shows it again.
+            let shown = sqlx::query(
+                "UPDATE chat_members SET hidden = 0 \
+                 WHERE conversation_id = $1 AND user_id = $2 AND hidden = 1",
+            )
+            .bind(id.to_string())
+            .bind(actor_id.to_string())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
             // A member who left the workspace and came back lost the row; put it back.
             let present: i64 =
                 sqlx::query_scalar("SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1")
@@ -514,7 +527,12 @@ impl ChatRepository {
                     .is_err()
             {
                 let record = current_conversation_record(&mut tx, workspace_id, id).await?;
-                return Ok(Events::default().written(record));
+                if !shown {
+                    return Ok(Events::default().written(record));
+                }
+                let mut events = Events::default();
+                emit_state(&mut tx, workspace_id, id, actor_id, &mut events).await?;
+                return finish(tx, events, record).await;
             }
             add_members(&mut tx, id, &members, NotifyLevel::All, now).await?;
             let events = created_events(&mut tx, workspace_id, id, &members).await?;
@@ -539,6 +557,79 @@ impl ChatRepository {
         let events = created_events(&mut tx, workspace_id, id, &members).await?;
         let record = current_conversation_record(&mut tx, workspace_id, id).await?;
         finish(tx, events, record).await
+    }
+
+    /// What deleting a DM for good removes, for the confirm: the checks of [`Self::delete_dm`].
+    pub async fn dm_deletion(
+        &self,
+        workspace_id: Id,
+        actor_id: Id,
+        conversation_id: Id,
+    ) -> Result<DmDeletionRecord, ChatError> {
+        let mut tx = self.database.pool().begin().await?;
+        let access = load_access(&mut tx, workspace_id, actor_id, conversation_id).await?;
+        require_deletable_dm(&mut tx, &access).await?;
+        deletion_counts(&mut tx, conversation_id).await
+    }
+
+    /// Deletes a DM for everyone, forever: its messages and threads, reactions, files (their blobs go when
+    /// nothing else refers to them) and its Drive folder. Only a workspace owner or admin who is in it, and only
+    /// when everyone else in it is gone: removed from the workspace, deleted or suspended (a deleted agent too).
+    pub async fn delete_dm(
+        &self,
+        workspace_id: Id,
+        actor_id: Id,
+        conversation_id: Id,
+        request_id: &str,
+    ) -> Result<Written<()>, ChatError> {
+        let now = TimestampMillis::now();
+        let mut tx = self.database.immediate_transaction().await?;
+        let access = load_access(&mut tx, workspace_id, actor_id, conversation_id).await?;
+        require_deletable_dm(&mut tx, &access).await?;
+        let counts = deletion_counts(&mut tx, conversation_id).await?;
+        // The readers before the rows go: the event cannot find them afterwards.
+        let members = super::member_ids(&mut tx, conversation_id).await?;
+        // The messages first, in one statement: their search rows, reactions, mentions, files, notifications and
+        // agent inputs go with them (triggers and `ON DELETE CASCADE`).
+        sqlx::query("DELETE FROM chat_messages WHERE conversation_id = $1")
+            .bind(conversation_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+        let drive_nodes = crate::repositories::drive::purge_chat_folders(
+            &mut tx,
+            workspace_id,
+            conversation_id,
+            now,
+        )
+        .await?;
+        sqlx::query("DELETE FROM chat_conversations WHERE id = $1 AND workspace_id = $2")
+            .bind(conversation_id.to_string())
+            .bind(workspace_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+        crate::audit::record(
+            &mut tx,
+            workspace_id,
+            Some(actor_id),
+            "chat_conversation.deleted",
+            crate::audit::AuditOutcome::Success,
+            "chat_conversation",
+            Some(conversation_id),
+            request_id,
+            serde_json::json!({
+                "kind": "dm",
+                "messages": counts.messages,
+                "files": counts.files,
+                "drive_nodes": drive_nodes,
+            }),
+            now,
+        )
+        .await?;
+        let mut events = Events::default();
+        for user_id in members {
+            events.user(user_id, ChatEvent::ConversationRemoved { conversation_id });
+        }
+        finish(tx, events, ()).await
     }
 
     pub async fn create_category(
@@ -1051,6 +1142,74 @@ async fn add_members(
 }
 
 /// The events of a new conversation: the conversation, and each member's state in it.
+/// What deleting a DM for good removes.
+#[derive(Clone, Copy, Debug, Serialize, ToSchema)]
+pub struct DmDeletionRecord {
+    /// Messages and thread replies.
+    pub messages: i64,
+    /// Files sent in it and the files of its Drive folder.
+    pub files: i64,
+}
+
+/// A DM can be deleted for good by a workspace owner or admin who is in it, when every other person of the DM
+/// (its `dm_key`, also those whose member row went with their membership) is gone from the workspace or suspended.
+async fn require_deletable_dm(conn: &mut AnyConnection, access: &Access) -> Result<(), ChatError> {
+    access.require_member()?;
+    if !matches!(
+        access.actor.role,
+        WorkspaceRole::Owner | WorkspaceRole::Admin
+    ) {
+        return Err(ChatError::Forbidden(
+            "Only workspace owners and admins can delete a conversation.",
+        ));
+    }
+    const NOT_GONE: &str =
+        "Only a direct message whose other people are all deleted or suspended can be deleted.";
+    if access.conversation.kind != ConversationKind::Dm || access.conversation.self_dm {
+        return Err(ChatError::Forbidden(NOT_GONE));
+    }
+    let dm_key: String = sqlx::query_scalar("SELECT dm_key FROM chat_conversations WHERE id = $1")
+        .bind(access.conversation.id.to_string())
+        .fetch_one(&mut *conn)
+        .await?;
+    let others = dm_key
+        .split(',')
+        .map(|id| parse_id(id.to_owned()))
+        .filter(|id| id.as_ref().map_or(true, |id| *id != access.actor.user_id))
+        .collect::<Result<Vec<Id>, _>>()?;
+    let active: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM memberships ms JOIN users u ON u.id = ms.user_id \
+         WHERE ms.workspace_id = $1 AND u.suspended_at IS NULL AND ms.user_id {}",
+        in_ids(&*conn, 2)
+    )))
+    .bind(access.conversation.workspace_id.to_string())
+    .bind(id_list(others))
+    .fetch_one(&mut *conn)
+    .await?;
+    if active > 0 {
+        return Err(ChatError::Forbidden(NOT_GONE));
+    }
+    Ok(())
+}
+
+async fn deletion_counts(
+    conn: &mut AnyConnection,
+    conversation_id: Id,
+) -> Result<DmDeletionRecord, ChatError> {
+    let row = sqlx::query(
+        "SELECT (SELECT COUNT(*) FROM chat_messages WHERE conversation_id = $1 AND kind = 'message') AS messages, \
+         (SELECT COUNT(*) FROM chat_message_files WHERE conversation_id = $1) \
+         + (SELECT COUNT(*) FROM drive_nodes WHERE chat_conversation_id = $1 AND blob_id IS NOT NULL) AS files",
+    )
+    .bind(conversation_id.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(DmDeletionRecord {
+        messages: row.get("messages"),
+        files: row.get("files"),
+    })
+}
+
 async fn created_events(
     conn: &mut AnyConnection,
     workspace_id: Id,

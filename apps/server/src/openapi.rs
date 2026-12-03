@@ -475,6 +475,8 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::chat_routes::conversations::create_chat_channel,
         crate::chat_routes::conversations::update_chat_channel,
         crate::chat_routes::conversations::archive_chat_channel,
+        crate::chat_routes::conversations::chat_dm_deletion,
+        crate::chat_routes::conversations::delete_chat_dm,
         crate::chat_routes::conversations::join_chat_channel,
         crate::chat_routes::conversations::leave_chat_channel,
         crate::chat_routes::conversations::add_chat_members,

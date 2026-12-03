@@ -56,8 +56,8 @@ const byActivity = (a: ConversationRecord, b: ConversationRecord) => lastActivit
 
 /**
  * The web sidebar: Favorites (when any), each category by position, "Channels" for channels without one, then Direct
- * messages by last activity with the DM to yourself first. Only joined, unarchived conversations; empty sections are left
- * out, as a phone cannot fill them.
+ * messages by last activity with the DM to yourself first. Only joined, unarchived conversations, and no DM you hid;
+ * empty sections are left out, as a phone cannot fill them.
  */
 export function chatSections(
   conversations: readonly ConversationRecord[],
@@ -66,7 +66,8 @@ export function chatSections(
   userId: string,
 ): ChatSection[] {
   const favoriteIds = new Set(states.filter((state) => state.favorite).map((state) => state.conversation_id))
-  const joined = conversations.filter((conversation) => isVisible(conversation, userId))
+  const hiddenIds = new Set(states.filter((state) => state.hidden).map((state) => state.conversation_id))
+  const joined = conversations.filter((conversation) => isVisible(conversation, userId) && !hiddenIds.has(conversation.id))
   const favorites = joined.filter((conversation) => favoriteIds.has(conversation.id))
   const rest = joined.filter((conversation) => !favoriteIds.has(conversation.id))
   const channels = rest.filter((conversation) => conversation.kind !== 'dm')
@@ -233,6 +234,27 @@ export const newNonce = () => `${Date.now().toString(36)}-${Math.random().toStri
 /** Workspace owners and admins, and custom roles with `chat.manage`, manage every channel and the shared categories. */
 export const isChatAdmin = (role: MemberRecord['role'] | undefined, granted = false) => granted || role === 'owner' || role === 'admin'
 
+/**
+ * The web's `dmPeersGone`: everyone else in a DM is removed from the workspace, deleted or suspended (a deleted agent is
+ * suspended too). Only then may a workspace owner or admin delete it for good; the server checks again.
+ */
+export function dmPeersGone(conversation: ConversationRecord, members: readonly MemberRecord[], userId: string): boolean {
+  if (conversation.kind !== 'dm' || conversation.self_dm) return false
+  return conversation.member_ids
+    .filter((id) => id !== userId)
+    .every((id) => {
+      const member = members.find((item) => item.user_id === id)
+      return !member || Boolean(member.suspended_at)
+    })
+}
+
+const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/** The confirm of a permanent DM delete, as on the web. */
+export function dmDeletionText(counts: { messages: number; files: number }): string {
+  return `This deletes ${counted(counts.messages, 'message')} and ${counted(counts.files, 'file')} for everyone. This cannot be undone.`
+}
+
 export interface ConversationPermissions {
   /** Edit name, topic, category and visibility. The creator, or an admin. */
   canManage: boolean
@@ -244,9 +266,19 @@ export interface ConversationPermissions {
   canAddPeople: boolean
   /** Those who manage a private channel that is not the default one. */
   canRemovePeople: boolean
+  /** Every member hides a DM in their own list. */
+  canHide: boolean
+  /** Owners and admins delete a DM for good once everyone else in it is gone (`dmPeersGone`). */
+  canDelete: boolean
 }
 
-export function conversationPermissions(conversation: ConversationRecord, userId: string, admin: boolean): ConversationPermissions {
+export function conversationPermissions(
+  conversation: ConversationRecord,
+  userId: string,
+  admin: boolean,
+  /** An owner or admin, and `dmPeersGone`. */
+  deletableDm = false,
+): ConversationPermissions {
   const channel = conversation.kind !== 'dm'
   const member = isMember(conversation, userId)
   const manager = channel && (admin || conversation.created_by === userId)
@@ -258,11 +290,13 @@ export function conversationPermissions(conversation: ConversationRecord, userId
     canLeave: conversation.kind === 'private' && member,
     canAddPeople: open && (conversation.kind === 'private' ? manager : member),
     canRemovePeople: open && conversation.kind === 'private' && manager,
+    canHide: conversation.kind === 'dm' && member,
+    canDelete: conversation.kind === 'dm' && member && deletableDm,
   }
 }
 
 /** What a conversation's `…` sheet offers, in order. The UI holds one label, icon and handler for each. */
-export type ConversationAction = 'mark-read' | 'favorite' | 'notify' | 'threads' | 'pins' | 'files' | 'members' | 'edit' | 'integrations' | 'leave' | 'archive'
+export type ConversationAction = 'mark-read' | 'favorite' | 'notify' | 'threads' | 'pins' | 'files' | 'members' | 'edit' | 'integrations' | 'hide' | 'delete' | 'leave' | 'archive'
 
 /**
  * The web's `ConversationMenuItems`. The sidebar row has "Mark as read"; the conversation header has Threads, Pinned
@@ -282,6 +316,8 @@ export function conversationActions(
   }
   // the web's Edit channel dialog has Settings and Integrations (incoming webhooks) tabs
   if (permissions.canManage) actions.push('edit', 'integrations')
+  if (permissions.canHide && state) actions.push('hide')
+  if (permissions.canDelete) actions.push('delete')
   if (permissions.canLeave) actions.push('leave')
   if (permissions.canArchive) actions.push('archive')
   return actions

@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 use super::{Call, ChatEvents, ChatState, ChatWrite, RequestIdExtension};
 use crate::repositories::chat::{
     CategoryRecord, ChannelCreate, ChannelUpdate, ConversationKind, ConversationRecord,
+    DmDeletionRecord,
 };
 use crate::task_routes::{ApiError, ApiJson, deserialize_source_patch};
 
@@ -165,6 +166,49 @@ pub(crate) async fn archive_chat_channel(
         state
             .chat
             .archive_channel(call.workspace_id, call.actor_id, conversation_id),
+    )
+    .await
+}
+
+/// What deleting the DM for good removes, for the confirm. Same checks as the delete.
+#[utoipa::path(get, path = "/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}/deletion", params(("workspace_id" = String, Path), ("conversation_id" = String, Path)), responses((status = 200, body = DmDeletionRecord)))]
+pub(crate) async fn chat_dm_deletion(
+    State(state): State<ChatState>,
+    Path((workspace, conversation)): Path<(String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+    request_id: RequestIdExtension,
+) -> Result<Json<DmDeletionRecord>, ApiError> {
+    let call = Call::enter(&state, &headers, &uri, &workspace, &request_id).await?;
+    let conversation_id = call.id(&conversation)?;
+    call.read(
+        state
+            .chat
+            .dm_deletion(call.workspace_id, call.actor_id, conversation_id)
+            .await,
+    )
+}
+
+/// Deletes a DM for everyone, forever. Workspace owners and admins who are in it, only when everyone else in it
+/// is deleted, suspended or removed from the workspace.
+#[utoipa::path(delete, path = "/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}", params(("workspace_id" = String, Path), ("conversation_id" = String, Path)), responses((status = 200, body = ChatEvents)))]
+pub(crate) async fn delete_chat_dm(
+    State(state): State<ChatState>,
+    Path((workspace, conversation)): Path<(String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+    request_id: RequestIdExtension,
+) -> Result<Json<ChatEvents>, ApiError> {
+    let call = Call::enter(&state, &headers, &uri, &workspace, &request_id).await?;
+    let conversation_id = call.id(&conversation)?;
+    call.events(
+        &state,
+        state.chat.delete_dm(
+            call.workspace_id,
+            call.actor_id,
+            conversation_id,
+            crate::task_routes::request_id_value(call.request_id),
+        ),
     )
     .await
 }

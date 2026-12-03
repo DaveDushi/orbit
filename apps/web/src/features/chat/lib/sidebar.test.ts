@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Conversation, ConversationState, FollowedThread } from '../api/types'
-import { buildSidebarSections, chatBadges, conversationBadge, dmTitle, dropBefore, inChannelGroup, isSelfDm, unjoinedChannelCount, unreadGroups } from './sidebar'
+import { buildSidebarSections, chatBadges, conversationBadge, dmPeersGone, dmTitle, dropBefore, inChannelGroup, isSelfDm, unjoinedChannelCount, unreadGroups } from './sidebar'
 import { testMessage } from './testMessage'
 
 const conversation = (id: string, overrides: Partial<Conversation> = {}): Conversation => ({
@@ -8,7 +8,7 @@ const conversation = (id: string, overrides: Partial<Conversation> = {}): Conver
   isDefault: false, selfDm: false, archived: false, createdBy: 'u1', createdAt: 0, lastMessageAt: null, ...overrides,
 })
 const state = (conversationId: string, overrides: Partial<ConversationState> = {}): ConversationState => ({
-  conversationId, lastReadMessageId: null, unreadCount: 0, mentionCount: 0, notify: 'mentions', favorite: false, ...overrides,
+  conversationId, lastReadMessageId: null, unreadCount: 0, mentionCount: 0, notify: 'mentions', favorite: false, hidden: false, ...overrides,
 })
 
 test('the badge follows the notification table', () => {
@@ -163,4 +163,28 @@ test('the channels left to join are public, not joined and not archived', () => 
     conversation('secret', { kind: 'private', isMember: false }),
   ]
   expect(unjoinedChannelCount(conversations)).toBe(1)
+})
+
+test('a DM the user hid leaves the sidebar, also from Favorites', () => {
+  const conversations = [
+    conversation('d-shown', { kind: 'dm', name: '', memberIds: ['u1', 'u2'] }),
+    conversation('d-hidden', { kind: 'dm', name: '', memberIds: ['u1', 'u3'] }),
+    conversation('d-starred', { kind: 'dm', name: '', memberIds: ['u1', 'u4'] }),
+  ]
+  const states = [state('d-hidden', { hidden: true }), state('d-starred', { favorite: true, hidden: true })]
+  const sections = buildSidebarSections(conversations, [], states)
+  expect(sections.map((section) => [section.title, section.conversations.map((item) => item.id)])).toEqual([['Direct messages', ['d-shown']]])
+})
+
+test('a DM can be deleted for good only when everyone else in it is gone', () => {
+  const members = [{ id: 'u1' }, { id: 'live' }, { id: 'agent', suspended: true }]
+  const dm = (memberIds: string[]) => conversation('d', { kind: 'dm', name: '', memberIds })
+  expect(dmPeersGone(dm(['u1', 'agent']), members, 'u1')).toBe(true)
+  // removed from the workspace: no member row any more
+  expect(dmPeersGone(dm(['u1']), members, 'u1')).toBe(true)
+  expect(dmPeersGone(dm(['u1', 'removed']), members, 'u1')).toBe(true)
+  expect(dmPeersGone(dm(['u1', 'live']), members, 'u1')).toBe(false)
+  expect(dmPeersGone(dm(['u1', 'agent', 'live']), members, 'u1')).toBe(false)
+  expect(dmPeersGone(conversation('notes', { kind: 'dm', name: '', memberIds: ['u1'], selfDm: true }), members, 'u1')).toBe(false)
+  expect(dmPeersGone(conversation('c1'), members, 'u1')).toBe(false)
 })

@@ -596,6 +596,15 @@ turns its routes, navigation and shortcuts off.
 - One chat space for each workspace: public and private channels, direct messages (1:1 and
   group), shared categories, personal favorites. `#general` has every member.
 - Media and big files (`docs/file-previews.md`): types come from file bytes; videos play inline (server MP4 copy + poster from the `file.preview` job, "Processing the video…" until then, original as fallback); PDFs, videos and office files open in `FileViewer` (`components/common/FileViewer.tsx`, shared with `DriveViewer`); office files show a LibreOffice PDF. Files above the chat limit upload to Drive `Uploads/<conversation>` (`features/chat/api/largeFiles.ts`, resumable) and attach as `chat_drive_files`; nodes with `chat_conversation_id` are visible only to the conversation's readers.
+- Closing and deleting a DM (row and header `…` menus, web and mobile): every member can **hide** a DM in their own
+  list (`chat_members.hidden`, `PATCH …/state {hidden}`; it also reads the DM). The next message in it, or opening it
+  again (`POST …/dms`), shows it again. A workspace **owner or admin** who is in a DM can **delete it for good**
+  (`DELETE …/chat/conversations/{id}`, counts for the confirm from `GET …/deletion`) only when everyone else in it
+  (`dm_key`) is removed from the workspace or suspended (a deleted account or agent is suspended). One transaction
+  deletes the messages (search rows by trigger; reactions, files, mentions, notifications, agent inputs by cascade),
+  purges the DM's Drive folder (`purge_chat_folders`; a file moved out stays) and writes the
+  `chat_conversation.deleted` audit event; members get `conversation.removed`. Chat blobs go in the attachment
+  reconcile when nothing else refers to them (a forward keeps its blob).
 - Threads are the only reply model (side pane and full view), with follow state for each member.
 - Reactions, pins, files, mentions (`@user`, `@channel`, `@here`, `#channel`), search, the
   Unreads and Threads views, a notify level for each conversation. Unreads also has a group for each thread with

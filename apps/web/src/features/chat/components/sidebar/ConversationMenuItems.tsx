@@ -1,4 +1,4 @@
-import { Archive, Edit, Link2, Logout, Notification, Star, TickCircle } from 'reicon-react'
+import { Archive, Edit, EyeSlash, Link2, Logout, Notification, Star, TickCircle, Trash } from 'reicon-react'
 import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
@@ -59,6 +59,19 @@ export function ConversationMenuItems({ actions, placement, onEdit }: { actions:
             Edit channel
           </DropdownMenuItem>
         </>
+      ) : null}
+      {actions.canHide || actions.canDelete ? <DropdownMenuSeparator /> : null}
+      {actions.canHide ? (
+        <DropdownMenuItem onClick={actions.hide}>
+          <EyeSlash />
+          Hide conversation
+        </DropdownMenuItem>
+      ) : null}
+      {actions.canDelete ? (
+        <DropdownMenuItem variant="destructive" onClick={() => void actions.deleteForEveryone()}>
+          <Trash />
+          Delete for everyone
+        </DropdownMenuItem>
       ) : null}
       {actions.canLeave || actions.canArchive ? <DropdownMenuSeparator /> : null}
       {actions.canLeave ? (

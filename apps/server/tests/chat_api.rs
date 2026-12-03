@@ -5313,3 +5313,318 @@ fn only_raster_images_pass_the_image_proxy_sniff() {
         assert_eq!(image_sniff(other), None);
     }
 }
+
+#[tokio::test]
+async fn a_hidden_dm_is_read_and_shows_again_with_a_new_message_or_when_opened() {
+    let fixture = Fixture::new().await;
+    let ada = fixture.add_member("ada").await;
+    let open = Some(json!({ "user_ids": [ada.id.to_string()] }));
+    let dm = fixture
+        .ok(&fixture.owner, "POST", "/dms", open.clone())
+        .await;
+    let dm_id = dm["result"]["id"].as_str().unwrap().to_owned();
+    fixture.send(&ada, &dm_id, "Hi").await;
+    assert_eq!(fixture.counts(&fixture.owner, &dm_id).await.0, 1);
+    let hidden = |states: &Value, id: &str| {
+        states
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|state| state["conversation_id"] == id)
+            .unwrap()["hidden"]
+            .as_bool()
+            .unwrap()
+    };
+    let state_path = format!("/conversations/{dm_id}/state");
+
+    // Hiding reads the DM, for the caller alone.
+    let written = fixture
+        .ok(
+            &fixture.owner,
+            "PATCH",
+            &state_path,
+            Some(json!({ "hidden": true })),
+        )
+        .await;
+    assert_eq!(written["result"]["hidden"], true);
+    assert_eq!(written["result"]["unread_count"], 0);
+    let states = fixture.ok(&fixture.owner, "GET", "/states", None).await;
+    assert!(hidden(&states, &dm_id));
+    assert!(!hidden(
+        &fixture.ok(&ada, "GET", "/states", None).await,
+        &dm_id
+    ));
+    // A channel cannot be hidden.
+    let general = fixture.general().await;
+    let (status, _) = fixture
+        .call(
+            &fixture.owner,
+            "PATCH",
+            &format!("/conversations/{general}/state"),
+            Some(json!({ "hidden": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The next message shows it again.
+    fixture.send(&ada, &dm_id, "Still there?").await;
+    let states = fixture.ok(&fixture.owner, "GET", "/states", None).await;
+    assert!(!hidden(&states, &dm_id));
+    assert_eq!(fixture.counts(&fixture.owner, &dm_id).await.0, 1);
+
+    // So does opening it again.
+    fixture
+        .ok(
+            &fixture.owner,
+            "PATCH",
+            &state_path,
+            Some(json!({ "hidden": true })),
+        )
+        .await;
+    let opened = fixture.ok(&fixture.owner, "POST", "/dms", open).await;
+    assert_eq!(opened["result"]["id"], dm_id.as_str());
+    assert!(!hidden(
+        &fixture.ok(&fixture.owner, "GET", "/states", None).await,
+        &dm_id
+    ));
+    fixture.assert_counters_exact("hidden dm").await;
+}
+
+#[tokio::test]
+async fn a_dm_is_deleted_for_good_only_by_an_owner_or_admin_once_everyone_else_is_gone() {
+    let fixture = Fixture::new().await;
+    let ada = fixture.add_member("ada").await;
+    let bob = fixture.add_member("bob").await;
+    let pool = fixture.database.pool();
+    let dm = fixture
+        .ok(
+            &fixture.owner,
+            "POST",
+            "/dms",
+            Some(json!({ "user_ids": [bob.id.to_string()] })),
+        )
+        .await;
+    let dm_id = dm["result"]["id"].as_str().unwrap().to_owned();
+    let root = fixture.send(&bob, &dm_id, "zebracorn plans").await;
+    fixture
+        .reply(&fixture.owner, &dm_id, &root, "zebracorn reply")
+        .await;
+    fixture
+        .ok(
+            &fixture.owner,
+            "PUT",
+            &format!("/messages/{root}/reactions/%F0%9F%91%8D"),
+            None,
+        )
+        .await;
+    let file = fixture.upload(&bob, "plan.png", PNG).await;
+    let sent = fixture
+        .send_with(
+            &bob,
+            &dm_id,
+            json!({ "body": "", "file_ids": [file["id"]] }),
+        )
+        .await;
+    let with_file = sent["result"]["id"].as_str().unwrap().to_owned();
+    // A forward to #general shares the file's blob: it stays.
+    let general = fixture.general().await;
+    let (status, forwarded) = fixture.forward(&fixture.owner, &with_file, &general).await;
+    assert_eq!(status, StatusCode::OK, "{forwarded}");
+    let forwarded_url = forwarded["result"]["attachments"][0]["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // The DM's Drive folder with a file, and a file someone moved out of it.
+    let now = TimestampMillis::now().as_millis();
+    for (blob, key) in [("b-in", "k-in"), ("b-out", "k-out")] {
+        sqlx::query(
+            "INSERT INTO drive_blobs (id, workspace_id, r2_key, size, mime, status, created_at, updated_at) \
+             VALUES ($1, $2, $3, 1, 'text/plain', 'ready', $4, $4)",
+        )
+        .bind(blob)
+        .bind(&fixture.workspace_id)
+        .bind(key)
+        .bind(now)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    for (id, parent, kind, name, blob, scope, chat_root) in [
+        (
+            "n-folder",
+            None,
+            "folder",
+            "Bob",
+            None,
+            Some(dm_id.as_str()),
+            1,
+        ),
+        (
+            "n-in",
+            Some("n-folder"),
+            "file",
+            "in.txt",
+            Some("b-in"),
+            Some(dm_id.as_str()),
+            0,
+        ),
+        ("n-out", None, "file", "out.txt", Some("b-out"), None, 0),
+    ] {
+        sqlx::query(
+            "INSERT INTO drive_nodes (id, workspace_id, parent_id, kind, name, name_lower, blob_id, \
+             created_at, updated_at, chat_conversation_id, chat_root) \
+             VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $7, $8, $9)",
+        )
+        .bind(id)
+        .bind(&fixture.workspace_id)
+        .bind(parent)
+        .bind(kind)
+        .bind(name)
+        .bind(blob)
+        .bind(now)
+        .bind(scope)
+        .bind(chat_root)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let path = format!("/conversations/{dm_id}");
+    let deletion = format!("/conversations/{dm_id}/deletion");
+
+    // Bob is still active: nobody deletes it.
+    for method_path in [("GET", &deletion), ("DELETE", &path)] {
+        let (status, _) = fixture
+            .call(&fixture.owner, method_path.0, method_path.1, None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    // Bob's account is deleted (suspended, as a deleted agent is).
+    sqlx::query("UPDATE users SET suspended_at = $1 WHERE id = $2")
+        .bind(now)
+        .bind(bob.id.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    // Not in the DM: it does not exist for Ada.
+    let (status, _) = fixture.call(&ada, "DELETE", &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // A plain member does not delete her own DM with Bob either.
+    let ada_dm = fixture
+        .ok(
+            &ada,
+            "POST",
+            "/dms",
+            Some(json!({ "user_ids": [bob.id.to_string()] })),
+        )
+        .await;
+    let ada_dm = ada_dm["result"]["id"].as_str().unwrap().to_owned();
+    let (status, _) = fixture
+        .call(&ada, "DELETE", &format!("/conversations/{ada_dm}"), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Not a channel, not the owner's own notes.
+    let (status, _) = fixture
+        .call(
+            &fixture.owner,
+            "DELETE",
+            &format!("/conversations/{general}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let notes = fixture
+        .ok(
+            &fixture.owner,
+            "POST",
+            "/dms",
+            Some(json!({ "user_ids": [] })),
+        )
+        .await;
+    let notes = notes["result"]["id"].as_str().unwrap().to_owned();
+    let (status, _) = fixture
+        .call(
+            &fixture.owner,
+            "DELETE",
+            &format!("/conversations/{notes}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let counts = fixture.ok(&fixture.owner, "GET", &deletion, None).await;
+    assert_eq!(counts, json!({ "messages": 3, "files": 2 }));
+    let deleted = fixture.ok(&fixture.owner, "DELETE", &path, None).await;
+    assert!(
+        deleted["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["type"] == "conversation.removed"
+                && event["conversation_id"] == dm_id.as_str())
+    );
+
+    // Everything of the DM is gone; the forward and the moved-out Drive file stay.
+    for sql in [
+        "SELECT COUNT(*) FROM chat_conversations WHERE id = $1",
+        "SELECT COUNT(*) FROM chat_messages WHERE conversation_id = $1",
+        "SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1",
+        "SELECT COUNT(*) FROM chat_message_files WHERE conversation_id = $1",
+        "SELECT COUNT(*) FROM chat_thread_members WHERE conversation_id = $1",
+        "SELECT COUNT(*) FROM chat_message_mentions WHERE conversation_id = $1",
+        "SELECT COUNT(*) FROM drive_nodes WHERE chat_conversation_id = $1",
+    ] {
+        let left: i64 = sqlx::query_scalar(sql)
+            .bind(&dm_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "{sql}");
+    }
+    let reactions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chat_reactions")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(reactions, 0);
+    let search = fixture
+        .ok(&fixture.owner, "GET", "/search?query=zebracorn", None)
+        .await;
+    assert_eq!(search["items"], json!([]), "{search}");
+    let search_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM chat_search WHERE rowid NOT IN (SELECT row_id FROM chat_messages)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(search_rows, 0, "no search row outlives its message");
+    assert_eq!(
+        fixture.download(&fixture.owner, &forwarded_url).await,
+        StatusCode::OK
+    );
+    let blobs: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, status FROM drive_blobs ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        blobs,
+        [
+            ("b-in".to_owned(), "deleted".to_owned()),
+            ("b-out".to_owned(), "ready".to_owned())
+        ]
+    );
+    let audit: String = sqlx::query_scalar(
+        "SELECT metadata_json FROM audit_events WHERE action = 'chat_conversation.deleted' AND resource_id = $1",
+    )
+    .bind(&dm_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let audit: Value = serde_json::from_str(&audit).unwrap();
+    assert_eq!(audit["messages"], 3);
+    assert_eq!(audit["files"], 2);
+    let (status, _) = fixture
+        .call(&fixture.owner, "GET", &format!("{path}/messages"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    fixture.assert_counters_exact("dm deleted").await;
+}

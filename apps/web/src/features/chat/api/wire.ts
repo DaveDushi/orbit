@@ -176,6 +176,7 @@ export function toState(record: ConversationStateRecord): ConversationState {
     mentionCount: record.mention_count,
     notify: record.notify,
     favorite: record.favorite,
+    hidden: record.hidden,
   }
 }
 

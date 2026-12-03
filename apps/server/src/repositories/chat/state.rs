@@ -30,6 +30,8 @@ const BASELINE_CHUNK: usize = 500;
 pub struct StateUpdate {
     pub notify: Option<NotifyLevel>,
     pub favorite: Option<bool>,
+    /// DMs only. Hiding also reads the DM, so a hidden DM counts nothing.
+    pub hidden: Option<bool>,
 }
 
 /// The states that "mark all as read" changed, as they were before, so the caller can undo it.
@@ -435,16 +437,34 @@ impl ChatRepository {
         let mut tx = self.database.workspace_transaction(workspace_id).await?;
         let access = load_access(&mut tx, workspace_id, actor_id, conversation_id).await?;
         let member = access.require_member()?;
+        if update.hidden.is_some() && access.conversation.kind != ConversationKind::Dm {
+            return Err(ChatError::Invalid { field: "hidden" });
+        }
         sqlx::query(
-            "UPDATE chat_members SET notify = $1, favorite = $2 WHERE conversation_id = $3 AND user_id = $4",
+            "UPDATE chat_members SET notify = $1, favorite = $2, hidden = $3 \
+             WHERE conversation_id = $4 AND user_id = $5",
         )
         .bind(update.notify.unwrap_or(member.notify).as_str())
         .bind(i64::from(update.favorite.unwrap_or(member.favorite)))
+        .bind(i64::from(update.hidden.unwrap_or(member.hidden)))
         .bind(conversation_id.to_string())
         .bind(actor_id.to_string())
         .execute(&mut *tx)
         .await?;
         let mut events = Events::default();
+        if update.hidden == Some(true) {
+            let newest = newest_main_id(&mut tx, conversation_id).await?;
+            if mark_read_to(
+                &mut tx,
+                conversation_id,
+                actor_id,
+                newest.or(member.last_read_message_id),
+            )
+            .await?
+            {
+                events.inbox.push(actor_id);
+            }
+        }
         let state = emit_state(
             &mut tx,
             workspace_id,
