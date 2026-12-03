@@ -1,10 +1,12 @@
 import type { CollabProblem, CollabState } from '@orbit/editor/collab/session'
 import { isSafeLinkHref } from '@orbit/editor/links'
+import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { type ComponentRef, memo, useEffect, useMemo, useRef, useState } from 'react'
 import { type LayoutChangeEvent, Linking, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native'
 
-import { collabTicket, fileDataUrl, fileDeleted, resolveDriveFile } from '../../data/docs-api'
+import { collabTicket, descendants, fileDataUrl, fileDeleted, resolveDriveFile } from '../../data/docs-api'
+import { keys } from '../../data/keys'
 import { downloadUrl } from '../../data/drive'
 import { openFile } from '../tasks/files'
 import { type FormatState, whileMounted } from '../../data/page-editor'
@@ -34,6 +36,14 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
   const pages = usePages()
   const trash = usePageTrash()
   const members = useMembers()
+  // A database row and its sub-pages are not in the tree: the server lists the sub-pages that the page cards point to.
+  const inTree = pages.data?.some((item) => item.id === docId) ?? true
+  const subPages = useQuery({
+    queryKey: [...keys.pages(workspaceId), 'descendants', docId],
+    queryFn: () => descendants(client, workspaceId, docId),
+    enabled: kind === 'pages' && !inTree,
+    retry: false,
+  })
   const [height, setHeight] = useState(120)
   const latest = useRef(callbacks)
   useEffect(() => {
@@ -49,10 +59,11 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
 
   const cards = useMemo(() => {
     const out: Record<string, PageCardInfo> = {}
-    for (const item of trash.data ?? []) out[item.id] = { title: item.title, icon: item.icon, trashed: true }
-    for (const item of pages.data ?? []) out[item.id] = { title: item.title, icon: item.icon, trashed: false }
+    for (const item of trash.data ?? []) out[item.id] = { title: item.title, icon: item.icon, trashed: true, database: item.kind === 'database' }
+    for (const item of subPages.data ?? []) out[item.id] = { title: item.title, icon: item.icon, trashed: false, database: item.kind === 'database' }
+    for (const item of pages.data ?? []) out[item.id] = { title: item.title, icon: item.icon, trashed: false, database: item.kind === 'database' }
     return out
-  }, [pages.data, trash.data])
+  }, [pages.data, trash.data, subPages.data])
   const names = useMemo(() => Object.fromEntries((members.data ?? []).map((member) => [member.user_id, member.display_name])), [members.data])
   const editorColors = useMemo(
     () => ({ background: colors.background, foreground: colors.foreground, mutedForeground: colors.mutedForeground, muted: colors.muted, border: colors.border, primary: colors.primary }),

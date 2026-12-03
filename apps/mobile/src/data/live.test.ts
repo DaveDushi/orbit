@@ -37,6 +37,7 @@ test('a workspace event refreshes the workspace data; a resync also the workspac
     ['managed-apps', 'w'],
     ['agent-memory', 'w'],
     ['workspace-exports', 'w'],
+    ['database', 'w'],
     ['agent'],
   ])
   const resync = parseWorkspaceEvent('{"version":1,"kind":"resync_required","sequence":"0"}')

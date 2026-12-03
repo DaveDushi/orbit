@@ -5,7 +5,10 @@ import { InfoTip } from '@/components/common/InfoTip'
 import { buttonVariants } from '@/components/ui/button'
 import { RowIcon, SettingsRow } from '@/features/settings/components/SettingsParts'
 
-const SOURCES = [{ name: 'Notion', description: 'Import pages and databases into Docs.', to: '/docs/import' }]
+const SOURCES = [
+  { name: 'Notion', description: 'Import pages and databases into Docs.', to: '/docs/import' },
+  { name: 'CSV', description: 'Create a Docs database from a .csv file.', to: '/docs/import/csv' },
+]
 
 /** Where to bring data into the workspace from other tools. */
 export function ImportPage() {

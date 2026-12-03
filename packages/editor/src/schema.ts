@@ -21,6 +21,7 @@ import {
 } from '@blocknote/react'
 import { createElement } from 'react'
 import { codeBlockSpec, type CodeBlockOptions } from './codeHighlight'
+import { isolateEvents } from './isolation'
 import { proxiedImageUrl } from './outsideUrl'
 
 /** Media blocks without page-file support: video and audio stay out (images and files upload as page files). */
@@ -83,6 +84,20 @@ const driveFileBlockConfig = {
 } as const
 
 /**
+ * A database shown inside the page: its rows, views and toolbar. `databaseId` is the database page. `linkId` empty
+ * shows the database's own views (an inline database); otherwise it is a `database_links` id whose views belong to
+ * this block only (a linked view). The host draws its UI inside an `ISOLATED_ATTR` root.
+ */
+const databaseBlockConfig = {
+  type: 'database',
+  propSchema: {
+    databaseId: { default: '' },
+    linkId: { default: '' },
+  },
+  content: 'none',
+} as const
+
+/**
  * A Notion-style callout: an emoji next to rich text, in a rounded colored box; nested blocks sit inside the box.
  * `backgroundColor`/`textColor` are BlockNote color names.
  */
@@ -119,6 +134,7 @@ type FileBlockConfig = (typeof baseBlockSpecs)['file']['config']
 type FileImplementation = ReactCustomBlockImplementation<FileBlockConfig>
 type PageBlockImplementation = ReactCustomBlockImplementation<typeof pageBlockConfig>
 type DriveFileImplementation = ReactCustomBlockImplementation<typeof driveFileBlockConfig>
+type DatabaseBlockImplementation = ReactCustomBlockImplementation<typeof databaseBlockConfig>
 type CalloutImplementation = ReactCustomBlockImplementation<typeof calloutBlockConfig>
 type MentionImplementation = ReactInlineContentImplementation<typeof mentionConfig, StyleSchemaFromSpecs<typeof defaultStyleSpecs>>
 type MathImplementation = ReactInlineContentImplementation<typeof mathConfig, StyleSchemaFromSpecs<typeof defaultStyleSpecs>>
@@ -127,6 +143,7 @@ type MathImplementation = ReactInlineContentImplementation<typeof mathConfig, St
 export interface EditorViews {
   page: { render: PageBlockImplementation['render']; toExternalHTML?: PageBlockImplementation['toExternalHTML'] }
   driveFile: { render: DriveFileImplementation['render']; toExternalHTML?: DriveFileImplementation['toExternalHTML'] }
+  database: { render: DatabaseBlockImplementation['render']; toExternalHTML?: DatabaseBlockImplementation['toExternalHTML'] }
   callout: { render: CalloutImplementation['render']; toExternalHTML?: CalloutImplementation['toExternalHTML'] }
   mention: { render: MentionImplementation['render'] }
   math: { render: MathImplementation['render'] }
@@ -164,6 +181,7 @@ export function createEditorSchemas(views: EditorViews) {
       codeBlock,
       page: createReactBlockSpec(pageBlockConfig, views.page)(),
       driveFile: createReactBlockSpec(driveFileBlockConfig, views.driveFile)(),
+      database: isolateEvents(createReactBlockSpec(databaseBlockConfig, views.database)()),
       callout: callout(),
     },
     inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
@@ -171,7 +189,7 @@ export function createEditorSchemas(views: EditorViews) {
 
   /**
    * Task descriptions and comments: the page editor's blocks without `page` (a link to a docs page is a plain link
-   * there) and `driveFile`. The server's converter shares the page schema; its task sanitizer drops both.
+   * there), `driveFile` and `database`. The server's converter shares the page schema; its task sanitizer drops them.
    */
   const taskEditorSchema = BlockNoteSchema.create({
     blockSpecs: {

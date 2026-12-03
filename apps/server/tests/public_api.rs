@@ -728,6 +728,7 @@ async fn docs_need_their_scope_and_a_personal_token_and_unserved_paths_are_not_f
             f.workspace,
             f.user,
             CreatePage {
+                kind: orbit_server::repositories::pages::PageKind::Page,
                 parent_id: None,
                 space: SpaceRequest::default(),
                 title: "Runbook".into(),
@@ -973,6 +974,7 @@ async fn doc_moves_trash_and_versions_do_not_reach_another_members_private_doc()
             f.workspace,
             member,
             CreatePage {
+                kind: orbit_server::repositories::pages::PageKind::Page,
                 parent_id: None,
                 space: SpaceRequest {
                     private: Some(true),
@@ -997,7 +999,11 @@ async fn doc_moves_trash_and_versions_do_not_reach_another_members_private_doc()
             format!("/docs/{id}/move"),
             Some(json!({"expected_version": version, "parent_id": null, "private": false})),
         ),
-        ("DELETE", format!("/docs/{id}?expected_version={version}"), None),
+        (
+            "DELETE",
+            format!("/docs/{id}?expected_version={version}"),
+            None,
+        ),
         ("GET", format!("/docs/{id}/versions"), None),
     ] {
         let (code, problem) = f.call(Some(&writer), method, &path, body).await;
@@ -2771,6 +2777,7 @@ async fn doc_markdown_names_visible_sub_pages_and_hides_the_others() {
             f.workspace,
             member,
             CreatePage {
+                kind: orbit_server::repositories::pages::PageKind::Page,
                 parent_id: None,
                 space: SpaceRequest {
                     private: Some(true),

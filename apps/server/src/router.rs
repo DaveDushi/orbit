@@ -13,6 +13,7 @@ use crate::attachment_routes::{AttachmentState, attachment_router};
 use crate::auth_routes::{AuthState, auth_router};
 use crate::backup_item_routes::{BackupItemState, backup_item_router};
 use crate::chat_routes::{ChatState, chat_router};
+use crate::database_routes::{DatabaseState, database_router};
 use crate::export_routes::{ExportState, export_router};
 use crate::import_routes::{ImportState, import_router};
 use crate::integration_routes::{IntegrationState, integration_router};
@@ -91,6 +92,10 @@ pub fn production_router(
         .merge(label_rules)
         .merge(crate::support_routes::support_router(api.support))
         .merge(page_router(api.pages))
+        .merge(database_router(DatabaseState::new(
+            std::sync::Arc::clone(&identity),
+            cookie_mode,
+        )))
         .merge(page_file_router(api.page_files))
         .merge(crate::page_drive_routes::page_drive_router(
             api.drive.clone(),

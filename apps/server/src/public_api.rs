@@ -159,6 +159,17 @@ pub fn router(state: PublicApiState) -> Router {
         .route("/docs/{page_id}/move", post(move_doc))
         .route("/docs/{page_id}/versions", get(doc_versions))
         .route("/docs/{page_id}/versions/{version_id}", get(doc_version))
+        .route("/docs/{page_id}/database", get(databases::database))
+        .route(
+            "/docs/{page_id}/database/query",
+            post(databases::query_database),
+        )
+        .route("/docs/{page_id}/rows", post(databases::create_row))
+        .route("/docs/{page_id}/rows/trash", post(databases::trash_rows))
+        .route(
+            "/docs/{page_id}/rows/{row_id}",
+            patch(databases::update_row),
+        )
         .route("/chat/conversations", get(chat::conversations))
         .route(
             "/chat/conversations/{conversation_id}/messages",
@@ -395,6 +406,7 @@ impl Responder {
             TokenApiError::Internal(_) => Problem::internal(&self.request_id, &self.instance),
             TokenApiError::Task(error) => self.task_problem(error),
             TokenApiError::Page(error) => self.page_problem(error),
+            TokenApiError::Database(error) => self.database_problem(error),
         };
         with_cause(problem_response(problem), cause)
     }
@@ -1139,6 +1151,7 @@ macro_rules! path_id {
 pub(crate) mod chat;
 pub(crate) mod comments;
 pub(crate) mod context;
+pub(crate) mod databases;
 pub(crate) mod doc_actions;
 pub(crate) mod files;
 mod idempotency;

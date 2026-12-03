@@ -50,7 +50,7 @@ pub const MAX_CHANNELS: usize = 100;
 /// The default agent's tools, by group, as the sidecar names them (`apps/agent/src/tools.ts`,
 /// `media.ts`, `agent-sandbox.ts`; `apps/agent/test/profiles.test.ts` keeps both lists the same). `true`: the tool
 /// writes or posts.
-pub const TOOL_CATALOG: [(&str, &str, bool); 62] = [
+pub const TOOL_CATALOG: [(&str, &str, bool); 65] = [
     ("list_projects", "Tasks", false),
     ("search_tasks", "Tasks", false),
     ("get_task", "Tasks", false),
@@ -77,6 +77,9 @@ pub const TOOL_CATALOG: [(&str, &str, bool); 62] = [
     ("insert_drive_file", "Docs", true),
     ("replace_drive_file", "Docs", true),
     ("remove_drive_file", "Docs", true),
+    ("read_database", "Docs", false),
+    ("add_database_row", "Docs", true),
+    ("update_database_row", "Docs", true),
     ("move_to_trash", "Trash", true),
     ("read_messages", "Chat", false),
     ("search_messages", "Chat", false),
@@ -244,6 +247,15 @@ pub fn route_need(method: &Method, rest: &str) -> RouteNeed {
         }
         ["pages", _, "files", _, "content"] if method == Method::PUT => {
             RouteNeed::Any(&["write_file"])
+        }
+        // Databases by names (`crate::database_routes::agent`); no tool edits their schema.
+        ["databases", _, "schema"] if get => RouteNeed::Any(&["read_database"]),
+        ["databases", _, "query"] if method == Method::POST => RouteNeed::Any(&["read_database"]),
+        ["databases", _, "agent-rows"] if method == Method::POST => {
+            RouteNeed::Any(&["add_database_row"])
+        }
+        ["databases", _, "agent-rows", _] if method == Method::PATCH => {
+            RouteNeed::Any(&["update_database_row"])
         }
         ["chat", "conversations"] if get => RouteNeed::Any(CONVERSATION_LIST_TOOLS),
         ["chat", "conversations", _, "messages"] if get => RouteNeed::Any(&["read_messages"]),
@@ -2000,7 +2012,44 @@ mod tests {
         assert!(checked_tools(&tools(&["delete_everything"])).is_err());
         assert!(checked_tools(&tools(&[""])).is_err());
         assert_eq!(checked_tools(&[]), Ok(Vec::new()));
-        assert_eq!(tool_catalog().count(), 62);
+        assert_eq!(tool_catalog().count(), 65);
+    }
+
+    #[test]
+    fn database_routes_open_only_for_the_database_tools() {
+        let reader = tools(&["read_database"]);
+        assert!(tools_allow(&reader, &Method::GET, "databases/abc/schema"));
+        assert!(tools_allow(&reader, &Method::POST, "databases/abc/query"));
+        assert!(!tools_allow(
+            &reader,
+            &Method::POST,
+            "databases/abc/agent-rows"
+        ));
+        assert!(!tools_allow(&reader, &Method::GET, "databases/abc"));
+        let writer = tools(&["add_database_row", "update_database_row"]);
+        assert!(tools_allow(
+            &writer,
+            &Method::POST,
+            "databases/abc/agent-rows"
+        ));
+        assert!(tools_allow(
+            &writer,
+            &Method::PATCH,
+            "databases/abc/agent-rows/def"
+        ));
+        assert!(!tools_allow(&writer, &Method::POST, "databases/abc/query"));
+        // no tool edits a schema or uses the id-based routes of the web app
+        for (method, rest) in [
+            (Method::POST, "databases/abc/properties"),
+            (Method::PATCH, "databases/abc/views/def"),
+            (Method::PATCH, "databases/abc/rows/def/values"),
+            (Method::POST, "databases/abc/rows"),
+        ] {
+            assert!(
+                !tools_allow(&reader, &method, rest) && !tools_allow(&writer, &method, rest),
+                "{method} {rest}"
+            );
+        }
     }
 
     #[test]

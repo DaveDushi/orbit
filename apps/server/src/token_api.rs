@@ -44,6 +44,7 @@ use crate::repositories::workspaces::{WorkspaceError, WorkspaceRepository};
 
 mod comments;
 mod context;
+mod databases;
 mod doc_actions;
 mod files;
 mod notifications;
@@ -56,6 +57,7 @@ mod views;
 
 pub use comments::{DocComment, DocThread, Person};
 pub use context::{TaskActivity, TeamspaceView};
+pub use databases::{DatabaseRowPatch, NewDatabaseRow};
 pub use files::{
     FileDownload, MAX_INLINE_DOWNLOAD_BYTES, TokenFile, TokenPageFile, too_large, upload_error,
 };
@@ -98,6 +100,8 @@ pub enum TokenApiError {
     },
     Task(TaskError),
     Page(PageError),
+    /// A database refusal other than not found (see `databases`).
+    Database(crate::repositories::databases::DatabaseError),
     /// Why it failed, for the server log; clients do not see it.
     Internal(String),
 }
@@ -480,6 +484,10 @@ pub struct DocView {
     pub page: PageRecord,
     /// The content as GitHub-flavored Markdown, the format that doc writes take.
     pub markdown: String,
+    /// A row of a database: its values, as `POST /docs/{page_id}/database/query` shows them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    pub values: Option<std::collections::BTreeMap<String, Value>>,
 }
 
 /// A stored version of a doc: its title, icon and content as they were.
@@ -524,12 +532,15 @@ impl LinkResolver for DocLinks {
     }
 }
 
-/// The ids in the `page` blocks of `blocks`, nested blocks included.
+/// The ids in the `page` and `database` blocks of `blocks`, nested blocks included.
 fn linked_pages(blocks: &[Value], ids: &mut HashSet<String>) {
     for block in blocks {
-        if block["type"] == "page"
-            && let Some(id) = block["props"]["pageId"].as_str()
-        {
+        let target = match block["type"].as_str() {
+            Some("page") => block["props"]["pageId"].as_str(),
+            Some("database") => block["props"]["databaseId"].as_str(),
+            _ => None,
+        };
+        if let Some(id) = target {
             ids.insert(id.to_owned());
         }
         if let Some(children) = block["children"].as_array() {
@@ -1512,8 +1523,13 @@ impl Authorized<'_> {
 
     async fn doc_view(&self, pages: &PageRepository, mut page: PageRecord) -> Result<DocView> {
         let markdown = self.markdown(pages, &page.content).await?;
+        let values = self.row_values(&page).await?;
         page.version = revision(page.version, page.updated_at);
-        Ok(DocView { page, markdown })
+        Ok(DocView {
+            page,
+            markdown,
+            values,
+        })
     }
 
     /// `blocks` as Markdown, with the links of [`Self::doc_links`].
@@ -1549,6 +1565,26 @@ impl Authorized<'_> {
                 });
                 if on_card && linked.contains(&id) {
                     titles.insert(id, summary.title);
+                }
+            }
+            // Database rows and their sub-pages are not in the tree: look each one up with the
+            // same checks (upstream 261e139b).
+            for id in &linked {
+                let Ok(page_id) = id.parse::<Id>() else {
+                    continue;
+                };
+                if titles.contains_key(id) {
+                    continue;
+                }
+                let Ok(page) = pages.get_page(p.workspace_id, page_id, p.actor_id).await else {
+                    continue;
+                };
+                let on_card = allowed.as_ref().is_none_or(|allowed| {
+                    page.teamspace_id
+                        .is_some_and(|space| allowed.contains(&space))
+                });
+                if on_card && page.deleted_at.is_none() {
+                    titles.insert(id.clone(), page.title);
                 }
             }
         }
@@ -1615,6 +1651,7 @@ impl Authorized<'_> {
                 p.workspace_id,
                 p.actor_id,
                 CreatePage {
+                    kind: crate::repositories::pages::PageKind::Page,
                     parent_id: input.parent_id,
                     space: SpaceRequest {
                         teamspace_id: input.teamspace_id,
@@ -1754,7 +1791,7 @@ impl Authorized<'_> {
                 TimestampMillis::now(),
             )
             .await?;
-        self.doc_view(pages, moved).await
+        self.doc_view(pages, moved.page).await
     }
 
     /// The history of a doc, newest first, without content.

@@ -284,6 +284,7 @@ impl Fixture {
                 self.workspace,
                 actor,
                 CreatePage {
+                    kind: orbit_server::repositories::pages::PageKind::Page,
                     parent_id: parent,
                     space: SpaceRequest {
                         teamspace_id: None,
@@ -545,6 +546,8 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         "list_recent_docs",
         "list_favorite_docs",
         "download_doc_file",
+        "get_database",
+        "query_database",
     ] {
         all.push((name, Some(DocsRead), read));
     }
@@ -562,6 +565,8 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("duplicate_doc", write),
         ("restore_doc_version", destroy),
         ("upload_doc_file", write),
+        ("create_database_row", write),
+        ("update_database_row", destroy),
     ] {
         all.push((name, Some(DocsWrite), kind));
     }
@@ -571,6 +576,7 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("set_doc_lock", destroy),
         ("delete_doc_comment", destroy),
         ("delete_doc_thread", destroy),
+        ("trash_database_rows", destroy),
     ] {
         all.push((name, Some(DocsManage), kind));
     }
@@ -683,6 +689,8 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
                 "public_list_recent_docs",
                 "public_list_favorite_docs",
                 "public_download_doc_file",
+                "public_get_database",
+                "public_query_database",
             ],
         ),
         (
@@ -690,6 +698,9 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
             vec![
                 "public_create_doc",
                 "public_update_doc",
+                "public_create_database_row",
+                "public_update_database_row",
+                "public_trash_database_rows",
                 // As before: the REST move and trash of a doc need `docs:write`.
                 "public_move_doc",
                 "public_delete_doc",
@@ -2560,6 +2571,7 @@ async fn ids_of_another_workspace_are_unknown() {
             elsewhere,
             f.owner,
             CreatePage {
+                kind: orbit_server::repositories::pages::PageKind::Page,
                 parent_id: None,
                 space: SpaceRequest {
                     teamspace_id: None,

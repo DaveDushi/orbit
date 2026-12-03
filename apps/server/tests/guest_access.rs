@@ -187,6 +187,9 @@ impl Records {
         let key = match name {
             "comment_id" if path.contains("/pages/") => "page_comment_id",
             "message_id" if path.contains("/support/") => "support_message_id",
+            "view_id" if path.contains("/forms/") => "form_view_id",
+            "view_id" if path.contains("/databases/") => "database_view_id",
+            "property_id" if path.contains("/press/") => "button_property_id",
             "user_id" if path.contains("/project-grants") => "grantee_id",
             "user_id" | "user_ids" | "member_ids" | "assignee_ids" | "mentioned_user_ids" => {
                 "user_id"
@@ -423,6 +426,18 @@ fn body_for(operation: &str, records: &Records) -> Option<Value> {
     }]);
     Some(match operation {
         "create_comment" => json!({"body": "guest sweep"}),
+        "create_database_from_csv" => json!({
+            "title": "Sweep", "title_column": 0, "columns": [{"name": "Name", "target": "skip"}],
+            "rows": [["a"]], "dry_run": true
+        }),
+        "create_database_property" => json!({"name": "Sweep", "type": "text"}),
+        "update_agent_row" => json!({"values": {"Tags": null}}),
+        "import_database_csv" => json!({
+            "columns": [{"name": "Name", "target": {"property_id": id("title_property_id")}}],
+            "rows": [["a"]], "dry_run": true
+        }),
+        "move_database_row" => json!({"after_row_id": null}),
+        "submit_database_form" => json!({"answers": {id("title_property_id"): "Sweep"}}),
         "update_comment" => json!({"body": "guest sweep", "expected_version": 0}),
         "create_page_thread" | "create_page_comment" | "update_page_comment" => {
             json!({"body": rich})
@@ -713,6 +728,92 @@ async fn a_guest_reaches_only_chat() {
             )
             .await,
     );
+    let database = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/pages"),
+                json!({"title": "Secret database", "teamspace_id": teamspace, "kind": "database"}),
+            )
+            .await,
+    );
+    let detail = server
+        .ok(
+            &owner,
+            "GET",
+            &format!("{base}/databases/{database}"),
+            Value::Null,
+        )
+        .await;
+    let database_view = id_of(&detail["views"][0]);
+    let tags = id_of(
+        detail["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|property| property["type"] == "multi_select")
+            .unwrap(),
+    );
+    let title_property = id_of(
+        detail["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|property| property["type"] == "title")
+            .unwrap(),
+    );
+    let row = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/databases/{database}/rows"),
+                json!({"title": "Secret row"}),
+            )
+            .await,
+    );
+    let button = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/databases/{database}/properties"),
+                json!({"name": "Go", "type": "button", "config": {"label": "Go", "actions": []}}),
+            )
+            .await,
+    );
+    let form_view = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/databases/{database}/views"),
+                json!({"name": "Secret form", "type": "form"}),
+            )
+            .await,
+    );
+    let link = server
+        .ok(
+            &owner,
+            "POST",
+            &format!("{base}/databases/{database}/links"),
+            json!({"host_page_id": page}),
+        )
+        .await["link"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let template = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/databases/{database}/templates"),
+                json!({"name": "Secret template"}),
+            )
+            .await,
+    );
     let thread = server
         .ok(
             &owner,
@@ -985,7 +1086,17 @@ async fn a_guest_reaches_only_chat() {
             ("cycle_id", cycle),
             ("teamspace_id", teamspace),
             ("page_id", page.clone()),
-            ("parent_id", page),
+            ("parent_id", page.clone()),
+            ("database_id", database),
+            ("database_view_id", database_view),
+            ("property_id", tags),
+            ("title_property_id", title_property),
+            ("button_property_id", button),
+            ("form_view_id", form_view),
+            ("row_id", row),
+            ("link_id", link),
+            ("template_id", template),
+            ("host_page_id", page),
             ("thread_id", thread["id"].as_str().unwrap().to_owned()),
             (
                 "page_comment_id",
