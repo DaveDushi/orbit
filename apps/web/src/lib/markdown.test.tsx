@@ -119,7 +119,8 @@ test('a URL in angle brackets stays text in code and after a backslash; an image
   expect(view.container.querySelector('code')?.textContent).toBe('<https://x.com>')
   expect(view.getAllByRole('link').map((link) => link.textContent)).toEqual(['https://y.com'])
   expect(view.container.textContent).toBe('<https://x.com> <https://y.com> ')
-  expect(view.getByRole('img').getAttribute('src')).toBe('https://z.com/i.png')
+  // An outside image loads through Orbit's image proxy (the other server does not see the reader).
+  expect(view.getByRole('img').getAttribute('src')).toBe('/api/v1/image?u=https%3A%2F%2Fz.com%2Fi.png')
 })
 
 test('a link to this app in angle brackets is a plain link, also when the host draws chips', () => {

@@ -46,7 +46,7 @@ JSON in the `payload` field.
 
 | Field | Type | Rules |
 |---|---|---|
-| `text` | string | The message, in Slack mrkdwn or Markdown. A longer text than 4000 characters is cut. Required without `blocks` and `attachments`; with them, it is the plain text for notifications, quotes and search, and Orbit makes it from them if you leave it out. |
+| `text` | string | The message, in Slack mrkdwn or Markdown. A text longer than the chat message limit (Admin → Limits, 20,000 characters by default) is cut. Required without `blocks` and `attachments`; with them, it is the plain text for notifications, quotes and search, and Orbit makes it from them if you leave it out. |
 | `mrkdwn` | boolean | `false` shows `text` as it is, with no formatting. Links and mentions still work. |
 | `blocks` | array | Block Kit blocks that show in place of `text`. See [Blocks](#blocks). |
 | `attachments` | array | Legacy attachments. See [Attachments](#attachments). |

@@ -1300,6 +1300,49 @@ async fn a_scheduled_message_posts_once_as_its_author_and_cancel_works() {
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // The body follows the chat message limit (Admin → Limits): over the old 4,000 by default, never over the limit.
+    let long = fixture
+        .ok(
+            &member,
+            "POST",
+            "/scheduled-messages",
+            Some(schedule(&"a".repeat(5000), &soon)),
+        )
+        .await;
+    sqlx::query("UPDATE instance_settings SET chat_message_max_chars = 100 WHERE id = 1")
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    let (status, _) = fixture
+        .api(
+            &member,
+            "POST",
+            "/scheduled-messages",
+            Some(schedule(&"a".repeat(101), &soon)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = fixture
+        .api(
+            &member,
+            "PATCH",
+            &format!("/scheduled-messages/{}", long["id"].as_str().unwrap()),
+            Some(json!({ "body": "a".repeat(101) })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    fixture
+        .ok(
+            &member,
+            "DELETE",
+            &format!("/scheduled-messages/{}", long["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    sqlx::query("UPDATE instance_settings SET chat_message_max_chars = 20000 WHERE id = 1")
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
 
     fixture
         .ok(

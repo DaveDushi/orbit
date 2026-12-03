@@ -581,6 +581,26 @@ async fn every_tool_family_keeps_to_the_card() {
         .tool(&token, "list_messages", json!({"conversation_id": on_card}))
         .await;
     assert!(read.to_string().contains("hello inside"));
+    // A message over the chat message limit (Admin → Limits, 20,000 by default) names the limit; 5,000 fit.
+    let long = fixture
+        .tool(
+            &token,
+            "send_message",
+            json!({"conversation_id": on_card, "text": "x".repeat(20_001)}),
+        )
+        .await;
+    assert!(
+        not_available(&long) && long.to_string().contains("at most 20000 characters"),
+        "{long}"
+    );
+    let fits = fixture
+        .tool(
+            &token,
+            "send_message",
+            json!({"conversation_id": on_card, "text": "y".repeat(5000)}),
+        )
+        .await;
+    assert!(!not_available(&fits), "{fits}");
     for (name, args) in [
         ("list_messages", json!({"conversation_id": off_card})),
         ("get_thread", json!({"message_id": outside})),

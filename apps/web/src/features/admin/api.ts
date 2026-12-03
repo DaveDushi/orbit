@@ -2,7 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { apiClient } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { changeUserEmail, createBackup, createRecoveryLink, deleteBackup, getInstanceSettings, getJobLimits, saveJobLimits, listAdminUsers, listBackupItems, listBackups, listBackupWorkspaces, restoreBackupItem, listGlobalAudit, removeS3, removeSmtp, resetTwoFactor, saveLimits, saveS3, saveStorageOptions, setInstanceAdmin, startImageCompression, saveSmtp, sendTestEmail, setAccountSuspension, setRegistration } from '@orbit/api/generated/sdk.gen'
-import type { BackupItemKind, InstanceSettingsView, JobLimitsBody, LimitsView, S3Body, SmtpBody, StorageOptionsBody } from '@orbit/api/generated/types.gen'
+import type { BackupItemKind, InstanceSettingsView, JobLimitsBody, LimitsBody, S3Body, SmtpBody, StorageOptionsBody } from '@orbit/api/generated/types.gen'
 
 /** Accounts on this instance in cursor pages; `search` matches part of the name or email. Admins only. */
 export function useAdminUsers(search: string) {
@@ -249,7 +249,7 @@ export function useSaveStorageOptions() {
 }
 
 export function useSaveLimits() {
-  return useSettingsWrite(async (body: LimitsView) => {
+  return useSettingsWrite(async (body: LimitsBody) => {
     const { data } = await saveLimits({ client: apiClient, throwOnError: true, body })
     return data
   })

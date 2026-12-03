@@ -1602,6 +1602,8 @@ struct AuthOptions {
     passkeys_enabled: bool,
     /// Orbit Cloud: workspaces need a subscription (Settings → Billing) to be writable.
     billing_enabled: bool,
+    /// The most characters a chat message can have (Admin → Limits).
+    chat_message_max_chars: u32,
 }
 
 /// What the sign-in pages offer. Public.
@@ -1611,15 +1613,19 @@ async fn auth_options(
     request_id: Option<Extension<RequestId>>,
 ) -> Result<Json<AuthOptions>, ApiError> {
     let email_enabled = state.mailer().await.is_some();
-    let settings = InstanceSettingsRepository::new(state.repository.database().clone())
-        .get()
-        .await
-        .map_err(|error| ApiError::internal("/api/v1/auth/options", request_id.as_ref()).cause(error))?;
+    let repository = InstanceSettingsRepository::new(state.repository.database().clone());
+    let settings = repository.get().await.map_err(|error| {
+        ApiError::internal("/api/v1/auth/options", request_id.as_ref()).cause(error)
+    })?;
+    let limits = repository.limits().await.map_err(|error| {
+        ApiError::internal("/api/v1/auth/options", request_id.as_ref()).cause(error)
+    })?;
     Ok(Json(AuthOptions {
         registration_open: email_enabled && settings.registration_open,
         email_enabled,
         passkeys_enabled: state.webauthn.is_some(),
         billing_enabled: state.billing_enabled,
+        chat_message_max_chars: limits.chat_message_max_chars,
     }))
 }
 

@@ -1,4 +1,5 @@
 import { useState, type ComponentProps } from 'react'
+import { proxiedImageUrl } from '@orbit/editor/outsideUrl'
 import { Heart, Message as Replies, Play, Repeat } from 'reicon-react'
 import { useLinkPreview } from '../../api/queries'
 import type { LinkPreview } from '../../api/types'
@@ -10,7 +11,7 @@ const POSTED = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeri
 function EmbedImage({ src, className, ...props }: Omit<ComponentProps<'img'>, 'alt'>) {
   const [failed, setFailed] = useState(false)
   if (!src || failed) return null
-  return <img src={src} alt="" referrerPolicy="no-referrer" className={className} onError={() => setFailed(true)} {...props} />
+  return <img src={proxiedImageUrl(src, window.location.origin)} alt="" referrerPolicy="no-referrer" className={className} onError={() => setFailed(true)} {...props} />
 }
 
 /** The mark of a video on its poster. */
@@ -71,7 +72,7 @@ function PostVideo({ preview }: { preview: LinkPreview }) {
           allow="autoplay; fullscreen; picture-in-picture"
           allowFullScreen
           className="size-full border-0"
-          srcDoc={`<!doctype html><html style="height:100%"><head><meta name="referrer" content="no-referrer"></head><body style="height:100%;margin:0;overflow:hidden;background:#000"><video src="${escapeAttribute(preview.videoUrl ?? '')}" poster="${escapeAttribute(preview.imageUrl ?? '')}" controls autoplay playsinline style="display:block;width:100%;height:100%"></video></body></html>`}
+          srcDoc={`<!doctype html><html style="height:100%"><head><meta name="referrer" content="no-referrer"></head><body style="height:100%;margin:0;overflow:hidden;background:#000"><video src="${escapeAttribute(preview.videoUrl ?? '')}" controls autoplay playsinline style="display:block;width:100%;height:100%"></video></body></html>`}
         />
       ) : (
         <button type="button" aria-label="Play video" className="group/play relative block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset" onClick={() => setPlaying(true)}>

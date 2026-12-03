@@ -1,5 +1,6 @@
 import type { ActionElement, AttachmentBlock, ContextElement, MessageBlock } from '@orbit/api/generated/types.gen'
 import { createContext, useContext, useEffect, useState } from 'react'
+import { proxiedImageUrl } from '@orbit/editor/outsideUrl'
 import { toast } from 'sonner'
 import { buttonVariants } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -43,7 +44,7 @@ function ContextLine({ elements, id }: { elements: ContextElement[]; id: string 
         element.type === 'image' ? (
           <img
             key={index}
-            src={element.image_url}
+            src={proxiedImageUrl(element.image_url, window.location.origin)}
             alt={element.alt_text}
             title={element.alt_text}
             referrerPolicy="no-referrer"
@@ -87,7 +88,7 @@ function AttachmentBox({ attachment, id }: { attachment: AttachmentBlock; id: st
             <div className="grid min-w-0 flex-1 gap-1">
               {author_name ? (
                 <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-                  {author_icon ? <img src={author_icon} alt="" referrerPolicy="no-referrer" className="size-4 rounded-sm object-cover" /> : null}
+                  {author_icon ? <img src={proxiedImageUrl(author_icon, window.location.origin)} alt="" referrerPolicy="no-referrer" className="size-4 rounded-sm object-cover" /> : null}
                   {author_link ? (
                     <ExternalLink href={author_link} className="truncate hover:underline">
                       {author_name}
@@ -105,7 +106,7 @@ function AttachmentBox({ attachment, id }: { attachment: AttachmentBlock; id: st
               {attachment.text ? <Markdown text={attachment.text} id={`${id}-text`} /> : null}
             </div>
             {attachment.thumb_url ? (
-              <img src={attachment.thumb_url} alt="" referrerPolicy="no-referrer" className="size-16 shrink-0 rounded-md object-cover" />
+              <img src={proxiedImageUrl(attachment.thumb_url, window.location.origin)} alt="" referrerPolicy="no-referrer" className="size-16 shrink-0 rounded-md object-cover" />
             ) : null}
           </div>
           {attachment.fields && attachment.fields.length > 0 ? (
@@ -120,7 +121,7 @@ function AttachmentBox({ attachment, id }: { attachment: AttachmentBlock; id: st
           ) : null}
           {attachment.image_url ? (
             <img
-              src={attachment.image_url}
+              src={proxiedImageUrl(attachment.image_url, window.location.origin)}
               alt=""
               referrerPolicy="no-referrer"
               className="max-h-[360px] max-w-full justify-self-start rounded-md border object-contain"
@@ -128,7 +129,7 @@ function AttachmentBox({ attachment, id }: { attachment: AttachmentBlock; id: st
           ) : null}
           {footer || ts ? (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {footer_icon ? <img src={footer_icon} alt="" referrerPolicy="no-referrer" className="size-4 rounded-sm object-cover" /> : null}
+              {footer_icon ? <img src={proxiedImageUrl(footer_icon, window.location.origin)} alt="" referrerPolicy="no-referrer" className="size-4 rounded-sm object-cover" /> : null}
               {footer ? <Markdown text={footer} id={`${id}-foot`} className="min-w-0 wrap-anywhere [&>p]:inline" /> : null}
               {footer && ts ? <span aria-hidden="true">·</span> : null}
               {ts ? <time dateTime={new Date(ts * 1000).toISOString()}>{fullTimestamp(ts * 1000)}</time> : null}
@@ -235,7 +236,7 @@ function Block({ block, id }: { block: MessageBlock; id: string }) {
             </figcaption>
           ) : null}
           <img
-            src={block.image_url}
+            src={proxiedImageUrl(block.image_url, window.location.origin)}
             alt={block.alt_text}
             title={block.alt_text}
             referrerPolicy="no-referrer"

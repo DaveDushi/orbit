@@ -10,6 +10,8 @@ use thiserror::Error;
 use utoipa::ToSchema;
 
 use crate::audit::{self, AuditOutcome};
+use crate::image_proxy;
+use crate::repositories::chat::{MESSAGE_MAX_CHARS_CEILING, MESSAGE_MAX_CHARS_FLOOR};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -123,6 +125,10 @@ pub struct InstanceLimits {
     pub max_owned_workspaces: Option<u32>,
     /// Bytes of files one workspace may store.
     pub workspace_storage_quota_bytes: Option<u64>,
+    /// Outside images (1–256) that one server loads at once for the image proxy.
+    pub image_proxy_fetches: u32,
+    /// The most characters a new or edited chat message can have (100–40,000). Never unlimited.
+    pub chat_message_max_chars: u32,
 }
 
 /// What a save does with the stored SMTP password.
@@ -338,7 +344,8 @@ impl InstanceSettingsRepository {
 
     pub async fn limits(&self) -> Result<InstanceLimits, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT max_owned_workspaces, workspace_storage_quota_bytes FROM instance_settings WHERE id = 1",
+            "SELECT max_owned_workspaces, workspace_storage_quota_bytes, image_proxy_fetches, \
+             chat_message_max_chars FROM instance_settings WHERE id = 1",
         )
         .fetch_one(self.database.pool())
         .await?;
@@ -351,7 +358,23 @@ impl InstanceSettingsRepository {
             )
             .ok()
             .filter(|limit| *limit > 0),
+            image_proxy_fetches: u32::try_from(row.get::<i64, _>("image_proxy_fetches"))
+                .ok()
+                .filter(|fetches| (1..=image_proxy::MAX_FETCHES_LIMIT).contains(fetches))
+                .unwrap_or(image_proxy::DEFAULT_FETCHES),
+            chat_message_max_chars: u32::try_from(chat_limit(
+                row.get::<i64, _>("chat_message_max_chars"),
+            ))
+            .unwrap_or(u32::MAX),
         })
+    }
+
+    /// The most characters a new or edited chat message can have (Admin → Limits).
+    pub async fn chat_message_max_chars(&self) -> Result<usize, sqlx::Error> {
+        let row = sqlx::query("SELECT chat_message_max_chars FROM instance_settings WHERE id = 1")
+            .fetch_one(self.database.pool())
+            .await?;
+        Ok(chat_limit(row.get::<i64, _>("chat_message_max_chars")))
     }
 
     pub async fn save_limits(
@@ -368,10 +391,12 @@ impl InstanceSettingsRepository {
         let mut transaction = self.database.immediate_transaction().await?;
         sqlx::query(
             "UPDATE instance_settings SET max_owned_workspaces = $1, workspace_storage_quota_bytes = $2, \
-             updated_at = $3 WHERE id = 1",
+             image_proxy_fetches = $3, chat_message_max_chars = $4, updated_at = $5 WHERE id = 1",
         )
         .bind(max_owned_workspaces)
         .bind(storage_quota)
+        .bind(i64::from(limits.image_proxy_fetches))
+        .bind(i64::from(limits.chat_message_max_chars))
         .bind(now.as_millis())
         .execute(&mut *transaction)
         .await?;
@@ -386,6 +411,8 @@ impl InstanceSettingsRepository {
             serde_json::json!({
                 "max_owned_workspaces": max_owned_workspaces,
                 "workspace_storage_quota_bytes": storage_quota,
+                "image_proxy_fetches": limits.image_proxy_fetches,
+                "chat_message_max_chars": limits.chat_message_max_chars,
             }),
             now,
         )
@@ -623,4 +650,12 @@ impl InstanceSettingsRepository {
         .await?;
         transaction.commit().await
     }
+}
+
+/// A saved chat message limit, kept in the range an admin can set (the database CHECK allows no more than the
+/// ceiling, so a value past it could only make sends fail there).
+fn chat_limit(saved: i64) -> usize {
+    usize::try_from(saved)
+        .unwrap_or(0)
+        .clamp(MESSAGE_MAX_CHARS_FLOOR, MESSAGE_MAX_CHARS_CEILING)
 }

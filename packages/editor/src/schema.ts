@@ -1,14 +1,27 @@
 // The BlockNote schema of Orbit's page and task documents. Web and mobile build their editors from
 // `createEditorSchemas`: the block configs here decide the ProseMirror schema both bind to the same Y.Doc, and the
 // server's converter reads it (`apps/server/src/collab/blocknote-schema.json`). Hosts only choose how blocks look.
-import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs, defaultStyleSpecs, type BlockNoteEditor, type StyleSchemaFromSpecs } from '@blocknote/core'
+import {
+  BlockNoteSchema,
+  defaultBlockSpecs,
+  defaultInlineContentSpecs,
+  defaultStyleSpecs,
+  type BlockNoteEditor,
+  type createImageBlockConfig,
+  type StyleSchemaFromSpecs,
+} from '@blocknote/core'
 import {
   createReactBlockSpec,
   createReactInlineContentSpec,
+  ImageBlock,
+  ImageToExternalHTML,
   type ReactCustomBlockImplementation,
+  type ReactCustomBlockRenderProps,
   type ReactInlineContentImplementation,
 } from '@blocknote/react'
+import { createElement } from 'react'
 import { codeBlockSpec, type CodeBlockOptions } from './codeHighlight'
+import { proxiedImageUrl } from './outsideUrl'
 
 /** Media blocks without page-file support: video and audio stay out (images and files upload as page files). */
 export const REMOVED_BLOCK_TYPES = ['video', 'audio'] as const
@@ -25,6 +38,26 @@ export const CALLOUT_DEFAULT_BACKGROUND = 'gray'
 const baseBlockSpecs = Object.fromEntries(
   Object.entries(defaultBlockSpecs).filter(([type]) => !(REMOVED_BLOCK_TYPES as readonly string[]).includes(type)),
 ) as Omit<typeof defaultBlockSpecs, RemovedBlockType>
+
+/**
+ * BlockNote's image block, with an outside image loading through Orbit's image proxy, so its server does not see the
+ * reader. The URL is changed before BlockNote sees it: a `resolveFileUrl` would show the outside URL while it
+ * resolves. The stored URL stays as it is. Same props as BlockNote's block; only the view changes.
+ */
+function ProxiedImageBlock(props: ReactCustomBlockRenderProps<typeof createImageBlockConfig>) {
+  const url = proxiedImageUrl(props.block.props.url, window.location.origin)
+  if (url === props.block.props.url) return createElement(ImageBlock, props)
+  return createElement(ImageBlock, { ...props, block: { ...props.block, props: { ...props.block.props, url } } })
+}
+
+const imageBlock = baseBlockSpecs.image
+const proxiedImage = createReactBlockSpec(imageBlock.config, {
+  meta: imageBlock.implementation.meta,
+  parse: imageBlock.implementation.parse,
+  render: ProxiedImageBlock,
+  toExternalHTML: ImageToExternalHTML,
+  runsBefore: ['file'],
+})()
 
 /** A link to another page, rendered as a card. `pageId` is the target page id; the block has no inline content. */
 const pageBlockConfig = {
@@ -95,6 +128,7 @@ export function createEditorSchemas(views: EditorViews) {
   const pageEditorSchema = BlockNoteSchema.create({
     blockSpecs: {
       ...baseBlockSpecs,
+      image: proxiedImage,
       codeBlock,
       page: createReactBlockSpec(pageBlockConfig, views.page)(),
       driveFile: createReactBlockSpec(driveFileBlockConfig, views.driveFile)(),
@@ -110,6 +144,7 @@ export function createEditorSchemas(views: EditorViews) {
   const taskEditorSchema = BlockNoteSchema.create({
     blockSpecs: {
       ...baseBlockSpecs,
+      image: proxiedImage,
       codeBlock,
       callout: callout(),
     },

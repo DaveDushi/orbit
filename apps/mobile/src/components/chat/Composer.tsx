@@ -14,6 +14,7 @@ import { authorName, decodeMentions, newNonce, type Person, type ThreadPages, up
 import * as chat from '../../data/chat-api'
 import { encodeMentions, notifiesEveryone } from '../../data/mentions'
 import type { MessageRecord } from '../../data/orbit'
+import { useAuthOptions } from '../../hooks/account'
 import { confirmAction, showError } from '../../hooks/chat'
 
 import { canScheduleFrom } from '../../data/scheduled'
@@ -40,8 +41,8 @@ interface DraftFile {
   file: chat.ChatFileRecord | null
 }
 
-/** The server's limit for a message body. */
-const MESSAGE_MAX_LENGTH = 4000
+/** The message limit until the server says its own (Admin → Limits). */
+const DEFAULT_MESSAGE_MAX_LENGTH = 20_000
 /** `@channel` or `@here` asks first in a channel of this many members, as on the web. */
 const CONFIRM_FROM_MEMBERS = 6
 /** Unsent text per workspace, conversation and thread, while the app runs. */
@@ -62,6 +63,7 @@ type Mode = { kind: 'new'; replyTo: MessageRecord | null } | { kind: 'edit'; mes
  * the reply or edit target, and the messages on their way.
  */
 export function useComposer(conversationId: string, threadRootId: string | null, pageContext?: () => PageContext | null) {
+  const maxLength = useAuthOptions().data?.chat_message_max_chars ?? DEFAULT_MESSAGE_MAX_LENGTH
   const { client, workspaceId, user } = useOrbit()
   const queryClient = useQueryClient()
   const draftKey = `${workspaceId}:${conversationId}:${threadRootId ?? ''}`
@@ -131,7 +133,7 @@ export function useComposer(conversationId: string, threadRootId: string | null,
     const text = draft.trim()
     const body = encodeMentions(text, everybody, channels)
     if (!canSend) return
-    if (body.length > MESSAGE_MAX_LENGTH) return showError('Message too long', new Error(`A message has at most ${MESSAGE_MAX_LENGTH} characters.`))
+    if (body.length > maxLength) return showError('Message too long', new Error(`A message has at most ${maxLength} characters.`))
     if (mode.kind === 'edit') {
       const { message } = mode
       setDraft('')

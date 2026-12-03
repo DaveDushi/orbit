@@ -2650,10 +2650,41 @@ async fn an_account_owns_at_most_the_instance_limit_of_workspaces() {
     )
     .await;
     assert_eq!(saved.status(), StatusCode::OK);
+    // Omitted chat and image limits stay as they were (the defaults here).
     assert_eq!(
         response_json(saved).await["limits"],
-        json!({"max_owned_workspaces": 3, "workspace_storage_quota_bytes": null})
+        json!({
+            "max_owned_workspaces": 3,
+            "workspace_storage_quota_bytes": null,
+            "image_proxy_fetches": 32,
+            "chat_message_max_chars": 20000
+        })
     );
+    for outside in [
+        json!({"chat_message_max_chars": 99}),
+        json!({"chat_message_max_chars": 40_001}),
+        json!({"image_proxy_fetches": 0}),
+        json!({"image_proxy_fetches": 257}),
+    ] {
+        let mut body = json!({"max_owned_workspaces": 3});
+        body.as_object_mut()
+            .unwrap()
+            .extend(outside.as_object().unwrap().clone());
+        let invalid = save_limits(root_cookie.clone(), body).await;
+        assert_eq!(
+            invalid.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{outside}"
+        );
+    }
+    let saved = save_limits(
+        root_cookie.clone(),
+        json!({"max_owned_workspaces": 3, "chat_message_max_chars": 100, "image_proxy_fetches": 256}),
+    )
+    .await;
+    let limits = response_json(saved).await["limits"].clone();
+    assert_eq!(limits["chat_message_max_chars"], 100);
+    assert_eq!(limits["image_proxy_fetches"], 256);
     let (user_id, cookie) = create_user(&database, &identity, "tenant@example.com", "Tenant").await;
     let refused = save_limits(cookie.clone(), json!({"max_owned_workspaces": null})).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
