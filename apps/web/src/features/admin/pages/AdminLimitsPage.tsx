@@ -94,18 +94,12 @@ function LimitsCard({ limits }: { limits: LimitsView }) {
             <Input id="limit-storage" type="number" min={0} step="any" placeholder="No limit" value={storage} onChange={(event) => setStorage(event.target.value)} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="limit-chat-chars">Chat message length (characters)</FieldLabel>
+            <FieldLabel htmlFor="limit-chat-chars">Chat message length (characters) <InfoTip text={`The most characters a new or edited chat message can have: ${CHAT_CHARS_MIN}–${CHAT_CHARS_MAX}. Existing messages keep their text; a longer one must be shortened to be edited.`} /></FieldLabel>
             <Input id="limit-chat-chars" type="number" required min={CHAT_CHARS_MIN} max={CHAT_CHARS_MAX} step={1} value={chatChars} onChange={(event) => setChatChars(event.target.value)} />
-            <FieldDescription>
-              {`The most characters a new or edited chat message can have: ${CHAT_CHARS_MIN}–${CHAT_CHARS_MAX}. Existing messages keep their text; a longer one must be shortened to be edited.`}
-            </FieldDescription>
           </Field>
           <Field>
-            <FieldLabel htmlFor="limit-image-fetches">Outside images loaded at once per server</FieldLabel>
+            <FieldLabel htmlFor="limit-image-fetches">Outside images loaded at once per server <InfoTip text="Images from other servers load through Orbit, so those servers do not learn who reads them. More wait, up to 10 seconds; one user has at most 6 at once. Every server applies a change within a minute." /></FieldLabel>
             <Input id="limit-image-fetches" type="number" required min={1} max={IMAGE_FETCHES_MAX} step={1} value={imageFetches} onChange={(event) => setImageFetches(event.target.value)} />
-            <FieldDescription>
-              Images from other servers load through Orbit, so those servers do not learn who reads them. More wait, up to 10 seconds; one user has at most 6 at once. Every server applies a change within a minute.
-            </FieldDescription>
           </Field>
         </FieldGrid>
         <div className="mt-4 flex justify-end">
