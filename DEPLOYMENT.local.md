@@ -286,6 +286,93 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 3, 2026 upgrade: wave 2: agent presence, external agents' docs and Drive, image proxy and chat length limit, docs editor, web appearance, apps (3 migrations; creator backfill)
+
+`main` from `02fb1e34` (tag `pre-wave2-merge`; production `a07409aa` + its notes commit) to `6038156d` (six local `--no-ff`
+merges, approved by the user on 2026-12-03, "1a, 2a, 3b"; all six branches were cut from origin/main `ba0e2285`, before
+wave 1): `agent-presence` (`597a4f7f`) as `85e7530d` (the iPhone keeps main's `data/chat-presence.ts`; the branch's duplicate
+store was dropped); `external-agent-docs-drive` (`64e995a1`) as `b2894199`; `image-proxy-chat-limit` (`38502754`) as
+`7a6e4572`; `docs-editor` (15 commits, head `b1387871`) as `2a1f70e5`; `web-appearance-settings` (4 commits, head `844367e7`)
+as `bc7f83b4` (its px-to-rem rule re-run on 16 web files from main); `apps-improvements` (`f26208f4`) as `7c7a718e`; then
+`cafebe40` (rem on the Apps card), `3df249e6` (Admin → Limits help in InfoTips; `sdk.gen.ts` regenerated) and `6038156d`
+(What's new `## 2026-12-03`, 4 lines). Contract 398 paths / 524 operations. Migrations (SQLite + Postgres), all newer than
+production's last: `20261202180217_agent_usage_limits` (new table), `20261202205452_chat_message_max_chars.destructive` (the
+SQLite `CHECK (length(body) <= 4000)` of `chat_messages` and `scheduled_messages` edited in place to 40000 through
+`writable_schema`, no table rebuild; `instance_settings.chat_message_max_chars` 20000), `20261202205453_image_proxy_fetches`
+(`instance_settings.image_proxy_fetches` 32). Sidecar: `src` only (agent.ts, mock.ts, orbit.ts, prompt.ts, whats-new.md);
+`package.json`/lock unchanged, no `npm ci`. No env, nginx or gateway change. The collab converter version changed
+(docs-editor): each doc rebuilds its collab state once when it is first opened.
+
+Checks on the merged main (before the build): web `tsc -b` + build ok, lint 0 errors (58 warnings), `bun test src` 1779
+pass / 2 fail (the 2 known date-dependent TaskList bulk tests); mobile `tsc` ok, `bun test src` 387 pass / 0 fail, iOS
+`expo export` ok; `packages/api` tsc ok, 75 pass; `packages/editor` tsc ok, 25 pass; `apps/agent` tsc ok, `node --test`
+(Node 24) 131 pass / 0 fail / 40 skipped (sandbox broker tests need a test broker). Server, 30 suites of `it`
+(external_agents, chat_api, chat_live, chat_apps, agent_sandbox, agent_profiles, agent_api, agent_drive, oauth_api, mcp_api,
+mcp_drive_api, drive_api, home_layout_api, apps_api, scheduled_api, email_api, workspaces_api, openapi_contract, public_api,
+billing_api, export_markdown, markdown_import, markdown_merge, page_files_api, pages_api, collab_api, collab_convert,
+collab_reconcile, doc_markdown_writes, job_limits_api): SQLite 492 passed / 0 failed / 1 ignored; Postgres the same. Clippy
+`-p orbit-server --all-targets`: 0 errors, 9 warnings, all on lines older than the merges. Logs: `/root/ops/wave2/`.
+
+Deploy id `20261203T152054Z-1828396`. `orbit:6038156` (manifest
+`sha256:84cc8c7ede11db4b6910f2a776f550e81acb6c2c69824242e977732af65d862f`, label = the full commit; built 15:21 to 16:24 UTC,
+BuildKit 6 GiB, 0 OOM); `deploy/smoke.sh` passed. Hot dry run on a copy (`/root/ops/wave2/dryrun.sh`; netns, S3 cleared,
+copy deleted after): source schema 20261202143046 (136 rows), 197 tables, 30,530 rows, 2,466 chat messages (longest 3,868
+characters); applied 3 then 0 (0.33 s with binary start; `20261202205452` alone 0.016 s on the 24 MB copy), schema
+20261202205453 (139 rows), new table empty, 2 new columns 20000|32, both CHECKs at 40000, every other schema object
+(indexes, triggers, FTS) and the counts of all other tables and the old checksums unchanged, integrity_check ok, 0
+foreign-key rows, new binary serves (0 errors), a 5,000-character body is accepted. Rollback rehearsal with a row in
+`agent_usage_limits` and changed limits: a07409a refuses (exit 1), `rollback-schema.sql`, schema equal to the source, counts
+unchanged, a07409a serves, migrate again equal. With a message longer than 4,000 characters the rollback keeps the 40000
+CHECK of that table (nothing is cut), a07409a migrates 0, the new binary migrates again. The stopped dry run in the switch
+window gave the same results (0.013 s for `20261202205452`).
+
+Switch (`/root/ops/wave2/switch.sh`): **first attempt** stopped 16:29:37 UTC, backup `01a23cbd-e498-7237-9de5-4912eeaa7b84`
+made and verified, the stopped dry run passed, then the backfill step failed (my script ran its SQL as user `orbit`, which
+cannot read `/root/custom-roles-test/`); the ERR trap started a07409a again at 16:30:40 (63 s down, no data changed, schema
+136 rows, 0 grants). Fixed (root pipes a copy of the SQL, `/root/ops/wave2/backfill-creators.sql`, into `sqlite3` as
+`orbit`), tested on a copy (1 row), run again: stopped 16:31:10; snapshot `01a23cbf-50f0-72c8-98f9-3397b9ba4718` with
+`/usr/local/bin/orbit-a07409a`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-6038156.sqlite`; stopped dry run passed; **creator backfill on production**
+(approved 1a, after the backups): `member_project_grants` 0 → 1 (`projects.manage` for rachel@wellrox.com on "Rachel’s
+Product Requests", Wellrox), 0 foreign-key rows; sidecar data `/var/backups/orbit-agent/orbit-agent-before-6038156.tgz` (with
+`pi.sqlite`), old code `/opt/orbit-agent.before-6038156`; ready 16:32:16 (66 s down; 129 s in the two windows). Sandbox
+egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=6038156`, `ROLLBACK_TAG=a07409a`,
+`ROLLBACK_BACKUP=01a23cbf-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `6038156d…`; installed binary =
+`orbit-6038156` = proxy copy; `/opt/orbit-agent/src` = `main`; schema 20261202205453 (139 rows), quick_check ok,
+`instance_settings` 20000|32; sidecar `/health` ok (`mock: false`, sandbox true), `/models` default `gpt-6.2-sol` (10
+models). Journal of `orbit`, `orbit-agent`, egress since 16:32:10: 0 errors, only the 2 known startup WARN lines. **Signed in
+as David Dusi** (temporary session row inserted live, `__Host-orbit_session` through a socat TLS hop on 127.0.0.1:8443,
+read-only Playwright `ui-check.ts`, every API write aborted (only `POST …/pages/<id>/visit` was tried), `POST /auth/logout`
+204, session revoked, token, pem and socat removed): `/`, Tasks, Docs, Chat, Drive, Settings, Agentic, Settings → Import
+render; Admin → Limits shows chat message length 20000 and outside images 32; "Editorial Playbook" shows its 18 headings;
+Profile → Appearance shows Font and Text size; the live socket's `hello` lists Donna as online and her DM shows online marks;
+Settings → Agentic → Agents → Shmulik's card has Drive read and write boxes (not ticked; closed without saving); Home with the
+Apps card (the home-layout GET **stubbed** to add `apps` after the real GET returned 200; the card lists the real apps
+Product Development and Creators). 1 console error kind = the aborted visit POST. Screenshots:
+`/root/.local/share/com.jean.desktop/pasted-images/wave2-deploy/`. `vm-health`: nginx FAIL = the two switch windows only (147
+connection-refused lines, 0 other lines, 0 5xx), the known `r2-backup` FAIL, `script-login` = the temporary sessions of wave
+1 and this check (both revoked), `docker` WARN = another session's `orbit-eadd-rustfs`, `git-owner` (my root git work;
+chowned back to exedev). Not done: the iPhone app (presence, Apps card and appearance come with its next build), an
+image-proxy fetch of a real outside image on production. Scripts and logs: `/root/ops/wave2/`.
+
+Rollback to `a07409a` (schema step first: a07409a refuses the 3 unknown migrations; lost: agents' usage-limit rows and the
+Admin → Limits chat length and image values; the backfilled grant stays, a07409a has the table):
+
+```sh
+sudo bash /root/ops/wave2/rollback.sh
+# = stop orbit-agent orbit; .backup to /var/backups/orbit/pre-migration/orbit-before-rollback-to-a07409a.sqlite;
+#   sqlite3 /var/lib/orbit/orbit.sqlite < /root/ops/wave2/rollback-schema.sql; then:
+install -m 755 /usr/local/bin/orbit-a07409a /usr/local/bin/orbit
+# also the proxy copy, /opt/orbit-agent.before-6038156 back (pi.sqlite needs no change); start orbit, orbit-agent;
+#   restart orbit-sandbox-egress; vm-health.conf.before-6038156 back
+# Only for a data problem (work after 16:31 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+# Sidecar data, only if needed: sudo rm -rf /var/lib/orbit-agent && sudo tar -C /var/lib -xzf /var/backups/orbit-agent/orbit-agent-before-6038156.tgz
+```
+
 ### December 2, 2026 upgrade: wave 1: custom roles, GitHub pull request review, Pi 1.7.0, mobile gaps, rich agent messages (5 migrations)
 
 `main` from `8abc8dd6` (tag `pre-wave1-merge`; production `9cd30a49` + its notes commit) to `a07409aa` (five local `--no-ff`
