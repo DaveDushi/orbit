@@ -26,6 +26,7 @@
     "@json-render/core": "0.22.0",
     "@json-render/react": "0.22.0",
     "@orbit/api": "workspace:*",
+    "@orbit/database": "workspace:*",
     "@orbit/editor": "workspace:*",
     "@pierre/diffs": "1.6.4",
     "@tailwindcss/vite": "^4.3.3",

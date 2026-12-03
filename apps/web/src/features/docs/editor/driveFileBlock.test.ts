@@ -53,7 +53,7 @@ describe('driveFile blocks', () => {
   })
 
   test('"Insert from Drive" is offered only where the editor has a Drive', () => {
-    const actions = { onSubpage: () => {}, onLinkPage: () => {} }
+    const actions = { onSubpage: () => {}, onDatabase: () => {}, onLinkPage: () => {} }
     expect(pageSlashItems(actions).map((item) => item.title)).not.toContain('Insert from Drive')
     expect(pageSlashItems({ ...actions, onInsertDriveFile: () => {} }).map((item) => item.title)).toContain('Insert from Drive')
   })

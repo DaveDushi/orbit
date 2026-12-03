@@ -21,7 +21,8 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::attachment_routes::AttachmentProblem,
         crate::repositories::task_filter::FilterGroup,
         crate::repositories::drive::DriveSort,
-        crate::repositories::drive::SortOrder
+        crate::repositories::drive::SortOrder,
+        crate::repositories::databases::ButtonConfig
     )),
     modifiers(&ProblemDetails),
     paths(
@@ -240,6 +241,22 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::public_api::views::favorite_view,
         crate::public_api::views::unfavorite_view,
         crate::public_api::views::reorder_view_favorites,
+        crate::public_api::databases::database,
+        crate::public_api::databases::query_database,
+        crate::public_api::databases::create_row,
+        crate::public_api::databases::update_row,
+        crate::public_api::databases::trash_rows,
+        crate::public_api::databases::create_property,
+        crate::public_api::databases::update_property,
+        crate::public_api::databases::delete_property,
+        crate::public_api::database_views::create_database,
+        crate::public_api::database_views::views,
+        crate::public_api::database_views::view,
+        crate::public_api::database_views::create_view,
+        crate::public_api::database_views::update_view,
+        crate::public_api::database_views::delete_view,
+        crate::public_api::database_views::create_link,
+        crate::public_api::database_views::delete_link,
         crate::integration_routes::create_discord_event,
         crate::integration_routes::github_webhook,
         crate::integration_routes::github_manifest_callback,
@@ -389,6 +406,7 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::page_routes::empty_page_trash,
         crate::page_routes::duplicate_page,
         crate::page_routes::search_pages,
+        crate::page_routes::list_page_descendants,
         crate::page_routes::list_page_favorites,
         crate::page_routes::add_page_favorite,
         crate::page_routes::remove_page_favorite,
@@ -399,6 +417,31 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::page_routes::set_page_lock,
         crate::page_routes::record_page_visit,
         crate::page_routes::list_recent_pages,
+        crate::database_routes::get_database,
+        crate::database_routes::agent::database_schema,
+        crate::database_routes::agent::query_database_rows,
+        crate::database_routes::agent::create_agent_row,
+        crate::database_routes::agent::update_agent_row,
+        crate::database_routes::create_database_property,
+        crate::database_routes::update_database_property,
+        crate::database_routes::delete_database_property,
+        crate::database_routes::create_database_link,
+        crate::database_routes::delete_database_link,
+        crate::database_routes::create_database_view,
+        crate::database_routes::update_database_view,
+        crate::database_routes::delete_database_view,
+        crate::database_routes::create_database_row,
+        crate::database_routes::update_database_row_values,
+        crate::database_routes::trash_database_rows,
+        crate::database_routes::move_database_row,
+        crate::database_routes::buttons::press_database_button,
+        crate::database_routes::import::import_database_csv,
+        crate::database_routes::forms::submit_database_form,
+        crate::database_routes::formula::preview_database_formula,
+        crate::database_routes::import::create_database_from_csv,
+        crate::database_routes::templates::create_database_template,
+        crate::database_routes::templates::update_database_template,
+        crate::database_routes::templates::delete_database_template,
         crate::page_file_routes::upload_page_file,
         crate::page_file_routes::download_page_file,
         crate::page_file_routes::list_page_files,
@@ -678,6 +721,7 @@ fn problem_schema(route: &str) -> &'static str {
         || route.contains("/views")
         || route.contains("/view-")
         || route.contains("/pages")
+        || route.contains("/databases")
         || route.contains("/teamspaces")
         || route.contains("/imports/")
         || route.contains("/chat/")
@@ -940,6 +984,7 @@ fn public_api_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             | "public_get_task"
             | "public_list_comments"
             | "public_list_doc_versions"
+            | "public_query_database"
     ) {
         add_code(&mut responses, "400", "invalid_request");
     }
@@ -963,6 +1008,15 @@ fn public_api_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             | "public_update_doc"
             | "public_move_doc"
             | "public_delete_doc"
+            | "public_create_database_row"
+            | "public_update_database_row"
+            | "public_trash_database_rows"
+            | "public_create_database"
+            | "public_create_database_view"
+            | "public_update_database_view"
+            | "public_delete_database_view"
+            | "public_create_database_link"
+            | "public_delete_database_link"
     );
     if write {
         add_code(&mut responses, "400", "invalid_request");
@@ -970,7 +1024,10 @@ fn public_api_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
         add_code(&mut responses, "403", "origin_forbidden");
         add_code(&mut responses, "503", "service_unavailable");
     }
-    if matches!(operation_id, "public_create_doc" | "public_update_doc") {
+    if matches!(
+        operation_id,
+        "public_create_doc" | "public_update_doc" | "public_create_database_row"
+    ) {
         add_code(&mut responses, "413", "doc_too_large");
     }
     if matches!(
@@ -981,6 +1038,14 @@ fn public_api_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             | "public_create_doc"
             | "public_update_doc"
             | "public_move_doc"
+            | "public_query_database"
+            | "public_create_database_row"
+            | "public_update_database_row"
+            | "public_trash_database_rows"
+            | "public_create_database"
+            | "public_create_database_view"
+            | "public_update_database_view"
+            | "public_create_database_link"
     ) {
         add_code(&mut responses, "422", "validation_failed");
     }
@@ -1020,8 +1085,36 @@ fn public_api_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             add_code(&mut responses, "423", "page_locked");
             add_code(&mut responses, "503", "page_busy");
         }
+        "public_create_database" => add_code(&mut responses, "409", "database_in_database"),
         "public_move_doc" => {
             add_code(&mut responses, "403", "workspace_action_forbidden");
+        }
+        "public_create_database_row" => {
+            add_code(&mut responses, "409", "database_row_limit");
+            add_code(&mut responses, "409", "conflict");
+            add_code(&mut responses, "503", "page_busy");
+        }
+        "public_update_database_row" => {
+            add_code(&mut responses, "409", "conflict");
+            add_code(&mut responses, "423", "page_locked");
+            add_code(&mut responses, "503", "page_busy");
+        }
+        "public_create_database_view" => {
+            add_code(&mut responses, "409", "database_view_limit");
+            add_code(&mut responses, "409", "database_link_view_limit");
+            add_code(&mut responses, "423", "page_locked");
+        }
+        "public_update_database_view" => add_code(&mut responses, "423", "page_locked"),
+        "public_delete_database_view" => {
+            add_code(&mut responses, "409", "database_last_view");
+            add_code(&mut responses, "423", "page_locked");
+        }
+        // The host doc changed after it was read, or is locked or too large for one more block.
+        "public_create_database_link" | "public_delete_database_link" => {
+            add_code(&mut responses, "409", "conflict");
+            add_code(&mut responses, "413", "doc_too_large");
+            add_code(&mut responses, "423", "page_locked");
+            add_code(&mut responses, "503", "page_busy");
         }
         _ => {}
     }
@@ -1207,7 +1300,9 @@ fn problem_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             add_code(&mut responses, "429", "github_rate_limited");
             add_code(&mut responses, "502", "github_unavailable");
             match operation_id {
-                "create_github_review_comment" | "reply_github_review_thread" | "update_github_review_comment" => {
+                "create_github_review_comment"
+                | "reply_github_review_thread"
+                | "update_github_review_comment" => {
                     add_code(&mut responses, "422", "invalid_review_comment");
                     if operation_id == "create_github_review_comment" {
                         add_code(&mut responses, "409", "pull_head_changed");
@@ -1224,7 +1319,9 @@ fn problem_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
                     add_code(&mut responses, "422", "invalid_merge");
                     add_code(&mut responses, "422", "merge_blocked");
                 }
-                "delete_github_pull_branch" => add_code(&mut responses, "422", "branch_not_deletable"),
+                "delete_github_pull_branch" => {
+                    add_code(&mut responses, "422", "branch_not_deletable")
+                }
                 _ => {}
             }
         }
@@ -1467,6 +1564,7 @@ fn problem_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
                 add_code(&mut responses, "404", "item_not_found");
                 add_code(&mut responses, "409", "project_missing");
                 add_code(&mut responses, "409", "teamspace_missing");
+                add_code(&mut responses, "409", "database_row_limit");
                 add_code(&mut responses, "413", "storage_quota_exceeded");
             }
         }
@@ -1548,6 +1646,7 @@ fn problem_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
         id if task_operation(id) => task_errors(id, &mut responses),
         id if page_comment_operation(id) => page_comment_errors(id, &mut responses),
         id if page_operation(id) => page_errors(id, &mut responses),
+        id if database_operation(id) => database_errors(id, &mut responses),
         id if teamspace_operation(id) => teamspace_errors(id, &mut responses),
         id if id.contains("chat") => chat_errors(id, &mut responses),
         _ => {}
@@ -1560,6 +1659,8 @@ fn problem_responses(operation_id: &str) -> BTreeMap<&'static str, String> {
             | "create_page"
             | "duplicate_page"
             | "restore_page"
+            | "create_database_row"
+            | "submit_database_form"
             | "create_invitation"
     ) {
         add_code(&mut responses, "402", "trial_limit_reached");
@@ -2047,6 +2148,7 @@ fn page_operation(operation_id: &str) -> bool {
         "list_pages"
             | "create_page"
             | "get_page"
+            | "list_page_descendants"
             | "update_page"
             | "move_page"
             | "delete_page"
@@ -2106,8 +2208,93 @@ fn page_errors(operation_id: &str, responses: &mut BTreeMap<&'static str, Vec<&'
     if matches!(operation_id, "update_page" | "restore_page_version") {
         add_code(responses, "423", "page_locked");
     }
+    if matches!(operation_id, "create_page" | "move_page") {
+        add_code(responses, "409", "database_in_database");
+    }
+    if operation_id == "restore_page" {
+        add_code(responses, "409", "database_trashed");
+    }
+    if matches!(
+        operation_id,
+        "restore_page" | "duplicate_page" | "create_page" | "move_page"
+    ) {
+        add_code(responses, "409", "database_row_limit");
+    }
     if operation_id == "list_recent_pages" {
         add_code(responses, "422", "validation_failed");
+    }
+}
+
+fn database_operation(operation_id: &str) -> bool {
+    matches!(
+        operation_id,
+        "get_database"
+            | "create_database_property"
+            | "update_database_property"
+            | "delete_database_property"
+            | "create_database_view"
+            | "update_database_view"
+            | "delete_database_view"
+            | "create_database_row"
+            | "update_database_row_values"
+            | "trash_database_rows"
+            | "move_database_row"
+            | "import_database_csv"
+            | "create_database_from_csv"
+            | "submit_database_form"
+            | "create_database_template"
+            | "update_database_template"
+            | "delete_database_template"
+    )
+}
+
+fn database_errors(operation_id: &str, responses: &mut BTreeMap<&'static str, Vec<&'static str>>) {
+    add_code(responses, "404", "page_not_found");
+    if operation_id == "get_database" {
+        return;
+    }
+    add_code(responses, "400", "invalid_request");
+    add_code(responses, "402", "workspace_read_only");
+    add_code(responses, "422", "validation_failed");
+    if operation_id.contains("property") || operation_id.contains("view") {
+        add_code(responses, "423", "page_locked");
+    }
+    if matches!(
+        operation_id,
+        "update_database_property" | "delete_database_property"
+    ) {
+        add_code(responses, "404", "database_property_not_found");
+        add_code(responses, "409", "database_title_property");
+    }
+    if matches!(
+        operation_id,
+        "update_database_view" | "delete_database_view"
+    ) {
+        add_code(responses, "404", "database_view_not_found");
+    }
+    match operation_id {
+        "create_database_property" => add_code(responses, "409", "database_property_limit"),
+        "create_database_view" => add_code(responses, "409", "database_view_limit"),
+        "delete_database_view" => add_code(responses, "409", "database_last_view"),
+        "create_database_row" => add_code(responses, "409", "database_row_limit"),
+        "create_database_template" => add_code(responses, "409", "database_template_limit"),
+        "update_database_template" | "delete_database_template" => {
+            add_code(responses, "404", "database_template_not_found");
+        }
+        "import_database_csv" => {
+            add_code(responses, "409", "database_row_limit");
+            add_code(responses, "409", "database_property_limit");
+            add_code(responses, "413", "request_too_large");
+            add_code(responses, "423", "page_locked");
+        }
+        "create_database_from_csv" => add_code(responses, "413", "request_too_large"),
+        "submit_database_form" => {
+            add_code(responses, "404", "database_view_not_found");
+            add_code(responses, "409", "database_form_closed");
+            add_code(responses, "409", "database_row_limit");
+            add_code(responses, "429", "database_form_rate_limited");
+        }
+        _ => {}
     }
 }
 

@@ -284,6 +284,7 @@ impl Fixture {
                 self.workspace,
                 actor,
                 CreatePage {
+                    kind: orbit_server::repositories::pages::PageKind::Page,
                     parent_id: parent,
                     space: SpaceRequest {
                         teamspace_id: None,
@@ -545,6 +546,9 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         "list_recent_docs",
         "list_favorite_docs",
         "download_doc_file",
+        "get_database",
+        "query_database",
+        "list_database_views",
     ] {
         all.push((name, Some(DocsRead), read));
     }
@@ -562,6 +566,14 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("duplicate_doc", write),
         ("restore_doc_version", destroy),
         ("upload_doc_file", write),
+        ("create_database_row", write),
+        ("update_database_row", destroy),
+        ("create_database_property", write),
+        ("update_database_property", destroy),
+        ("create_database", write),
+        ("create_database_view", write),
+        ("update_database_view", destroy),
+        ("create_database_link", write),
     ] {
         all.push((name, Some(DocsWrite), kind));
     }
@@ -571,6 +583,10 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("set_doc_lock", destroy),
         ("delete_doc_comment", destroy),
         ("delete_doc_thread", destroy),
+        ("trash_database_rows", destroy),
+        ("delete_database_property", destroy),
+        ("delete_database_view", destroy),
+        ("delete_database_link", destroy),
     ] {
         all.push((name, Some(DocsManage), kind));
     }
@@ -683,6 +699,10 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
                 "public_list_recent_docs",
                 "public_list_favorite_docs",
                 "public_download_doc_file",
+                "public_get_database",
+                "public_query_database",
+                "public_list_database_views",
+                "public_get_database_view",
             ],
         ),
         (
@@ -690,6 +710,15 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
             vec![
                 "public_create_doc",
                 "public_update_doc",
+                "public_create_database_row",
+                "public_update_database_row",
+                "public_trash_database_rows",
+                "public_create_database_property",
+                "public_update_database_property",
+                "public_create_database",
+                "public_create_database_view",
+                "public_update_database_view",
+                "public_create_database_link",
                 // As before: the REST move and trash of a doc need `docs:write`.
                 "public_move_doc",
                 "public_delete_doc",
@@ -710,6 +739,9 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
             DocsManage,
             vec![
                 "public_lock_doc",
+                "public_delete_database_property",
+                "public_delete_database_view",
+                "public_delete_database_link",
                 "public_delete_doc_comment",
                 "public_delete_doc_thread",
             ],
@@ -2560,6 +2592,7 @@ async fn ids_of_another_workspace_are_unknown() {
             elsewhere,
             f.owner,
             CreatePage {
+                kind: orbit_server::repositories::pages::PageKind::Page,
                 parent_id: None,
                 space: SpaceRequest {
                     teamspace_id: None,

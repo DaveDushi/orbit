@@ -87,6 +87,10 @@ pub fn allows(workspace_id: &str, method: &Method, path: &str) -> bool {
     match (method, parts.as_slice()) {
         (&Method::DELETE, ["pages" | "tasks" | "projects", _] | [_, _, "permanent"])
         | (&Method::POST, [_, "trash", "empty"])
+        // A database's properties, views, links and templates are deleted for good, and its rows
+        // go to the Trash only through `/agent-tools/trash`: only people do these.
+        | (&Method::DELETE, ["databases", ..])
+        | (&Method::POST, ["databases", _, "rows", "trash"])
         // No tool sets a project's icon (as the workspace logo): only people do.
         | (&Method::PUT | &Method::DELETE, ["projects", _, "icon"]) => return false,
         _ => {}
@@ -138,6 +142,13 @@ pub struct SessionAgent(pub Option<String>);
 #[must_use]
 pub fn dry_allows(method: &Method, path: &str) -> bool {
     if method == Method::GET || method == Method::HEAD {
+        return true;
+    }
+    // A database query is a read sent as POST (its filter is a body).
+    if method == Method::POST
+        && path.ends_with("/query")
+        && path.split('/').rev().nth(2) == Some("databases")
+    {
         return true;
     }
     method == Method::POST
@@ -400,6 +411,10 @@ mod tests {
         for (method, rest) in [
             (Method::POST, "/api-tokens"),
             (Method::GET, "/api-tokens"),
+            // databases: deletes are for good, and rows go to the Trash only with the driver's yes
+            (Method::DELETE, "/databases/abc/properties/def"),
+            (Method::DELETE, "/databases/abc/views/def"),
+            (Method::POST, "/databases/abc/rows/trash"),
             (Method::GET, "/agent-skills"),
             (Method::POST, "/agent-skills/install"),
             (Method::PATCH, "/agent-skills/abc"),
@@ -497,6 +512,8 @@ mod tests {
             (Method::POST, "/agent-tools/scheduled"),
             (Method::POST, "/agent-tools/shopify-image"),
             (Method::POST, "/agent-tools/trash"),
+            // a database query is a read with a body
+            (Method::POST, "/databases/abc/query"),
         ] {
             assert!(dry_allows(&method, &path(rest)), "{method} {rest}");
         }
@@ -513,6 +530,10 @@ mod tests {
             (Method::POST, "/agent-memory/team"),
             (Method::POST, "/agent-memory/team/summaries"),
             (Method::DELETE, "/pages/abc/drive-files/x"),
+            (Method::POST, "/databases/abc/agent-rows"),
+            (Method::PATCH, "/databases/abc/agent-rows/def"),
+            (Method::POST, "/databases/abc/rows"),
+            (Method::POST, "/pages/query"),
         ] {
             assert!(!dry_allows(&method, &path(rest)), "{method} {rest}");
         }

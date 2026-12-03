@@ -32,6 +32,8 @@ export interface PageCardInfo {
   title: string
   icon: string | null
   trashed: boolean
+  /** A database page (its block card says so). */
+  database?: boolean
 }
 
 export interface PageEditorColors {
@@ -143,6 +145,32 @@ function PageCard({ block }: { block: { props: { pageId: string } } }) {
 }
 
 /**
+ * A database block (an inline database or a linked view of one): a card that opens the database, where the phone shows
+ * its rows read-only. The web app draws the table here.
+ */
+function DatabaseCard({ block }: { block: { props: { databaseId: string } } }) {
+  const { pages, openPage } = use(LookupsContext)
+  const page = pages[block.props.databaseId]
+  return (
+    <button
+      type="button"
+      contentEditable={false}
+      className="orbit-page-card"
+      data-state={!page ? 'missing' : page.trashed ? 'trashed' : 'ok'}
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.preventDefault()
+        if (page && !page.trashed) openPage(block.props.databaseId)
+      }}
+    >
+      <span className="orbit-page-card-icon">{page?.icon ?? '▦'}</span>
+      <span className="orbit-page-card-title">{page ? page.title.trim() || 'Untitled' : 'Missing database'}</span>
+      <span className="orbit-page-card-note">{page?.trashed ? 'Database in trash' : 'Database'}</span>
+    </button>
+  )
+}
+
+/**
  * A Drive file block (web: "Insert from Drive"): the file's name from the server, which checks the reader's Drive
  * access on every read; a tap opens the file in the app's preview.
  */
@@ -215,6 +243,7 @@ const COLORED_TOKENS = new Set(['keyword', 'string', 'comment', 'class', 'proper
 const { pageEditorSchema, taskEditorSchema } = createEditorSchemas({
   page: { render: PageCard },
   driveFile: { render: DriveFileCard },
+  database: { render: DatabaseCard },
   callout: { render: Callout },
   mention: { render: Mention },
   math: { render: InlineMath },

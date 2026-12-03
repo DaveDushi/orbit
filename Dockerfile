@@ -7,9 +7,11 @@ COPY apps/web/package.json apps/web/
 COPY apps/mobile/package.json apps/mobile/
 COPY packages/api/package.json packages/api/
 COPY packages/editor/package.json packages/editor/
+COPY packages/database/package.json packages/database/
 RUN bun install --frozen-lockfile --filter web
 COPY packages/api/ packages/api/
 COPY packages/editor/ packages/editor/
+COPY packages/database/ packages/database/
 COPY apps/web/ apps/web/
 # The catalog of the team agent's cards, shared with the sidecar (apps/agent).
 COPY apps/agent/src/ui-catalog.ts apps/agent/src/

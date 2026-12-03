@@ -7,6 +7,7 @@ import { Image, RefreshControl, ScrollView, View } from 'react-native'
 import { TextInput } from '../../../ui/scaled'
 
 import { CommentsSheet } from '../../../components/docs/Comments'
+import { DatabaseRows, RowProperties } from '../../../components/database/DatabaseRows'
 import { HistorySheet } from '../../../components/docs/HistorySheet'
 import { openFile } from '../../../components/tasks/files'
 import { LinkedTasksSection } from '../../../components/tasks/sections'
@@ -67,6 +68,8 @@ export default function DocScreen() {
   const favorite = (favorites.data ?? []).includes(id)
   const openThreads = visibleThreads(threads.data ?? []).filter((thread) => !thread.resolved).length
   const locked = Boolean(page.data?.locked_at)
+  /** A database page has no body: the phone shows its rows, read-only. */
+  const isDatabase = page.data?.kind === 'database'
   const failed = (what: string) => (error: unknown) => setNotice(`${what} ${errorMessage(error)}`)
 
   const editor = useRef<PageEditorRef>(null)
@@ -193,7 +196,8 @@ export default function DocScreen() {
           { label: favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star', onPress: () => toggleFavorite.mutate({ pageId: id, favorite: !favorite }) },
           { label: 'Move to…', icon: 'folder', detail: page.data ? spaces.find((space) => space.key === spaceKeyOf(page.data!))?.name ?? 'Private' : undefined, disabled: busy, onPress: () => setMenu(moveMenu()) },
           { label: locked ? 'Unlock page' : 'Lock page', icon: locked ? 'unlock' : 'lock', detail: locked ? undefined : 'Nobody can edit it until it is unlocked', disabled: busy, onPress: () => void reload(() => lockPage(client, workspaceId, id, !locked), locked ? 'Could not unlock the page.' : 'Could not lock the page.').catch(() => undefined) },
-          { label: 'Version history', icon: 'history', onPress: () => setHistoryOpen(true) },
+          // a database has no body, so no history
+          ...(isDatabase ? [] : [{ label: 'Version history', icon: 'history' as const, onPress: () => setHistoryOpen(true) }]),
           {
             label: 'Duplicate',
             icon: 'copy',
@@ -228,14 +232,16 @@ export default function DocScreen() {
         <Text numberOfLines={1} className="font-noto-medium text-[13px] flex-1">
           {page.data ? pageTitle(page.data) : ''}
         </Text>
-        <View>
-          <IconButton icon="comment" label={openThreads > 0 ? `Comments, ${openThreads} open` : 'Comments'} color={muted} onPress={() => setCommentsOpen(true)} />
-          {openThreads > 0 ? (
-            <View pointerEvents="none" className="absolute -top-1 -right-1.5">
-              <CountBadge count={openThreads} />
-            </View>
-          ) : null}
-        </View>
+        {isDatabase ? null : (
+          <View>
+            <IconButton icon="comment" label={openThreads > 0 ? `Comments, ${openThreads} open` : 'Comments'} color={muted} onPress={() => setCommentsOpen(true)} />
+            {openThreads > 0 ? (
+              <View pointerEvents="none" className="absolute -top-1 -right-1.5">
+                <CountBadge count={openThreads} />
+              </View>
+            ) : null}
+          </View>
+        )}
         <IconButton icon="star" label={favorite ? 'Remove from favorites' : 'Add to favorites'} color={favorite ? colors.primary : muted} onPress={() => toggleFavorite.mutate({ pageId: id, favorite: !favorite })} />
         <IconButton icon="more" label="Page options" color={muted} onPress={() => setMenu(pageMenu())} />
       </PaneHeader>
@@ -309,10 +315,13 @@ export default function DocScreen() {
                 returnKeyType="done"
                 className="font-noto-bold text-[16px] leading-[20px] mb-[17px] p-0 text-foreground"
               />
+              {page.data.database_id ? <RowProperties databaseId={page.data.database_id} rowId={id} /> : null}
               <LinkedTasksSection tasks={linkedTasks.data ?? []} statuses={statuses.data ?? []} />
             </View>
             <View onLayout={caret.onEditorLayout}>
-              {problem?.stop ? null : (
+              {isDatabase ? (
+                <DatabaseRows databaseId={id} />
+              ) : problem?.stop ? null : (
                 <EditorView
                   ref={editor}
                   kind="pages"

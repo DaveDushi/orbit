@@ -377,9 +377,9 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 | Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment` |
 | Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view` |
 | None | `get_me` |
-| Docs read | `list_docs`, `get_doc`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
-| Docs write | `create_doc`, `update_doc`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
-| Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
+| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
+| Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
+| Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
 | Chat read | `list_conversations`, `list_messages`, `get_thread`, `search_messages` |
 | Drive read (`drive:read`) | `drive_list`, `drive_search`, `drive_info`, `drive_read` (text of files up to 16 MiB, in parts) |
 | Drive write (`drive:write`) | `drive_create_folder`, `drive_upload_text` (up to 48 KiB), `drive_move`, `drive_rename`, `drive_trash` |
@@ -447,6 +447,51 @@ of one project (Project settings → Docs). With `project_id`, the list leaves o
 teamspaces of other projects: you get the global docs (teamspaces without a project), that
 project's docs and private docs. This filter is not a permission: without `project_id`, and in
 `get_doc`, every visible doc stays available.
+
+Databases are docs with `kind: "database"` in `list_docs`, and their rows are docs: `get_doc`
+of a row also returns its `database_id` and `values`. `get_database` takes `database_id` and
+returns the properties (with option names), views, templates and `row_count`.
+`query_database` takes `database_id` and optional `filter`, `sorts`, `view_id`, `limit`
+(1–100, default 50), `cursor` and `tz` (an IANA zone for relative dates and computed values;
+default UTC). The filter is a view filter: an AND/OR group of up to 3 levels, 10 children per
+group and 20 rules, such as `{"op": "and", "children": [{"property_id": "Status", "operator":
+"is", "value": ["Done"]}]}`. With `view_id`, the query starts from that view's filter and sorts;
+`filter` must then match too, and `sorts` replace the view's. It returns `items`, `next_cursor`
+and `total`; a cursor works only with the same query. Orbit filters and sorts on the server
+with the web app's rules. `create_database_row` takes `database_id` and optional `title`,
+`values`, `markdown` (the body) and `template_id`. `update_database_row` takes `database_id`,
+`row_id`, and `values`, `title` or both; the last write wins and no version is needed.
+`trash_database_rows` takes `database_id` and 1–100 `row_ids` and returns `trashed`. Values
+use property names or IDs as keys (a name that two properties share is an error), option
+names or IDs (values never add options), user IDs, member emails or `"me"` for people, and
+`YYYY-MM-DD`, a UTC time, a time with a UTC offset (stored as UTC) or `start/end` for dates,
+and page IDs for relations. Results show option names, people (also of a formula) as
+`{id, name}`, related pages that the token's creator can read as `{id, title}` (`hidden_links`
+counts the others) and unique IDs as `"PREFIX-12"`; a unique ID filter takes `"PREFIX-12"` or
+`12`. An invalid value or filter fails with "Invalid database input", its field, such as
+`values.Status`, and what the field needs. A write has at most 50 values. See
+[Databases in the public API](public-api.md#databases) for every value shape.
+The schema tools change a database's properties (columns) as the connected person, who must be
+able to edit the database. `create_database_property` takes `database_id`, `name`, `type` and
+optional `config` and `position`. `update_database_property` takes `database_id`, `property` (a
+name or ID) and one or more of `name`, `type`, `config`, `add_options` and `position`, and
+optional `dry_run`; it returns the property with `converted` and `cleared` value counts. A new
+type converts the values and gives the type's default config; send `config` in a later call.
+`config` replaces the whole config: options left out are removed from every row. Select,
+multi-select and status options can be plain names or `{name, color, group}` objects; an option
+sent by name only keeps the ID, color and group of the option with that name, so its values stay.
+`add_options` appends options and skips names the property already has; it cannot be sent with
+`config`. `delete_database_property` takes `database_id` and `property` and deletes the property
+with its values; the title property cannot be deleted or change its type.
+`create_database` takes optional `title`, `icon`, `parent_id`, `teamspace_id` or `private`, `properties`
+(`{name, type, config}` after the title property "Name") and `views`, and writes the database in one
+step. A view is `{name, type, filter, sorts, columns, group_by}` with property and option names, as
+in `query_database`. `list_database_views`, `create_database_view`, `update_database_view` and
+`delete_database_view` work on a database's views, or on a linked view block's views with `link_id`.
+`update_database_view` replaces only the fields you send. `create_database_link` takes
+`database_id` and `host_page_id` and shows the database in that doc as a linked view block at the
+end of the doc, with views of its own; it returns `link_id`. `delete_database_link` removes the
+block and its views. See [Public API](public-api.md#views) for the rules and limits.
 Chat message and thread tools accept `before` and `limit` (1–100) for pagination.
 `search_messages` takes `query` (up to 500 characters; every word must match, the last one as a
 prefix) and optional `conversation_id`, `author_id`, `has_file` and `cursor` filters. It returns
@@ -493,8 +538,11 @@ unknown one. Files larger than the chat limit, which Orbit keeps in the conversa
 
 Limits per agent: 60 `send_message` and 600 tool calls a minute (on each server); `/mcp/files` requests count as calls. The agent gets only the shared tools
 that existed before the wider tool set: reading projects, tasks, statuses, labels, milestones, cycles, members,
-comments, docs (also `search_docs`) and chat, the Drive tools except `drive_trash`, and `create_task`, `update_task`,
-`create_comment`, `create_doc` and `update_doc`, as its card allows. Every other tool (also each new one, until
+comments, docs (also `search_docs`, `get_database` and `query_database`) and chat, the Drive tools except
+`drive_trash`, and `create_task`, `update_task`, `create_comment`, `create_doc`, `update_doc`, `create_database_row` and
+`update_database_row`, as its card allows. Databases follow its docs: only those in the teamspaces of its card. Related
+pages in other teamspaces count in `hidden_links`, the rollups of such a relation and the database's formulas show
+`null`, and a value that links rows of a database outside the card is refused. Every other tool (also each new one, until
 `agent_allowed` in `mcp.rs` names it) is unknown to it. A tool that needs a permission the card lacks answers "This
 agent's card does not allow drive:read …" (owners and admins tick it in Settings → Agentic → Agents).
 

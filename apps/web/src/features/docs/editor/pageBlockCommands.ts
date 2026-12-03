@@ -24,7 +24,15 @@ export function insertDriveFileBlock(editor: PageEditorInstance, anchorId: strin
   insertCardBlock(editor, anchorId, driveFileBlock(workspaceId, nodeId))
 }
 
-type CardBlock = { type: 'page'; props: { pageId: string } } | ReturnType<typeof driveFileBlock>
+/** Inserts a `database` block (an inline database, or a linked view with `linkId`) like `insertPageBlock`. */
+export function insertDatabaseBlock(editor: PageEditorInstance, anchorId: string, props: { databaseId: string; linkId: string }): void {
+  insertCardBlock(editor, anchorId, { type: 'database' as const, props })
+}
+
+type CardBlock =
+  | { type: 'page'; props: { pageId: string } }
+  | ReturnType<typeof driveFileBlock>
+  | { type: 'database'; props: { databaseId: string; linkId: string } }
 
 function insertCardBlock(editor: PageEditorInstance, anchorId: string, pageBlock: CardBlock): void {
   editor.transact(() => {

@@ -15,6 +15,7 @@ import {
   duplicatePage,
   emptyPageTrash,
   getPageVersion,
+  listPageDescendants,
   listPageFavorites,
   listPageVersions,
   movePage,
@@ -72,6 +73,11 @@ export async function duplicate(client: OrbitClient, workspaceId: string, pageId
 /** Stores an image on the page; its `url` can go straight into `cover_url`. */
 export async function uploadPageImage(client: OrbitClient, workspaceId: string, pageId: string, file: UploadFile): Promise<string> {
   return (await uploadPageFile({ client, path: pagePath(workspaceId, pageId), body: { file: file as Blob }, bodySerializer: multipart(file), throwOnError: true })).data.url
+}
+
+/** The live sub-pages of a page at any depth: a database row and its sub-pages are not in the page tree. */
+export async function descendants(client: OrbitClient, workspaceId: string, pageId: string): Promise<PageSummary[]> {
+  return (await listPageDescendants({ client, path: { workspace_id: workspaceId, page_id: pageId }, throwOnError: true })).data.items
 }
 
 /**

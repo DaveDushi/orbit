@@ -240,7 +240,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           emoji: page.icon,
           title: pageTitle(page),
           // the Docs heading says it is a page: the hint says where it is
-          meta: spaceLabel(spaceKey(page), teamspaces.data),
+          meta: page.database_title !== null ? `Row · ${page.database_title || 'Untitled'}` : spaceLabel(spaceKey(page), teamspaces.data),
           to: `/docs/${page.id}`,
           keywords: page.snippet,
           // Ranges index the page's own title; the "Untitled" fallback has none.
@@ -276,7 +276,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             emoji: page.icon,
             title: pageTitle(page),
             // the Docs heading says it is a page: the hint says where it is
-            meta: spaceLabel(spaceKey(page), teamspaces.data),
+            meta: page.database_title !== null ? `Row · ${page.database_title || 'Untitled'}` : spaceLabel(spaceKey(page), teamspaces.data),
             to: `/docs/${page.id}`,
             keywords: '',
           })),

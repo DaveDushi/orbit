@@ -27,6 +27,7 @@ use crate::public_api::CommentOut;
 use crate::repositories::api_tokens::{
     ApiTokenError, ApiTokenPrincipal, ApiTokenRepository, ApiTokenScope,
 };
+use crate::repositories::databases::{DatabaseError, invalid_detail};
 use crate::repositories::pages::PageError;
 use crate::repositories::task_recurrences::TaskRecurrence;
 use crate::repositories::tasks::{TaskError, TaskRepository};
@@ -37,6 +38,7 @@ use crate::token_api::{
 
 mod comments;
 mod context;
+mod databases;
 mod doc_actions;
 mod docs;
 mod files;
@@ -418,6 +420,8 @@ fn agent_allowed(name: &str) -> bool {
                 | "list_docs"
                 | "get_doc"
                 | "search_docs"
+                | "get_database"
+                | "query_database"
                 | "drive_list"
                 | "drive_search"
                 | "drive_info"
@@ -438,6 +442,8 @@ fn agent_write(name: &str) -> bool {
             | "create_comment"
             | "create_doc"
             | "update_doc"
+            | "create_database_row"
+            | "update_database_row"
             | "drive_create_folder"
             | "drive_upload_text"
             | "drive_move"
@@ -742,6 +748,7 @@ pub(crate) fn write_definition<T: JsonSchema>(
 fn module_scope(name: &str) -> Option<ApiTokenScope> {
     setup::scope(name)
         .or_else(|| docs::scope(name))
+        .or_else(|| databases::scope(name))
         .or_else(|| trash::scope(name))
         .or_else(|| plan::scope(name))
         .or_else(|| comments::scope(name))
@@ -769,6 +776,7 @@ async fn module_call(
     first!(
         setup,
         docs,
+        databases,
         trash,
         plan,
         comments,
@@ -801,7 +809,7 @@ fn required_scope(name: &str) -> Option<ApiTokenScope> {
     })
 }
 fn tools() -> Vec<Tool> {
-    vec![
+    [
         write_definition::<CreateArgs>(
             "create_task",
             "Create a task in an approved project. With parent_task_id, the task is a sub-issue of that task. assignee_ids takes member user IDs; label_ids takes label IDs of the project, from list_labels; milestone_id and cycle_id take IDs from list_milestones and list_cycles; due_at sets the deadline (YYYY-MM-DD for a day, or an RFC 3339 time) and due_start_at makes it a range.",
@@ -889,6 +897,7 @@ fn tools() -> Vec<Tool> {
     .into_iter()
     .chain(setup::tools())
     .chain(docs::tools())
+    .chain(databases::tools())
     .chain(trash::tools())
     .chain(plan::tools())
     .chain(comments::tools())
@@ -1129,7 +1138,22 @@ impl TaskTools {
         }
         if let Some(result) = module_call(&api, &request).await {
             return match result? {
-                Ok(value) => Ok(CallToolResult::structured(value)),
+                Ok(value) => {
+                    // An external agent's database row writes are audited like its doc writes.
+                    if principal.agent.is_some()
+                        && agent_write(&request.name)
+                        && let Some(agents) = &self.agents
+                    {
+                        crate::agent::external::audit_write(
+                            agents.state.database(),
+                            principal,
+                            &request.name,
+                            json!({ "id": value.get("id") }),
+                        )
+                        .await;
+                    }
+                    Ok(CallToolResult::structured(value))
+                }
                 Err(error) => tool_error(error),
             };
         }
@@ -1462,6 +1486,7 @@ fn tool_error(error: TokenApiError) -> Result<CallToolResult, ErrorData> {
             TaskError::ParentInvalid => "The parent task does not exist or is in the trash",
             _ => "Task service is unavailable",
         }),
+        TokenApiError::Database(error) => text(&database_detail(error)),
         TokenApiError::Page(error) => text(match error {
             PageError::Invalid { .. } | PageError::TeamspaceNotFound => "Invalid document input",
             PageError::VersionConflict { .. } => {
@@ -1476,5 +1501,32 @@ fn tool_error(error: TokenApiError) -> Result<CallToolResult, ErrorData> {
             }
             _ => "Document is not available",
         }),
+    }
+}
+
+/// What a database refusal tells the agent: the field of an invalid input, such as
+/// `values.Status` or `cursor`, and what it needs.
+fn database_detail(error: DatabaseError) -> String {
+    match error {
+        DatabaseError::Invalid { field } => {
+            format!("Invalid database input {field}. {}", invalid_detail(&field))
+        }
+        DatabaseError::ViewNotFound => "Database view is not available".to_owned(),
+        DatabaseError::TemplateNotFound => "Database template is not available".to_owned(),
+        DatabaseError::RowLimit => "A database holds at most 5,000 rows".to_owned(),
+        DatabaseError::Locked => "Database is locked".to_owned(),
+        DatabaseError::PropertyNotFound => "Database property is not available".to_owned(),
+        DatabaseError::PropertyLimit => "A database holds at most 100 properties".to_owned(),
+        DatabaseError::LinkNotFound => "Linked view block is not available".to_owned(),
+        DatabaseError::ViewLimit => "A database holds at most 50 views".to_owned(),
+        DatabaseError::LinkViewLimit => "A linked view block holds at most 20 views".to_owned(),
+        DatabaseError::LastView => {
+            "A database or a linked view block keeps at least one view".to_owned()
+        }
+        DatabaseError::TitleProperty => {
+            "The title property cannot be deleted or change its type".to_owned()
+        }
+        DatabaseError::FormulaInvalid(problem) => format!("Invalid formula: {}", problem.message),
+        _ => "Database is not available".to_owned(),
     }
 }

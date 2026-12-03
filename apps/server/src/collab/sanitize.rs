@@ -392,9 +392,9 @@ fn sanitize_mentions(value: &Value) -> Value {
 }
 
 /// Blocks only page documents have: a task's editor has neither.
-const PAGE_ONLY_BLOCKS: [&str; 2] = ["page", "driveFile"];
+const PAGE_ONLY_BLOCKS: [&str; 3] = ["page", "driveFile", "database"];
 
-/// Blocks of the editor schema; a task's editor has no `page` or `driveFile` blocks.
+/// Blocks of the editor schema; a task's editor has no `page`, `driveFile` or `database` blocks.
 fn keep_known_blocks(blocks: &[Value], task: bool) -> Vec<Value> {
     blocks
         .iter()
@@ -1051,10 +1051,11 @@ mod tests {
     }
 
     #[test]
-    fn task_policy_drops_page_block() {
+    fn task_policy_drops_page_and_database_blocks() {
         let blocks = [
             json!({"type": "page", "props": {"pageId": PAGE}}),
             json!({"type": "driveFile", "props": {"workspaceId": PAGE, "nodeId": PAGE}}),
+            json!({"type": "database", "props": {"databaseId": PAGE, "linkId": ""}}),
             json!({"type": "paragraph", "content": [{"type": "text", "text": "kept", "styles": {}}]}),
         ];
         let sanitized = sanitize_blocks_for(&blocks, &task_policy());

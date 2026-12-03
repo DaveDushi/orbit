@@ -12,6 +12,7 @@ describe('createEditorSchemas', () => {
       ...(ownFile ? { file: { render: () => null } } : {}),
       page: { render: () => null },
       driveFile: { render: () => null },
+      database: { render: () => null },
       callout: { render: () => null },
       mention: { render: () => null },
       math: { render: () => null },

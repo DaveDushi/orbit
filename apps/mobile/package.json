@@ -14,6 +14,7 @@
     "@json-render/core": "0.22.0",
     "@json-render/react-native": "0.22.0",
     "@orbit/api": "workspace:*",
+    "@orbit/database": "workspace:*",
     "@orbit/editor": "workspace:*",
     "@pierre/diffs": "1.6.4",
     "@react-native-community/datetimepicker": "9.2.1",

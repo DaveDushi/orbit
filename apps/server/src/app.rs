@@ -66,6 +66,9 @@ const SCHEDULED_BACKUP: &str = "backup.scheduled";
 const DRIVE_MAINTENANCE: &str = "drive.maintenance";
 /// Tells workspace admins that an agent tool's sign-in ends soon (`agent::mcp_oauth`).
 const AGENT_SIGN_IN_NOTICES: &str = "agent.sign_in_notices";
+/// Hourly, and first at startup: computes the searchable property values of database rows that
+/// have none yet (after migration 0083 or a restore), a batch per transaction.
+const SEARCH_TEXT_FILL: &str = "docs.search_text";
 
 pub struct App {
     config: Config,
@@ -1138,6 +1141,20 @@ async fn initialize_production_services(
             })
         })
         .and_then(|worker| {
+            let databases =
+                crate::repositories::databases::DatabaseRepository::new(database.clone());
+            worker.with_handler(maintenance_kind(SEARCH_TEXT_FILL), move |_| {
+                let databases = databases.clone();
+                async move {
+                    while databases.fill_search_text().await.map_err(|error| {
+                        JobError::Retryable(format!("filling search text failed: {error}"))
+                    })? > 0
+                    {}
+                    Ok(())
+                }
+            })
+        })
+        .and_then(|worker| {
             let database = database.clone();
             worker.with_handler(maintenance_kind(AGENT_SIGN_IN_NOTICES), move |_| {
                 let database = database.clone();
@@ -1205,6 +1222,13 @@ async fn initialize_production_services(
     ensure_schedule(
         &scheduler,
         DRIVE_MAINTENANCE,
+        Duration::from_secs(60 * 60),
+        now,
+    )
+    .await?;
+    ensure_schedule(
+        &scheduler,
+        SEARCH_TEXT_FILL,
         Duration::from_secs(60 * 60),
         now,
     )

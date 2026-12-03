@@ -122,7 +122,10 @@ fn a_formula_survives_an_agent_edit_of_its_paragraph() {
     assert_eq!(merge(&base, &markdown, &[], &KeepLinks), base);
     let merged = merge(&base, &edit(&markdown, "today", "now"), &[], &KeepLinks);
     let content = find(&merged, "m1").unwrap()["content"].as_array().unwrap();
-    assert_eq!(content[1], json!({"type": "math", "props": {"latex": "E=mc^2"}}));
+    assert_eq!(
+        content[1],
+        json!({"type": "math", "props": {"latex": "E=mc^2"}})
+    );
     assert_eq!(content[2]["text"], " now.");
     assert_eq!(find(&merged, "m2").unwrap(), &base[1]);
 }
@@ -271,11 +274,24 @@ fn moved_blocks_keep_their_id_and_sub_pages_stay_sub_pages() {
     let markdown = edit(&md(&base), "> *Quoted*\n\n", "");
     let markdown = format!("{markdown}\n> *Quoted*\n");
     // The page link's label is the sub-page's title; another label is still that sub-page.
-    let markdown = edit(&markdown, "[Untitled](/docs/", "[Renamed](/docs/");
+    let page = "/docs/0199a0b0-0000-7000-8000-000000000001)";
+    let markdown = edit(
+        &markdown,
+        &format!("[Untitled]({page}"),
+        &format!("[Renamed]({page}"),
+    );
     let merged = merge(&base, &markdown, &[], &KeepLinks);
     others_unchanged(&base, &merged, &[]);
     assert_eq!(merged.last().unwrap()["id"], "ex-quote");
     assert_eq!(find(&merged, "ex-page").unwrap()["type"], "page");
+    let database = find(&merged, "ex-database-link").unwrap();
+    assert_eq!(
+        (database["type"].as_str(), &database["props"]),
+        (
+            Some("database"),
+            &find(&base, "ex-database-link").unwrap()["props"]
+        )
+    );
 }
 
 #[test]

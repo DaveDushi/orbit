@@ -717,8 +717,10 @@ async fn every_tool_family_keeps_to_the_card() {
     names.sort_unstable();
     let allowed = [
         "create_comment",
+        "create_database_row",
         "create_doc",
         "create_task",
+        "get_database",
         "get_doc",
         "get_me",
         "get_message_file",
@@ -735,10 +737,12 @@ async fn every_tool_family_keeps_to_the_card() {
         "list_projects",
         "list_task_statuses",
         "list_tasks",
+        "query_database",
         "search_docs",
         "search_messages",
         "send_message",
         "set_status",
+        "update_database_row",
         "update_doc",
         "update_task",
         "upload_file",
@@ -867,6 +871,7 @@ async fn every_tool_family_keeps_to_the_card() {
                 fixture.workspace_id,
                 fixture.owner.id,
                 orbit_server::repositories::pages::CreatePage {
+                    kind: orbit_server::repositories::pages::PageKind::Page,
                     parent_id: None,
                     space: orbit_server::repositories::pages::SpaceRequest {
                         teamspace_id: Some(other_space),
@@ -979,6 +984,7 @@ async fn a_doc_on_the_card_shows_no_titles_or_drive_names_from_outside_it() {
                     fixture.workspace_id,
                     fixture.owner.id,
                     orbit_server::repositories::pages::CreatePage {
+                        kind: orbit_server::repositories::pages::PageKind::Page,
                         parent_id: None,
                         space: orbit_server::repositories::pages::SpaceRequest {
                             teamspace_id: Some(space),
@@ -1144,6 +1150,7 @@ async fn docs_and_drive_keep_to_the_card_and_say_which_permission_is_missing() {
                     fixture.workspace_id,
                     fixture.owner.id,
                     orbit_server::repositories::pages::CreatePage {
+                        kind: orbit_server::repositories::pages::PageKind::Page,
                         parent_id: None,
                         space: orbit_server::repositories::pages::SpaceRequest {
                             teamspace_id: space,
@@ -2442,7 +2449,9 @@ async fn send_message_takes_a_display_only_card_and_refuses_actions() {
     let channel = fixture.channel("sales", "public").await;
     let other = fixture.channel("elsewhere", "public").await;
     let muse = fixture
-        .create_external(json!({ "name": "Muse", "channel_ids": [channel], "scopes": ["chat:write"] }))
+        .create_external(
+            json!({ "name": "Muse", "channel_ids": [channel], "scopes": ["chat:write"] }),
+        )
         .await;
     let token = fixture.token(&muse).await;
     let card = |elements: Value| {
@@ -2485,7 +2494,9 @@ async fn send_message_takes_a_display_only_card_and_refuses_actions() {
         "card": { "type": "Card", "children": ["go"] },
         "go": { "type": "Button", "props": { "label": "Go", "action": "reply" } },
     }));
-    let form = card(json!({ "card": { "type": "Form", "props": { "fields": [{ "name": "a", "label": "A", "kind": "text" }] } } }));
+    let form = card(
+        json!({ "card": { "type": "Form", "props": { "fields": [{ "name": "a", "label": "A", "kind": "text" }] } } }),
+    );
     let tasks = card(json!({ "card": { "type": "TaskList", "props": { "tasks": [] } } }));
     let mut live = card(json!({ "card": { "type": "Text", "props": { "text": "hi" } } }));
     live[0]["live"] = json!(true);
@@ -2496,8 +2507,16 @@ async fn send_message_takes_a_display_only_card_and_refuses_actions() {
         (tasks, "must be Card, Stack, Details, Text, Table or Chart"),
         (live, "live: must be false"),
         (json!([text_card, text_card]), "one card"),
-        (json!([{ "type": "section", "text": { "type": "mrkdwn", "text": "hi" } }]), "must be a ui block"),
-        (card(json!({ "card": { "type": "Text", "props": { "text": "hi", "href": "https://x.test" } } })), "no prop `href`"),
+        (
+            json!([{ "type": "section", "text": { "type": "mrkdwn", "text": "hi" } }]),
+            "must be a ui block",
+        ),
+        (
+            card(
+                json!({ "card": { "type": "Text", "props": { "text": "hi", "href": "https://x.test" } } }),
+            ),
+            "no prop `href`",
+        ),
     ];
     for (blocks, problem) in refused {
         let result = fixture
@@ -2517,7 +2536,10 @@ async fn send_message_takes_a_display_only_card_and_refuses_actions() {
             json!({"conversation_id": channel, "blocks": card(json!({ "card": { "type": "Text", "props": { "text": "hi" } } }))}),
         )
         .await;
-    assert!(not_available(&card_only), "text stays required: {card_only}");
+    assert!(
+        not_available(&card_only),
+        "text stays required: {card_only}"
+    );
     let outside = fixture
         .tool(
             &token,

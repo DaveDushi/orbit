@@ -73,9 +73,9 @@ API tokens and MCP OAuth connections use the same scopes. In
 | `tasks:read` | Tasks: **Read** | `GET` projects, statuses, labels, milestones, cycles, members, tasks, comments, relations, activity, GitHub links, attachments, the task and project trash, notifications and saved views |
 | `tasks:write` | Tasks: **Write** | Create, update, trash and restore tasks (also in bulk), comments, labels, milestones, cycles, relations, saved views, uploads, mark notifications read, `POST /integrations/discord/events` |
 | `tasks:manage` | Tasks: **Manage** | Project name, color and statuses; deleting a task forever (`permanent=true`); deletes of statuses, labels, milestones, cycles, comments, attachments and views; trash and restore a project |
-| `docs:read` | Docs: **Read** | `GET` docs, search, recent, favorites, versions, comments, files, teamspaces and the doc trash |
-| `docs:write` | Docs: **Write** | Create, update, move, trash, restore and copy docs, restore a version, comments and threads, favorites, uploads |
-| `docs:manage` | Docs: **Manage** | Doc locks; deletes of doc comments and threads. Over MCP, also moving and trashing docs |
+| `docs:read` | Docs: **Read** | `GET` docs, databases (also `POST /docs/{page_id}/database/query`), search, recent, favorites, versions, comments, files, teamspaces and the doc trash |
+| `docs:write` | Docs: **Write** | Create, update, move, trash, restore and copy docs, databases, their rows, properties and views, restore a version, comments and threads, favorites, uploads |
+| `docs:manage` | Docs: **Manage** | Doc locks; deletes of doc comments and threads, and of database properties, views and linked views. Over MCP, also moving and trashing docs |
 | `chat:read` | Chat: **Read** | `GET` conversations, messages, threads and search. A bot that reads and writes one channel uses a [chat webhook with events](chat-webhooks.md#events). |
 
 `tasks:manage` needs `tasks:write`, and `docs:manage` needs `docs:write` (`422` otherwise). A token from before these
@@ -460,6 +460,223 @@ of its sub-docs gets `422`; moving teamspace docs that others created into a
 private space needs a workspace owner or admin (`403`,
 `workspace_action_forbidden`).
 
+### Databases
+
+A database is a doc with `"kind": "database"` in the doc list. Its rows are docs
+too: `GET /docs/{row_id}` returns a row's body, its `database_id` and its
+`values`. The database endpoints use the docs scopes and show only the
+databases that the token's creator can see. Writes act as the token's creator.
+
+Values use the same keys and names that people see:
+
+- **Keys** are property names or property IDs. A name matches in any letter case
+  when no property has the exact name. A name that two properties share gets
+  `422`: use the ID.
+- **Select and status** take an option name or ID. **Multi-select** takes a list
+  of them. A value never adds an option: an unknown option gets `422`.
+- **Person** takes a list of user IDs or member emails, or `"me"`.
+- **Date** takes `YYYY-MM-DD`, a UTC time (`2026-11-09T14:00:00Z`), the
+  interval `start/end`, or `{"start": …, "end": …}`. A time can also have a UTC
+  offset (`2026-11-10T14:00:00+01:00`): Orbit stores it as the UTC time
+  (`2026-11-10T13:00:00Z`). A date without a time stays a date. Date filters
+  take the same forms.
+- **Relation** takes a list of page IDs of rows of the related database. Titles
+  are not accepted.
+- **Text, URL and number** take their value; a percent number stores `0.5`
+  for 50%. **Checkbox** takes `true` or `false`. `null` clears a value.
+- **Results** show option names, people as `{id, name}`, dates as
+  `{start, end}`, related pages as `{id, title}` and unique IDs as
+  `"PREFIX-12"` (`"12"` without a prefix), and every property except the title
+  and the created and edited ones (the row has these as its own fields). Two
+  properties with the same name show under their IDs. Rollups and formulas show
+  as computed when the database is read; a formula's people and pages show as
+  `{id, name}` and `{id, title}` too. A relation shows only the pages that the
+  token's creator can read; the row's `hidden_links` counts the others per
+  relation key (absent when there are none).
+- **Unique ID filters** take `"PREFIX-12"` (the prefix in any letter case),
+  `"12"` or `12`.
+
+`GET /workspaces/{workspace_id}/docs/{page_id}/database`. Scope: `docs:read`.
+The database's `title`, `url`, `locked`, `row_count`, `properties` (`id`, `name`,
+`type`, `options` with names, and the rest of the `config`), `views` (`id`,
+`name`, `type`) and `templates` (`id`, `name`).
+
+`POST /workspaces/{workspace_id}/docs/{page_id}/database/query`. Scope:
+`docs:read`. Body (all optional):
+
+- `filter`: an AND/OR group, as a view's filter: up to 3 levels, 10 children
+  per group and 20 rules. A rule is `{property_id, operator, value}`, with a
+  property name or ID. A rule without a value matches every row.
+- `sorts`: up to 10 `{property_id, direction}`, `direction` `asc` (default) or
+  `desc`. Empty values sort last.
+- `view_id`: starts from this view's filter and sorts. `filter` must then match
+  too, and `sorts` replace the view's.
+- `limit` (1 to 100, default 50), `cursor` (the `next_cursor` of the previous
+  page), and `tz` (an IANA zone such as `Europe/Budapest` for relative dates
+  and computed values; default `UTC`).
+
+Response: `{items, next_cursor, total}`. Each item is a row: `id`, `title`,
+`icon`, `url`, `created_at`, `created_by`, `updated_at`, `updated_by` and
+`values`. Orbit filters and sorts on the server with the same rules as the web
+app. A cursor works only with the same filter, sorts, view and zone; another
+query with it gets `422` (`cursor`). A `422` names the invalid field in
+`errors`, with a message that says what the field needs, such as `limit`:
+"Send a limit from 1 to 100."
+
+```bash
+curl -sS "$ORBIT_WS/docs/$DATABASE_ID/database/query" -H "Authorization: Bearer $ORBIT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"filter":{"op":"and","children":[{"property_id":"Status","operator":"is","value":["In progress"]},{"property_id":"Due","operator":"on_or_before","value":"today"}]},"sorts":[{"property_id":"Due","direction":"asc"}],"tz":"Europe/Budapest"}'
+```
+
+`POST /workspaces/{workspace_id}/docs/{page_id}/rows`. Scope: `docs:write`.
+Body (all optional): `title` (up to 500 characters), `values` (up to 50),
+`markdown` (the row's body) and `template_id` (a template of the database, which
+fills the title, values and body; `title` and `values` in the body win, and
+`markdown` replaces the template's body). The row goes last. Response: `201`
+with the row. A database holds at most 5,000 rows (`409`
+`database_row_limit`).
+
+`PATCH /workspaces/{workspace_id}/docs/{page_id}/rows/{row_id}`. Scope:
+`docs:write`. Body: `values` (up to 50), `title`, or both. The last write wins,
+as in the web app: there is no `expected_version`. A locked database still takes
+value writes; the lock covers its properties and views. Response: `200` with the
+row.
+
+`POST /workspaces/{workspace_id}/docs/{page_id}/rows/trash`. Scope:
+`docs:write`. Body: `row_ids` (1 to 100). Each row goes to the trash for 30
+days with its sub-pages. IDs that are not live rows of the database are
+skipped. Response: `{"trashed": n}`.
+
+```bash
+curl -sS -X PATCH "$ORBIT_WS/docs/$DATABASE_ID/rows/$ROW_ID" -H "Authorization: Bearer $ORBIT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"values":{"Status":"Done","Owner":["ada@example.com"],"Due":"2026-11-20"}}'
+```
+
+#### Database schema
+
+The schema endpoints add, change and delete a database's properties (its
+columns). They need `docs:write` (a delete `docs:manage`) and act as the token's creator, who must be
+able to edit the database. A locked database refuses them (`423`
+`page_locked`). `{property}` is a property name or ID, with the same matching
+as value keys.
+
+`POST /workspaces/{workspace_id}/docs/{page_id}/database/properties`. Body:
+`name` (1 to 200 characters), `type` (any type but `title`: `text`, `number`,
+`select`, `multi_select`, `status`, `date`, `person`, `checkbox`, `url`,
+`email`, `phone`, `files`, `unique_id`, `relation`, `rollup`, `created_time`,
+`created_by`, `last_edited_time`, `last_edited_by`, `button` or `formula`), and
+optional `config` and `position` (index among the properties; omitted appends
+it). Select, multi-select and status options in `config` can be names or
+`{name, color, group}` objects. Colors: `default`, `gray`, `brown`, `orange`,
+`yellow`, `green`, `blue`, `purple`, `pink`, `red`. `group` (`todo`,
+`in_progress` or `done`) is only for a status. Without `config`, a type gets its
+default (a status gets Not started, In progress and Done). Every view shows the
+new property. Response: `201` with the property (`id`, `name`, `type`, `config`,
+`position`). A database holds at most 100 properties (`409`
+`database_property_limit`).
+
+`PATCH /workspaces/{workspace_id}/docs/{page_id}/database/properties/{property}`.
+Body: one or more of `name`, `type`, `config`, `add_options` and `position`,
+and optional `dry_run`.
+
+- `type` converts the values (it clears the values that cannot convert) and
+  gives the type's default config. To set the config too, send it in a later
+  request.
+- `config` replaces the whole config. Options left out are removed from every
+  row. An option sent by name only keeps the ID, color and group of the option
+  with that name, so its values stay.
+- `add_options` adds options after the current ones and skips names the
+  property already has (in any letter case). Send it without `config`.
+- `dry_run: true` returns the result without saving it.
+
+Response: `200` with `{property, converted, cleared}`: the counts of values
+that a type change converted, and of values that a type change or a removed
+option cleared. The title property cannot change its type (`409`
+`database_title_property`).
+
+`DELETE /workspaces/{workspace_id}/docs/{page_id}/database/properties/{property}`. Scope:
+`docs:manage`. Deletes the property and its values in every row. You cannot undo this. The
+title property cannot be deleted (`409` `database_title_property`). Response:
+`204`.
+
+```bash
+curl -sS -X PATCH "$ORBIT_WS/docs/$DATABASE_ID/database/properties/Status" \
+  -H "Authorization: Bearer $ORBIT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"add_options":["Blocked",{"name":"Shipped","color":"green"}]}'
+```
+
+#### Create a database
+
+`POST /workspaces/{workspace_id}/databases`. Scope: `docs:write`. Body:
+
+- `title` (up to 500 characters), `icon`, and where it goes, as for `POST /docs`: `parent_id`, or
+  `teamspace_id`, or `private: true`. A database cannot go directly under another database
+  (`409` `database_in_database`).
+- `properties` (optional): the properties after the title property "Name", each
+  `{name, type, config}` as in `POST …/database/properties`. Types: `text`, `number`, `select`,
+  `multi_select`, `status`, `date`, `person`, `checkbox`, `url`, `email`, `phone`, `files`,
+  `created_time`, `created_by`, `last_edited_time`, `last_edited_by`. Add relations, rollups,
+  formulas, buttons and unique IDs afterwards. Omitted: a "Tags" multi-select.
+- `views` (optional, 1 to 50): each as in [Views](#views). Their filters, sorts, columns and group
+  name the properties above and their options. Omitted: one "Table" view.
+
+Response: `201` with the database, as `GET …/database` shows it. The whole database is written
+in one step: if a property or view is invalid, nothing is created (`422`).
+
+#### Views
+
+A database has views (table, board, list, calendar, gallery, timeline, form) with a filter, sorts
+and visible columns. These endpoints read and change them with property and option **names**, as
+`query_database` does. They need `docs:write` (read: `docs:read`) and an editable, unlocked
+database (`423` `page_locked`). Add `?link_id=` to work on the views of a [linked view
+block](#linked-views) instead of the database's own views.
+
+- `GET /workspaces/{workspace_id}/docs/{page_id}/database/views` lists the views, and `GET
+  …/views/{view_id}` returns one.
+- `POST …/views` adds a view. Body: `name` (1 to 200 characters), `type` (default `table`),
+  `filter` (an AND/OR group as in `query_database`, `property_id` is a property name or ID and
+  `value` takes option names), `sorts` (up to 10 `{property_id, direction}`), `columns` (the
+  visible properties in order; the others are hidden; the title always shows) and `group_by` (a
+  board's select, status, multi-select or person property). Omitted fields give every row, no
+  sorts and every property. Response: `201`. A database holds at most 50 views and a linked view
+  block at most 20 (`409` `database_view_limit`, `database_link_view_limit`).
+- `PATCH …/views/{view_id}` changes `name`, `position`, `filter`, `sorts`, `columns` or
+  `group_by`. A field you send replaces what the view has; other fields stay. Send
+  `{"op": "and", "children": []}` to clear the filter and `[]` to clear the sorts. The view's
+  type cannot change: add a view of the new type. Last write wins: there is no `expected_version`.
+- `DELETE …/views/{view_id}` (scope `docs:manage`) returns `204`. The last view of a database or of a linked view block
+  stays (`409` `database_last_view`).
+
+A view returned by the API has `id`, `name`, `type`, `position`, `filter`, `sorts`, `columns` and,
+for a board, `group_by`. A property that shares its name with another is shown by ID.
+
+```bash
+curl -sS -X POST "$ORBIT_WS/docs/$DATABASE_ID/database/views" \
+  -H "Authorization: Bearer $ORBIT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Dessert","filter":{"property_id":"Type","operator":"is","value":"Dessert"}}'
+```
+
+#### Linked views
+
+A linked view block shows an existing database inside a doc, with views of its own. The rows are
+not copied, and its filters and columns do not change the database's own views.
+
+`POST /workspaces/{workspace_id}/docs/{page_id}/database/links`, where `{page_id}` is the
+database. Scope: `docs:write`. Body: `host_page_id` (the doc that shows the database; you must be
+able to edit it) and optional `from_view_id` (an own view whose type and config the block's first
+view copies; default: the first view). Orbit adds the block at the end of the host doc, so the
+request fails with `409 conflict` if someone changed the doc at the same time (send it again), and
+with `423 page_locked` for a locked doc. Response: `201` with `link_id`, `database_id`,
+`host_page_id` and the block's `views`. Use `link_id` as `?link_id=` in the view endpoints above.
+`GET /docs/{host_page_id}` shows the block as a `database` block in `content` with the same
+`linkId`.
+
+`DELETE …/database/links/{link_id}` (scope `docs:manage`) removes the block from its doc and deletes its views. The
+database and its rows stay. Response: `204`.
+
+
 ```bash
 curl -sS "$ORBIT_WS/docs/$PAGE_ID/move" -H "Authorization: Bearer $ORBIT_TOKEN" \
   -H 'Content-Type: application/json' \
@@ -590,6 +807,8 @@ cannot use. Thus a token cannot find out which other resources exist.
   unknown token or a wrong method cannot use it up. Each server counts on its
   own: with N servers, the limits are N times the setting.
 - The usual request body limit and request timeout of the Orbit server apply.
+- Databases: 100 rows per query page, 100 rows per trash request, and 50 values
+  per row write.
 - The token's expiry, its revocation and the projects in its grant apply
   immediately. A deleted project leaves the grant.
 

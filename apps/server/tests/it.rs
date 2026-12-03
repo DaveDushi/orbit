@@ -4,6 +4,8 @@
 #![recursion_limit = "256"]
 
 mod collab_support;
+mod database_fixture;
+mod db_fixture;
 mod fake_github;
 mod shared_postgres;
 mod task_support;
@@ -34,6 +36,21 @@ mod cloud_limits;
 mod collab_api;
 mod collab_convert;
 mod collab_reconcile;
+mod database_api_fixes;
+mod database_api_tools;
+mod database_buttons;
+mod database_calendar;
+mod database_csv;
+mod database_export;
+mod database_fields;
+mod database_forms;
+mod database_formula_bench;
+mod database_formulas;
+mod database_gallery_timeline;
+mod database_moves;
+mod database_relations;
+mod database_templates;
+mod databases;
 mod doc_markdown_writes;
 mod drive_api;
 mod drive_import;
@@ -111,5 +128,8 @@ fn every_test_file_is_a_module_of_it() {
         .filter_map(|name| name.strip_suffix(".rs").map(str::to_owned))
         .filter(|name| name != "it" && !root.contains(&format!("\nmod {name};\n")))
         .collect();
-    assert!(missing.is_empty(), "add `mod <file>;` to tests/it.rs for: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "add `mod <file>;` to tests/it.rs for: {missing:?}"
+    );
 }

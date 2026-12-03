@@ -41,6 +41,8 @@ export const keys = {
   driveNode: (workspaceId: string, nodeId: string) => ['drive', workspaceId, 'node', nodeId] as const,
   page: (workspaceId: string, pageId: string) => ['page', workspaceId, pageId] as const,
   teamspaces: (workspaceId: string) => ['teamspaces', workspaceId] as const,
+  /** A docs database: its properties, views and rows. */
+  database: (workspaceId: string, databaseId: string) => ['database', workspaceId, databaseId] as const,
 }
 
 export type QueryKey = readonly string[]
@@ -53,7 +55,7 @@ export type QueryKey = readonly string[]
  */
 export function workspaceDataKeys(workspaceId: string): QueryKey[] {
   return [
-    ...(['tasks', 'task', 'comments', 'task-activity', 'projects', 'statuses', 'labels', 'milestones', 'cycles', 'members', 'notifications', 'pages', 'page', 'teamspaces', 'drive', 'billing', 'workspace', 'views', 'home-layout', 'apps', 'managed-apps', 'agent-memory', 'workspace-exports'] as const).map(
+    ...(['tasks', 'task', 'comments', 'task-activity', 'projects', 'statuses', 'labels', 'milestones', 'cycles', 'members', 'notifications', 'pages', 'page', 'teamspaces', 'drive', 'billing', 'workspace', 'views', 'home-layout', 'apps', 'managed-apps', 'agent-memory', 'workspace-exports', 'database'] as const).map(
       (resource) => [resource, workspaceId],
     ),
     ['agent'],
