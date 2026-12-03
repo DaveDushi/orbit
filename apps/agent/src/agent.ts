@@ -220,6 +220,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	sandbox_shell: () => "Running a command in the sandbox",
 	work_from_drive: () => "Copying a Drive file to the sandbox",
 	view_image: (args) => `Looking at ${[...((args.paths as unknown[]) ?? []), ...((args.node_ids as unknown[]) ?? []), ...((args.chat_file_ids as unknown[]) ?? [])].length || "an"} image(s)`,
+	send_chat_files: () => "Posting files in the chat",
 	work_to_drive: (args) => `Saving “${String(args.name ?? args.path).replaceAll("_", " ")}” to Drive`,
 	// The steps are shown in italics, where `_` would start or end the emphasis.
 	use_integration: (args) => `Using ${String(args.tool).replace("__", " → ").replaceAll("_", " ")}`,

@@ -22,7 +22,10 @@ reasons: `.ai/agent-design.md`.
 - It reads files that people send in chat messages (`read_chat_file`: the same file types and paging as `read_file`,
   through `GET …/chat/files/{file_id}/content`). It sees only files of sent messages that the driver can read (a file of
   a private channel or DM without the driver answers like an unknown file), and never files of deleted messages. It
-  cannot change, upload or delete chat files. Agent sessions reach the content route, and the download route
+  cannot change or delete chat files. It posts files in the run's thread with `send_chat_files`: Drive files that the
+  driver can see (`drive_fetch` checks it as the driver) and, with the media sandbox, files it made in `/work` (a chart
+  PNG). At most 4 files of 20 MB a message; they go through the agent's chat upload (`POST /api/internal/agent/files`,
+  the chat limits and checks) and are posted as its message. A routine's test run posts nothing ("would do"). Agent sessions reach the content route, and the download route
   `GET …/chat/files/{file_id}` only for images (Orbit answers `403 chat_forbidden` for every other type): with the
   media sandbox, `view_image` (`chat_file_ids`) looks at images sent in chat, also from the Ask panel, which uses the
   same DM. `read_messages` and `search_messages` show each message's files (name, id, kind), and the files of the
@@ -672,7 +675,8 @@ An **external agent** is an agent profile that an outside client runs instead of
 Codex, or your own server. It is a bot user like the other agents (its `@handle`, avatar, channels, DMs, task
 assignment), so people reach it in the same way. The client connects to Orbit's MCP **as the agent's bot user**, gets
 its inputs with `wait_for_messages` (pull) or gets them on its **Push URL** (push), and answers with `send_message`
-([Orbit MCP](mcp.md#external-agents)). Design: `.ai/external-agents-design.md` (phase 1: pull and identity; phase 2:
+([Orbit MCP](mcp.md#external-agents)). It sends and receives images and files in chat like a person, within its card
+(`upload_file`, `file_ids`, `get_message_file`, `/mcp/files`). Design: `.ai/external-agents-design.md` (phase 1: pull and identity; phase 2:
 push).
 
 **Settings → Agentic → Agents → New agent → External agent** (owners and admins; `POST …/agents/external`,

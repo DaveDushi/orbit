@@ -5249,6 +5249,42 @@ async fn one_user_waits_past_six_outside_images_while_another_user_goes_on() {
 }
 
 #[test]
+fn wikimedia_thumbnails_ask_for_a_standard_width() {
+    let thumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/PNG_transparency_demonstration_1.png";
+    let fetched = |raw: &str| image_target(raw).unwrap().to_string();
+    assert_eq!(
+        fetched(&format!(
+            "{thumb}/280px-PNG_transparency_demonstration_1.png"
+        )),
+        format!("{thumb}/330px-PNG_transparency_demonstration_1.png")
+    );
+    assert_eq!(
+        fetched(&format!(
+            "{thumb}/250px-PNG_transparency_demonstration_1.png"
+        )),
+        format!("{thumb}/250px-PNG_transparency_demonstration_1.png")
+    );
+    assert_eq!(
+        fetched(&format!("{thumb}/1px-a.png")),
+        format!("{thumb}/20px-a.png")
+    );
+    assert_eq!(
+        fetched(
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Doc.pdf/page1-300px-Doc.pdf.jpg"
+        ),
+        "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Doc.pdf/page1-330px-Doc.pdf.jpg"
+    );
+    // Wider than the largest step, the original file, and other hosts stay as they are.
+    for kept in [
+        format!("{thumb}/5000px-a.png"),
+        "https://upload.wikimedia.org/wikipedia/commons/4/47/280px-a.png".to_owned(),
+        "https://example.com/thumb/a/280px-a.png".to_owned(),
+    ] {
+        assert_eq!(fetched(&kept), kept);
+    }
+}
+
+#[test]
 fn only_public_http_urls_without_credentials_are_image_proxy_targets() {
     for refused in [
         "ftp://example.com/a.png",

@@ -202,11 +202,14 @@ pub(crate) fn tools() -> Vec<Tool> {
 
 /// Orbit data for the model: the content cannot close its own block (same rule as the agent's chat files).
 fn untrusted(label: &str, value: &Value) -> CallToolResult {
+    CallToolResult::success(vec![ContentBlock::text(untrusted_text(label, value))])
+}
+
+/// `value` in an `<orbit-data>` block that its content cannot close.
+pub(crate) fn untrusted_text(label: &str, value: &Value) -> String {
     let text = serde_json::to_string_pretty(value).unwrap_or_default();
     let escaped = escape_closing(&text);
-    CallToolResult::success(vec![ContentBlock::text(format!(
-        "<orbit-data source=\"{label}\">\n{escaped}\n</orbit-data>"
-    ))])
+    format!("<orbit-data source=\"{label}\">\n{escaped}\n</orbit-data>")
 }
 
 /// `</orbit-data` in any case becomes `<\/orbit-data`.

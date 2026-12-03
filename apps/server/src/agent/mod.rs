@@ -8,6 +8,7 @@ pub(crate) mod credentials;
 mod drive;
 pub mod egress_proxy;
 pub(crate) mod external;
+pub(crate) mod external_files;
 pub mod external_push;
 mod graphql;
 pub mod handle;

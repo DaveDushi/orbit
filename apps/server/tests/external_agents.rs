@@ -721,6 +721,7 @@ async fn every_tool_family_keeps_to_the_card() {
         "create_task",
         "get_doc",
         "get_me",
+        "get_message_file",
         "get_task",
         "get_thread",
         "list_comments",
@@ -740,6 +741,7 @@ async fn every_tool_family_keeps_to_the_card() {
         "set_status",
         "update_doc",
         "update_task",
+        "upload_file",
         "wait_for_messages",
     ];
     assert_eq!(names, allowed);
@@ -2712,4 +2714,278 @@ async fn an_internal_agent_is_offline_after_a_usage_limit_until_a_run_succeeds()
     .await
     .unwrap();
     assert!(!fixture.online_agents().await.contains(&helper_id));
+}
+
+const PNG: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x01\x00\x00\x00\x01\x08\x04\x00\x00\x00\xb5\x1c\x0c\x02\x00\x00\x00\x0b\x49\x44\x41\x54\x78\xda\x63\x64\xf8\x0f\x00\x01\x05\x01\x01\x27\x18\xe3\x66\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+/// One multipart field `file`.
+fn multipart(name: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    let boundary = "orbit-test-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+impl Fixture {
+    /// A person's chat upload; its file id.
+    async fn person_upload(&self, member: &Member, name: &str, bytes: &[u8]) -> String {
+        let (content_type, body) = multipart(name, bytes);
+        let request = Request::post(format!(
+            "/api/v1/workspaces/{}/chat/files",
+            self.workspace_id
+        ))
+        .header(header::HOST, "orbit.test")
+        .header(header::COOKIE, &member.cookie)
+        .header(header::CONTENT_TYPE, content_type)
+        .body(Body::from(body))
+        .unwrap();
+        let (status, file) = self.send_request(request).await;
+        assert_eq!(status, StatusCode::CREATED, "{file}");
+        file["id"].as_str().unwrap().to_owned()
+    }
+
+    /// A message with files from a person; its id.
+    async fn send_files(
+        &self,
+        member: &Member,
+        conversation: &str,
+        body: &str,
+        files: &[&str],
+    ) -> String {
+        let nonce = format!("n{}", self.nonce.fetch_add(1, Ordering::Relaxed));
+        self.chat(
+            member,
+            "POST",
+            &format!("/conversations/{conversation}/messages"),
+            Some(json!({ "body": body, "nonce": nonce, "file_ids": files })),
+        )
+        .await["result"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    /// `POST /mcp/files` with an agent token: (status, body).
+    async fn agent_upload(&self, token: &str, name: &str, bytes: &[u8]) -> (StatusCode, Value) {
+        let (content_type, body) = multipart(name, bytes);
+        let request = Request::post("/mcp/files")
+            .header(header::HOST, "orbit.test")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, content_type)
+            .body(Body::from(body))
+            .unwrap();
+        self.send_request(request).await
+    }
+
+    /// `GET /mcp/files/{id}` with a token: (status, bytes).
+    async fn agent_download(&self, token: &str, file: &str) -> (StatusCode, Vec<u8>) {
+        let request = Request::get(format!("/mcp/files/{file}"))
+            .header(header::HOST, "orbit.test")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, bytes.to_vec())
+    }
+}
+
+#[tokio::test]
+async fn agent_files_go_both_ways_within_the_card() {
+    let fixture = Fixture::new().await;
+    let on_card = fixture.channel("on-card", "public").await;
+    let off_card = fixture.channel("off-card", "public").await;
+    let muse = fixture
+        .create_external(json!({ "name": "Muse", "channel_ids": [on_card] }))
+        .await;
+    let echo = fixture
+        .create_external(json!({ "name": "Echo", "channel_ids": [off_card] }))
+        .await;
+    let (token, echo_token) = (fixture.token(&muse).await, fixture.token(&echo).await);
+    let bot = muse["user_id"].as_str().unwrap();
+    let names = fixture.tool_names(&token).await;
+    assert!(names.iter().any(|name| name == "upload_file"), "{names:?}");
+    assert!(
+        names.iter().any(|name| name == "get_message_file"),
+        "{names:?}"
+    );
+
+    // A person sends the agent an image in a DM: the event lists it, and the agent sees it.
+    let dm = fixture
+        .chat(
+            &fixture.owner,
+            "POST",
+            "/dms",
+            Some(json!({ "user_ids": [bot] })),
+        )
+        .await["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let image = fixture.person_upload(&fixture.owner, "plan.png", PNG).await;
+    fixture
+        .send_files(&fixture.owner, &dm, "look at this", &[&image])
+        .await;
+    let events = fixture.wait(&token, 0, &[]).await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        events[0]["files"],
+        json!([{ "file_id": image, "name": "plan.png", "mime_type": "image/png", "size_bytes": PNG.len() }])
+    );
+    let got = fixture
+        .tool(&token, "get_message_file", json!({ "file_id": image }))
+        .await;
+    assert!(!not_available(&got), "{got}");
+    let shown = got["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["type"] == "image")
+        .unwrap_or_else(|| panic!("{got}"));
+    assert_eq!(shown["mimeType"], "image/png");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(shown["data"].as_str().unwrap())
+            .unwrap(),
+        PNG
+    );
+    assert_eq!(
+        fixture.agent_download(&token, &image).await,
+        (StatusCode::OK, PNG.to_vec())
+    );
+
+    // Not the agent's to read: another agent (the DM is not on its card), a file in a channel off the card,
+    // an upload that waits for its message, and a person's credential on the agent route.
+    let off = fixture.person_upload(&fixture.owner, "off.png", PNG).await;
+    fixture
+        .send_files(&fixture.owner, &off_card, "elsewhere", &[&off])
+        .await;
+    let staged = fixture
+        .person_upload(&fixture.owner, "draft.png", PNG)
+        .await;
+    for (who, file) in [(&echo_token, &image), (&token, &off), (&token, &staged)] {
+        assert!(not_available(
+            &fixture
+                .tool(who, "get_message_file", json!({ "file_id": file }))
+                .await
+        ));
+        assert_eq!(
+            fixture.agent_download(who, file).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        fixture.agent_download(&echo_token, &off).await.0,
+        StatusCode::OK,
+        "Echo's card has the channel"
+    );
+
+    // The agent sends files: one inline (upload_file), one with the multipart route.
+    let inline = fixture
+        .tool(
+            &token,
+            "upload_file",
+            json!({
+                "name": "chart.png",
+                "content_base64": base64::engine::general_purpose::STANDARD.encode(PNG),
+            }),
+        )
+        .await;
+    let inline = inline["structuredContent"]["file_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{inline}"))
+        .to_owned();
+    let (status, posted) = fixture.agent_upload(&token, "report.png", PNG).await;
+    assert_eq!(status, StatusCode::CREATED, "{posted}");
+    let posted = posted["file_id"].as_str().unwrap().to_owned();
+    let sent = fixture
+        .tool(
+            &token,
+            "send_message",
+            json!({ "conversation_id": dm, "text": "", "file_ids": [inline, posted] }),
+        )
+        .await;
+    assert!(!not_available(&sent), "{sent}");
+    let message = sent["structuredContent"]["message_id"].as_str().unwrap();
+    assert_eq!(
+        fixture
+            .count(
+                "SELECT COUNT(*) FROM chat_message_files WHERE message_id = $1",
+                message
+            )
+            .await,
+        2
+    );
+    // The owner opens them as any chat file.
+    let (status, listed) = fixture
+        .api(
+            &fixture.owner,
+            "GET",
+            &format!("/chat/conversations/{dm}/files"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(listed.to_string().contains("chart.png"), "{listed}");
+
+    // A sent file, another credential's upload, a person's upload, and a conversation off the card are refused.
+    let echo_file = fixture.agent_upload(&echo_token, "echo.png", PNG).await.1["file_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let refused = [
+        (dm.as_str(), inline.as_str()),
+        (dm.as_str(), echo_file.as_str()),
+        (dm.as_str(), staged.as_str()),
+    ];
+    for (conversation, file) in refused {
+        let answer = fixture
+            .tool(
+                &token,
+                "send_message",
+                json!({ "conversation_id": conversation, "text": "x", "file_ids": [file] }),
+            )
+            .await;
+        assert!(not_available(&answer), "{file}: {answer}");
+    }
+    let (_, fresh) = fixture.agent_upload(&token, "fresh.png", PNG).await;
+    let answer = fixture
+        .tool(
+            &token,
+            "send_message",
+            json!({ "conversation_id": off_card, "text": "x", "file_ids": [fresh["file_id"]] }),
+        )
+        .await;
+    assert!(not_available(&answer), "{answer}");
+
+    // Without chat:write, no upload at all; a person's token is no agent.
+    let reader = fixture
+        .create_external(
+            json!({ "name": "Reader", "channel_ids": [on_card], "scopes": ["chat:read"] }),
+        )
+        .await;
+    let reader_token = fixture.token(&reader).await;
+    assert!(
+        !fixture
+            .tool_names(&reader_token)
+            .await
+            .iter()
+            .any(|name| name == "upload_file")
+    );
+    assert_eq!(
+        fixture.agent_upload(&reader_token, "x.png", PNG).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        fixture
+            .agent_upload("orb_agent_not-a-token", "x.png", PNG)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
 }

@@ -460,25 +460,38 @@ See the [MCP tools specification](https://modelcontextprotocol.io/specification/
 
 An owner or admin can connect a client **as an Orbit agent** instead of as themselves: an external agent of
 Settings → Agentic → Agents ([Agent](agent.md#external-agents)). The client then acts as the agent's bot user, only
-inside the agent's card (its channels, DMs, projects and permissions), and gets three more tools. A server agent can
+inside the agent's card (its channels, DMs, projects and permissions), and gets five more tools. A server agent can
 also get its inputs pushed to a **Push URL** instead of calling `wait_for_messages` ([Push](agent.md#push)):
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `wait_for_messages` | Optional `timeout_seconds` (0–50, default 30), `ack` (event IDs, at most 100) | `events`: the agent's pending inputs, oldest first, at most 20. Acknowledges `ack` first; waits for a new input up to the timeout, else returns `[]`. |
-| `send_message` | Required `conversation_id`, `text` (Markdown, at most the chat message limit of Admin → Limits, 20,000 characters by default, `<@user_id>` mentions); optional `thread_ts`, `blocks` (one display-only card, [below](#cards-from-external-agents)) | Posts as the agent: `message_id`, `conversation_id`, `thread_ts`. Needs `chat:write`. No `@channel` or `@here`. |
+| `send_message` | Required `conversation_id`, `text` (Markdown, at most the chat message limit of Admin → Limits, 20,000 characters by default, `<@user_id>` mentions; may be empty with files); optional `thread_ts`, `blocks` (one display-only card, [below](#cards-from-external-agents)), `file_ids` (at most 10 of the agent's own uploads that are not sent yet) | Posts as the agent: `message_id`, `conversation_id`, `thread_ts`. Needs `chat:write`. No `@channel` or `@here`. |
+| `upload_file` | Required `name`, `content_base64` (at most 1 MiB decoded) | `file_id`, `name`, `mime_type`, `size_bytes`: a chat upload of the bot user for `file_ids` of the next `send_message`. Needs `chat:write`. |
+| `get_message_file` | Required `file_id`; optional `offset`, `sheet` | A file of a message in a conversation on the card: a PNG, JPEG, GIF or WebP image up to 3 MiB as an image the model sees; a document, PDF, text or sheet as one part of its text or rows (`next_offset`); always the facts and `download_path`. Needs `chat:read`. |
 | `set_status` | Required `conversation_id`, `state` (`working` or `idle`); optional `thread_ts` | People see the agent typing in the thread for 2 minutes, or until `idle` or its next message. Needs `chat:write`. |
 
 An event has `event_id` (`Ev<id>`), `type` (`app_mention` in a channel, `message` in a DM or a reply in a thread where
 the agent posted, `task_assigned`,
 `task_mentioned` or `task_comment`), `conversation_id`, `conversation_name`, `conversation_type` (`channel`, `private`
 or `im`), `thread_ts` (where to answer; `null` for the main list of a DM), `author_id`, `author_name`, `text`,
-`created_at`, `delivery_attempts` and, for tasks, `task` (`task_id`, `identifier`, `title`, `cause`; read it with
-`get_task`). Delivery is **at least once**: an event comes back on every call until the agent acknowledges it, so make
+`created_at`, `delivery_attempts`, `files` (the files sent with the message: `file_id`, `name`, `mime_type`,
+`size_bytes`; `[]` for none and for task events) and, for tasks, `task` (`task_id`, `identifier`, `title`, `cause`;
+read it with `get_task`). Delivery is **at least once**: an event comes back on every call until the agent acknowledges it, so make
 your handling safe to repeat. An agent can acknowledge only its own events. One credential has one open wait: a new
 call ends the older one with `[]`.
 
-Limits per agent: 60 `send_message` and 600 tool calls a minute (on each server). The agent gets only the shared tools
+**Files.** An agent attaches files as a person does: upload each one, then pass the `file_id`s to `send_message`.
+`upload_file` takes up to 1 MiB as base64; for a larger file, `POST /mcp/files` (on the same address as `/mcp`, with
+the same `Authorization: Bearer`, one multipart field `file`) answers `201` with `file_id` and takes files up to the
+chat upload limit. Both go through a person's chat upload: the same size limit, the type from the bytes, the storage
+quota; a file that is not sent in a day is removed. Only the uploading agent can send its file, once. To read a file
+that people sent, `GET /mcp/files/{file_id}` (same token) returns its bytes (one `Range` gives `206`). The file must be
+on a sent message that the bot user can read, in a conversation on the card; any other ID answers `404`, as an
+unknown one. Files larger than the chat limit, which Orbit keeps in the conversation's Drive folder, are listed in
+`files` but cannot be read this way. With `chat:write` an agent's MCP request body may be up to 1.5 MiB.
+
+Limits per agent: 60 `send_message` and 600 tool calls a minute (on each server); `/mcp/files` requests count as calls. The agent gets only the shared tools
 that existed before the wider tool set: reading projects, tasks, statuses, labels, milestones, cycles, members,
 comments, docs (also `search_docs`) and chat, the Drive tools except `drive_trash`, and `create_task`, `update_task`,
 `create_comment`, `create_doc` and `update_doc`, as its card allows. Every other tool (also each new one, until
@@ -496,7 +509,8 @@ it also works on the public MCP address (`ORBIT_PUBLIC_MCP_URL`), unlike persona
 
 **Push instead of pull (a server).** Set the agent's **Push URL** and copy its signing secret (**Reveal**). Orbit then
 POSTs each event to the URL at once, as a signed Slack `event_callback` (the same signature as chat webhook events;
-the `event` has `channel`, `user`, `text`, `ts`, `thread_ts`). Answer `2xx` quickly, then reply with `send_message`
+the `event` has `channel`, `user`, `text`, `ts`, `thread_ts`, and `files` as in `wait_for_messages` when the message
+has files). Answer `2xx` quickly, then reply with `send_message`
 (`conversation_id` = `event.channel`, `thread_ts` = `event.thread_ts`) using an agent token. A pushed event (2xx) is
 acknowledged; one that fails 4 tries (at once, after 10 s, 60 s and 5 min) stays for `wait_for_messages`, so a server
 can call `wait_for_messages` with `timeout_seconds` 0 now and then to catch them.

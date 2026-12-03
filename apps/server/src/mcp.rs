@@ -2,10 +2,11 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use orbit_platform::{Id, TimestampMillis};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
@@ -128,7 +129,7 @@ impl McpState {
 const SMALL_BODY_BYTES: usize = 64 * 1024;
 /// The largest body of a request that may carry a file: 1 MiB as base64
 /// (`files::MAX_UPLOAD_BYTES`) and room for the rest of the JSON-RPC message.
-const MAX_REQUEST_BODY_BYTES: usize = 1536 * 1024;
+pub(crate) const MAX_REQUEST_BODY_BYTES: usize = 1536 * 1024;
 /// Requests over [`SMALL_BODY_BYTES`] that this server reads at the same time: each holds its body
 /// several times (bytes, JSON, base64, file).
 const LARGE_REQUESTS: usize = 4;
@@ -158,6 +159,23 @@ pub fn router(state: McpState, public_origin: &str) -> Router {
     let api = state.api.clone().with_web_origin(public_origin);
     let drive = state.drive.clone();
     let agents = state.agents.clone();
+    let files = state.agents.as_ref().map(|agents| {
+        // Multipart streams; this bounds the whole request, as for a person's chat upload.
+        let limit = agents
+            .state
+            .chat
+            .chat
+            .uploads()
+            .limits()
+            .max_request_bytes();
+        Router::new()
+            .route("/mcp/files", post(agent_file_upload))
+            .layer(DefaultBodyLimit::max(
+                usize::try_from(limit).unwrap_or(usize::MAX),
+            ))
+            .route("/mcp/files/{file_id}", get(agent_file_download))
+            .with_state(state.clone())
+    });
     let service = StreamableHttpService::new(
         move || {
             Ok(TaskTools {
@@ -169,13 +187,93 @@ pub fn router(state: McpState, public_origin: &str) -> Router {
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    Router::new()
+    let mcp = Router::new()
         .route_service("/mcp", service)
-        .layer(middleware::from_fn_with_state(state, authenticate))
+        .layer(middleware::from_fn_with_state(state, authenticate));
+    match files {
+        Some(files) => mcp.merge(files),
+        None => mcp,
+    }
 }
 
 async fn authenticate(State(state): State<McpState>, request: Request, next: Next) -> Response {
-    let mut headers = request.headers().get_all(header::AUTHORIZATION).iter();
+    match principals(&state, request.headers()).await {
+        Ok(principals) => run(principals, request, next).await,
+        Err(response) => response,
+    }
+}
+
+/// The external agent of a `/mcp/files` request: its credential (agent token or OAuth grant as the agent) is
+/// checked as for `/mcp`. A person's credential gets 403.
+async fn agent_of(
+    state: &McpState,
+    headers: &axum::http::HeaderMap,
+) -> Result<
+    (
+        ExternalAgents,
+        ApiTokenPrincipal,
+        crate::agent_scope::AgentLimits,
+    ),
+    Response,
+> {
+    let principals = principals(state, headers).await?;
+    let agents = state
+        .agents
+        .clone()
+        .ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
+    match principals.as_slice() {
+        [principal] => principal
+            .agent
+            .clone()
+            .map(|limits| (agents, principal.clone(), limits))
+            .ok_or_else(|| StatusCode::FORBIDDEN.into_response()),
+        _ => Err(StatusCode::FORBIDDEN.into_response()),
+    }
+}
+
+async fn agent_file_upload(State(state): State<McpState>, request: Request) -> Response {
+    match agent_of(&state, request.headers()).await {
+        Ok((agents, principal, limits)) => {
+            crate::agent::external_files::upload_http(
+                &agents.state,
+                &agents.runtime,
+                &principal,
+                &limits,
+                request,
+            )
+            .await
+        }
+        Err(response) => response,
+    }
+}
+
+async fn agent_file_download(
+    State(state): State<McpState>,
+    Path(file_id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    match agent_of(&state, &headers).await {
+        Ok((agents, principal, limits)) => {
+            crate::agent::external_files::download_http(
+                &agents.state,
+                &agents.runtime,
+                &principal,
+                &limits,
+                &file_id,
+                headers.get(header::RANGE),
+            )
+            .await
+        }
+        Err(response) => response,
+    }
+}
+
+/// The principals of a request's Bearer credential, or the answer that refuses it.
+async fn principals(
+    state: &McpState,
+    request_headers: &axum::http::HeaderMap,
+) -> Result<Vec<ApiTokenPrincipal>, Response> {
+    let mut headers = request_headers.get_all(header::AUTHORIZATION).iter();
     let token = headers
         .next()
         .and_then(|value| value.to_str().ok())
@@ -183,32 +281,32 @@ async fn authenticate(State(state): State<McpState>, request: Request, next: Nex
         .filter(|(scheme, token)| scheme.eq_ignore_ascii_case("bearer") && !token.is_empty())
         .map(|(_, token)| token);
     if headers.next().is_some() {
-        return unauthorized(&state, request.headers());
+        return Err(unauthorized(state, request_headers));
     }
     let Some(token) = token else {
-        return unauthorized(&state, request.headers());
+        return Err(unauthorized(state, request_headers));
     };
     if token.starts_with("orbit-mcp-a-") {
         let Some(oauth) = &state.oauth else {
-            return unauthorized(&state, request.headers());
+            return Err(unauthorized(state, request_headers));
         };
-        return match oauth.authenticate_request(token, request.headers()).await {
-            Ok(Some(principals)) => run(principals, request, next).await,
-            Ok(None) => unauthorized(&state, request.headers()),
-            Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        return match oauth.authenticate_request(token, request_headers).await {
+            Ok(Some(principals)) => Ok(principals),
+            Ok(None) => Err(unauthorized(state, request_headers)),
+            Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response()),
         };
     }
     // An external agent's token: also on the MCP public origin, since it is bound to one agent's card.
     if token.starts_with(crate::agent::external::TOKEN_PREFIX) {
         let Some(agents) = &state.agents else {
-            return unauthorized(&state, request.headers());
+            return Err(unauthorized(state, request_headers));
         };
         return match crate::agent::external::authenticate_token(agents.state.database(), token)
             .await
         {
-            Ok(Some(principal)) => run(vec![principal], request, next).await,
-            Ok(None) => unauthorized(&state, request.headers()),
-            Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            Ok(Some(principal)) => Ok(vec![principal]),
+            Ok(None) => Err(unauthorized(state, request_headers)),
+            Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response()),
         };
     }
     // The MCP public origin is for OAuth and agent connections only: API tokens stay behind the
@@ -216,30 +314,33 @@ async fn authenticate(State(state): State<McpState>, request: Request, next: Nex
     if state
         .oauth
         .as_ref()
-        .is_some_and(|oauth| oauth.on_mcp_origin(request.headers()))
+        .is_some_and(|oauth| oauth.on_mcp_origin(request_headers))
     {
-        return unauthorized(&state, request.headers());
+        return Err(unauthorized(state, request_headers));
     }
     match state
         .tokens
         .authenticate(token, None, TimestampMillis::now())
         .await
     {
-        Ok(principal) => run(vec![principal], request, next).await,
-        Err(ApiTokenError::Forbidden) => StatusCode::FORBIDDEN.into_response(),
-        Err(ApiTokenError::NotFound) => unauthorized(&state, request.headers()),
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Ok(principal) => Ok(vec![principal]),
+        Err(ApiTokenError::Forbidden) => Err(StatusCode::FORBIDDEN.into_response()),
+        Err(ApiTokenError::NotFound) => Err(unauthorized(state, request_headers)),
+        Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE.into_response()),
     }
 }
 
-/// Runs an authenticated request. Its body is still unread: only a person's credential that may
-/// upload files gets the large limit, and only a few such requests run at the same time.
+/// Runs an authenticated request. Its body is still unread: only a credential that may upload
+/// files (a person's, or an agent's with `chat:write`) gets the large limit, and only a few such requests run at the same time.
 async fn run(principals: Vec<ApiTokenPrincipal>, mut request: Request, next: Next) -> Response {
-    let uploads = principals.iter().any(|principal| {
-        principal.agent.is_none()
-            && principal.service_account.is_none()
-            && (principal.allows(ApiTokenScope::TasksWrite)
-                || principal.allows(ApiTokenScope::DocsWrite))
+    let uploads = principals.iter().any(|principal| match &principal.agent {
+        // `upload_file` of an external agent.
+        Some(limits) => limits.chat_write,
+        None => {
+            principal.service_account.is_none()
+                && (principal.allows(ApiTokenScope::TasksWrite)
+                    || principal.allows(ApiTokenScope::DocsWrite))
+        }
     });
     // A chunked body has no length, whatever another header says.
     let length = request
@@ -896,7 +997,10 @@ impl ServerHandler for TaskTools {
         // An external agent's credential covers one workspace, and its card adds the inbox tools.
         let agent = workspaces.iter().find_map(|p| p.agent.as_ref());
         let inbox = match (agent, &self.agents) {
-            (Some(limits), Some(_)) => crate::agent::external::tools(limits),
+            (Some(limits), Some(_)) => crate::agent::external::tools(
+                limits,
+                workspaces.iter().any(|p| p.allows(ApiTokenScope::ChatRead)),
+            ),
             _ => Vec::new(),
         };
         Ok(ListToolsResult::with_all_items(

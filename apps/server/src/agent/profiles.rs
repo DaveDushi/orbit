@@ -50,7 +50,7 @@ pub const MAX_CHANNELS: usize = 100;
 /// The default agent's tools, by group, as the sidecar names them (`apps/agent/src/tools.ts`,
 /// `media.ts`, `agent-sandbox.ts`; `apps/agent/test/profiles.test.ts` keeps both lists the same). `true`: the tool
 /// writes or posts.
-pub const TOOL_CATALOG: [(&str, &str, bool); 62] = [
+pub const TOOL_CATALOG: [(&str, &str, bool); 63] = [
     ("list_projects", "Tasks", false),
     ("search_tasks", "Tasks", false),
     ("get_task", "Tasks", false),
@@ -81,6 +81,7 @@ pub const TOOL_CATALOG: [(&str, &str, bool); 62] = [
     ("read_messages", "Chat", false),
     ("search_messages", "Chat", false),
     ("read_chat_file", "Chat", false),
+    ("send_chat_files", "Chat", true),
     ("drive_list", "Drive", false),
     ("drive_search", "Drive", false),
     ("drive_info", "Drive", false),
@@ -169,6 +170,7 @@ const DRIVE_ROUTE_TOOLS: &[&str] = &[
     "work_from_drive",
     "view_image",
     "work_to_drive",
+    "send_chat_files",
 ];
 /// The tools that find a conversation by name (`conversationFor` in the sidecar).
 const CONVERSATION_LIST_TOOLS: &[&str] = &[
@@ -304,7 +306,7 @@ pub fn tools_allow(tools: &[String], method: &Method, rest: &str) -> bool {
 pub fn drive_tool_allowed(tools: &[String], server_tool: &str) -> bool {
     let needed: &[&str] = match server_tool {
         "drive_upload_text" => &["drive_save_text"],
-        "drive_fetch" => &["work_from_drive", "view_image"],
+        "drive_fetch" => &["work_from_drive", "view_image", "send_chat_files"],
         "drive_upload_begin" | "drive_upload_complete" | "drive_upload_cancel" => {
             &["work_to_drive"]
         }
