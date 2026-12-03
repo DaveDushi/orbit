@@ -5331,7 +5331,7 @@ pub(super) async fn comment_content(
     }
 }
 
-/// Whether blocks say anything: text other than whitespace, a mention, or an image or file.
+/// Whether blocks say anything: text other than whitespace, a mention, a formula, or an image or file.
 fn has_content(value: &Value) -> bool {
     match value {
         Value::Array(items) => items.iter().any(has_content),
@@ -5345,6 +5345,11 @@ fn has_content(value: &Value) -> bool {
             match kind {
                 Some("text") => text.is_some_and(|text| !text.trim().is_empty()),
                 Some("mention") => true,
+                Some("math") => map
+                    .get("props")
+                    .and_then(|props| props.get("latex"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|latex| !latex.trim().is_empty()),
                 Some("image" | "file") if url.is_some_and(|url| !url.is_empty()) => true,
                 _ => map
                     .iter()

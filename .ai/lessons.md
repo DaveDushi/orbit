@@ -40,6 +40,9 @@
 
 - A migration dry run on a copy of production: copy the live file with `sqlite3 "file:/var/lib/orbit/orbit.sqlite?mode=ro" ".backup <copy>"` (never the live file), then `orbit --database <copy> … migrate run` with `ORBIT_ENV=production`, an `https` `ORBIT_PUBLIC_ORIGIN` and `ORBIT_TRUSTED_PROXIES`, or the binary refuses to start. Check `PRAGMA foreign_key_check` and `integrity_check` after, and delete the copy (2026-11-23).
 
+## Web build and CSP
+- The production CSP has no `font-src`, so `default-src 'self'` blocks a `data:` font. Vite inlines any asset under 4 kB as a `data:` URL; `vite.config.ts` keeps fonts as files (`assetsInlineLimit`). After you add a CSS package with fonts or images, check the built CSS for `data:` URLs and open the page once with the console open (KaTeX, 2026-12-02).
+
 ## Two database backends (SQLite + Postgres)
 - All SQL goes through sqlx `Any`: write `$1, $2, …` (SQLite binds them by number too), import `orbit_platform::Row` (not `sqlx::Row`) so 0/1 flags decode as `bool`, decode boolean scalars as `Flag`, bind `i64` (never `bool`/`u32`), and build dynamic SQL with `SqlBuilder`. SQLite silently ignores extra bound values, so clashing `$N` numbers in `format!`-glued fragments only fail on Postgres.
 - Run the whole suite on Postgres with `ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit`; each test database maps from its SQLite path.

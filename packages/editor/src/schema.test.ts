@@ -7,12 +7,14 @@ import { schemaTable } from './schemaTable'
 const SERVER_SCHEMA = join(import.meta.dir, '../../../apps/server/src/collab/blocknote-schema.json')
 
 describe('createEditorSchemas', () => {
-  test('any views give the schema the server converts with', () => {
+  test.each([false, true])('any views give the schema the server converts with (own file view: %p)', (ownFile) => {
     const { pageEditorSchema } = createEditorSchemas({
+      ...(ownFile ? { file: { render: () => null } } : {}),
       page: { render: () => null },
       driveFile: { render: () => null },
       callout: { render: () => null },
       mention: { render: () => null },
+      math: { render: () => null },
       codeBlock: { tokenClass: () => undefined },
     })
     expect(JSON.parse(JSON.stringify(schemaTable(pageEditorSchema)))).toEqual(JSON.parse(readFileSync(SERVER_SCHEMA, 'utf8')))

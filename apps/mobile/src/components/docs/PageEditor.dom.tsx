@@ -5,6 +5,7 @@
 // screen around it is native and talks to it through props, native actions (async functions) and `run` (the
 // toolbar's commands).
 import '@blocknote/react/style.css'
+import 'katex/dist/katex.min.css'
 import './PageEditor.css'
 
 import { withCollaboration } from '@blocknote/core/yjs'
@@ -16,8 +17,10 @@ import { type CollabKind, collabSocket, COLLAB_FRAGMENT } from '@orbit/editor/co
 import { ticketWebSocket, type TicketResult } from '@orbit/editor/collab/ticketSocket'
 import { watchDeletedFiles } from '@orbit/editor/deletedFiles'
 import { isSafeLinkHref } from '@orbit/editor/links'
+import { selectBlockExtension } from '@orbit/editor/selectBlock'
 import { CALLOUT_DEFAULT_EMOJI, createEditorSchemas, type PageEditorInstance } from '@orbit/editor/schema'
 import { type DOMImperativeFactory, useDOMImperativeHandle } from 'expo/dom'
+import katex from 'katex'
 import { createContext, type CSSProperties, type Ref, use, useEffect, useMemo, useRef, useState } from 'react'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
@@ -80,6 +83,8 @@ export interface PageEditorProps {
   /** Opens a Drive file block's file in the app's file preview. */
   openDriveFile: (workspaceId: string, nodeId: string, name: string) => Promise<void>
   openUrl: (url: string) => Promise<void>
+  /** Opens an Orbit file of a file block (`/api/…`) in the app's file preview (it plays audio and video, shows PDF and text). */
+  openFile: (url: string, name: string) => Promise<void>
   onStatus: (state: CollabState) => Promise<void>
   onProblem: (problem: CollabProblem) => Promise<void>
   /** Handshakes keep failing: the screen checks the page over REST. */
@@ -183,6 +188,18 @@ function Callout({ block, contentRef }: { block: { props: { emoji: string } }; c
   )
 }
 
+/** A formula inside a sentence (`trust: false`: no command loads a URL). The web app edits it; here it is drawn. */
+function InlineMath({ inlineContent }: { inlineContent: { props: { latex: string } } }) {
+  const latex = inlineContent.props.latex.trim()
+  if (!latex) return <span className="orbit-math">formula</span>
+  try {
+    const html = katex.renderToString(latex, { displayMode: false, throwOnError: true, trust: false, strict: 'ignore' })
+    return <span className="orbit-math" dangerouslySetInnerHTML={{ __html: html }} />
+  } catch {
+    return <span className="orbit-math">{latex}</span>
+  }
+}
+
 function Mention({ inlineContent }: { inlineContent: { props: { userId: string; name: string } } }) {
   const { members } = use(LookupsContext)
   const name = members[inlineContent.props.userId] ?? (inlineContent.props.name || 'Unknown user')
@@ -200,6 +217,7 @@ const { pageEditorSchema, taskEditorSchema } = createEditorSchemas({
   driveFile: { render: DriveFileCard },
   callout: { render: Callout },
   mention: { render: Mention },
+  math: { render: InlineMath },
   codeBlock: { tokenClass: (type) => (COLORED_TOKENS.has(type) ? `orbit-token-${type}` : undefined) },
 })
 
@@ -339,7 +357,7 @@ function Editor({ kind, connection, editable, theme, server, actions, editorRef 
       // a task's description has the task schema: the page schema would keep blocks the server's sanitizer drops
       schema: (kind === 'tasks' ? taskEditorSchema : pageEditorSchema) as typeof pageEditorSchema,
       // Without the comment mark, y-prosemirror would drop the text of anchored comments for everyone.
-      extensions: [commentMarks()],
+      extensions: [commentMarks(), selectBlockExtension()],
       collaboration: {
         provider: connection.provider,
         fragment: connection.fragment,
@@ -410,7 +428,16 @@ function Editor({ kind, connection, editable, theme, server, actions, editorRef 
   }, [editor, editorRef, actions])
 
   return (
-    <div ref={rootRef} className="orbit-editor-root">
+    <div
+      ref={rootRef}
+      className="orbit-editor-root"
+      onClick={(event) => {
+        // A tap on a file block opens its Orbit file in the app's preview (web: the file beside the page).
+        const block = (event.target as Element).closest('.bn-block-content[data-content-type="file"]')
+        const url = block?.getAttribute('data-url') ?? ''
+        if (url.startsWith('/api/')) void actions.current.openFile(url, block?.getAttribute('data-name') || 'file')
+      }}
+    >
       <BlockNoteViewRaw
         editor={editor}
         editable={mountEditable}

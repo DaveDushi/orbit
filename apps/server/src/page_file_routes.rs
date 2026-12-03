@@ -15,7 +15,9 @@ use orbit_platform::{BlobStoreError, Id, RequestId, UploadError, UploadService};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::attachment_routes::{StageFailure, download_response, stage_single_file};
+use crate::attachment_routes::{
+    StageFailure, download_response, ranged_download_response, stage_single_file,
+};
 use crate::auth_routes::CookieMode;
 use crate::file_content::{ContentQuery, FileReader, ReadError, is_tsv, read_problem};
 use crate::file_parse::{self, FileKind};
@@ -191,12 +193,14 @@ async fn download_page_file(
     let workspace_id = parse_id(&workspace, &instance, request_id)?;
     let page_id = parse_id(&page, &instance, request_id)?;
     let file_id = parse_id(&file, &instance, request_id)?;
-    let download = state
+    let (download, size) = state
         .files
-        .download(workspace_id, page_id, file_id, session.user.id)
+        .download_sized(workspace_id, page_id, file_id, session.user.id)
         .await
         .map_err(|error| problem(error, &instance, request_id))?;
-    download_response(download)
+    // A page shows audio and video files in a player, which seeks with `Range`.
+    ranged_download_response(download, size, headers.get(axum::http::header::RANGE))
+        .await
         .ok_or_else(|| internal(&instance, request_id).cause("invalid stored file headers"))
 }
 

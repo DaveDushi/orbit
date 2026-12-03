@@ -106,10 +106,22 @@ const mentionConfig = {
   content: 'none',
 } as const
 
+/** A formula inside a sentence. `latex` is the source; the host draws it. */
+const mathConfig = {
+  type: 'math',
+  propSchema: {
+    latex: { default: '' },
+  },
+  content: 'none',
+} as const
+
+type FileBlockConfig = (typeof baseBlockSpecs)['file']['config']
+type FileImplementation = ReactCustomBlockImplementation<FileBlockConfig>
 type PageBlockImplementation = ReactCustomBlockImplementation<typeof pageBlockConfig>
 type DriveFileImplementation = ReactCustomBlockImplementation<typeof driveFileBlockConfig>
 type CalloutImplementation = ReactCustomBlockImplementation<typeof calloutBlockConfig>
 type MentionImplementation = ReactInlineContentImplementation<typeof mentionConfig, StyleSchemaFromSpecs<typeof defaultStyleSpecs>>
+type MathImplementation = ReactInlineContentImplementation<typeof mathConfig, StyleSchemaFromSpecs<typeof defaultStyleSpecs>>
 
 /** How a host draws the custom blocks. Views never change the schema, so every host edits the same documents. */
 export interface EditorViews {
@@ -117,6 +129,9 @@ export interface EditorViews {
   driveFile: { render: DriveFileImplementation['render']; toExternalHTML?: DriveFileImplementation['toExternalHTML'] }
   callout: { render: CalloutImplementation['render']; toExternalHTML?: CalloutImplementation['toExternalHTML'] }
   mention: { render: MentionImplementation['render'] }
+  math: { render: MathImplementation['render'] }
+  /** The file block's view (same props as BlockNote's, so stored documents stay as they are). Default: BlockNote's. */
+  file?: { render: FileImplementation['render'] }
   codeBlock: CodeBlockOptions
 }
 
@@ -124,17 +139,34 @@ export function createEditorSchemas(views: EditorViews) {
   const codeBlock = codeBlockSpec(views.codeBlock)
   const callout = createReactBlockSpec(calloutBlockConfig, views.callout)
   const mention = createReactInlineContentSpec(mentionConfig, views.mention)
+  const math = createReactInlineContentSpec(mathConfig, views.math)
+  const fileBlock = baseBlockSpecs.file
+  const file = views.file
+    ? createReactBlockSpec(fileBlock.config, {
+        meta: fileBlock.implementation.meta,
+        parse: fileBlock.implementation.parse,
+        render: views.file.render,
+        // Copy and export: a link with its caption, as BlockNote writes it.
+        toExternalHTML: ({ block }) => {
+          const { url, name, caption } = block.props
+          if (!url) return createElement('p', null, 'Add file')
+          const link = createElement('a', { href: url }, name || url)
+          return caption ? createElement('figure', null, link, createElement('figcaption', null, caption)) : link
+        },
+      })()
+    : fileBlock
 
   const pageEditorSchema = BlockNoteSchema.create({
     blockSpecs: {
       ...baseBlockSpecs,
       image: proxiedImage,
+      file,
       codeBlock,
       page: createReactBlockSpec(pageBlockConfig, views.page)(),
       driveFile: createReactBlockSpec(driveFileBlockConfig, views.driveFile)(),
       callout: callout(),
     },
-    inlineContentSpecs: { ...defaultInlineContentSpecs, mention },
+    inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
   })
 
   /**
@@ -145,10 +177,11 @@ export function createEditorSchemas(views: EditorViews) {
     blockSpecs: {
       ...baseBlockSpecs,
       image: proxiedImage,
+      file,
       codeBlock,
       callout: callout(),
     },
-    inlineContentSpecs: { ...defaultInlineContentSpecs, mention },
+    inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
   })
 
   return { pageEditorSchema, taskEditorSchema }

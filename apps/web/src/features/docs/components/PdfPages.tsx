@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist'
 import { Spinner } from '@/components/ui/spinner'
+import { readBounded } from '@/lib/readBounded'
 
 /** The worker is bundled and same-origin, so the CSP stays `script-src 'self'`. */
 function ensureWorker() {
@@ -73,7 +74,8 @@ function PdfPage({ pdf, number, width }: { pdf: PDFDocumentProxy; number: number
 }
 
 /** The real pages of a PDF, drawn in the browser from the file's bytes. */
-export function PdfPages({ url, onError }: { url: string; onError: () => void }) {
+/** `maxBytes`: a larger file is not read to its end, and `onError` runs. */
+export function PdfPages({ url, onError, maxBytes }: { url: string; onError: () => void; maxBytes?: number }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [width, setWidth] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -86,7 +88,8 @@ export function PdfPages({ url, onError }: { url: string; onError: () => void })
       try {
         const response = await fetch(url)
         if (!response.ok) throw new Error(`The file answered ${response.status}.`)
-        const data = await response.arrayBuffer()
+        const data = maxBytes === undefined ? await response.arrayBuffer() : await readBounded(response, maxBytes)
+        if (!data) throw new Error('The file is too large.')
         if (stopped) return
         loading = getDocument({ data })
         const document = await loading.promise
@@ -99,7 +102,7 @@ export function PdfPages({ url, onError }: { url: string; onError: () => void })
       stopped = true
       void loading?.destroy()
     }
-  }, [url, onError])
+  }, [url, onError, maxBytes])
 
   useEffect(() => {
     const container = containerRef.current

@@ -281,6 +281,19 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   the block; the iPhone shows the file's name from the same resolve call and opens the file in its preview. Orbit has no public share of Docs pages.
   Image and File blocks (slash menu, file panel, paste and drop) upload to the page; video/audio blocks stay off. Image/file
   block URLs are limited to page-file paths, http(s) or empty (anything else is blanked on load and before saving).
+  A file block of an Orbit file (`/api/…`, page file or task attachment) shows, under its name row, a player for audio
+  and video (by the file name's extension; page-file downloads answer one `Range`, so the player seeks), or the start of
+  a PDF (`PdfPages`, up to 20 MB, loads near the screen) or text file (up to 200 KB, plain text in a `<pre>`) —
+  `editor/FileBlockView.tsx` (upstream ab22dd7b, without its blob-iframe PDF and outside-link players: no CSP change).
+  The block type stays `file`. On the iPhone a tap on a file block opens the file in the native preview.
+- Math (upstream a0f568a7): inline `math` (`{ latex }`, slash "Inline math", click to edit the source) and a Math code
+  block (language `latex`; slash "Math"; View/Edit like Mermaid). KaTeX (`trust: false`, CSS in `index.css`). Server:
+  the sanitizer keeps a string `latex` (≤ 2000 chars); Markdown writes `$…$` and reads `$…$` and a `$$…$$` paragraph.
+  The iPhone draws inline formulas.
+- Block handle: "Turn into" (text, headings, lists, code, quote, callout, toggle headings; a selection turns every text
+  block) in its menu (`editor/BlockSideMenu.tsx`, `turnInto.ts`), the handle centered on the block's first line.
+  Cmd/Ctrl+A selects the current block's text first, then the page (`@orbit/editor/selectBlock`, web and iPhone).
+  Headings use the Notion scale (1.875 / 1.5 / 1.25 em, `index.css` and the iPhone CSS).
 - Page files: `POST /pages/{page_id}/files` (multipart, one `file` field) → `PageFile` with a same-origin `url`
   (`/api/v1/workspaces/{ws}/pages/{page_id}/files/{file_id}`, satisfies the CSP `img-src 'self'`); `GET` that url downloads.
   Access = the page's: teamspace pages for every member, private pages only for their owner, trashed pages for nobody
