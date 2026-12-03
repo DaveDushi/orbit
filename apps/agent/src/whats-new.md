@@ -11,6 +11,9 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Chat messages can now be up to 20,000 characters (admins change this in Admin → Limits). Pictures from other sites in docs load through Orbit, so those sites do not see who reads them.
 - Docs: type /Inline math or /Math for formulas, and audio, video, PDF and text files now show inside the page. Web Account settings → Appearance has Font, Text size and Per app colors; Home shows your Apps; Settings → Import lists the importers.
 - External agents (Settings → Agents, an agent's card): tick Drive to let it read and add files in Drive, and with Docs it now also reads the docs of the global teamspaces.
+- Docs databases (web; read-only in the iPhone app with its next update): "+" → New database, or /database in a page. Table, board, list, calendar, gallery, timeline and form views, filters, sorts, templates, relations and formulas; agents read and add rows.
+- Chat: "Hide conversation" in a DM's … menu hides it until the next message. When everyone else in a DM is removed or suspended, an owner or admin can delete it for everyone.
+- Agents can send you files in chat: Donna posts a Drive file or a chart she made, and external agents send and receive files.
 
 ## 2026-12-02
 - External agents (Settings → Agents, an external agent's card → Push): the push can now start a LogicPair routine. Choose **LogicPair routine trigger**, paste the routine's trigger URL and LogicPair's event signing secret, and each message for the agent starts the routine, which reads it with wait_for_messages.
