@@ -21,6 +21,7 @@ const CARDS: &[(&str, bool)] = &[
     ("recent_files", false),
     ("ask_donna", false),
     ("routines", false),
+    ("apps", false),
 ];
 
 /// The layout of someone who never saved one (the cards the role may use, in this order).
@@ -35,7 +36,7 @@ const MAX_CARD_LIMIT: i64 = 20;
 #[schema(as = HomeCard)]
 pub struct HomeCard {
     /// `my_tasks`, `due_soon`, `overdue`, `inbox`, `activity`, `unread_chat`, `recent_docs`,
-    /// `recent_files`, `ask_donna` or `routines`. Other ids are dropped.
+    /// `recent_files`, `ask_donna`, `routines` or `apps`. Other ids are dropped.
     pub id: String,
     /// Rows the card shows, 3–20 (a value outside is moved into the range). Absent: 7.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -19,6 +19,7 @@ export const HOME_CARDS: Record<string, { title: string; viewAllTo?: string }> =
   recent_files: { title: 'Recent Drive files', viewAllTo: '/drive?date=30' },
   ask_donna: { title: 'Ask Donna' },
   routines: { title: 'Routines', viewAllTo: '/settings/agentic/routines' },
+  apps: { title: 'Apps' },
 }
 
 /** Rows a card shows when the layout does not say; the server keeps a limit in 3–20. */

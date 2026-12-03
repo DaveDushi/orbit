@@ -2,10 +2,12 @@
  * The Home cards (the web's `features/home/components/HomeCards.tsx`): a card frame with its edit controls, and the
  * rows of each card. Each card loads only its own data, with the existing APIs and their checks.
  */
+import { appHost } from '@orbit/api/apps'
 import { type Href, router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 
+import { appIconName } from '../../data/apps'
 import { requestAskDonna } from '../../data/ask-donna'
 import { conversationTitle, unreadGroups } from '../../data/chat'
 import { relativeTime } from '../../data/format'
@@ -14,6 +16,7 @@ import { notificationActor, notificationCopy, notificationTarget } from '../../d
 import type { NotificationRecord } from '../../data/orbit'
 import { dueLabel, identifier } from '../../data/tasks'
 import { useRoutines } from '../../hooks/agent'
+import { useOpenWorkspaceApp, useWorkspaceApps } from '../../hooks/apps'
 import { useLatestNotifications, useRecentDriveFiles, useTaskCard } from '../../hooks/home'
 import { useOrbit } from '../../orbit-context'
 import { useChatStates, useConversations, usePages, usePeople, useProjects, useStatuses, useUnreadNotifications } from '../../queries'
@@ -239,6 +242,30 @@ function RoutinesCard({ limit }: { limit: number }) {
   ))
 }
 
+/** The workspace's apps this member may open (the drawer's list), with the site each one shows; a tap opens it. */
+function AppsCard({ limit }: { limit: number }) {
+  const apps = useWorkspaceApps()
+  const openApp = useOpenWorkspaceApp()
+  if (apps.isPending) return null
+  const rows = (apps.data ?? []).slice(0, limit)
+  if (rows.length === 0) return <CardEmpty>No apps yet. Owners and admins add them in Settings → Apps.</CardEmpty>
+  return rows.map((app, index) => (
+    <Pressable
+      key={app.slug}
+      accessibilityRole="link"
+      accessibilityLabel={`Open ${app.name}`}
+      onPress={() => void openApp(app)}
+      className={`min-h-10 flex-row items-center gap-2.5 px-3 py-1.5 border-border active:bg-foreground/2 ${index === rows.length - 1 ? 'border-b-0' : 'border-b'}`}
+    >
+      <RowIcon name={appIconName(app.icon)} />
+      <RowTitle>{app.name}</RowTitle>
+      <Text numberOfLines={1} className="text-[12px] leading-[16px] text-muted-foreground/70 max-w-[45%]">
+        {appHost(app.url)}
+      </Text>
+    </Pressable>
+  ))
+}
+
 /** Opens the Ask bar's sheet (the same DM as in Chat); Home shows this card only while the person can ask. */
 function AskDonnaCard({ agentName }: { agentName: string }) {
   const { colors } = useTheme()
@@ -276,6 +303,8 @@ export function HomeCardBody({ id, limit, agentName }: { id: string; limit: numb
       return <RecentFilesCard limit={limit} />
     case 'routines':
       return <RoutinesCard limit={limit} />
+    case 'apps':
+      return <AppsCard limit={limit} />
     case 'ask_donna':
       return agentName ? <AskDonnaCard agentName={agentName} /> : null
     default:

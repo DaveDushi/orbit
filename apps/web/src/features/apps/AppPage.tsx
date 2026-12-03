@@ -1,7 +1,7 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Menu, MoreH as MoreHorizontal, Xmark as X } from 'reicon-react'
-import { appFrameUrl, type WorkspaceApp } from '@orbit/api/apps'
+import { appFrameUrl, appHost, type WorkspaceApp } from '@orbit/api/apps'
 import { Pane, PaneHeader, PaneTitle } from '@/components/common/Pane'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -47,6 +47,7 @@ function AppView({ app, workspaceId }: { app: WorkspaceApp; workspaceId: string 
   useEffect(() => () => stopWatching.current?.(), [])
 
   const embedded = app.open_mode === 'embed'
+  const host = appHost(app.url)
   useEffect(() => {
     if (!embedded) return undefined
     // The app runs in the wrapper document's one frame. Read each time: the first signal makes the app known.
@@ -96,6 +97,8 @@ function AppView({ app, workspaceId }: { app: WorkspaceApp; workspaceId: string 
             <Menu className="size-[18px]" />
           </Button>
           <PaneTitle className="min-w-0" render={<h1 className="m-0" />}>{app.name}</PaneTitle>
+          {/* the site the app shows, so the person knows where they type */}
+          {host ? <span data-slot="app-host" className="min-w-0 truncate text-xs text-muted-foreground" title={app.url}>{host}</span> : null}
           {/* a phone keeps the two ways out of a blank frame in the header: the rest go in the menu */}
           <div className="ml-auto flex shrink-0 items-center gap-2 max-[899px]:hidden">
             {showTools ? <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/settings/agentic/workspace" />}>Agent tools</Button> : null}
@@ -133,7 +136,7 @@ function AppView({ app, workspaceId }: { app: WorkspaceApp; workspaceId: string 
             </p>
           ) : null}
           <div className="relative flex min-h-0 flex-1 flex-col">
-            <iframe ref={frameRef} key={reloads} data-slot="app-frame" className="min-h-0 w-full flex-1 border-0" src={appFrameUrl(workspaceId, app.slug)} title={app.name} onLoad={startFrame} />
+            <iframe ref={frameRef} key={reloads} data-slot="app-frame" className="min-h-0 w-full flex-1 border-0" src={appFrameUrl(workspaceId, app.slug)} title={app.name} allow="fullscreen; clipboard-write" onLoad={startFrame} />
             {card ? <SignInCard name={app.name} url={app.url} reason={card} popupBlocked={state.popupBlocked} onSignIn={signIn} onReload={reload} onShowApp={() => dispatch({ type: 'show-app' })} /> : null}
           </div>
           {/* with the bar hidden the actions stay one tap away, and on a phone also the navigation drawer */}
