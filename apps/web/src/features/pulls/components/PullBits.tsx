@@ -11,7 +11,7 @@ const STATE: Record<string, { label: string; className: string }> = {
 /** GitHub's state of a pull request as a small pill: open, draft, merged or closed. */
 export function PullStateBadge({ state, className }: { state: string; className?: string }) {
   const shown = STATE[state] ?? STATE.open
-  return <span className={cn('inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-medium', shown.className, className)}>{shown.label}</span>
+  return <span className={cn('inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[0.6875rem] font-medium', shown.className, className)}>{shown.label}</span>
 }
 
 /** A GitHub account's picture (GitHub serves it; `img-src` allows https). */

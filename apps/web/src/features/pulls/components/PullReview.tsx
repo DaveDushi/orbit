@@ -186,7 +186,7 @@ function ReviewBody({ workspaceId, pullRef, pull, commentId, onClose }: { worksp
       onReviewOpen={setReviewOpen}
       onClose={onClose}
     />
-    {newCommits ? <div role="status" className="flex items-center gap-3 border-b bg-primary/8 px-4 py-1.5 text-[13px]">
+    {newCommits ? <div role="status" className="flex items-center gap-3 border-b bg-primary/8 px-4 py-1.5 text-[0.8125rem]">
       <span>New commits were pushed.</span>
       <Button size="xs" variant="outline" onClick={() => { setShownHead(pull.head_sha); void threads.refetch() }}>Refresh</Button>
     </div> : null}

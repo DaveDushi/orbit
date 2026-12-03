@@ -58,7 +58,7 @@ export function DriveFilePicker({ workspaceId, onPick, onClose }: { workspaceId:
               <Spinner className="text-muted-foreground" />
             </div>
           ) : (
-            <CommandEmpty className="px-3 py-7 text-[13px] text-muted-foreground/70">
+            <CommandEmpty className="px-3 py-7 text-[0.8125rem] text-muted-foreground/70">
               {active.isError ? 'Drive could not load.' : searching ? 'No files found' : 'This folder is empty'}
             </CommandEmpty>
           )}
@@ -78,9 +78,9 @@ export function DriveFilePicker({ workspaceId, onPick, onClose }: { workspaceId:
               <NodeIcon node={node} className="size-4" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{node.name}</span>
-                {path !== undefined ? <span className="truncate text-[11px] text-muted-foreground/70">{path || 'Drive'}</span> : null}
+                {path !== undefined ? <span className="truncate text-[0.6875rem] text-muted-foreground/70">{path || 'Drive'}</span> : null}
               </span>
-              {node.kind === 'file' && node.size != null ? <span className="shrink-0 text-[11px] text-muted-foreground/70 tabular-nums">{formatBytes(node.size)}</span> : null}
+              {node.kind === 'file' && node.size != null ? <span className="shrink-0 text-[0.6875rem] text-muted-foreground/70 tabular-nums">{formatBytes(node.size)}</span> : null}
             </CommandItem>
           ))}
         </CommandList>

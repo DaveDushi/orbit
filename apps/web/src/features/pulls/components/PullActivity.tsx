@@ -53,7 +53,7 @@ export function PullActivity({ workspaceId, pullRef, pull, threads, outside, tim
     </Section>
     <Section title="Conversation">
       {loading ? <p className="px-2 text-xs text-muted-foreground">Loading…</p> : timeline.length === 0 ? <p className="px-2 text-xs text-muted-foreground">No reviews or comments yet.</p> : null}
-      <ol className="flex flex-col gap-3">{timeline.map((item, index) => <li key={`${item.kind}-${item.created_at}-${index}`} className="flex gap-2 px-2 text-[13px]">
+      <ol className="flex flex-col gap-3">{timeline.map((item, index) => <li key={`${item.kind}-${item.created_at}-${index}`} className="flex gap-2 px-2 text-[0.8125rem]">
         <GithubAvatar actor={item.author} size={20} />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs">
@@ -67,7 +67,7 @@ export function PullActivity({ workspaceId, pullRef, pull, threads, outside, tim
     </Section>
     {outside.length > 0 ? <section id="pull-outside-diff" aria-label="Comments not in the diff" className="flex flex-col gap-2 border-t p-3">
       <h2 className="text-xs font-medium text-muted-foreground">Comments not in the diff</h2>
-      {outside.map((thread) => <div key={thread.id} className="flex flex-col gap-1"><span className="font-mono text-[11px] text-muted-foreground">{thread.path}</span><ThreadView thread={thread} actions={{ workspaceId, pullRef }} /></div>)}
+      {outside.map((thread) => <div key={thread.id} className="flex flex-col gap-1"><span className="font-mono text-[0.6875rem] text-muted-foreground">{thread.path}</span><ThreadView thread={thread} actions={{ workspaceId, pullRef }} /></div>)}
     </section> : null}
   </aside>
 }
@@ -86,10 +86,10 @@ function ThreadRow({ thread, waiting, onJump }: { thread: GithubReviewThread; wa
     <button type="button" onClick={() => onJump(thread)} className="flex w-full gap-2 rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-muted">
       {first ? <GithubAvatar actor={first.author} size={18} /> : null}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
           <span className="truncate font-mono" title={thread.path}>{name}{thread.line ? `:${thread.line}` : ''}</span>
           {thread.comments.length > 1 ? <span className="shrink-0 tabular-nums">{thread.comments.length} comments</span> : null}
-          {waiting ? <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground">For you</span> : null}
+          {waiting ? <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-[0.625rem] font-medium text-primary-foreground">For you</span> : null}
         </span>
         <span className="line-clamp-2 text-xs text-foreground">{first ? firstLine(first.body) : ''}</span>
       </span>
@@ -107,8 +107,8 @@ function Description({ pull }: { pull: GithubPullDetail }) {
     <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><GithubAvatar actor={pull.author} size={18} /><span className="font-medium text-foreground">{pull.author.login}</span>opened this</p>
     {pull.body.trim() ? <div
       ref={body}
-      className={cn('break-words text-[13px] [&_[role=heading]]:mt-3! [&_[role=heading]]:text-[13px]! [&_[role=heading]]:leading-5! [&_[role=heading]]:font-semibold! [&_li]:my-0.5 [&_p]:my-1.5', long && !expanded && 'max-h-52 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]')}
-    >{renderMarkdownBlocks(pull.body, 'pull-body')}</div> : <p className="text-[13px] text-muted-foreground">No description.</p>}
+      className={cn('break-words text-[0.8125rem] [&_[role=heading]]:mt-3! [&_[role=heading]]:text-[0.8125rem]! [&_[role=heading]]:leading-5! [&_[role=heading]]:font-semibold! [&_li]:my-0.5 [&_p]:my-1.5', long && !expanded && 'max-h-52 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]')}
+    >{renderMarkdownBlocks(pull.body, 'pull-body')}</div> : <p className="text-[0.8125rem] text-muted-foreground">No description.</p>}
     {long ? <button type="button" className="self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show all'}</button> : null}
   </section>
 }

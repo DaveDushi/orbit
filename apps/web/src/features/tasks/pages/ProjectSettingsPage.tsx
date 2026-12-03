@@ -138,13 +138,13 @@ export function ProjectSettingsPage() {
               {section === 'general' ? <ProjectGeneralCard key={`${project.id}:${project.name}:${project.key}:${project.color}`} project={project} readOnly={!canManage} onPendingChange={setGeneralPending} /> : null}
 
               {section === 'statuses' ? (
-              <SettingsCard title="Statuses" description="The workflow a task goes through from start to completion." flush>
+              <SettingsCard title="Statuses" flush>
                 <div className="flex flex-col py-3 pr-3 pl-[18px]">
                   {CATEGORY_ORDER.map((category) => {
                     const own = statuses.filter((s) => s.category === category)
                     return (
                       <div key={category}>
-                        <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+                        <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-[0.8125rem] text-muted-foreground">
                           <span>{CATEGORY_LABEL[category]}</span>
                           {category === 'duplicate' || !canManage ? null : (
                             <Tip label="Add status">
@@ -408,16 +408,16 @@ function ProjectGeneralCard({ project, readOnly, onPendingChange }: { project: P
 
   return (
     <>
-      <SettingsCard title="General" description="Name, tag, color and icon of this project.">
+      <SettingsCard title="General">
         <div className="grid grid-cols-2 gap-4 max-[899px]:grid-cols-1">
           <div className="w-full min-w-0">
-            <Label className="mb-1.5 text-[13px] text-muted-foreground" htmlFor="project-name">
+            <Label className="mb-1.5 text-[0.8125rem] text-muted-foreground" htmlFor="project-name">
               Name
             </Label>
             <Input id="project-name" disabled={readOnly} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
           </div>
           <div className="w-full min-w-0">
-            <Label className="mb-1.5 text-[13px] text-muted-foreground" htmlFor="project-key">
+            <Label className="mb-1.5 text-[0.8125rem] text-muted-foreground" htmlFor="project-key">
               Tag
               <InfoTip text={`Short prefix used in task ids, for example ${project.key}-101.`} />
             </Label>
@@ -431,7 +431,7 @@ function ProjectGeneralCard({ project, readOnly, onPendingChange }: { project: P
             />
           </div>
           <div className="col-span-2 w-full min-w-0 max-[899px]:col-span-1">
-            <span className="mb-1.5 flex text-[13px] leading-none font-medium text-muted-foreground">Color</span>
+            <span className="mb-1.5 flex text-[0.8125rem] leading-none font-medium text-muted-foreground">Color</span>
             <fieldset disabled={readOnly} aria-label="Color" className="flex flex-wrap items-center gap-2 pt-1.5 disabled:opacity-50">
               {PROJECT_COLORS.map((color) => (
                 <ColorSwatch
@@ -450,7 +450,7 @@ function ProjectGeneralCard({ project, readOnly, onPendingChange }: { project: P
             </fieldset>
           </div>
           <div className="col-span-2 w-full min-w-0 max-[899px]:col-span-1">
-            <span className="mb-1.5 flex items-center gap-1 text-[13px] leading-none font-medium text-muted-foreground">
+            <span className="mb-1.5 flex items-center gap-1 text-[0.8125rem] leading-none font-medium text-muted-foreground">
               Icon
               <InfoTip text="Shown in place of the color in the sidebar and on tasks. Cropped to a square." />
             </span>
@@ -680,10 +680,10 @@ function SubIssueSettingsCard({ project, readOnly }: { project: Project; readOnl
       <div className="flex flex-col divide-y divide-border">
         {SUB_ISSUE_SETTINGS.map((setting) => (
           <div key={setting.field} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-medium text-foreground">{setting.label}</span>
-              <span className="text-xs text-muted-foreground">{setting.description}</span>
-            </div>
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+              {setting.label}
+              <InfoTip text={setting.description} />
+            </span>
             <Switch aria-label={setting.label} disabled={readOnly} checked={value(setting.field)} onCheckedChange={(checked: boolean) => save(setting.field, checked)} />
           </div>
         ))}

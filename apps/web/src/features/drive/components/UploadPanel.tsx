@@ -26,7 +26,7 @@ export function UploadPanel({ workspaceId }: { workspaceId: string }) {
   return (
     <section aria-label="Uploads" className="fixed right-4 bottom-4 z-40 flex w-96 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border bg-popover shadow-lg">
       <div className="flex h-10 items-center gap-2 border-b px-3">
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold">{title}</span>
         {running === 0 && items.length > 0 ? (
           <Button type="button" variant="ghost" size="xs" onClick={() => uploadQueue.clearFinished()}>Clear</Button>
         ) : null}
@@ -49,7 +49,7 @@ function UploadRow({ item }: { item: UploadItem }) {
   return (
     <div className="flex flex-col gap-1 border-b px-3 py-2 last:border-b-0" data-upload-status={item.status}>
       <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[13px]">{item.name}</span>
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{item.name}</span>
         {item.status === 'done' ? <TickCircle className="size-4 text-emerald-500" aria-label="Done" /> : null}
         {item.status === 'queued' || item.status === 'uploading' ? (
           <Button type="button" variant="ghost" size="icon-xs" aria-label={`Cancel ${item.name}`} onClick={() => uploadQueue.cancel(item.key)}>
@@ -74,7 +74,7 @@ function PausedRow({ workspaceId, upload, onCancelled }: { workspaceId: string; 
   return (
     <div className="flex flex-col gap-1 border-b px-3 py-2 last:border-b-0" data-upload-status="paused">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[13px]">{upload.name}</span>
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{upload.name}</span>
         <span className="text-xs text-muted-foreground">{formatBytes(upload.size)}</span>
       </div>
       <div className="flex items-center gap-2">

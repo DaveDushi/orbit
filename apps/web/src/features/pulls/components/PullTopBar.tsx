@@ -39,8 +39,8 @@ export function PullTopBar({ workspaceId, pullRef, pull, progress, diffStyle, on
 }) {
   return <header className="relative flex h-12 shrink-0 items-center gap-2.5 border-b pr-2 pl-3">
     <PullStateBadge state={pull.state} />
-    <Dialog.Title className="min-w-0 truncate text-[15px] font-semibold text-foreground" title={pull.title}>{pull.title}</Dialog.Title>
-    <span className="shrink-0 text-[15px] text-muted-foreground tabular-nums">#{pull.number}</span>
+    <Dialog.Title className="min-w-0 truncate text-[0.9375rem] font-semibold text-foreground" title={pull.title}>{pull.title}</Dialog.Title>
+    <span className="shrink-0 text-[0.9375rem] text-muted-foreground tabular-nums">#{pull.number}</span>
     <DropdownMenu>
       <DropdownMenuTrigger render={<button type="button" aria-label={`Branch ${pull.head_ref} into ${pull.base_ref}`} className="flex min-w-0 shrink items-center gap-1 rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground max-[1099px]:hidden" />}>
         <span className="min-w-0 max-w-52 truncate text-foreground">{pull.head_ref}</span>

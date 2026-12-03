@@ -146,7 +146,7 @@ function TextPreview({ url }: { url: string }) {
         <Spinner className="text-muted-foreground" />
       ) : (
         // Plain text in a <pre>: React escapes it, so nothing in the file runs.
-        <pre className="max-h-80 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-[13px] leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <pre className="max-h-80 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-[0.8125rem] leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">
           {text}
         </pre>
       )}

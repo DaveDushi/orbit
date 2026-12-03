@@ -20,7 +20,7 @@ interface FolderTreeProps {
 /** The folders of the drive; a folder's subfolders load when it opens. */
 export function FolderTree({ workspaceId, selected, onSelect, onDropNodes, disabled, rootLabel = 'My Drive' }: FolderTreeProps) {
   return (
-    <div role="tree" aria-label="Folders" className="flex flex-col py-1 text-[13px]">
+    <div role="tree" aria-label="Folders" className="flex flex-col py-1 text-[0.8125rem]">
       <TreeRow
         label={rootLabel}
         icon={<Home2 className="size-4 shrink-0 text-muted-foreground" />}

@@ -114,7 +114,7 @@ function RulesCard({ agentId, name, rules, enabled }: { agentId: string; name: s
             <li key={rule.id}><SettingsRow data-slot="egress-rule">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-mono text-[13px] text-foreground">{rule.host}{rule.port === 443 ? '' : `:${rule.port}`}</span>
+                  <span className="truncate font-mono text-[0.8125rem] text-foreground">{rule.host}{rule.port === 443 ? '' : `:${rule.port}`}</span>
                   <Badge variant={rule.action === 'allow' ? 'secondary' : 'destructive'}>{rule.action === 'allow' ? 'Allow' : 'Deny'}</Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -157,7 +157,7 @@ function PendingCard({ requests }: { requests: EgressPending[] }) {
           {requests.map((request) => (
             <li key={request.id}><SettingsRow data-slot="egress-pending">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate font-mono text-[13px] text-foreground">{request.host}{request.port === 443 ? '' : `:${request.port}`}</span>
+                <span className="truncate font-mono text-[0.8125rem] text-foreground">{request.host}{request.port === 443 ? '' : `:${request.port}`}</span>
                 <p className="text-xs text-muted-foreground">For {request.driver_name} · {ago(request.created_at)}{request.risky ? ' · always asks' : ''}</p>
               </div>
               <div className="flex flex-wrap gap-1">
@@ -213,7 +213,7 @@ function LogCard({ log }: { log: EgressLogRow[] }) {
             <tbody className="divide-y">
               {log.map((row) => (
                 <tr key={row.id} title={row.reason}>
-                  <td className="max-w-64 truncate px-4 py-2 font-mono text-[13px] text-foreground">{row.host}{row.port === 443 ? '' : `:${row.port}`}</td>
+                  <td className="max-w-64 truncate px-4 py-2 font-mono text-[0.8125rem] text-foreground">{row.host}{row.port === 443 ? '' : `:${row.port}`}</td>
                   <td className="px-2 py-2"><Badge variant={DECISIONS[row.decision].variant}>{DECISIONS[row.decision].label}</Badge></td>
                   <td className="px-2 py-2 text-right text-muted-foreground tabular-nums">{row.decision === 'allow' ? formatBytes(row.bytes_up) : '—'}</td>
                   <td className="px-2 py-2 text-right text-muted-foreground tabular-nums">{row.decision === 'allow' ? formatBytes(row.bytes_down) : '—'}</td>

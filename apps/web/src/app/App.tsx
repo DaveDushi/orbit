@@ -62,6 +62,7 @@ const GithubPage = lazy(() => loadSettings().then((module) => ({ default: module
 const EmojiPage = lazy(() => loadSettings().then((module) => ({ default: module.EmojiPage })))
 const DangerZonePage = lazy(() => loadSettings().then((module) => ({ default: module.DangerZonePage })))
 const ExportPage = lazy(() => loadSettings().then((module) => ({ default: module.ExportPage })))
+const ImportPage = lazy(() => loadSettings().then((module) => ({ default: module.ImportPage })))
 const BillingPage = lazy(() => loadSettings().then((module) => ({ default: module.BillingPage })))
 const MembersPage = lazy(() => loadSettings().then((module) => ({ default: module.MembersPage })))
 const RolesPage = lazy(() => loadSettings().then((module) => ({ default: module.RolesPage })))
@@ -233,6 +234,7 @@ export default function App() {
                     <Route path="admin" element={<MovedTo path="/settings/agentic/agents" />} />
                   </Route>
                   <Route path="billing" element={<BillingPage />} />
+                  <Route path="import" element={<ImportPage />} />
                   <Route path="export" element={<ExportPage />} />
                   <Route path="danger-zone" element={<DangerZonePage />} />
                   <Route path="members" element={<MembersPage />} />

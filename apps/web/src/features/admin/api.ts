@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
-import { changeUserEmail, createBackup, createRecoveryLink, deleteBackup, getInstanceSettings, getJobLimits, saveJobLimits, listAdminUsers, listBackupItems, listBackups, listBackupWorkspaces, restoreBackupItem, listGlobalAudit, removeS3, removeSmtp, resetTwoFactor, saveLimits, saveS3, saveStorageOptions, setInstanceAdmin, startImageCompression, saveSmtp, sendTestEmail, setAccountSuspension, setRegistration } from '@orbit/api/generated/sdk.gen'
+import { changeUserEmail, getAdminUserSummary, createBackup, createRecoveryLink, deleteBackup, getInstanceSettings, getJobLimits, saveJobLimits, listAdminUsers, listBackupItems, listBackups, listBackupWorkspaces, restoreBackupItem, listGlobalAudit, removeS3, removeSmtp, resetTwoFactor, saveLimits, saveS3, saveStorageOptions, setInstanceAdmin, startImageCompression, saveSmtp, sendTestEmail, setAccountSuspension, setRegistration } from '@orbit/api/generated/sdk.gen'
 import type { BackupItemKind, InstanceSettingsView, JobLimitsBody, LimitsBody, S3Body, SmtpBody, StorageOptionsBody } from '@orbit/api/generated/types.gen'
 
 /** Accounts on this instance in cursor pages; `search` matches part of the name or email. Admins only. */
@@ -16,6 +16,14 @@ export function useAdminUsers(search: string) {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     select: (data) => data.pages.flatMap((page) => page.items),
     placeholderData: keepPreviousData,
+  })
+}
+
+/** The number of people, of daily, weekly and monthly active users and, on Orbit Cloud, of ongoing and expired trials. Admins only. */
+export function useAdminUserSummary() {
+  return useQuery({
+    queryKey: queryKeys.adminUserSummary,
+    queryFn: async () => (await getAdminUserSummary({ client: apiClient, throwOnError: true })).data,
   })
 }
 

@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { ApiProblem } from '@orbit/api/problem'
 import { UnsavedBar } from '@/components/common/UnsavedBar'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { InfoTip } from '@/components/common/InfoTip'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { PasswordInput } from '@/components/ui/password-input'
@@ -74,7 +75,7 @@ function AvatarField() {
         size={64}
       />
       <div className="flex min-w-0 flex-col gap-2">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" disabled={setAvatar.isPending} onClick={() => inputRef.current?.click()}>
             {setAvatar.isPending ? 'Saving…' : me?.avatar_url ? 'Change picture' : 'Upload picture'}
           </Button>
@@ -83,12 +84,9 @@ function AvatarField() {
               Remove
             </Button>
           ) : null}
+          <InfoTip text="Cropped to a square. People in your workspaces see it." />
         </div>
-        {error ? (
-          <p className="text-xs text-destructive" role="alert">{error}</p>
-        ) : (
-          <p className="text-xs text-muted-foreground">Cropped to a square. People in your workspaces see it.</p>
-        )}
+        {error ? <p className="text-xs text-destructive" role="alert">{error}</p> : null}
       </div>
       <input
         ref={inputRef}
@@ -176,7 +174,6 @@ export function ProfilePage() {
             <form ref={formRef} onSubmit={saveDetails}>
               <SettingsCard
                 title="Profile details"
-                description="Your picture, name and what the people in your workspaces see of you."
               >
                 <AvatarField />
                 <FieldGrid className="mt-4">
@@ -206,7 +203,7 @@ export function ProfilePage() {
                     <Input id="profile-title" maxLength={PROFILE_LIMITS.title} placeholder="Product designer" value={form.title} onChange={(e) => set({ title: e.target.value })} />
                   </Field>
                   <Field data-invalid={phoneInvalid || undefined}>
-                    <FieldLabel htmlFor="profile-phone">Phone number</FieldLabel>
+                    <FieldLabel htmlFor="profile-phone">Phone number <InfoTip text="The people in your workspaces can see it." /></FieldLabel>
                     <Input
                       id="profile-phone"
                       type="tel"
@@ -217,9 +214,7 @@ export function ProfilePage() {
                       value={form.phone}
                       onChange={(e) => set({ phone: e.target.value })}
                     />
-                    <FieldDescription>
-                      {phoneInvalid ? 'Use digits, spaces and + - ( ) . only.' : 'The people in your workspaces can see it.'}
-                    </FieldDescription>
+                    {phoneInvalid ? <FieldError>Use digits, spaces and + - ( ) . only.</FieldError> : null}
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="profile-timezone">Time zone</FieldLabel>

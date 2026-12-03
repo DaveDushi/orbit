@@ -53,7 +53,7 @@ export default function ProfileScreen() {
             placeholder="+1 555 010 0000"
             keyboardType="phone-pad"
             autoComplete="tel"
-            description="The people in your workspaces can see it."
+            help="The people in your workspaces can see it."
             error={phoneInvalid ? 'Use digits, spaces and + - ( ) . only.' : undefined}
           />
           <Input label="Time zone" value={form.timezone} onChangeText={(timezone) => set({ timezone })} placeholder="Europe/Budapest" autoCapitalize="none" autoCorrect={false} />

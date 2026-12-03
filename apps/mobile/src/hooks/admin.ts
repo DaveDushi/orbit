@@ -18,6 +18,11 @@ export function useAdminUsers(search: string) {
   })
 }
 
+export function useAdminUserSummary() {
+  const { client } = useOrbit()
+  return useQuery({ queryKey: admin.adminKeys.userSummary, queryFn: () => admin.adminUserSummary(client) })
+}
+
 export function useAuditEvents() {
   const { client } = useOrbit()
   return useInfiniteQuery({

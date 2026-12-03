@@ -71,13 +71,13 @@ export function GithubAccountPage() {
     <SettingsRow className="flex-nowrap">
       <RowIcon className="text-foreground"><ProviderMark provider="github" /></RowIcon>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-[13px] font-medium text-foreground">{login ?? 'GitHub'}</span>
+        <span className="truncate text-[0.8125rem] font-medium text-foreground">{login ?? 'GitHub'}</span>
         <span className="text-xs text-muted-foreground/70">{status === 'connected' ? 'Connected' : status === 'broken' ? 'GitHub no longer accepts this connection' : 'Not connected'}</span>
       </div>
       {status === 'connected'
         ? <Button variant="ghost" aria-label="Disconnect GitHub" disabled={disconnect.isPending} onClick={() => void confirmDisconnect()}>Disconnect</Button>
         : <Button variant="outline" disabled={connect.isPending} onClick={() => connect.mutate()}>{status === 'broken' ? 'Reconnect GitHub' : 'Connect GitHub'}</Button>}
     </SettingsRow>
-    {connect.isError || disconnect.isError ? <SettingsRow role="alert" className="text-[13px] text-destructive">{connect.isError ? 'The connection could not start. Try again.' : 'GitHub could not be disconnected.'}</SettingsRow> : null}
+    {connect.isError || disconnect.isError ? <SettingsRow role="alert" className="text-[0.8125rem] text-destructive">{connect.isError ? 'The connection could not start. Try again.' : 'GitHub could not be disconnected.'}</SettingsRow> : null}
   </SettingsCard>
 }

@@ -65,7 +65,7 @@ function NameField({ value, onChange, error }: { value: string; onChange: (value
       placeholder="design-team"
       value={value}
       onChangeText={(text) => onChange(channelNameInput(text))}
-      description="Lowercase, with hyphens in place of spaces."
+      help="Lowercase, with hyphens in place of spaces."
       error={error}
     />
   )

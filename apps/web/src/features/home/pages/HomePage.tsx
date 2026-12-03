@@ -36,7 +36,7 @@ function MemberSummary({ workspaceId }: { workspaceId: string }) {
   const page = thisWeek.data?.pages[0]
   const weekCount = `${page?.items.length ?? 0}${page?.next_cursor ? '+' : ''}`
   return (
-    <p className="text-[13px] text-muted-foreground [&_a]:text-muted-foreground [&_a]:no-underline [&_a:hover]:text-foreground [&_a:hover]:underline">
+    <p className="text-[0.8125rem] text-muted-foreground [&_a]:text-muted-foreground [&_a]:no-underline [&_a:hover]:text-foreground [&_a:hover]:underline">
       <Link to="/tasks?view=my_week">
         {weekCount} {weekCount === '1' ? 'task' : 'tasks'} due this week
       </Link>
@@ -191,9 +191,9 @@ export function HomePage() {
                 </div>
               ) : null}
             </div>
-            {layout.isError ? <p className="text-[13px] text-muted-foreground">Home could not load. Reload the page to try again.</p> : null}
+            {layout.isError ? <p className="text-[0.8125rem] text-muted-foreground">Home could not load. Reload the page to try again.</p> : null}
             {layout.data && cards.length === 0 ? (
-              <div className="rounded-lg border border-dashed p-8 text-center text-[13px] text-muted-foreground">
+              <div className="rounded-lg border border-dashed p-8 text-center text-[0.8125rem] text-muted-foreground">
                 {customizing ? 'Add a card to start.' : 'Your Home has no cards. Choose Customize to add some.'}
               </div>
             ) : null}

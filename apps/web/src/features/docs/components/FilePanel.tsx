@@ -40,7 +40,7 @@ function formatSize(bytes: number): string {
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-[13px] text-muted-foreground">{children}</div>
+  return <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-[0.8125rem] text-muted-foreground">{children}</div>
 }
 
 function DownloadLink({ url, children }: { url: string; children: React.ReactNode }) {
@@ -325,7 +325,7 @@ function TextView({ target, first, onDirty }: { target: FileTarget; first: PageF
           {first.no_text ? (
             <Centered>No text was found in this file.</Centered>
           ) : (
-            <pre className="font-mono text-[13px] break-words whitespace-pre-wrap" data-file-text="">
+            <pre className="font-mono text-[0.8125rem] break-words whitespace-pre-wrap" data-file-text="">
               {text}
             </pre>
           )}
@@ -354,7 +354,7 @@ function TextView({ target, first, onDirty }: { target: FileTarget; first: PageF
       />
       <Textarea
         aria-label="File text"
-        className="min-h-0 flex-1 resize-none rounded-none border-0 font-mono text-[13px] shadow-none focus-visible:ring-0"
+        className="min-h-0 flex-1 resize-none rounded-none border-0 font-mono text-[0.8125rem] shadow-none focus-visible:ring-0"
         value={draft.text}
         onChange={(event) => {
           setDraft({ ...draft, text: event.target.value, dirty: true })
@@ -380,7 +380,7 @@ function VersionsButton({ target, current }: { target: FileTarget; current: numb
         {versions.isPending ? <Spinner className="mx-auto my-2" /> : null}
         {(versions.data ?? []).map((version) => {
           return (
-            <div key={version.version} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px]" data-file-version={version.version}>
+            <div key={version.version} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[0.8125rem]" data-file-version={version.version}>
               <span className="min-w-0 flex-1">
                 <span className="font-medium">Version {version.version}</span>
                 {version.current ? <span className="text-muted-foreground"> · current</span> : null}
@@ -460,7 +460,7 @@ export function FilePanel({
       className="flex w-[calc(var(--file-share)*100%)] shrink-0 animate-in flex-col border-l border-border bg-background duration-150 ease-out fade-in max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-20 max-[1099px]:w-[min(100%,640px)] max-[1099px]:min-w-[360px] max-[1099px]:shadow-xl max-[599px]:w-full max-[599px]:min-w-0 motion-reduce:animate-none min-[1100px]:group-data-[split=file]/split:border-l-0 min-[1100px]:group-data-[split=page]/split:invisible min-[1100px]:group-data-[split=page]/split:absolute min-[1100px]:group-data-[split=page]/split:inset-y-0 min-[1100px]:group-data-[split=page]/split:right-0 min-[1100px]:group-data-[split=page]/split:w-1/2"
     >
       <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground" title={file?.file_name}>
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-foreground" title={file?.file_name}>
           {file?.file_name ?? 'File'}
         </span>
         {file ? <span className="shrink-0 pr-1 text-xs text-muted-foreground">{formatSize(file.size_bytes)}</span> : null}

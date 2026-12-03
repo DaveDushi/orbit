@@ -45,6 +45,25 @@ export type ActionResponsePayload = IncomingWebhookPayload & {
     response_type?: string | null;
 };
 
+/**
+ * People with a signed-in session used in a rolling window, for the Admin area. API tokens, agent users and the
+ * sessions the agent uses to act as a person do not count.
+ */
+export type ActiveUserCounts = {
+    /**
+     * Used Orbit in the last 24 hours.
+     */
+    daily: number;
+    /**
+     * Used Orbit in the last 30 days.
+     */
+    monthly: number;
+    /**
+     * Used Orbit in the last 7 days.
+     */
+    weekly: number;
+};
+
 export type AdminEmailBody = {
     /**
      * The new address.
@@ -85,6 +104,21 @@ export type AdminUser = {
      * Workspaces the account is a member of, deleted workspaces excluded.
      */
     workspace_count: number;
+};
+
+/**
+ * How many people and trials this instance has, for the Admin area.
+ */
+export type AdminUserSummary = {
+    /**
+     * People active in the last day, week and month.
+     */
+    active: ActiveUserCounts;
+    trials?: null | TrialCounts;
+    /**
+     * Accounts of people: deleted accounts and agents excluded.
+     */
+    users: number;
 };
 
 export type ApiTokenRecord = {
@@ -8009,6 +8043,20 @@ export type TrashedTask = TaskRecord & {
     deleted_by: string | null;
     labels: Array<LabelRecord>;
     status: StatusRecord;
+};
+
+/**
+ * Workspaces by trial state, for the Admin area. Deleted workspaces are not counted.
+ */
+export type TrialCounts = {
+    /**
+     * The trial ended without a subscription, so the workspace is read-only.
+     */
+    expired: number;
+    /**
+     * On a trial now: writable within the trial limits.
+     */
+    ongoing: number;
 };
 
 /**
@@ -17400,6 +17448,58 @@ export type ListAdminUsersResponses = {
 };
 
 export type ListAdminUsersResponse = ListAdminUsersResponses[keyof ListAdminUsersResponses];
+
+export type GetAdminUserSummaryData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/users/summary';
+};
+
+export type GetAdminUserSummaryErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * installation_admin_required
+     */
+    403: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GetAdminUserSummaryError = GetAdminUserSummaryErrors[keyof GetAdminUserSummaryErrors];
+
+export type GetAdminUserSummaryResponses = {
+    200: AdminUserSummary;
+};
+
+export type GetAdminUserSummaryResponse = GetAdminUserSummaryResponses[keyof GetAdminUserSummaryResponses];
 
 export type SetInstanceAdminData = {
     body: InstanceAdminBody;

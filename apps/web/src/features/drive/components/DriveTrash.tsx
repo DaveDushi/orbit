@@ -74,7 +74,7 @@ export function DriveTrash({ workspaceId }: { workspaceId: string }) {
         {items.map((node) => (
           <div key={node.id} className="flex min-h-10 min-w-0 items-center gap-2.5 border-b px-3 py-1.5">
             <NodeIcon node={node} className="size-[18px]" />
-            <span className="min-w-0 flex-1 truncate text-[13px]">{node.name}</span>
+            <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{node.name}</span>
             <span className="w-24 text-right text-xs text-muted-foreground tabular-nums max-[699px]:hidden">{node.size == null ? '—' : formatBytes(node.size)}</span>
             <span className="w-36 shrink-0 text-xs text-muted-foreground max-[899px]:hidden">Deleted {node.trashed_at ? relativeTime(node.trashed_at) : ''}</span>
             <Button

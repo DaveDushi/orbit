@@ -73,7 +73,7 @@ function SharedFile({ token, node, expiresAt }: { token: string; node: PublicDri
         {node.thumbnail_url ? <img src={node.thumbnail_url} alt="" className="size-full object-contain" data-share-thumbnail /> : <NodeIcon node={node} className="size-16" />}
       </div>
       <h1 className="mt-4 truncate text-lg font-semibold" title={node.name}>{node.name}</h1>
-      <p className="text-[13px] text-muted-foreground">
+      <p className="text-[0.8125rem] text-muted-foreground">
         {node.size != null ? formatBytes(node.size) : ''}
         {expiresAt ? ` · link works until ${new Date(expiresAt).toLocaleString()}` : ''}
       </p>
@@ -99,16 +99,16 @@ function SharedFolder({ token, root }: { token: string; root: PublicDriveNode })
 
   let body
   if (folder.isError) {
-    body = <p className="p-6 text-[13px] text-muted-foreground">This folder is not part of the link.</p>
+    body = <p className="p-6 text-[0.8125rem] text-muted-foreground">This folder is not part of the link.</p>
   } else if (!folder.data) {
     body = <div className="flex justify-center p-6"><Spinner className="text-muted-foreground" /></div>
   } else if (folder.data.items.length === 0) {
-    body = <p className="p-6 text-[13px] text-muted-foreground">This folder is empty.</p>
+    body = <p className="p-6 text-[0.8125rem] text-muted-foreground">This folder is empty.</p>
   } else {
     body = (
       <ul aria-label="Files">
         {folder.data.items.map((item) => (
-          <li key={item.id} className="flex h-11 items-center gap-3 border-b px-4 text-[13px] last:border-b-0">
+          <li key={item.id} className="flex h-11 items-center gap-3 border-b px-4 text-[0.8125rem] last:border-b-0">
             {item.thumbnail_url ? <img src={item.thumbnail_url} alt="" className="size-6 rounded-sm object-cover" /> : <NodeIcon node={item} className="size-5" />}
             {item.kind === 'folder' ? (
               <button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => open(item.id)}>
@@ -135,7 +135,7 @@ function SharedFolder({ token, root }: { token: string; root: PublicDriveNode })
     <AuthCard className="w-[min(100%,820px)] p-0">
       <header className="flex flex-col gap-3 px-5 pt-5 pb-4">
         <AuthBrand />
-        <nav aria-label="Folders" className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]">
+        <nav aria-label="Folders" className="flex min-w-0 flex-wrap items-center gap-1 text-[0.8125rem]">
           {(folder.data?.path ?? [{ id: root.id, name: root.name }]).map((crumb, index, path) => (
             <span key={crumb.id} className="flex min-w-0 items-center gap-1">
               {index > 0 ? <ArrowRight2 className="size-3 shrink-0 text-muted-foreground" /> : null}

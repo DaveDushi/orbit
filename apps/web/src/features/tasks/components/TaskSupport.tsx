@@ -90,7 +90,7 @@ export function SupportMessageCard({ message, workspaceId, users }: { message: S
         ) : null}
         <span className="ml-auto">{inbound ? <span>Email</span> : <SendState message={message} retrying={retry.isPending} onRetry={() => retry.mutate(message.id)} />}</span>
       </header>
-      <div className="grid gap-2 px-3.5 py-3 text-[13px]">
+      <div className="grid gap-2 px-3.5 py-3 text-[0.8125rem]">
         {message.body_html
           ? <EmailFrame html={message.body_html} title={`Email from ${message.from_address}`} />
           : <p className="m-0 break-words whitespace-pre-wrap text-foreground">{message.body_text}</p>}
@@ -174,7 +174,7 @@ export function TicketComposer({ ticket, workspaceId, taskId, note }: { ticket: 
             value={draft}
             disabled={send.isPending}
             placeholder="Write a reply…"
-            className="min-h-24 resize-y border-0 bg-transparent px-3 text-[13px] shadow-none focus-visible:ring-0 dark:bg-transparent"
+            className="min-h-24 resize-y border-0 bg-transparent px-3 text-[0.8125rem] shadow-none focus-visible:ring-0 dark:bg-transparent"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -201,7 +201,7 @@ export function TicketComposer({ ticket, workspaceId, taskId, note }: { ticket: 
 export function CustomerProperty({ ticket, statuses, onOpenTask }: { ticket: NonNullable<SupportTicket['ticket']>; statuses: TaskViewState['statuses']; onOpenTask?: (taskId: string) => void }) {
   const { contact, other_tickets: others } = ticket
   return (
-    <div data-slot="support-customer" className="flex w-full min-w-0 flex-col gap-1 text-[13px]">
+    <div data-slot="support-customer" className="flex w-full min-w-0 flex-col gap-1 text-[0.8125rem]">
       {contact.name ? <span className="truncate font-medium text-foreground">{contact.name}</span> : null}
       <a className="truncate text-muted-foreground hover:text-foreground" href={`mailto:${contact.email}`}>{contact.email}</a>
       {others.length > 0 ? (

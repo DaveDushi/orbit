@@ -13,7 +13,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { useAdminUsers, useChangeUserEmail, useCreateRecoveryLink, useResetTwoFactor, useSetInstanceAdmin, useSetSuspension } from '@/features/admin/api'
+import { useAdminUsers, useAdminUserSummary, useChangeUserEmail, useCreateRecoveryLink, useResetTwoFactor, useSetInstanceAdmin, useSetSuspension } from '@/features/admin/api'
 import { useAuthOptions, useCurrentUser } from '@/features/auth/api'
 import { useIsRoot } from '@/features/workspaces/permissions'
 import { SettingsRow } from '@/features/settings/components/SettingsParts'
@@ -29,6 +29,52 @@ const NO_MAIL_SERVER = 'Needs a mail server on Orbit Cloud'
 
 function MenuItemReason({ children }: { children: string }) {
   return <span className="block text-xs text-muted-foreground">{children}</span>
+}
+
+/** A row of labelled numbers; `–` until the value loads. */
+function StatGrid({ stats }: { stats: { label: string; value: number | undefined }[] }) {
+  return (
+    <dl className="grid grid-flow-col auto-cols-fr divide-x">
+      {stats.map((stat) => (
+        <div key={stat.label} className="flex flex-col gap-1 px-4 py-3">
+          <dt className="text-xs text-muted-foreground">{stat.label}</dt>
+          <dd className="text-xl font-semibold text-foreground tabular-nums">{stat.value ?? '–'}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/**
+ * The number of people and, on Orbit Cloud, of workspaces on a trial and with an expired trial; then the daily,
+ * weekly and monthly active users.
+ */
+function SummaryCards() {
+  const summary = useAdminUserSummary().data
+  return (
+    <>
+      <SettingsCard title="Overview" description="Deleted accounts, agents and deleted workspaces are not counted. A trial belongs to a workspace." flush>
+        <StatGrid
+          stats={[
+            { label: 'Users', value: summary?.users },
+            ...(summary?.trials ? [
+              { label: 'Trials ongoing', value: summary.trials.ongoing },
+              { label: 'Trials expired', value: summary.trials.expired },
+            ] : []),
+          ]}
+        />
+      </SettingsCard>
+      <SettingsCard title="Active users" description="People who used Orbit while signed in (web, desktop or iPhone) during the last 24 hours, 7 days and 30 days. API tokens and the agent's work for a person do not count." flush>
+        <StatGrid
+          stats={[
+            { label: 'Daily', value: summary?.active.daily },
+            { label: 'Weekly', value: summary?.active.weekly },
+            { label: 'Monthly', value: summary?.active.monthly },
+          ]}
+        />
+      </SettingsCard>
+    </>
+  )
 }
 
 /**
@@ -115,20 +161,20 @@ export function AdminUsersPage() {
 
   return (
     <>
+      <SummaryCards />
       <SettingsCard
         title="Users"
-        description="Every account on this Orbit instance."
         actions={<Input type="search" aria-label="Search users" placeholder="Search by name or email…" value={query} onChange={(event) => setQuery(event.target.value)} className="h-8 w-60 max-sm:w-40" />}
         flush
       >
-        <div className="flex flex-col divide-y text-[13px]">
+        <div className="flex flex-col divide-y text-[0.8125rem]">
           {users.isPending ? <SettingsRow role="status">Loading users…</SettingsRow> : null}
           {users.isError ? <SettingsRow role="alert">Users could not be loaded. <Button variant="ghost" onClick={() => void users.refetch()}>Retry</Button></SettingsRow> : null}
           {search && users.data?.length === 0 ? <SettingsRow role="status">No user matches "{search}".</SettingsRow> : null}
           {users.data?.map((user) => (
             <SettingsRow key={user.id} className="flex-nowrap" data-admin-user={user.id}>
               <Avatar size="sm" className="size-8">
-                <AvatarFallback className="rounded-lg text-[11px] font-semibold">{(user.display_name || user.email).charAt(0).toUpperCase()}</AvatarFallback>
+                <AvatarFallback className="rounded-lg text-[0.6875rem] font-semibold">{(user.display_name || user.email).charAt(0).toUpperCase()}</AvatarFallback>
               </Avatar>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
@@ -150,7 +196,7 @@ export function AdminUsersPage() {
               <div className="flex w-24 justify-end">
                 {user.deleted || !manageable(user) ? null : (
                   <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="text-[11px]" aria-label={`Manage ${user.display_name}`} />}>
+                    <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="text-[0.6875rem]" aria-label={`Manage ${user.display_name}`} />}>
                       Manage
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-auto min-w-52">
@@ -273,7 +319,7 @@ function ChangeEmailDialog({ user, cloud, onClose }: { user: AdminUser; cloud: b
             {fieldError ? <FieldError>{detail}</FieldError> : <FieldDescription>Now {user.email}.</FieldDescription>}
           </Field>
         </FieldGroup>
-        {change.error && !fieldError ? <p role="alert" className="text-[13px] text-destructive">{detail}</p> : null}
+        {change.error && !fieldError ? <p role="alert" className="text-[0.8125rem] text-destructive">{detail}</p> : null}
         <DialogFooter>
           <DialogClose render={<Button type="button" variant="ghost" disabled={change.isPending} />}>Cancel</DialogClose>
           <Button type="submit" disabled={change.isPending || !email.trim()}>{change.isPending ? 'Saving…' : 'Change email'}</Button>

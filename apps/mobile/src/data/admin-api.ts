@@ -11,6 +11,7 @@ import {
   getInstanceSettings,
   getJobLimits,
   listAdminUsers,
+  getAdminUserSummary,
   listBackupItems,
   listBackups,
   listBackupWorkspaces,
@@ -71,6 +72,7 @@ export interface Page<T> {
 
 export const adminKeys = {
   users: (search: string) => ['admin', 'users', search] as const,
+  userSummary: ['admin', 'user-summary'] as const,
   audit: ['admin', 'audit'] as const,
   backups: ['admin', 'backups'] as const,
   backupWorkspaces: (backupId: string) => ['admin', 'backups', backupId, 'workspaces'] as const,
@@ -85,6 +87,11 @@ export const AUDIT_EXPORT_PATH = '/api/v1/admin/audit/export'
 export async function adminUsers(client: OrbitClient, search: string, cursor?: string): Promise<Page<AdminUser>> {
   const { data } = await listAdminUsers({ client, query: { q: search || undefined, cursor, limit: 50 }, throwOnError: true })
   return { items: data.items, next: data.next_cursor ?? null }
+}
+
+/** The number of people, of daily, weekly and monthly active users and, on Orbit Cloud, of ongoing and expired trials. */
+export async function adminUserSummary(client: OrbitClient) {
+  return (await getAdminUserSummary({ client, throwOnError: true })).data
 }
 
 export async function auditEvents(client: OrbitClient, cursor?: string): Promise<Page<AuditEvent>> {

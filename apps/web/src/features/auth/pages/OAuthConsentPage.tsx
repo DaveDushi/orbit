@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { InfoTip } from '@/components/common/InfoTip'
 import { LoadingScreen } from '@/components/common/LoadingScreen'
 import { WorkspaceLogo } from '@/components/common/WorkspaceLogo'
 import { AccessPicker, ProjectPicker, type ScopeResource } from '@/components/common/ScopeAccess'
@@ -101,7 +102,7 @@ export function OAuthConsentPage() {
       <p><strong>{consent.data.client_name}</strong> wants to connect to the workspaces and projects you select.</p>
       <p className="text-sm text-muted-foreground">Signed in as {user.data?.display_name}.</p>
       {agents.length ? <div className="grid gap-2">
-        <Label htmlFor="consent-as">Connect as</Label>
+        <Label htmlFor="consent-as" className="gap-1.5">Connect as <InfoTip text="As an agent, the client acts as that agent, never as you, and only within its card in Settings → Agentic → Agents." /></Label>
         <Select items={[{ value: 'me', label: `Me (${user.data?.display_name ?? ''})` }, ...agents.map((item) => ({ value: item.id, label: `Agent ${item.name} · ${item.workspace_name}` }))]} value={agentId} onValueChange={(value) => setAgentId(value ?? 'me')}>
           <SelectTrigger id="consent-as"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -109,7 +110,6 @@ export function OAuthConsentPage() {
             {agents.map((item) => <SelectItem key={item.id} value={item.id}>Agent {item.name} · {item.workspace_name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground">As an agent, the client acts as that agent, never as you, and only within its card in Settings → Agentic → Agents.</p>
       </div> : null}
       {agent ? <AgentCard agent={agent} /> : <>
       {workspaces.length > 1 ? <div role="group" aria-labelledby="consent-workspaces" className="grid gap-3">
@@ -130,12 +130,12 @@ export function OAuthConsentPage() {
         }) : <p className="text-sm text-muted-foreground">Select a workspace to choose its projects.</p>}
       </div> } : resource)} scopes={scopes} onChange={setScopes} /> : null}
       </>}
-      {workspaces.length ? <div className="grid gap-2">
+      {workspaces.length ? <div className="flex items-center gap-1.5">
         <Label className="flex items-center gap-2">
           <Checkbox checked={remote} disabled={approve.isPending} onCheckedChange={(checked) => setRemote(Boolean(checked))} />
           Client runs on a remote server
         </Label>
-        <p className="text-xs text-muted-foreground">Use --no-browser when you start sign-in in Claude or Codex. Orbit will show a callback URL to paste into that terminal.</p>
+        <InfoTip text="Use --no-browser when you start sign-in in Claude or Codex. Orbit will show a callback URL to paste into that terminal." />
       </div> : null}
       {approve.isError ? <p role="alert" className="text-sm text-destructive">{approve.error.message}</p> : null}
       <div className="flex gap-3">

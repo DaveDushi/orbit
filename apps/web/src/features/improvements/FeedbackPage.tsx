@@ -47,7 +47,7 @@ function FeedbackList() {
       description="Changes asked for with Suggest a change, newest first. An agent on this server builds them and reports the status here."
       flush
     >
-      <div className="flex flex-col divide-y text-[13px]">
+      <div className="flex flex-col divide-y text-[0.8125rem]">
         {requests.isPending ? <SettingsRow role="status">Loading requests…</SettingsRow> : null}
         {requests.isError ? <SettingsRow role="alert">Requests could not be loaded. <Button variant="ghost" onClick={() => void requests.refetch()}>Retry</Button></SettingsRow> : null}
         {requests.data?.length === 0 ? <SettingsRow className="text-muted-foreground">No requests yet. Open your account menu and choose Suggest a change.</SettingsRow> : null}
@@ -78,7 +78,7 @@ function RequestRow({ request }: { request: ImprovementRequest }) {
   return (
     <SettingsRow className="flex-col items-stretch gap-2" data-status={request.status}>
       <div className="flex min-w-0 items-start gap-3">
-        <p className="min-w-0 flex-1 text-[13px] break-words whitespace-pre-wrap text-foreground">{request.text}</p>
+        <p className="min-w-0 flex-1 text-[0.8125rem] break-words whitespace-pre-wrap text-foreground">{request.text}</p>
         <Badge variant={STATUS_VARIANTS[request.status]}>{STATUS_LABELS[request.status]}</Badge>
       </div>
       {request.note || request.link ? (

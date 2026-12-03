@@ -30,7 +30,7 @@ export function AgenticTabs() {
   return (
     <Tabs className="gap-5" value={current.to} onValueChange={(to) => void navigate(to as string)}>
       <TabsList variant="line" className="min-h-10 w-full justify-start gap-1.5 border-b group-data-horizontal/tabs:h-auto">
-        {tabs.map((tab) => <TabsTrigger key={tab.to} value={tab.to} className="h-7 flex-none px-2.5 text-[13px]">{tab.label}</TabsTrigger>)}
+        {tabs.map((tab) => <TabsTrigger key={tab.to} value={tab.to} className="h-7 flex-none px-2.5 text-[0.8125rem]">{tab.label}</TabsTrigger>)}
       </TabsList>
       <TabsContent value={current.to} className="flex min-w-0 flex-col gap-6"><Outlet /></TabsContent>
     </Tabs>
@@ -100,7 +100,7 @@ function McpSetup() {
         <div className="flex flex-col gap-4">
           {commands.map((entry) => (
             <div key={entry.client} className="flex flex-col gap-1.5">
-              <p className="text-[13px] font-medium text-foreground">{entry.client}</p>
+              <p className="text-[0.8125rem] font-medium text-foreground">{entry.client}</p>
               <CodeBlock text={entry.command} />
               <p className="text-xs text-muted-foreground">{entry.signIn}</p>
             </div>

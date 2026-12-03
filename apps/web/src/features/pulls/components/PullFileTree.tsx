@@ -78,8 +78,8 @@ function FileRow({ file, name, depth, note, active, threadCount, onOpen, onViewe
   return <li role="treeitem" data-file={file.path} aria-selected={active === file.path} className={cn('flex items-center gap-1.5 rounded-md py-1 pr-2 text-xs hover:bg-muted', active === file.path && 'bg-muted')} style={{ paddingLeft: 6 + depth * 12 }}>
     <Checkbox checked={file.viewed} onCheckedChange={(checked) => onViewed(file.path, checked === true)} aria-label={`Viewed ${file.path}`} className="size-3.5" />
     <button type="button" className={cn('min-w-0 flex-1 truncate text-left', file.viewed ? 'text-muted-foreground line-through decoration-muted-foreground/40' : 'text-foreground')} title={file.path} onClick={() => onOpen(file.path)}>{name}</button>
-    {note ? <span className="shrink-0 text-[11px] text-muted-foreground">{note}</span> : null}
-    {open > 0 ? <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-primary tabular-nums" aria-label={`${open} open ${open === 1 ? 'thread' : 'threads'}`}><MessageText className="size-3" />{open}</span> : null}
-    <span className="shrink-0 font-mono text-[11px] tabular-nums"><span className="text-emerald-600 dark:text-emerald-400">+{file.additions}</span> <span className="text-red-600 dark:text-red-400">−{file.deletions}</span></span>
+    {note ? <span className="shrink-0 text-[0.6875rem] text-muted-foreground">{note}</span> : null}
+    {open > 0 ? <span className="flex shrink-0 items-center gap-0.5 text-[0.6875rem] text-primary tabular-nums" aria-label={`${open} open ${open === 1 ? 'thread' : 'threads'}`}><MessageText className="size-3" />{open}</span> : null}
+    <span className="shrink-0 font-mono text-[0.6875rem] tabular-nums"><span className="text-emerald-600 dark:text-emerald-400">+{file.additions}</span> <span className="text-red-600 dark:text-red-400">−{file.deletions}</span></span>
   </li>
 }

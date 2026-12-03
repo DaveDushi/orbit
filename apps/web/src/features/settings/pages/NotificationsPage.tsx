@@ -2,9 +2,10 @@ import { toast } from 'sonner'
 import { Monitor, Mobile as Smartphone } from 'reicon-react'
 import type { NotificationPrefs } from '@orbit/api/generated/types.gen'
 import { SettingsCard } from '@/components/common/SettingsCard'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { AWAY_MINUTES, useAwayMinutes } from '@/features/realtime/idle'
@@ -111,7 +112,7 @@ function Devices() {
         <SettingsRow key={device.id} className="flex-nowrap">
           <RowIcon>{/Android|iOS|iPadOS/.test(device.label) ? <Smartphone /> : <Monitor />}</RowIcon>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+            <span className="flex items-center gap-2 text-[0.8125rem] font-medium text-foreground">
               <span className="truncate">{device.label}</span>
               {device.endpoint === endpoint.data ? <Badge>This device</Badge> : null}
             </span>
@@ -169,7 +170,7 @@ function OtherDevices() {
   return (
     <FieldGrid>
       <Field>
-        <FieldLabel htmlFor="away-minutes">Notify my other devices when this window is out of focus for</FieldLabel>
+        <FieldLabel htmlFor="away-minutes" className="items-center gap-1.5">Notify my other devices when this window is out of focus for <InfoTip text="Before that, only this device notifies you. A closed or idle Orbit always notifies your other devices." /></FieldLabel>
         <Select items={AWAY_OPTIONS} value={String(minutes)} onValueChange={(value) => setMinutes(Number(value))}>
           <SelectTrigger id="away-minutes">
             <SelectValue />
@@ -178,7 +179,6 @@ function OtherDevices() {
             {AWAY_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <FieldDescription>Before that, only this device notifies you. A closed or idle Orbit always notifies your other devices.</FieldDescription>
       </Field>
     </FieldGrid>
   )
@@ -237,7 +237,7 @@ export function NotificationsPage() {
       <SettingsCard title="This device" description="Get a notification here when you are not looking at Orbit.">
         <ThisDevice />
       </SettingsCard>
-      <SettingsCard title="Devices" description="Every browser and device that gets your notifications." flush>
+      <SettingsCard title="Devices" flush>
         <Devices />
       </SettingsCard>
       <SettingsCard title="Other devices" description="When your phone and other browsers get a notification that this device already shows.">

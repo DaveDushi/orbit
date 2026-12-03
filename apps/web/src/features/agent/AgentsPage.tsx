@@ -325,7 +325,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
                   <label key={tool.name} className="flex items-center gap-2 text-sm text-foreground">
                     <Checkbox checked={tools.includes(tool.name)} onCheckedChange={(on) => setTools((list) => toggle(list, tool.name, on))} />
                     <span className="font-mono text-xs">{tool.name}</span>
-                    {tool.writes ? <span className="text-[11px] text-muted-foreground">writes</span> : null}
+                    {tool.writes ? <span className="text-[0.6875rem] text-muted-foreground">writes</span> : null}
                   </label>
                 ))}
               </div>
@@ -357,7 +357,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
                   <label key={integration.id} className="flex items-center gap-2 text-sm text-foreground">
                     <Checkbox checked={services.includes(integration.id)} onCheckedChange={(on) => setServices((list) => toggle(list, integration.id, on))} />
                     {integration.name}
-                    <span className="text-[11px] text-muted-foreground">{integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'}</span>
+                    <span className="text-[0.6875rem] text-muted-foreground">{integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'}</span>
                   </label>
                 ))}
               </div>

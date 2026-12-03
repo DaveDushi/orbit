@@ -55,7 +55,7 @@ export function FileTable({
   }, [lastIndex, rows.length, onReachEnd])
 
   return (
-    <div ref={scrollRef} data-virtual-scroller="" data-file-table="" className="min-h-0 flex-1 overflow-auto text-[13px]">
+    <div ref={scrollRef} data-virtual-scroller="" data-file-table="" className="min-h-0 flex-1 overflow-auto text-[0.8125rem]">
       <div style={{ width: NUMBER_WIDTH + columns * COLUMN_WIDTH + (onRemoveRow ? 32 : 0) }}>
         <div className="sticky top-0 z-10 flex h-[30px] border-b border-border bg-muted text-xs font-medium text-muted-foreground">
           <span className="sticky left-0 shrink-0 border-r border-border bg-muted" style={{ width: NUMBER_WIDTH }} />

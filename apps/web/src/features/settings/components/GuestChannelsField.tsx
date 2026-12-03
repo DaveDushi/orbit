@@ -1,4 +1,5 @@
 import { Hashtag } from 'reicon-react'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -14,10 +15,9 @@ export function GuestChannelsField({ value, onChange }: { value: readonly string
   const toggle = (id: string, checked: boolean) => onChange(checked ? [...value, id] : value.filter((item) => item !== id))
   return (
     <Field className="mt-4">
-      <FieldLabel id="guest-channels-label">
-        Channels <RequiredMark />
+      <FieldLabel id="guest-channels-label" className="items-center gap-1.5">
+        Channels <RequiredMark /> <InfoTip text="A guest sees only these private channels and the people in them." />
       </FieldLabel>
-      <p className="text-xs text-muted-foreground">A guest sees only these private channels and the people in them.</p>
       {conversations.isPending ? (
         <p role="status" className="text-xs text-muted-foreground">Loading channels…</p>
       ) : !conversations.data ? (
@@ -31,7 +31,7 @@ export function GuestChannelsField({ value, onChange }: { value: readonly string
         <ul aria-labelledby="guest-channels-label" className="flex max-h-48 flex-col gap-px overflow-y-auto rounded-md border p-1">
           {channels.map((channel) => (
             <li key={channel.id}>
-              <label className="flex h-8 cursor-pointer items-center gap-2 rounded-sm px-2 text-[13px] hover:bg-muted">
+              <label className="flex h-8 cursor-pointer items-center gap-2 rounded-sm px-2 text-[0.8125rem] hover:bg-muted">
                 <Checkbox checked={value.includes(channel.id)} onCheckedChange={(checked) => toggle(channel.id, checked)} />
                 <Hashtag className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="truncate">{channel.name}</span>

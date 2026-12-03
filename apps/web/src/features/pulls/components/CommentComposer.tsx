@@ -31,7 +31,7 @@ export function CommentComposer({ workspaceId, pullRef, headSha, target, onDone 
         if (event.key === 'Escape') { event.preventDefault(); onDone() }
       }}
       placeholder={`Comment on ${linesLabel(target)}`}
-      className="min-h-20 text-[13px]"
+      className="min-h-20 text-[0.8125rem]"
     />
     {add.isError ? <p role="alert" className="text-xs text-destructive">{githubMessage(add.error, 'GitHub did not take the comment. Try again.')}</p> : null}
     <div className="flex flex-wrap items-center gap-2">

@@ -59,7 +59,7 @@ function EgressRow({ workspaceId, request }: { workspaceId: string; request: Egr
     <li data-slot="egress-request" data-status={view.status} className="flex min-w-0 flex-col gap-2 p-3">
       <div className="flex min-w-0 items-center gap-2">
         <Globe className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 truncate font-mono text-[13px] text-foreground">
+        <span className="min-w-0 truncate font-mono text-[0.8125rem] text-foreground">
           {request.host}
           {request.port === 443 ? null : `:${request.port}`}
         </span>

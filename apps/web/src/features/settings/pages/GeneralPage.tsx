@@ -34,7 +34,7 @@ export function GeneralPage() {
 
   return (
     <>
-      {canRename ? <SettingsCard title="Workspace" description="The name and logo of this workspace.">
+      {canRename ? <SettingsCard title="Workspace">
         <LogoField />
         <form ref={formRef} onSubmit={(event) => { event.preventDefault(); saveWorkspace() }}>
           <FieldGrid>

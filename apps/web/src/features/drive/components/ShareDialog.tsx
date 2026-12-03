@@ -54,7 +54,7 @@ export function ShareDialog({ workspaceId, node, onClose }: { workspaceId: strin
       <div className="flex flex-col gap-4">
         {created ? (
           <div className="flex flex-col gap-2 rounded-md border border-primary/40 bg-primary/5 p-3">
-            <span className="text-[13px] font-medium">New link: copy it now, Orbit shows it only once.</span>
+            <span className="text-[0.8125rem] font-medium">New link: copy it now, Orbit shows it only once.</span>
             <div className="flex gap-2">
               <Input readOnly value={created} aria-label="New link" onFocus={(event) => event.currentTarget.select()} />
               <Button
@@ -90,7 +90,7 @@ export function ShareDialog({ workspaceId, node, onClose }: { workspaceId: strin
             <PasswordInput id="drive-share-password" value={password} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} />
           </div>
           {create.error ? (
-            <p className="col-span-full text-[13px] text-destructive" role="alert">
+            <p className="col-span-full text-[0.8125rem] text-destructive" role="alert">
               {create.error instanceof ApiProblem ? create.error.detail : 'Could not make the link.'}
             </p>
           ) : null}
@@ -102,12 +102,12 @@ export function ShareDialog({ workspaceId, node, onClose }: { workspaceId: strin
         </form>
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">Links</span>
-          {shares.data?.length === 0 ? <p className="text-[13px] text-muted-foreground">No links yet.</p> : null}
+          {shares.data?.length === 0 ? <p className="text-[0.8125rem] text-muted-foreground">No links yet.</p> : null}
           <ul className="flex max-h-56 flex-col overflow-y-auto rounded-md border" aria-label="Links">
             {(shares.data ?? []).map((share) => {
               const state = shareState(share)
               return (
-                <li key={share.id} className="flex items-center gap-2 border-b px-3 py-2 text-[13px] last:border-b-0" data-share-state={state.label.toLowerCase()}>
+                <li key={share.id} className="flex items-center gap-2 border-b px-3 py-2 text-[0.8125rem] last:border-b-0" data-share-state={state.label.toLowerCase()}>
                   <Badge variant={state.active ? 'default' : 'secondary'}>{state.label}</Badge>
                   {share.has_password ? <Lock className="size-3.5 text-muted-foreground" aria-label="Password" /> : null}
                   <span className="min-w-0 flex-1 truncate text-muted-foreground" title={fullDate(share.created_at)}>

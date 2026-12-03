@@ -63,7 +63,7 @@ export function RolesPage() {
         {roles.data?.items.map((role) => <SettingsRow key={role.id} data-role-row className="flex-nowrap">
           <RowIcon><UserTag /></RowIcon>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex items-center gap-2 text-[13px] font-medium text-foreground">{role.name}<span className="text-xs font-normal text-muted-foreground">{memberCount(role.member_count)}</span></span>
+            <span className="flex items-center gap-2 text-[0.8125rem] font-medium text-foreground">{role.name}<span className="text-xs font-normal text-muted-foreground">{memberCount(role.member_count)}</span></span>
             <span className="flex flex-wrap gap-1">
               {role.permissions.length > 0
                 ? role.permissions.map((permission) => <Badge key={permission} variant="secondary">{permissionLabel(permission)}</Badge>)
@@ -127,7 +127,7 @@ function ProjectAccessCard({ workspaceId, projectScoped, projects }: { workspace
         {grants.data?.length === 0 ? <SettingsRow className="text-muted-foreground">No member holds a permission in a single project.</SettingsRow> : null}
         {grants.data?.map((grant) => <SettingsRow key={`${grant.project_id}:${grant.user_id}`} data-project-access-row className="flex-nowrap">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex items-center gap-2 text-[13px] font-medium text-foreground">{grant.display_name}<span className="truncate text-xs font-normal text-muted-foreground">{grant.project_name}</span></span>
+            <span className="flex items-center gap-2 text-[0.8125rem] font-medium text-foreground">{grant.display_name}<span className="truncate text-xs font-normal text-muted-foreground">{grant.project_name}</span></span>
             <span className="flex flex-wrap gap-1">{grant.permissions.map((permission) => <Badge key={permission} variant="secondary">{permissionLabel(permission)}</Badge>)}</span>
           </div>
           <span className="flex shrink-0 gap-1">

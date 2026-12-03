@@ -10,16 +10,16 @@ const labels = (items: readonly { label: string }[]) => items.map((item) => item
 
 describe('workspace settings links', () => {
   test('an owner sees every page, Billing only in Orbit Cloud', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, OWNER, { cloud: true }))).toEqual(['General', 'Members', 'Billing', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'Agentic', 'API tokens', 'Apps', 'Export', 'Danger zone'])
+    expect(labels(allowedNav(WORKSPACE_NAV, OWNER, { cloud: true }))).toEqual(['General', 'Members', 'Billing', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'Agentic', 'API tokens', 'Apps', 'Import', 'Export', 'Danger zone'])
     expect(labels(allowedNav(WORKSPACE_NAV, OWNER))).not.toContain('Billing')
   })
 
   test('an admin has no Danger zone', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, ADMIN))).toEqual(['General', 'Members', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'Agentic', 'API tokens', 'Apps', 'Export'])
+    expect(labels(allowedNav(WORKSPACE_NAV, ADMIN))).toEqual(['General', 'Members', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'Agentic', 'API tokens', 'Apps', 'Import', 'Export'])
   })
 
   test('a member sees no admin pages', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, [], { cloud: true }))).toEqual(['General', 'Members', 'Billing', 'File storage', 'GitHub', 'Agentic'])
+    expect(labels(allowedNav(WORKSPACE_NAV, [], { cloud: true }))).toEqual(['General', 'Members', 'Billing', 'File storage', 'GitHub', 'Agentic', 'Import'])
   })
 
   test('a guest sees only the Settings page itself', () => {
@@ -38,14 +38,14 @@ describe('the Settings page sections', () => {
 
   test('an instance admin who owns the workspace sees Workspace, Account and Admin, without General in Workspace', () => {
     expect(view(settingsSections(OWNER, { agent: true }, false, true))).toEqual({
-      Workspace: ['Members', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'Agentic', 'API tokens', 'Apps', 'Export', 'Danger zone'],
+      Workspace: ['Members', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'Agentic', 'API tokens', 'Apps', 'Import', 'Export', 'Danger zone'],
       Account: ACCOUNT,
       Admin: ['General', 'Users', 'Email', 'Limits', 'Storage', 'Backups', 'Audit log', 'Background jobs'],
     })
   })
 
   test('a member sees Workspace without the admin pages, and no Admin section', () => {
-    expect(view(settingsSections([], { cloud: true }, false, false))).toEqual({ Workspace: ['Members', 'Billing', 'File storage', 'GitHub', 'Agentic'], Account: ACCOUNT })
+    expect(view(settingsSections([], { cloud: true }, false, false))).toEqual({ Workspace: ['Members', 'Billing', 'File storage', 'GitHub', 'Agentic', 'Import'], Account: ACCOUNT })
   })
 
   test('a guest sees only Account', () => {

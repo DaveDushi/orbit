@@ -12,7 +12,7 @@ export function ImprovementsCard() {
   return (
     <SettingsCard title="Suggest a change" description="Change requests from the admins of this Orbit, for an agent on this server." flush>
       <SettingsRow className="flex-nowrap">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[13px]">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[0.8125rem]">
           <span className="font-medium text-foreground">Suggest a change</span>
           <span className="text-xs text-muted-foreground">
             On: instance admins find Suggest a change in their account menu, and the requests under Feedback &amp; fixes. An agent on this server reads them with <code className="font-mono">orbit improvements</code>. Members never see it.

@@ -110,7 +110,7 @@ export function PullDiffList({ workspaceId, pullRef, pull, headSha, review, asid
       type="button"
       id={fileAnchor(file.path)}
       onClick={() => onOpen(file.path)}
-      className="flex scroll-mt-4 items-center gap-3 rounded-lg border bg-background px-3 py-2 text-left text-[13px] transition-colors duration-150 hover:bg-muted/60"
+      className="flex scroll-mt-4 items-center gap-3 rounded-lg border bg-background px-3 py-2 text-left text-[0.8125rem] transition-colors duration-150 hover:bg-muted/60"
     >
       <span className="min-w-0 truncate font-mono text-xs">{file.path}</span>
       <span className="shrink-0 text-xs text-muted-foreground">{REASON[asideReason(file.path) ?? 'generated']}</span>
@@ -155,7 +155,7 @@ function FileSection({ file, unfolded, pull, threads, options, highlightedThread
         ? renderComposer(annotation.metadata.composer)
         : annotation.metadata?.thread ? <ThreadView key={annotation.metadata.thread.id} thread={annotation.metadata.thread} highlighted={annotation.metadata.thread.id === highlightedThread} actions={actions} /> : null}
     /> : <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm">
-      <span className="min-w-0 truncate font-mono text-[13px]">{file.path}</span>
+      <span className="min-w-0 truncate font-mono text-[0.8125rem]">{file.path}</span>
       <span className="text-xs text-muted-foreground">+{file.additions} −{file.deletions}</span>
       <span className="ml-auto text-xs text-muted-foreground">
         {file.status === 'renamed' && file.additions + file.deletions === 0 ? 'Renamed, no changes.' : 'Too large to show here.'}{' '}

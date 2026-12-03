@@ -35,7 +35,7 @@ export function PullSummary({ pull, summary, onNextThread }: { pull: GithubPullD
     <Row label="Threads">
       {summary.openThreads === 0 ? <span className="text-muted-foreground">{summary.resolvedThreads > 0 ? `All ${summary.resolvedThreads} resolved` : 'None'}</span> : <>
         <button type="button" className="tabular-nums underline-offset-2 hover:underline" onClick={onNextThread}>{summary.openThreads} open</button>
-        {summary.needYou > 0 ? <span className="rounded-full bg-primary px-1.5 py-px text-[11px] font-medium text-primary-foreground tabular-nums">{summary.needYou} for you</span> : null}
+        {summary.needYou > 0 ? <span className="rounded-full bg-primary px-1.5 py-px text-[0.6875rem] font-medium text-primary-foreground tabular-nums">{summary.needYou} for you</span> : null}
       </>}
     </Row>
     <Row label="Checks">

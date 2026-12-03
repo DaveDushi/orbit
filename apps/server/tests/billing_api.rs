@@ -1349,3 +1349,131 @@ async fn self_hosted_servers_have_no_billing_and_no_guard() {
     assert_eq!(options["billing_enabled"], false);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn the_admin_user_summary_counts_people_active_users_and_trials() {
+    let stripe = FakeStripe::default();
+    let server = Server::start_with_root_team(Some(&stripe.start().await)).await;
+    let other_user = server.add_user("other@example.com", false).await;
+    server.add_user("gone@example.com", false).await;
+    server.add_user("old@example.com", false).await;
+    server.add_user("bot@example.com", false).await;
+    let now = TimestampMillis::now().as_millis();
+    let user_id = async |email: &str| -> String {
+        sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+            .bind(email)
+            .fetch_one(server.database.pool())
+            .await
+            .unwrap()
+    };
+    sqlx::query("UPDATE users SET deleted_at = $1 WHERE email = 'gone@example.com'")
+        .bind(now)
+        .execute(server.database.pool())
+        .await
+        .unwrap();
+    // an agent user is not a person: not counted, even with a fresh session
+    sqlx::query("INSERT INTO agent_bot (id, user_id) VALUES (1, $1)")
+        .bind(user_id("bot@example.com").await)
+        .execute(server.database.pool())
+        .await
+        .unwrap();
+    let mut workspace_ids = Vec::new();
+    for name in ["Ongoing", "Expired", "Deleted"] {
+        let (status, workspace) = server
+            .call_as(
+                &other_user,
+                "POST",
+                "/api/v1/workspaces",
+                Some(json!({"name": name})),
+            )
+            .await;
+        assert_eq!(status, 201, "{workspace}");
+        workspace_ids.push(workspace["id"].as_str().unwrap().to_owned());
+    }
+    for (query, id) in [
+        (
+            "UPDATE workspaces SET created_at = $1 WHERE id = $2",
+            &workspace_ids[1],
+        ),
+        (
+            "UPDATE workspaces SET deleted_at = $1 WHERE id = $2",
+            &workspace_ids[2],
+        ),
+    ] {
+        sqlx::query(query)
+            .bind(now - 30 * DAY_MILLIS)
+            .bind(id)
+            .execute(server.database.pool())
+            .await
+            .unwrap();
+    }
+
+    // The root user is active today; `other` was last active 10 days ago, and `old` 31 days ago.
+    for (email, days) in [("other@example.com", 10), ("old@example.com", 31)] {
+        sqlx::query("UPDATE sessions SET last_activity_at = $1 WHERE user_id = $2")
+            .bind(now - days * DAY_MILLIS)
+            .bind(user_id(email).await)
+            .execute(server.database.pool())
+            .await
+            .unwrap();
+    }
+    // The agent acted for `old` today, in a session of its own: that is not `old` using Orbit.
+    let agent_session = Id::new_v7().to_string();
+    sqlx::query(
+        "INSERT INTO sessions (id, token_hash, user_id, created_at, last_activity_at, idle_expires_at, \
+         absolute_expires_at) VALUES ($1, $2, $3, $4, $4, $5, $5)",
+    )
+    .bind(&agent_session)
+    .bind(vec![7_u8; 32])
+    .bind(user_id("old@example.com").await)
+    .bind(now)
+    .bind(now + DAY_MILLIS)
+    .execute(server.database.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_sessions (session_id, user_id, workspace_id, expires_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&agent_session)
+    .bind(user_id("old@example.com").await)
+    .bind(&server.workspace_id)
+    .bind(now + DAY_MILLIS)
+    .execute(server.database.pool())
+    .await
+    .unwrap();
+
+    let (status, summary) = server
+        .call("GET", "/api/v1/admin/users/summary", None)
+        .await;
+    assert_eq!(status, 200, "{summary}");
+    assert_eq!(
+        summary,
+        json!({
+            "users": 3,
+            "active": {"daily": 1, "weekly": 1, "monthly": 2},
+            "trials": {"ongoing": 1, "expired": 1}
+        })
+    );
+    let (status, problem) = server
+        .call_as(&other_user, "GET", "/api/v1/admin/users/summary", None)
+        .await;
+    assert_eq!(
+        (status, &problem["code"]),
+        (403, &json!("installation_admin_required"))
+    );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_self_hosted_admin_user_summary_has_no_trials() {
+    let server = Server::start(None).await;
+    let (status, summary) = server
+        .call("GET", "/api/v1/admin/users/summary", None)
+        .await;
+    assert_eq!(status, 200, "{summary}");
+    assert_eq!(
+        summary,
+        json!({"users": 1, "active": {"daily": 1, "weekly": 1, "monthly": 1}, "trials": null})
+    );
+    server.stop().await;
+}
