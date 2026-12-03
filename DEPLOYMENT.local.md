@@ -286,6 +286,95 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 3, 2026 upgrade: wave 3a: hide and delete DMs, files in agent chat messages, Docs databases (2 migrations)
+
+`main` from `d1701fdf` (tag `pre-wave3a-merge`; production `6038156d` + its notes commit) to `042c07c9` (three local
+`--no-ff` merges, approved by the user on 2026-12-03, "1a, 3a"; all three branches were cut from `d1701fdf`):
+`delete-dm-of-deleted-user` (`5ad2b0e4`) as `b0b4b4f6`; `agent-message-files` (`603a54f0`) as `93a59c0b`; `databases`
+(`03c77d24`, `a787a5d6`; upstream #28) as `d5844587`, conflicts: `TOOL_CATALOG` size 62 + `send_chat_files` + 3 database
+tools = 66 (also the `tool_catalog()` count unit test, which auto-merged at 65), `openapi_contract.rs` 434 paths / 568
+operations, `sdk.gen.ts` regenerated (the merged `openapi.json` is byte-identical to `orbit openapi` of the merged server;
+699 schemas = the union of the branches, no name lost); then `042c07c9` (What's new `## 2026-12-03`, 3 more lines).
+Migrations (SQLite + Postgres), both newer than production's last: `20261203163918_chat_member_hidden`
+(`chat_members.hidden` + a partial index), `20261203164523_page_databases` (upstream 0086/0088/0090/0091/0092: `pages.kind`
+and `pages.property_text`, the trigger `pages_kind_immutable`, 6 new tables, `database_views` rebuilt inside the
+migration, `page_search` FTS dropped and refilled with a third column `props`). Sidecar: `src` only (agent.ts, drive.ts,
+prompt.ts, tools.ts, whats-new.md); `package.json`/lock unchanged, no `npm ci`. No env, nginx or gateway change. The collab
+converter version changed (`blocknote-schema.json` has the database blocks): each doc rebuilds its collab state once when
+it is first opened (automatic, as in wave 2; no manual step).
+
+Checks on the merged main (before the build): web `tsc -b` + build ok, lint 0 errors (61 warnings), `bun test src` 1831
+pass / 3 fail (the 2 known date-dependent TaskList bulk tests, and `TaskTextFields` "a GitHub issue title is read-only",
+a 21 s timeout under load: 6/6 pass alone); mobile `tsc` ok, `bun test src` 389 pass / 0 fail, iOS `expo export` ok;
+`packages/api` tsc ok, 75 pass; `packages/editor` tsc ok, 25 pass; `packages/database` tsc ok, 388 pass; `apps/agent` tsc ok,
+`node --test` (Node 24) 131 pass / 0 fail / 40 skipped. Server, 46 suites of `it` (external_agents, chat_api, chat_live,
+chat_apps, chat_media, mcp_api, mcp_drive_api, drive_api, guest_access, openapi_contract, workspaces_api, public_api,
+app_smoke, agent_profiles, agent_api, agent_drive, backup_items_api, pages_api, page_comments_api, page_drive_files_api,
+page_files_api, page_options_api, page_versions_api, collab_api, collab_convert, collab_reconcile, doc_markdown_writes,
+markdown_import, markdown_merge, export_markdown, export_api, task_collab_api, teamspaces_api, databases and the 14
+database_* suites): SQLite 571 passed / 0 failed / 1 ignored; Postgres the same; lib unit tests (agent, collab, databases,
+chat) 149 passed / 0 failed. Clippy `-p orbit-server --all-targets`: 0 errors; 8 new style warnings in the ported
+databases code (`rollups.rs`, `formula/check.rs`, `database_routes/agent.rs`), the rest on older lines. Logs:
+`/root/ops/wave3a-deploy/`.
+
+Deploy id `20261203T200714Z-2054456`. `orbit:042c07c` (manifest
+`sha256:8d2bb2898c9e6ec603b38a1ba03f4ed99c4c21eccb1d3270a08b0715816f1d46`, label = the full commit; compile 89 min: the
+BuildKit container thrashed at its 6 GiB limit for about an hour, raised live to 8 GiB, peak 7.2 GiB, 0 OOM;
+`deploy/README.md` updated); `deploy/smoke.sh` passed. Hot dry run on a copy (`/root/ops/wave3a-deploy/dryrun.sh`; netns,
+S3 cleared, copy deleted after): source schema 20261202205453 (139 rows), 191 tables, 30,766 rows, 91 pages; applied 2
+then 0 (0.09 s with binary start; alone with the `sqlite3` CLI `20261203163918` 0.013 s, `20261203164523` 0.061 s on the
+24 MB copy), schema 20261203164523 (141 rows), 6 new tables empty, 3 new columns (all `kind` = page, `hidden` 0), search
+index 91 of 91 rows with the same content and the same hits for a search word, every other schema object and the counts
+of all other tables and the old checksums unchanged, integrity_check ok, 0 foreign-key rows, the new binary serves (0
+errors). Rollback rehearsal with data (a database page with a property, a view and a row with a value; a hidden DM
+member): 6038156 refuses (exit 1), `rollback-schema.sql` (`.bail on`: a failed statement rolls the whole file back,
+tested), schema equal to the source, counts unchanged, search 93 of 93, 6038156 migrates 0 and serves, migrate again equal.
+The stopped dry run in the switch window gave the same results (0.011 s and 0.057 s).
+
+Switch (`/root/ops/wave3a-deploy/switch.sh 042c07c`): stopped 23:19:39 UTC; snapshot
+`01a23e35-237b-7465-800d-39be7080c970` with `/usr/local/bin/orbit-6038156`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-042c07c.sqlite`; stopped dry run passed; sidecar data
+`/var/backups/orbit-agent/orbit-agent-before-042c07c.tgz` (with `pi.sqlite`), old code `/opt/orbit-agent.before-042c07c`;
+ready 23:20:38 (59 s down). Sandbox egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=042c07c`,
+`ROLLBACK_TAG=6038156`, `ROLLBACK_BACKUP=01a23e35-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `042c07c9…`; installed binary =
+`orbit-042c07c` = proxy copy; `/opt/orbit-agent/src` = `main`; schema 20261203164523 (141 rows), quick_check ok,
+`page_search` 91 = `page_search_rows`; sidecar `/health` ok (`mock: false`, sandbox true), `/models` default `gpt-6.2-sol`; the
+installed sidecar's tool list has 66 tools with `send_chat_files` and `read_database` (`sidecar-tools.ts`, import only; the
+old code had 62). Journal of `orbit`, `orbit-agent`, egress since 23:20: 0 errors, only the 2 known startup WARN lines.
+**Signed in as David Dusi** (temporary session rows inserted live, `__Host-orbit_session` through a socat TLS hop on
+127.0.0.1:8443, read-only Playwright `ui-check.ts`, every API write aborted (only `POST …/pages/<id>/visit` was tried),
+`POST /auth/logout` 204, both sessions revoked, token, pem and socat removed; the first run failed on my selector, which
+opened the #general row menu instead of the DM header): `/`, Tasks, Docs, Chat, Drive, Settings, Agentic render; the DM
+with Donna: header … menu shows "Hide conversation" and no "Delete for everyone" (not clicked); "Editorial Playbook" (no
+database) opens with its 18 headings, `kind` page; Docs → Private "+" shows New page and New database (not clicked);
+Settings → Agentic → Agents → Shmulik's card opens as before (Drive read and write boxes; closed without saving);
+`GET …/agents` lists 66 tools with `send_chat_files` and `read_database`. 1 console error kind = the aborted visit POST.
+Screenshots: `/root/.local/share/com.jean.desktop/pasted-images/wave3a-deploy/`. `vm-health`: nginx WARN = the switch window
+only (35 connection-refused lines 23:20:00-23:20:38, 0 other lines, 0 5xx), the known `r2-backup` FAIL, `script-login` =
+the temporary sessions of wave 2 and this check (all revoked), `git-owner` = Jean's `refs/jean` and the other sessions'
+worktree folders (my root git work chowned back to exedev). Not done: Donna's `send_chat_files` live (it posts in a
+chat), a database created on production, a DM hidden or deleted on production, the iPhone app (database pages and the DM
+menu come with build 23).
+
+Rollback to `6038156` (schema step first: 6038156 refuses the 2 unknown migrations; lost: hidden-DM flags (those DMs show
+again) and every database's properties, views, linked views, values, templates and relations; database pages and their
+rows stay as plain pages; `page_search` goes back to title + body, rebuilt from `pages`):
+
+```sh
+sudo bash /root/ops/wave3a-deploy/rollback.sh 042c07c
+# = stop orbit-agent orbit; .backup to /var/backups/orbit/pre-migration/orbit-before-rollback-to-6038156.sqlite;
+#   cat /root/ops/wave3a-deploy/rollback-schema.sql | sudo -u orbit sqlite3 /var/lib/orbit/orbit.sqlite; then:
+install -m 755 /usr/local/bin/orbit-6038156 /usr/local/bin/orbit
+# also the proxy copy, /opt/orbit-agent.before-042c07c back (pi.sqlite needs no change); start orbit, orbit-agent;
+#   restart orbit-sandbox-egress; vm-health.conf.before-042c07c back
+# Only for a data problem (work after 23:19 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+# Sidecar data, only if needed: sudo rm -rf /var/lib/orbit-agent && sudo tar -C /var/lib -xzf /var/backups/orbit-agent/orbit-agent-before-042c07c.tgz
+```
+
 ### December 3, 2026 upgrade: wave 2: agent presence, external agents' docs and Drive, image proxy and chat length limit, docs editor, web appearance, apps (3 migrations; creator backfill)
 
 `main` from `02fb1e34` (tag `pre-wave2-merge`; production `a07409aa` + its notes commit) to `6038156d` (six local `--no-ff`
