@@ -166,7 +166,7 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
               <span className="basis-full text-xs text-muted-foreground min-[700px]:basis-auto">{row.hint}</span>
             </div>
           ))}
-          <p className="text-xs text-muted-foreground">Writes need no yes from a person: these ticks are the limit. Every write is in the audit log. No Drive access.</p>
+          <p className="text-xs text-muted-foreground">Writes need no yes from a person: these ticks are the limit. Every write is in the audit log.</p>
         </fieldset>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-foreground">Push (for a server)</legend>

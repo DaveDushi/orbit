@@ -50,15 +50,18 @@ use crate::repositories::membership;
 use crate::repositories::project_access::user_sees_project_sql;
 use crate::task_routes::{ApiError, ApiJson, request_id_value};
 
-/// The scopes an external agent's card may have. `tasks:read` is always on; Drive is not offered
-/// (Drive has no rights per folder, so nothing could limit it to the agent's lists).
-pub const SCOPES: [&str; 6] = [
+/// The scopes an external agent's card may have. `tasks:read` is always on. Drive has no rights per
+/// folder: `drive:read` is the workspace's Drive as its bot user sees it, with the chat files of its
+/// card's conversations only (`crate::agent_scope`).
+pub const SCOPES: [&str; 8] = [
     "tasks:read",
     "tasks:write",
     "docs:read",
     "docs:write",
     "chat:read",
     "chat:write",
+    "drive:read",
+    "drive:write",
 ];
 /// A new external agent: it reads and answers in chat, nothing else.
 const DEFAULT_SCOPES: &str = "tasks:read chat:read chat:write";
@@ -198,7 +201,9 @@ pub(crate) async fn dms_allowed(
 /// The card's scopes in canonical order, `tasks:read` always in; unknown names are refused.
 fn checked_scopes(raw: &[String]) -> Result<String, &'static str> {
     if raw.iter().any(|scope| !SCOPES.contains(&scope.as_str())) {
-        return Err("An external agent can have only these permissions: tasks, docs and chat.");
+        return Err(
+            "An external agent can have only these permissions: tasks, docs, chat and Drive.",
+        );
     }
     Ok(SCOPES
         .iter()
@@ -876,10 +881,9 @@ pub(super) async fn principal_of(
         creator_id: user_id,
         actor_id: user_id,
         service_account: None,
-        // Drive scopes are never an external agent's, whatever is stored.
         scopes: ApiTokenScope::parse_list(&scopes)
             .into_iter()
-            // A new scope stays off agents until it is added here: no Drive, no deletes.
+            // A new scope stays off agents until it is added here: no manage scope, no deletes.
             .filter(|scope| {
                 matches!(
                     scope,
@@ -888,6 +892,8 @@ pub(super) async fn principal_of(
                         | ApiTokenScope::DocsRead
                         | ApiTokenScope::DocsWrite
                         | ApiTokenScope::ChatRead
+                        | ApiTokenScope::DriveRead
+                        | ApiTokenScope::DriveWrite
                 )
             })
             .collect(),
@@ -1714,12 +1720,16 @@ mod tests {
     use super::{Runtime, checked_scopes, event_id};
 
     #[test]
-    fn scopes_keep_task_reads_and_refuse_drive() {
+    fn scopes_keep_task_reads_and_refuse_manage() {
         assert_eq!(
             checked_scopes(&["chat:write".into(), "chat:read".into()]).unwrap(),
             "tasks:read chat:read chat:write"
         );
-        assert!(checked_scopes(&["drive:read".into()]).is_err());
+        assert_eq!(
+            checked_scopes(&["drive:write".into(), "drive:read".into()]).unwrap(),
+            "tasks:read drive:read drive:write"
+        );
+        assert!(checked_scopes(&["docs:manage".into()]).is_err());
         assert_eq!(checked_scopes(&[]).unwrap(), "tasks:read");
     }
 

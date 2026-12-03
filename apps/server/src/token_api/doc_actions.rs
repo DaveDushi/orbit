@@ -23,10 +23,18 @@ impl Authorized<'_> {
             ));
         }
         let p = self.principal;
-        pages
+        let mut found = pages
             .search_pages(p.workspace_id, p.actor_id, query)
             .await
-            .map_err(hidden_page)
+            .map_err(hidden_page)?;
+        // An external agent: only the docs it may read (`crate::agent_scope`).
+        if p.agent.is_some() {
+            let allowed = self.agent_teamspaces().await?;
+            found
+                .items
+                .retain(|page| page.teamspace_id.is_some_and(|id| allowed.contains(&id)));
+        }
+        Ok(found)
     }
 
     /// The docs the token's creator opened last, most recent first.

@@ -4,7 +4,8 @@ import type { AgentPushDelivery, ExternalAgentScope } from '@orbit/api/agent'
 export const SCOPE_ROWS: { label: string; read: ExternalAgentScope; write: ExternalAgentScope; hint: string }[] = [
   { label: 'Chat', read: 'chat:read', write: 'chat:write', hint: 'Write: answer and show that it is working, in its channels and DMs only.' },
   { label: 'Tasks', read: 'tasks:read', write: 'tasks:write', hint: 'In its projects only. It never deletes a task.' },
-  { label: 'Docs', read: 'docs:read', write: 'docs:write', hint: "In its projects' teamspaces only." },
+  { label: 'Docs', read: 'docs:read', write: 'docs:write', hint: "Global teamspaces and its projects' teamspaces. Never private docs." },
+  { label: 'Drive', read: 'drive:read', write: 'drive:write', hint: "The workspace's Drive; chat files of its channels only. It never moves items to the trash." },
 ]
 /** "Last seen": its last MCP call. */
 export function lastSeenLabel(millis: number | null | undefined): string {
