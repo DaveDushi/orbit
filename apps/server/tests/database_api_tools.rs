@@ -458,7 +458,7 @@ async fn each_tool_and_endpoint_needs_its_docs_scope() {
     );
     assert_eq!(
         listed(&f.rpc(&read, "tools/list", json!({})).await),
-        ["get_database", "query_database"]
+        ["get_database", "query_database", "list_database_views"]
     );
     assert_eq!(
         listed(&f.rpc(&write, "tools/list", json!({})).await),
@@ -466,7 +466,14 @@ async fn each_tool_and_endpoint_needs_its_docs_scope() {
             "get_database",
             "query_database",
             "create_database_row",
-            "update_database_row"
+            "update_database_row",
+            "create_database_property",
+            "update_database_property",
+            "create_database",
+            "list_database_views",
+            "create_database_view",
+            "update_database_view",
+            "create_database_link"
         ]
     );
     // Over MCP, trashing docs takes docs:manage (the fork's rule for `delete_doc`).
@@ -477,7 +484,9 @@ async fn each_tool_and_endpoint_needs_its_docs_scope() {
         listed(&f.rpc(&manage, "tools/list", json!({})).await)
             .contains(&"trash_database_rows".to_owned())
     );
-    let refused = f.tool(&write, "trash_database_rows", writes[2].1.clone()).await;
+    let refused = f
+        .tool(&write, "trash_database_rows", writes[2].1.clone())
+        .await;
     assert_eq!(
         refused["error"]["message"], "Connection lacks the required permission",
         "{refused}"
@@ -1307,4 +1316,338 @@ async fn rows_get_a_markdown_body_or_a_template_and_read_as_docs() {
         .await;
     assert_eq!(plain["database_id"], Value::Null);
     assert_eq!(plain.get("values"), None);
+}
+
+#[tokio::test]
+async fn schema_tools_keep_options_that_agents_send_by_name() {
+    let f = Fixture::new().await;
+    // docs:manage for `delete_database_property` (a delete for good).
+    let write = f
+        .token(&[ApiTokenScope::DocsWrite, ApiTokenScope::DocsManage])
+        .await;
+    let s = f.seed(&write).await;
+    let db = s.db.as_str();
+    let stage = f.web("GET", &format!("databases/{db}"), json!({})).await["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == s.stage)
+        .unwrap()["config"]["options"]
+        .clone();
+    let id_of = |options: &Value, name: &str| -> Value {
+        options
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|option| option["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {options}"))["id"]
+            .clone()
+    };
+
+    // add_options skips a name the property has (in any letter case) and appends the rest.
+    let added = f
+        .tool_ok(
+            &write,
+            "update_database_property",
+            json!({"database_id": db, "property": "stage", "add_options": ["doing", {"name": "Blocked", "color": "red"}]}),
+        )
+        .await;
+    let options = &added["property"]["config"]["options"];
+    let names: Vec<&str> = options
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|option| option["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Idea", "Doing", "Done", "Blocked"]);
+    assert_eq!(options[3]["color"], "red");
+
+    // A config by names keeps each option's id, so values stay; a left-out option is removed.
+    let replaced = f
+        .tool_ok(
+            &write,
+            "update_database_property",
+            json!({"database_id": db, "property": s.stage, "config": {"options": ["Doing", "Blocked", "Idea"]}}),
+        )
+        .await;
+    let options = &replaced["property"]["config"]["options"];
+    assert_eq!(id_of(options, "Doing"), id_of(&stage, "Doing"));
+    assert_eq!(id_of(options, "Idea"), id_of(&stage, "Idea"));
+    assert_eq!(options[1]["color"], "red");
+    assert_eq!(replaced["cleared"], 1, "Gamma's Done");
+    let rows = f
+        .tool_ok(&write, "query_database", json!({"database_id": db}))
+        .await;
+    let stages: Vec<&Value> = rows["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["values"]["Stage"])
+        .collect();
+    assert_eq!(
+        stages,
+        [
+            &json!("Idea"),
+            &json!("Doing"),
+            &Value::Null,
+            &json!("Doing"),
+            &Value::Null
+        ]
+    );
+
+    let created = f
+        .tool_ok(
+            &write,
+            "create_database_property",
+            json!({"database_id": db, "name": "Size", "type": "select", "config": {"options": ["S", "M"]}}),
+        )
+        .await;
+    assert_eq!(created["config"]["options"][1]["name"], "M");
+    let deleted = f
+        .tool_ok(
+            &write,
+            "delete_database_property",
+            json!({"database_id": db, "property": "Size"}),
+        )
+        .await;
+    assert_eq!(deleted["deleted"], created["id"]);
+
+    for (arguments, field) in [
+        (json!({"property": "Nope", "name": "X"}), "property"),
+        (json!({"property": "Stage"}), "changes"),
+        (
+            json!({"property": "Points", "add_options": ["A"]}),
+            "add_options",
+        ),
+        (
+            json!({"property": "Stage", "config": {}, "add_options": ["A"]}),
+            "add_options",
+        ),
+    ] {
+        let mut arguments = arguments;
+        arguments["database_id"] = json!(db);
+        let response = f.tool(&write, "update_database_property", arguments).await;
+        assert!(
+            tool_error(&response).starts_with(&format!("Invalid database input {field}.")),
+            "{response}"
+        );
+    }
+    let title = f
+        .tool(
+            &write,
+            "delete_database_property",
+            json!({"database_id": db, "property": "Name"}),
+        )
+        .await;
+    assert_eq!(
+        tool_error(&title),
+        "The title property cannot be deleted or change its type"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_sets_up_recipes_with_filtered_views_and_embeds_it_in_a_doc() {
+    let f = Fixture::new().await;
+    // docs:manage for the view and link deletes (the fork's rule for deletes for good).
+    let write = f
+        .token(&[ApiTokenScope::DocsWrite, ApiTokenScope::DocsManage])
+        .await;
+    let read = f.token(&[ApiTokenScope::DocsRead]).await;
+
+    let (status, created) = f
+        .api(
+            &write,
+            "POST",
+            "databases",
+            Some(json!({
+                "title": "Recipes",
+                "properties": [
+                    {"name": "Type", "type": "select", "config": {"options": ["Main", "Dessert"]}},
+                    {"name": "Tags", "type": "multi_select", "config": {"options": ["Low GI"]}}
+                ],
+                "views": [
+                    {"name": "All"},
+                    {"name": "Main", "columns": ["Type"], "sorts": [{"property_id": "Name", "direction": "desc"}],
+                     "filter": {"property_id": "Type", "operator": "is", "value": "Main"}},
+                    {"name": "Low GI", "type": "board", "group_by": "Type",
+                     "filter": {"property_id": "Tags", "operator": "contains", "value": ["Low GI"]}}
+                ]
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let db = created["id"].as_str().unwrap().to_owned();
+    let names: Vec<&str> = created["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|property| property["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Name", "Type", "Tags"]);
+
+    // Views read back with names; a view filters rows through `view_id`.
+    let (status, views) = f
+        .api(&read, "GET", &format!("docs/{db}/database/views"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{views}");
+    let main = &views["items"][1];
+    assert_eq!(main["columns"], json!(["Name", "Type"]));
+    assert_eq!(main["filter"]["children"][0]["value"], json!(["Main"]));
+    assert_eq!(views["items"][2]["group_by"], "Type");
+    let (status, _) = f
+        .api(
+            &write,
+            "POST",
+            &format!("docs/{db}/rows"),
+            Some(json!({"title": "Pasta", "values": {"Type": "Main"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, cake) = f
+        .api(
+            &write,
+            "POST",
+            &format!("docs/{db}/rows"),
+            Some(json!({"title": "Cake", "values": {"Type": "Dessert"}})),
+        )
+        .await;
+    let (_, rows) = f
+        .api(
+            &write,
+            "POST",
+            &format!("docs/{db}/database/query"),
+            Some(json!({"view_id": main["id"]})),
+        )
+        .await;
+    assert_eq!(titles(&rows), ["Pasta"]);
+    assert_eq!(cake["title"], "Cake");
+
+    // A new view, a change and the last-view rule; reads need no write scope, writes do.
+    let (status, dessert) = f
+        .api(
+            &write,
+            "POST",
+            &format!("docs/{db}/database/views"),
+            Some(json!({"name": "Dessert", "type": "list",
+                "filter": {"property_id": "Type", "operator": "is", "value": "Dessert"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{dessert}");
+    let path = format!(
+        "docs/{db}/database/views/{}",
+        dessert["id"].as_str().unwrap()
+    );
+    let (status, renamed) = f
+        .api(
+            &write,
+            "PATCH",
+            &path,
+            Some(json!({"name": "Sweet", "columns": ["Name"]})),
+        )
+        .await;
+    assert_eq!(
+        (status, renamed["name"].as_str()),
+        (StatusCode::OK, Some("Sweet"))
+    );
+    assert_eq!(
+        renamed["filter"]["children"][0]["value"],
+        json!(["Dessert"])
+    );
+    let (status, _) = f
+        .api(&read, "PATCH", &path, Some(json!({"name": "No"})))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, problem) = f.api(&write, "PATCH", &path, Some(json!({}))).await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("validation_failed"))
+    );
+    let (status, problem) = f
+        .api(
+            &write,
+            "POST",
+            &format!("docs/{db}/database/views"),
+            Some(json!({"name": "Bad", "columns": ["Nope"]})),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["errors"]["columns[0]"].is_array()),
+        (StatusCode::UNPROCESSABLE_ENTITY, true)
+    );
+
+    // A linked view block in another doc: its views are its own and the rows are not copied.
+    let (_, host) = f
+        .api(
+            &write,
+            "POST",
+            "docs",
+            Some(json!({"title": "Menu", "markdown": "# Menu"})),
+        )
+        .await;
+    let host_id = host["id"].as_str().unwrap();
+    let (status, linked) = f
+        .api(
+            &write,
+            "POST",
+            &format!("docs/{db}/database/links"),
+            Some(json!({"host_page_id": host_id})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{linked}");
+    let link = linked["link_id"].as_str().unwrap();
+    let (_, doc) = f.api(&write, "GET", &format!("docs/{host_id}"), None).await;
+    let block = doc["content"].as_array().unwrap().last().unwrap();
+    assert_eq!(block["type"], "database");
+    assert_eq!(block["props"]["linkId"], link);
+    assert_eq!(block["props"]["databaseId"], db);
+    let link_view = format!(
+        "docs/{db}/database/views/{}?link_id={link}",
+        linked["views"][0]["id"].as_str().unwrap()
+    );
+    let (status, _) = f
+        .api(
+            &write,
+            "PATCH",
+            &link_view,
+            Some(json!({"filter": {"property_id": "Type", "operator": "is", "value": "Main"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, own) = f
+        .api(&read, "GET", &format!("docs/{db}/database/views"), None)
+        .await;
+    assert_eq!(
+        own["items"][0]["filter"]["children"],
+        json!([]),
+        "own views stay"
+    );
+    // Deletes of views and linked views take docs:manage.
+    let plain = f.token(&[ApiTokenScope::DocsWrite]).await;
+    let (status, problem) = f.api(&plain, "DELETE", &link_view, None).await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("insufficient_scope"))
+    );
+    let (status, problem) = f.api(&write, "DELETE", &link_view, None).await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::CONFLICT, Some("database_last_view"))
+    );
+    let (status, _) = f
+        .api(
+            &write,
+            "DELETE",
+            &format!("docs/{db}/database/links/{link}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, doc) = f.api(&write, "GET", &format!("docs/{host_id}"), None).await;
+    assert!(
+        doc["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|block| block["type"] != "database")
+    );
 }

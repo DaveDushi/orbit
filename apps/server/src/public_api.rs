@@ -164,11 +164,38 @@ pub fn router(state: PublicApiState) -> Router {
             "/docs/{page_id}/database/query",
             post(databases::query_database),
         )
+        .route(
+            "/docs/{page_id}/database/properties",
+            post(databases::create_property),
+        )
+        .route(
+            "/docs/{page_id}/database/properties/{property}",
+            patch(databases::update_property).delete(databases::delete_property),
+        )
         .route("/docs/{page_id}/rows", post(databases::create_row))
         .route("/docs/{page_id}/rows/trash", post(databases::trash_rows))
         .route(
             "/docs/{page_id}/rows/{row_id}",
             patch(databases::update_row),
+        )
+        .route("/databases", post(database_views::create_database))
+        .route(
+            "/docs/{page_id}/database/views",
+            get(database_views::views).post(database_views::create_view),
+        )
+        .route(
+            "/docs/{page_id}/database/views/{view_id}",
+            get(database_views::view)
+                .patch(database_views::update_view)
+                .delete(database_views::delete_view),
+        )
+        .route(
+            "/docs/{page_id}/database/links",
+            post(database_views::create_link),
+        )
+        .route(
+            "/docs/{page_id}/database/links/{link_id}",
+            delete(database_views::delete_link),
         )
         .route("/chat/conversations", get(chat::conversations))
         .route(
@@ -1151,6 +1178,7 @@ macro_rules! path_id {
 pub(crate) mod chat;
 pub(crate) mod comments;
 pub(crate) mod context;
+pub(crate) mod database_views;
 pub(crate) mod databases;
 pub(crate) mod doc_actions;
 pub(crate) mod files;

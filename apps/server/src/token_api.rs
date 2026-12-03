@@ -57,7 +57,7 @@ mod views;
 
 pub use comments::{DocComment, DocThread, Person};
 pub use context::{TaskActivity, TeamspaceView};
-pub use databases::{DatabaseRowPatch, NewDatabaseRow};
+pub use databases::{DatabaseRowPatch, LinkedDatabase, NewDatabase, NewDatabaseRow};
 pub use files::{
     FileDownload, MAX_INLINE_DOWNLOAD_BYTES, TokenFile, TokenPageFile, too_large, upload_error,
 };

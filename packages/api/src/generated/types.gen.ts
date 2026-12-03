@@ -6245,6 +6245,77 @@ export type PublicCreateCycleBody = {
     starts_at?: string | null;
 };
 
+export type PublicCreateDatabaseBody = {
+    /**
+     * Up to 64 characters.
+     */
+    icon?: string | null;
+    /**
+     * The database goes under this doc, in its space.
+     */
+    parent_id?: string | null;
+    /**
+     * Root databases only: `true` puts the database in the token creator's private space.
+     */
+    private?: boolean | null;
+    /**
+     * The properties after the title property "Name", up to 99. Omitted: a "Tags" multi-select.
+     * Relations, rollups, formulas, buttons and unique IDs come afterwards, with
+     * `POST …/database/properties`.
+     */
+    properties?: Array<PublicDatabasePropertySpec> | null;
+    /**
+     * Root databases only: the teamspace of the database.
+     */
+    teamspace_id?: string | null;
+    /**
+     * Up to 500 characters.
+     */
+    title?: string;
+    /**
+     * 1 to 50 views. Omitted: one "Table" view. A view's filter, sorts, columns and group name
+     * the properties above and their options.
+     */
+    views?: Array<PublicDatabaseViewSpec> | null;
+};
+
+export type PublicCreateDatabaseLinkBody = {
+    /**
+     * An own view of the database whose type and config the block's first view copies.
+     * Omitted: the first view.
+     */
+    from_view_id?: string | null;
+    /**
+     * The doc that shows the database. The block goes at the end of the doc.
+     */
+    host_page_id: string;
+};
+
+/**
+ * See `create_database_property` in `docs/mcp.md` for the config shapes.
+ */
+export type PublicCreateDatabasePropertyBody = {
+    /**
+     * The type's config. Select, multi-select and status take `{"options": [...]}` with option
+     * names or `{name, color, group}` objects. Omitted: the type's default.
+     */
+    config?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * 1 to 200 characters.
+     */
+    name: string;
+    /**
+     * Index among the properties; omitted appends it.
+     */
+    position?: number | null;
+    /**
+     * Any type but `title`, such as `select`, `status`, `number` or `date`.
+     */
+    type: string;
+};
+
 export type PublicCreateDatabaseRowBody = {
     /**
      * The body as GitHub-flavored Markdown; with a template, it replaces the template's body.
@@ -6560,6 +6631,29 @@ export type PublicDatabaseProperty = {
     type: DatabasePropertyType;
 };
 
+/**
+ * A property of a new database, besides its title property "Name".
+ */
+export type PublicDatabasePropertySpec = {
+    /**
+     * The type's config. Select, multi-select and status take `{"options": [...]}` with option
+     * names or `{name, color, group}` objects.
+     */
+    config?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * 1 to 200 characters.
+     */
+    name: string;
+    /**
+     * `text`, `number`, `select`, `multi_select`, `status`, `date`, `person`, `checkbox`, `url`,
+     * `email`, `phone`, `files`, `created_time`, `created_by`, `last_edited_time` or
+     * `last_edited_by`. Add relations, rollups, formulas, buttons and unique IDs afterwards.
+     */
+    type: string;
+};
+
 export type PublicDatabaseRow = {
     created_at: string;
     created_by: PublicDatabasePerson;
@@ -6608,6 +6702,111 @@ export type PublicDatabaseView = {
     id: string;
     name: string;
     type: DatabaseViewType;
+};
+
+/**
+ * A change of a view; send at least one field. `filter`, `sorts`, `columns` and `group_by`
+ * replace what the view has; fields left out stay.
+ */
+export type PublicDatabaseViewChanges = {
+    /**
+     * As in a new view.
+     */
+    columns?: Array<string> | null;
+    /**
+     * As in a new view. An empty group (`{"op": "and", "children": []}`) clears the filter.
+     */
+    filter?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * As in a new view.
+     */
+    group_by?: string | null;
+    /**
+     * 1 to 200 characters.
+     */
+    name?: string | null;
+    /**
+     * The new index among the views.
+     */
+    position?: number | null;
+    /**
+     * As in a new view. An empty list clears the sorts.
+     */
+    sorts?: Array<{
+        [key: string]: unknown;
+    }> | null;
+};
+
+/**
+ * A view as agents read it: the same names that `AgentViewSpec` takes.
+ */
+export type PublicDatabaseViewDetail = {
+    /**
+     * The visible properties in order.
+     */
+    columns: Array<string>;
+    /**
+     * As `query_database` takes it; a property that two properties share is shown by id.
+     */
+    filter: {
+        [key: string]: unknown;
+    };
+    /**
+     * Board only.
+     */
+    group_by?: string | null;
+    id: string;
+    name: string;
+    /**
+     * Index among the views.
+     */
+    position: number;
+    sorts: Array<{
+        [key: string]: unknown;
+    }>;
+    type: DatabaseViewType;
+};
+
+/**
+ * A view as agents write it, for a new view and for a view of a new database.
+ */
+export type PublicDatabaseViewSpec = {
+    /**
+     * The visible properties, in order, by name or id. The other properties are hidden. The title
+     * always shows, first unless listed. Omitted: every property.
+     */
+    columns?: Array<string> | null;
+    /**
+     * An AND/OR group of rules, as in `query_database`; `property_id` takes a property name or
+     * id and `value` option names. Omitted: every row.
+     */
+    filter?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Board only: the `select`, `status`, `multi_select` or `person` property of the columns.
+     */
+    group_by?: string | null;
+    /**
+     * 1 to 200 characters.
+     */
+    name: string;
+    /**
+     * Up to 10 `{property_id, direction}` with names or ids.
+     */
+    sorts?: Array<{
+        [key: string]: unknown;
+    }> | null;
+    /**
+     * `table` (default), `board`, `list`, `calendar`, `gallery`, `timeline` or `form`.
+     */
+    type?: DatabaseViewType;
+};
+
+export type PublicDatabaseViews = {
+    items: Array<PublicDatabaseViewDetail>;
 };
 
 /**
@@ -6751,6 +6950,22 @@ export type PublicLabel = {
     name: string;
     project_id: string;
     version: number;
+};
+
+/**
+ * A linked view block that a doc now shows.
+ */
+export type PublicLinkedDatabase = {
+    database_id: string;
+    /**
+     * The doc that shows the block.
+     */
+    host_page_id: string;
+    /**
+     * The block's `linkId`; send it as `link_id` to read and change the block's views.
+     */
+    link_id: string;
+    views: Array<PublicDatabaseViewDetail>;
 };
 
 export type PublicLockDocBody = {
@@ -7208,6 +7423,42 @@ export type PublicUpdateCycleBody = {
      * An RFC 3339 time, or `YYYY-MM-DD` for midnight UTC.
      */
     starts_at?: string | null;
+};
+
+/**
+ * Send at least one of `name`, `type`, `config`, `add_options` or `position`.
+ */
+export type PublicUpdateDatabasePropertyBody = {
+    /**
+     * Options to add after the current ones, by name or as `{name, color, group}`; names the
+     * property already has are skipped. Not with `config`.
+     */
+    add_options?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * The whole config. Options left out are removed from every row; an option sent by name
+     * only keeps its id, color and group.
+     */
+    config?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Returns what the change would do without saving it.
+     */
+    dry_run?: boolean;
+    /**
+     * 1 to 200 characters.
+     */
+    name?: string | null;
+    /**
+     * The new index among the properties.
+     */
+    position?: number | null;
+    /**
+     * A new type converts the values and gives the type's default config.
+     */
+    type?: string | null;
 };
 
 /**
@@ -9911,6 +10162,86 @@ export type PublicGetThreadResponses = {
 
 export type PublicGetThreadResponse = PublicGetThreadResponses[keyof PublicGetThreadResponses];
 
+export type PublicCreateDatabaseData = {
+    body: PublicCreateDatabaseBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/public/v1/workspaces/{workspace_id}/databases';
+};
+
+export type PublicCreateDatabaseErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * workspace_read_only
+     */
+    402: Problem;
+    /**
+     * insufficient_scope, origin_forbidden
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch, database_in_database
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * validation_failed
+     */
+    422: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * service_unavailable
+     */
+    503: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicCreateDatabaseError = PublicCreateDatabaseErrors[keyof PublicCreateDatabaseErrors];
+
+export type PublicCreateDatabaseResponses = {
+    /**
+     * The new database
+     */
+    201: PublicDatabase;
+};
+
+export type PublicCreateDatabaseResponse = PublicCreateDatabaseResponses[keyof PublicCreateDatabaseResponses];
+
 export type PublicListDocsData = {
     body?: never;
     headers?: {
@@ -10879,6 +11210,403 @@ export type PublicGetDatabaseResponses = {
 
 export type PublicGetDatabaseResponse = PublicGetDatabaseResponses[keyof PublicGetDatabaseResponses];
 
+export type PublicCreateDatabaseLinkData = {
+    body: PublicCreateDatabaseLinkBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+    };
+    query?: never;
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/links';
+};
+
+export type PublicCreateDatabaseLinkErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * workspace_read_only
+     */
+    402: Problem;
+    /**
+     * insufficient_scope, origin_forbidden
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch, conflict
+     */
+    409: Problem;
+    /**
+     * request_too_large, doc_too_large
+     */
+    413: Problem;
+    /**
+     * validation_failed
+     */
+    422: Problem;
+    /**
+     * page_locked
+     */
+    423: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * service_unavailable, page_busy
+     */
+    503: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicCreateDatabaseLinkError = PublicCreateDatabaseLinkErrors[keyof PublicCreateDatabaseLinkErrors];
+
+export type PublicCreateDatabaseLinkResponses = {
+    /**
+     * The linked view block with its first view
+     */
+    201: PublicLinkedDatabase;
+};
+
+export type PublicCreateDatabaseLinkResponse = PublicCreateDatabaseLinkResponses[keyof PublicCreateDatabaseLinkResponses];
+
+export type PublicDeleteDatabaseLinkData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+        link_id: string;
+    };
+    query?: never;
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/links/{link_id}';
+};
+
+export type PublicDeleteDatabaseLinkErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * workspace_read_only
+     */
+    402: Problem;
+    /**
+     * insufficient_scope, origin_forbidden
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch, conflict
+     */
+    409: Problem;
+    /**
+     * request_too_large, doc_too_large
+     */
+    413: Problem;
+    /**
+     * page_locked
+     */
+    423: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * service_unavailable, page_busy
+     */
+    503: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicDeleteDatabaseLinkError = PublicDeleteDatabaseLinkErrors[keyof PublicDeleteDatabaseLinkErrors];
+
+export type PublicDeleteDatabaseLinkResponses = {
+    /**
+     * Deleted
+     */
+    204: void;
+};
+
+export type PublicDeleteDatabaseLinkResponse = PublicDeleteDatabaseLinkResponses[keyof PublicDeleteDatabaseLinkResponses];
+
+export type PublicCreateDatabasePropertyData = {
+    body: PublicCreateDatabasePropertyBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+    };
+    query?: never;
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/properties';
+};
+
+export type PublicCreateDatabasePropertyErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * insufficient_scope
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicCreateDatabasePropertyError = PublicCreateDatabasePropertyErrors[keyof PublicCreateDatabasePropertyErrors];
+
+export type PublicCreateDatabasePropertyResponses = {
+    /**
+     * The new property
+     */
+    201: DatabaseProperty;
+};
+
+export type PublicCreateDatabasePropertyResponse = PublicCreateDatabasePropertyResponses[keyof PublicCreateDatabasePropertyResponses];
+
+export type PublicDeleteDatabasePropertyData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+        /**
+         * The property's name or id.
+         */
+        property: string;
+    };
+    query?: never;
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/properties/{property}';
+};
+
+export type PublicDeleteDatabasePropertyErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * insufficient_scope
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicDeleteDatabasePropertyError = PublicDeleteDatabasePropertyErrors[keyof PublicDeleteDatabasePropertyErrors];
+
+export type PublicDeleteDatabasePropertyResponses = {
+    /**
+     * Deleted
+     */
+    204: void;
+};
+
+export type PublicDeleteDatabasePropertyResponse = PublicDeleteDatabasePropertyResponses[keyof PublicDeleteDatabasePropertyResponses];
+
+export type PublicUpdateDatabasePropertyData = {
+    body: PublicUpdateDatabasePropertyBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+        /**
+         * The property's name or id.
+         */
+        property: string;
+    };
+    query?: never;
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/properties/{property}';
+};
+
+export type PublicUpdateDatabasePropertyErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * insufficient_scope
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicUpdateDatabasePropertyError = PublicUpdateDatabasePropertyErrors[keyof PublicUpdateDatabasePropertyErrors];
+
+export type PublicUpdateDatabasePropertyResponses = {
+    /**
+     * The property, with the values the change converted or cleared
+     */
+    200: DatabasePropertyUpdate;
+};
+
+export type PublicUpdateDatabasePropertyResponse = PublicUpdateDatabasePropertyResponses[keyof PublicUpdateDatabasePropertyResponses];
+
 export type PublicQueryDatabaseData = {
     body: PublicQueryDatabaseBody;
     headers?: {
@@ -10954,6 +11682,438 @@ export type PublicQueryDatabaseResponses = {
 };
 
 export type PublicQueryDatabaseResponse = PublicQueryDatabaseResponses[keyof PublicQueryDatabaseResponses];
+
+export type PublicListDatabaseViewsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+    };
+    query?: {
+        /**
+         * The `link_id` of a linked view block of this database. Omitted: the database's own views.
+         */
+        link_id?: string;
+    };
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/views';
+};
+
+export type PublicListDatabaseViewsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * insufficient_scope
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicListDatabaseViewsError = PublicListDatabaseViewsErrors[keyof PublicListDatabaseViewsErrors];
+
+export type PublicListDatabaseViewsResponses = {
+    /**
+     * The views in order
+     */
+    200: PublicDatabaseViews;
+};
+
+export type PublicListDatabaseViewsResponse = PublicListDatabaseViewsResponses[keyof PublicListDatabaseViewsResponses];
+
+export type PublicCreateDatabaseViewData = {
+    body: PublicDatabaseViewSpec;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+    };
+    query?: {
+        /**
+         * The `link_id` of a linked view block of this database. Omitted: the database's own views.
+         */
+        link_id?: string;
+    };
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/views';
+};
+
+export type PublicCreateDatabaseViewErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * workspace_read_only
+     */
+    402: Problem;
+    /**
+     * insufficient_scope, origin_forbidden
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch, database_view_limit, database_link_view_limit
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * validation_failed
+     */
+    422: Problem;
+    /**
+     * page_locked
+     */
+    423: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * service_unavailable
+     */
+    503: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicCreateDatabaseViewError = PublicCreateDatabaseViewErrors[keyof PublicCreateDatabaseViewErrors];
+
+export type PublicCreateDatabaseViewResponses = {
+    /**
+     * The new view
+     */
+    201: PublicDatabaseViewDetail;
+};
+
+export type PublicCreateDatabaseViewResponse = PublicCreateDatabaseViewResponses[keyof PublicCreateDatabaseViewResponses];
+
+export type PublicDeleteDatabaseViewData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+        view_id: string;
+    };
+    query?: {
+        /**
+         * The `link_id` of a linked view block of this database. Omitted: the database's own views.
+         */
+        link_id?: string;
+    };
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/views/{view_id}';
+};
+
+export type PublicDeleteDatabaseViewErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * workspace_read_only
+     */
+    402: Problem;
+    /**
+     * insufficient_scope, origin_forbidden
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch, database_last_view
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * page_locked
+     */
+    423: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * service_unavailable
+     */
+    503: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicDeleteDatabaseViewError = PublicDeleteDatabaseViewErrors[keyof PublicDeleteDatabaseViewErrors];
+
+export type PublicDeleteDatabaseViewResponses = {
+    /**
+     * Deleted
+     */
+    204: void;
+};
+
+export type PublicDeleteDatabaseViewResponse = PublicDeleteDatabaseViewResponses[keyof PublicDeleteDatabaseViewResponses];
+
+export type PublicGetDatabaseViewData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+        view_id: string;
+    };
+    query?: {
+        /**
+         * The `link_id` of a linked view block of this database. Omitted: the database's own views.
+         */
+        link_id?: string;
+    };
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/views/{view_id}';
+};
+
+export type PublicGetDatabaseViewErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * insufficient_scope
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicGetDatabaseViewError = PublicGetDatabaseViewErrors[keyof PublicGetDatabaseViewErrors];
+
+export type PublicGetDatabaseViewResponses = {
+    /**
+     * The view
+     */
+    200: PublicDatabaseViewDetail;
+};
+
+export type PublicGetDatabaseViewResponse = PublicGetDatabaseViewResponses[keyof PublicGetDatabaseViewResponses];
+
+export type PublicUpdateDatabaseViewData = {
+    body: PublicDatabaseViewChanges;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+        /**
+         * The database's page id.
+         */
+        page_id: string;
+        view_id: string;
+    };
+    query?: {
+        /**
+         * The `link_id` of a linked view block of this database. Omitted: the database's own views.
+         */
+        link_id?: string;
+    };
+    url: '/api/public/v1/workspaces/{workspace_id}/docs/{page_id}/database/views/{view_id}';
+};
+
+export type PublicUpdateDatabaseViewErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * workspace_read_only
+     */
+    402: Problem;
+    /**
+     * insufficient_scope, origin_forbidden
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * validation_failed
+     */
+    422: Problem;
+    /**
+     * page_locked
+     */
+    423: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * service_unavailable
+     */
+    503: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicUpdateDatabaseViewError = PublicUpdateDatabaseViewErrors[keyof PublicUpdateDatabaseViewErrors];
+
+export type PublicUpdateDatabaseViewResponses = {
+    /**
+     * The view
+     */
+    200: PublicDatabaseViewDetail;
+};
+
+export type PublicUpdateDatabaseViewResponse = PublicUpdateDatabaseViewResponses[keyof PublicUpdateDatabaseViewResponses];
 
 export type PublicDuplicateDocData = {
     body: PublicDuplicateDocBody;

@@ -377,9 +377,9 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 | Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment` |
 | Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view` |
 | None | `get_me` |
-| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
-| Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `trash_database_rows`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
-| Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
+| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
+| Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
+| Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
 | Chat read | `list_conversations`, `list_messages`, `get_thread`, `search_messages` |
 | Drive read (`drive:read`) | `drive_list`, `drive_search`, `drive_info`, `drive_read` (text of files up to 16 MiB, in parts) |
 | Drive write (`drive:write`) | `drive_create_folder`, `drive_upload_text` (up to 48 KiB), `drive_move`, `drive_rename`, `drive_trash` |
@@ -471,6 +471,27 @@ counts the others) and unique IDs as `"PREFIX-12"`; a unique ID filter takes `"P
 `12`. An invalid value or filter fails with "Invalid database input", its field, such as
 `values.Status`, and what the field needs. A write has at most 50 values. See
 [Databases in the public API](public-api.md#databases) for every value shape.
+The schema tools change a database's properties (columns) as the connected person, who must be
+able to edit the database. `create_database_property` takes `database_id`, `name`, `type` and
+optional `config` and `position`. `update_database_property` takes `database_id`, `property` (a
+name or ID) and one or more of `name`, `type`, `config`, `add_options` and `position`, and
+optional `dry_run`; it returns the property with `converted` and `cleared` value counts. A new
+type converts the values and gives the type's default config; send `config` in a later call.
+`config` replaces the whole config: options left out are removed from every row. Select,
+multi-select and status options can be plain names or `{name, color, group}` objects; an option
+sent by name only keeps the ID, color and group of the option with that name, so its values stay.
+`add_options` appends options and skips names the property already has; it cannot be sent with
+`config`. `delete_database_property` takes `database_id` and `property` and deletes the property
+with its values; the title property cannot be deleted or change its type.
+`create_database` takes optional `title`, `icon`, `parent_id`, `teamspace_id` or `private`, `properties`
+(`{name, type, config}` after the title property "Name") and `views`, and writes the database in one
+step. A view is `{name, type, filter, sorts, columns, group_by}` with property and option names, as
+in `query_database`. `list_database_views`, `create_database_view`, `update_database_view` and
+`delete_database_view` work on a database's views, or on a linked view block's views with `link_id`.
+`update_database_view` replaces only the fields you send. `create_database_link` takes
+`database_id` and `host_page_id` and shows the database in that doc as a linked view block at the
+end of the doc, with views of its own; it returns `link_id`. `delete_database_link` removes the
+block and its views. See [Public API](public-api.md#views) for the rules and limits.
 Chat message and thread tools accept `before` and `limit` (1–100) for pagination.
 `search_messages` takes `query` (up to 500 characters; every word must match, the last one as a
 prefix) and optional `conversation_id`, `author_id`, `has_file` and `cursor` filters. It returns

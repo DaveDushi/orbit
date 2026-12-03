@@ -548,6 +548,7 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         "download_doc_file",
         "get_database",
         "query_database",
+        "list_database_views",
     ] {
         all.push((name, Some(DocsRead), read));
     }
@@ -567,6 +568,12 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("upload_doc_file", write),
         ("create_database_row", write),
         ("update_database_row", destroy),
+        ("create_database_property", write),
+        ("update_database_property", destroy),
+        ("create_database", write),
+        ("create_database_view", write),
+        ("update_database_view", destroy),
+        ("create_database_link", write),
     ] {
         all.push((name, Some(DocsWrite), kind));
     }
@@ -577,6 +584,9 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("delete_doc_comment", destroy),
         ("delete_doc_thread", destroy),
         ("trash_database_rows", destroy),
+        ("delete_database_property", destroy),
+        ("delete_database_view", destroy),
+        ("delete_database_link", destroy),
     ] {
         all.push((name, Some(DocsManage), kind));
     }
@@ -691,6 +701,8 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
                 "public_download_doc_file",
                 "public_get_database",
                 "public_query_database",
+                "public_list_database_views",
+                "public_get_database_view",
             ],
         ),
         (
@@ -701,6 +713,12 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
                 "public_create_database_row",
                 "public_update_database_row",
                 "public_trash_database_rows",
+                "public_create_database_property",
+                "public_update_database_property",
+                "public_create_database",
+                "public_create_database_view",
+                "public_update_database_view",
+                "public_create_database_link",
                 // As before: the REST move and trash of a doc need `docs:write`.
                 "public_move_doc",
                 "public_delete_doc",
@@ -721,6 +739,9 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
             DocsManage,
             vec![
                 "public_lock_doc",
+                "public_delete_database_property",
+                "public_delete_database_view",
+                "public_delete_database_link",
                 "public_delete_doc_comment",
                 "public_delete_doc_thread",
             ],
