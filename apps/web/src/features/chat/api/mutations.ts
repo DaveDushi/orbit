@@ -194,7 +194,7 @@ export function useSetPinned() {
  * A change to one of the user's own conversation settings, shown at once and taken back if the write fails. Only that
  * setting goes back: the counts of the state can have changed meanwhile.
  */
-function useOptimisticStateMutation<TInput extends { conversationId: string }, TKey extends 'notify' | 'favorite'>(
+function useOptimisticStateMutation<TInput extends { conversationId: string }, TKey extends 'notify' | 'favorite' | 'hidden'>(
   run: (client: ChatClient, input: TInput) => Promise<ConversationState>,
   key: TKey,
   value: (input: TInput) => ConversationState[TKey],
@@ -233,6 +233,15 @@ export function useSetFavorite() {
     (client, input: { conversationId: string; favorite: boolean }) => client.setFavorite(input.conversationId, input.favorite),
     'favorite',
     (input) => input.favorite,
+  )
+}
+
+/** Closes a DM in the user's list, or shows it again. */
+export function useSetHidden() {
+  return useOptimisticStateMutation(
+    (client, input: { conversationId: string; hidden: boolean }) => client.setHidden(input.conversationId, input.hidden),
+    'hidden',
+    (input) => input.hidden,
   )
 }
 
@@ -282,6 +291,10 @@ export function useJoinChannel() {
 
 export function useLeaveChannel() {
   return useChatMutation((client, conversationId: string) => client.leaveChannel(conversationId))
+}
+
+export function useDeleteDm() {
+  return useChatMutation((client, conversationId: string) => client.deleteDm(conversationId))
 }
 
 export function useAddMembers() {

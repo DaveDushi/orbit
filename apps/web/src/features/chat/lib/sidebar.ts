@@ -112,6 +112,25 @@ export function isSelfDm(conversation: Conversation): boolean {
   return conversation.kind === 'dm' && conversation.selfDm
 }
 
+/**
+ * Everyone else in a DM is gone: removed from the workspace, deleted or suspended (a deleted agent is suspended too).
+ * Only then may a workspace owner or admin delete it for good; the server checks again.
+ */
+export function dmPeersGone(conversation: Conversation, members: readonly { id: string; suspended?: boolean }[], currentUserId: string): boolean {
+  if (conversation.kind !== 'dm' || isSelfDm(conversation)) return false
+  return dmPeerIds(conversation, currentUserId).every((id) => {
+    const member = members.find((item) => item.id === id)
+    return !member || Boolean(member.suspended)
+  })
+}
+
+const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/** The confirm of a permanent DM delete. */
+export function dmDeletionText(counts: { messages: number; files: number }): string {
+  return `This deletes ${counted(counts.messages, 'message')} and ${counted(counts.files, 'file')} for everyone. This cannot be undone.`
+}
+
 /** The one person a DM is with (yourself, for the DM with yourself): whose profile its header opens. None for a group DM. */
 export function dmProfilePerson<T extends ChatPerson>(conversation: Conversation, people: readonly T[], currentUserId: string | null): T | undefined {
   if (conversation.kind !== 'dm' || !currentUserId) return undefined
@@ -156,7 +175,7 @@ export function unjoinedChannelCount(conversations: readonly Conversation[]): nu
  * The scrolling list of the chat sidebar: Favorites (hidden when empty; a favorite leaves its own group), each shared
  * category by position (kept when empty, so admins can fill it), "Channels" for channels without a category (hidden
  * when empty), then Direct messages by last activity, the DM with yourself first. Only joined, unarchived
- * conversations show.
+ * conversations show, and no DM that the user hid.
  */
 export function buildSidebarSections(
   conversations: readonly Conversation[],
@@ -164,7 +183,8 @@ export function buildSidebarSections(
   states: readonly ConversationState[],
 ): SidebarSection[] {
   const favoriteIds = new Set(states.filter((state) => state.favorite).map((state) => state.conversationId))
-  const joined = conversations.filter((conversation) => conversation.isMember && !conversation.archived)
+  const hiddenIds = new Set(states.filter((state) => state.hidden).map((state) => state.conversationId))
+  const joined = conversations.filter((conversation) => conversation.isMember && !conversation.archived && !hiddenIds.has(conversation.id))
   const favorites = joined.filter((conversation) => favoriteIds.has(conversation.id))
   const rest = joined.filter((conversation) => !favoriteIds.has(conversation.id))
   const channels = rest.filter((conversation) => conversation.kind !== 'dm')

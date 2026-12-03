@@ -988,6 +988,10 @@ export type ChatSigningSecret = {
 
 export type ChatStateBody = {
     favorite?: boolean | null;
+    /**
+     * DMs only: close it in the caller's list (it is read too). The next message opens it again.
+     */
+    hidden?: boolean | null;
     notify?: null | NotifyLevel;
 };
 
@@ -1115,6 +1119,10 @@ export type ChatWriteConversationStateRecord = {
     result: {
         conversation_id: string;
         favorite: boolean;
+        /**
+         * The member closed this DM in their list; the next message in it opens it again.
+         */
+        hidden: boolean;
         last_read_message_id: string | null;
         /**
          * Unread `@user` mentions, plus `@channel` and `@here` unless the conversation is muted.
@@ -1415,6 +1423,10 @@ export type ConversationRecord = {
 export type ConversationStateRecord = {
     conversation_id: string;
     favorite: boolean;
+    /**
+     * The member closed this DM in their list; the next message in it opens it again.
+     */
+    hidden: boolean;
     last_read_message_id: string | null;
     /**
      * Unread `@user` mentions, plus `@channel` and `@here` unless the conversation is muted.
@@ -1678,6 +1690,21 @@ export type DisplayOptions = {
      * Optional in stored and received states (default `nested`).
      */
     sub_issues?: SubIssuesDisplay;
+};
+
+/**
+ * The events of a new conversation: the conversation, and each member's state in it.
+ * What deleting a DM for good removes.
+ */
+export type DmDeletionRecord = {
+    /**
+     * Files sent in it and the files of its Drive folder.
+     */
+    files: number;
+    /**
+     * Messages and thread replies.
+     */
+    messages: number;
 };
 
 /**
@@ -22493,6 +22520,69 @@ export type CreateChatChannelResponses = {
 
 export type CreateChatChannelResponse = CreateChatChannelResponses[keyof CreateChatChannelResponses];
 
+export type DeleteChatDmData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}';
+};
+
+export type DeleteChatDmErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, chat_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * chat_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteChatDmError = DeleteChatDmErrors[keyof DeleteChatDmErrors];
+
+export type DeleteChatDmResponses = {
+    200: ChatEvents;
+};
+
+export type DeleteChatDmResponse = DeleteChatDmResponses[keyof DeleteChatDmResponses];
+
 export type UpdateChatChannelData = {
     body: ChatChannelUpdateBody;
     headers?: {
@@ -22618,6 +22708,69 @@ export type ArchiveChatChannelResponses = {
 };
 
 export type ArchiveChatChannelResponse = ArchiveChatChannelResponses[keyof ArchiveChatChannelResponses];
+
+export type ChatDmDeletionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}/deletion';
+};
+
+export type ChatDmDeletionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, chat_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * chat_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ChatDmDeletionError = ChatDmDeletionErrors[keyof ChatDmDeletionErrors];
+
+export type ChatDmDeletionResponses = {
+    200: DmDeletionRecord;
+};
+
+export type ChatDmDeletionResponse = ChatDmDeletionResponses[keyof ChatDmDeletionResponses];
 
 export type GetChatDriveFolderData = {
     body?: never;

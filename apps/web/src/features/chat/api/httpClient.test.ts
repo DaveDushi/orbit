@@ -4,7 +4,7 @@ import { createHttpChatClient } from './httpClient'
 import type { LiveSocketOptions } from './liveSocket'
 import type { ChatEvent } from './types'
 
-const state = { conversation_id: 'c1', last_read_message_id: 'm9', unread_count: 0, mention_count: 0, notify: 'all', favorite: false }
+const state = { conversation_id: 'c1', last_read_message_id: 'm9', unread_count: 0, mention_count: 0, notify: 'all', favorite: false, hidden: false }
 
 function setup(respond: (path: string) => Response) {
   const requests: string[] = []
@@ -92,7 +92,7 @@ test('the live socket gives presence, typing and chat events to the subscribers'
     { type: 'presence', userId: 'u1', presence: null },
     { type: 'self.changed' },
     { type: 'typing', conversationId: 'c1', threadRootId: null, userId: 'u2' },
-    { type: 'state.changed', state: { conversationId: 'c1', lastReadMessageId: 'm9', unreadCount: 0, mentionCount: 0, notify: 'all', favorite: false } },
+    { type: 'state.changed', state: { conversationId: 'c1', lastReadMessageId: 'm9', unreadCount: 0, mentionCount: 0, notify: 'all', favorite: false, hidden: false } },
     { type: 'connection', status: 'reconnecting' },
   ])
   events.length = 0

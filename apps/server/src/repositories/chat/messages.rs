@@ -1370,6 +1370,11 @@ async fn insert_message(
     .bind(new.now.as_millis())
     .execute(&mut *conn)
     .await?;
+    // A DM that members closed opens again for them (their state goes out with the write).
+    sqlx::query("UPDATE chat_members SET hidden = 0 WHERE conversation_id = $1 AND hidden = 1")
+        .bind(new.conversation_id.to_string())
+        .execute(&mut *conn)
+        .await?;
     Ok(MessageRecord {
         id,
         conversation_id: new.conversation_id,

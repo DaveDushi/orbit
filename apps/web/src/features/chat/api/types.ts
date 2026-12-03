@@ -242,6 +242,14 @@ export interface ConversationState {
   mentionCount: number
   notify: NotifyLevel
   favorite: boolean
+  /** The user closed this DM in their list; the next message in it shows it again. */
+  hidden: boolean
+}
+
+/** What deleting a DM for good removes. */
+export interface DmDeletion {
+  messages: number
+  files: number
 }
 
 /** The current user's state in one thread. Exists once the user follows it or has opened it. */

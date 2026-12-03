@@ -18,6 +18,8 @@ use crate::task_routes::{ApiError, ApiJson};
 pub(crate) struct ChatStateBody {
     notify: Option<NotifyLevel>,
     favorite: Option<bool>,
+    /// DMs only: close it in the caller's list (it is read too). The next message opens it again.
+    hidden: Option<bool>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -80,6 +82,7 @@ pub(crate) async fn update_chat_state(
     let update = StateUpdate {
         notify: body.notify,
         favorite: body.favorite,
+        hidden: body.hidden,
     };
     call.write(
         &state,

@@ -3,6 +3,8 @@ import {
   addChatMembers,
   addChatReaction,
   archiveChatChannel,
+  chatDmDeletion,
+  deleteChatDm,
   createChatCategory,
   createChatChannel,
   clickChatAction,
@@ -426,6 +428,9 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
     async setFavorite(conversationId, favorite) {
       return toState((await write(updateChatState({ ...at({ conversation_id: conversationId }), body: { favorite } }))).result)
     },
+    async setHidden(conversationId, hidden) {
+      return toState((await write(updateChatState({ ...at({ conversation_id: conversationId }), body: { hidden } }))).result)
+    },
     async setThreadFollow(rootId, following) {
       return toThreadState((await write(followChatThread({ ...at({ root_id: rootId }), body: { following } }))).result)
     },
@@ -447,6 +452,12 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
     },
     async leaveChannel(conversationId) {
       await write(leaveChatChannel(at({ conversation_id: conversationId })))
+    },
+    async dmDeletion(conversationId) {
+      return (await chatDmDeletion(at({ conversation_id: conversationId }))).data
+    },
+    async deleteDm(conversationId) {
+      await write(deleteChatDm(at({ conversation_id: conversationId })))
     },
     async addMembers(conversationId, userIds) {
       const request = addChatMembers({ ...at({ conversation_id: conversationId }), body: { user_ids: userIds } })

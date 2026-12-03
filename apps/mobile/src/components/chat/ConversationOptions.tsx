@@ -1,12 +1,12 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 
-import { type ConversationAction, conversationActions, conversationPermissions } from '../../data/chat'
+import { type ConversationAction, conversationActions, conversationPermissions, dmDeletionText, dmPeersGone } from '../../data/chat'
 import * as chat from '../../data/chat-api'
 import type { ConversationRecord } from '../../data/orbit'
-import { confirmAction, useChatWrite, useIsChatAdmin } from '../../hooks/chat'
+import { confirmAction, showError, useChatWrite, useIsChatAdmin } from '../../hooks/chat'
 import { useOrbit } from '../../orbit-context'
-import { useChatStates } from '../../queries'
+import { useChatStates, useMembers } from '../../queries'
 import type { IconName } from '../../ui'
 import { EditChannelSheet } from './ChannelSheets'
 import { ActionSheet, type SheetItem } from './Sheet'
@@ -22,13 +22,17 @@ const NOTIFY = [
  * owns the sheets it opens (notifications, Edit channel).
  */
 export function ConversationOptions({ conversation, title, placement, visible, onClose }: { conversation: ConversationRecord; title: string; placement: 'row' | 'header'; visible: boolean; onClose: () => void }) {
-  const { user } = useOrbit()
+  const { client, workspaceId, user } = useOrbit()
   const admin = useIsChatAdmin()
+  const members = useMembers().data
   const state = useChatStates().data?.find((item) => item.conversation_id === conversation.id)
   const run = useChatWrite()
   const [next, setNext] = useState<'notify' | 'edit' | null>(null)
   const id = conversation.id
-  const permissions = conversationPermissions(conversation, user.id, admin)
+  const role = members?.find((member) => member.user_id === user.id)?.role
+  // only owners and admins delete a DM for good, once everyone else in it is gone
+  const deletableDm = (role === 'owner' || role === 'admin') && members !== undefined && dmPeersGone(conversation, members, user.id)
+  const permissions = conversationPermissions(conversation, user.id, admin, deletableDm)
   const notifyLabel = NOTIFY.find((option) => option.value === state?.notify)?.label
 
   const leave = async () => {
@@ -36,6 +40,20 @@ export function ConversationOptions({ conversation, title, placement, visible, o
     const confirmed = await confirmAction(`Leave ${conversation.name}?`, 'This is a private channel. To come back, a member has to add you again.', 'Leave channel')
     if (!confirmed) return
     if ((await run('Could not leave the channel', (client, workspaceId) => chat.leaveChannel(client, workspaceId, id))) && placement === 'header') router.navigate('/chat')
+  }
+  // the DM leaves the list: from its own screen, go back to it
+  const hide = async () => {
+    if ((await run('Could not hide the conversation', (client, workspaceId) => chat.setConversationState(client, workspaceId, id, { hidden: true }))) && placement === 'header') router.navigate('/chat')
+  }
+  const deleteForEveryone = async () => {
+    let counts
+    try {
+      counts = await chat.dmDeletion(client, workspaceId, id)
+    } catch (error) {
+      return showError('Could not delete the conversation', error)
+    }
+    if (!(await confirmAction('Delete this conversation?', dmDeletionText(counts), 'Delete for everyone'))) return
+    if ((await run('Could not delete the conversation', (client, workspaceId) => chat.deleteDm(client, workspaceId, id))) && placement === 'header') router.navigate('/chat')
   }
   const archive = async () => {
     const confirmed = await confirmAction(`Archive #${conversation.name}?`, 'The channel becomes read-only and leaves the sidebar for everyone. Its messages stay searchable.', 'Archive channel')
@@ -66,6 +84,10 @@ export function ConversationOptions({ conversation, title, placement, visible, o
         return entry('Edit channel', 'edit', () => setNext('edit'))
       case 'integrations':
         return entry('Integrations', 'flash', () => router.push(`/chat/${id}/integrations`))
+      case 'hide':
+        return entry('Hide conversation', 'eyeSlash', () => void hide())
+      case 'delete':
+        return entry('Delete for everyone', 'trash', () => void deleteForEveryone(), true)
       case 'leave':
         return entry('Leave channel', 'logout', () => void leave())
       case 'archive':

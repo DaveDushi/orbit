@@ -77,7 +77,7 @@ async function setup(overrides: Partial<ChatClient> = {}) {
     pages: [{ items: [message('m0', 'u2', 'Welcome')], before: null, after: null }],
     pageParams: [{}],
   })
-  const state: ConversationState = { conversationId: general.id, lastReadMessageId: 'm0', unreadCount: 0, mentionCount: 0, notify: 'mentions', favorite: false }
+  const state: ConversationState = { conversationId: general.id, lastReadMessageId: 'm0', unreadCount: 0, mentionCount: 0, notify: 'mentions', favorite: false, hidden: false }
   queryClient.setQueryData(chatKeys.states(W), [state])
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>

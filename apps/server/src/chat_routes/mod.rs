@@ -223,7 +223,11 @@ fn json_router(state: ChatState) -> Router {
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}",
-            patch(conversations::update_chat_channel),
+            patch(conversations::update_chat_channel).delete(conversations::delete_chat_dm),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}/deletion",
+            get(conversations::chat_dm_deletion),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}/archive",

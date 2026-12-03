@@ -12,7 +12,7 @@ const conversation = (id: string, overrides: Partial<Conversation> = {}): Conver
   isDefault: false, selfDm: false, archived: false, createdBy: 'u1', createdAt: 0, lastMessageAt: 100, ...overrides,
 })
 const state = (conversationId: string, unreadCount = 0): ConversationState => ({
-  conversationId, lastReadMessageId: null, unreadCount, mentionCount: 0, notify: 'mentions', favorite: false,
+  conversationId, lastReadMessageId: null, unreadCount, mentionCount: 0, notify: 'mentions', favorite: false, hidden: false,
 })
 const threadState = (rootId: string, overrides: Partial<ThreadState> = {}): ThreadState => ({
   rootId, conversationId: 'c1', following: true, lastReadReplyId: null, unreadReplies: 0, mentionCount: 0, ...overrides,

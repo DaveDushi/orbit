@@ -1975,6 +1975,34 @@ async fn purge_trees(
     Ok(node_ids.len() as u64)
 }
 
+/// Deletes the Drive folders of a chat conversation forever, with everything in them, trashed ones too: the folders
+/// of a direct message that is deleted for good. A file that someone moved out of them stays. Their objects are
+/// deleted from the bucket afterwards ([`DriveRepository::deletions`]). Returns the number of deleted nodes.
+pub(crate) async fn purge_chat_folders(
+    connection: &mut AnyConnection,
+    workspace_id: Id,
+    conversation_id: Id,
+    now: TimestampMillis,
+) -> Result<u64, sqlx::Error> {
+    purge_trees(
+        connection,
+        |query| {
+            query.push(
+                "SELECT id, blob_id FROM drive_nodes WHERE chat_root = 1 AND workspace_id = ",
+            );
+            query.push_bind(workspace_id.to_string());
+            query.push(" AND chat_conversation_id = ");
+            query.push_bind(conversation_id.to_string());
+        },
+        now,
+    )
+    .await
+    .map_err(|error| match error {
+        DriveError::Database(error) => error,
+        other => sqlx::Error::Protocol(other.to_string()),
+    })
+}
+
 /// The rest of a `WITH RECURSIVE live(id, folder_path, depth)` walk down the live tree, after its seed.
 fn push_live_walk(query: &mut SqlBuilder) {
     query.push(
