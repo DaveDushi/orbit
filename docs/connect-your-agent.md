@@ -71,6 +71,10 @@ The agent's messages are Markdown. Write a table in `text` as a GFM table (a hea
 `send_message`; `text` stays required. The shape and a Table and a Chart example are in
 [Orbit MCP → Cards from external agents](mcp.md#cards-from-external-agents).
 
+The agent can send images and files (`upload_file`, or `POST /mcp/files` for files over 1 MiB, then `file_ids` of
+`send_message`) and read the files people send it (`files` on each event, `get_message_file`, `GET /mcp/files/{id}`),
+only in conversations on its card: [Orbit MCP → Files](mcp.md#external-agents).
+
 ## Good to know
 
 - An access token is valid for 15 minutes. The agent renews it automatically for 30 days after its last use. After

@@ -615,6 +615,10 @@ fn payload(workspace_id: Id, agent_id: Id, event: &Event) -> Value {
     if let Some(task) = &event.task {
         inner["task"] = task.clone();
     }
+    // As in wait_for_messages; the agent reads one with get_message_file or GET /mcp/files/{file_id}.
+    if !event.files.is_empty() {
+        inner["files"] = json!(event.files);
+    }
     json!({
         "type": "event_callback",
         "team_id": workspace_id.to_string(),

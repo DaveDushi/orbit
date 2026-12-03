@@ -228,7 +228,46 @@ pub fn target(raw: &str) -> Result<Url, ImageProxyError> {
     if !allowed {
         return Err(ImageProxyError::Refused);
     }
+    standard_wikimedia_thumbnail(&mut url);
     Ok(url)
+}
+
+/// The thumbnail widths Wikimedia serves (<https://www.mediawiki.org/wiki/Common_thumbnail_sizes>). Since 2025 it
+/// answers a direct request for any other width with 400 "Use thumbnail sizes listed on https://w.wiki/GHai", in
+/// every browser too, and old links (and AI agents) still use widths such as `280px`.
+const WIKIMEDIA_THUMBNAIL_WIDTHS: [u32; 11] =
+    [20, 40, 60, 120, 250, 330, 500, 960, 1280, 1920, 3840];
+
+/// A Wikimedia thumbnail (`…/thumb/…/280px-Name.png`) of another width asks for the next larger standard width,
+/// as MediaWiki itself rounds such a request. The page shows it at the size it is given.
+fn standard_wikimedia_thumbnail(url: &mut Url) {
+    if url.host_str() != Some("upload.wikimedia.org") || !url.path().contains("/thumb/") {
+        return;
+    }
+    let path = url.path().to_owned();
+    let Some((folder, name)) = path.rsplit_once('/') else {
+        return;
+    };
+    // `280px-Name.png`, or with a prefix such as `lossy-page1-280px-Name.jpg`.
+    let Some(px) = name.find("px-") else {
+        return;
+    };
+    let start = name[..px]
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |index| index + 1);
+    if start > 0 && !name[..start].ends_with('-') {
+        return;
+    }
+    let Ok(width) = name[start..px].parse::<u32>() else {
+        return;
+    };
+    if let Some(step) = WIKIMEDIA_THUMBNAIL_WIDTHS
+        .into_iter()
+        .find(|step| *step >= width)
+        .filter(|step| *step != width)
+    {
+        url.set_path(&format!("{folder}/{}{step}{}", &name[..start], &name[px..]));
+    }
 }
 
 async fn read_body(mut response: reqwest::Response) -> Result<Vec<u8>, ImageProxyError> {

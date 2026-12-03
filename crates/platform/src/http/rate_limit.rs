@@ -405,7 +405,11 @@ pub(super) fn endpoint_class(method: &Method, path: &str) -> Option<EndpointClas
     }
     // Before the rules below: their words (`/session`, `/attachments`, …) can be in any path that
     // a client makes up.
-    if path == "/mcp" || path == "/api/public" || path.starts_with("/api/public/") {
+    if path == "/mcp"
+        || path.starts_with("/mcp/")
+        || path == "/api/public"
+        || path.starts_with("/api/public/")
+    {
         return Some(EndpointClass::TokenApi);
     }
     if matches!(
