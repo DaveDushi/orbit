@@ -286,6 +286,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 3, 2026 iPhone build 23: Docs databases (read-only), hide and delete DMs, waves 1-2 iPhone parts (TestFlight internal; server 042c07c)
+
+Built from `main` at `fd09a039` (= the 042c07c deployment above plus its notes commit, docs only) after that deploy was
+verified (approved by the user on 2026-12-03, "3a"). The first iPhone build since build 22 (`97bdf6b4`): it brings the
+iPhone parts of wave 1 (Settings → Roles), wave 2 (agent presence, the Apps card, appearance) and wave 3a (read-only
+database pages and database block cards, "Hide conversation" and "Delete for everyone" in DM menus). Mobile checks are in
+the wave 3a section (mobile `tsc` clean, `bun test src` 389 pass, iOS `expo export` ok). New JS packages only
+(`@orbit/database` (workspace), `@pierre/diffs`, `katex`), no new native module, `app.json`/`eas.json`/entitlements unchanged
+since build 22, so `eas build --non-interactive --no-wait` from the main checkout. EAS usage before the build: Free plan,
+0 of 15 iOS builds this month, no overage.
+
+EAS build `9c7127dd-6617-441c-b8f8-5e7dd08a9fb0`, build number 23 (version 1.0.0, commit `fd09a039`, ~5 min).
+Submission `214ab273-44c8-4dc4-841d-a1dd97b1d4e3` with the App Manager ASC key (~11 min in the submission queue;
+eas.json changed only for the run and restored; the temporary `AuthKey.p8` deleted). ASC build
+`9b9278c8-55b6-4435-9478-383f31d515b0`: `VALID` ~2 min after the submission, internal state `IN_BETA_TESTING`, external
+`READY_FOR_BETA_SUBMISSION` (not submitted, not in the external group). Scripts and logs: `/root/ops/iphone-build23/`.
+
 ### December 3, 2026 upgrade: wave 3a: hide and delete DMs, files in agent chat messages, Docs databases (2 migrations)
 
 `main` from `d1701fdf` (tag `pre-wave3a-merge`; production `6038156d` + its notes commit) to `042c07c9` (three local
