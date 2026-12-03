@@ -221,7 +221,7 @@ function AppsCard({ limit }: { limit: number }) {
     const row = (
       <>
         <Icon className="size-4 shrink-0 text-muted-foreground/70" />
-        <span className="flex-1 truncate text-[13px]">{app.name}</span>
+        <span className="flex-1 truncate text-[0.8125rem]">{app.name}</span>
         <RowMeta className="max-w-[45%] truncate">{appHost(app.url)}</RowMeta>
       </>
     )
