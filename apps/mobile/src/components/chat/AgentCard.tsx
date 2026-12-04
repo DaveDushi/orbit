@@ -2,20 +2,23 @@ import { catalog, type UiSpec } from '@agent/ui-catalog'
 import { findTypedTaskIds } from '@orbit/api/taskIds'
 import { defineRegistry, JSONUIProvider, Renderer } from '@json-render/react-native'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, use, useState, type ReactNode } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { createContext, use, useMemo, useState, type ReactNode } from 'react'
+import { Pressable, View } from 'react-native'
 import Svg, { Circle, G, Line, Path, Polyline, Text as SvgText } from 'react-native-svg'
 
 import { type AgentCard as Card, type CardValues, type SentAction, sentOf } from '../../data/agent-card'
 import { sendCardAction, sentCardActions } from '../../data/chat-api'
+import { columnWidths, textWidth } from '../../data/table-columns'
 import { keys } from '../../data/keys'
 import { showError } from '../../hooks/chat'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useProjects } from '../../queries'
 import { useTheme } from '../../theme'
 import { Button, Icon, Input, PickerSheet, Spinner, Text } from '../../ui'
+import { useTextScale } from '../../ui/scaled'
 import { DayPicker } from '../tasks/DayPicker'
 import { MarkdownBlocks } from './Markdown'
+import { SideScroll } from './SideScroll'
 import { TaskLink, useOpenTaskId } from './TaskLink'
 
 /**
@@ -80,11 +83,13 @@ const formatNumber = (value: number) => (Number.isInteger(value) ? value.toLocal
 
 /**
  * The web's small bar or line chart, in react-native-svg: one y axis from zero, at most 3 series, a legend for two or
- * more. Drawn at its own width (240–480), so the text stays 12px; x labels are left out until the rest fit.
+ * more. Drawn at its own width (240–480), so the text stays 12px; x labels are left out until the rest fit. A bar chart
+ * whose labels do not fit under the bars (long product codes on a phone) shows its bars sideways instead.
  */
 function Chart({ kind, title, x_label, y_label, series }: ChartProps) {
   const { colors } = useTheme()
   const seriesColors = [colors.chart2, colors.chart4, colors.chart1]
+  const scale = useTextScale()
   const [measured, setMeasured] = useState(480)
   const width = Math.round(Math.min(480, Math.max(240, measured)))
   const height = 220
@@ -107,6 +112,63 @@ function Chart({ kind, title, x_label, y_label, series }: ChartProps) {
   const thickness = Math.min(24, (band * 0.7) / series.length)
   const labelChars = Math.min(12, Math.max(...xs.map((x) => x.length)))
   const labelEvery = Math.max(1, Math.ceil(xs.length / 6), Math.ceil((labelChars * 7 + 8) / band))
+  // Bars whose x labels would be cut or left out lie on their side: each with its whole label and its value.
+  const sideways = kind === 'bar' && low >= 0 && (labelEvery > 1 || xs.some((x) => x.length > 12))
+  const legend =
+    series.length > 1 ? (
+      <View className="flex-row flex-wrap gap-x-3 gap-y-1">
+        {series.map((line, index) => (
+          <View key={line.name} className="flex-row items-center gap-1.5">
+            <View className="size-2.5 rounded-sm" style={{ backgroundColor: seriesColors[index] }} />
+            <Text className="text-[12px] leading-[16px] text-muted-foreground">{line.name}</Text>
+          </View>
+        ))}
+      </View>
+    ) : null
+  if (sideways) {
+    const valueOf = (line: ChartProps['series'][number], x: string) => line.points.find((point) => String(point.x) === x)?.y ?? 0
+    // the label column: the longest label, at most 55% of the chart; the value column: the longest value
+    const labelWidth = Math.ceil(Math.min(measured * 0.55, Math.max(...xs.map((x) => textWidth(x, 12)), textWidth(x_label ?? '', 12)) * scale + 2))
+    const valueWidth = Math.ceil(Math.max(...values.map((value) => textWidth(formatNumber(value), 12)), textWidth(y_label ?? '', 12)) * scale + 2)
+    return (
+      <View className="gap-1.5" onLayout={(event) => setMeasured(event.nativeEvent.layout.width)} accessibilityLabel={title ?? 'Chart'}>
+        {title ? <Text className="font-noto-medium text-[14px] leading-[20px]">{title}</Text> : null}
+        {x_label || y_label ? (
+          <View className="flex-row gap-2">
+            <Text numberOfLines={1} className="text-[12px] leading-[16px] text-muted-foreground" style={{ width: labelWidth }}>
+              {x_label ?? ''}
+            </Text>
+            <Text numberOfLines={1} className="flex-1 text-right text-[12px] leading-[16px] text-muted-foreground">
+              {y_label ?? ''}
+            </Text>
+          </View>
+        ) : null}
+        {xs.map((x) => (
+          <View key={x} className="flex-row items-center gap-2">
+            <Text numberOfLines={1} className="text-[12px] leading-[16px] text-muted-foreground" style={{ width: labelWidth }}>
+              {x}
+            </Text>
+            <View className="flex-1 gap-0.5">
+              {series.map((line, index) => {
+                const value = valueOf(line, x)
+                return (
+                  <View key={line.name} className="flex-row items-center gap-1.5">
+                    <View className="flex-1">
+                      <View className="h-3.5 rounded-r" style={{ width: `${(value / max) * 100}%`, minWidth: value > 0 ? 2 : 0, backgroundColor: seriesColors[index] }} />
+                    </View>
+                    <Text numberOfLines={1} className="text-right text-[12px] leading-[16px]" style={{ width: valueWidth }}>
+                      {formatNumber(value)}
+                    </Text>
+                  </View>
+                )
+              })}
+            </View>
+          </View>
+        ))}
+        {legend}
+      </View>
+    )
+  }
   return (
     <View className="gap-1.5" onLayout={(event) => setMeasured(event.nativeEvent.layout.width)}>
       {title ? <Text className="font-noto-medium text-[14px] leading-[20px]">{title}</Text> : null}
@@ -164,17 +226,72 @@ function Chart({ kind, title, x_label, y_label, series }: ChartProps) {
         })}
         <Line x1={left} x2={width - right} y1={y(0)} y2={y(0)} stroke={colors.mutedForeground} strokeOpacity={0.5} strokeWidth={1} />
       </Svg>
-      {series.length > 1 ? (
-        <View className="flex-row flex-wrap gap-x-3 gap-y-1">
-          {series.map((line, index) => (
-            <View key={line.name} className="flex-row items-center gap-1.5">
-              <View className="size-2.5 rounded-sm" style={{ backgroundColor: seriesColors[index] }} />
-              <Text className="text-[12px] leading-[16px] text-muted-foreground">{line.name}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      {legend}
     </View>
+  )
+}
+
+type TableProps = { columns: { key: string; label: string; align?: 'left' | 'right' | 'center' }[]; rows: Record<string, string | number | boolean | null>[] }
+
+const ALIGN = { left: 'text-left', right: 'text-right', center: 'text-center' } as const
+
+const cellText = (cell: string | number | boolean | null | undefined) => (typeof cell === 'number' ? formatNumber(cell) : cell === true ? 'yes' : cell === false ? 'no' : (cell ?? ''))
+
+/**
+ * The web's card table: each column as wide as its content needs (headers, numbers and codes on one line, longer text
+ * 96–220px and wrapped), fitted to the card's width, and sideways scroll with a fade while columns are off screen.
+ */
+function CardTable({ columns, rows }: TableProps) {
+  const { colors } = useTheme()
+  return (
+    <SideScroll fade={colors.card} className="overflow-hidden rounded-md border border-border">
+      {(available) => <CardTableRows columns={columns} rows={rows} available={available} />}
+    </SideScroll>
+  )
+}
+
+function CardTableRows({ columns, rows, available }: TableProps & { available: number }) {
+  const scale = useTextScale()
+  const widths = useMemo(
+    () =>
+      columnWidths(
+        columns.map((column) => column.label),
+        rows.map((row) => columns.map((column) => cellText(row[column.key]))),
+        { header: 12, cell: 14, padding: 20 },
+        scale,
+        available,
+      ),
+    [columns, rows, scale, available],
+  )
+  const cellStyle = (index: number) => ({ width: widths[index] })
+  return (
+    <>
+      <View className="flex-row bg-muted/50">
+        {columns.map((column, index) => (
+          <Text key={column.key} numberOfLines={1} className="px-2.5 py-1.5 font-noto-medium text-[12px] leading-[16px] text-muted-foreground" style={[cellStyle(index), { textAlign: column.align }]}>
+            {column.label}
+          </Text>
+        ))}
+      </View>
+      {rows.map((row, index) => (
+        <View key={index} className="flex-row border-t border-border">
+          {columns.map((column, columnIndex) => {
+            const cell = row[column.key]
+            return (
+              <View key={column.key} className="px-2.5 py-1.5" style={cellStyle(columnIndex)}>
+                {typeof cell === 'string' ? (
+                  <TaskText text={cell} className={column.align ? ALIGN[column.align] : ''} />
+                ) : (
+                  <Text className="text-[14px] leading-[20px]" style={{ textAlign: column.align ?? (typeof cell === 'number' ? 'right' : undefined) }}>
+                    {cellText(cell)}
+                  </Text>
+                )}
+              </View>
+            )
+          })}
+        </View>
+      ))}
+    </>
   )
 }
 
@@ -340,37 +457,7 @@ const { registry } = defineRegistry(catalog, {
         <MarkdownBlocks text={props.text} className={`text-[14px] leading-[21px] ${TONES[props.tone ?? 'default']}`} />
       </View>
     ),
-    Table: ({ props }) => (
-      <ScrollView horizontal className="rounded-md border border-border" contentContainerClassName="min-w-full">
-        <View className="min-w-full">
-          <View className="flex-row bg-muted/50">
-            {props.columns.map((column) => (
-              <Text key={column.key} className="w-32 px-2.5 py-1.5 font-noto-medium text-[12px] leading-[16px] text-muted-foreground" style={{ textAlign: column.align }}>
-                {column.label}
-              </Text>
-            ))}
-          </View>
-          {props.rows.map((row, index) => (
-            <View key={index} className="flex-row border-t border-border">
-              {props.columns.map((column) => {
-                const cell = row[column.key]
-                return (
-                  <View key={column.key} className="w-32 px-2.5 py-1.5">
-                    {typeof cell === 'string' ? (
-                      <TaskText text={cell} />
-                    ) : (
-                      <Text className="text-[14px] leading-[20px]" style={{ textAlign: column.align ?? (typeof cell === 'number' ? 'right' : undefined) }}>
-                        {typeof cell === 'number' ? formatNumber(cell) : cell === true ? 'yes' : cell === false ? 'no' : ''}
-                      </Text>
-                    )}
-                  </View>
-                )
-              })}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
-    ),
+    Table: ({ props }) => <CardTable {...props} />,
     Chart: ({ props }) => <Chart {...props} />,
     TaskList: ({ props }) => (
       <View className="rounded-md border border-border">

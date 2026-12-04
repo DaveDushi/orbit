@@ -4,9 +4,12 @@ import { ScrollView, View } from 'react-native'
 
 import { inlineSpans, type MarkdownBlock, markdownBlocks, type MarkdownTable as Table, type Span } from '../../data/markdown'
 import { unmarkMentions } from '../../data/chat'
+import { columnWidths } from '../../data/table-columns'
 import { unmarkTaskIds } from '../../data/task-links'
+import { useTheme } from '../../theme'
 import { Text } from '../../ui'
-import { NativeText } from '../../ui/scaled'
+import { NativeText, useTextScale } from '../../ui/scaled'
+import { SideScroll } from './SideScroll'
 import { TaskLinkedText } from './TaskLink'
 
 /** A marked text without its marks: task identifiers and mentions. */
@@ -39,30 +42,41 @@ export function Spans({ spans }: { spans: readonly Span[] }) {
   })
 }
 
-const plainLength = (cell: string) => unmark(inlineSpans(cell).map((span) => span.text).join('')).length
+const plainText = (cell: string) => unmark(inlineSpans(cell).map((span) => span.text).join(''))
 
 /**
- * A Markdown table of a message, as on the web: it scrolls sideways, each column as wide as its longest cell needs
- * (96–220px), and wraps at words inside that.
+ * A Markdown table of a message, as on the web: it scrolls sideways (a fade shows more columns), each column as wide
+ * as its content needs (headers, numbers and codes on one line, longer text 96–220px and wrapped at words).
  */
 function MarkdownTable({ table }: { table: Table }) {
-  const widths = table.header.map((head, index) => Math.min(220, Math.max(96, Math.max(plainLength(head), ...table.rows.map((row) => plainLength(row[index]!))) * 7.5 + 20)))
+  const { colors } = useTheme()
+  return (
+    <SideScroll fade={colors.background} className="my-1.5">
+      {(available) => <MarkdownTableRows table={table} available={available} />}
+    </SideScroll>
+  )
+}
+
+function MarkdownTableRows({ table, available }: { table: Table; available: number }) {
+  const scale = useTextScale()
+  const widths = useMemo(
+    () => columnWidths(table.header.map(plainText), table.rows.map((row) => row.map(plainText)), { header: 13, cell: 13, padding: 20 }, scale, available),
+    [table, scale, available],
+  )
   const cell = (text: string, index: number, head: boolean) => (
     <Text key={index} style={{ width: widths[index], textAlign: table.right[index] ? 'right' : 'left' }} className={`px-2.5 py-1.5 text-[13px] leading-[18px] ${head ? 'font-noto-semibold' : ''}`}>
       <Spans spans={inlineSpans(text)} />
     </Text>
   )
   return (
-    <ScrollView horizontal className="my-1.5" contentContainerClassName="min-w-full">
-      <View>
-        <View className="flex-row border-b border-border">{table.header.map((head, index) => cell(head, index, true))}</View>
-        {table.rows.map((row, rowIndex) => (
-          <View key={rowIndex} className="flex-row border-b border-border/50">
-            {row.map((text, index) => cell(text, index, false))}
-          </View>
-        ))}
-      </View>
-    </ScrollView>
+    <>
+      <View className="flex-row border-b border-border">{table.header.map((head, index) => cell(head, index, true))}</View>
+      {table.rows.map((row, rowIndex) => (
+        <View key={rowIndex} className="flex-row border-b border-border/50">
+          {row.map((text, index) => cell(text, index, false))}
+        </View>
+      ))}
+    </>
   )
 }
 
