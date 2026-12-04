@@ -93,10 +93,12 @@ memory limit, disabling additional swap allowance. The release compile of `orbit
 changes a running container. BuildKit schedules one OCI build operation at a
 time. Its GC rules reserve 512 MB, target at most 6 GB cache, and aim for 2 GB free disk; these are
 GC targets, **not hard disk quotas**. The first build has a cold, independent cache and may take longer.
-A cold build needs about 2.4 GB in the cargo target cache mount, and later builds compile only Orbit's own
-crates. The limit must stay above that size: a 2 GB limit removed the whole mount after each build. The rules
-are explicit because BuildKit's default first rule also removes cache mounts unused for 48 hours when they use
-more than 512 MB. If `docker buildx du` shows the cache near 6 GB, the mount can go again; raise the limit.
+The Dockerfile builds the Rust dependencies in a cargo-chef layer (`cargo chef cook`, about 26 minutes cold).
+That layer changes only when `Cargo.toml` or `Cargo.lock` change, so a later build compiles only Orbit's own
+crates, but only while GC keeps the layer. With the 6 GB limit, GC removed it right after the first build
+(2026-12-04), and the next build compiled every dependency again: the limit must leave room for this layer and
+the base images. The rules are explicit because BuildKit's default first rule also removes cache entries unused
+for 48 hours when they use more than 512 MB. If `docker buildx du` shows the cache near the limit, raise it.
 
 After changing BuildKit config, restart `orbit-buildkit.service`. Container memory/cgroup/image changes
 require stopping the service and deliberately recreating the container with the same state volume.
