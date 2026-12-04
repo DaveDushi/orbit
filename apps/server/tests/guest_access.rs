@@ -229,6 +229,10 @@ fn example(document: &Value, schema: &Value, field: &str, path: &str, records: &
             return example(document, variant, field, path, records);
         }
     }
+    // a task's value of the fixture's text field
+    if field == "value" && path.contains("/fields/") {
+        return Value::String("guest sweep".to_owned());
+    }
     if let Some(values) = schema["enum"].as_array() {
         return values[0].clone();
     }
@@ -438,6 +442,9 @@ fn body_for(operation: &str, records: &Records) -> Option<Value> {
         }),
         "move_database_row" => json!({"after_row_id": null}),
         "submit_database_form" => json!({"answers": {id("title_property_id"): "Sweep"}}),
+        "set_project_task_fields" => {
+            json!({"field_ids": [id("field_id"), id("time_tracking_field_id")]})
+        }
         "update_comment" => json!({"body": "guest sweep", "expected_version": 0}),
         "create_page_thread" | "create_page_comment" | "update_page_comment" => {
             json!({"body": rich})
@@ -915,6 +922,34 @@ async fn a_guest_reaches_only_chat() {
             )
             .await,
     );
+    let field = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/task-fields"),
+                json!({"name": "Secret field", "kind": "text"}),
+            )
+            .await,
+    );
+    let time_tracking = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/task-fields"),
+                json!({"name": "Time tracking", "kind": "time_tracking"}),
+            )
+            .await,
+    );
+    server
+        .ok(
+            &owner,
+            "PUT",
+            &format!("{base}/projects/{project}/fields"),
+            json!({"field_ids": [field, time_tracking]}),
+        )
+        .await;
     let entry = id_of(
         &server
             .ok(
@@ -1090,6 +1125,9 @@ async fn a_guest_reaches_only_chat() {
             ("token_id", token),
             ("parent_task_id", Id::new_v7().to_string()),
             ("comment_id", comment),
+            ("field_id", field.clone()),
+            ("field_ids", field),
+            ("time_tracking_field_id", time_tracking),
             ("label_id", label.clone()),
             ("label_ids", label),
             ("rule_id", rule),

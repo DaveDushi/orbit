@@ -105,6 +105,7 @@ mod storage_api;
 mod support_api;
 mod task_collab_api;
 mod task_doc_links;
+mod task_fields_tokens;
 mod task_followers_api;
 mod task_trash_api;
 mod tasks_api;

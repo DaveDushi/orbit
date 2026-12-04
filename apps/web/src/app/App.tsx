@@ -66,6 +66,7 @@ const ImportPage = lazy(() => loadSettings().then((module) => ({ default: module
 const BillingPage = lazy(() => loadSettings().then((module) => ({ default: module.BillingPage })))
 const MembersPage = lazy(() => loadSettings().then((module) => ({ default: module.MembersPage })))
 const RolesPage = lazy(() => loadSettings().then((module) => ({ default: module.RolesPage })))
+const TaskFieldsPage = lazy(() => loadSettings().then((module) => ({ default: module.TaskFieldsPage })))
 const SecurityPage = lazy(() => loadSettings().then((module) => ({ default: module.SecurityPage })))
 const SessionsPage = lazy(() => loadSettings().then((module) => ({ default: module.SessionsPage })))
 const AgenticTabs = lazy(() => loadSettings().then((module) => ({ default: module.AgenticTabs })))
@@ -245,6 +246,7 @@ export default function App() {
                   <Route path="agent/*" element={<MovedTo path="/settings/agentic/workspace" />} />
                   <Route path="agent-tools" element={<MovedTo path="/settings/agentic/workspace" />} />
                   <Route path="roles" element={<RolesPage />} />
+                  <Route path="task-fields" element={<TaskFieldsPage />} />
                   <Route path="invitations" element={<Navigate to="/settings/members" replace />} />
                   {/* these moved to the account settings; old links and bookmarks still work */}
                   <Route path="sessions" element={<MovedTo path="/profile/sessions" />} />

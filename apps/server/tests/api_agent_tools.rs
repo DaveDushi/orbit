@@ -113,12 +113,19 @@ impl Fixture {
         let tokens = ApiTokenRepository::new((*database).clone());
         let pages = Arc::new(PageRepository::new((*database).clone()));
         let chat = Arc::new(ChatRepository::new((*database).clone(), uploads.clone()));
-        // The limits of the server: uploads up to 100 MiB, other bodies up to 2 MiB.
+        // The limits of the server: uploads up to 100 MiB, other bodies up to 2 MiB. The sweeps
+        // call every operation several times, more than a minute's default request budget.
         let layer = || {
-            HttpPlatformLayer::new(OriginPolicy::new(ORIGIN)).with_limits(HttpLimits {
-                max_body_bytes: 100 * 1024 * 1024,
-                ..HttpLimits::default()
-            })
+            HttpPlatformLayer::new(OriginPolicy::new(ORIGIN))
+                .with_limits(HttpLimits {
+                    max_body_bytes: 100 * 1024 * 1024,
+                    ..HttpLimits::default()
+                })
+                .with_rate_limits(orbit_platform::RateLimitConfig {
+                    general_per_minute: 100_000,
+                    upload_per_minute: 100_000,
+                    ..orbit_platform::RateLimitConfig::default()
+                })
         };
         let mcp = orbit_server::mcp::router(
             McpState::new(Arc::new(tokens.clone()), Arc::new(tasks.clone()))
@@ -485,6 +492,8 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         "get_view",
         "list_task_attachments",
         "download_task_attachment",
+        "list_task_fields",
+        "get_task_field_values",
     ] {
         all.push((name, Some(TasksRead), read));
     }
@@ -516,6 +525,9 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("set_view_favorite", write),
         ("reorder_view_favorites", write),
         ("upload_task_attachment", write),
+        ("set_task_field_value", write),
+        ("create_task_field", write),
+        ("set_project_task_fields", destroy),
     ] {
         all.push((name, Some(TasksWrite), kind));
     }
@@ -634,6 +646,9 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
                 "public_list_comment_attachments",
                 "public_download_task_attachment",
                 "public_download_comment_attachment",
+                "public_list_task_fields",
+                "public_list_project_task_fields",
+                "public_list_task_field_values",
             ],
         ),
         (
@@ -668,6 +683,10 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
                 "public_unfavorite_view",
                 "public_reorder_view_favorites",
                 "public_upload_task_attachment",
+                "public_create_task_field",
+                "public_update_task_field",
+                "public_set_project_task_fields",
+                "public_set_task_field_value",
                 "public_upload_comment_attachment",
             ],
         ),
@@ -675,6 +694,7 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
             TasksManage,
             vec![
                 "public_delete_time_entry",
+                "public_delete_task_field",
                 "public_update_project",
                 "public_create_status",
                 "public_update_status",

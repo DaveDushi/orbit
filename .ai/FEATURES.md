@@ -165,6 +165,70 @@ Core files: server `repositories/tasks/milestones.rs`, `repositories/tasks/cycle
   `linked_tasks` in `read_page`. Not in the public API or MCP (they list task relations, not doc links; `list_task_activity` shows a linked doc only with docs access) and not in the
   workspace export.
 
+### Custom task fields (#87)
+
+Core files: server `repositories/tasks/fields.rs`, `task_field_routes.rs` (migration `20261204084600`); shared
+`packages/api/src/taskFields.ts`; web `settings/pages/TaskFieldsPage.tsx`, `ProjectFieldsCard.tsx`,
+`TaskFieldProperties.tsx`, `TaskFieldForm.tsx`; mobile `components/tasks/TaskFields.tsx`.
+
+- The workspace has one field gallery (`task_fields`, Settings → Task fields, `/task-fields`). Kinds: text, number,
+  date (`YYYY-MM-DD`), select, multi_select, checkbox, url, time_tracking; names are unique without case; the kind
+  never changes. At most one time_tracking field per workspace (partial unique index; a second is a 422).
+  Every member but a guest creates fields; the creator, owners and admins (`workspace.update`) change and delete them.
+- A project shows a list of gallery fields in order (`project_task_fields`, project settings → Fields, `PUT
+  /projects/{id}/fields`, needs `projects.manage`). A value can be set only for a field that the task's project shows.
+- One JSON value per task and field (`task_field_values`), checked against the kind; `null`, empty text, `false` and
+  `[]` clear it. Values stay when a task moves to a project without the field or the field leaves the project; a
+  removed select option drops from values on read. Each change writes `task.field_changed` (activity: "changed X").
+- Views: every `TaskRecord` carries `field_values` (one batch query per list page). `display.custom_fields` (ids)
+  shows fields on rows and cards; `order_by: custom_field` + `display.order_field_id` sorts (no value last both ways;
+  select by option order; checkbox unchecked first ascending; cursor = has value, DB sort key, id). Filters:
+  `{ field: custom_field, field_id, operator, value }` with operators per kind (`task_filter::custom_operators`,
+  `less_than`/`greater_than` for numbers); the stored value counts even where the project does not show the field;
+  removed options and deleted fields count as no value. SQL compares the canonical `value_json` (option ids exact or
+  `LIKE '%"id"%'`, dates as quoted `"YYYY-MM-DD"`, numbers by `CAST … AS DOUBLE PRECISION`); only text extraction
+  branches per backend. Mobile: filters, values on list rows and the Display sheet (grouping, ordering incl. fields, shown fields;
+  `data/task-display.ts`, `components/tasks/DisplaySheet.tsx`).
+- Token API (`tasks:read`/`tasks:write`, `token_api/fields.rs`): gallery, project fields, task values. A project-limited
+  token lists the whole gallery (`project_count` counts only its projects) and may create fields, but renaming, option
+  changes and deletes need an all-projects token. MCP (`mcp/fields.rs`): `list_task_fields`, `get_task_field_values`,
+  `set_task_field_value`, `create_task_field`, `set_project_task_fields`; no field update/delete (they change values
+  in every project).
+- Mobile: values in task detail, Settings → Task fields (`settings/task-fields.tsx`), project settings Fields section.
+- Built-in properties (Settings → Task fields, "Built-in properties" card): owners and admins (`workspace.update`) turn
+  off milestone, cycle and estimate for the workspace (`PUT /workspaces/{id}/task-properties` `{ hidden }`, migration
+  `20261204084601`, column `workspaces.hidden_task_properties` JSON array, audit `workspace.task_properties_updated`;
+  `WorkspaceRecord.hidden_task_properties`, absent when empty). UI only: tasks keep their values and the API still
+  reads and writes them. Shared helper `packages/api/src/taskProperties.ts`. Off hides the property in task detail, the
+  new task dialog, row chips, Display options (shown property, grouping, ordering, milestone timeline), filter pickers,
+  context menu, command palette, board/list estimate totals, the timeline planning lane and the project settings
+  pages; saved display and filter state that names it reads as unset (`pageDisplay`, `shownFilter`; mobile
+  `shownViewState`). Mobile: the same card, task detail, new task, filters, ordering, project settings cards.
+- Workspace export: `workspace.json` has `task_fields` (gallery with option ids) and each project's `fields` (ids
+  in order); each task file has `field_values` (`{field_id, value}` as stored, removed options left out). The fork has
+  no Orbit or Asana import, so upstream's import parts are not ported.
+- Not yet: grouping by a field; timers.
+
+### Time tracking (#95)
+
+Core files: server `repositories/time_entries.rs`, the time_tracking kind in `repositories/tasks/fields.rs`; shared
+`packages/api/src/duration.ts`; web `TimeEntryDialog.tsx`, `TaskFieldProperties.tsx`, `timeLib.ts`; mobile
+`components/tasks/TimeTracking.tsx`, `data/time.ts`.
+
+- Time entries (`task_time_entries`) belong to one person: minutes (1 to 1440), a work day, a note, billable. Everyone
+  logs, edits and deletes their own; `time.manage` covers other members' time.
+- Time tracking is the workspace's time_tracking field: a project takes new entries (REST, app routes, MCP `log_time`,
+  `/spend` in the comment composer) only while it shows that field, else a 422 "Time tracking is off in this
+  project…". Listing, editing and deleting existing entries stay allowed.
+- The field stores no values: `field_values` carries `{field_id, value: <own minutes>}` for each task with entries
+  (one grouped query in `values_by_task`), also where the project does not show the field. Setting a value is refused;
+  filters and sorts leave it out (`custom_field_specs`). Clients show the total, "+Xh sub-issues" and Log time at the
+  field's place among the task's properties; `task.logTime` (Shift+T) and `/spend` work only while it is on (else
+  `/spend` posts as text). Time entry cards in the feed always show.
+- The dev seed turns the field on in its project.
+- Migration `20261204084602_time_tracking_backfill` gives each workspace with logged time the field ("Logged time"
+  when the name is taken) and shows it in each project with logged time, for time logged before the field existed.
+
 ### Project workflows
 
 - Statuses are per-project entities, not a fixed enum.

@@ -1,5 +1,5 @@
 import { useContext, type ComponentType } from 'react'
-import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag } from 'reicon-react'
+import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare } from 'reicon-react'
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
@@ -52,6 +52,10 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/settings/roles', label: 'Roles', icon: UserTag, permission: 'roles.manage' },
           { to: '/settings/billing', label: 'Billing', icon: Card, cloud: true },
         ],
+      },
+      {
+        label: 'Tasks',
+        items: [{ to: '/settings/task-fields', label: 'Task fields', icon: TaskSquare }],
       },
       {
         label: 'Chat',

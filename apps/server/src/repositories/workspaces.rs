@@ -10,7 +10,7 @@ use orbit_platform::{
     WORKSPACE_STORAGE_USED, Worker, WorkerConfig, WorkerError, generate_opaque_token,
     normalize_email,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Any, AnyConnection, Transaction};
@@ -68,6 +68,11 @@ pub struct WorkspaceRecord {
     pub deleted_at: Option<TimestampMillis>,
     /// The workspace logo (a square PNG, JPEG or WebP); absent while it has none.
     pub logo_url: Option<String>,
+    /// The built-in task properties the workspace hides in its task UI. Absent: none. Tasks keep
+    /// their values, and the API still reads and writes them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub hidden_task_properties: Vec<OptionalTaskProperty>,
 }
 
 /// The URL of a workspace's logo; it carries the upload time, so a new logo is a new URL.
@@ -81,6 +86,27 @@ pub fn logo_url(workspace_id: impl fmt::Display, updated_at: Option<i64>) -> Opt
 pub struct LogoFile {
     pub mime_type: String,
     pub storage_key: String,
+}
+
+/// A built-in task property a workspace may hide (Settings, Task fields).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionalTaskProperty {
+    Milestone,
+    Cycle,
+    Estimate,
+}
+
+/// The stored `hidden_task_properties`; an unknown key is skipped.
+fn parse_hidden_task_properties(json: &str) -> Vec<OptionalTaskProperty> {
+    let keys: Vec<serde_json::Value> = serde_json::from_str(json).unwrap_or_default();
+    let mut hidden: Vec<OptionalTaskProperty> = keys
+        .into_iter()
+        .filter_map(|key| serde_json::from_value(key).ok())
+        .collect();
+    hidden.sort();
+    hidden.dedup();
+    hidden
 }
 
 /// The project-scoped permissions a member holds in one project.
@@ -430,7 +456,7 @@ impl WorkspaceRepository {
 
     pub async fn list_for_user(&self, user_id: Id) -> Result<Vec<WorkspaceRecord>, WorkspaceError> {
         let rows = sqlx::query(
-            "SELECT workspaces.id, workspaces.name, workspaces.version, workspaces.deleted_at, \
+            "SELECT workspaces.id, workspaces.name, workspaces.version, workspaces.deleted_at, workspaces.hidden_task_properties, \
              memberships.role, workspace_logos.updated_at AS logo_updated_at \
              FROM workspaces JOIN memberships ON memberships.workspace_id = workspaces.id \
              LEFT JOIN workspace_logos ON workspace_logos.workspace_id = workspaces.id \
@@ -469,7 +495,7 @@ impl WorkspaceRepository {
 
     pub async fn list_trash(&self, user_id: Id) -> Result<Vec<WorkspaceRecord>, WorkspaceError> {
         let rows = sqlx::query(
-            "SELECT workspaces.id, workspaces.name, workspaces.version, workspaces.deleted_at, \
+            "SELECT workspaces.id, workspaces.name, workspaces.version, workspaces.deleted_at, workspaces.hidden_task_properties, \
              memberships.role, workspace_logos.updated_at AS logo_updated_at \
              FROM workspaces JOIN memberships ON memberships.workspace_id = workspaces.id \
              LEFT JOIN workspace_logos ON workspace_logos.workspace_id = workspaces.id \
@@ -547,6 +573,7 @@ impl WorkspaceRepository {
             version: 0,
             deleted_at: None,
             logo_url: None,
+            hidden_task_properties: Vec::new(),
         })
     }
 
@@ -556,7 +583,7 @@ impl WorkspaceRepository {
         actor_id: Id,
     ) -> Result<WorkspaceRecord, WorkspaceError> {
         let row = sqlx::query(
-            "SELECT workspaces.id, workspaces.name, workspaces.version, workspaces.deleted_at, memberships.role, \
+            "SELECT workspaces.id, workspaces.name, workspaces.version, workspaces.deleted_at, workspaces.hidden_task_properties, memberships.role, \
              workspace_logos.updated_at AS logo_updated_at \
              FROM workspaces JOIN memberships ON memberships.workspace_id = workspaces.id \
              LEFT JOIN workspace_logos ON workspace_logos.workspace_id = workspaces.id \
@@ -736,14 +763,14 @@ impl WorkspaceRepository {
             transaction.commit().await?;
             return Err(WorkspaceError::Forbidden);
         }
-        let current_version = sqlx::query_scalar::<_, i64>(
-            "SELECT version FROM workspaces WHERE id = $1 AND deleted_at IS NULL",
+        let current = sqlx::query(
+            "SELECT version, hidden_task_properties FROM workspaces WHERE id = $1 AND deleted_at IS NULL",
         )
         .bind(workspace_id.to_string())
         .fetch_one(&mut *transaction)
         .await?;
-        let current_version =
-            u64::try_from(current_version).map_err(|_| WorkspaceError::Conflict)?;
+        let current_version = u64::try_from(current.get::<i64, _>("version"))
+            .map_err(|_| WorkspaceError::Conflict)?;
         if current_version != expected_version {
             return Err(WorkspaceError::VersionConflict { current_version });
         }
@@ -787,6 +814,9 @@ impl WorkspaceRepository {
             version,
             deleted_at: None,
             logo_url: logo_url(workspace_id, logo_updated_at),
+            hidden_task_properties: parse_hidden_task_properties(
+                &current.get::<String, _>("hidden_task_properties"),
+            ),
         })
     }
 
@@ -843,6 +873,49 @@ impl WorkspaceRepository {
             Some(workspace_id),
             request_id,
             json!({}),
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
+        self.get(workspace_id, actor_id).await
+    }
+
+
+    /// Replaces the built-in task properties the workspace hides. Owners and admins may.
+    pub async fn set_hidden_task_properties(
+        &self,
+        workspace_id: Id,
+        actor_id: Id,
+        mut hidden: Vec<OptionalTaskProperty>,
+        request_id: &str,
+        now: TimestampMillis,
+    ) -> Result<WorkspaceRecord, WorkspaceError> {
+        hidden.sort();
+        hidden.dedup();
+        let mut transaction = self.database.workspace_transaction(workspace_id).await?;
+        let actor = require_actor(&mut *transaction, workspace_id, actor_id).await?;
+        if !actor.can(Permission::WorkspaceUpdate) {
+            return Err(WorkspaceError::Forbidden);
+        }
+        sqlx::query(
+            "UPDATE workspaces SET hidden_task_properties = $1, updated_at = $2 \
+             WHERE id = $3 AND deleted_at IS NULL",
+        )
+        .bind(serde_json::to_string(&hidden).unwrap_or_else(|_| "[]".to_owned()))
+        .bind(now.as_millis())
+        .bind(workspace_id.to_string())
+        .execute(&mut *transaction)
+        .await?;
+        audit::record(
+            &mut transaction,
+            workspace_id,
+            Some(actor_id),
+            "workspace.task_properties_updated",
+            AuditOutcome::Success,
+            "workspace",
+            Some(workspace_id),
+            request_id,
+            json!({ "hidden": hidden }),
             now,
         )
         .await?;
@@ -3147,6 +3220,9 @@ fn workspace_from_row(row: sqlx::any::AnyRow) -> Result<WorkspaceRecord, Workspa
             .get::<Option<i64>, _>("deleted_at")
             .map(TimestampMillis::from_millis),
         logo_url: logo_url(id, row.get("logo_updated_at")),
+        hidden_task_properties: parse_hidden_task_properties(
+            &row.get::<String, _>("hidden_task_properties"),
+        ),
     })
 }
 

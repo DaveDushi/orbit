@@ -2,6 +2,7 @@
  * A task's Activity feed, as the web builds it (`api/models.ts` and `tasksLib.ts`): audit events become sentences,
  * one per changed field, and interleave with comment threads by time. No React.
  */
+import { fieldActivityText } from '@orbit/api/taskFields'
 import { shortDate } from './format'
 import type { CommentRecord, TaskActivityEvent } from './orbit'
 import { estimateLabel, PRIORITY_LABEL, type Priority } from './tasks'
@@ -186,7 +187,7 @@ export function activityRows(events: readonly TaskActivityEvent[], context: Acti
     if (rule) return [{ ...base, text: rule, system: true }]
     const related = relationText(event.action, metadata, context)
     const subIssue = related ? null : subIssueText(event.action, metadata, context)
-    return [{ ...base, text: related ?? subIssue?.text ?? docText(event.action, metadata) ?? ACTIVITY_TEXT[event.action] ?? event.action.split('.').reverse().join(' '), statusId: subIssue?.statusId }]
+    return [{ ...base, text: related ?? subIssue?.text ?? docText(event.action, metadata) ?? fieldActivityText(event.action, metadata) ?? ACTIVITY_TEXT[event.action] ?? event.action.split('.').reverse().join(' '), statusId: subIssue?.statusId }]
   })
 }
 

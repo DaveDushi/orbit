@@ -284,14 +284,14 @@ A workspace owner or admin exports the whole workspace in **Settings → Export*
 
 | Path | Content |
 |---|---|
-| `workspace.json` | Name, creation time, who exported it, members (name, email, role), teamspaces, projects with their statuses and labels |
-| `tasks/<KEY>-<number>.json` | One task: title, Markdown description, status, priority, dates, creator, assignees, labels, relations, comments, attachments, activity (its audit events), `deleted` for the trash |
+| `workspace.json` | Name, creation time, who exported it, members (name, email, role), teamspaces, projects with their statuses, labels, milestones, cycles and `fields` (the task fields the project shows, in order), and `task_fields` (the task field gallery: id, name, kind, select options with id, name and color) |
+| `tasks/<KEY>-<number>.json` | One task: title, Markdown description, status, priority, dates, creator, assignees, labels, relations, comments, attachments, activity (its audit events), `field_values` (`{field_id, value}`; a select value is an option id), `deleted` for the trash |
 | `pages/<Teamspace>/<Page>.md`, `pages/Private/<Page>.md` | Each live page as Markdown (the same converter as the page export); sub-pages in `<Page>/`, page files in `<Page>/assets/` |
 | `pages/comments.json` | The comment threads of the exported pages |
 | `chat/<channel>.json`, `chat/DM - <names>.json` | One conversation: members, messages with reactions, files and thread replies |
 | `files/<file-id>/<name>` | Each file of a task, comment or chat message, once; the JSON refers to it by `path` |
 
-Not in the export: pages in the trash, page version history, notifications, saved views, API tokens, integration settings, custom emoji and stickers. Orbit has no custom task fields. A file that is missing from storage is listed at the end of `README.txt` and the export continues.
+Not in the export: pages in the trash, page version history, notifications, saved views, API tokens, integration settings, custom emoji and stickers. A file that is missing from storage is listed at the end of `README.txt` and the export continues.
 
 ## Object storage (S3), backups and a lost server
 

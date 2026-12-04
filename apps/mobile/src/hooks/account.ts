@@ -1,5 +1,5 @@
 /** The account and workspace settings queries and writes, over `data/account-api.ts`. */
-import type { ProjectGrantBody } from '@orbit/api/generated/types.gen'
+import type { OptionalTaskProperty, ProjectGrantBody } from '@orbit/api/generated/types.gen'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as ImagePicker from 'expo-image-picker'
 import { useEffect, useState } from 'react'
@@ -240,6 +240,16 @@ export function useSetWorkspaceLogo() {
   return useMutation({
     mutationFn: (file: account.UploadFile | null) => account.setWorkspaceLogo(client, workspaceId, file),
     onSuccess: (updated) => queryClient.setQueryData(keys.workspaces, (items: WorkspaceRecord[] | undefined) => items?.map((item) => (item.id === updated.id ? updated : item))),
+  })
+}
+
+/** Turns a built-in task property (milestone, cycle, estimate) on or off for the whole workspace. */
+export function useSetHiddenTaskProperties() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (hidden: OptionalTaskProperty[]) => account.setHiddenTaskProperties(client, workspaceId, hidden),
+    onSuccess: (workspace) => queryClient.setQueryData<WorkspaceRecord[]>(keys.workspaces, (items) => items?.map((item) => (item.id === workspace.id ? workspace : item))),
   })
 }
 

@@ -1,6 +1,7 @@
 //! Time logged on tasks (port of upstream #95): members log, edit and delete their own time,
 //! `time.manage` (owners and admins) covers other members' time, nobody reaches the time of a task
-//! they do not see, and a task shows its own and its live sub-issues' totals.
+//! they do not see, and a task shows its own and its live sub-issues' totals. A project takes new
+//! time only while it shows the workspace's time tracking field (upstream #87).
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -33,9 +34,45 @@ async fn time_of(world: &Fixture, person: &Person, task: &Value) -> Value {
         .await
 }
 
+/// Shows the workspace's time tracking field (made on first use) in `project`, as `person` (who
+/// must manage the project); returns the field's id.
+async fn time_tracking(world: &Fixture, person: &Person, project: &str) -> String {
+    let gallery = world.ok(person, "GET", "/task-fields", None).await;
+    let existing = gallery["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|field| field["kind"] == "time_tracking")
+        .map(|field| id(field).to_owned());
+    let field = match existing {
+        Some(field) => field,
+        None => {
+            let created = world
+                .ok(
+                    person,
+                    "POST",
+                    "/task-fields",
+                    Some(json!({"name": "Time tracking", "kind": "time_tracking"})),
+                )
+                .await;
+            id(&created).to_owned()
+        }
+    };
+    world
+        .ok(
+            person,
+            "PUT",
+            &format!("/projects/{project}/fields"),
+            Some(json!({"field_ids": [field]})),
+        )
+        .await;
+    field
+}
+
 #[tokio::test]
 async fn members_manage_their_own_time_and_admins_everyones() {
     let world = Fixture::new().await;
+    time_tracking(&world, &world.owner, &world.project_id).await;
     let admin = world.person("admin", "admin").await;
     let ada = world.person("ada", "member").await;
     let bob = world.person("bob", "member").await;
@@ -148,6 +185,7 @@ async fn members_manage_their_own_time_and_admins_everyones() {
 #[tokio::test]
 async fn entries_stay_within_their_limits() {
     let world = Fixture::new().await;
+    time_tracking(&world, &world.owner, &world.project_id).await;
     let task = world.task(&world.owner, "Limits", json!({})).await;
     for (body, field) in [
         (json!({"minutes": 0}), "minutes"),
@@ -186,6 +224,7 @@ async fn entries_stay_within_their_limits() {
 #[tokio::test]
 async fn a_task_counts_the_time_of_its_live_sub_issues() {
     let world = Fixture::new().await;
+    time_tracking(&world, &world.owner, &world.project_id).await;
     let owner = &world.owner;
     let parent = world.task(owner, "Parent", json!({})).await;
     let child = world
@@ -243,6 +282,7 @@ async fn a_task_counts_the_time_of_its_live_sub_issues() {
 #[tokio::test]
 async fn nobody_reaches_the_time_of_a_task_they_do_not_see() {
     let world = Fixture::new().await;
+    time_tracking(&world, &world.owner, &world.project_id).await;
     let ada = world.person("ada", "member").await;
     let bob = world.person("bob", "member").await;
     let secret = world
@@ -253,6 +293,7 @@ async fn nobody_reaches_the_time_of_a_task_they_do_not_see() {
             Some(json!({"name": "Secret", "key": "SEC", "color": "#336699", "private": true})),
         )
         .await;
+    time_tracking(&world, &ada, id(&secret)).await;
     let status: String = sqlx::query_scalar(
         "SELECT id FROM task_statuses WHERE project_id = $1 ORDER BY position LIMIT 1",
     )
@@ -325,6 +366,7 @@ async fn nobody_reaches_the_time_of_a_task_they_do_not_see() {
 #[tokio::test]
 async fn spend_logs_time_with_its_comment() {
     let world = Fixture::new().await;
+    time_tracking(&world, &world.owner, &world.project_id).await;
     let ada = world.person("ada", "member").await;
     let task = world.task(&ada, "Review", json!({})).await;
     let comment = world
@@ -375,4 +417,69 @@ async fn spend_logs_time_with_its_comment() {
     let time = time_of(&world, &ada, &task).await;
     assert_eq!(time["total_minutes"], json!(75));
     assert_eq!(time["items"][0]["comment_id"], Value::Null);
+}
+
+#[tokio::test]
+async fn time_tracking_is_a_field_the_project_shows() {
+    let world = Fixture::new().await;
+    let owner = &world.owner;
+    let task = world.task(owner, "Work", json!({})).await;
+    let entries = format!("/tasks/{}/time-entries", id(&task));
+    let comments = format!("/tasks/{}/comments", id(&task));
+    let off = "Time tracking is off in this project. Add the Time tracking field to the project.";
+
+    // Off: no new time, and `/spend` writes no comment either.
+    let (code, body) = world.call(owner, "POST", &entries, Some(json!({"minutes": 30}))).await;
+    assert_eq!((code, body["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(off)));
+    let (code, body) = world
+        .call(owner, "POST", &comments, Some(json!({"body": "Spent", "time": {"minutes": 30}})))
+        .await;
+    assert_eq!((code, body["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(off)));
+    let written: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task_comments")
+        .fetch_one(world.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(written, 0);
+
+    // On: a workspace has one time tracking field, whatever its name.
+    let field = time_tracking(&world, owner, &world.project_id).await;
+    let (code, body) = world
+        .call(owner, "POST", "/task-fields", Some(json!({"name": "Hours", "kind": "time_tracking"})))
+        .await;
+    assert_eq!(
+        (code, body["detail"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("The workspace already has a Time tracking field."))
+    );
+    world.ok(owner, "POST", &entries, Some(json!({"minutes": 90, "worked_on": "2026-11-10"}))).await;
+    world
+        .ok(owner, "POST", &comments, Some(json!({"body": "Spent", "time": {"minutes": 30}})))
+        .await;
+
+    // The task's value is its logged minutes; nobody sets it.
+    let detail = world.ok(owner, "GET", &format!("/tasks/{}", id(&task)), None).await;
+    assert_eq!(detail["field_values"], json!([{"field_id": field, "value": 120}]));
+    let (code, body) = world
+        .call(owner, "PUT", &format!("/tasks/{}/fields/{field}", id(&task)), Some(json!({"value": 5})))
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Off again: logged time stays readable and editable, and the task still shows it.
+    world
+        .ok(owner, "PUT", &format!("/projects/{}/fields", world.project_id), Some(json!({"field_ids": []})))
+        .await;
+    let (code, _) = world.call(owner, "POST", &entries, Some(json!({"minutes": 30}))).await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    let logged = world.ok(owner, "GET", &entries, None).await;
+    let first = logged["items"][0]["id"].as_str().unwrap().to_owned();
+    let entry = logged["items"][0].clone();
+    world
+        .ok(
+            owner,
+            "PATCH",
+            &format!("/time-entries/{first}"),
+            Some(json!({"minutes": 60, "expected_version": entry["version"]})),
+        )
+        .await;
+    let detail = world.ok(owner, "GET", &format!("/tasks/{}", id(&task)), None).await;
+    assert_eq!(detail["field_values"], json!([{"field_id": field, "value": 90}]));
 }

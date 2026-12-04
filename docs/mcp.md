@@ -249,6 +249,11 @@ scripts, CI jobs and the Orbit CLI. That API serves tasks, docs and chat reads. 
 | `list_views`, `get_view`, `create_view`, `update_view`, `delete_view` | `view_id`, `expected_version`, `name`, `visibility`, `state`, … | Saved task views. |
 | `set_view_favorite`, `reorder_view_favorites` | `view_id`, `favorite`; `view_ids` | The person's favorites. |
 | `list_task_attachments`, `download_task_attachment`, `upload_task_attachment`, `delete_task_attachment` | `task_id`, optional `comment_id`; `attachment_id`; `filename` and `content_base64` | The files of a task or of one of its comments. |
+| `list_task_fields` | Optional `project_id` | With `project_id`, the custom fields that the approved project shows, in its order; without it, the workspace's whole field gallery by name. Each field: `id`, `name`, `kind`, `options` (`id`, `name`, `color`), `project_count`, `can_manage`, `version`. |
+| `get_task_field_values` | Required `task_id` | The task's custom field values: `field_id`, `name`, `kind`, `value`, and `option_names` for `select` and `multi_select`. Fields without a value are left out. |
+| `set_task_field_value` | Required `task_id`, `field_id`, `value` | Sets or clears (`null`) the value of a field that the task's project shows. Returns the values as `get_task_field_values` does. |
+| `create_task_field` | Required `name`, `kind`; optional `options` (`name`, `color`) | The new gallery field. No project shows it until `set_project_task_fields` adds it. |
+| `set_project_task_fields` | Required `project_id`, `field_ids` | The project's fields, in the new order. A field left out leaves the project; its tasks keep their values. Needs a member who may manage the project. |
 | `get_me` | Optional `workspace_id` | The connection: its user (`null` for a service account), workspace, scopes and approved project IDs, and `workspaces`: every workspace it covers with its own scopes and project IDs. Needs no permission. |
 
 `list_tasks` searches titles and descriptions. `parent_task_id` (a task ID or an identifier
@@ -267,6 +272,18 @@ not counted, and completed means a status in the `completed` category. A cycle's
 ended before now) or `null`. A cycle's `carried_over_count` counts the live tasks that "Move
 unfinished tasks to next cycle" took out of it and that are not back in it. They are not in its
 `task_count`, so a past cycle still shows the work that it did not finish.
+
+Custom task fields (web app: **Settings → Task fields**) have a kind: `text`, `number`, `date`,
+`select`, `multi_select`, `checkbox` or `url`. `set_task_field_value` takes a string for `text`
+and `url` (`http` or `https`), a JSON number for `number`, `YYYY-MM-DD` for `date`, one option
+`id` for `select` (from `list_task_fields`, not the option name), a list of option ids for
+`multi_select`, and `true` for `checkbox`. `null`, `""`, `false` and `[]` clear the value. A value
+that does not fit the kind, or a field that the task's project does not show, is an invalid-argument
+error. A connection limited to some projects lists the whole gallery, as every member but a guest
+sees it, but `project_count` counts only its approved projects. Renaming a field, changing its
+options and deleting it are not tools: they change or delete the values of every project that shows
+the field. Use the web app or the [REST API](public-api.md#custom-task-fields) with a token for all
+projects.
 
 Task results include title, description, project/status IDs, priority,
 assignee/label IDs, due dates, `milestone_id`, `cycle_id`, `estimate` (points, or `null`),
@@ -375,8 +392,8 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 
 | Permission | Tools |
 | --- | --- |
-| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment` |
-| Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment` |
+| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment`, `list_task_fields`, `get_task_field_values` |
+| Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment`, `create_task_field`, `set_project_task_fields`, `set_task_field_value` |
 | Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view` |
 | None | `get_me` |
 | Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |

@@ -217,6 +217,7 @@ pub fn router(state: PublicApiState) -> Router {
         .merge(doc_actions::routes())
         .merge(notifications::routes())
         .merge(views::routes())
+        .merge(fields::routes())
         .merge(files::routes(&state))
         .merge(creates);
     let routes = Router::new()
@@ -455,6 +456,14 @@ impl Responder {
                     &self.request_id,
                     &self.instance,
                     [(field, "The value is invalid for this workspace or project.")],
+                );
+            }
+            TaskError::Refused(detail) => {
+                return self.problem(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request",
+                    "Invalid request",
+                    detail,
                 );
             }
             // `current` is a full task record with relations; it can name unapproved projects.
@@ -1190,6 +1199,7 @@ pub(crate) mod context;
 pub(crate) mod database_views;
 pub(crate) mod databases;
 pub(crate) mod doc_actions;
+pub(crate) mod fields;
 pub(crate) mod files;
 mod idempotency;
 pub(crate) mod notifications;

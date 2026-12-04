@@ -70,9 +70,9 @@ API tokens and MCP OAuth connections use the same scopes. In
 
 | Scope | Access in **Settings → API & MCP** | Public API endpoints |
 | --- | --- | --- |
-| `tasks:read` | Tasks: **Read** | `GET` projects, statuses, labels, milestones, cycles, members, tasks, comments, relations, time entries, activity, GitHub links, attachments, the task and project trash, notifications and saved views |
-| `tasks:write` | Tasks: **Write** | Create, update, trash and restore tasks (also in bulk), comments, log, edit and delete time, labels, milestones, cycles, relations, saved views, uploads, mark notifications read, `POST /integrations/discord/events` |
-| `tasks:manage` | Tasks: **Manage** | Project name, color and statuses; deleting a task forever (`permanent=true`); deletes of statuses, labels, milestones, cycles, comments, time entries, attachments and views; trash and restore a project |
+| `tasks:read` | Tasks: **Read** | `GET` projects, statuses, labels, milestones, cycles, members, tasks, comments, relations, time entries, activity, GitHub links, attachments, the task and project trash, notifications, saved views, custom task fields and their values |
+| `tasks:write` | Tasks: **Write** | Create, update, trash and restore tasks (also in bulk), comments, log, edit and delete time, labels, milestones, cycles, relations, saved views, uploads, add and change custom task fields, set a project's fields and a task's values, mark notifications read, `POST /integrations/discord/events` |
+| `tasks:manage` | Tasks: **Manage** | Project name, color and statuses; deleting a task forever (`permanent=true`); deletes of statuses, labels, milestones, cycles, comments, time entries, attachments, views and custom task fields; trash and restore a project |
 | `docs:read` | Docs: **Read** | `GET` docs, databases (also `POST /docs/{page_id}/database/query`), search, recent, favorites, versions, comments, files, teamspaces and the doc trash |
 | `docs:write` | Docs: **Write** | Create, update, move, trash, restore and copy docs, databases, their rows, properties and views, restore a version, comments and threads, favorites, uploads |
 | `docs:manage` | Docs: **Manage** | Doc locks; deletes of doc comments and threads, and of database properties, views and linked views. Over MCP, also moving and trashing docs |
@@ -348,6 +348,78 @@ Stored files are deleted at the next daily maintenance run. Response: `204`.
 ```bash
 curl -sS -X DELETE "$ORBIT_WS/tasks/ENG-12?expected_version=4503599627370495&permanent=true" \
   -H "Authorization: Bearer $ORBIT_TOKEN"
+```
+
+### Custom task fields
+
+The workspace has one gallery of custom task fields (web app: **Settings → Task fields**). Each
+project shows some of them, in its order, and a task can have a value of each field that its project
+shows. Kinds: `text`, `number`, `date`, `select`, `multi_select`, `checkbox`, `url` and
+`time_tracking` (at most one; it has no values: the task's logged minutes show as its value, and a
+project takes new time entries only while it shows that field). A field never changes its kind.
+
+A token limited to some projects lists the whole gallery, as every member but a guest sees it in
+Settings. Its `project_count` counts only the token's approved projects. The fields of a project and
+the values of a task follow the grant: another project and its tasks answer 404.
+
+`GET /workspaces/{workspace_id}/task-fields`. Scope: `tasks:read`. Every field, by name, on one
+page (`next_cursor` is `null`). Item: `{id, workspace_id, name, kind, options, created_by,
+project_count, can_manage, version, created_at, updated_at}`. `options` lists the `{id, name,
+color}` choices of a `select` or `multi_select` field; it is empty for other kinds. `can_manage`
+tells if the token's creator may change or delete the field (its creator, or an owner or admin).
+
+`POST /workspaces/{workspace_id}/task-fields`. Scope: `tasks:write`. Body: `{name, kind,
+options?}`: a name of 1 to 100 characters, unique in the workspace without case (409 otherwise),
+and for `select` and `multi_select` up to 100 options of `{name, color}` (`#rrggbb`). Answers 201
+with the field. No project shows it yet. A workspace has at most 200 fields (409). Not for guests.
+
+`PATCH /workspaces/{workspace_id}/task-fields/{field_id}`. Scope: `tasks:write`. Body:
+`{expected_version, name?, options?}`. `options` replaces every option: send an option's `id` to
+keep it and the values that use it; an option without an `id` is new. Values of a removed option
+stop showing it. Answers 200, or 409 after a change.
+
+`DELETE /workspaces/{workspace_id}/task-fields/{field_id}?expected_version=…`. Scope:
+`tasks:manage`. Answers 204. It removes the field from every project and deletes every task's value
+of it.
+
+A change or a delete reaches every project that shows the field, so both need a token for all
+projects (403 `workspace_action_forbidden` otherwise). The token's creator must also be the field's
+creator, or an owner or admin (403).
+
+`GET /workspaces/{workspace_id}/projects/{project_id}/fields`. Scope: `tasks:read`. The fields that
+the project shows, in its order, on one page, as the gallery shows them.
+
+`PUT /workspaces/{workspace_id}/projects/{project_id}/fields`. Scope: `tasks:write`. Body:
+`{field_ids}`: every gallery field that the project shows, in order (at most 200, each once; 400
+otherwise). A field that you leave out leaves the project, and its tasks keep their values. Answers
+200 with the project's fields. The token's creator must be allowed to manage the project (403).
+
+`GET /workspaces/{workspace_id}/tasks/{task}/fields`. Scope: `tasks:read`. `{task}` is the task's
+UUID or identifier (`ENG-12`). The task's values, on one page: `{field_id, value}` for each field
+with a value, also of a field that the project no longer shows.
+
+`PUT /workspaces/{workspace_id}/tasks/{task}/fields/{field_id}`. Scope: `tasks:write`. Body:
+`{value}`. The field must be one that the task's project shows (400 otherwise). Answers 200 with all
+the task's values. The value by kind:
+
+| Kind | Value |
+| --- | --- |
+| `text` | A string, up to 2,000 characters after trimming |
+| `number` | A JSON number, up to 1e15 either way |
+| `date` | `YYYY-MM-DD` |
+| `select` | The `id` of one of the field's options |
+| `multi_select` | A list of option ids |
+| `checkbox` | `true` |
+| `url` | An `http` or `https` URL, up to 2,048 bytes |
+
+`null` clears the value, and so do `""`, `false` and `[]`. A value that does not fit the kind
+answers 400. Each change shows in the task's activity ("changed Points"). For a service-account
+token, the audit log names the service account.
+
+```bash
+curl -sS -X PUT "$ORBIT_WS/tasks/ENG-12/fields/$FIELD_ID" \
+  -H "Authorization: Bearer $ORBIT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"value":"2026-12-01"}'
 ```
 
 ### Time entries

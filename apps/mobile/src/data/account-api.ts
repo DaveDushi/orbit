@@ -41,6 +41,7 @@ import {
   revokeInvitation as revokeInvitationRequest,
   revokeSession as revokeSessionRequest,
   saveWorkspaceBucket,
+  setTaskProperties,
   setupTotp,
   transferOwnership as transferOwnershipRequest,
   uploadAvatar,
@@ -49,6 +50,7 @@ import {
 import type {
   PasskeyRecord,
   AuthOptions,
+  OptionalTaskProperty,
   AuthProblem,
   OwnedWorkspace,
   InvitationRecord,
@@ -263,6 +265,11 @@ export async function setWorkspaceLogo(client: OrbitClient, workspaceId: string,
 
 export async function renameWorkspace(client: OrbitClient, workspace: Pick<WorkspaceRecord, 'id' | 'version'>, name: string): Promise<WorkspaceRecord> {
   return (await renameWorkspaceRequest({ client, path: { workspace_id: workspace.id }, body: { name, expected_version: workspace.version }, throwOnError: true })).data
+}
+
+/** Replaces the built-in task properties the workspace hides (Settings, Task fields). */
+export async function setHiddenTaskProperties(client: OrbitClient, workspaceId: string, hidden: OptionalTaskProperty[]): Promise<WorkspaceRecord> {
+  return (await setTaskProperties({ client, path: { workspace_id: workspaceId }, body: { hidden }, throwOnError: true })).data
 }
 
 /** Admins also get one page of the largest files, from `offset`. */

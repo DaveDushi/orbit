@@ -743,7 +743,14 @@ async fn tools_list_includes_required_cache_fields_for_current_protocol() {
         let result: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(result["result"]["ttlMs"], 0, "{result}");
         assert_eq!(result["result"]["cacheScope"], "private", "{result}");
-        assert_eq!(result["result"]["tools"].as_array().unwrap().len(), 23);
+        let tools = result["result"]["tools"].as_array().unwrap();
+        let names = tool_names(&result);
+        for name in ["list_tasks", "list_task_fields", "get_task_field_values"] {
+            assert!(names.contains(&name.to_owned()), "{names:?}");
+        }
+        for tool in tools {
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        }
     }
 }
 
@@ -1828,4 +1835,13 @@ async fn foreign_views(
         ("a view outside the grant", outside_grant.id),
         ("a view of another workspace", elsewhere.id),
     ]
+}
+
+fn tool_names(listing: &Value) -> Vec<String> {
+    listing["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect()
 }

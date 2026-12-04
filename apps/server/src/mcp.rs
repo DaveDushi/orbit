@@ -41,6 +41,7 @@ mod context;
 mod databases;
 mod doc_actions;
 mod docs;
+mod fields;
 mod files;
 mod notifications;
 mod plan;
@@ -762,6 +763,7 @@ fn module_scope(name: &str) -> Option<ApiTokenScope> {
         .or_else(|| views::scope(name))
         .or_else(|| files::scope(name))
         .or_else(|| time::scope(name))
+        .or_else(|| fields::scope(name))
 }
 
 /// Runs a submodule's tool; `None` for another tool's name. Boxed: the futures are large, and
@@ -790,7 +792,8 @@ async fn module_call(
         notifications,
         views,
         files,
-        time
+        time,
+        fields
     );
     None
 }
@@ -913,6 +916,7 @@ fn tools() -> Vec<Tool> {
     .chain(views::tools())
     .chain(files::tools())
     .chain(time::tools())
+    .chain(fields::tools())
     .chain(crate::mcp_drive::tools())
     .collect()
 }
