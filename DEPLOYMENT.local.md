@@ -286,6 +286,102 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 4, 2026 upgrade: batch 1204: API & MCP page, custom task fields, webhooks, Drive images for agents, iPhone fixes, cargo-chef image build (4 migrations)
+
+`main` from `98c6f273` (tag `pre-batch-1204-merge`; production `aba34a89` + 1 docs commit) to `b8e6e32f` (standing approval of
+2026-12-04; coordinator Jean a249c63d). Merged `--no-ff` in this order: `mobile-workspace-switch-freeze` (`ff3d7995`) as
+`ef48e682`; `mobile-upload-fix` (`64118ece`) as `9eb8fc78` (conflict in `ui/BottomSheet.tsx`: both wait for the Modal's iOS
+`onDismiss`, so one handler reports the nested-modal dismissal AND runs `onClosed`; both lessons kept);
+`mobile-agent-card-layout` (`f7eab2fc`) as `bf72457f`; `api-mcp-settings-page` (`5677b893`) as `96057db4`;
+`drive-read-images` (`7fe9cd90`) as `3bccd66a`. From `task-fields-webhooks` only its own 3 commits were cherry-picked (`-x`; its
+`2640833c` is a rebased copy of main's time tracking `dd3f763c`): `0060799e` as `0ba00c28` (conflict: mobile `settings-nav.test.ts`,
+"Task fields" added to the API & MCP lists), `28d5eed5` as `57782575` (conflicts: `drawerAreas.ts`, `settings-nav.test.ts`, web
+`App.tsx` and `settingsNav.ts`: the API & MCP redirect kept, Webhooks added), `e4126972` as `c6434998` (conflicts: the "Manage
+webhooks" checkbox moved into the token dialogs of web `ApiMcpPage.tsx` and mobile `settings/api.tsx`, `api-tokens.tsx` stays a
+redirect, `docs/public-api.md` both sentences). `build-cache` (`476a6dad`) merged last as `1d505a6b` (conflict in `deploy/README.md`:
+the 8 GiB history kept with the cargo-chef text). Then `133325dd` (What's new `## 2026-12-04`, 2 lines added, 4 in total; 8 entries)
+and `b8e6e32f` (Donna's About Orbit names Settings → Task fields and Webhooks: `prompt.test.ts` failed without it).
+`openapi.json` from the merged server is byte-identical to the merged file (459 paths / 609 operations = the contract counts, 732
+schemas); `api:generate` changed nothing. Migrations (SQLite + Postgres), all newer than production's last:
+`20261204084600_task_custom_fields` (3 tables), `20261204084601_hidden_task_properties` (`workspaces` column),
+`20261204084602_time_tracking_backfill` (data: a Time tracking field for each workspace with logged time, shown in each project with
+logged time), `20261204090642_webhooks` (3 tables). New token scope `webhooks:manage` (personal tokens of owners/admins). Webhook
+deliveries go to public https addresses only (`PublicResolver`, no redirects); the app key (`ORBIT_APP_KEY_FILE`) is set. Sidecar: `src`
+only (whats-new.md, prompt.ts, tools.ts), no `npm ci`. No env, nginx or gateway change.
+
+Checks on the merged main: web `tsc -b` + build ok, lint 0 errors (61 warnings), `bun test src` 1858 pass / 3 fail (the 2 known
+TaskList bulk tests, and `TaskTextFields` under load: 6/6 alone); mobile `tsc` ok, `bun test src` 415 pass / 0 fail, iOS `expo export`
+ok (with `--clear`: Metro's cache named another worktree's DOM entry); `packages/api` tsc ok, 83 pass; `packages/editor` 25 pass;
+`packages/database` 388 pass; `apps/agent` tsc ok, `node --test` (Node 24) 131 pass / 0 fail / 40 skipped. Server, 51 suites of `it`
+(task_fields_tokens, webhooks_api, time_entries_api, the task suites, label_rules_api, views_api, private_projects, comments,
+api_agent_tools, api_tokens_backends, oauth_api, mcp_api, mcp_drive_api, drive_api, agent_drive, external_agents, public_api,
+openapi_contract, guest_access, app_smoke, workspaces/roles/export, chat_api, agent_api, realtime, home_layout_api, apps_api and the
+databases suites): SQLite 676 passed / 0 failed / 1 ignored; Postgres the same (my 76 `orbit_t_*` databases dropped after); lib tests
+platform 70 + server 404 passed / 1 ignored (5 `mcp_drive` tests). The drive-read-images server tests ran here for the first time: pass.
+Clippy `-p orbit-server --all-targets`: 0 errors, 22 warnings (some in the cherry-picked fields code; not fixed). `target/` deleted.
+Logs: `/root/ops/batch-1204/`.
+
+Deploy id `20261204T195254Z-2983450` (taken before the merge; keep-alive loop). `orbit:b8e6e32` (manifest
+`sha256:bf5216ce02aca3f0f24eeb88f5a5f738503eb5c1d8bb93886141884a791af0f4`, label = the full commit), first build with the
+cargo-chef Dockerfile: the dependency layer (`cargo chef cook`) came from the BuildKit cache, the Rust compile of Orbit's crates took
+19 min 18 s (`CARGO_BUILD_JOBS=4`, thin local LTO off; 0 `memory.events` high/max), web 1.5 min, about 22 min in all after the
+shared build lock (it waited ~15 min for the Postgres tests); BuildKit state 12.2 GB (the new 12 GB GC cap). `deploy/smoke.sh`
+passed. Hot dry run on a copy (`/root/ops/batch-1204/dryrun.sh`; netns, S3 cleared, copy deleted after): source schema
+20261203201108 (142 rows), 205 tables, 31,961 rows, 226 tasks, 0 time entries, 25 MB; applied 4 then 0 (0.10 s with binary start;
+each migration alone with the `sqlite3` CLI 0.008-0.018 s), schema 20261204090642 (146 rows), 6 new tables with 7 indexes, the new
+`workspaces.hidden_task_properties` (`'[]'`), every other schema object, the counts of all other tables and the old checksums
+unchanged, integrity_check ok, 0 foreign-key rows, the new binary serves (0 errors). **Backfill on the production copy: 0 fields, 0
+project rows** (production has no logged time). Backfill on a second copy with 4 seeded time entries in 2 workspaces / 3 projects: 2
+"Time tracking" fields (UUID v7 ids), 3 project rows. Rollback rehearsal with a row in every new table, a hidden property and a dead
+`webhook.deliver` job: aba34a8 refuses (exit 1), `rollback-schema.sql` (`.bail on`; 0.04 s), schema equal to the source, counts
+unchanged, aba34a8 migrates 0 and serves, migrate again equal. MCP on a migrated copy (`mcp-check.sh`, netns with only a Unix-socket
+bridge to the local S3 container `dri-s3`; copy-only session, storage pointed at it, a PNG and an SVG uploaded, a tasks:write +
+drive:read token): `tools/list` 61 tools with `drive_read`, `log_time`, `list_time_entries`, `list_task_fields`,
+`set_task_field_value`, `update_task_field`; `drive_read` of the PNG = text + image content (`image/png`, bytes equal), of the SVG
+= `format: svg` with the source text; uploads removed from `dri-s3` after. The stopped dry run in the switch window gave the same
+results (0.06 s; 0.008-0.018 s; backfill 0/0).
+
+Switch (`/root/ops/batch-1204/switch.sh b8e6e32`): stop 21:32:26 UTC (the stop took 30 s); snapshot
+`01a242f9-7eaa-7704-ae19-51c237a09d08` with `/usr/local/bin/orbit-aba34a8`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-b8e6e32.sqlite`; stopped dry run passed; sidecar data
+`/var/backups/orbit-agent/orbit-agent-before-b8e6e32.tgz` (with `pi.sqlite`), old code `/opt/orbit-agent.before-b8e6e32`; ready
+21:33:47 (81 s down). Sandbox egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=b8e6e32`,
+`ROLLBACK_TAG=aba34a8`, `ROLLBACK_BACKUP=01a242f9-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `b8e6e32f…`; installed binary =
+`orbit-b8e6e32` = proxy copy = the image's `/orbit`; `/opt/orbit-agent/src` = `main`; schema 20261204090642 (146 rows), quick_check
+ok, `task_fields`/`project_task_fields`/`webhook_subscriptions` 0 rows; sidecar `/health` ok (`mock: false`, sandbox true). Journal
+since 21:33: 0 errors, only the known startup WARN lines. **Signed in as David Dusi** (temporary session rows inserted live, socat TLS
+hop on 127.0.0.1:8443, read-only Playwright `ui-check.ts`, every API write aborted (none was tried), `POST /auth/logout` 204, both
+sessions revoked, token, pem and socat removed): `/`, Tasks, Docs, Chat, Drive, Settings, Agentic render; Settings → API & MCP renders
+(MCP server, Connect a client, API tokens with Create token, Connected apps; the script's text locator gave a false FAIL, the
+screenshot shows the cards) and `/settings/api-tokens` lands on `/settings/api`; Settings → Task fields (Built-in properties, Task
+fields) and Settings → Webhooks (Add webhook; nothing created) render; GEN-20's project settings show the Fields card; GEN-20 loads,
+`GET …/time-entries` 200 (no time is logged on production, so there was no logged time to see), `GET` task-fields, project fields, task
+fields and webhooks 200 (empty). 0 console errors. Latency (median of 15 GETs each through the hop, `auth/me`, projects, 50 tasks, one
+task): before on aba34a8 48.2 / 48.6 / 55.9 / 51.3 ms, after 48.0 / 48.4 / 55.5 / 48.0 ms: no slowdown from `lto=off` seen. Screenshots:
+`/root/.local/share/com.jean.desktop/pasted-images/batch-1204-deploy/`. `vm-health`: nginx WARN = the switch window (24 connection-refused lines 21:32:57-21:33:46, 0 other,
+lines, 0 5xx), the known `r2-backup` FAIL, `script-login` = the temporary sessions (all revoked), `git-owner` = 337 older root files in
+`.git` (mine chowned back), docker WARN = `dri-s3` of the drive-read-images session. Not done: a webhook or field created on production
+(writes), MCP on production itself (checked on the copy), the iPhone app (comes with build 24).
+
+Rollback to `aba34a8` (schema step first: aba34a8 refuses unknown migrations; lost: every custom task field and its values, project
+field lists, hidden built-in properties, every webhook and its delivery log, queued webhook jobs; the `task.field_changed` and
+`webhook.*` audit events stay; tokens keep a `webhooks:manage` name that aba34a8 ignores):
+
+```sh
+sudo bash /root/ops/batch-1204/rollback.sh b8e6e32
+# = stop orbit-agent orbit; .backup to /var/backups/orbit/pre-migration/orbit-before-rollback-to-aba34a8.sqlite;
+#   cat /root/ops/batch-1204/rollback-schema.sql | sudo -u orbit sqlite3 /var/lib/orbit/orbit.sqlite; then:
+install -m 755 /usr/local/bin/orbit-aba34a8 /usr/local/bin/orbit
+# also the proxy copy, /opt/orbit-agent.before-b8e6e32 back (pi.sqlite needs no change); start orbit, orbit-agent;
+#   restart orbit-sandbox-egress; vm-health.conf.before-b8e6e32 back
+# Only for a data problem (work after 21:32 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+# Sidecar data, only if needed: sudo rm -rf /var/lib/orbit-agent && sudo tar -C /var/lib -xzf /var/backups/orbit-agent/orbit-agent-before-b8e6e32.tgz
+```
+
 ### December 4, 2026 upgrade: time tracking on tasks (1 migration)
 
 `main` from `84a7b445` (tag `pre-time-tracking-merge`; production `042c07c9` + 3 docs commits) to `aba34a89` (approved by the
