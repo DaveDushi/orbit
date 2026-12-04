@@ -3,8 +3,9 @@ max-parallelism = 1
 gc = true
 
 # Explicit rules, because BuildKit's default first rule removes cache mounts unused for 48 hours when they use
-# more than 512 MB, at any maxUsedSpace. The cargo target mount alone is about 2.4 GB.
-# Cache mounts are therefore not in this first rule.
+# more than 512 MB, at any maxUsedSpace. Only local sources and git checkouts are in this first rule.
+# The other rules keep 12 GB: the cargo-chef dependency layer (`cargo chef cook`) is large, and with 6 GB
+# GC removed it right after each build, so every image build compiled all dependencies again.
 [[worker.oci.gcpolicy]]
 filters = ["type==source.local", "type==source.git.checkout"]
 keepDuration = "48h"
@@ -13,16 +14,16 @@ maxUsedSpace = "512MB"
 [[worker.oci.gcpolicy]]
 keepDuration = "1440h"
 reservedSpace = "512MB"
-maxUsedSpace = "6GB"
+maxUsedSpace = "12GB"
 minFreeSpace = "2GB"
 
 [[worker.oci.gcpolicy]]
 reservedSpace = "512MB"
-maxUsedSpace = "6GB"
+maxUsedSpace = "12GB"
 minFreeSpace = "2GB"
 
 [[worker.oci.gcpolicy]]
 all = true
 reservedSpace = "512MB"
-maxUsedSpace = "6GB"
+maxUsedSpace = "12GB"
 minFreeSpace = "2GB"
