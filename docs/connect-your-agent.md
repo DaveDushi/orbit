@@ -9,7 +9,7 @@ approve.
 - A member account (owner, admin or member). Guests cannot connect agents.
 - The **MCP address** of your Orbit. When Orbit is behind a login gateway, the administrator sets a separate public
   address for agents (`ORBIT_PUBLIC_MCP_URL`, see [Operations](operations.md#configuration)), for example
-  `https://orbit-hooks.example.com/mcp`. Without that setting, use `<your Orbit address>/mcp`. **Settings → Agentic
+  `https://orbit-hooks.example.com/mcp`. Without that setting, use `<your Orbit address>/mcp`. **Settings → API & MCP
   → MCP server** shows this address and the Codex and Claude Code commands below with it, ready to copy.
 - A browser on the same computer, signed in to Orbit. The agent opens Orbit's consent page there.
 
@@ -79,7 +79,7 @@ only in conversations on its card: [Orbit MCP → Files](mcp.md#external-agents)
 
 - An access token is valid for 15 minutes. The agent renews it automatically for 30 days after its last use. After
   that, log in again (`codex mcp login orbit`, or **Authenticate** in Claude Code).
-- To stop an agent, open **Settings → Agentic → Connected apps** and click **Disconnect**. If you leave a
+- To stop an agent, open **Settings → API & MCP → Connected apps** and click **Disconnect**. If you leave a
   workspace or become a guest, the connection stops for that workspace.
 - A connection that you made on the main Orbit address continues to work there, but not on the public MCP address.
   Connect again with the MCP address.

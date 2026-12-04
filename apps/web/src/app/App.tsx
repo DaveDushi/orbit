@@ -75,13 +75,14 @@ const AgenticSkills = lazy(() => loadSettings().then((module) => ({ default: mod
 const AgenticAgents = lazy(() => loadSettings().then((module) => ({ default: module.AgenticAgents })))
 const AgenticInternetAccess = lazy(() => loadSettings().then((module) => ({ default: module.AgenticInternetAccess })))
 const AgenticYou = lazy(() => loadSettings().then((module) => ({ default: module.AgenticYou })))
+const AgenticAccount = lazy(() => loadSettings().then((module) => ({ default: module.AgenticAccount })))
 const ShortcutsPage = lazy(() => loadSettings().then((module) => ({ default: module.ShortcutsPage })))
 const StickersPage = lazy(() => loadSettings().then((module) => ({ default: module.StickersPage })))
 const BlockedPeoplePage = lazy(() => loadSettings().then((module) => ({ default: module.BlockedPeoplePage })))
 const ReportsPage = lazy(() => loadSettings().then((module) => ({ default: module.ReportsPage })))
 const StoragePage = lazy(() => loadSettings().then((module) => ({ default: module.StoragePage })))
 const NotificationsPage = lazy(() => loadSettings().then((module) => ({ default: module.NotificationsPage })))
-const ApiTokensPage = lazy(() => loadSettings().then((module) => ({ default: module.ApiTokensPage })))
+const ApiMcpPage = lazy(() => loadSettings().then((module) => ({ default: module.ApiMcpPage })))
 const FileStoragePage = lazy(() => loadSettings().then((module) => ({ default: module.FileStoragePage })))
 const ProfilePage = lazy(() => loadSettings().then((module) => ({ default: module.ProfilePage })))
 const AppearancePage = lazy(() => loadSettings().then((module) => ({ default: module.AppearancePage })))
@@ -196,7 +197,7 @@ export default function App() {
                   <Route path="github" element={<GithubAccountPage />} />
                   <Route path="sessions" element={<SessionsPage />} />
                   <Route path="blocked" element={<BlockedPeoplePage />} />
-                  <Route path="agentic" element={<AgenticYou />} />
+                  <Route path="agentic" element={<AgenticAccount />} />
                   <Route path="shortcuts" element={<ShortcutsPage />} />
                   <Route path="storage" element={<StoragePage />} />
                   {/* the Agentic page has these now; old links, bookmarks and agent messages still work */}
@@ -225,6 +226,7 @@ export default function App() {
                   <Route path="stickers" element={<StickersPage />} />
                   <Route path="reports" element={<ReportsPage />} />
                   <Route path="github" element={<GithubPage />} />
+                  <Route path="api" element={<ApiMcpPage />} />
                   <Route path="agentic" element={<AgenticTabs />}>
                     <Route index element={<AgenticYou />} />
                     <Route path="workspace" element={<AgenticWorkspace />} />
@@ -248,7 +250,8 @@ export default function App() {
                   <Route path="sessions" element={<MovedTo path="/profile/sessions" />} />
                   <Route path="shortcuts" element={<MovedTo path="/profile/shortcuts" />} />
                   <Route path="notifications" element={<MovedTo path="/profile/notifications" />} />
-                  <Route path="api-tokens" element={<ApiTokensPage />} />
+                  {/* API tokens are on the API & MCP page now; old links and bookmarks still work */}
+                  <Route path="api-tokens" element={<MovedTo path="/settings/api" />} />
                   <Route path="file-storage" element={<FileStoragePage />} />
                   <Route path="apps/*" element={<AppsSettingsPage />} />
                 </Route>

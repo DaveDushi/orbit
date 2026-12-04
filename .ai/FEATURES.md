@@ -944,6 +944,12 @@ needs Orbit stopped. Operator notes in `docs/operations.md`.
 thin. Docs: `docs/mcp.md`, `docs/public-api.md`. Upstream 3860dd71, c1467e24, c9a1aa2f, e0991fee, 00f614a9, without mail,
 docs databases, permanent deletes, members, private/public and teamspace writes (decisions of 2026-11-22).
 
+- Settings → API & MCP (`/settings/api`, web `ApiMcpPage`, mobile `settings/api.tsx`; upstream 98a37988, 2026-12-04):
+  the MCP cards, API tokens (owners and admins; Create token opens a dialog, the secret shows once on the card) and
+  Connected apps. `/settings/api-tokens` redirects there; so does `/settings/agentic` when the server says the agent is
+  off (the Agentic nav item then hides). Agentic keeps the agent's tabs; its You tab is the ChatGPT sign-in and memory.
+  Account settings → Agentic (web) still shows the MCP cards. A new part (webhooks, API tools) is one more card there.
+
 - Scopes `tasks:manage` and `docs:manage` (with the write scope, never for service accounts or external agents): the
   deletes and project setup. So credentials from before gain no delete. The REST doc move and trash stay on `docs:write`.
   `delete_task` with `permanent` needs `tasks:manage` (MCP and REST, decision of 2026-11-23) and still an owner or admin.

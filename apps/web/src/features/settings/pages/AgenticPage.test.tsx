@@ -50,6 +50,7 @@ function show(role: Role, instanceAdmin: boolean, enabled: boolean, path: string
             </Route>
             <Route path="settings/agent-tools" element={<MovedTo path="/settings/agentic/workspace" />} />
             <Route path="agentic/admin" element={<MovedTo path="/settings/agentic/agents" />} />
+            <Route path="settings/api" element={<p>API & MCP page</p>} />
           </Routes>
         </MemoryRouter>
       </WorkspaceContext.Provider>
@@ -58,17 +59,16 @@ function show(role: Role, instanceAdmin: boolean, enabled: boolean, path: string
   return { view, asked }
 }
 
-test('You shows MCP setup to every role, and agent sections only when the agent runs', async () => {
+test('You shows the ChatGPT sign-in and memory; with the agent off, Agentic opens API & MCP, which has the MCP setup', async () => {
   for (const role of ['owner', 'admin', 'member'] as const) {
     const on = show(role, false, true, '/settings/agentic')
-    expect(await on.view.findByText('MCP server')).toBeTruthy()
     expect(await on.view.findByText('ChatGPT connection')).toBeTruthy()
     expect(await on.view.findByText('Memories')).toBeTruthy()
+    expect(on.view.queryAllByText('MCP server')).toHaveLength(0)
     cleanup()
-    const off = show(role, false, false, '/settings/agentic')
-    expect(await off.view.findByText('MCP server')).toBeTruthy()
-    expect(off.view.queryAllByText('ChatGPT connection')).toHaveLength(0)
-    expect(off.view.queryAllByRole('tab')).toHaveLength(0)
+    const off = show(role, false, false, '/settings/agentic?from=app')
+    expect(await off.view.findByText('API & MCP page')).toBeTruthy()
+    expect(off.view.getByTestId('where').textContent).toBe('/settings/api?from=app')
     cleanup()
   }
 })
