@@ -3,6 +3,7 @@ import { Animated, Easing, Modal, Pressable, type StyleProp, useWindowDimensions
 
 import { alpha, cssColors } from '../theme'
 import { KeyboardView } from './KeyboardView'
+import { useNestedModal } from './NestedModal'
 
 /**
  * A sheet that rises from the bottom over a dimmed screen: the dim fades and only the panel slides, as the web's phone
@@ -36,6 +37,7 @@ export function BottomSheet({
   const shown = useRef(children)
   if (visible) shown.current = children
   if (visible && !mounted) setMounted(true)
+  const onDismiss = useNestedModal(mounted)
 
   useEffect(() => {
     if (!mounted) return
@@ -46,7 +48,7 @@ export function BottomSheet({
 
   const Root = avoidKeyboard ? KeyboardView : View
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent={statusBarTranslucent}>
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} onDismiss={onDismiss} statusBarTranslucent={statusBarTranslucent}>
       <Root className="flex-1 justify-end">
         <Animated.View style={{ position: 'absolute', inset: 0, backgroundColor: alpha(cssColors.black, 0.4), opacity: progress }}>
           <Pressable accessibilityLabel="Close" className="flex-1" onPress={onClose} />

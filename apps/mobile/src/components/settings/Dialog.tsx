@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useTheme } from '../../theme'
 import { Button, Icon, type IconName, Input, KeyboardView, Text } from '../../ui'
+import { useNestedModal } from '../../ui/NestedModal'
 
 export interface SheetAction {
   label: string
@@ -19,8 +20,9 @@ export interface SheetAction {
 export function ActionSheet({ visible, title, actions, onClose }: { visible: boolean; title?: string; actions: readonly SheetAction[]; onClose: () => void }) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
+  const onDismiss = useNestedModal(visible)
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss} statusBarTranslucent>
       <Pressable accessibilityLabel="Close" onPress={onClose} className="flex-1 bg-black/50" />
       <View className="absolute left-2 right-2 rounded-xl bg-popover border border-border py-1.5" style={{ bottom: 8 + insets.bottom }}>
         {title ? (
@@ -55,8 +57,9 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
 
 /** The web `Modal`: centered on both axes, title, description, body and the footer buttons. */
 export function Dialog({ visible, title, description, children, footer, onClose }: { visible: boolean; title: string; description?: string; children?: ReactNode; footer: ReactNode; onClose: () => void }) {
+  const onDismiss = useNestedModal(visible)
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss} statusBarTranslucent>
       <KeyboardView className="flex-1">
         <Pressable accessibilityLabel="Close" onPress={onClose} className="absolute inset-0 bg-black/50" />
         <View pointerEvents="box-none" className="flex-1 justify-center p-4">

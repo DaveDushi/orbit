@@ -1,5 +1,5 @@
 import { type Href, router, useGlobalSearchParams, usePathname } from 'expo-router'
-import { createContext, Fragment, type ReactNode, use, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, Fragment, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccessibilityInfo, Animated, Easing, Modal, PanResponder, type PanResponderGestureState, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { NativeText as RNText } from '../ui/scaled'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -25,6 +25,8 @@ import { isGuestRole } from '../data/guest'
 import { useOpenWorkspaceApp, useWorkspaceApps } from '../hooks/apps'
 import { appIconName } from '../data/apps'
 import { ProjectMark } from '../ui/ProjectMark'
+import { ModalLayer } from '../ui/NestedModal'
+import { nestedModalChange, outerModalVisible } from '../data/nested-modals'
 
 const DrawerContext = createContext<(() => void) | null>(null)
 
@@ -172,8 +174,13 @@ function Drawer({
   const custom = useAppCustomTheme(useOpenSection())
   const sidebarTheme = useMemo(() => (custom ? customSidebarTheme(custom) : null), [custom])
   const panel = <DrawerPanel mounted={mounted} width={width} onClose={onClose} />
+  // A sheet opened from the drawer (the workspace switcher) may still be up when the drawer has closed: the drawer's
+  // Modal waits for it, or iOS leaves an invisible drawer over the app that takes every touch.
+  const [nested, setNested] = useState<ReadonlySet<string>>(() => new Set())
+  const report = useCallback((id: string, shown: boolean) => setNested((open) => nestedModalChange(open, id, shown)), [])
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={outerModalVisible(mounted, nested)} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+      <ModalLayer value={report}>
       <View className="flex-1" {...panHandlers}>
       <Animated.View style={{ position: 'absolute', inset: 0, backgroundColor: alpha(cssColors.black, 0.5), opacity: progress }}>
         <Pressable accessibilityLabel="Close menu" className="flex-1" onPress={onClose} />
@@ -192,6 +199,7 @@ function Drawer({
         )}
       </Animated.View>
       </View>
+      </ModalLayer>
     </Modal>
   )
 }
