@@ -3,8 +3,8 @@
 Orbit serves an MCP endpoint at `<public origin>/mcp`. It uses
 Streamable HTTP in the existing server. No separate process is needed.
 
-In Orbit, open **Account settings → Agentic** to copy the endpoint and the setup
-command for each client below.
+In Orbit, open **Settings → API & MCP** (or **Account settings → Agentic**) to copy the
+endpoint and the setup command for each client below.
 
 To connect an agent from your own computer to an Orbit that is behind a login gateway, see
 [Connect your agent to Orbit](connect-your-agent.md) (`ORBIT_PUBLIC_MCP_URL`).
@@ -115,7 +115,7 @@ alone does not forward a client's loopback callback.
 
 ### Disconnect and troubleshooting
 
-- To revoke access, open **Account settings → Agentic → Connected apps** in Orbit and
+- To revoke access, open **Settings → API & MCP → Connected apps** in Orbit and
   disconnect the client.
 - If the protected-resource address does not match, correct
   `ORBIT_PUBLIC_ORIGIN`, restart Orbit, then authenticate again.
@@ -147,7 +147,7 @@ last 30 days and rotate on every successful refresh. Reuse of a consumed refresh
 token revokes the entire connection. Authorization codes last one minute, can
 be used once, and require the exact client and registered callback URI.
 
-Open **Account settings → Agentic → Connected apps** to disconnect a client. Each
+Open **Settings → API & MCP → Connected apps** to disconnect a client. Each
 workspace of a connection is one row: disconnecting a row removes that workspace, and
 the tokens stop when the last workspace is gone. Leaving a workspace removes it from
 your connections in the same way. Current workspace membership, account
@@ -198,7 +198,7 @@ internet without separate access controls. Production still requires HTTPS.
 ## API-token alternative
 
 API tokens remain supported for scripts or clients with custom HTTP headers.
-As a workspace owner or administrator, open **Settings → API tokens**, set
+As a workspace owner or administrator, open **Settings → API & MCP**, set
 Tasks to **Read**, select projects, and set an expiry. Configure
 `Authorization: Bearer <token>` on the MCP client. Never put the token in a URL
 or a repository. A personal token stops working when its creator leaves the

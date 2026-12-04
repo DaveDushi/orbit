@@ -19,9 +19,11 @@ test("an agent's Internet access page is on the Agents tab", () => {
 })
 
 test('the old Admin tab goes to Agents and the old Bots tab to You; another unknown address to the first section', () => {
-  for (const agent of [true, false]) {
+  for (const agent of [true, false, null]) {
     expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/admin').redirect).toBe('/settings/agentic/agents')
     expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/admin/').redirect).toBe('/settings/agentic/agents')
+  }
+  for (const agent of [true, null]) {
     expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/bots').redirect).toBe('/settings/agentic')
     expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/nothing').redirect).toBe('/settings/agentic')
   }
@@ -29,8 +31,18 @@ test('the old Admin tab goes to Agents and the old Bots tab to You; another unkn
 
 test('with the agent off only You shows, and direct links keep their access rule', () => {
   expect(labels(agenticTabsView(AGENTIC_TABS, false, '/settings/agentic'))).toEqual(['You'])
+  expect(labels(agenticTabsView(AGENTIC_TABS, null, '/settings/agentic'))).toEqual(['You'])
   const tools = agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/workspace')
   expect(labels(tools)).toEqual(['You'])
   expect(tools.redirect).toBeNull()
   expect(tools.current?.label).toBe('Workspace')
+})
+
+test('with the agent off, You and unknown addresses go to API & MCP; while the answer failed, You stays', () => {
+  for (const path of ['/settings/agentic', '/settings/agentic/', '/settings/agentic/bots']) {
+    expect(agenticTabsView(AGENTIC_TABS, false, path).redirect).toBe('/settings/api')
+    expect(agenticTabsView(AGENTIC_TABS, null, path).redirect).toBe(path === '/settings/agentic/bots' ? '/settings/agentic' : null)
+  }
+  expect(agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/workspace').redirect).toBeNull()
+  expect(agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/admin').redirect).toBe('/settings/agentic/agents')
 })

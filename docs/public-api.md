@@ -11,7 +11,7 @@ scripts.
 
 ## Authentication
 
-1. As a workspace owner or administrator, open **Settings → API tokens**.
+1. As a workspace owner or administrator, open **Settings → API & MCP**.
 2. Select the projects, the permissions and an expiry. Then create the token.
    `project_ids` is required, with at least one project, when `scopes` includes
    `tasks:read` or `tasks:write`. Alternatively, set `all_projects: true` (the
@@ -65,10 +65,10 @@ service-account token shows the service account as the actor.
 ## Scopes
 
 API tokens and MCP OAuth connections use the same scopes. In
-**Settings → API tokens**, set the access for each resource to **No access**,
+**Settings → API & MCP**, set the access for each resource to **No access**,
 **Read**, **Write** or **Manage** (tasks and docs).
 
-| Scope | Access in **Settings → API tokens** | Public API endpoints |
+| Scope | Access in **Settings → API & MCP** | Public API endpoints |
 | --- | --- | --- |
 | `tasks:read` | Tasks: **Read** | `GET` projects, statuses, labels, milestones, cycles, members, tasks, comments, relations, activity, GitHub links, attachments, the task and project trash, notifications and saved views |
 | `tasks:write` | Tasks: **Write** | Create, update, trash and restore tasks (also in bulk), comments, labels, milestones, cycles, relations, saved views, uploads, mark notifications read, `POST /integrations/discord/events` |

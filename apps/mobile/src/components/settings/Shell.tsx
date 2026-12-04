@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, Switch, View } from 'react-nativ
 
 import { isGuestRole } from '../../data/guest'
 import { ACCOUNT_NAV, ADMIN_NAV, allowedNav, type NavFlags, type SettingsNavItem, WORKSPACE_NAV } from '../../data/settings-nav'
-import { useAgentEnabled } from '../../hooks/agent'
+import { useAgentStatus } from '../../hooks/agent'
 import { useAuthOptions } from '../../hooks/account'
 import { useImprovementsEnabled } from '../../hooks/improvements'
 import { useOrbit } from '../../orbit-context'
@@ -15,9 +15,12 @@ import { MenuButton } from '../Drawer'
 export { ACCOUNT_NAV, ADMIN_NAV, allowedNav, WORKSPACE_NAV }
 export type { NavFlags, SettingsNavItem }
 
-/** The server's switches the settings links follow: the team agent, Suggest a change and billing. */
+/**
+ * The server's switches the settings links follow: the team agent, Suggest a change and billing. The agent counts as on
+ * until the server says it is off, so Agentic shows while that answer loads or after it failed.
+ */
 export function useNavFlags(): NavFlags {
-  return { agent: useAgentEnabled(), improvements: useImprovementsEnabled(), cloud: useAuthOptions().data?.billing_enabled ?? false }
+  return { agent: useAgentStatus().data?.enabled !== false, improvements: useImprovementsEnabled(), cloud: useAuthOptions().data?.billing_enabled ?? false }
 }
 
 /**

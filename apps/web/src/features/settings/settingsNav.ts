@@ -5,6 +5,10 @@ import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
 import { useImprovementsEnabled } from '@/features/improvements/api'
 import { guestMayOpen } from '@/app/shell/productNavigation'
+import { useAgentStatus } from '@/features/agent/api'
+
+/** The API & MCP page: MCP setup, API tokens and connected apps. `/settings/api-tokens` redirects here. */
+export const API_MCP_PATH = '/settings/api'
 
 export interface SettingsNavItem {
   to: string
@@ -17,6 +21,8 @@ export interface SettingsNavItem {
   cloud?: boolean
   /** Shown only while Suggest a change is on (Admin → General). */
   improvements?: boolean
+  /** Hidden when the server says that it does not run the team agent (shown while that answer loads or fails). */
+  agent?: boolean
 }
 
 export interface SettingsNavSection {
@@ -60,8 +66,9 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
         items: [
           { to: '/settings/file-storage', label: 'File storage', icon: CloudConnection },
           { to: '/settings/github', label: 'GitHub', icon: Link2 },
-          { to: '/settings/agentic', label: 'Agentic', icon: MagicStar },
-          { to: '/settings/api-tokens', label: 'API tokens', icon: Key, permission: 'api_tokens.manage' },
+          // MCP setup and connected apps for everyone; API tokens for owners and admins
+          { to: '/settings/api', label: 'API & MCP', icon: Key },
+          { to: '/settings/agentic', label: 'Agentic', icon: MagicStar, agent: true },
           { to: '/settings/apps', label: 'Apps', icon: Category, permission: 'apps.manage' },
         ],
       },
@@ -180,12 +187,16 @@ const AGENTIC_MOVED: Readonly<Record<string, string>> = {
 /**
  * The Agentic page's tabs (a page below a tab is that tab's), and where an address that is not a tab goes: its new section, else the first one. With the
  * agent off its tabs hide, but a direct link still opens: the section answers for itself, as these pages always did.
+ * `agent`: the server's answer, `null` when it failed. Only an "off" answer sends You (the first tab) to API & MCP, which
+ * has the MCP setup that You had: with the agent off You has nothing.
  */
-export function agenticTabsView(tabs: readonly AgenticTab[], agent: boolean, pathname: string) {
+export function agenticTabsView(tabs: readonly AgenticTab[], agent: boolean | null, pathname: string) {
   const path = pathname.replace(/\/+$/, '')
   // A page inside a section (an agent's Internet access) keeps its section's tab.
   const current = tabs.find((tab) => tab.to === path) ?? tabs.slice(1).find((tab) => path.startsWith(`${tab.to}/`))
-  return { tabs: tabs.filter((tab) => !tab.agent || agent), current, redirect: current ? null : (AGENTIC_MOVED[path] ?? tabs[0].to) }
+  const first = agent === false ? API_MCP_PATH : tabs[0].to
+  const redirect = current ? (agent === false && current === tabs[0] ? API_MCP_PATH : null) : (AGENTIC_MOVED[path] ?? first)
+  return { tabs: tabs.filter((tab) => !tab.agent || agent === true), current, redirect }
 }
 
 /** An area's title, icon and the links this person may open. */
@@ -197,11 +208,12 @@ export function useSettingsArea(name: SettingsAreaName, profileOnly = false): Se
   const guest = workspace?.role === 'guest'
   const cloud = useBillingEnabled()
   const improvements = useImprovementsEnabled()
+  const agentOff = useAgentStatus().data?.enabled === false
   const area = AREAS[name]
   const sections = area.sections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
+      items: section.items.filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.agent || !agentOff) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
     }))
     .filter((section) => section.items.length > 0)
   return { ...area, sections }

@@ -14,7 +14,7 @@ export interface SettingsNavItem {
   icon: IconName
   /** Shown only to roles that hold this permission. */
   permission?: Permission
-  /** Shown only when the server runs the team agent. */
+  /** Hidden when the server says that it does not run the team agent (`NavFlags.agent`). */
   agent?: boolean
   /** Shown only while Suggest a change is on (Admin → General). */
   improvements?: boolean
@@ -43,8 +43,9 @@ export const WORKSPACE_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/reports', label: 'Reports', icon: 'flag', permission: 'chat.manage' },
   { href: '/settings/file-storage', label: 'File storage', icon: 'cloudConnection' },
   { href: '/settings/github', label: 'GitHub', icon: 'link2' },
-  { href: '/settings/agentic', label: 'Agentic', icon: 'magicStar' },
-  { href: '/settings/api-tokens', label: 'API tokens', icon: 'key', permission: 'api_tokens.manage' },
+  // MCP setup and connected apps for everyone; API tokens for owners and admins
+  { href: '/settings/api', label: 'API & MCP', icon: 'key' },
+  { href: '/settings/agentic', label: 'Agentic', icon: 'magicStar', agent: true },
   { href: '/settings/apps', label: 'Apps', icon: 'category', permission: 'apps.manage' },
   { href: '/settings/import', label: 'Import', icon: 'import' },
   { href: '/settings/export', label: 'Export', icon: 'documentDownload', permission: 'workspace.export' },
