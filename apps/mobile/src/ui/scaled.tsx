@@ -14,6 +14,12 @@ function useFontScaling(): Pick<TextProps, 'allowFontScaling' | 'maxFontSizeMult
   return { allowFontScaling: fontScale > 1, maxFontSizeMultiplier: 1.5 }
 }
 
+/** How much larger text draws than its class size (Appearance text size and the system's): for widths that must fit a text. */
+export function useTextScale(): number {
+  const { fontScale } = useWindowDimensions()
+  return useTypography().scale * Math.min(1.5, Math.max(1, fontScale))
+}
+
 /**
  * Settings → Appearance → Font and Text size on one text: its style with the chosen font and scale on top. With the
  * default font and size it is the style as given, and the class names are not resolved a second time.
