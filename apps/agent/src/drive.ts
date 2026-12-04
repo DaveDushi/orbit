@@ -22,9 +22,23 @@ export type DriveAnswer =
 	| { status: "approval_required"; approval_id: string; action: string; expires_at: number }
 	| { status: "refused" | "failed"; detail: string };
 
-/** A drive_read result as the chat and page file readers show it. */
-export function driveReadText(result: Record<string, any>, offset: number): string {
-	return fileReadText(driveContent(result), offset);
+/** A drive_read result as the chat and page file readers show it; an SVG as its source, an image as where to see it. */
+export function driveReadText(result: Record<string, any>, offset: number, canView = false): string {
+	if (result.image) return driveImageText(result, canView);
+	const text = fileReadText(driveContent(result), offset);
+	return result.format === "svg" ? `SVG source (XML text), not rendered:\n${text}` : text;
+}
+
+/**
+ * Orbit found an image by its bytes. Code mode passes only text to the model, so the model looks at it with
+ * view_image (the media sandbox), never through drive_read.
+ */
+function driveImageText(result: Record<string, any>, canView: boolean): string {
+	const id = String(result.file?.id);
+	const about = JSON.stringify({ node_id: id, name: result.file?.name, mime: result.file?.mime, size: result.file?.size });
+	return canView
+		? `${about}\nThis is an image: look at it with view_image (node_ids: ["${id}"]), called directly, not from a script.`
+		: `${about}\nThis is an image, and you cannot look at images on this server (it has no media sandbox). Tell the driver.`;
 }
 
 /** A drive_read result as a file content route answers. */
@@ -114,10 +128,10 @@ export function driveTools(asDriver: Driver, orbit: () => OrbitClient, sandbox: 
 			name: "drive_read",
 			outputLimits: WHOLE_OUTPUT_LIMITS,
 			description:
-				"Read one part of a Drive file: text, csv, tsv, spreadsheets, Word and PDF (at most 16 MiB). Images and scans have no text you can read. A result with a next_offset has more: call again with that offset. Offsets count rows for spreadsheets, csv and tsv, and characters otherwise. For a workbook, name the sheet.",
+				"Read one part of a Drive file: text, csv, tsv, spreadsheets, Word, PDF and the XML source of an SVG (at most 16 MiB). For an image it says so: look at images with view_image (node_ids). A result with a next_offset has more: call again with that offset. Offsets count rows for spreadsheets, csv and tsv, and characters otherwise. For a workbook, name the sheet.",
 			parameters: Type.Object({ node_id: nodeId, sheet: Type.Optional(Type.String()), offset, all: WHOLE_FILE }),
 			execute: (args, api, context) => {
-				if (!args.all) return run("drive_read", "drive_read", { ...args, limit: READ_CHARS }, (result) => driveReadText(result, args.offset ?? 0))(api, context);
+				if (!args.all) return run("drive_read", "drive_read", { ...args, limit: READ_CHARS }, (result) => driveReadText(result, args.offset ?? 0, sandbox() !== undefined))(api, context);
 				return asDriver(api, context, async (as, state) =>
 					wholeFileResult(api, context, async (offset, limit) => {
 						const answer = (await as("POST", "/agent-tools/drive", {
@@ -127,6 +141,7 @@ export function driveTools(asDriver: Driver, orbit: () => OrbitClient, sandbox: 
 							root_message_id: state.rootMessageId,
 						})) as DriveAnswer;
 						if (answer.status !== "ok") throw new Error(`The Drive file cannot be read: ${"detail" in answer ? answer.detail : answer.status}`);
+						if (answer.result.image) throw new Error(driveImageText(answer.result, sandbox() !== undefined));
 						return driveContent(answer.result);
 					}),
 				);

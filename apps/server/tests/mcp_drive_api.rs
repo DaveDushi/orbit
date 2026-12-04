@@ -33,6 +33,7 @@ struct Fixture {
     app: axum::Router,
     tokens: ApiTokenRepository,
     drive: DriveService,
+    bucket: S3Bucket,
     user: Id,
     workspace: Id,
     project: Id,
@@ -67,8 +68,9 @@ impl Fixture {
             .await
             .unwrap();
         let storage = ObjectStorage::default();
+        let bucket = S3Bucket::new(start_fake_s3().await).unwrap();
         storage.configure(ObjectStorageState {
-            bucket: Some(S3Bucket::new(start_fake_s3().await).unwrap()),
+            bucket: Some(bucket.clone()),
             ..Default::default()
         });
         let drive = DriveService::new((*database).clone(), storage);
@@ -90,6 +92,7 @@ impl Fixture {
             app,
             tokens,
             drive,
+            bucket,
             user: setup.user_id,
             workspace: setup.workspace_id,
             project: setup.project_id,
@@ -514,4 +517,91 @@ async fn an_agent_reaches_only_its_tokens_workspace_and_small_files() {
     let service = fixture.token("drive:read drive:write", true).await;
     let message = fixture.refused(&service, "drive_list", json!({})).await;
     assert!(message.contains("not available"));
+}
+
+/// A Drive file in `workspace` whose stored bytes are `bytes`, under a name and type that say otherwise.
+async fn put_bytes(fixture: &Fixture, workspace: Id, name: &str, mime: &str, bytes: &[u8]) -> Id {
+    let node = fixture
+        .drive
+        .put_text(
+            workspace,
+            fixture.user,
+            None,
+            name.into(),
+            mime.into(),
+            "x".repeat(bytes.len()),
+            Default::default(),
+            TimestampMillis::now(),
+        )
+        .await
+        .unwrap();
+    let key: String = sqlx::query_scalar(
+        "SELECT b.r2_key FROM drive_blobs b JOIN drive_nodes n ON n.blob_id = b.id WHERE n.id = $1",
+    )
+    .bind(node.id.to_string())
+    .fetch_one(fixture.database.pool())
+    .await
+    .unwrap();
+    fixture
+        .bucket
+        .put_bytes(&key, bytes.to_vec())
+        .await
+        .unwrap();
+    node.id
+}
+
+#[tokio::test]
+async fn drive_read_shows_images_and_svg_source_by_their_bytes_only_where_the_member_reads() {
+    let fixture = Fixture::new().await;
+    let token = fixture.token("drive:read", false).await;
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    let image = put_bytes(&fixture, fixture.workspace, "notes.txt", "text/plain", png).await;
+    let answer = fixture
+        .call(&token, "drive_read", json!({"node_id": image}))
+        .await;
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    let content = &answer["result"]["content"];
+    assert!(
+        content[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("<orbit-data source=\"drive:file\">")
+    );
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["mimeType"], "image/png");
+    use base64::Engine;
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(content[1]["data"].as_str().unwrap())
+            .unwrap(),
+        png
+    );
+
+    // An SVG is its source text, even when its name and type say PNG.
+    let svg = b"<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Logo</text></svg>";
+    let svg = put_bytes(&fixture, fixture.workspace, "logo.png", "image/png", svg).await;
+    let read = fixture
+        .data(&token, "drive_read", json!({"node_id": svg}))
+        .await;
+    assert_eq!(read["format"], "svg");
+    assert!(read["text"].as_str().unwrap().contains("<text>Logo</text>"));
+
+    // No new access: another workspace's image, and a token without drive:read.
+    let other = WorkspaceRepository::new((*fixture.database).clone())
+        .create(fixture.user, "Other".into(), "test", TimestampMillis::now())
+        .await
+        .unwrap();
+    let foreign = put_bytes(&fixture, other.id, "photo.png", "image/png", png).await;
+    let message = fixture
+        .refused(&token, "drive_read", json!({"node_id": foreign}))
+        .await;
+    assert!(message.contains("not available"), "{message}");
+    let tasks_only = fixture.token("", false).await;
+    let message = fixture
+        .refused(&tasks_only, "drive_read", json!({"node_id": image}))
+        .await;
+    assert!(
+        message.contains("lacks the required permission"),
+        "{message}"
+    );
 }

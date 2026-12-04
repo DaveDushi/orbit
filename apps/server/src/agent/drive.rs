@@ -158,6 +158,10 @@ fn answer(outcome: Outcome) -> Json<Value> {
     Json(match outcome {
         Outcome::Data(label, value) => json!({ "status": "ok", "label": label, "result": value }),
         Outcome::Failed(detail) => json!({ "status": "failed", "detail": detail }),
+        // The sidecar's code mode gets text only: the facts, and the agent looks at the image with view_image.
+        Outcome::Image(value, _, _) => {
+            json!({ "status": "ok", "label": "drive:file", "result": value })
+        }
     })
 }
 
