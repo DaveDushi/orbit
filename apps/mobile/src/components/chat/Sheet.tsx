@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Modal, Platform, Pressable, ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { sheetAction } from '../../data/sheet-action'
 import { useTheme } from '../../theme'
 import { BottomSheet, Button, Icon, type IconName, KeyboardSheetRoot, KeyboardView, SafeAreaView, Text } from '../../ui'
 
@@ -18,13 +19,15 @@ export interface SheetItem {
 
 /**
  * The web's phone action sheet (`MessageActionSheet`): it rises from the bottom on the popover surface, with an optional
- * block above the rows (the quick reactions). A row closes the sheet, then runs.
+ * block above the rows (the quick reactions). A row closes the sheet, then runs once it has gone (a picker opened
+ * while it closes is dismissed with it on iOS).
  */
 export function ActionSheet({ visible, title, header, items, onClose }: { visible: boolean; title?: string; header?: ReactNode; items: readonly SheetItem[]; onClose: () => void }) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
+  const [action] = useState(sheetAction)
   return (
-    <BottomSheet visible={visible} onClose={onClose} className="bg-popover rounded-t-[12px] border-t border-border p-2" style={{ paddingBottom: Math.max(8, insets.bottom) }}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={action.closed} className="bg-popover rounded-t-[12px] border-t border-border p-2" style={{ paddingBottom: Math.max(8, insets.bottom) }}>
       {title ? (
         <Text numberOfLines={1} className="font-noto-semibold text-[13px] px-3 pt-1 pb-2 text-muted-foreground">
           {title}
@@ -41,8 +44,8 @@ export function ActionSheet({ visible, title, header, items, onClose }: { visibl
               accessibilityState={{ disabled: item.disabled, selected: item.selected }}
               disabled={item.disabled}
               onPress={() => {
+                action.hold(item.onPress)
                 onClose()
-                item.onPress()
               }}
               className={`h-11 flex-row items-center gap-3 px-3 rounded-md active:bg-muted ${item.disabled ? 'opacity-50' : 'opacity-100'}`}
             >
