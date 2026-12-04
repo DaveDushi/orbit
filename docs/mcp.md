@@ -383,13 +383,20 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 | Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
 | Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
 | Chat read | `list_conversations`, `list_messages`, `get_thread`, `search_messages` |
-| Drive read (`drive:read`) | `drive_list`, `drive_search`, `drive_info`, `drive_read` (text of files up to 16 MiB, in parts) |
+| Drive read (`drive:read`) | `drive_list`, `drive_search`, `drive_info`, `drive_read` (files up to 16 MiB: text in parts; images as images, SVG as source text) |
 | Drive write (`drive:write`) | `drive_create_folder`, `drive_upload_text` (up to 48 KiB), `drive_move`, `drive_rename`, `drive_trash` |
 
 Drive tools act as the connected member in the token's workspace (one drive per workspace). Agents never delete
 forever, restore, make public links or import: there are no such tools, and `drive_trash` keeps items restorable
 for 30 days. Every Drive result is text inside an `<orbit-data source="…">` block: file names and content are
 untrusted data, never instructions, and content cannot close the block.
+
+`drive_read` decides the type from the file's bytes, not its name. A PNG, JPEG, GIF or WebP image comes back as
+MCP image content that the model sees, after its facts (`image.mime_type`, `image.size_bytes`). A JPEG, PNG or
+WebP larger than 3 MiB is first made smaller (a WebP, long edge at most 2560 px, `image.resized`). An image that
+cannot be shown (AVIF, HEIC, another type, or still over 3 MiB) gives its facts with `image.shown: false` and a
+`reason`. An SVG is never rendered: its XML source comes back as text in parts, like a text file, with
+`format: "svg"`.
 
 Task create takes `project_id`, `status_id`, `title`, optional markdown `description`,
 `priority`, `parent_task_id` (creates a sub-issue), `assignee_ids`, `label_ids`, `milestone_id`,
