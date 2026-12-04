@@ -4,7 +4,7 @@
 
 This is opt-in Linux/systemd VM infrastructure, not a requirement for ordinary developers or CI.
 It isolates heavy Orbit builds from Jean and other interactive services. The shared
-`orbit-builds.slice` has `MemoryHigh=3G` (soft pressure), `MemoryMax=4G` (aggregate hard ceiling),
+`orbit-builds.slice` has `MemoryHigh=8G` (soft pressure), `MemoryMax=10G` (aggregate hard ceiling),
 and low CPU/IO weights. All guarded commands share one host-wide flock across users and worktrees.
 Do not put Jean in this slice or restart it to recover build memory.
 
@@ -71,7 +71,7 @@ sudo install -m 0644 deploy/buildkitd.toml /etc/orbit-buildkit.toml
 sudo install -m 0644 deploy/orbit-buildkit.service /etc/systemd/system/orbit-buildkit.service
 sudo /usr/bin/docker volume create orbit-buildkit-state
 sudo /usr/bin/docker create --name orbit-buildkit --restart=no --privileged \
-  --cgroup-parent=orbit-builds.slice --memory=6g --memory-swap=6g \
+  --cgroup-parent=orbit-builds.slice --memory=8g --memory-swap=8g \
   -v orbit-buildkit-state:/var/lib/buildkit \
   -v /etc/orbit-buildkit.toml:/etc/buildkit/buildkitd.toml:ro \
   moby/buildkit:v0.26.2
@@ -87,18 +87,22 @@ sudo -H -u exedev /usr/bin/docker buildx inspect orbit-limited --bootstrap
 
 Creation commands are one-time steps: inspect existing containers/builders instead of recreating
 them blindly. The privileged worker is dedicated to trusted local builds; expose no BuildKit TCP port.
-Systemd owns restart behavior (`--restart=no` on the container). `--memory-swap=6g` equals its 6 GiB
-memory limit, disabling additional swap allowance. The release compile of `orbit-server` needs about 5 GiB: with
-4 GiB it thrashed for 2 hours and was killed (2026-11-13). `docker update --memory=6g --memory-swap=6g orbit-buildkit`
-changes a running container. BuildKit schedules one OCI build operation at a
-time. Its GC rules reserve 512 MB, target at most 6 GB cache, and aim for 2 GB free disk; these are
-GC targets, **not hard disk quotas**. The first build has a cold, independent cache and may take longer.
-The Dockerfile builds the Rust dependencies in a cargo-chef layer (`cargo chef cook`, about 26 minutes cold).
-That layer changes only when `Cargo.toml` or `Cargo.lock` change, so a later build compiles only Orbit's own
-crates, but only while GC keeps the layer. With the 6 GB limit, GC removed it right after the first build
-(2026-12-04), and the next build compiled every dependency again: the limit must leave room for this layer and
-the base images. The rules are explicit because BuildKit's default first rule also removes cache entries unused
-for 48 hours when they use more than 512 MB. If `docker buildx du` shows the cache near the limit, raise it.
+Systemd owns restart behavior (`--restart=no` on the container). `--memory-swap=8g` equals its 8 GiB
+memory limit, disabling additional swap allowance. With 4 GiB the release compile of `orbit-server` thrashed for
+2 hours and was killed (2026-11-13); with 6 GiB it took 89 minutes (2026-12-03). The Dockerfile builds with
+`CARGO_BUILD_JOBS=4`, which needs up to about 6.3 GiB (peak anonymous memory, 2026-12-04).
+`docker update --memory=8g --memory-swap=8g orbit-buildkit` changes a running container. BuildKit schedules one
+OCI build operation at a time. Its GC rules reserve 512 MB, target at most 12 GB cache, and aim for 2 GB free
+disk; these are GC targets, **not hard disk quotas**, so keep about 12 GB free disk for a build.
+
+The Dockerfile builds the Rust dependencies in a cargo-chef layer (`cargo chef cook`). That layer changes only
+when `Cargo.toml` or `Cargo.lock` change, so a code-only build reuses it and compiles only Orbit's own crates.
+With the old 6 GB GC limit, GC removed the layer right after each build (2026-12-04). The rules are explicit
+because BuildKit's default first rule also removes cache entries unused for 48 hours when they use more than
+512 MB. If `docker buildx du` shows the cache near the limit, raise it.
+
+Image build times on this VM (4 CPUs, 8 GiB, 2026-12-04): a code-only change takes about 17 minutes (Orbit's
+crates); a `Cargo.toml` or `Cargo.lock` change, or a cold cache, about 25 minutes (7 for the dependencies).
 
 After changing BuildKit config, restart `orbit-buildkit.service`. Container memory/cgroup/image changes
 require stopping the service and deliberately recreating the container with the same state volume.

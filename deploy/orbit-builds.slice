@@ -3,7 +3,7 @@ Description=Isolated Orbit build workers
 
 [Slice]
 MemoryAccounting=yes
-MemoryHigh=3G
-MemoryMax=4G
+MemoryHigh=8G
+MemoryMax=10G
 CPUWeight=20
 IOWeight=20

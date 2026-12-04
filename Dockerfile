@@ -20,7 +20,10 @@ RUN ORBIT_BUILD_REVISION=${ORBIT_BUILD_REVISION} bun run build
 # cargo-chef builds the Rust dependencies in their own layer. That layer changes only when
 # Cargo.toml or Cargo.lock change, so the layer cache (BuildKit on the VM, GitHub Actions) keeps it between builds.
 FROM lukemathwalker/cargo-chef:0.1.78-rust-1.97.1-alpine3.23 AS chef
-ENV CARGO_BUILD_JOBS=1
+# Four jobs also give rustc four LLVM threads for the big orbit-server crate. Without the cross-unit (thin local)
+# LTO the image build is about 20% faster. Peak memory on the 8 GiB build VM stays at about 6.3 GiB (2026-12-04).
+ENV CARGO_BUILD_JOBS=4 \
+    CARGO_PROFILE_RELEASE_LTO=off
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 
