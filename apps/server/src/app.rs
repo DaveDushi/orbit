@@ -408,6 +408,12 @@ impl App {
         )
         .with_mcp_origin(config.http.mcp_origin())
         .with_apps(apps.clone());
+        let webhooks = crate::webhooks::routes::WebhookState::new(
+            Arc::clone(&identity),
+            cookie_mode,
+            app_key,
+            config.environment == orbit_platform::EnvironmentMode::Development,
+        );
         let router = metrics.instrument(production_router(
             ApiRoutes {
                 billing: billing.clone(),
@@ -444,6 +450,7 @@ impl App {
                         database.clone(),
                         attachment_state.uploads.clone(),
                     )))
+                    .with_webhooks(webhooks.clone())
                     .with_uploads(attachment_state.uploads.clone()),
                 ),
                 oauth: crate::oauth::router(oauth),
@@ -544,12 +551,7 @@ impl App {
                     config.environment == orbit_platform::EnvironmentMode::Development,
                 ),
                 agent,
-                webhooks: crate::webhooks::routes::WebhookState::new(
-                    Arc::clone(&identity),
-                    cookie_mode,
-                    app_key,
-                    config.environment == orbit_platform::EnvironmentMode::Development,
-                ),
+                webhooks,
                 improvements: crate::improvements::ImprovementState::new(
                     Arc::clone(&identity),
                     cookie_mode,

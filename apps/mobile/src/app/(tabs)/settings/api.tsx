@@ -126,7 +126,8 @@ function ApiTokens() {
 }
 
 function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (secret: string) => void }) {
-  const { client, workspaceId } = useOrbit()
+  const { client, workspace, workspaceId } = useOrbit()
+  const canManageWebhooks = workspace.permissions.includes('integrations.manage')
   const queryClient = useQueryClient()
   const projects = useProjects()
   const create = useMutation({ mutationFn: (form: tokens.TokenForm) => tokens.createToken(client, workspaceId, form), onSettled: () => void queryClient.invalidateQueries({ queryKey: ['api-tokens', workspaceId] }) })
@@ -208,6 +209,14 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
             )
           })}
         </View>
+        {form.serviceAccount || !canManageWebhooks ? null : (
+          <CheckRow
+            label="Manage webhooks"
+            hint="REST API only: lists, creates, changes and deletes the workspace's outgoing webhooks. Works only while you are a workspace owner or admin, and not with a token limited to some projects."
+            checked={form.scopes.includes('webhooks:manage')}
+            onChange={(checked) => set({ scopes: checked ? [...form.scopes, 'webhooks:manage'] : form.scopes.filter((scope) => scope !== 'webhooks:manage') })}
+          />
+        )}
         {create.isError ? <Note error>The API token could not be created. {errorMessage(create.error)}</Note> : null}
       </View>
     </Dialog>

@@ -104,6 +104,7 @@ function CreateTokenDialog({ projects, projectsLoading, onClose, onCreated }: {
 }) {
   const { workspace } = useWorkspace()
   const createToken = useCreateApiToken(workspace.id)
+  const canManageWebhooks = useCan('integrations.manage')
   const [name, setName] = useState('')
   const [projectIds, setProjectIds] = useState<string[]>([])
   const [allProjects, setAllProjects] = useState(false)
@@ -165,6 +166,16 @@ function CreateTokenDialog({ projects, projectsLoading, onClose, onCreated }: {
         <div className="min-[900px]:col-span-2">
           <AccessPicker id="api-token-access" resources={tokenResources(serviceAccount, taskScope ? <ProjectPicker id="api-token-projects" projects={projects} selected={projectIds} onChange={setProjectIds} all={allProjects} onAllChange={setAllProjects} empty={projectsLoading ? 'Loading projects…' : projects.length ? undefined : 'This workspace has no active projects.'} /> : null)} scopes={scopes} onChange={setScopes} />
         </div>
+        {serviceAccount || !canManageWebhooks ? null : (
+          <FieldLabel className="min-[900px]:col-span-2">
+            <Field orientation="horizontal">
+              <Checkbox checked={scopes.includes('webhooks:manage')} onCheckedChange={(checked) => setScopes(checked ? [...scopes, 'webhooks:manage'] : scopes.filter((scope) => scope !== 'webhooks:manage'))} />
+              <FieldContent>
+                <FieldTitle className="gap-1.5">Manage webhooks <InfoTip text="REST API only: lists, creates, changes and deletes the workspace's outgoing webhooks. Works only while you are a workspace owner or admin, and not with a token limited to some projects." /></FieldTitle>
+              </FieldContent>
+            </Field>
+          </FieldLabel>
+        )}
         {createToken.isError ? <p className="m-0 text-destructive min-[900px]:col-span-2" role="alert">The API token could not be created.</p> : null}
         </FieldGrid>
       </form>

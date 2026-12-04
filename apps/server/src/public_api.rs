@@ -31,7 +31,7 @@ use crate::repositories::tasks::{
 };
 use crate::token_api::{
     AssigneeFilter, CycleRelative, CycleView, DOC_TOO_LARGE_DETAIL, DocMove, DocPatch,
-    DocVersionView, DocView, Me, MemberView, Named, NewDoc, NewTask, TaskPatch, TaskQuery,
+    DocVersionView, DocView, Me, MemberView, Named, NewComment, NewDoc, NewTask, TaskPatch, TaskQuery,
     TaskView, TokenApi, TokenApiError, parse_cycle_filter, parse_due_bound, parse_milestone_filter,
 };
 
@@ -41,6 +41,7 @@ pub const BASE_PATH: &str = "/api/public/v1";
 pub struct PublicApiState {
     tokens: Arc<ApiTokenRepository>,
     api: TokenApi,
+    webhooks: Option<crate::webhooks::routes::WebhookState>,
 }
 
 impl PublicApiState {
@@ -54,7 +55,15 @@ impl PublicApiState {
         Self {
             tokens,
             api: TokenApi::new(tasks).with_web_origin(web_origin),
+            webhooks: None,
         }
+    }
+
+    /// The web app's webhook management, for `webhooks:manage` tokens.
+    #[must_use]
+    pub fn with_webhooks(mut self, webhooks: crate::webhooks::routes::WebhookState) -> Self {
+        self.webhooks = Some(webhooks);
+        self
     }
 
     #[must_use]
@@ -218,6 +227,7 @@ pub fn router(state: PublicApiState) -> Router {
         .merge(notifications::routes())
         .merge(views::routes())
         .merge(fields::routes())
+        .merge(webhooks::routes(state.webhooks.clone()))
         .merge(files::routes(&state))
         .merge(creates);
     let routes = Router::new()
@@ -997,6 +1007,12 @@ fn default_priority() -> String {
 struct UpdateTaskBody {
     /// The `version` that you read: an opaque number below 2^53. Compare it for equality only.
     expected_version: u64,
+    /// Moves the task to another approved project. `status_id`, if sent, must be a status of
+    /// that project; without it the task takes the status with the same name and category, else
+    /// one of the same category. Labels and the milestone move to the ones with the same name,
+    /// and the cycle is cleared.
+    #[schema(value_type = Option<String>)]
+    project_id: Option<Id>,
     /// 1 to 500 characters.
     title: Option<String>,
     /// Markdown, up to 50,000 bytes.
@@ -1068,6 +1084,15 @@ struct CreateProjectBody {
 struct CommentBody {
     /// Markdown, 1 to 100,000 bytes in UTF-8, not only spaces.
     body: String,
+    /// A comment of the same task: the new comment is its reply.
+    #[schema(value_type = Option<String>)]
+    parent_id: Option<Id>,
+    /// Members to notify of the comment (user IDs from `GET /members`, no duplicates). Members
+    /// who cannot see the task are skipped. Write `@Display Name` in `body` to show the mention.
+    /// Refused for service accounts, which notify nobody.
+    #[serde(default)]
+    #[schema(value_type = Vec<String>)]
+    mentioned_user_ids: Vec<Id>,
 }
 
 /// Without `parent_id`, `teamspace_id` or `private`, the doc goes to the root of the default
@@ -1210,6 +1235,7 @@ pub(crate) mod setup;
 pub(crate) mod time_entries;
 pub(crate) mod trash;
 pub(crate) mod views;
+pub(crate) mod webhooks;
 
 #[utoipa::path(
     get,
@@ -1628,6 +1654,7 @@ async fn update_task(
             .authorize(&ctx.principal, ApiTokenScope::TasksWrite, &ctx.request_id)
             .await?;
         let patch = TaskPatch {
+            project_id: body.project_id,
             title: body.title,
             description: body.description,
             status_id: body.status_id,
@@ -2003,7 +2030,12 @@ async fn create_comment(
             .api
             .authorize(&ctx.principal, ApiTokenScope::TasksWrite, &ctx.request_id)
             .await?;
-        api.create_comment(&task, body.body)
+        let comment = NewComment {
+            body: body.body,
+            parent_id: body.parent_id,
+            mentioned_user_ids: body.mentioned_user_ids,
+        };
+        api.create_comment(&task, comment)
             .await
             .map(CommentOut::from)
     }

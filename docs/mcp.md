@@ -249,10 +249,14 @@ scripts, CI jobs and the Orbit CLI. That API serves tasks, docs and chat reads. 
 | `list_views`, `get_view`, `create_view`, `update_view`, `delete_view` | `view_id`, `expected_version`, `name`, `visibility`, `state`, … | Saved task views. |
 | `set_view_favorite`, `reorder_view_favorites` | `view_id`, `favorite`; `view_ids` | The person's favorites. |
 | `list_task_attachments`, `download_task_attachment`, `upload_task_attachment`, `delete_task_attachment` | `task_id`, optional `comment_id`; `attachment_id`; `filename` and `content_base64` | The files of a task or of one of its comments. |
+| `update_time_entry` | Required `entry_id` (from `list_time_entries`); optional `expected_version`, `minutes`, `worked_on`, `note`, `billable`, `user_id` | The entry with its new `version`. Your own entry, or any entry with the `time.manage` permission. A missing field keeps its value; with `expected_version`, a changed entry is refused. |
+| `delete_time_entry` | Required `entry_id` | `{"deleted": true}`. Needs `tasks:manage`. Your own entry, or any entry with the `time.manage` permission. |
 | `list_task_fields` | Optional `project_id` | With `project_id`, the custom fields that the approved project shows, in its order; without it, the workspace's whole field gallery by name. Each field: `id`, `name`, `kind`, `options` (`id`, `name`, `color`), `project_count`, `can_manage`, `version`. |
 | `get_task_field_values` | Required `task_id` | The task's custom field values: `field_id`, `name`, `kind`, `value`, and `option_names` for `select` and `multi_select`. Fields without a value are left out. |
 | `set_task_field_value` | Required `task_id`, `field_id`, `value` | Sets or clears (`null`) the value of a field that the task's project shows. Returns the values as `get_task_field_values` does. |
 | `create_task_field` | Required `name`, `kind`; optional `options` (`name`, `color`) | The new gallery field. No project shows it until `set_project_task_fields` adds it. |
+| `update_task_field` | Required `field_id`, `expected_version`; optional `name`, `options` (`id`, `name`, `color`) | The field. `options` replaces every option: send an option's `id` to keep it and the values that use it. Needs an all-projects connection, and the field's creator or a workspace owner or admin. |
+| `delete_task_field` | Required `field_id`, `expected_version` | `{"deleted": true}`. The field leaves every project and every task's value of it is deleted. Same rules as `update_task_field`. |
 | `set_project_task_fields` | Required `project_id`, `field_ids` | The project's fields, in the new order. A field left out leaves the project; its tasks keep their values. Needs a member who may manage the project. |
 | `get_me` | Optional `workspace_id` | The connection: its user (`null` for a service account), workspace, scopes and approved project IDs, and `workspaces`: every workspace it covers with its own scopes and project IDs. Needs no permission. |
 
@@ -280,10 +284,9 @@ and `url` (`http` or `https`), a JSON number for `number`, `YYYY-MM-DD` for `dat
 `multi_select`, and `true` for `checkbox`. `null`, `""`, `false` and `[]` clear the value. A value
 that does not fit the kind, or a field that the task's project does not show, is an invalid-argument
 error. A connection limited to some projects lists the whole gallery, as every member but a guest
-sees it, but `project_count` counts only its approved projects. Renaming a field, changing its
-options and deleting it are not tools: they change or delete the values of every project that shows
-the field. Use the web app or the [REST API](public-api.md#custom-task-fields) with a token for all
-projects.
+sees it, but `project_count` counts only its approved projects. `update_task_field` and
+`delete_task_field` change or delete the values of every project that shows the field, so they
+need a connection for all projects, as in the [REST API](public-api.md#custom-task-fields).
 
 Task results include title, description, project/status IDs, priority,
 assignee/label IDs, due dates, `milestone_id`, `cycle_id`, `estimate` (points, or `null`),
@@ -393,10 +396,10 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 | Permission | Tools |
 | --- | --- |
 | Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment`, `list_task_fields`, `get_task_field_values` |
-| Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment`, `create_task_field`, `set_project_task_fields`, `set_task_field_value` |
-| Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view` |
+| Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment`, `create_task_field`, `set_project_task_fields`, `set_task_field_value`, `update_time_entry`, `update_task_field` |
+| Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view`, `delete_time_entry`, `delete_task_field` |
 | None | `get_me` |
-| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
+| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `get_database_view`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
 | Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
 | Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
 | Chat read | `list_conversations`, `list_messages`, `get_thread`, `search_messages` |
@@ -420,9 +423,14 @@ Task create takes `project_id`, `status_id`, `title`, optional markdown `descrip
 `cycle_id`, `estimate` (0 to 1000 points), `due_at` (the deadline: `YYYY-MM-DD`, stored at noon UTC, or an RFC 3339
 time) and `due_start_at` (makes it a range). The milestone and the cycle must be in the task's
 project. Task update takes `task_id`, `expected_version`, and optional title, description, status,
-priority, `assignee_ids`, `label_ids`, `milestone_id`, `cycle_id`, `estimate` or `parent_task_id`:
+priority, `project_id`, `assignee_ids`, `label_ids`, `milestone_id`, `cycle_id`, `estimate` or `parent_task_id`:
 a task ID or identifier moves the task under that task, and `null` detaches it. `null` also clears
 the milestone, the cycle, the estimate or a date.
+`project_id` moves the task to another approved project, as the web app does: a `status_id` that
+you send must be a status of that project; without one, the task takes the status with the same
+name and category, else one of the same category. Labels and the milestone move to the ones with
+the same name, and the cycle is cleared. A project that the connection is not approved for is
+refused like a missing one.
 `assignee_ids` replaces the whole list with member user IDs from `list_members` or `get_me`, and
 `[]` unassigns everyone; to claim a task, send the current list plus your own `get_me` user ID.
 `label_ids` replaces the whole list with label IDs of the task's project from `list_labels`, and
@@ -432,7 +440,11 @@ consent, or when you create the token): a connection for chosen projects could n
 project. `key` is the identifier prefix (1 to 20 letters, digits or underscores, unique in the
 workspace).
 `create_comment` takes `task_id` and a Markdown `body` and writes as the connection's user (or
-its service account). A task
+its service account). `parent_id` (a comment of the same task, from `list_comments`) makes it a
+reply. `mentioned_user_ids` (member user IDs from `list_members`) notifies those members, as an
+`@` mention in the web app does; members who cannot see the task are skipped. Write `@Display
+Name` in `body` to show the mention. Service accounts notify nobody, so they cannot send
+`mentioned_user_ids`. A task
 cannot become a sub-issue of itself or of its own sub-issues. Delete takes `task_id` and `expected_version` and moves the task subtree
 to the trash for 30 days. With `permanent: true` it deletes the subtree forever instead, with
 its comments and attachments; this cannot be undone. It also works for a task that is
@@ -444,8 +456,9 @@ identifier is an invalid-params error. Task writes require
 approval for every project in the related parent/sub-issue tree, since task automations can
 change related tasks. Task tools return a projection that excludes references outside grants.
 Doc create takes optional `title`, Markdown `markdown`, and a place: `parent_id`, or for a
-root doc `teamspace_id` or `private: true` (omitted: the default teamspace). Doc update takes
-`page_id`, `expected_version`, and optional `title` or `markdown`. `markdown` is the whole new content: send the Markdown that `get_doc` returned, with your
+root doc `teamspace_id` or `private: true` (omitted: the default teamspace), and an optional
+`icon` (an emoji or short text, up to 64 characters). Doc update takes `page_id`,
+`expected_version`, and optional `title`, `icon` (`null` clears it) or `markdown`. `markdown` is the whole new content: send the Markdown that `get_doc` returned, with your
 edits. Only what you change changes, also in open editors. An update that changes nothing
 keeps the doc's version. Unchanged blocks keep their colors,
 comments and other settings, and edited blocks keep their settings and kind. New blocks get only
@@ -512,7 +525,7 @@ with its values; the title property cannot be deleted or change its type.
 `create_database` takes optional `title`, `icon`, `parent_id`, `teamspace_id` or `private`, `properties`
 (`{name, type, config}` after the title property "Name") and `views`, and writes the database in one
 step. A view is `{name, type, filter, sorts, columns, group_by}` with property and option names, as
-in `query_database`. `list_database_views`, `create_database_view`, `update_database_view` and
+in `query_database`. `list_database_views`, `get_database_view` (one view, by `view_id`), `create_database_view`, `update_database_view` and
 `delete_database_view` work on a database's views, or on a linked view block's views with `link_id`.
 `update_database_view` replaces only the fields you send. `create_database_link` takes
 `database_id` and `host_page_id` and shows the database in that doc as a linked view block at the

@@ -704,6 +704,14 @@ impl TaskRepository {
         .await?;
         Ok(())
     }
+    /// A project move must land in one of the token's projects too.
+    fn check_target_grant(&self, changes: &TaskChanges) -> Result<(), TaskError> {
+        match (&self.project_grant, changes.project_id) {
+            (Some(grant), Some(target)) if !grant.contains(&target) => Err(TaskError::NotFound),
+            _ => Ok(()),
+        }
+    }
+
     /// Refuses a task whose tree (its parents and sub-issues, at any depth) is not wholly in the
     /// granted projects: task automations change related tasks. One query for all `tasks`.
     async fn check_project_grant(
@@ -2804,6 +2812,7 @@ impl TaskRepository {
         let scope = ProjectScope::of(&require_access_tx(&mut tx, workspace_id, actor_id).await?);
         self.check_project_grant(&mut tx, workspace_id, &[update.id])
             .await?;
+        self.check_target_grant(&update.changes)?;
         // A new parent joins its tree to the task's tree.
         if let Some(Some(parent_id)) = update.changes.parent_task_id {
             self.check_project_grant(&mut tx, workspace_id, &[parent_id])
@@ -2935,6 +2944,8 @@ impl TaskRepository {
         // every write, so its result never depends on the order of the items.
         let mut snapshots = Vec::with_capacity(updates.len());
         for update in updates {
+            // a project move lands in one of the token's projects too
+            self.check_target_grant(&update.changes)?;
             let before = sub_issues::snapshot_in_tx(&mut tx, update.id).await?;
             let task_before = task_in_tx(&mut tx, scope, workspace_id, update.id, false).await?;
             let update = &TaskUpdate {

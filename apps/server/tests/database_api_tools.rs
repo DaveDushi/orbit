@@ -458,7 +458,12 @@ async fn each_tool_and_endpoint_needs_its_docs_scope() {
     );
     assert_eq!(
         listed(&f.rpc(&read, "tools/list", json!({})).await),
-        ["get_database", "query_database", "list_database_views"]
+        [
+            "get_database",
+            "query_database",
+            "list_database_views",
+            "get_database_view"
+        ]
     );
     assert_eq!(
         listed(&f.rpc(&write, "tools/list", json!({})).await),
@@ -471,6 +476,7 @@ async fn each_tool_and_endpoint_needs_its_docs_scope() {
             "update_database_property",
             "create_database",
             "list_database_views",
+            "get_database_view",
             "create_database_view",
             "update_database_view",
             "create_database_link"
@@ -1553,6 +1559,15 @@ async fn an_agent_sets_up_recipes_with_filtered_views_and_embeds_it_in_a_doc() {
         renamed["filter"]["children"][0]["value"],
         json!(["Dessert"])
     );
+    // The MCP tool reads the same view as GET.
+    let got = f
+        .tool(
+            &read,
+            "get_database_view",
+            json!({"database_id": db, "view_id": dessert["id"]}),
+        )
+        .await;
+    assert_eq!(got["result"]["structuredContent"], renamed, "{got}");
     let (status, _) = f
         .api(&read, "PATCH", &path, Some(json!({"name": "No"})))
         .await;

@@ -483,6 +483,17 @@ pub struct NewTask {
     pub estimate: Option<i64>,
 }
 
+#[derive(Debug)]
+pub struct NewComment {
+    /// Markdown.
+    pub body: String,
+    /// A comment of the same task: the new comment is its reply.
+    pub parent_id: Option<Id>,
+    /// Members to notify, as the web app's `@` mentions do; those who cannot see the task are
+    /// skipped. Not for a service account, whose writes notify nobody.
+    pub mentioned_user_ids: Vec<Id>,
+}
+
 /// A doc with its content also as Markdown, the format that doc writes take. `version` is the
 /// page's [`revision`], so it changes with co-edits too.
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -599,6 +610,8 @@ pub struct DocPatch {
 
 #[derive(Debug, Default)]
 pub struct TaskPatch {
+    /// Moves the task to this approved project; the status maps as in the web app.
+    pub project_id: Option<Id>,
     pub title: Option<String>,
     pub description: Option<String>,
     pub status_id: Option<Id>,
@@ -1266,6 +1279,7 @@ impl Authorized<'_> {
                     id,
                     expected_version,
                     changes: TaskChanges {
+                        project_id: patch.project_id,
                         title: patch.title,
                         description: patch.description,
                         status_id: patch.status_id,
@@ -1390,10 +1404,16 @@ impl Authorized<'_> {
             .await?)
     }
 
-    pub async fn create_comment(&self, task_ref: &str, body: String) -> Result<CommentRecord> {
+    pub async fn create_comment(&self, task_ref: &str, comment: NewComment) -> Result<CommentRecord> {
         self.need(ApiTokenScope::TasksWrite)?;
+        let body = comment.body;
         if body.trim().is_empty() || body.chars().count() > 100_000 || body.len() > 100_000 {
             return Err(TokenApiError::Invalid("Invalid comment body"));
+        }
+        if !comment.mentioned_user_ids.is_empty() && self.principal.service_account.is_some() {
+            return Err(TokenApiError::Invalid(
+                "mentioned_user_ids needs a personal token: a service account notifies nobody",
+            ));
         }
         let p = self.principal;
         let id = self.task_id(task_ref).await?;
@@ -1403,10 +1423,10 @@ impl Authorized<'_> {
                 p.workspace_id,
                 id,
                 p.actor_id,
-                None,
+                comment.parent_id,
                 CommentContent::Markdown {
                     body,
-                    mentioned_user_ids: Vec::new(),
+                    mentioned_user_ids: comment.mentioned_user_ids,
                 },
                 self.request_id,
                 TimestampMillis::now(),

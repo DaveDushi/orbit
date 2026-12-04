@@ -28,11 +28,11 @@ use tower::ServiceExt;
 
 const ORIGIN: &str = "https://orbit.test";
 use ApiTokenScope::{
-    ChatRead, DocsManage, DocsRead, DocsWrite, TasksManage, TasksRead, TasksWrite,
+    ChatRead, DocsManage, DocsRead, DocsWrite, TasksManage, TasksRead, TasksWrite, WebhooksManage,
 };
 
 /// Every scope a person's token can have here (Drive has its own tests).
-const ALL: [ApiTokenScope; 7] = [
+const ALL: [ApiTokenScope; 8] = [
     TasksRead,
     TasksWrite,
     TasksManage,
@@ -40,6 +40,7 @@ const ALL: [ApiTokenScope; 7] = [
     DocsWrite,
     DocsManage,
     ChatRead,
+    WebhooksManage,
 ];
 
 struct Fixture {
@@ -138,7 +139,13 @@ impl Fixture {
             PublicApiState::new(Arc::new(tokens.clone()), Arc::new(tasks.clone()), ORIGIN)
                 .with_pages(Arc::clone(&pages))
                 .with_chat(chat)
-                .with_uploads(uploads),
+                .with_uploads(uploads)
+                .with_webhooks(orbit_server::webhooks::routes::WebhookState::new(
+                    Arc::new(identity.clone()),
+                    orbit_server::auth_routes::CookieMode::secure(),
+                    Some([7; 32]),
+                    false,
+                )),
         )
         .layer(layer());
         let mut fixture = Self {
@@ -528,6 +535,8 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("set_task_field_value", write),
         ("create_task_field", write),
         ("set_project_task_fields", destroy),
+        ("update_task_field", destroy),
+        ("update_time_entry", write),
     ] {
         all.push((name, Some(TasksWrite), kind));
     }
@@ -545,6 +554,8 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         ("delete_project", destroy),
         ("restore_project", write),
         ("delete_view", destroy),
+        ("delete_task_field", destroy),
+        ("delete_time_entry", destroy),
     ] {
         all.push((name, Some(TasksManage), kind));
     }
@@ -563,6 +574,7 @@ fn tool_matrix() -> Vec<(&'static str, Option<ApiTokenScope>, &'static str)> {
         "get_database",
         "query_database",
         "list_database_views",
+        "get_database_view",
     ] {
         all.push((name, Some(DocsRead), read));
     }
@@ -779,6 +791,19 @@ fn rest_matrix() -> BTreeMap<&'static str, Option<ApiTokenScope>> {
                 "public_list_messages",
                 "public_get_thread",
                 "public_search_messages",
+            ],
+        ),
+        (
+            WebhooksManage,
+            vec![
+                "public_list_webhooks",
+                "public_create_webhook",
+                "public_get_webhook",
+                "public_update_webhook",
+                "public_delete_webhook",
+                "public_rotate_webhook_secret",
+                "public_list_webhook_deliveries",
+                "public_retry_webhook_delivery",
             ],
         ),
     ] {

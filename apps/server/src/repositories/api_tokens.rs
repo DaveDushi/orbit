@@ -41,7 +41,8 @@ pub struct IssuedApiToken {
 }
 
 /// What a credential may do. API tokens and OAuth grants use the same names; `tasks:write`
-/// includes `tasks:read`, and `docs:write` includes `docs:read`.
+/// includes `tasks:read`, and `docs:write` includes `docs:read`. `webhooks:manage` is for
+/// personal tokens only.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, ToSchema)]
 pub enum ApiTokenScope {
     #[serde(rename = "tasks:read")]
@@ -68,10 +69,14 @@ pub enum ApiTokenScope {
     /// Drive writes (`drive:write`): folders, text files, move, rename, trash. Never permanent delete.
     #[serde(rename = "drive:write")]
     DriveWrite,
+    /// Manage the workspace's outgoing webhooks (public REST API only). The creator must keep
+    /// `integrations.manage` (owners and admins).
+    #[serde(rename = "webhooks:manage")]
+    WebhooksManage,
 }
 
 impl ApiTokenScope {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::TasksRead,
         Self::TasksWrite,
         Self::TasksManage,
@@ -81,6 +86,7 @@ impl ApiTokenScope {
         Self::ChatRead,
         Self::DriveRead,
         Self::DriveWrite,
+        Self::WebhooksManage,
     ];
 
     #[must_use]
@@ -95,6 +101,7 @@ impl ApiTokenScope {
             Self::ChatRead => "chat:read",
             Self::DriveRead => "drive:read",
             Self::DriveWrite => "drive:write",
+            Self::WebhooksManage => "webhooks:manage",
         }
     }
 
@@ -269,6 +276,7 @@ impl ApiTokenRepository {
                     | ApiTokenScope::ChatRead
                     | ApiTokenScope::DriveRead
                     | ApiTokenScope::DriveWrite
+                    | ApiTokenScope::WebhooksManage
             )
         });
         // Projects only limit task access, so a token without a task scope stores none, and an
@@ -287,6 +295,15 @@ impl ApiTokenRepository {
         }
         let mut transaction = self.database.immediate_transaction().await?;
         require_manager_in(&mut transaction, workspace_id, actor_id).await?;
+        // Webhook URLs receive task data, so the creator must manage integrations too.
+        if scopes.contains(&ApiTokenScope::WebhooksManage) {
+            let actor = membership::actor(&mut *transaction, workspace_id, actor_id)
+                .await?
+                .ok_or(ApiTokenError::NotFound)?;
+            if !actor.can(Permission::IntegrationsManage) {
+                return Err(ApiTokenError::Forbidden);
+            }
+        }
         if grants_tasks && !all_projects && project_ids.is_empty() {
             return Err(ApiTokenError::NotFound);
         }

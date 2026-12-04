@@ -66,7 +66,8 @@ service-account token shows the service account as the actor.
 
 API tokens and MCP OAuth connections use the same scopes. In
 **Settings → API & MCP**, set the access for each resource to **No access**,
-**Read**, **Write** or **Manage** (tasks and docs).
+**Read**, **Write** or **Manage** (tasks and docs). API tokens also have a
+webhook scope (`webhooks:manage`), which MCP does not use.
 
 | Scope | Access in **Settings → API & MCP** | Public API endpoints |
 | --- | --- | --- |
@@ -76,6 +77,7 @@ API tokens and MCP OAuth connections use the same scopes. In
 | `docs:read` | Docs: **Read** | `GET` docs, databases (also `POST /docs/{page_id}/database/query`), search, recent, favorites, versions, comments, files, teamspaces and the doc trash |
 | `docs:write` | Docs: **Write** | Create, update, move, trash, restore and copy docs, databases, their rows, properties and views, restore a version, comments and threads, favorites, uploads |
 | `docs:manage` | Docs: **Manage** | Doc locks; deletes of doc comments and threads, and of database properties, views and linked views. Over MCP, also moving and trashing docs |
+| `webhooks:manage` | **Manage webhooks** | The workspace's outgoing webhooks: `GET`, `POST`, `PATCH` and `DELETE` under `/webhooks`, rotate a secret, list and retry deliveries. Personal tokens of owners and admins (`integrations.manage`) only, and not with a token limited to some projects |
 | `chat:read` | Chat: **Read** | `GET` conversations, messages, threads and search. A bot that reads and writes one channel uses a [chat webhook with events](chat-webhooks.md#events). |
 
 `tasks:manage` needs `tasks:write`, and `docs:manage` needs `docs:write` (`422` otherwise). A token from before these
@@ -300,10 +302,15 @@ curl -sS "$ORBIT_WS/tasks" -H "Authorization: Bearer $ORBIT_TOKEN" \
 
 `PATCH /workspaces/{workspace_id}/tasks/{task}`. Scope: `tasks:write`. Response: `200` with the task. Body:
 `expected_version` (required, the `version` that you read), and the optional
-`title`, `description`, `status_id`, `priority`, `assignee_ids`, `label_ids`,
+`project_id`, `title`, `description`, `status_id`, `priority`, `assignee_ids`, `label_ids`,
 `due_start_at`, `due_at`, `milestone_id`, `cycle_id`, `estimate` and `parent_task_id`. A list
-replaces the old list. A missing field keeps its value, `null` clears a due date, the milestone,
-the cycle or the estimate, and `parent_task_id: null` detaches the task from its
+replaces the old list. `project_id` moves the task to another approved project, as the web app
+does: a `status_id` that you send must be a status of that project; without one, the task takes
+the status with the same name and category, else one of the same category. Labels and the
+milestone move to the ones with the same name, and the cycle is cleared. A move into a project
+that the token is not approved for answers `404`. A missing field keeps its value, `null` clears
+a due date, the milestone, the cycle or the estimate, and `parent_task_id: null` detaches the
+task from its
 parent (a new parent is a task UUID or an identifier such as `ENG-12`). A new parent and all the tasks related to it must be in approved projects. If the task changed after you read it, the
 response is `409`. This includes edits that people make to the description in
 the editor. Read the task again, then try again. All the tasks in the
@@ -463,14 +470,32 @@ curl -sS "$ORBIT_WS/tasks/ENG-12/comments" -H "Authorization: Bearer $ORBIT_TOKE
 ```
 
 `POST /workspaces/{workspace_id}/tasks/{task}/comments`. Scope: `tasks:write`.
-Body: `{"body": "Markdown"}` (1 to 100,000 bytes in UTF-8, not only spaces). Response: `201` with
-the comment. The author is the token's creator, or for a service-account token
-the service account.
+Body: `{"body": "Markdown", "parent_id"?: "…", "mentioned_user_ids"?: ["…"]}` (1 to 100,000
+bytes in UTF-8, not only spaces). `parent_id` is a comment of the same task: the new comment is
+its reply. `mentioned_user_ids` notifies these members (user IDs from `GET /members`, no
+duplicates), as an `@` mention in the web app does. A member who cannot see the task is skipped;
+an ID of someone who is not an active member answers `422`. Write `@Display Name` in `body` to
+show the mention: it becomes a mention when exactly one member has that name. Service-account tokens
+notify nobody, so they get `400 invalid_request` for `mentioned_user_ids`.
+Response: `201` with the comment. The author is the token's creator, or for a service-account
+token the service account.
 
 ```bash
 curl -sS "$ORBIT_WS/tasks/ENG-12/comments" -H "Authorization: Bearer $ORBIT_TOKEN" \
   -H 'Content-Type: application/json' -d '{"body":"Deployed in build 512."}'
 ```
+
+### Outgoing webhooks
+
+A personal token with `webhooks:manage` manages the workspace's outgoing webhooks, as
+**Settings → Webhooks** does: `GET /webhooks`, `POST /webhooks`, `GET`, `PATCH` and
+`DELETE /webhooks/{webhook_id}`, `POST /webhooks/{webhook_id}/rotate-secret`,
+`GET /webhooks/{webhook_id}/deliveries` and
+`POST /webhooks/{webhook_id}/deliveries/{delivery_id}/retry`. The token's creator must still be a
+workspace owner or admin (`integrations.manage`) at each request (`403
+webhook_manager_required`), and a webhook covers only projects that the creator sees. Service
+accounts and tokens limited to some projects get `403 insufficient_scope`. Bodies, answers and
+the signed deliveries are described in [Outgoing webhooks](webhooks.md).
 
 ### Docs
 
@@ -821,6 +846,40 @@ may manage the project (an owner, an admin, or `projects.manage` for it, see Set
 A bulk update or reorder takes up to 100 items and writes all of them or none. A token for chosen projects cannot use
 the project trash or workspace views. Downloads have the detected type, `Content-Disposition` and `nosniff`. There are
 no endpoints for project members, private projects, teamspace changes, or deleting docs, projects or the trash forever.
+
+### Webhooks
+
+The workspace's outgoing webhooks, as in **Settings → Webhooks**. Scope: `webhooks:manage`, on a
+personal token whose creator is a workspace owner or administrator when the call runs (`403
+webhook_manager_required` otherwise). These endpoints run the web app's handlers, so their errors
+use its codes: `422 validation_failed` names the invalid field in `detail` (`name`, `url`,
+`event_types`, `project_ids`), and `404 webhook_not_found` covers an unknown webhook or delivery. The
+events, their payloads and how to verify the signature are in [Outgoing webhooks](webhooks.md).
+
+- `GET /workspaces/{workspace_id}/webhooks` lists the subscriptions, oldest first.
+- `POST /workspaces/{workspace_id}/webhooks` creates one. Body: `name` (1 to 100 characters),
+  `url` (a public `https` URL; addresses of private networks are refused), `event_types` (at
+  least one of `task.created`, `task.updated`, `task.deleted`), `project_ids` (1 to 200 live
+  projects of the workspace) and `enabled` (default `true`). Answers `201` with the subscription
+  and its `signing_secret` (`whsec_…`), which Orbit shows only this once.
+- `GET /workspaces/{workspace_id}/webhooks/{webhook_id}` returns one subscription.
+- `PATCH /workspaces/{workspace_id}/webhooks/{webhook_id}` changes it. A missing field keeps its
+  value. Turning it off cancels its pending deliveries.
+- `DELETE /workspaces/{workspace_id}/webhooks/{webhook_id}` deletes it with its deliveries.
+  Answers `204`.
+- `POST /workspaces/{workspace_id}/webhooks/{webhook_id}/rotate-secret` replaces the signing
+  secret and answers `{signing_secret}`. Deliveries sent from now on, retries included, use it.
+- `GET /workspaces/{workspace_id}/webhooks/{webhook_id}/deliveries` lists the newest 50
+  deliveries. Finished ones are kept for 30 days.
+- `POST /workspaces/{workspace_id}/webhooks/{webhook_id}/deliveries/{delivery_id}/retry` sends a
+  failed or cancelled delivery again, with the same body and `webhook-id`. A pending or delivered
+  one answers `409 webhook_delivery_not_retryable`.
+
+```bash
+curl -sS -X POST "$ORBIT_WS/webhooks" -H "Authorization: Bearer $ORBIT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"CI\",\"url\":\"https://hooks.example.com/orbit\",\"event_types\":[\"task.created\"],\"project_ids\":[\"$PROJECT_ID\"]}"
+```
 
 ### Discord integration
 
