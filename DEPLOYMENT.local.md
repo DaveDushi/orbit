@@ -286,6 +286,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 4, 2026 iPhone build 24: API & MCP page, task fields, webhooks, time tracking, workspace switch and upload fixes (TestFlight internal; server b8e6e32)
+
+Built from `main` at `edd8b0f0` (= the b8e6e32 deployment below plus its record commit, docs only) after that deploy was
+verified (the user said yes to build 24 on 2026-12-04). It brings: the iPhone freeze after a workspace switch from the drawer
+(nested sheet Modals), attaching photos and files in chat (the picker opens after the sheet has gone), agent card table
+widths, Settings → API & MCP (old API tokens link redirects), Settings → Task fields, project Fields, task field values,
+Settings → Webhooks, and time tracking on tasks (server since aba34a8). Mobile checks are in the batch 1204 section (mobile
+`tsc` clean, `bun test src` 415 pass, iOS `expo export` ok). No new native module; `app.json`/`eas.json`/entitlements
+unchanged since build 23, so `eas build --non-interactive --no-wait` from the main checkout. EAS usage before the build: Free
+plan, 1 of 15 iOS builds this month, no overage; after: 2 of 15, 0 cost.
+
+EAS build `0f8c45c1-1514-4d71-9b3d-8a3060f4a7f1`, build number 24 (version 1.0.0, commit `edd8b0f0`, ~7 min).
+Submission `c5372dbb-6506-4aa2-9377-7254f238bdb7` with the App Manager ASC key (~22 min in the submission queue;
+eas.json changed only for the run and restored; the temporary `AuthKey.p8` deleted). ASC build
+`fc68dd21-73c7-47b2-8408-bb49c7edb7e1`: `VALID` ~2 min after the submission, internal state `IN_BETA_TESTING`, external
+`READY_FOR_BETA_SUBMISSION` (not submitted, not in the external group). Scripts and logs: `/root/ops/iphone-build24/`.
+
 ### December 4, 2026 upgrade: batch 1204: API & MCP page, custom task fields, webhooks, Drive images for agents, iPhone fixes, cargo-chef image build (4 migrations)
 
 `main` from `98c6f273` (tag `pre-batch-1204-merge`; production `aba34a89` + 1 docs commit) to `b8e6e32f` (standing approval of
@@ -361,7 +378,7 @@ fields) and Settings → Webhooks (Add webhook; nothing created) render; GEN-20'
 `GET …/time-entries` 200 (no time is logged on production, so there was no logged time to see), `GET` task-fields, project fields, task
 fields and webhooks 200 (empty). 0 console errors. Latency (median of 15 GETs each through the hop, `auth/me`, projects, 50 tasks, one
 task): before on aba34a8 48.2 / 48.6 / 55.9 / 51.3 ms, after 48.0 / 48.4 / 55.5 / 48.0 ms: no slowdown from `lto=off` seen. Screenshots:
-`/root/.local/share/com.jean.desktop/pasted-images/batch-1204-deploy/`. `vm-health`: nginx WARN = the switch window (24 connection-refused lines 21:32:57-21:33:46, 0 other,
+`/root/.local/share/com.jean.desktop/pasted-images/batch-1204-deploy/`. `vm-health`: nginx WARN = the switch window (24 connection-refused lines 21:32:57-21:33:46, 0 other
 lines, 0 5xx), the known `r2-backup` FAIL, `script-login` = the temporary sessions (all revoked), `git-owner` = 337 older root files in
 `.git` (mine chowned back), docker WARN = `dri-s3` of the drive-read-images session. Not done: a webhook or field created on production
 (writes), MCP on production itself (checked on the copy), the iPhone app (comes with build 24).
