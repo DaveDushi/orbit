@@ -52,6 +52,7 @@ mod plan;
 mod projects;
 mod relations;
 mod setup;
+mod time_entries;
 mod trash;
 mod views;
 

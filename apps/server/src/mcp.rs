@@ -46,6 +46,7 @@ mod notifications;
 mod plan;
 mod projects;
 mod setup;
+mod time;
 mod trash;
 mod views;
 
@@ -417,6 +418,7 @@ fn agent_allowed(name: &str) -> bool {
                 | "list_cycles"
                 | "list_members"
                 | "list_comments"
+                | "list_time_entries"
                 | "list_docs"
                 | "get_doc"
                 | "search_docs"
@@ -440,6 +442,7 @@ fn agent_write(name: &str) -> bool {
         "create_task"
             | "update_task"
             | "create_comment"
+            | "log_time"
             | "create_doc"
             | "update_doc"
             | "create_database_row"
@@ -758,6 +761,7 @@ fn module_scope(name: &str) -> Option<ApiTokenScope> {
         .or_else(|| notifications::scope(name))
         .or_else(|| views::scope(name))
         .or_else(|| files::scope(name))
+        .or_else(|| time::scope(name))
 }
 
 /// Runs a submodule's tool; `None` for another tool's name. Boxed: the futures are large, and
@@ -785,7 +789,8 @@ async fn module_call(
         doc_actions,
         notifications,
         views,
-        files
+        files,
+        time
     );
     None
 }
@@ -907,6 +912,7 @@ fn tools() -> Vec<Tool> {
     .chain(notifications::tools())
     .chain(views::tools())
     .chain(files::tools())
+    .chain(time::tools())
     .chain(crate::mcp_drive::tools())
     .collect()
 }

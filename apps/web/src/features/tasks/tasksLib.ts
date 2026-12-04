@@ -1,5 +1,5 @@
 import { recurrenceChangeText } from '@orbit/api/recurrence'
-import type { Cycle, Milestone, StatusCategory, Task, TaskActivity, TaskChange, TaskComment, TaskPriority, TaskStatusDef, TaskViewState } from '@/features/tasks/api/models'
+import type { Cycle, Milestone, StatusCategory, Task, TaskActivity, TaskChange, TaskComment, TaskPriority, TaskStatusDef, TaskViewState, TimeEntry } from '@/features/tasks/api/models'
 import { relativeTime, shortDate } from '@/lib/format'
 import { cycleName, estimateLabel } from './planningLib'
 import { defaultStatusOf, PRIORITY_LABEL, sortStatuses, statusKeyOf } from './taskMeta'
@@ -70,6 +70,7 @@ export type FeedEntry<M extends FeedMessage = FeedMessage> =
   | { kind: 'activity'; at: string; items: TaskActivity[] }
   | { kind: 'thread'; at: string; thread: CommentThread }
   | { kind: 'message'; at: string; message: M }
+  | { kind: 'time'; at: string; entry: TimeEntry }
 
 /**
  * Events of one write share a time: they keep the order they were written in (ids grow with it; the server lists newest
@@ -81,16 +82,20 @@ function activityOrder(a: Pick<TaskActivity, 'id' | 'createdAt' | 'system'>, b: 
 }
 
 /**
- * Activity events, comment threads and a ticket's emails in one chronological list; consecutive events share a
- * timeline block.
+ * Activity events, comment threads, a ticket's emails and time entries in one chronological list (time entries by when
+ * they were logged, not by their work day); consecutive events share a timeline block.
  */
-export function buildFeed<M extends FeedMessage = FeedMessage>(task: Task, messages: readonly M[] = []): FeedEntry<M>[] {
+export function buildFeed<M extends FeedMessage = FeedMessage>(task: Task, messages: readonly M[] = [], timeEntries: readonly TimeEntry[] = []): FeedEntry<M>[] {
   const events = [...task.activity].sort(activityOrder)
   const threads = commentThreads(task)
-  const mixed: Array<{ at: string; event?: TaskActivity; thread?: CommentThread; message?: M }> = [
+  // time logged with a comment (`/spend`) shows on that comment
+  const commentIds = new Set(task.comments.map((comment) => comment.id))
+  const entries = timeEntries.filter((entry) => !entry.comment_id || !commentIds.has(entry.comment_id))
+  const mixed: Array<{ at: string; event?: TaskActivity; thread?: CommentThread; message?: M; entry?: TimeEntry }> = [
     ...events.map((event) => ({ at: event.createdAt, event })),
     ...threads.map((thread) => ({ at: thread.root.createdAt, thread })),
     ...messages.map((message) => ({ at: message.created_at, message })),
+    ...entries.map((entry) => ({ at: entry.created_at, entry })),
   ].sort((a, b) => a.at.localeCompare(b.at))
 
   const feed: FeedEntry<M>[] = []
@@ -99,6 +104,8 @@ export function buildFeed<M extends FeedMessage = FeedMessage>(task: Task, messa
       feed.push({ kind: 'thread', at: item.at, thread: item.thread })
     } else if (item.message) {
       feed.push({ kind: 'message', at: item.at, message: item.message })
+    } else if (item.entry) {
+      feed.push({ kind: 'time', at: item.at, entry: item.entry })
     } else if (item.event) {
       const last = feed[feed.length - 1]
       if (last && last.kind === 'activity') last.items.push(item.event)

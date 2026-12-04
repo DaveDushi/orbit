@@ -34,15 +34,18 @@ import {
 import { DuplicateBanner, LinkedDocsSection, RelationsSection, SubIssuesSection } from '../../../components/tasks/sections'
 import { Sheet, useSheet } from '../../../components/tasks/Sheet'
 import { TaskPulls } from '../../../components/tasks/TaskPulls'
+import { TimeEntryCard, TimeEntryForm } from '../../../components/tasks/TimeTracking'
 import { activityRows, buildFeed, type ActivityRow, type CommentThread, foldRun } from '../../../data/activity'
 import { relativeAgo } from '../../../data/format'
 import { keys } from '../../../data/keys'
 import * as api from '../../../data/orbit'
 import type { GithubLink } from '@orbit/api/generated/types.gen'
 import { recurrenceLabel } from '@orbit/api/recurrence'
+import { canIn } from '@orbit/api/permissions'
 import { markdownToText } from '../../../data/markdown'
 import { mentionedUserIds } from '../../../data/mentions'
 import { BLOCK_KINDS, type BlockKind, type EditorCommand, type FormatState, IDLE_FORMAT, problemResponses, type ProblemResponse } from '../../../data/page-editor'
+import { createTimeEntry, formatDuration, takeSpend, timeTotalLabel, todayLocal, type TimeEntry } from '../../../data/time'
 import * as taskApi from '../../../data/task-api'
 import {
   attachmentPath,
@@ -65,7 +68,7 @@ import {
   splitInlineFiles,
   subIssueBody,
 } from '../../../data/tasks'
-import { useAdoptSubIssue, useCommentAttachments, useCreateTask, useDocLinkWrites, useLinkedDocs, useRelationWrites, useSetFollowing, useSubIssues, useTaskAttachments, useTaskFollowers, useTaskGithubLinks, useTaskRelations, useTaskWrite, taskKeys } from '../../../hooks/tasks'
+import { useAdoptSubIssue, useCommentAttachments, useCreateTask, useDocLinkWrites, useLinkedDocs, useRelationWrites, useSetFollowing, useSubIssues, useTaskAttachments, useTaskFollowers, useTaskGithubLinks, useTaskRelations, useTaskTime, useTaskWrite, useTimeEntryWrites, taskKeys } from '../../../hooks/tasks'
 import { useOrbit } from '../../../orbit-context'
 import { useCycles, useLabels, useMentionPeople, useMilestones, usePeople, useProjects, useStatuses } from '../../../queries'
 import { usePublishPageItem } from '../../../components/AskDonna'
@@ -78,6 +81,8 @@ import { ProjectMark } from '../../../ui/ProjectMark'
 type TaskSheet =
   | { kind: 'status' | 'priority' | 'assignees' | 'labels' | 'due' | 'milestone' | 'cycle' | 'estimate' | 'source' | 'parent-menu' | 'relation-menu' | 'attach' | 'pick-doc' | 'project' | 'repeat' }
   | { kind: 'pick-task'; purpose: 'parent' | 'sub-issue' | RelationKind }
+  | { kind: 'log-time' }
+  | { kind: 'time-menu' | 'edit-time'; entry: TimeEntry }
 
 function sheetTitle(sheet: TaskSheet | null, subject: string): string {
   if (!sheet) return ''
@@ -112,6 +117,12 @@ function sheetTitle(sheet: TaskSheet | null, subject: string): string {
       return 'Move to project'
     case 'repeat':
       return 'Repeat'
+    case 'log-time':
+      return 'Log time'
+    case 'time-menu':
+      return `${formatDuration(sheet.entry.minutes)} logged`
+    case 'edit-time':
+      return 'Edit time entry'
     case 'pick-task':
       if (sheet.purpose === 'parent') return `Set parent of ${subject}…`
       if (sheet.purpose === 'sub-issue') return `Add a sub-issue to ${subject}…`
@@ -126,7 +137,7 @@ let draftFileCount = 0
 
 export default function TaskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { client, workspaceId, user } = useOrbit()
+  const { client, workspace, workspaceId, user } = useOrbit()
   const queryClient = useQueryClient()
   const { colors } = useTheme()
   const projects = useProjects()
@@ -159,6 +170,8 @@ export default function TaskScreen() {
   const following = followers.data?.following ?? false
   const subIssues = useSubIssues(id)
   const attachments = useTaskAttachments(id)
+  const time = useTaskTime(id)
+  const timeWrites = useTimeEntryWrites(id)
   const commentFiles = useCommentAttachments(id, comments.data ?? [])
   const write = useTaskWrite(id)
   const relationWrites = useRelationWrites(id)
@@ -175,14 +188,24 @@ export default function TaskScreen() {
   const caret = useCaretFollow(format)
 
   const sendComment = useMutation({
-    mutationFn: (body: string) =>
-      composing?.kind === 'edit'
-        ? api.editComment(client, workspaceId, composing.comment, body)
-        : api.addComment(client, workspaceId, id, body, composing?.comment.id ?? null, mentionedUserIds(body, people)),
+    // a `/spend 1h` line of a new comment also logs the time, and a comment of only that line logs the time without a
+    // comment (the web's `takeSpend`); an edit keeps its text as written
+    mutationFn: async (text: string) => {
+      if (composing?.kind === 'edit') return api.editComment(client, workspaceId, composing.comment, text)
+      const { body, spend } = takeSpend(text)
+      // the local day, as the Log time form sends: the server's default is the profile's timezone
+      const time = spend ? { minutes: spend.minutes, worked_on: spend.workedOn ?? todayLocal() } : undefined
+      if (time && !body) {
+        await createTimeEntry(client, workspaceId, id, { ...time, note: '', billable: false })
+        return null
+      }
+      return api.addComment(client, workspaceId, id, body, composing?.comment.id ?? null, mentionedUserIds(body, people), time)
+    },
     onSuccess: (comment) => {
       setDraft('')
       setDraftFiles([])
       setComposing(null)
+      if (!comment) return
       queryClient.setQueryData<api.CommentRecord[]>(keys.comments(workspaceId, id), (list) =>
         !list ? [comment] : list.some((item) => item.id === comment.id) ? list.map((item) => (item.id === comment.id ? comment : item)) : [...list, comment],
       )
@@ -190,6 +213,8 @@ export default function TaskScreen() {
       void queryClient.invalidateQueries({ queryKey: taskKeys.followers(workspaceId, id) })
     },
     onError: (error) => Alert.alert(composing?.kind === 'edit' ? 'Could not save the comment' : 'Could not add the comment', errorMessage(error)),
+    // every task detail, as useTimeEntryWrites does: a parent's sub-issue total changes too
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['task', workspaceId] }),
   })
   const move = useMutation({
     mutationFn: (target: api.ProjectRecord) => taskApi.moveToProject(client, workspaceId, task.data!, target.id),
@@ -288,8 +313,8 @@ export default function TaskScreen() {
         return other ? identifier(other, projects.data ?? []) : 'another task'
       },
     })
-    return buildFeed(rows, comments.data)
-  }, [activity.data, comments.data, cycles.data, labels.data, milestones.data, people, projects.data, queryClient, statuses.data, workspaceId])
+    return buildFeed(rows, comments.data, time.data?.items)
+  }, [activity.data, comments.data, time.data, cycles.data, labels.data, milestones.data, people, projects.data, queryClient, statuses.data, workspaceId])
 
   /** Uploads each picked file at once, as the web composer does; the comment links them when it is sent. */
   const attach = async (source: FileSource) => {
@@ -398,6 +423,10 @@ export default function TaskScreen() {
   const uploading = draftFiles.some((file) => !file.path)
   const readyFiles = draftFiles.flatMap((file) => (file.path ? [{ name: file.name, path: file.path, image: file.image }] : []))
   const sheet = sheets.sheet
+  const timeTotal = time.data ? timeTotalLabel(time.data) : null
+  // the member list of the form's person picker, for someone who may log time for others (the server refuses a person
+  // who does not see the project)
+  const timePeople = canIn(workspace, 'time.manage', current.project_id) ? people : null
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-background">
@@ -410,7 +439,7 @@ export default function TaskScreen() {
           refreshControl={
             <RefreshControl
               refreshing={task.isRefetching}
-              onRefresh={() => void Promise.all([task.refetch(), comments.refetch(), activity.refetch(), relations.refetch(), linkedDocs.refetch(), subIssues.refetch(), attachments.refetch()])}
+              onRefresh={() => void Promise.all([task.refetch(), comments.refetch(), activity.refetch(), relations.refetch(), linkedDocs.refetch(), subIssues.refetch(), attachments.refetch(), time.refetch()])}
               tintColor={colors.mutedForeground}
             />
           }
@@ -618,6 +647,15 @@ export default function TaskScreen() {
                 </Chip>
               </View>
             </PropertyGroup>
+            <PropertyGroup title="Time">
+              <View className="-ml-2 flex-row flex-wrap items-center max-w-full">
+                <Chip label={timeTotal ? `Time: ${timeTotal.own}. Log time` : 'Log time'} onPress={() => sheets.open({ kind: 'log-time' })}>
+                  <Icon name="timer" size={14} color={time.data?.total_minutes ? colors.foreground : colors.mutedForeground} />
+                  <ChipText muted={!time.data?.total_minutes}>{time.data?.total_minutes ? timeTotal!.own : 'Log time'}</ChipText>
+                </Chip>
+                {timeTotal?.subIssues ? <ChipText muted>{timeTotal.subIssues}</ChipText> : null}
+              </View>
+            </PropertyGroup>
             <PropertyGroup title="Repeat">
               <View className="-ml-2 flex-row">
                 <Chip label={`Repeat: ${recurrenceLabel(current.recurrence)}`} onPress={() => sheets.open({ kind: 'repeat' })}>
@@ -647,7 +685,9 @@ export default function TaskScreen() {
             ) : (
               feed.map((entry) =>
                 entry.kind === 'thread' ? (
-                  <Thread key={entry.thread.root.id} thread={entry.thread} nameOf={nameOf} filesOf={filesOf} onMenu={(comment) => setMenu(commentMenu(comment, entry.thread.root))} />
+                  <Thread key={entry.thread.root.id} thread={entry.thread} nameOf={nameOf} filesOf={filesOf} spentOf={(commentId) => time.data?.items.find((item) => item.comment_id === commentId)} onMenu={(comment) => setMenu(commentMenu(comment, entry.thread.root))} />
+                ) : entry.kind === 'time' ? (
+                  <TimeEntryCard key={entry.entry.id} entry={entry.entry} nameOf={nameOf} onMenu={(item) => sheets.open({ kind: 'time-menu', entry: item })} />
                 ) : (
                   <Timeline
                     key={entry.items[0]!.id}
@@ -829,6 +869,43 @@ export default function TaskScreen() {
             onSelect={(source) => void attach(source)}
           />
         ) : null}
+        {sheet?.kind === 'log-time' || sheet?.kind === 'edit-time' ? (
+          <TimeEntryForm
+            key={sheet.kind === 'edit-time' ? sheet.entry.id : 'new'}
+            entry={sheet.kind === 'edit-time' ? sheet.entry : undefined}
+            userId={user.id}
+            people={timePeople}
+            saving={timeWrites.create.isPending || timeWrites.update.isPending}
+            onSave={(draft) => {
+              const done = { onSuccess: sheets.close }
+              if (sheet.kind === 'edit-time') timeWrites.update.mutate({ entry: sheet.entry, draft }, done)
+              else timeWrites.create.mutate(draft, done)
+            }}
+          />
+        ) : null}
+        {sheet?.kind === 'time-menu' ? (
+          <MenuChoices
+            items={[
+              { key: 'edit', label: 'Edit', icon: 'edit' },
+              { key: 'delete', label: 'Delete', icon: 'trash' },
+            ]}
+            onSelect={(key) => {
+              if (key === 'edit') return sheets.open({ kind: 'edit-time', entry: sheet.entry })
+              // the alert shows over the open sheet: iOS cannot present it while the sheet slides out
+              Alert.alert('Delete this time entry?', `${formatDuration(sheet.entry.minutes)} on this task will no longer count.`, [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete',
+                  style: 'destructive',
+                  onPress: () => {
+                    sheets.close()
+                    timeWrites.remove.mutate(sheet.entry.id)
+                  },
+                },
+              ])
+            }}
+          />
+        ) : null}
       </Sheet>
     </SafeAreaView>
   )
@@ -994,16 +1071,30 @@ function TimelineRow({ first, last, glyph, children }: { first: boolean; last: b
   )
 }
 
+/** The time logged with a comment (`/spend`). */
+function SpentBadge({ entry }: { entry: TimeEntry | undefined }) {
+  const { colors } = useTheme()
+  if (!entry) return null
+  return (
+    <View className="flex-row items-center gap-1 rounded-md bg-secondary px-1.5 py-px">
+      <Icon name="timer" size={11} color={colors.mutedForeground} />
+      <Text className="font-noto-medium text-[11px] text-secondary-foreground">{formatDuration(entry.minutes)}</Text>
+    </View>
+  )
+}
+
 /** A comment and its replies in one card. */
 function Thread({
   thread,
   nameOf,
   filesOf,
+  spentOf,
   onMenu,
 }: {
   thread: CommentThread
   nameOf: (userId: string) => string
   filesOf: (comment: api.CommentRecord) => ShownFile[]
+  spentOf: (commentId: string) => TimeEntry | undefined
   onMenu: (comment: api.CommentRecord) => void
 }) {
   const { colors } = useTheme()
@@ -1029,6 +1120,7 @@ function Thread({
                 {relativeAgo(comment.created_at)}
                 {comment.updated_at !== comment.created_at ? ' (edited)' : ''}
               </Text>
+              <SpentBadge entry={spentOf(comment.id)} />
               <View className="flex-1" />
               <IconButton icon="more" label={`Comment by ${authorOf(comment)}, options`} size={22} iconSize={13} color={alpha(colors.mutedForeground, 0.7)} onPress={() => onMenu(comment)} />
             </View>

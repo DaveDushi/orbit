@@ -252,9 +252,20 @@ export function comments(client: OrbitClient, workspaceId: string, taskId: strin
   return allPages(async (cursor) => (await listComments({ client, path: { workspace_id: workspaceId, task_id: taskId }, query: { cursor, limit: 100 }, throwOnError: true })).data)
 }
 
-/** A new comment, or a reply in the thread of `parentId` (a thread's first comment). The server notifies `mentionedUserIds`. */
-export async function addComment(client: OrbitClient, workspaceId: string, taskId: string, body: string, parentId: string | null = null, mentionedUserIds: string[] = []): Promise<CommentRecord> {
-  return (await createComment({ client, path: { workspace_id: workspaceId, task_id: taskId }, body: { body, parent_id: parentId, mentioned_user_ids: mentionedUserIds }, throwOnError: true })).data
+/**
+ * A new comment, or a reply in the thread of `parentId` (a thread's first comment). The server notifies
+ * `mentionedUserIds`. With `time`, the caller's time is logged in the same write, with the comment as its note (`/spend`).
+ */
+export async function addComment(
+  client: OrbitClient,
+  workspaceId: string,
+  taskId: string,
+  body: string,
+  parentId: string | null = null,
+  mentionedUserIds: string[] = [],
+  time?: { minutes: number; worked_on?: string },
+): Promise<CommentRecord> {
+  return (await createComment({ client, path: { workspace_id: workspaceId, task_id: taskId }, body: { body, parent_id: parentId, mentioned_user_ids: mentionedUserIds, time }, throwOnError: true })).data
 }
 
 /** Replaces a comment's text (markdown; the server rebuilds its blocks and notifies only newly mentioned members). */

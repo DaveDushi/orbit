@@ -70,9 +70,9 @@ API tokens and MCP OAuth connections use the same scopes. In
 
 | Scope | Access in **Settings → API tokens** | Public API endpoints |
 | --- | --- | --- |
-| `tasks:read` | Tasks: **Read** | `GET` projects, statuses, labels, milestones, cycles, members, tasks, comments, relations, activity, GitHub links, attachments, the task and project trash, notifications and saved views |
-| `tasks:write` | Tasks: **Write** | Create, update, trash and restore tasks (also in bulk), comments, labels, milestones, cycles, relations, saved views, uploads, mark notifications read, `POST /integrations/discord/events` |
-| `tasks:manage` | Tasks: **Manage** | Project name, color and statuses; deleting a task forever (`permanent=true`); deletes of statuses, labels, milestones, cycles, comments, attachments and views; trash and restore a project |
+| `tasks:read` | Tasks: **Read** | `GET` projects, statuses, labels, milestones, cycles, members, tasks, comments, relations, time entries, activity, GitHub links, attachments, the task and project trash, notifications and saved views |
+| `tasks:write` | Tasks: **Write** | Create, update, trash and restore tasks (also in bulk), comments, log, edit and delete time, labels, milestones, cycles, relations, saved views, uploads, mark notifications read, `POST /integrations/discord/events` |
+| `tasks:manage` | Tasks: **Manage** | Project name, color and statuses; deleting a task forever (`permanent=true`); deletes of statuses, labels, milestones, cycles, comments, time entries, attachments and views; trash and restore a project |
 | `docs:read` | Docs: **Read** | `GET` docs, databases (also `POST /docs/{page_id}/database/query`), search, recent, favorites, versions, comments, files, teamspaces and the doc trash |
 | `docs:write` | Docs: **Write** | Create, update, move, trash, restore and copy docs, databases, their rows, properties and views, restore a version, comments and threads, favorites, uploads |
 | `docs:manage` | Docs: **Manage** | Doc locks; deletes of doc comments and threads, and of database properties, views and linked views. Over MCP, also moving and trashing docs |
@@ -348,6 +348,32 @@ Stored files are deleted at the next daily maintenance run. Response: `204`.
 ```bash
 curl -sS -X DELETE "$ORBIT_WS/tasks/ENG-12?expected_version=4503599627370495&permanent=true" \
   -H "Authorization: Bearer $ORBIT_TOKEN"
+```
+
+### Time entries
+
+`GET /workspaces/{workspace_id}/tasks/{task}/time-entries`. Scope: `tasks:read`. The time logged on
+the task, by day worked: `{items, total_minutes, sub_issues_minutes}`. Item: `{id, task_id,
+project_id, user_id, minutes, worked_on, note, billable, created_by, version, created_at,
+updated_at, can_edit}`. `worked_on` is a calendar day (`YYYY-MM-DD`) in the person's timezone, not
+a time. `note` is Markdown. `total_minutes` is the task's own time; `sub_issues_minutes` is the
+time of its live sub-issues, at every depth, in approved projects.
+
+`POST /workspaces/{workspace_id}/tasks/{task}/time-entries`. Scope: `tasks:write`. Body:
+`{minutes, worked_on?, note?, billable?, user_id?}`. `minutes` is 1 to 1440. `worked_on` is today
+in the member's profile timezone (UTC when it has none) by default. `user_id` is the token's user by
+default; logging time for another member needs the `time.manage` permission (owners and admins), and
+a service-account token must name the member. Answers 201 with the entry.
+
+`PATCH /workspaces/{workspace_id}/time-entries/{entry_id}` with any of `{minutes, worked_on, note,
+billable, user_id, expected_version}` (scope: `tasks:write`), and
+`DELETE /workspaces/{workspace_id}/time-entries/{entry_id}` (scope: `tasks:manage`, as other deletes). Your own
+entries, or any entry with `time.manage` (404 otherwise).
+
+```bash
+curl -sS -X POST "$ORBIT_WS/tasks/ENG-12/time-entries" \
+  -H "Authorization: Bearer $ORBIT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"minutes":90,"worked_on":"2026-11-10","note":"Fixed SMTP retry on timeouts."}'
 ```
 
 ### Comments

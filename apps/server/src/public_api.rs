@@ -95,6 +95,7 @@ pub fn router(state: PublicApiState) -> Router {
         .route("/projects/{project_id}/cycles", post(plan::create_cycle))
         .route("/tasks", post(create_task))
         .route("/tasks/{task}/comments", post(create_comment))
+        .route("/tasks/{task}/time-entries", post(time_entries::log_time))
         .route("/tasks/{task}/relations", post(relations::create_relation))
         .route(
             "/docs/{page_id}/comments",
@@ -141,6 +142,14 @@ pub fn router(state: PublicApiState) -> Router {
         .route(
             "/tasks/{task}/comments/{comment_id}",
             patch(comments::update_comment).delete(comments::delete_comment),
+        )
+        .route(
+            "/tasks/{task}/time-entries",
+            get(time_entries::time_entries),
+        )
+        .route(
+            "/time-entries/{entry_id}",
+            patch(time_entries::update_time_entry).delete(time_entries::delete_time_entry),
         )
         .route("/tasks/{task}/activity", get(context::task_activity))
         .route("/tasks/{task}/relations", get(relations::relations))
@@ -1188,6 +1197,7 @@ pub(crate) mod plan;
 pub(crate) mod projects;
 pub(crate) mod relations;
 pub(crate) mod setup;
+pub(crate) mod time_entries;
 pub(crate) mod trash;
 pub(crate) mod views;
 

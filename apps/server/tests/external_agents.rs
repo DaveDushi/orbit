@@ -737,6 +737,8 @@ async fn every_tool_family_keeps_to_the_card() {
         "list_projects",
         "list_task_statuses",
         "list_tasks",
+        "list_time_entries",
+        "log_time",
         "query_database",
         "search_docs",
         "search_messages",

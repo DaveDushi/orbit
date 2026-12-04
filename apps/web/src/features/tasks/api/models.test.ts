@@ -223,6 +223,26 @@ test('a ticket\'s emails sit between the activity by time and split its runs', (
   expect(feed.map((entry) => entry.kind)).toEqual(['activity', 'message', 'activity'])
 })
 
+test('time entries sit in the feed by when they were logged; time logged with a comment stays on it', () => {
+  const task = taskFromRecord(record, project, [], [], [
+    { ...activity, id: '0002', action: 'task.updated', occurred_at: '2026-09-04T12:30:00Z', metadata: { changes: { priority: { from: 'none', to: 'high' } } } },
+    { ...activity, id: '0001', action: 'task.created', occurred_at: '2026-09-04T12:00:00Z' },
+  ])
+  task.comments = [{ id: 'comment-1', authorId: 'u1', body: 'Paired on it', canEdit: true, canDelete: true, createdAt: '2026-09-04T12:40:00Z', version: 0 }]
+  const entry = (id: string, createdAt: string, commentId: string | null = null) => ({
+    id, workspace_id: 'w', task_id: task.id, project_id: 'p', user_id: 'u1', minutes: 30, worked_on: '2026-01-01', note: '', billable: false,
+    created_by: 'u1', comment_id: commentId, version: 0, created_at: createdAt, updated_at: createdAt, can_edit: true,
+  })
+  const feed = buildFeed(task, [], [
+    // logged later, but for an earlier work day: the log time decides
+    entry('time-1', '2026-09-04T12:10:00Z'),
+    entry('time-2', '2026-09-04T12:40:00Z', 'comment-1'),
+    // its comment was deleted: it shows as its own card
+    entry('time-3', '2026-09-04T12:50:00Z', 'comment-gone'),
+  ])
+  expect(feed.map((item) => (item.kind === 'time' ? item.entry.id : item.kind))).toEqual(['activity', 'time-1', 'activity', 'thread', 'time-3'])
+})
+
 test('an update event becomes one row per changed field; an event with nothing to show is dropped', () => {
   const task = taskFromRecord(record, project, [], [], [
     relationEvent('task.updated', { changes: { status: { from: 'todo', to: 'done' }, labels: { added: ['label-1'], removed: [] }, description: true } }),
