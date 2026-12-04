@@ -28,6 +28,7 @@ export const PERMISSION_LABELS: Record<Permission, { label: string; help: string
   'tasks.purge': { label: 'Permanently delete tasks', help: 'Delete the tasks of a project, or the project in the trash, forever.' },
   'projects.manage': { label: 'Manage projects', help: 'Change the settings, icon, access, statuses and labels of a project the member sees, and delete or restore it.' },
   'agents.manage': { label: 'Manage agents', help: 'Set up the team agent, custom and external agents, their tools and skills.' },
+  'time.manage': { label: 'Manage time entries', help: "Log time for other members, and edit and delete the time they logged, in the projects the member sees." },
 }
 
 /** A permission of a newer server has no label here yet. */

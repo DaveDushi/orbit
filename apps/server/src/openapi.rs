@@ -222,6 +222,10 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::public_api::relations::relations,
         crate::public_api::relations::create_relation,
         crate::public_api::relations::delete_relation,
+        crate::public_api::time_entries::time_entries,
+        crate::public_api::time_entries::log_time,
+        crate::public_api::time_entries::update_time_entry,
+        crate::public_api::time_entries::delete_time_entry,
         crate::public_api::setup::update_project,
         crate::public_api::setup::create_status,
         crate::public_api::setup::update_status,
@@ -314,6 +318,10 @@ pub const CONTRACT_ID: &str = "orbit-api-v1";
         crate::task_routes::list_task_relations,
         crate::task_routes::create_task_relation,
         crate::task_routes::delete_task_relation,
+        crate::task_routes::list_time_entries,
+        crate::task_routes::create_time_entry,
+        crate::task_routes::update_time_entry,
+        crate::task_routes::delete_time_entry,
         crate::task_routes::list_linked_docs,
         crate::task_routes::link_doc,
         crate::task_routes::unlink_doc,
@@ -763,10 +771,12 @@ fn public_module_responses(operation_id: &str, responses: &mut Codes) {
             | "public_delete_relation"
             | "public_delete_status"
             | "public_delete_task_attachment"
+            | "public_delete_time_entry"
             | "public_delete_view"
             | "public_duplicate_doc"
             | "public_favorite_view"
             | "public_lock_doc"
+            | "public_log_time"
             | "public_move_favorite_doc"
             | "public_move_unfinished_cycle_tasks"
             | "public_read_all_notifications"
@@ -790,6 +800,7 @@ fn public_module_responses(operation_id: &str, responses: &mut Codes) {
             | "public_update_milestone"
             | "public_update_project"
             | "public_update_status"
+            | "public_update_time_entry"
             | "public_update_view"
             | "public_upload_comment_attachment"
             | "public_upload_doc_file"
@@ -832,6 +843,7 @@ fn public_module_responses(operation_id: &str, responses: &mut Codes) {
             | "public_delete_relation"
             | "public_delete_doc_comment"
             | "public_delete_doc_thread"
+            | "public_update_time_entry"
     ) {
         add_code(responses, "409", "conflict");
     }
@@ -881,6 +893,8 @@ fn public_module_responses(operation_id: &str, responses: &mut Codes) {
             | "public_restore_task"
             | "public_create_view"
             | "public_update_view"
+            | "public_log_time"
+            | "public_update_time_entry"
     ) {
         add_code(responses, "422", "validation_failed");
     }
@@ -898,7 +912,9 @@ fn public_module_responses(operation_id: &str, responses: &mut Codes) {
             add_code(responses, "503", "task_busy");
         }
         // A duplicate relation, or `blocks` the other way round.
-        "public_create_relation" => add_code(responses, "409", "task_conflict"),
+        "public_create_relation" | "public_update_time_entry" => {
+            add_code(responses, "409", "task_conflict")
+        }
         "public_upload_task_attachment"
         | "public_upload_comment_attachment"
         | "public_upload_doc_file" => {
@@ -1844,6 +1860,10 @@ fn task_operation(operation_id: &str) -> bool {
             | "create_comment"
             | "update_comment"
             | "delete_comment"
+            | "list_time_entries"
+            | "create_time_entry"
+            | "update_time_entry"
+            | "delete_time_entry"
     )
 }
 
@@ -1888,6 +1908,8 @@ fn task_errors(operation_id: &str, responses: &mut BTreeMap<&'static str, Vec<&'
             | "create_task_relation"
             | "delete_task_relation"
             | "link_doc"
+            | "create_time_entry"
+            | "update_time_entry"
     ) || operation_id == "list_tasks"
     {
         add_code(responses, "422", "validation_failed");
@@ -1937,6 +1959,7 @@ fn task_errors(operation_id: &str, responses: &mut BTreeMap<&'static str, Vec<&'
             | "delete_task"
             | "update_comment"
             | "delete_comment"
+            | "update_time_entry"
     ) {
         add_code(responses, "409", "task_conflict");
         add_code(responses, "409", "conflict");
@@ -1954,6 +1977,9 @@ fn task_errors(operation_id: &str, responses: &mut BTreeMap<&'static str, Vec<&'
         operation_id,
         "update_comment"
             | "delete_comment"
+            | "create_time_entry"
+            | "update_time_entry"
+            | "delete_time_entry"
             | "update_project"
             | "delete_project"
             | "restore_project"

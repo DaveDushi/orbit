@@ -225,6 +225,8 @@ scripts, CI jobs and the Orbit CLI. That API serves tasks, docs and chat reads. 
 | `list_members` | Optional `cursor`, `limit` | Workspace members: `user_id` and `display_name`. |
 | `list_comments` | Required `task_id`; optional `cursor`, `limit` | Comments on the task, oldest first, and `next_cursor`. |
 | `list_task_relations` | Required `task_id` | The task's relations (`blocks`, `related`, `duplicate`): `id`, `type`, `direction` and the other `task`. Relations to tasks outside the approved projects are left out. |
+| `list_time_entries` | Required `task_id` | The time logged on the task, by day worked: `items` (`user_id`, `minutes`, `worked_on`, `note`, `billable`, `comment_id`, `can_edit`), `total_minutes` (the task's own time) and `sub_issues_minutes` (its live sub-issues in approved projects). |
+| `log_time` | Required `task_id`, `minutes` (1 to 1440); optional `worked_on` (`YYYY-MM-DD`, today by default), `note` (Markdown), `billable`, `user_id` | The new entry. `user_id` logs time for another member and needs the `time.manage` permission; a service account must name the member. The member must see the project. |
 | `list_task_activity` | Required `task_id`; optional `cursor`, `limit` | The task's history, newest first: `action`, `actor_id`, `actor_name`, `metadata`, `occurred_at`, and `next_cursor`. |
 | `list_task_github_links` | Required `task_id` | The GitHub issues and pull requests linked to the task. |
 | `list_task_trash` | Optional `cursor`, `limit` | Tasks in the trash of approved projects, last trashed first: the `get_task` view plus `deleted_at` and `trashed_descendant_count`, and `next_cursor`. |
@@ -373,8 +375,8 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 
 | Permission | Tools |
 | --- | --- |
-| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment` |
-| Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment` |
+| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment` |
+| Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment` |
 | Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view` |
 | None | `get_me` |
 | Docs read | `list_docs`, `get_doc`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
@@ -480,8 +482,8 @@ call ends the older one with `[]`.
 
 Limits per agent: 60 `send_message` and 600 tool calls a minute (on each server). The agent gets only the shared tools
 that existed before the wider tool set: reading projects, tasks, statuses, labels, milestones, cycles, members,
-comments, docs (also `search_docs`) and chat, the Drive tools except `drive_trash`, and `create_task`, `update_task`,
-`create_comment`, `create_doc` and `update_doc`, as its card allows. Every other tool (also each new one, until
+comments, time entries, docs (also `search_docs`) and chat, the Drive tools except `drive_trash`, and `create_task`,
+`update_task`, `create_comment`, `log_time`, `create_doc` and `update_doc`, as its card allows. Every other tool (also each new one, until
 `agent_allowed` in `mcp.rs` names it) is unknown to it. A tool that needs a permission the card lacks answers "This
 agent's card does not allow drive:read …" (owners and admins tick it in Settings → Agentic → Agents).
 

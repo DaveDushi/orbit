@@ -88,10 +88,14 @@ pub enum Permission {
     /// Set up the team agent, custom and external agents, their tools, skills and network access.
     #[serde(rename = "agents.manage")]
     AgentsManage,
+    /// Log time for other members, and edit and delete the time they logged. Per project in a
+    /// custom role.
+    #[serde(rename = "time.manage")]
+    TimeManage,
 }
 
 impl Permission {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::WorkspaceUpdate,
         Self::WorkspaceDelete,
         Self::WorkspaceTransfer,
@@ -118,6 +122,7 @@ impl Permission {
         Self::TasksPurge,
         Self::ProjectsManage,
         Self::AgentsManage,
+        Self::TimeManage,
     ];
 
     /// The permission's wire name, as in the API.
@@ -150,6 +155,7 @@ impl Permission {
             Self::TasksPurge => "tasks.purge",
             Self::ProjectsManage => "projects.manage",
             Self::AgentsManage => "agents.manage",
+            Self::TimeManage => "time.manage",
         }
     }
 
@@ -191,6 +197,7 @@ impl Permission {
                 | Self::TasksPurge
                 | Self::ProjectsViewPrivate
                 | Self::ProjectsManage
+                | Self::TimeManage
         )
     }
 
@@ -397,6 +404,12 @@ impl Actor {
     #[must_use]
     pub fn can_delete_comment(&self, project_id: Id, author_id: Option<Id>) -> bool {
         author_id == Some(self.user_id) || self.can_in(project_id, Permission::CommentsModerate)
+    }
+
+    /// Everyone logs, edits and deletes their own time; `time.manage` covers other members' time.
+    #[must_use]
+    pub fn can_manage_time_of(&self, project_id: Id, user_id: Id) -> bool {
+        user_id == self.user_id || self.can_in(project_id, Permission::TimeManage)
     }
 
     /// `shared` is workspace visibility; a personal view is only ever its owner's.
@@ -650,7 +663,8 @@ impl Policy {
             | Permission::ProjectsViewPrivate
             | Permission::TasksPurge
             | Permission::ProjectsManage
-            | Permission::AgentsManage => {
+            | Permission::AgentsManage
+            | Permission::TimeManage => {
                 matches!(role, WorkspaceRole::Owner | WorkspaceRole::Admin)
             }
         }

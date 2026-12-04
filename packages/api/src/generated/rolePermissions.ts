@@ -26,7 +26,8 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, Permission[]> = {
     "projects.view_private",
     "tasks.purge",
     "projects.manage",
-    "agents.manage"
+    "agents.manage",
+    "time.manage"
   ],
   "guest": [],
   "member": [],
@@ -56,6 +57,7 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, Permission[]> = {
     "projects.view_private",
     "tasks.purge",
     "projects.manage",
-    "agents.manage"
+    "agents.manage",
+    "time.manage"
   ]
 }

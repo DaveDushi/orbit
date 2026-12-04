@@ -814,6 +814,16 @@ async fn a_guest_reaches_only_chat() {
             )
             .await,
     );
+    let entry = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/tasks/{task}/time-entries"),
+                json!({"minutes": 30}),
+            )
+            .await,
+    );
     let category = id_of(
         &server
             .ok(
@@ -973,6 +983,7 @@ async fn a_guest_reaches_only_chat() {
             ("task_ids", task),
             ("other_task_id", other_task),
             ("relation_id", relation),
+            ("entry_id", entry),
             ("category_id", category),
             ("webhook_id", webhook),
             ("token_id", token),
