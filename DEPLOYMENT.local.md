@@ -286,6 +286,82 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 4, 2026 upgrade: time tracking on tasks (1 migration)
+
+`main` from `84a7b445` (tag `pre-time-tracking-merge`; production `042c07c9` + 3 docs commits) to `aba34a89` (approved by the
+user on 2026-12-04 in Orbit, "a"): `time-tracking` (`dd3f763c`, one commit on `d1701fdf`; upstream #33) merged `--no-ff` as
+`80a11c4d`, then `aba34a89` (What's new `## 2026-12-04`, 2 lines; the oldest entry dropped, 8 kept). Conflicts with wave 3a:
+`openapi_contract.rs` 438 paths / 576 operations (base 398/524, wave 3a +36/+44, branch +4/+8), the external agents' tool list
+(`list_time_entries`, `log_time` and `query_database`), the scope tables of `docs/mcp.md` and `docs/public-api.md` (both sides),
+`sdk.gen.ts` regenerated from the merged server (`openapi.json` byte-identical to the auto-merge; 706 schemas, none lost).
+Migration (SQLite + Postgres), newer than production's last: `20261203201108_task_time_entries` (new table
+`task_time_entries` + 4 indexes; `user_id`/`created_by` `ON DELETE RESTRICT` to users: no app code hard-deletes users).
+New permission `time.manage` (owners and admins; custom roles; the old binary drops unknown names, 0 custom roles on prod).
+MCP `list_time_entries`/`log_time` are for tokens and external agents; Donna's sidecar has no time tool. Sidecar: `src` only
+(whats-new.md), no `npm ci`. No env, nginx or gateway change.
+
+Checks on the merged main: web `tsc -b` + build ok, lint 0 errors (61 warnings), `bun test src` 1842 pass / 3 fail (the 2
+known TaskList bulk tests, and `TaskTextFields` "a GitHub issue title is read-only" under load: 6/6 pass alone); mobile `tsc`
+ok, `bun test src` 402 pass / 0 fail, iOS `expo export` ok; `packages/api` tsc ok, 75 pass; `packages/editor` 25 pass;
+`packages/database` 388 pass; `apps/agent` tsc ok, `node --test` (Node 24) 131 pass / 0 fail / 40 skipped. Server, 39 suites of
+`it` (time_entries_api, tasks_api, task_trash_api, task_followers_api, task_collab_api, task_doc_links, recurring_tasks_api,
+github_comments, agent_task_runs, support_api, email_api, api_agent_tools, mcp_api, mcp_drive_api, external_agents, public_api,
+openapi_contract, guest_access, workspaces_api, workspace_export_api, workspace_roles_api, export_api, chat_api, agent_api,
+realtime, databases and the 14 database_* suites): SQLite 524 passed / 0 failed / 1 ignored; Postgres the same; lib unit
+tests 394 passed / 0 failed / 1 ignored. Clippy `-p orbit-server --all-targets`: 0 errors, 19 warnings, none on merged lines.
+`target/` deleted after. Logs: `/root/ops/time-tracking/`. The first deploy lock (`20261204T073419Z-2543077`) expired while the
+tests waited for disk (production untouched); new lock below.
+
+Deploy id `20261204T113829Z-2779047`. `orbit:aba34a8` (manifest
+`sha256:2d53e4937fe88d4a7545d163cf1d938724f504d3b74d4c3974b801507ccd2262`, label = the full commit; compile 39 min at 8 GiB,
+0 `max` events); `deploy/smoke.sh` passed. Hot dry run on a copy (`/root/ops/time-tracking/dryrun.sh`; netns, S3 cleared, copy
+deleted after): source schema 20261203164523 (141 rows), 204 tables, 32,204 rows, 226 tasks, 418 comments, 25 MB; applied 1
+then 0 (0.04 s with binary start; the migration alone with the `sqlite3` CLI 0.008 s), schema 20261203201108 (142 rows), new
+table empty with 4 indexes, every other schema object, the counts of all other tables and the old checksums unchanged,
+integrity_check ok, 0 foreign-key rows, the new binary serves (0 errors). Rollback rehearsal with a time entry linked to a
+comment: 042c07c refuses (exit 1), `rollback-schema.sql` (`.bail on`), schema equal to the source, counts unchanged, 042c07c
+migrates 0 and serves, migrate again equal. MCP on a migrated copy (`mcp-check.sh`, netns, a copy-only session made a tasks
+read/write token there): `tools/list` 50 tools with `log_time` and `list_time_entries`. The stopped dry run in the switch
+window gave the same results (0.04 s, 0.008 s).
+
+Switch (`/root/ops/time-tracking/switch.sh aba34a8`): stopped 13:10:02 UTC; snapshot
+`01a2412d-89a9-70f4-b5f5-6c89ef054deb` with `/usr/local/bin/orbit-042c07c`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-aba34a8.sqlite`; stopped dry run passed; sidecar data
+`/var/backups/orbit-agent/orbit-agent-before-aba34a8.tgz` (with `pi.sqlite`), old code `/opt/orbit-agent.before-aba34a8`;
+ready 13:11:13 (71 s down). Sandbox egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=aba34a8`,
+`ROLLBACK_TAG=042c07c`, `ROLLBACK_BACKUP=01a2412d-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `aba34a89…`; installed binary =
+`orbit-aba34a8` = proxy copy = the image's `/orbit`; `/opt/orbit-agent/src` = `main`; schema 20261203201108 (142 rows),
+quick_check ok, `task_time_entries` 0 rows; sidecar `/health` ok (`mock: false`, sandbox true). Journal since 13:11: 0 errors,
+only the known startup WARN lines. **Signed in as David Dusi** (temporary session row inserted live, socat TLS hop on
+127.0.0.1:8443, read-only Playwright `ui-check.ts`, every API write aborted (none was tried), `POST /auth/logout` 204, session
+revoked, token, pem and socat removed): `/`, Tasks, Docs, Chat, Drive, Settings, Agentic render; task GEN-20 shows the Time
+property with "Log time", `GET …/time-entries` 200 (empty, 0 minutes), the Log time dialog opens (Duration, Date, Person,
+Note, Billable; Escape, no save); Settings → Roles → Add role lists "Manage time entries" (`time.manage`; Escape, no save).
+0 console errors. Screenshots: `/root/.local/share/com.jean.desktop/pasted-images/time-tracking-deploy/`. `vm-health`: nginx
+WARN = the switch window only (24 connection-refused lines 13:10:33-13:11:13, 0 other lines, 0 5xx), the known `r2-backup`
+FAIL, `script-login` = the temporary sessions of wave 3a and this check (all revoked), `git-owner` = older root files in
+`.git` (mine chowned back), docker WARN = `dri-s3` of the drive-read-images session. Not done: time logged on production (a
+write), MCP `tools/list` on production itself (needs a token: checked on the copy), the iPhone app (time comes with its next
+build).
+
+Rollback to `042c07c` (schema step first: 042c07c refuses the unknown migration; lost: every logged time entry; comments
+written with `/spend` stay; the `time_entry.*` audit events stay):
+
+```sh
+sudo bash /root/ops/time-tracking/rollback.sh aba34a8
+# = stop orbit-agent orbit; .backup to /var/backups/orbit/pre-migration/orbit-before-rollback-to-042c07c.sqlite;
+#   cat /root/ops/time-tracking/rollback-schema.sql | sudo -u orbit sqlite3 /var/lib/orbit/orbit.sqlite; then:
+install -m 755 /usr/local/bin/orbit-042c07c /usr/local/bin/orbit
+# also the proxy copy, /opt/orbit-agent.before-aba34a8 back (pi.sqlite needs no change); start orbit, orbit-agent;
+#   restart orbit-sandbox-egress; vm-health.conf.before-aba34a8 back
+# Only for a data problem (work after 13:10 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+# Sidecar data, only if needed: sudo rm -rf /var/lib/orbit-agent && sudo tar -C /var/lib -xzf /var/backups/orbit-agent/orbit-agent-before-aba34a8.tgz
+```
+
 ### December 3, 2026 iPhone build 23: Docs databases (read-only), hide and delete DMs, waves 1-2 iPhone parts (TestFlight internal; server 042c07c)
 
 Built from `main` at `fd09a039` (= the 042c07c deployment above plus its notes commit, docs only) after that deploy was
