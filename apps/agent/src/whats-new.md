@@ -9,6 +9,8 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 ## 2026-12-04
 - Time tracking on tasks (web and, with its next update, iPhone): a task's Time property shows the time logged on it and its sub-issues. "Log time" (Shift+T on the web) adds minutes, the day, a note and billable; or write /spend 1h 30m in a comment. You edit and delete your own time; owners and admins (and custom roles with "Manage time entries" in Settings → Roles) also manage other members' time.
 - Agents with a token or MCP connection can read and log time on tasks (list_time_entries, log_time).
+- Tasks get your own fields (text, number, date, select, checkbox, link): add them in Settings → Task fields and pick a project's fields in its settings (Fields). Owners and admins can also turn off milestones, cycles and estimates there. New page Settings → Webhooks: owners and admins send task changes to another app.
+- Settings → API & MCP is one page for MCP setup, API tokens and connected apps (old links open it). Agents connected over MCP now see pictures and SVG files in Drive, and tokens and MCP do more with tasks (fields, replies in comments, moving tasks). The iPhone app gets these pages with its next update, and fixes for switching workspaces and attaching files in chat.
 
 ## 2026-12-03
 - Agents show as online in chat (web and, with its next update, iPhone) while they can answer; one goes offline when its model usage limit is reached or its connection is missing.
