@@ -71,7 +71,7 @@ docker buildx build --builder=orbit-limited --load -t orbit:local .
 
 `orbit-build` (the installed `scripts/build-limited.sh`) serializes heavy commands across users and
 worktrees via `/var/lib/orbit-builds/build.lock`. It runs them in `orbit-builds.slice`, separate from
-Jean, with an aggregate 3 GiB soft / 4 GiB hard memory budget. It preserves the invoking UID/GID, cwd,
+Jean, with an aggregate 8 GiB soft / 10 GiB hard memory budget. It preserves the invoking UID/GID, cwd,
 environment, stdio, status, and normal termination signals, and forces `CARGO_BUILD_JOBS=1`.
 The inherited reentry marker prevents nested Cargo/rustc wrappers from reacquiring the lock.
 Do not set that marker yourself, override job limits, or restart Jean for build memory pressure.

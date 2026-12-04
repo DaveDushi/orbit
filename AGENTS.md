@@ -7,7 +7,7 @@ Read [`.ai/README.md`](.ai/README.md) first: it lists the project guides in orde
 On the configured Linux VM (`/etc/systemd/system/orbit-builds.slice` exists), run heavy native commands
 through `orbit-build`, for example `orbit-build cargo test --workspace` or `orbit-build just build`.
 Never bypass the guard, increase Cargo jobs, run parallel heavy builds, or build in Jean's cgroup.
-The shared lock serializes builds across users/worktrees; the separate slice has a 3 GiB soft / 4 GiB hard
+The shared lock serializes builds across users/worktrees; the separate slice has an 8 GiB soft / 10 GiB hard
 memory budget. Cargo's installed rustc wrapper is a backstop, not a substitute for guarding the whole build.
 Use `docker build` / `docker buildx build --builder=orbit-limited` through the installed Docker guard, or
 `orbit-build /usr/bin/docker buildx build --builder=orbit-limited --load ...`.

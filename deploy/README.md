@@ -4,7 +4,7 @@
 
 This is opt-in Linux/systemd VM infrastructure, not a requirement for ordinary developers or CI.
 It isolates heavy Orbit builds from Jean and other interactive services. The shared
-`orbit-builds.slice` has `MemoryHigh=3G` (soft pressure), `MemoryMax=4G` (aggregate hard ceiling),
+`orbit-builds.slice` has `MemoryHigh=8G` (soft pressure), `MemoryMax=10G` (aggregate hard ceiling),
 and low CPU/IO weights. All guarded commands share one host-wide flock across users and worktrees.
 Do not put Jean in this slice or restart it to recover build memory.
 
@@ -92,13 +92,19 @@ memory limit, disabling additional swap allowance. The release compile of `orbit
 November and 7.2 GiB with Docs databases: with 4 GiB it thrashed for 2 hours and was killed (2026-11-13), and with
 6 GiB it thrashed for about an hour (2026-12-03: `memory.events` `max` in the millions, disk reads of 2-3 GB/s) until
 `docker update --memory=8g --memory-swap=8g orbit-buildkit` (it changes a running container; 8 GiB is the
-`orbit-builds.slice` `memory.high`). BuildKit schedules one OCI build operation at a
-time. Its GC rules reserve 512 MB, target at most 6 GB cache, and aim for 2 GB free disk; these are
-GC targets, **not hard disk quotas**. The first build has a cold, independent cache and may take longer.
-A cold build needs about 2.4 GB in the cargo target cache mount, and later builds compile only Orbit's own
-crates. The limit must stay above that size: a 2 GB limit removed the whole mount after each build. The rules
-are explicit because BuildKit's default first rule also removes cache mounts unused for 48 hours when they use
-more than 512 MB. If `docker buildx du` shows the cache near 6 GB, the mount can go again; raise the limit.
+`orbit-builds.slice` `memory.high`). The Dockerfile builds with `CARGO_BUILD_JOBS=4`, which needs up to about 6.3 GiB
+(peak anonymous memory, 2026-12-04). BuildKit schedules one OCI build operation at a time. Its GC rules reserve
+512 MB, target at most 12 GB cache, and aim for 2 GB free disk; these are GC targets, **not hard disk quotas**, so
+keep about 12 GB free disk for a build.
+
+The Dockerfile builds the Rust dependencies in a cargo-chef layer (`cargo chef cook`). That layer changes only
+when `Cargo.toml` or `Cargo.lock` change, so a code-only build reuses it and compiles only Orbit's own crates.
+With the old 6 GB GC limit, GC removed the layer right after each build (2026-12-04). The rules are explicit
+because BuildKit's default first rule also removes cache entries unused for 48 hours when they use more than
+512 MB. If `docker buildx du` shows the cache near the limit, raise it.
+
+Image build times on this VM (4 CPUs, 8 GiB, 2026-12-04): a code-only change takes about 17 minutes (Orbit's
+crates); a `Cargo.toml` or `Cargo.lock` change, or a cold cache, about 25 minutes (7 for the dependencies).
 
 After changing BuildKit config, restart `orbit-buildkit.service`. Container memory/cgroup/image changes
 require stopping the service and deliberately recreating the container with the same state volume.
