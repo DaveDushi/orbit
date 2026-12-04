@@ -66,6 +66,7 @@ const ImportPage = lazy(() => loadSettings().then((module) => ({ default: module
 const BillingPage = lazy(() => loadSettings().then((module) => ({ default: module.BillingPage })))
 const MembersPage = lazy(() => loadSettings().then((module) => ({ default: module.MembersPage })))
 const RolesPage = lazy(() => loadSettings().then((module) => ({ default: module.RolesPage })))
+const WebhooksPage = lazy(() => loadSettings().then((module) => ({ default: module.WebhooksPage })))
 const TaskFieldsPage = lazy(() => loadSettings().then((module) => ({ default: module.TaskFieldsPage })))
 const SecurityPage = lazy(() => loadSettings().then((module) => ({ default: module.SecurityPage })))
 const SessionsPage = lazy(() => loadSettings().then((module) => ({ default: module.SessionsPage })))
@@ -254,6 +255,7 @@ export default function App() {
                   <Route path="notifications" element={<MovedTo path="/profile/notifications" />} />
                   {/* API tokens are on the API & MCP page now; old links and bookmarks still work */}
                   <Route path="api-tokens" element={<MovedTo path="/settings/api" />} />
+                  <Route path="webhooks" element={<WebhooksPage />} />
                   <Route path="file-storage" element={<FileStoragePage />} />
                   <Route path="apps/*" element={<AppsSettingsPage />} />
                 </Route>

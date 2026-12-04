@@ -1,5 +1,5 @@
 import { useContext, type ComponentType } from 'react'
-import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare } from 'reicon-react'
+import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global } from 'reicon-react'
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
@@ -73,6 +73,7 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           // MCP setup and connected apps for everyone; API tokens for owners and admins
           { to: '/settings/api', label: 'API & MCP', icon: Key },
           { to: '/settings/agentic', label: 'Agentic', icon: MagicStar, agent: true },
+          { to: '/settings/webhooks', label: 'Webhooks', icon: Global, permission: 'integrations.manage' },
           { to: '/settings/apps', label: 'Apps', icon: Category, permission: 'apps.manage' },
         ],
       },

@@ -57,6 +57,7 @@ pub struct ApiRoutes {
     pub support: crate::support_routes::SupportState,
     pub agent: crate::agent::AgentState,
     pub improvements: crate::improvements::ImprovementState,
+    pub webhooks: crate::webhooks::routes::WebhookState,
 }
 
 pub fn production_router(
@@ -120,6 +121,7 @@ pub fn production_router(
         .merge(chat_router(api.chat))
         .merge(crate::agent::router(api.agent))
         .merge(crate::improvements::router(api.improvements))
+        .merge(crate::webhooks::routes::webhook_router(api.webhooks))
         .merge(
             Router::new()
                 .route("/health/live", get(liveness))

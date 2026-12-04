@@ -10,12 +10,12 @@ const labels = (items: readonly { label: string }[]) => items.map((item) => item
 
 describe('workspace settings links', () => {
   test('an owner sees every page, Billing only in Orbit Cloud', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, OWNER, { cloud: true, agent: true }))).toEqual(['General', 'Members', 'Billing', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Import', 'Export', 'Danger zone'])
+    expect(labels(allowedNav(WORKSPACE_NAV, OWNER, { cloud: true, agent: true }))).toEqual(['General', 'Members', 'Billing', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Webhooks', 'Import', 'Export', 'Danger zone'])
     expect(labels(allowedNav(WORKSPACE_NAV, OWNER))).not.toContain('Billing')
   })
 
   test('an admin has no Danger zone', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, ADMIN, { agent: true }))).toEqual(['General', 'Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Import', 'Export'])
+    expect(labels(allowedNav(WORKSPACE_NAV, ADMIN, { agent: true }))).toEqual(['General', 'Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Webhooks', 'Import', 'Export'])
   })
 
   test('a member sees no admin pages', () => {
@@ -46,7 +46,7 @@ describe('the Settings page sections', () => {
 
   test('an instance admin who owns the workspace sees Workspace, Account and Admin, without General in Workspace', () => {
     expect(view(settingsSections(OWNER, { agent: true }, false, true))).toEqual({
-      Workspace: ['Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Import', 'Export', 'Danger zone'],
+      Workspace: ['Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Webhooks', 'Import', 'Export', 'Danger zone'],
       Account: ACCOUNT,
       Admin: ['General', 'Users', 'Email', 'Limits', 'Storage', 'Backups', 'Audit log', 'Background jobs'],
     })

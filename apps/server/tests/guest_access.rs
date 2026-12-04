@@ -191,6 +191,8 @@ impl Records {
             "view_id" if path.contains("/databases/") => "database_view_id",
             "property_id" if path.contains("/press/") => "button_property_id",
             "user_id" if path.contains("/project-grants") => "grantee_id",
+            // outgoing webhooks (`/webhooks`), not chat webhooks
+            "webhook_id" if !path.contains("/chat/") => "workspace_webhook_id",
             "user_id" | "user_ids" | "member_ids" | "assignee_ids" | "mentioned_user_ids" => {
                 "user_id"
             }
@@ -442,6 +444,12 @@ fn body_for(operation: &str, records: &Records) -> Option<Value> {
         }),
         "move_database_row" => json!({"after_row_id": null}),
         "submit_database_form" => json!({"answers": {id("title_property_id"): "Sweep"}}),
+        "create_webhook" | "update_webhook" => json!({
+            "name": "Guest sweep",
+            "url": "https://hooks.example.com/sweep",
+            "event_types": ["task.created"],
+            "project_ids": [id("project_id")],
+        }),
         "set_project_task_fields" => {
             json!({"field_ids": [id("field_id"), id("time_tracking_field_id")]})
         }
@@ -980,6 +988,40 @@ async fn a_guest_reaches_only_chat() {
             )
             .await,
     );
+    let workspace_webhook = id_of(
+        &server
+            .ok(
+                &owner,
+                "POST",
+                &format!("{base}/webhooks"),
+                json!({
+                    "name": "Secret outgoing hook",
+                    "url": "https://hooks.example.com/secret",
+                    "event_types": ["task.created"],
+                    "project_ids": [project.clone()],
+                }),
+            )
+            .await,
+    );
+    // a new task sends the outgoing webhook one delivery
+    server
+        .ok(
+            &owner,
+            "POST",
+            &format!("{base}/tasks"),
+            json!({"project_id": project, "status_id": status, "title": "Hooked task"}),
+        )
+        .await;
+    let delivery = id_of(
+        &server
+            .ok(
+                &owner,
+                "GET",
+                &format!("{base}/webhooks/{workspace_webhook}/deliveries"),
+                Value::Null,
+            )
+            .await[0],
+    );
     let token = id_of(
         &server
             .ok(
@@ -1122,6 +1164,8 @@ async fn a_guest_reaches_only_chat() {
             ("entry_id", entry),
             ("category_id", category),
             ("webhook_id", webhook),
+            ("workspace_webhook_id", workspace_webhook),
+            ("delivery_id", delivery),
             ("token_id", token),
             ("parent_task_id", Id::new_v7().to_string()),
             ("comment_id", comment),

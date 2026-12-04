@@ -38,6 +38,9 @@ export const queryKeys = {
   /** Permissions members hold directly in single projects, such as a project's creator. */
   projectGrants: (workspaceId: string) => [...workspace(workspaceId), 'project-grants'] as const,
   apiTokens: (workspaceId: string) => [...workspace(workspaceId), 'api-tokens'] as const,
+  /** Outgoing webhook subscriptions; each one's deliveries sit under it. */
+  webhooks: (workspaceId: string) => [...workspace(workspaceId), 'webhooks'] as const,
+  webhookDeliveries: (workspaceId: string, webhookId: string) => [...workspace(workspaceId), 'webhooks', webhookId, 'deliveries'] as const,
   /** Full workspace exports (ZIP archives) that have not expired. */
   workspaceExports: (workspaceId: string) => [...workspace(workspaceId), 'exports'] as const,
   /** Orbit Cloud: the workspace's subscription and access. */

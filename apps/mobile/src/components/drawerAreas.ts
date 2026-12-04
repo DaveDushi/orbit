@@ -37,7 +37,7 @@ const SECTIONS: Record<SettingsArea, { label: string; hrefs?: readonly string[] 
     { label: 'Workspace' },
     { label: 'Tasks', hrefs: ['/settings/task-fields'] },
     { label: 'Chat', hrefs: ['/settings/emoji', '/settings/stickers', '/settings/reports'] },
-    { label: 'Integrations', hrefs: ['/settings/file-storage', '/settings/github', '/settings/api', '/settings/agentic', '/settings/apps'] },
+    { label: 'Integrations', hrefs: ['/settings/file-storage', '/settings/github', '/settings/api', '/settings/agentic', '/settings/apps', '/settings/webhooks'] },
     { label: 'Advanced', hrefs: ['/settings/import', '/settings/export', '/settings/danger-zone'] },
   ],
   account: [

@@ -2302,3 +2302,53 @@ async fn chat_managers_by_role_handle_reports_and_members_do_not() {
     );
     world.server.stop().await;
 }
+
+/// A custom role may hold `integrations.manage` without seeing private projects: its webhooks
+/// cover only the projects its holder sees, so task events of a private project never reach a
+/// URL that someone outside the project chose.
+#[tokio::test]
+async fn a_webhook_manager_subscribes_only_projects_they_see() {
+    let world = World::new().await;
+    let role = world.create_role("Integrations", &["integrations.manage"]).await;
+    world.assign(&world.alice_membership, &id(&role)).await;
+    let projects = format!("{}/projects", world.base);
+    let general = world.server.get(&world.owner, &projects).await["items"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let secret = id(&world
+        .server
+        .ok(
+            &world.owner,
+            "POST",
+            &projects,
+            json!({"name": "Secret", "key": "SEC", "color": "#336699", "private": true}),
+        )
+        .await);
+    let webhooks = format!("{}/webhooks", world.base);
+    let body = |project: &str| {
+        json!({
+            "name": "Hook",
+            "url": "https://hooks.example.com/orbit",
+            "event_types": ["task.created"],
+            "project_ids": [project],
+        })
+    };
+    let (status, problem) = world
+        .server
+        .call(&world.alice, "POST", &webhooks, Some(&body(&secret)))
+        .await;
+    assert_eq!((status, problem["detail"].as_str()), (422, Some("project_ids")));
+    assert_eq!(
+        world.server.status(&world.alice, "POST", &webhooks, body(&general)).await,
+        201
+    );
+    // the owner sees the private project
+    assert_eq!(
+        world.server.status(&world.owner, "POST", &webhooks, body(&secret)).await,
+        201
+    );
+    // a plain member manages no webhooks
+    assert_eq!(world.server.status(&world.bob, "GET", &webhooks, Value::Null).await, 403);
+    world.server.stop().await;
+}

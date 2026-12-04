@@ -63,6 +63,7 @@ pub mod task_routes;
 pub mod teamspace_routes;
 pub mod token_api;
 pub mod view_routes;
+pub mod webhooks;
 pub mod workspace_export;
 pub mod workspace_export_routes;
 pub mod workspace_routes;

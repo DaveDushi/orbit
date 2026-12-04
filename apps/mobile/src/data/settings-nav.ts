@@ -48,6 +48,7 @@ export const WORKSPACE_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/api', label: 'API & MCP', icon: 'key' },
   { href: '/settings/agentic', label: 'Agentic', icon: 'magicStar', agent: true },
   { href: '/settings/apps', label: 'Apps', icon: 'category', permission: 'apps.manage' },
+  { href: '/settings/webhooks', label: 'Webhooks', icon: 'global', permission: 'integrations.manage' },
   { href: '/settings/import', label: 'Import', icon: 'import' },
   { href: '/settings/export', label: 'Export', icon: 'documentDownload', permission: 'workspace.export' },
   { href: '/settings/danger-zone', label: 'Danger zone', icon: 'danger', permission: 'workspace.delete' },

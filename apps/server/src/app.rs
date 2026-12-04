@@ -316,6 +316,11 @@ impl App {
             mailer.clone(),
             app_key,
             config.environment == orbit_platform::EnvironmentMode::Development,
+            crate::webhooks::Deliverer::new(
+                database.clone(),
+                app_key,
+                config.environment == orbit_platform::EnvironmentMode::Development,
+            ),
             config.jobs.concurrency,
         )
         .await?;
@@ -539,6 +544,12 @@ impl App {
                     config.environment == orbit_platform::EnvironmentMode::Development,
                 ),
                 agent,
+                webhooks: crate::webhooks::routes::WebhookState::new(
+                    Arc::clone(&identity),
+                    cookie_mode,
+                    app_key,
+                    config.environment == orbit_platform::EnvironmentMode::Development,
+                ),
                 improvements: crate::improvements::ImprovementState::new(
                     Arc::clone(&identity),
                     cookie_mode,
@@ -1056,6 +1067,7 @@ async fn initialize_production_services(
     mailer: Mailer,
     app_key: Option<[u8; 32]>,
     development: bool,
+    webhooks: crate::webhooks::Deliverer,
     concurrency: usize,
 ) -> Result<ProductionServices, AppError> {
     let store = JobStore::new(database.clone());
@@ -1173,6 +1185,7 @@ async fn initialize_production_services(
         .and_then(|worker| {
             crate::support::outbound::register_job(worker, database.clone(), app_key, development)
         })
+        .and_then(|worker| crate::webhooks::delivery::register_job(worker, webhooks))
         .and_then(|worker| match billing {
             Some(billing) => crate::billing::register_jobs(worker, billing),
             None => Ok(worker),

@@ -113,6 +113,7 @@ mod teamspaces_api;
 mod time_entries_api;
 mod two_factor_api;
 mod views_api;
+mod webhooks_api;
 mod workspace_export_api;
 mod workspace_logo_api;
 mod workspace_roles_api;
