@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { sheetAction } from '../data/sheet-action'
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../data/legal'
 import { hasCustomStatus, PRESENCE_OPTIONS, withoutCustomStatus, withPresence } from '../data/status'
 import { useOwnStatus, useSetStatus } from '../hooks/account'
@@ -48,9 +49,11 @@ export function AccountMenu({
   const custom = hasCustomStatus(status)
   const sheetColor = surface === 'sidebarPopover' ? colors.sidebarPopover : colors.popover
 
+  // a row's action waits until the menu has gone: a sheet or browser opened while it closes is dismissed with it on iOS
+  const [after] = useState(sheetAction)
   const run = (action: () => void) => () => {
+    after.hold(action)
     onClose()
-    action()
   }
   const close = () => {
     if (signingOut) return
@@ -60,7 +63,7 @@ export function AccountMenu({
 
   return (
     <>
-      <BottomSheet visible={visible} onClose={close} statusBarTranslucent maxHeight={0.85} className={`rounded-t-[12px] border-t border-border p-2 ${SURFACE[surface]}`} style={{ paddingBottom: Math.max(8, insets.bottom) }}>
+      <BottomSheet visible={visible} onClose={close} onClosed={after.closed} statusBarTranslucent maxHeight={0.85} className={`rounded-t-[12px] border-t border-border p-2 ${SURFACE[surface]}`} style={{ paddingBottom: Math.max(8, insets.bottom) }}>
         <ScrollView bounces={false}>
           <View className="min-w-0 px-3 pt-1 pb-2">
             <Text numberOfLines={1} className="font-noto-semibold text-[15px] leading-[20px]">
