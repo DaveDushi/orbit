@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/access"
-	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/collab/doc"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -307,7 +306,7 @@ func (s *Store) UpdateComment(ctx context.Context, workspaceID, taskID, commentI
 	if err := followInTx(ctx, tx, taskID, added, now); err != nil { // Fork: the newly mentioned follow.
 		return CommentRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "comment.updated", "comment", commentID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.updated", "comment", commentID, requestID, nil, now); err != nil {
 		return CommentRecord{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -343,7 +342,7 @@ func (s *Store) DeleteComment(ctx context.Context, workspaceID, taskID, commentI
 		commentID, workspaceID, taskID, int64(expectedVersion)); err != nil {
 		return err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "comment.deleted", "comment", commentID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.deleted", "comment", commentID, requestID, nil, now); err != nil {
 		return err
 	}
 	return tx.Commit()

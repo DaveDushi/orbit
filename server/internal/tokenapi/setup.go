@@ -41,7 +41,7 @@ func categoryColor(category string) string {
 
 // UpdateProject renames or recolors an approved project; nil keeps the value.
 func (a *Authorized) UpdateProject(ctx context.Context, projectID id.ID, expectedVersion uint64, name, color *string) (tasks.ProjectRecord, error) {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return tasks.ProjectRecord{}, err
 	}
 	p := a.principal
@@ -76,7 +76,7 @@ func (a *Authorized) UpdateProject(ctx context.Context, projectID id.ID, expecte
 // CreateStatus adds a status to an approved project; its color follows the category when unset.
 func (a *Authorized) CreateStatus(ctx context.Context, projectID id.ID, status StatusPatch) (tasks.StatusRecord, error) {
 	var none tasks.StatusRecord
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return none, err
 	}
 	if !a.approved(projectID) {
@@ -108,7 +108,7 @@ func (a *Authorized) CreateStatus(ctx context.Context, projectID id.ID, status S
 // being the Duplicate status.
 func (a *Authorized) UpdateStatus(ctx context.Context, projectID, statusID id.ID, expectedVersion uint64, patch StatusPatch) (tasks.StatusRecord, error) {
 	var none tasks.StatusRecord
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return none, err
 	}
 	if !a.approved(projectID) {

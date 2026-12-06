@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/coollabsio/orbit/server/internal/access"
-	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -103,7 +102,7 @@ func (s *Store) CreateStatus(ctx context.Context, workspaceID, projectID, actorI
 		statusID, workspaceID, projectID, name, description, color, category, at, now, now); err != nil {
 		return StatusRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "status.created", "status", statusID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "status.created", "status", statusID, requestID, nil, now); err != nil {
 		return StatusRecord{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -161,7 +160,7 @@ func (s *Store) UpdateStatus(ctx context.Context, workspaceID, projectID, status
 			return StatusRecord{}, err
 		}
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "status.updated", "status", statusID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "status.updated", "status", statusID, requestID, nil, now); err != nil {
 		return StatusRecord{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -217,7 +216,7 @@ func (s *Store) DeleteStatus(ctx context.Context, workspaceID, projectID, status
 		"AND version = $4", statusID, workspaceID, projectID, int64(expectedVersion)); err != nil {
 		return err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "status.deleted", "status", statusID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "status.deleted", "status", statusID, requestID, nil, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -252,7 +251,7 @@ func (s *Store) ReorderStatuses(ctx context.Context, workspaceID, projectID, act
 		current.Position, current.Version = item.Position, current.Version+1
 		result = append(result, current)
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "status.reordered", "project", projectID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "status.reordered", "project", projectID, requestID, nil, now); err != nil {
 		return nil, err
 	}
 	return result, tx.Commit()
@@ -320,7 +319,7 @@ func (s *Store) CreateLabel(ctx context.Context, workspaceID, projectID, actorID
 	if err != nil {
 		return LabelRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "label.created", "label", labelID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "label.created", "label", labelID, requestID, nil, now); err != nil {
 		return LabelRecord{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -355,7 +354,7 @@ func (s *Store) UpdateLabel(ctx context.Context, workspaceID, projectID, labelID
 	if err != nil {
 		return LabelRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "label.updated", "label", labelID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "label.updated", "label", labelID, requestID, nil, now); err != nil {
 		return LabelRecord{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -387,7 +386,7 @@ func (s *Store) DeleteLabel(ctx context.Context, workspaceID, projectID, labelID
 		labelID, workspaceID, int64(expectedVersion)); err != nil {
 		return err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "label.deleted", "label", labelID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "label.deleted", "label", labelID, requestID, nil, now); err != nil {
 		return err
 	}
 	return tx.Commit()

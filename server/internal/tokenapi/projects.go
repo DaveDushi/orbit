@@ -152,7 +152,7 @@ func (a *Authorized) EmptyTaskTrash(ctx context.Context) (tasks.TaskTrashEmptied
 
 // DeleteProject moves an approved project with its tasks to the trash for 30 days.
 func (a *Authorized) DeleteProject(ctx context.Context, projectID id.ID, expectedVersion uint64) error {
-	if err := a.approvedWrite(projectID); err != nil {
+	if err := a.approvedWriteWith(apitokens.TasksManage, projectID); err != nil {
 		return err
 	}
 	p := a.principal
@@ -200,7 +200,7 @@ func (a *Authorized) TrashedProject(ctx context.Context, projectID id.ID) (tasks
 // RestoreProject restores a trashed project with its tasks; the token covers it from the next request on.
 func (a *Authorized) RestoreProject(ctx context.Context, projectID id.ID, expectedVersion uint64) (tasks.ProjectRecord,
 	error) {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return tasks.ProjectRecord{}, err
 	}
 	if err := a.allProjects("Restoring a project needs a token for all projects"); err != nil {
@@ -289,7 +289,7 @@ func (a *Authorized) RemoveProjectMember(ctx context.Context, projectID, userID 
 // ReorderStatuses sets the board order of statuses of an approved project; returns the moved statuses.
 func (a *Authorized) ReorderStatuses(ctx context.Context, projectID id.ID, items []ReorderItem) (
 	[]tasks.StatusRecord, error) {
-	if err := a.approvedWrite(projectID); err != nil {
+	if err := a.approvedWriteWith(apitokens.TasksManage, projectID); err != nil {
 		return nil, err
 	}
 	entries, err := idItems(items)
@@ -348,7 +348,12 @@ func (a *Authorized) MoveUnfinishedCycleTasks(ctx context.Context, projectID, cy
 
 // approvedWrite is a task write in an approved project.
 func (a *Authorized) approvedWrite(projectID id.ID) error {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	return a.approvedWriteWith(apitokens.TasksWrite, projectID)
+}
+
+// approvedWriteWith is approvedWrite with the scope of the write (Fork: tasks:manage for deletes and reorders).
+func (a *Authorized) approvedWriteWith(scope apitokens.Scope, projectID id.ID) error {
+	if err := a.need(scope); err != nil {
 		return err
 	}
 	if !a.approved(projectID) {

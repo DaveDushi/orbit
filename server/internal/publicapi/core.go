@@ -344,12 +344,12 @@ type createTaskBody struct {
 	CycleID      *id.ID            `json:"cycle_id"`
 	Estimate     *int64            `json:"estimate"`
 	// tasks:import fields.
-	ExternalID  *string           `json:"external_id"`
-	Number      *int64            `json:"number"`
-	CreatedAt   *timestamp.Millis `json:"created_at"`
-	UpdatedAt   *timestamp.Millis `json:"updated_at"`
-	CompletedAt *timestamp.Millis `json:"completed_at"`
-	CreatorID   *id.ID            `json:"creator_id"`
+	ExternalID  *string           `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	Number      *int64            `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	CreatedAt   *timestamp.Millis `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	UpdatedAt   *timestamp.Millis `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	CompletedAt *timestamp.Millis `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	CreatorID   *id.ID            `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
 }
 
 func (h *routes) createTask(c *httpx.Ctx, p *apitokens.Principal) error {
@@ -396,7 +396,7 @@ type updateTaskBody struct {
 	MilestoneID     httpx.Patch[id.ID]                `json:"milestone_id"`
 	CycleID         httpx.Patch[id.ID]                `json:"cycle_id"`
 	Estimate        httpx.Patch[int64]                `json:"estimate"`
-	DuplicateOfID   httpx.Patch[string]               `json:"duplicate_of_id"`
+	DuplicateOfID   httpx.Patch[string]               `json:"-"` // Fork: not in the fork's UpdateTaskBody (unknown field, 400).
 }
 
 func (h *routes) updateTask(c *httpx.Ctx, p *apitokens.Principal) error {
@@ -485,11 +485,11 @@ type commentBody struct {
 	// Members to notify of the comment.
 	MentionedUserIDs []id.ID `json:"mentioned_user_ids" default:""`
 	// tasks:import fields.
-	ExternalID *string           `json:"external_id"`
-	AuthorID   *id.ID            `json:"author_id"`
-	AuthorName *string           `json:"author_name"`
-	CreatedAt  *timestamp.Millis `json:"created_at"`
-	UpdatedAt  *timestamp.Millis `json:"updated_at"`
+	ExternalID *string           `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	AuthorID   *id.ID            `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	AuthorName *string           `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	CreatedAt  *timestamp.Millis `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
+	UpdatedAt  *timestamp.Millis `json:"-"` // Fork: no tasks:import in the fork (unknown field, 400).
 }
 
 func (h *routes) createComment(c *httpx.Ctx, p *apitokens.Principal) error {

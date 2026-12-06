@@ -52,7 +52,7 @@ type bulkTaskItem struct {
 	MilestoneID     httpx.Patch[id.ID]                `json:"milestone_id"`
 	CycleID         httpx.Patch[id.ID]                `json:"cycle_id"`
 	Estimate        httpx.Patch[int64]                `json:"estimate"`
-	DuplicateOfID   httpx.Patch[string]               `json:"duplicate_of_id"`
+	DuplicateOfID   httpx.Patch[string]               `json:"-"` // Fork: not in the fork's BulkTaskItem (unknown field, 400).
 }
 
 type bulkTasksBody struct {

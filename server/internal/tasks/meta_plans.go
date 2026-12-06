@@ -8,7 +8,6 @@ import (
 	"errors"
 
 	"github.com/coollabsio/orbit/server/internal/access"
-	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -167,7 +166,7 @@ func (s *Store) CreateCycle(ctx context.Context, workspaceID, projectID, actorID
 		cycleID, workspaceID, projectID, projectID, name, startsAt, endsAt, now, now); err != nil {
 		return CycleRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "cycle.created", "cycle", cycleID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "cycle.created", "cycle", cycleID, requestID, nil, now); err != nil {
 		return CycleRecord{}, err
 	}
 	record, err := cycleInTx(ctx, tx, workspaceID, projectID, cycleID)
@@ -221,7 +220,7 @@ func (s *Store) FindOrCreateCycle(ctx context.Context, workspaceID, projectID, a
 		cycleID, workspaceID, projectID, number, name, startsAt, endsAt, now, now); err != nil {
 		return id.ID{}, false, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "cycle.created", "cycle", cycleID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "cycle.created", "cycle", cycleID, requestID, nil, now); err != nil {
 		return id.ID{}, false, err
 	}
 	return cycleID, true, tx.Commit()
@@ -267,7 +266,7 @@ func (s *Store) UpdateCycle(ctx context.Context, workspaceID, projectID, cycleID
 		name, startsAt, endsAt, now, cycleID, projectID, int64(expectedVersion)); err != nil {
 		return CycleRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "cycle.updated", "cycle", cycleID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "cycle.updated", "cycle", cycleID, requestID, nil, now); err != nil {
 		return CycleRecord{}, err
 	}
 	record, err := cycleInTx(ctx, tx, workspaceID, projectID, cycleID)
@@ -299,7 +298,7 @@ func (s *Store) DeleteCycle(ctx context.Context, workspaceID, projectID, cycleID
 		cycleID, projectID, int64(expectedVersion)); err != nil {
 		return err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "cycle.deleted", "cycle", cycleID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "cycle.deleted", "cycle", cycleID, requestID, nil, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -357,7 +356,7 @@ func (s *Store) MoveUnfinishedTasks(ctx context.Context, workspaceID, projectID,
 			return CycleMoveOutcome{}, err
 		}
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "cycle.unfinished_moved", "cycle", cycleID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "cycle.unfinished_moved", "cycle", cycleID, requestID, nil, now); err != nil {
 		return CycleMoveOutcome{}, err
 	}
 	toCycle, err := cycleInTx(ctx, tx, workspaceID, projectID, nextID)
@@ -474,7 +473,7 @@ func (s *Store) CreateMilestone(ctx context.Context, workspaceID, projectID, act
 	if err != nil {
 		return MilestoneRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "milestone.created", "milestone", milestoneID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "milestone.created", "milestone", milestoneID, requestID, nil, now); err != nil {
 		return MilestoneRecord{}, err
 	}
 	record, err := milestoneInTx(ctx, tx, workspaceID, projectID, milestoneID)
@@ -524,7 +523,7 @@ func (s *Store) UpdateMilestone(ctx context.Context, workspaceID, projectID, mil
 	if err != nil {
 		return MilestoneRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "milestone.updated", "milestone", milestoneID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "milestone.updated", "milestone", milestoneID, requestID, nil, now); err != nil {
 		return MilestoneRecord{}, err
 	}
 	record, err := milestoneInTx(ctx, tx, workspaceID, projectID, milestoneID)
@@ -557,7 +556,7 @@ func (s *Store) DeleteMilestone(ctx context.Context, workspaceID, projectID, mil
 		milestoneID, projectID, int64(expectedVersion)); err != nil {
 		return err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "milestone.deleted", "milestone", milestoneID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "milestone.deleted", "milestone", milestoneID, requestID, nil, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -589,7 +588,7 @@ func (s *Store) ReorderMilestones(ctx context.Context, workspaceID, projectID, a
 			return nil, err
 		}
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "milestone.reordered", "project", projectID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "milestone.reordered", "project", projectID, requestID, nil, now); err != nil {
 		return nil, err
 	}
 	records, err := milestonesInTx(ctx, tx, workspaceID, projectID)

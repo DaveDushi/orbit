@@ -312,7 +312,7 @@ func (a *Authorized) UpdateDocComment(ctx context.Context, pageID, threadID, com
 }
 
 func (a *Authorized) DeleteDocComment(ctx context.Context, pageID, threadID, commentID id.ID) error {
-	if err := a.docCommentAccess(ctx, pageID, apitokens.DocsWrite); err != nil {
+	if err := a.docCommentAccess(ctx, pageID, apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return err
 	}
 	p := a.principal
@@ -338,7 +338,7 @@ func (a *Authorized) SetDocThreadResolved(ctx context.Context, pageID, threadID 
 }
 
 func (a *Authorized) DeleteDocThread(ctx context.Context, pageID, threadID id.ID) error {
-	if err := a.docCommentAccess(ctx, pageID, apitokens.DocsWrite); err != nil {
+	if err := a.docCommentAccess(ctx, pageID, apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return err
 	}
 	p := a.principal

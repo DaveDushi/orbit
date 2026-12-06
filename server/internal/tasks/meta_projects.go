@@ -8,7 +8,6 @@ import (
 	"strconv"
 
 	"github.com/coollabsio/orbit/server/internal/access"
-	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -298,7 +297,7 @@ func (s *Store) DeleteProject(ctx context.Context, workspaceID, projectID, actor
 		"__deleted__"+projectID.String(), now, now, projectID, workspaceID, int64(expectedVersion)); err != nil {
 		return err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "project.deleted", "project", projectID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "project.deleted", "project", projectID, requestID, nil, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -355,7 +354,7 @@ func (s *Store) RestoreProject(ctx context.Context, workspaceID, projectID, acto
 		*restoreKey, now, projectID, workspaceID, int64(expectedVersion)); err != nil {
 		return ProjectRecord{}, err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "project.restored", "project", projectID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "project.restored", "project", projectID, requestID, nil, now); err != nil {
 		return ProjectRecord{}, err
 	}
 	if err := tx.Commit(); err != nil {

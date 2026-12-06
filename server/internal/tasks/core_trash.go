@@ -225,7 +225,7 @@ func (s *Store) restoreTask(ctx context.Context, workspaceID, taskID, actorID id
 		}
 	}
 	for _, restored := range append([]id.ID{taskID}, descendants...) {
-		if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "task.restored", "task", restored, requestID, now); err != nil {
+		if err := s.recordWrite(ctx, tx, workspaceID, actorID, "task.restored", "task", restored, requestID, nil, now); err != nil {
 			return TaskRecord{}, err
 		}
 	}

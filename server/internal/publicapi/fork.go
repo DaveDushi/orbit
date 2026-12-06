@@ -43,6 +43,7 @@ var forkOff = map[string]bool{
 // forkManage is the routes that need a manage scope (public_api/*.rs input!/authorize with TasksManage or
 // DocsManage).
 var forkManage = map[string]apitokens.Scope{
+	"DELETE " + forkWS + "/tasks/{}/attachments/{}":             apitokens.TasksManage,
 	"DELETE " + forkWS + "/tasks/{}/comments/{}":                apitokens.TasksManage,
 	"DELETE " + forkWS + "/tasks/{}/comments/{}/attachments/{}": apitokens.TasksManage,
 	"DELETE " + forkWS + "/task-fields/{}":                      apitokens.TasksManage,
@@ -83,7 +84,19 @@ func forkScoped(pattern string, fn func(*httpx.Ctx, *apitokens.Principal) error)
 	if !ok {
 		return fn
 	}
+	// The path ids parse first (path_id!): a bad one names no resource.
+	var ids []string
+	for _, param := range pathParam.FindAllString(pattern, -1) {
+		if name := strings.Trim(param, "{}"); strings.HasSuffix(name, "_id") && name != "workspace_id" {
+			ids = append(ids, name)
+		}
+	}
 	return func(c *httpx.Ctx, p *apitokens.Principal) error {
+		for _, name := range ids {
+			if _, err := pathID(c, name); err != nil {
+				return err
+			}
+		}
 		if !p.Allows(scope) {
 			return tokenapi.ErrMissingScope
 		}

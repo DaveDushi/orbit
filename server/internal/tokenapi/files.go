@@ -204,7 +204,7 @@ func (a *Authorized) UploadAttachment(ctx context.Context, taskRef string, comme
 }
 
 func (a *Authorized) DeleteAttachment(ctx context.Context, taskRef string, commentID *id.ID, attachmentID id.ID) error {
-	if err := a.fileWriter(apitokens.TasksWrite); err != nil {
+	if err := a.fileWriter(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return err
 	}
 	task, err := a.task(ctx, taskRef)

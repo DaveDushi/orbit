@@ -94,7 +94,7 @@ func (a *Authorized) UpdateTaskField(ctx context.Context, fieldID id.ID, expecte
 
 // DeleteTaskField deletes the field and every task's value of it.
 func (a *Authorized) DeleteTaskField(ctx context.Context, fieldID id.ID, expectedVersion uint64) error {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return err
 	}
 	if err := a.allProjectsForGallery(); err != nil {
