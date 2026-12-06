@@ -33,6 +33,12 @@ Private team trial; upstream explicitly labels Orbit alpha, not production-ready
   resource `…/mcp`; authorize and consent stay on `orbit.easytomanage.com`. It works from outside only after Ops lets the
   MCP routes through the hooks gateway (`/etc/orbit-hooks-gateway/nginx.conf`, proposal `/tmp/mcpo/gateway/proposal.diff`).
   Binaries before d8d3eb4 refuse this key: a rollback to them also needs `/etc/orbit/orbit.env.before-d8d3eb4`.
+- Phone app host for "Sign in with Orbit" (`docs/apps.md#sign-in-from-a-phone-behind-a-login-gateway`): the code is live since
+  e1622cbf (2026-12-06), but `ORBIT_PUBLIC_APP_URL` is NOT set, so nothing changed. To turn it on, the owner first (1) adds the
+  GitHub App callback URL `https://orbit-app.easytomanage.com/api/v1/integrations/github/user/callback` (else iPhone GitHub
+  connect breaks) and (2) sets the Cloudflare Access app's Auth URL to `https://orbit-app.easytomanage.com/oauth/authorize`;
+  then `sudo bash /root/ops/app-host/enable.sh --owner-steps-done`; then (3) the owner tests "Sign in with Orbit" on the
+  iPhone. Undo: `sudo bash /root/ops/app-host/disable.sh` (restores `/etc/orbit/orbit.env.before-app-host`).
 - Binary extracted from the image built locally on this VM from that commit
   (`orbit:46101ff`); fork commits have no published upstream image.
 - Image ID: sha256:04fdcbaf8b6389fb4b64eb62b4b5c16e8d5a95cad90e8347d4bc2f95dcdfd5aa
@@ -292,6 +298,71 @@ the images with these names. After cleanup, the rollback commands of older upgra
 It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-agent`.
 
 ## Verification performed
+
+### December 6, 2026 upgrade: "Sign in with Orbit" from the phone app host, code only (no migration, no env change)
+
+`main` from `4fb5d0ab` (tag `pre-app-host-merge`; production `5a95843e` + its record commit) to `e1622cbf` (standing approval of
+2026-12-04; coordinator Jean a249c63d). `app-oauth-login-origin` (`563765fe`, 1 commit) merged `--no-ff` as `e1622cbf` (no
+conflicts). With `ORBIT_PUBLIC_APP_URL` set, the app host accepts only the browser login (password + two-factor, no passkey;
+`passkeys_enabled` false there), its session cookie counts only on `/oauth/authorize`, `/oauth/authorize` without a session
+sends the login to the app host (in Orbit's frame: on to the public origin), the frame CSP allows the app host; `iss` stays
+`ORBIT_PUBLIC_ORIGIN`. Without the setting every new path is off (test `without_an_app_host_browser_sign_in_stays_on_the_public_origin`).
+This deploy does NOT set it (it needs the owner's GitHub App callback first). No What's new line: nothing visible changes
+until `enable.sh`; add the line then. No env, nginx, gateway or sidecar change (no `apps/agent` diff since 5a95843).
+
+Checks on the merged main: web `tsc -b` + build ok; `bun test src` 1857 pass / 4 fail / 1 error: the 2 known TaskList bulk
+tests (fail alone too, as before) and 2 load flakes (`TaskTextFields` "GitHub issue title read-only", `PullListPage` "connect
+prompt": 10/10 pass alone); no web source change in the merge. Server, 13 suites of `it` (apps_api, oauth_api, two_factor_api,
+app_smoke, account_api, member_suspension, email_api, github_connect, mcp_api, public_api, openapi_contract, guest_access,
+public_hooks_url): SQLite 209 passed / 0 failed; Postgres the same (my 22 `orbit_t_*` databases dropped; 26 older ones of
+other runs kept); lib tests platform 74 + server 406 passed / 1 ignored. Clippy `-p orbit-platform -p orbit-server
+--all-targets`: 0 errors, the same 21 warnings as 5a95843 (lib 18, `it` 2, lib test 1), none in the changed files. `target/`
+deleted. Logs: `/root/ops/app-host/`.
+
+Deploy id `20261206T150725Z-3534651` (keep-alive loop). `orbit:e1622cb` (image id
+`sha256:d83bb7f6ef601e4a3d00b66bdf23255a72a62936f7644422017097260d34c23e`, label = the full commit): Orbit crates 19 min 29 s.
+`deploy/smoke.sh` passed. Hot dry run on a copy (`dryrun.sh`): schema 20261206073755 (147 rows), applied 0 migrations, schema
+unchanged, quick_check ok; the stopped dry run in the window the same.
+
+Switch (`/root/ops/app-host/switch.sh e1622cb`; it refuses to run if `ORBIT_PUBLIC_APP_URL` is in `orbit.env`): stop 16:09:42 UTC;
+snapshot `01a24c1e-b40f-704a-9679-079267c9b65a` with `/usr/local/bin/orbit-5a95843`, verified, `backup-rehearsal.sh` passed;
+plain copy `/var/backups/orbit/pre-migration/orbit-before-e1622cb.sqlite`; ready 16:10:31 (49 s down). Sidecar not touched.
+Sandbox egress proxy: new binary, restarted. `vm-health.conf`: `PROD_TAG=e1622cb`, `ROLLBACK_TAG=5a95843`, `ROLLBACK_BACKUP=01a24c1e-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress, app gateway, `jean-bridge` active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `e1622cbf…`; installed binary = proxy copy =
+the image's `/orbit`. Journal since 16:10:10: 0 warnings, 0 errors. Same answers as before the switch (taken at 15:20 on 5a95843):
+`https://orbit-app.easytomanage.com/oauth/authorize?…client_id=orbit-app-01a19660-…` without a session → 303 to
+`https://orbit.easytomanage.com/login?return_to=…`; with `Sec-Fetch-Dest: iframe` → 200 (framed `login_required`);
+`/api/v1/auth/options` `passkeys_enabled: true` on both hosts; native `POST /api/v1/auth/login` on the app host (no Origin,
+fake email, wrong password) → 401; the same with `Origin: https://orbit-app.easytomanage.com` → 403 (as before: no app host set).
+OIDC discovery `issuer` = `https://orbit.easytomanage.com`. MCP on orbit-hooks unchanged: `/.well-known/oauth-authorization-server`
+issuer `https://orbit-hooks.easytomanage.com`, authorize on `orbit.easytomanage.com`, token/register/revoke on orbit-hooks;
+protected resource `…/mcp`; `POST /mcp` without a token 401. **Signed in as David Dusi** (temporary session row inserted live,
+socat TLS hop on 127.0.0.1:8443, read-only `ui-check.ts`, every API write aborted (`tasks/query`, by the app)): bearer and
+cookie `GET /api/v1/auth/me` on the app host 200; signed-out `/login` on the public origin shows email, password, Sign in and
+the passkey button; with the cookie `/tasks` loads, `auth/me` 200, revision ok; `POST /auth/logout` 204, session revoked (bearer
+then 401), token, pem and socat removed. Screenshots: `/root/.local/share/com.jean.desktop/pasted-images/app-host-deploy/`.
+`vm-health`: nginx WARN = the switch window (11 connection-refused lines, 0 other lines, 0 5xx), the known `r2-backup` FAIL,
+`script-login` = the temporary sessions (revoked), `git-owner` = older root files in `.git` (mine chowned back).
+
+Turn on later (NOT run; after the owner's steps 1 and 2 in the "Phone app host" bullet at the top):
+`sudo bash /root/ops/app-host/enable.sh --owner-steps-done` = back up `orbit.env` to `/etc/orbit/orbit.env.before-app-host`, add
+`ORBIT_PUBLIC_APP_URL=https://orbit-app.easytomanage.com`, `orbit config check`, `systemctl restart orbit`, readiness on both
+hosts, then the app host's `/oauth/authorize` without a session must answer 303 to `https://orbit-app.easytomanage.com/login?…`,
+`passkeys_enabled` false there and true on the public origin; on any failure it restores the backup and restarts. Undo:
+`sudo bash /root/ops/app-host/disable.sh` (restores the backup, keeps the enabled file as `orbit.env.app-host-enabled`, restarts,
+checks the redirect is back on the public origin). Step 3 (owner): "Sign in with Orbit" on the iPhone.
+
+Rollback to `5a95843` (no schema step: no migration; nothing is lost). If `enable.sh` ran, run `disable.sh` first:
+
+```sh
+sudo bash /root/ops/app-host/rollback.sh e1622cb
+# = stop orbit-agent orbit; install -m 755 /usr/local/bin/orbit-5a95843 /usr/local/bin/orbit; also the proxy copy;
+#   start orbit, orbit-agent; restart orbit-sandbox-egress; vm-health.conf.before-e1622cb back
+# Only for a data problem (work after 16:09 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary line.
+```
 
 ### December 6, 2026 upgrade: support replies through Cloudflare Email Service SMTP + secret paths redacted in logs (no migration)
 
