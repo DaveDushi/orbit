@@ -48,7 +48,8 @@
     "oauth_tokens.refresh_hash",
     "api_tokens.token_hash",
     "api_tokens.token_prefix",
-    "user_totp.secret"
+    "user_totp.secret",
+    "drive_shares.token_hash"
   ],
   "awareness_volatile_keys": [
     "color"

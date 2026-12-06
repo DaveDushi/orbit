@@ -116,6 +116,7 @@ func (n *Normalizer) String(key, value string, dbOnly bool) string {
 		return "<time>"
 	}
 	// Ids and tokens inside a longer text: URLs, cookies, messages.
+	value = presignedQuery(value) // S5: the date and signature of a presigned S3 URL (zz_s5.go).
 	out := uuidPattern.ReplaceAllStringFunc(value, func(id string) string {
 		if n.isNewID(id) {
 			return n.id(id, dbOnly)
