@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/access"
@@ -22,7 +23,9 @@ import (
 
 const scope = "tasks:read"
 
-var scopes = []string{"tasks:read", "tasks:write", "docs:read", "docs:write", "chat:read", "mail:read", "mail:write"}
+// Fork (S6): our scopes (tasks:manage, docs:manage, drive:*; no mail).
+var scopes = []string{"tasks:read", "tasks:write", "tasks:manage", "docs:read", "docs:write", "docs:manage", "chat:read",
+	"drive:read", "drive:write"}
 
 func validScopes(value string) bool {
 	if value == "" || len(value) >= 128 {
@@ -55,6 +58,9 @@ type State struct {
 	db       *db.Database
 	origin   string
 	resource string
+	// Fork (S6): the MCP public origin (ORBIT_PUBLIC_MCP_URL) and the sign-in clients of workspace apps.
+	mcp  *mcpFace
+	apps AppClients
 }
 
 // New is OAuthState::new without the session parts (the routes get the authenticator in Register).
@@ -68,6 +74,19 @@ func (s *State) Challenge() string {
 	return `Bearer resource_metadata="` + s.origin + `/.well-known/oauth-protected-resource/mcp", scope="` + scope + `"`
 }
 
+// ChallengeFor is Challenge for the origin r came in on (Fork S6: the MCP public origin has its own issuer).
+func (s *State) ChallengeFor(r *http.Request) string {
+	issuer, _ := s.face(r)
+	return `Bearer resource_metadata="` + issuer + `/.well-known/oauth-protected-resource/mcp", scope="` + scope + `"`
+}
+
+// AuthenticateRequest is Authenticate for the origin r came in on: a token works only on the origin (resource)
+// it was issued for (Fork S6).
+func (s *State) AuthenticateRequest(ctx context.Context, token string, r *http.Request) ([]*apitokens.Principal, error) {
+	_, resource := s.face(r)
+	return s.authenticateFor(ctx, token, resource)
+}
+
 func hash(secret string) []byte {
 	sum := sha256.Sum256([]byte(secret))
 	return sum[:]
@@ -77,9 +96,14 @@ func hash(secret string) []byte {
 // covers every workspace of its grant group that is still live: a grant that was revoked (the user left that
 // workspace) or has no project left drops out, and the others stay. nil when none is left.
 func (s *State) Authenticate(ctx context.Context, token string) ([]*apitokens.Principal, error) {
+	return s.authenticateFor(ctx, token, s.resource)
+}
+
+func (s *State) authenticateFor(ctx context.Context, token, resource string) ([]*apitokens.Principal, error) {
 	now := timestamp.Now()
-	rows, err := s.db.Pool().QueryContext(ctx, "SELECT g.id, g.user_id, g.workspace_id, g.project_ids, g.all_projects, g.mcp_scopes FROM oauth_tokens t JOIN oauth_grants f ON f.id = t.grant_id JOIN oauth_grants g ON g.group_id = f.group_id JOIN users u ON u.id = g.user_id JOIN memberships m ON m.user_id = g.user_id AND m.workspace_id = g.workspace_id AND m.role <> 'guest' JOIN workspaces w ON w.id = g.workspace_id WHERE t.access_hash = $1 AND t.access_expires_at > $2 AND g.revoked_at IS NULL AND g.resource = $3 AND g.scope = 'tasks:read' AND u.suspended_at IS NULL AND w.deleted_at IS NULL ORDER BY g.created_at, g.id",
-		hash(token), now, s.resource)
+	// Fork (S6): agent_profile_id, a connection "as agent" (its card is read by AgentPrincipal, S8).
+	rows, err := s.db.Pool().QueryContext(ctx, "SELECT g.id, g.user_id, g.workspace_id, g.project_ids, g.all_projects, g.mcp_scopes, g.agent_profile_id FROM oauth_tokens t JOIN oauth_grants f ON f.id = t.grant_id JOIN oauth_grants g ON g.group_id = f.group_id JOIN users u ON u.id = g.user_id JOIN memberships m ON m.user_id = g.user_id AND m.workspace_id = g.workspace_id AND m.role <> 'guest' JOIN workspaces w ON w.id = g.workspace_id WHERE t.access_hash = $1 AND t.access_expires_at > $2 AND g.revoked_at IS NULL AND g.resource = $3 AND g.scope = 'tasks:read' AND u.suspended_at IS NULL AND w.deleted_at IS NULL ORDER BY g.created_at, g.id",
+		hash(token), now, resource)
 	if err != nil {
 		return nil, err
 	}
@@ -88,11 +112,12 @@ func (s *State) Authenticate(ctx context.Context, token string) ([]*apitokens.Pr
 		projectIDs                   string
 		allProjects                  int64
 		extra                        string
+		agent                        *string
 	}
 	var grants []grantRow
 	for rows.Next() {
 		var g grantRow
-		if err := rows.Scan(&g.grantID, &g.userID, &g.workspaceID, &g.projectIDs, &g.allProjects, &g.extra); err != nil {
+		if err := rows.Scan(&g.grantID, &g.userID, &g.workspaceID, &g.projectIDs, &g.allProjects, &g.extra, &g.agent); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -104,6 +129,17 @@ func (s *State) Authenticate(ctx context.Context, token string) ([]*apitokens.Pr
 	}
 	var principals []*apitokens.Principal
 	for _, g := range grants {
+		// Fork (S6): a connection "as agent": its card, read now, is what it may do.
+		if g.agent != nil {
+			principal, err := agentPrincipal(ctx, s.db, *g.agent, g.grantID)
+			if err != nil {
+				return nil, err
+			}
+			if principal != nil {
+				principals = append(principals, principal)
+			}
+			continue
+		}
 		principal := func(projects []id.ID) *apitokens.Principal {
 			if projects == nil {
 				projects = []id.ID{}
