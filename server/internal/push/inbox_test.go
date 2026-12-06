@@ -274,7 +274,7 @@ func TestTwoServersOnOnePostgresPushEachNotificationOnce(t *testing.T) {
 			users[i], token = f.member(fmt.Sprintf("user%d", i))
 			f.subscribe(token, fmt.Sprintf("https://fcm.googleapis.com/fcm/send/%d", i))
 		}
-		const count = 230 // more than two batches
+		const count = 230               // more than two batches
 		f.githubRepository("acme/repo") // Fork: GitHub notices show for a connected repository only.
 		for i := range count {
 			f.notification(users[i%len(users)], "github_merged", nil, "acme/repo", int64(i+1), "octo", nil)
