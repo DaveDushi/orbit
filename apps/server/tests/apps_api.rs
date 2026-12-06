@@ -89,6 +89,11 @@ impl Answer {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::with_app_host(None).await
+    }
+
+    /// `app_host`: the phone app's public origin (`ORBIT_PUBLIC_APP_URL`).
+    async fn with_app_host(app_host: Option<&str>) -> Self {
         let database = TestDatabase::new().await.unwrap();
         let identity = Arc::new(IdentityRepository::new((*database).clone()));
         let now = TimestampMillis::now();
@@ -121,7 +126,8 @@ impl Fixture {
             ORIGIN,
             Some(APP_KEY),
             false,
-        );
+        )
+        .with_app_origin(app_host);
         let oauth = OAuthState::new(Arc::clone(&identity), CookieMode::secure(), ORIGIN)
             .with_apps(apps.clone());
         let key = KEY
@@ -155,15 +161,18 @@ impl Fixture {
         let app = orbit_server::apps::router(apps)
             .merge(orbit_server::oauth::router(oauth))
             .merge(mcp)
-            .merge(auth_router(AuthState::new(
-                Arc::clone(&identity),
-                CookieMode::secure(),
-            )))
+            .merge(auth_router(
+                AuthState::new(Arc::clone(&identity), CookieMode::secure())
+                    .with_public_origin(ORIGIN)
+                    .with_app_origin(app_host),
+            ))
             .layer(axum::middleware::from_fn_with_state(
                 (*database).clone(),
                 orbit_server::agent::scope::layer,
             ))
-            .layer(HttpPlatformLayer::new(OriginPolicy::new(ORIGIN)));
+            .layer(HttpPlatformLayer::new(
+                OriginPolicy::new(ORIGIN).app_origin(app_host),
+            ));
         Self {
             database,
             identity,
@@ -1454,4 +1463,223 @@ async fn a_guest_opens_and_signs_in_to_no_app() {
             .param("code")
             .is_some()
     );
+}
+
+/// "Sign in with Orbit" from a phone (2026-12-06): Orbit's public origin is behind a login
+/// gateway that the phone's browser cannot pass, so Access starts the sign-in on the phone app's
+/// public host. The browser signs in there, gets a code for the app, and the issuer stays Orbit's.
+/// The session cookie of that host counts for nothing else.
+#[tokio::test]
+async fn apps_sign_in_on_the_phone_app_host() {
+    const APP_HOST: &str = "https://orbit-app.test";
+    const ACCESS_CALLBACK: &str = "https://edusi.cloudflareaccess.com/cdn-cgi/access/callback";
+    let fixture = Fixture::with_app_host(Some(APP_HOST)).await;
+    let created = fixture
+        .api(
+            "POST",
+            "/workspace-apps",
+            &fixture.owner,
+            Some(
+                json!({"name": "Products", "url": "https://products.wellrox.com",
+                "allowed_roles": ["owner"], "redirect_uris": [ACCESS_CALLBACK]}),
+            ),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let created = created.json();
+    let client_id = created["sign_in"]["client_id"].as_str().unwrap().to_owned();
+    let secret = created["client_secret"].as_str().unwrap().to_owned();
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("client_id", &client_id)
+        .append_pair("response_type", "code")
+        .append_pair("redirect_uri", ACCESS_CALLBACK)
+        .append_pair("scope", "openid email profile")
+        .append_pair("state", "access-state")
+        .finish();
+    let authorize = |host: &str, cookie: Option<&str>, frame: bool| {
+        let mut builder =
+            Request::get(format!("/oauth/authorize?{query}")).header(header::HOST, host);
+        if let Some(cookie) = cookie {
+            builder = builder.header(header::COOKIE, cookie);
+        }
+        if frame {
+            builder = builder.header("sec-fetch-dest", "iframe");
+        }
+        builder.body(Body::empty()).unwrap()
+    };
+    let login = |host: &str, origin: &str| {
+        Request::post("/api/v1/auth/login")
+            .header(header::HOST, host)
+            .header(header::ORIGIN, origin)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"email": "owner@example.com", "password": "correct horse battery"})
+                    .to_string(),
+            ))
+            .unwrap()
+    };
+
+    // Without a session, the login is on the same host, and comes back to this request.
+    let first = fixture.send(authorize("orbit-app.test", None, false)).await;
+    assert_eq!(first.status, StatusCode::SEE_OTHER, "{}", first.text);
+    let to_login = first.location();
+    assert_eq!(to_login.origin().ascii_serialization(), APP_HOST);
+    assert_eq!(to_login.path(), "/login");
+    assert_eq!(
+        to_login
+            .query_pairs()
+            .find(|(key, _)| key == "return_to")
+            .unwrap()
+            .1,
+        format!("/oauth/authorize?{query}")
+    );
+
+    // The login page there offers no passkeys (they belong to the public origin's host).
+    let options = |host: &'static str| {
+        Request::get("/api/v1/auth/options")
+            .header(header::HOST, host)
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        fixture.send(options("orbit.test")).await.json()["passkeys_enabled"],
+        true
+    );
+    assert_eq!(
+        fixture.send(options("orbit-app.test")).await.json()["passkeys_enabled"],
+        false
+    );
+
+    // The page's login is allowed on that host only; it sets a host-only cookie.
+    let refused = fixture.send(login("orbit.test", APP_HOST)).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+    let signed_in = fixture.send(login("orbit-app.test", APP_HOST)).await;
+    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text);
+    assert!(signed_in.json().get("session_token").is_none());
+    let set_cookie = signed_in.headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(
+        set_cookie.starts_with("__Host-orbit_session="),
+        "{set_cookie}"
+    );
+    assert!(set_cookie.contains("; Path=/; Secure; HttpOnly; SameSite=Lax"));
+    assert!(!set_cookie.to_ascii_lowercase().contains("domain="));
+    let cookie = set_cookie.split(';').next().unwrap().to_owned();
+
+    // That cookie is for app sign-in only: the rest of Orbit does not see it on that host.
+    let me = |host: &str| {
+        Request::get("/api/v1/auth/me")
+            .header(header::HOST, host)
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        fixture.send(me("orbit-app.test")).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(fixture.send(me("orbit.test")).await.status, StatusCode::OK);
+    let write = fixture
+        .send(
+            Request::post(format!(
+                "/api/v1/workspaces/{}/workspace-apps",
+                fixture.workspace
+            ))
+            .header(header::HOST, "orbit-app.test")
+            .header(header::ORIGIN, APP_HOST)
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap(),
+        )
+        .await;
+    assert_eq!(write.status, StatusCode::FORBIDDEN, "{}", write.text);
+
+    // Back at the request: a code for Access, with Orbit's issuer.
+    let answer = fixture
+        .send(authorize("orbit-app.test", Some(&cookie), false))
+        .await;
+    assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
+    assert!(answer.location().as_str().starts_with(ACCESS_CALLBACK));
+    assert_eq!(answer.param("state").unwrap(), "access-state");
+    assert_eq!(answer.param("iss").unwrap(), ORIGIN);
+    let code = answer.param("code").unwrap();
+    let tokens = fixture
+        .token(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", &client_id),
+            ("client_secret", &secret),
+            ("code", &code),
+            ("redirect_uri", ACCESS_CALLBACK),
+        ])
+        .await;
+    assert_eq!(tokens.status, StatusCode::OK, "{}", tokens.text);
+    let claims = verify(
+        tokens.json()["id_token"].as_str().unwrap(),
+        &fixture.jwk().await,
+    );
+    assert_eq!(claims["iss"], ORIGIN);
+    assert_eq!(claims["sub"], fixture.owner.id.to_string());
+
+    // In Orbit's frame (desktop), the request goes on at the public origin, where the person is
+    // signed in; the frame may pass through the phone app's host.
+    let framed = fixture.send(authorize("orbit-app.test", None, true)).await;
+    assert_eq!(framed.status, StatusCode::SEE_OTHER, "{}", framed.text);
+    assert_eq!(
+        framed.location().as_str(),
+        format!("{ORIGIN}/oauth/authorize?{query}")
+    );
+    assert!(framed.param("code").is_none());
+    let frame = fixture
+        .api("GET", "/apps/products/frame", &fixture.owner, None)
+        .await;
+    let policy = frame.headers[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(
+        policy.contains(
+            "frame-src https://products.wellrox.com 'self' https://orbit-app.test https://edusi.cloudflareaccess.com;"
+        ),
+        "{policy}"
+    );
+
+    // The public origin is unchanged: its login stays there.
+    let public = fixture.send(authorize("orbit.test", None, false)).await;
+    assert_eq!(public.location().origin().ascii_serialization(), ORIGIN);
+}
+
+/// Without `ORBIT_PUBLIC_APP_URL`, another host gets no browser login and no login page of its own.
+#[tokio::test]
+async fn without_an_app_host_browser_sign_in_stays_on_the_public_origin() {
+    let fixture = Fixture::new().await;
+    let client = fixture.add_app("Report", &["owner"]).await;
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("client_id", &client.id)
+        .append_pair("response_type", "code")
+        .append_pair("redirect_uri", CALLBACK)
+        .append_pair("scope", "openid")
+        .finish();
+    let answer = fixture
+        .send(
+            Request::get(format!("/oauth/authorize?{query}"))
+                .header(header::HOST, "orbit-app.test")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::SEE_OTHER);
+    assert_eq!(answer.location().origin().ascii_serialization(), ORIGIN);
+    let login = fixture
+        .send(
+            Request::post("/api/v1/auth/login")
+                .header(header::HOST, "orbit-app.test")
+                .header(header::ORIGIN, "https://orbit-app.test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"email": "owner@example.com", "password": "correct horse battery"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(login.status, StatusCode::FORBIDDEN, "{}", login.text);
 }

@@ -440,14 +440,24 @@ pub(crate) async fn authorize(state: &AppsState, headers: &HeaderMap, raw_query:
         // Orbit cannot make a signed-in person sign in again here: say so, do not pretend.
         return login_required();
     }
+    let app_host = state.on_app_host(headers);
     let Some(session) = request_session(&state.identity, state.cookie_mode, headers).await else {
+        if in_frame && app_host.is_some() {
+            // The frame is in Orbit's page on the public origin, where the person is signed in:
+            // the same request goes on there (the client and redirect URI are checked above).
+            return Redirect::to(&format!("{}/oauth/authorize?{raw_query}", state.origin))
+                .into_response();
+        }
         if in_frame || prompts.contains(&"none") {
             return login_required();
         }
         let path_and_query = format!("/oauth/authorize?{raw_query}");
         let target: String =
             url::form_urlencoded::byte_serialize(path_and_query.as_bytes()).collect();
-        return Redirect::to(&format!("{}/login?return_to={target}", state.origin)).into_response();
+        // On the phone app's public host, the login stays on that host: the public origin can be
+        // behind a login gateway that the phone's browser cannot pass.
+        let login_origin = app_host.unwrap_or(&state.origin);
+        return Redirect::to(&format!("{login_origin}/login?return_to={target}")).into_response();
     };
     let user_id = session.user.id.to_string();
     match person(state, &app, &user_id).await {

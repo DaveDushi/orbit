@@ -88,6 +88,9 @@ pub struct AppsState {
     pub(crate) origin: String,
     pub(crate) app_key: Option<[u8; 32]>,
     allow_http: bool,
+    /// `ORBIT_PUBLIC_APP_URL`: `(origin, host[:port])` of the phone app's public host, where a
+    /// browser outside the login gateway signs in to apps (the issuer stays `origin`).
+    pub(crate) app_host: Option<(String, String)>,
 }
 
 impl AppsState {
@@ -106,7 +109,29 @@ impl AppsState {
             origin: origin.trim_end_matches('/').to_owned(),
             app_key,
             allow_http,
+            app_host: None,
         }
+    }
+
+    /// Lets browsers sign in to apps on the phone app's public host (`ORBIT_PUBLIC_APP_URL`).
+    #[must_use]
+    pub fn with_app_origin(mut self, origin: Option<&str>) -> Self {
+        self.app_host = origin.and_then(|origin| {
+            let origin = origin.trim_end_matches('/').to_ascii_lowercase();
+            let authority = origin.split_once("://")?.1.to_owned();
+            Some((origin, authority))
+        });
+        self
+    }
+
+    /// The phone app's public origin, when this request came in on its host.
+    pub(crate) fn on_app_host(&self, headers: &HeaderMap) -> Option<&str> {
+        let (origin, authority) = self.app_host.as_ref()?;
+        headers
+            .get(axum::http::header::HOST)
+            .and_then(|host| host.to_str().ok())
+            .is_some_and(|host| host.eq_ignore_ascii_case(authority))
+            .then_some(origin.as_str())
     }
 }
 
@@ -269,15 +294,22 @@ fn escape_html(text: &str) -> String {
 
 /// The CSP of the wrapper document. With sign-in on, the frame also passes through Orbit's own
 /// `/oauth/authorize` (a redirect, or the framed `login_required` page with `frame-ancestors 'self'`;
-/// every other Orbit answer has `frame-ancestors 'none'`) and
+/// every other Orbit answer has `frame-ancestors 'none'`), on the phone app's public host
+/// (`app_host`: a redirect back to Orbit's own) and
 /// through the origins of the redirect URIs. `None` when an address is not safe to write.
-pub fn frame_csp(app: &Url, redirect_uris: &[String], sign_in: bool) -> Option<String> {
+pub fn frame_csp(
+    app: &Url,
+    redirect_uris: &[String],
+    sign_in: bool,
+    app_host: Option<&str>,
+) -> Option<String> {
     let mut sources = vec![app.origin().ascii_serialization()];
     if !plain_host(app) {
         return None;
     }
     if sign_in {
         sources.push("'self'".to_owned());
+        sources.extend(app_host.map(str::to_owned));
         for redirect in redirect_uris {
             let redirect = Url::parse(redirect).ok().filter(plain_host)?;
             let origin = redirect.origin().ascii_serialization();
@@ -522,7 +554,8 @@ async fn frame(
     // Checked again: the public origin of the server may have changed since the app was saved.
     let url = check_app_url(&app.url, &state.origin, state.allow_http)
         .map_err(|_| not_found(&uri, &request_id))?;
-    let policy = frame_csp(&url, &app.redirect_uris, app.client_id.is_some())
+    let app_host = state.app_host.as_ref().map(|(origin, _)| origin.as_str());
+    let policy = frame_csp(&url, &app.redirect_uris, app.client_id.is_some(), app_host)
         .and_then(|policy| HeaderValue::from_str(&policy).ok())
         .ok_or_else(|| not_found(&uri, &request_id))?;
     let mut response = frame_html(&app.name, &url).into_response();
@@ -1112,7 +1145,7 @@ mod tests {
             "{html}"
         );
         assert_eq!(
-            frame_csp(&app, &[], false).unwrap(),
+            frame_csp(&app, &[], false, None).unwrap(),
             "default-src 'none'; style-src 'unsafe-inline'; frame-src https://app.example.com; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
         );
     }
@@ -1127,14 +1160,31 @@ mod tests {
                 "https://auth.example.com/cb".to_owned(),
             ],
             true,
+            None,
         )
         .unwrap();
         assert!(
             policy.contains("frame-src https://app.example.com 'self' https://auth.example.com;")
         );
+        // The phone app's public host: an app whose sign-in starts there passes through it.
+        let policy = frame_csp(
+            &app,
+            &["https://auth.example.com/cb".to_owned()],
+            true,
+            Some("https://orbit-app.example.com"),
+        )
+        .unwrap();
+        assert!(policy.contains(
+            "frame-src https://app.example.com 'self' https://orbit-app.example.com https://auth.example.com;"
+        ));
+        assert!(
+            !frame_csp(&app, &[], false, Some("https://orbit-app.example.com"))
+                .unwrap()
+                .contains("orbit-app")
+        );
         // A stored address with a CSP separator in the host is refused, not written.
         let unsafe_host = Url::parse("https://a;b.example.com/").unwrap();
-        assert!(frame_csp(&unsafe_host, &[], false).is_none());
+        assert!(frame_csp(&unsafe_host, &[], false, None).is_none());
     }
 
     #[test]

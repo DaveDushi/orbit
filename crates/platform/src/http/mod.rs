@@ -357,6 +357,7 @@ where
                 }
             }));
             strip_forwarding_headers(&mut parts.headers);
+            policy.strip_app_host_cookies(&parts.uri, &mut parts.headers);
             parts.extensions.insert(request_id.clone());
             parts.extensions.insert(client_ip);
             parts.extensions.insert(transport);

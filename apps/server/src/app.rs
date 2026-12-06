@@ -332,7 +332,8 @@ impl App {
         }
 
         let assets = StaticAssets::verified(crate::openapi::CONTRACT_ID, FRONTEND_REVISION)?;
-        let mut origin_policy = OriginPolicy::new(&config.http.public_origin);
+        let mut origin_policy =
+            OriginPolicy::new(&config.http.public_origin).app_origin(config.http.app_origin());
         if config.environment == orbit_platform::EnvironmentMode::Development {
             origin_policy = origin_policy.allow_any_http_origin();
         }
@@ -390,7 +391,8 @@ impl App {
             &config.http.public_origin,
             app_key,
             config.environment == orbit_platform::EnvironmentMode::Development,
-        );
+        )
+        .with_app_origin(config.http.app_origin());
         // Development only: sample pull requests from a local stand-in for GitHub (`ORBIT_DEV_DEMO_GITHUB=1`).
         let github_endpoints = if config.environment == orbit_platform::EnvironmentMode::Development
             && crate::github::demo::enabled()
@@ -460,7 +462,8 @@ impl App {
                         .with_mailer(mailer.clone())
                         .with_rate_limits(config.rate_limits)
                         .with_uploads(attachment_state.uploads.clone())
-                        .with_billing_enabled(billing.is_some());
+                        .with_billing_enabled(billing.is_some())
+                        .with_app_origin(config.http.app_origin());
                     match app_key {
                         Some(app_key) => auth.with_app_key(app_key),
                         None => auth,
