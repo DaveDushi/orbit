@@ -7,6 +7,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-06
+- Support email can send replies through Cloudflare Email Service: in a support project's settings, the Support email card has a "Cloudflare Email Service" button that fills in the reply server.
 - Settings → Agentic → Agents: choose who can use each agent (also external agents): Everyone in the workspace, or Only selected people. Others cannot message it, mention it, assign it tasks or start it. Every existing agent stays open to everyone. The iPhone app gets this with its next update.
 
 ## 2026-12-04
