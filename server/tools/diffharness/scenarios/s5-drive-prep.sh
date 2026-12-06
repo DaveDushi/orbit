@@ -34,6 +34,9 @@ now=1764800000000 far=4102444800000
     echo "INSERT INTO sessions (id, token_hash, user_id, created_at, last_activity_at, idle_expires_at, absolute_expires_at) SELECT '01a23dc1-0000-7000-8000-00000000d5c$n', X'$hash', id, $now, $far, $far, $far FROM users WHERE email = '$email';"
     n=$((n + 1))
   done
+  # A Drive file (the blob row only; no object) for page and chat references.
+  echo "INSERT INTO drive_blobs (id, workspace_id, r2_key, size, mime, status, created_by, created_at, updated_at) SELECT '01a23dc1-0000-7000-8000-00000000d5e1', '$ws', 'drive/$ws/01a23dc1-0000-7000-8000-00000000d5e1', 5, 'text/plain', 'ready', id, $now, $now FROM users WHERE email = 'test@example.com';"
+  echo "INSERT INTO drive_nodes (id, workspace_id, kind, name, name_lower, blob_id, size, mime, created_by, created_at, updated_by, updated_at) SELECT '01a23dc1-0000-7000-8000-00000000d5e2', '$ws', 'file', 'Seed.txt', 'seed.txt', '01a23dc1-0000-7000-8000-00000000d5e1', 5, 'text/plain', id, $now, id, $now FROM users WHERE email = 'test@example.com';"
 } | sqlite3 "$db"
 "$rust" --database "$dir/orbit.sqlite" --attachments "$dir/att" --backups "$dir/bk" serve --listen 127.0.0.1:$port \
   >"$dir/serve.log" 2>&1 &
@@ -52,6 +55,10 @@ sqlite3 -readonly "$db" ".backup /tmp/s5/base.sqlite"
 echo "snapshot: /tmp/s5/base.sqlite" >&2
 echo "env: ORBIT_APP_KEY=\$(cat $key_file) ORBIT_ENV=development" >&2
 printf -- '--var ws=%s' "$ws"
+for pair in public:general private:leadership; do
+  printf -- ' --var conv_%s=%s' "${pair%%:*}" "$(sqlite3 /tmp/s5/base.sqlite "SELECT id FROM chat_conversations WHERE name = '${pair#*:}'")"
+done
+printf -- ' --var conv_dm=%s' "$(sqlite3 /tmp/s5/base.sqlite "SELECT id FROM chat_conversations WHERE kind = 'dm' LIMIT 1")"
 for user in owner member guest outsider; do
   printf -- ' --var tok_%s=s5-%s-session-token-000000000000000000000000000000000000000' "$user" "$user"
 done

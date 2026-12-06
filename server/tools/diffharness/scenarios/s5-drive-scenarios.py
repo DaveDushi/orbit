@@ -25,6 +25,8 @@ def step(method, path, user="owner", body=None, capture=None, header=None, raw=N
     h = {}
     if user:
         h.update(bearer(user))
+    elif method != "GET":
+        h["origin"] = "${origin}"
     if header:
         h.update(header)
     if body is not None:
@@ -234,8 +236,8 @@ def shares():
     s.append(step("GET", P + "/${tok3}", user=None, header={"x-orbit-share-pass": "forged"}))
     s.append(step("GET", P + "/${tok3}/folder", user=None, header={"x-orbit-share-pass": "${pass3}"}))
     s.append(step("GET", P + "/${tok3}/download?pass=${pass3}", user=None))
-    s.append(step("POST", P + "/${tok4}/unlock", user=None, body={"password": "anything"}))
-    s.append(step("POST", P + "/${tok1}/unlock", user=None, body={"password": "anything"}))
+    s.append(step("POST", P + "/${tok4}/unlock", user=None, body={"password": "anything"}, capture={"pass4": "/pass"}))
+    s.append(step("POST", P + "/${tok1}/unlock", user=None, body={"password": "anything"}, capture={"pass1": "/pass"}))
     # Revoked, trashed, deleted.
     s.append(step("POST", D + "/nodes/${sf}/trash"))
     s.append(step("GET", P + "/${tok4}", user=None))
@@ -249,6 +251,92 @@ def shares():
     return s
 
 
+def pages():
+    s = []
+    W = "/api/v1/workspaces/${ws}"
+    s.append(step("POST", W + "/pages", body={"title": "Drive refs"}, capture={"page": "/id"}))
+    s.append(step("POST", W + "/pages", body={"title": "Private refs", "private": True}, capture={"priv": "/id"}))
+    s.append(step("POST", D + "/folders", body={"name": "Refs"}, capture={"rf": "/id"}))
+    s.append(step("POST", D + "/uploads", body={"name": "a.txt", "size": 1, "parent_id": "${rf}"}))
+    s.append(step("GET", W + "/pages/${page}/drive-files"))
+    s.append(step("GET", W + "/pages/${page}/drive-files", user="outsider"))
+    s.append(step("GET", W + "/pages/${page}/drive-files", user=None))
+    s.append(step("GET", W + "/pages/not-an-id/drive-files"))
+    s.append(step("GET", W + "/pages/${priv}/drive-files", user="member"))
+    # Only files: a folder is not a Drive file.
+    s.append(step("POST", W + "/pages/${page}/drive-files", body={"node_id": "${rf}"}))
+    s.append(step("POST", W + "/pages/${page}/drive-files", body={"node_id": "bad"}))
+    s.append(step("POST", W + "/pages/${page}/drive-files", body={"node_id": "${rf}", "extra": 1}))
+    s.append(step("POST", W + "/pages/${page}/drive-files/resolve", body={"references": [
+        {"workspace_id": "${ws}", "node_id": "${rf}"}, {"workspace_id": "bad", "node_id": "bad"},
+        {"workspace_id": "01a23dc1-0000-7000-8000-0000000000ff", "node_id": "${rf}"},
+        {"workspace_id": "${ws}", "node_id": "${rf}"}]}))
+    s.append(step("POST", W + "/pages/${page}/drive-files/resolve", user="outsider", body={"references": []}))
+    s.append(step("POST", W + "/pages/${page}/drive-files/resolve", body={"references": [
+        {"workspace_id": "${ws}", "node_id": "${rf}"}] * 101}))
+    SEED = "01a23dc1-0000-7000-8000-00000000d5e2"
+    s.append(step("POST", W + "/pages/${page}/drive-files", body={"node_id": SEED}, capture={"blk": "/block_id"}))
+    s.append(step("POST", W + "/pages/${page}/drive-files", body={"node_id": SEED, "position": 0},
+                  capture={"blk2": "/block_id"}))
+    s.append(step("POST", W + "/pages/${page}/drive-files", user="member", body={"node_id": SEED, "position": 99}))
+    s.append(step("POST", W + "/pages/${page}/drive-files", user="outsider", body={"node_id": SEED}))
+    s.append(step("POST", W + "/pages/${priv}/drive-files", user="member", body={"node_id": SEED}))
+    s.append(step("GET", W + "/pages/${page}/drive-files"))
+    s.append(step("GET", W + "/pages/${page}/drive-files", user="member"))
+    s.append(step("GET", W + "/pages/drive-file-uses/" + SEED))
+    s.append(step("GET", W + "/pages/${page}"))
+    s.append(step("POST", W + "/pages/${page}/drive-files/resolve", body={"references": [
+        {"workspace_id": "${ws}", "node_id": SEED}]}))
+    s.append(step("PUT", W + "/pages/${page}/drive-files/${blk}", body={"node_id": SEED}))
+    s.append(step("PUT", W + "/pages/${page}/drive-files/${blk}", body={"node_id": "${rf}"}))
+    s.append(step("DELETE", W + "/pages/${page}/drive-files/${blk2}"))
+    s.append(step("DELETE", W + "/pages/${page}/drive-files/${blk2}"))
+    s.append(step("POST", D + "/nodes/" + SEED + "/trash"))
+    s.append(step("GET", W + "/pages/${page}/drive-files"))
+    s.append(step("POST", W + "/pages/${page}/drive-files", body={"node_id": SEED}))
+    s.append(step("POST", D + "/nodes/" + SEED + "/restore"))
+    s.append(step("PUT", W + "/pages/${page}/drive-files/nope", body={"node_id": "${rf}"}))
+    s.append(step("DELETE", W + "/pages/${page}/drive-files/nope"))
+    s.append(step("GET", W + "/pages/drive-file-uses/${rf}"))
+    s.append(step("GET", W + "/pages/drive-file-uses/bad"))
+    s.append(step("GET", W + "/pages/drive-file-uses/${rf}", user="outsider"))
+    # Page files and versions.
+    s.append({"kind": "http", "method": "POST", "path": W + "/pages/${page}/files", "header": bearer("owner"),
+              "multipart": [{"name": "file", "filename": "notes.txt", "content_type": "text/plain",
+                             "text": "hello versions"}], "capture": {"pf": "/id"}})
+    s.append({"kind": "http", "method": "POST", "path": W + "/pages/${page}/files", "header": bearer("owner"),
+              "multipart": [{"name": "file", "filename": "pic.png", "content_type": "image/png",
+                             "binary": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}],
+              "capture": {"png": "/id"}})
+    s.append(step("GET", W + "/pages/${page}/files"))
+    s.append(step("GET", W + "/pages/${page}/files", user="outsider"))
+    s.append(step("GET", W + "/pages/${page}/files/${pf}/versions"))
+    s.append(step("GET", W + "/pages/${page}/files/${pf}/versions/1"))
+    s.append(step("GET", W + "/pages/${page}/files/${pf}/versions/2"))
+    s.append(step("POST", W + "/pages/${page}/files/${pf}/versions/1/restore", body={"expected_version": 1}))
+    s.append(step("POST", W + "/pages/${page}/files/${pf}/versions/1/restore", body={"expected_version": 3}))
+    s.append(step("POST", W + "/pages/${page}/files/${png}/versions/1/restore", body={"expected_version": 1}))
+    s.append(step("POST", W + "/pages/${page}/lock", body={"locked": True}))
+    s.append(step("GET", W + "/pages/${page}/files"))
+    s.append(step("POST", W + "/pages/${page}/files/${pf}/versions/1/restore", body={"expected_version": 1}))
+    # Chat: upload limit and the Drive folder of a conversation.
+    s.append(step("GET", W + "/chat/upload-limit"))
+    s.append(step("GET", W + "/chat/upload-limit", user="guest"))
+    s.append(step("GET", W + "/chat/upload-limit", user="outsider"))
+    s.append(step("POST", W + "/chat/conversations/${conv_public}/drive-folder"))
+    s.append(step("POST", W + "/chat/conversations/${conv_public}/drive-folder"))
+    s.append(step("POST", W + "/chat/conversations/${conv_public}/drive-folder", user="member"))
+    s.append(step("POST", W + "/chat/conversations/${conv_dm}/drive-folder", user="member", capture={"dmf": "/id"}))
+    s.append(step("POST", W + "/chat/conversations/${conv_private}/drive-folder", user="member"))
+    s.append(step("POST", W + "/chat/conversations/${conv_private}/drive-folder"))
+    s.append(step("POST", W + "/chat/conversations/bad/drive-folder"))
+    s.append(step("GET", D + "/nodes"))
+    s.append(step("GET", D + "/search?q=uploads", user="member"))
+    s.append(step("GET", D + "/nodes/${dmf}"))
+    s.append(step("POST", D + "/nodes/${dmf}/shares", body={}, capture={"tokdm": "/url|after:/s/"}))
+    return s
+
+
 def write(name, steps):
     scenario = {"version": 1, "name": name, "origin": "http://127.0.0.1:8888", "vars": {}, "steps": steps}
     with open(os.path.join(HERE, name + ".json"), "w") as out:
@@ -258,3 +346,4 @@ def write(name, steps):
 
 write("s5-drive-core", core())
 write("s5-drive-shares", shares())
+write("s5-drive-pages", pages())

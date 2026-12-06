@@ -217,6 +217,9 @@
    "path": "/api/v1/workspaces/${ws}/drive/folders",
    "json": {
     "name": "x"
+   },
+   "header": {
+    "origin": "${origin}"
    }
   },
   {

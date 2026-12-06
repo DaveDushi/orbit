@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/drive"
+	"github.com/coollabsio/orbit/server/internal/mcp"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/jobs"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
@@ -19,6 +22,9 @@ func init() {
 		service := drive.NewService(m.DB, m.ObjectStorage.Storage())
 		driveService = service
 		drive.Register(m.Router, m.Auth, service)
+		drive.RegisterPageFiles(m.Router, m.Auth, service)
+		chat.Drive = chatDrive{service}
+		mcp.DriveTools = service
 		if m.Config.AppKey != nil {
 			if err := drive.RegisterShares(m.Router, m.Auth, service, [32]byte(*m.Config.AppKey),
 				m.Config.HTTP.PublicOrigin); err != nil {
@@ -47,3 +53,21 @@ func init() {
 
 // driveService is the server's Drive, for the other S5 mounts (page and chat Drive files, MCP).
 var driveService *drive.Service
+
+// chatDrive is the Drive of chat (chat.DriveHooks).
+type chatDrive struct{ service *drive.Service }
+
+func (d chatDrive) Available(ctx context.Context, workspaceID, actorID id.ID) bool {
+	if _, err := d.service.Bucket(workspaceID); err != nil {
+		return false
+	}
+	return d.service.Repository().RequireMember(ctx, workspaceID, actorID) == nil
+}
+
+func (d chatDrive) ChatFolder(ctx context.Context, workspaceID, actorID, conversationID id.ID) (any, error) {
+	folder, err := d.service.Repository().ChatFolder(ctx, workspaceID, actorID, conversationID, timestamp.Now())
+	if err != nil {
+		return nil, drive.Problem(err)
+	}
+	return folder, nil
+}

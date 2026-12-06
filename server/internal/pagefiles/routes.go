@@ -21,6 +21,13 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	h := &routes{auth: auth, store: store}
 	r.Handle("POST /api/v1/workspaces/{workspace_id}/pages/{page_id}/files", h.upload)
 	r.Handle("GET /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}", h.download)
+	// Fork (S5): the files of a page and their versions (versions.go).
+	r.Handle("GET /api/v1/workspaces/{workspace_id}/pages/{page_id}/files", h.list)
+	r.Handle("GET /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/versions", h.versions)
+	r.Handle("GET /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/versions/{version}",
+		h.downloadVersion)
+	r.Handle("POST /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/versions/{version}/restore",
+		h.restore)
 }
 
 func (h *routes) upload(c *httpx.Ctx) error {
@@ -124,7 +131,18 @@ func problem(err error) error {
 	case errors.Is(err, ErrNotFound):
 		return notFound()
 	case errors.Is(err, ErrLocked):
-		return httpx.NewError(http.StatusLocked, "page_locked", "Page locked", "The page is locked. Unlock it to add files.")
+		// Fork: files of a page also change (versions).
+		return httpx.NewError(http.StatusLocked, "page_locked", "Page locked",
+			"The page is locked. Unlock it to add or change its files.")
+	case errors.Is(err, ErrNotEditable):
+		return httpx.NewError(http.StatusUnprocessableEntity, "file_not_editable", "File cannot be edited",
+			"Only csv, tsv, text and xlsx files can change. PDF, xls and other files are read-only.")
+	case errors.Is(err, ErrDeleted):
+		return httpx.NewError(http.StatusGone, "file_deleted", "File deleted", "An admin deleted this stored file.")
+	}
+	var conflict *VersionConflictError
+	if errors.As(err, &conflict) {
+		return httpx.VersionConflict(conflict.Current)
 	}
 	return uploadProblem(err)
 }

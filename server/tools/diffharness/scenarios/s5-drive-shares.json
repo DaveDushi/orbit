@@ -196,7 +196,10 @@
    "kind": "http",
    "method": "POST",
    "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
-   "json": {}
+   "json": {},
+   "header": {
+    "origin": "${origin}"
+   }
   },
   {
    "kind": "http",
@@ -353,13 +356,19 @@
    "path": "/api/v1/public/drive/shares/${tok3}/unlock",
    "json": {
     "password": "wrong password here"
+   },
+   "header": {
+    "origin": "${origin}"
    }
   },
   {
    "kind": "http",
    "method": "POST",
    "path": "/api/v1/public/drive/shares/${tok3}/unlock",
-   "json": {}
+   "json": {},
+   "header": {
+    "origin": "${origin}"
+   }
   },
   {
    "kind": "http",
@@ -367,6 +376,9 @@
    "path": "/api/v1/public/drive/shares/${tok3}/unlock",
    "json": {
     "password": "correct horse battery staple"
+   },
+   "header": {
+    "origin": "${origin}"
    },
    "capture": {
     "pass3": "/pass"
@@ -407,6 +419,12 @@
    "path": "/api/v1/public/drive/shares/${tok4}/unlock",
    "json": {
     "password": "anything"
+   },
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "pass4": "/pass"
    }
   },
   {
@@ -415,6 +433,12 @@
    "path": "/api/v1/public/drive/shares/${tok1}/unlock",
    "json": {
     "password": "anything"
+   },
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "pass1": "/pass"
    }
   },
   {
