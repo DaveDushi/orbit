@@ -44,6 +44,7 @@ func init() {
 			AllowRequestOrigin: development,
 			NativeRedirects:    m.Config.HTTP.DevNativeRedirects,
 		})
-		return nil
+		// Fork (S6): members' notes on synced tasks go to GitHub.
+		return m.Job(tasks.GithubCommentKind(), integrations.NewCommentSyncer(m.DB, key, development).Run)
 	})
 }

@@ -332,7 +332,8 @@ func (h *routes) githubWebhook(c *httpx.Ctx) error {
 			}
 		}
 	}
-	if event != "issues" && event != "pull_request" {
+	// Fork (S6): issue_comment deliveries sync comments.
+	if event != "issues" && event != "pull_request" && event != "issue_comment" {
 		return c.Status(http.StatusAccepted)
 	}
 	if readOnly, err := h.readOnly(c, workspaceID); err != nil {
@@ -340,6 +341,18 @@ func (h *routes) githubWebhook(c *httpx.Ctx) error {
 	} else if readOnly {
 		// A 2xx keeps GitHub from disabling the hook; the change is dropped.
 		slog.Info("GitHub event dropped: the workspace is read-only", "workspace_id", workspaceID, "event", event)
+		return c.Status(http.StatusAccepted)
+	}
+	if event == "issue_comment" {
+		object, _ := payload.(map[string]any)
+		changed, err := githubCommentWebhook(ctx, h.db, workspaceID, *appID, object, c.RequestID())
+		if err != nil {
+			slog.Warn("GitHub comment sync failed", "error", err.Error())
+			return internal(err)
+		}
+		if changed {
+			return c.Status(http.StatusOK)
+		}
 		return c.Status(http.StatusAccepted)
 	}
 	repository, _ := field(field(payload, "repository"), "full_name").(string)
@@ -432,6 +445,8 @@ func (h *routes) githubWebhook(c *httpx.Ctx) error {
 		return problem(http.StatusConflict, "github_labels_ambiguous", "GitHub labels conflict",
 			"This GitHub issue or pull request has labels for more than one Orbit project.")
 	}
+	// Fork (S6): every other GitHub label goes to the task too (one way); the sync label does not.
+	githubLabels := githubTaskLabels(labels, selected[0].label)
 	projectID, err := id.Parse(selected[0].project)
 	if err != nil {
 		return internal(err)
@@ -467,6 +482,7 @@ func (h *routes) githubWebhook(c *httpx.Ctx) error {
 		Kind:         kind,
 		State:        state,
 		StateChanged: action == "closed" || action == "reopened",
+		Labels:       githubLabels,
 	}, c.RequestID(), timestamp.Now())
 	var reached *hooks.TrialLimitReached
 	switch {
