@@ -128,9 +128,25 @@ Copy the client ID and the secret from the app's settings.
 | --- | --- | --- |
 | `POST /oauth/token` | Cloudflare's servers | Yes, through the tunnel |
 | `GET /oauth/jwks` | Cloudflare's servers | Yes, through the tunnel |
-| `/oauth/authorize`, `/login`, the web app | The person's browser | No, if everyone who uses the app can pass the login in front of Orbit |
+| `/oauth/authorize`, `/login`, the web app | The person's browser | No, if everyone who uses the app can pass the login in front of Orbit. Otherwise, see [Sign in from a phone behind a login gateway](#sign-in-from-a-phone-behind-a-login-gateway) |
 
 Cloudflare's documentation names only these URLs: you enter them yourself, so it does not need discovery, and it does not mention userinfo. Other OpenID Connect clients may also need `/.well-known/openid-configuration` and `/oauth/userinfo`.
+
+### Sign in from a phone behind a login gateway
+
+A phone, or a person without access to the login in front of Orbit, cannot pass that login. Then use the iPhone app's public host (`ORBIT_PUBLIC_APP_URL`, see [operations](operations.md)) as the **Auth URL** in Cloudflare:
+
+```
+https://orbit-app.example.com/oauth/authorize
+```
+
+The Token URL and Certificate URL stay on the OIDC gateway. The flow:
+
+1. Access sends the browser to `/oauth/authorize` on that host. Without an Orbit session there, Orbit shows its login on the same host and then continues the same request. Passkeys do not work on that host: sign in with the password and, if it is on, the two-factor code.
+2. The login sets a session cookie only for that host (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax`). On that host, it counts only for `/oauth/authorize`. The web app stays on `ORBIT_PUBLIC_ORIGIN`.
+3. Orbit sends the code to the Access callback, and the ID token's `iss` stays `ORBIT_PUBLIC_ORIGIN`.
+
+**In Orbit's frame**, a person with no session on that host goes on to `ORBIT_PUBLIC_ORIGIN/oauth/authorize`, where they are signed in, so the frame works as before. The frame's policy allows the phone app's host. **A new tab or the "Sign in to app" popup** on a computer is a top-level page, so it shows the login on the phone app's host once, as on a phone.
 
 ### Reach Orbit through a Cloudflare Tunnel when it is behind a login
 

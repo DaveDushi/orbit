@@ -8,7 +8,9 @@ use std::time::Duration;
 use axum::Json;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Extension, FromRequest, Multipart, Path, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, ORIGIN, RETRY_AFTER, SET_COOKIE};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, ORIGIN, RETRY_AFTER, SET_COOKIE,
+};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -181,6 +183,8 @@ pub struct AuthState {
     uploads: Option<UploadService>,
     /// Orbit Cloud billing is on (`ORBIT_CLOUD`).
     billing_enabled: bool,
+    /// `host[:port]` of the phone app's public host (`ORBIT_PUBLIC_APP_URL`).
+    app_host: Option<String>,
 }
 
 impl AuthState {
@@ -219,6 +223,16 @@ impl AuthState {
     #[must_use]
     pub fn with_public_origin(mut self, public_origin: &str) -> Self {
         self.webauthn = passkeys::relying_party(public_origin).map(Arc::new);
+        self
+    }
+
+    /// The phone app's public host (`ORBIT_PUBLIC_APP_URL`), where browsers only sign in to
+    /// workspace apps.
+    #[must_use]
+    pub fn with_app_origin(mut self, origin: Option<&str>) -> Self {
+        self.app_host = origin
+            .and_then(|origin| origin.trim_end_matches('/').split_once("://"))
+            .map(|(_, authority)| authority.to_ascii_lowercase());
         self
     }
 
@@ -280,6 +294,7 @@ impl AuthState {
             pending,
             uploads: None,
             billing_enabled: false,
+            app_host: None,
         }
     }
 }
@@ -1610,6 +1625,7 @@ struct AuthOptions {
 #[utoipa::path(get, path = "/api/v1/auth/options", responses((status = 200, body = AuthOptions)))]
 async fn auth_options(
     State(state): State<AuthState>,
+    headers: HeaderMap,
     request_id: Option<Extension<RequestId>>,
 ) -> Result<Json<AuthOptions>, ApiError> {
     let email_enabled = state.mailer().await.is_some();
@@ -1623,10 +1639,21 @@ async fn auth_options(
     Ok(Json(AuthOptions {
         registration_open: email_enabled && settings.registration_open,
         email_enabled,
-        passkeys_enabled: state.webauthn.is_some(),
+        passkeys_enabled: state.webauthn.is_some() && !on_app_host(&state, &headers),
         billing_enabled: state.billing_enabled,
         chat_message_max_chars: limits.chat_message_max_chars,
     }))
+}
+
+/// Passkeys belong to the public origin's host, so the browser refuses them on the phone app's
+/// public host (where browsers sign in to workspace apps): the login page there does not offer them.
+fn on_app_host(state: &AuthState, headers: &HeaderMap) -> bool {
+    state.app_host.as_deref().is_some_and(|app_host| {
+        headers
+            .get(HOST)
+            .and_then(|host| host.to_str().ok())
+            .is_some_and(|host| host.eq_ignore_ascii_case(app_host))
+    })
 }
 
 #[derive(Deserialize, ToSchema)]

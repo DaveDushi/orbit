@@ -39,7 +39,15 @@ pub struct OriginPolicy {
     allowed_origins: BTreeSet<String>,
     allow_any_http_origin: bool,
     trusted_proxies: Vec<IpNet>,
+    /// `ORBIT_PUBLIC_APP_URL`: `(origin, host[:port])` of the phone app's public host.
+    app_origin: Option<(String, String)>,
 }
+
+/// The browser writes of the phone app's public host: the password and two-factor steps of the
+/// login. Passkeys belong to the public origin's host, so they cannot work there.
+const APP_HOST_BROWSER_WRITES: [&str; 2] = ["/api/v1/auth/login", "/api/v1/auth/login/two-factor"];
+/// The only route that reads a session cookie on the phone app's public host.
+const APP_HOST_COOKIE_ROUTE: &str = "/oauth/authorize";
 
 impl OriginPolicy {
     #[must_use]
@@ -51,7 +59,57 @@ impl OriginPolicy {
             allowed_origins,
             allow_any_http_origin: false,
             trusted_proxies: Vec::new(),
+            app_origin: None,
         }
+    }
+
+    /// The phone app's public host (`ORBIT_PUBLIC_APP_URL`, outside a login gateway). Browsers on
+    /// it may only sign in for "Sign in with Orbit" of workspace apps: the login may set a session
+    /// cookie there, and that cookie counts only on `/oauth/authorize`. The rest of the web app
+    /// stays on the public origin. The native app (bearer token, no Origin) is not changed.
+    #[must_use]
+    pub fn app_origin(mut self, origin: Option<&str>) -> Self {
+        self.app_origin = origin.and_then(|origin| {
+            let origin = origin.trim_end_matches('/').to_ascii_lowercase();
+            let authority = origin.split_once("://")?.1.to_owned();
+            Some((origin, authority))
+        });
+        self
+    }
+
+    /// Whether the request came in on the phone app's public host (`Host` header).
+    fn on_app_host(&self, headers: &HeaderMap) -> bool {
+        self.app_origin.as_ref().is_some_and(|(_, authority)| {
+            headers
+                .get(axum::http::header::HOST)
+                .and_then(|host| host.to_str().ok())
+                .is_some_and(|host| host.eq_ignore_ascii_case(authority))
+        })
+    }
+
+    /// Drops the cookies of a request on the phone app's public host, except on
+    /// `/oauth/authorize`: a browser session there is only for the sign-in of workspace apps.
+    pub(crate) fn strip_app_host_cookies(&self, uri: &Uri, headers: &mut HeaderMap) {
+        if uri.path() != APP_HOST_COOKIE_ROUTE && self.on_app_host(headers) {
+            headers.remove(axum::http::header::COOKIE);
+        }
+    }
+
+    /// A browser login on the phone app's public host, from a page of that host.
+    fn is_app_host_login(
+        &self,
+        method: &Method,
+        uri: &Uri,
+        headers: &HeaderMap,
+        origin: &str,
+    ) -> bool {
+        *method == Method::POST
+            && APP_HOST_BROWSER_WRITES.contains(&uri.path())
+            && self
+                .app_origin
+                .as_ref()
+                .is_some_and(|(app, _)| origin.eq_ignore_ascii_case(app))
+            && self.on_app_host(headers)
     }
 
     #[must_use]
@@ -134,7 +192,8 @@ impl OriginPolicy {
                 } else {
                     is_valid_http_origin(origin)
                         && (self.allowed_origins.contains(origin)
-                            || is_native_own_origin(origin, uri, headers))
+                            || is_native_own_origin(origin, uri, headers)
+                            || self.is_app_host_login(method, uri, headers, origin))
                 }
             })
     }
@@ -589,6 +648,93 @@ mod tests {
                 (COOKIE, "__Host-orbit_session=s")
             ]
         ));
+    }
+
+    fn app_host_permits(
+        method: Method,
+        path: &str,
+        headers: &[(axum::http::HeaderName, &str)],
+    ) -> bool {
+        let mut map = HeaderMap::new();
+        for (name, value) in headers {
+            map.append(name, value.parse().unwrap());
+        }
+        OriginPolicy::new("https://orbit.test")
+            .app_origin(Some("https://orbit-app.test/"))
+            .permits(&method, &path.parse::<Uri>().unwrap(), &map)
+    }
+
+    /// "Sign in with Orbit" of a workspace app from a phone: the public origin is behind a login
+    /// gateway, so the browser signs in on the phone app's host (2026-12-06: the login there got
+    /// "The request origin is not allowed").
+    #[test]
+    fn browser_login_on_the_app_host_is_allowed_only_for_the_login_steps() {
+        let page = [(HOST, "orbit-app.test"), (ORIGIN, "https://orbit-app.test")];
+        assert!(app_host_permits(Method::POST, "/api/v1/auth/login", &page));
+        assert!(app_host_permits(
+            Method::POST,
+            "/api/v1/auth/login/two-factor",
+            &page
+        ));
+        // With an old session cookie of that host.
+        let mut with_cookie = page.to_vec();
+        with_cookie.push((COOKIE, "__Host-orbit_session=s"));
+        assert!(app_host_permits(
+            Method::POST,
+            "/api/v1/auth/login",
+            &with_cookie
+        ));
+        // Every other write of that page stays refused.
+        for path in [
+            TASKS,
+            "/api/v1/auth/logout",
+            "/api/v1/auth/recovery/request",
+            "/api/v1/auth/register",
+        ] {
+            assert!(!app_host_permits(Method::POST, path, &page), "{path}");
+        }
+        // Only from the app host's own page, and only on that host.
+        assert!(!app_host_permits(
+            Method::POST,
+            "/api/v1/auth/login",
+            &[(HOST, "orbit.test"), (ORIGIN, "https://orbit-app.test")]
+        ));
+        assert!(!app_host_permits(
+            Method::POST,
+            "/api/v1/auth/login",
+            &[(HOST, "orbit-app.test"), (ORIGIN, "https://evil.example")]
+        ));
+        assert!(!app_host_permits(
+            Method::POST,
+            "/api/v1/auth/login",
+            &[(HOST, "orbit-app.test"), (ORIGIN, "http://orbit-app.test")]
+        ));
+        // Without the setting, nothing changes.
+        assert!(!permits(Method::POST, "/api/v1/auth/login", &page));
+    }
+
+    #[test]
+    fn the_app_host_keeps_cookies_only_for_app_sign_in() {
+        let policy =
+            OriginPolicy::new("https://orbit.test").app_origin(Some("https://orbit-app.test"));
+        let strip = |host: &str, path: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(HOST, host.parse().unwrap());
+            headers.insert(COOKIE, "__Host-orbit_session=s".parse().unwrap());
+            policy.strip_app_host_cookies(&path.parse::<Uri>().unwrap(), &mut headers);
+            headers.contains_key(COOKIE)
+        };
+        assert!(strip(
+            "orbit-app.test",
+            "/oauth/authorize?client_id=orbit-app-x"
+        ));
+        assert!(!strip("orbit-app.test", "/api/v1/auth/me"));
+        assert!(!strip("ORBIT-APP.test", "/api/v1/workspaces"));
+        assert!(!strip(
+            "orbit-app.test",
+            "/oauth/authorize/../api/v1/auth/me"
+        ));
+        assert!(strip("orbit.test", "/api/v1/auth/me"));
     }
 
     #[test]
