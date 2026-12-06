@@ -554,6 +554,9 @@ type approval struct {
 	approved   bool
 	workspaces []workspaceAccess
 	scopes     []string
+	// Fork (S6b): connect "as agent": the external agent the client acts as (its card sets what it may do, so
+	// workspaces and scopes are not used then).
+	agentID *id.ID
 }
 
 // maxWorkspaces is the most workspaces in one connection.
@@ -584,6 +587,16 @@ func readApproval(d *decoder, input *approval) *serdeError {
 			})
 		}},
 		{"scopes", false, func(d *decoder) (err *serdeError) { input.scopes, err = d.strings(); return err }},
+		// Fork (S6b): Option<Id>: null is None.
+		{"agent_id", false, func(d *decoder) *serdeError {
+			input.agentID = nil
+			if null, err := d.isNull(); err != nil || null {
+				return err
+			}
+			agent, err := d.idValue()
+			input.agentID = &agent
+			return err
+		}},
 	})
 }
 
@@ -622,7 +635,19 @@ func (h *routes) approve(c *httpx.Ctx) error {
 	if !ok {
 		return serverError(fmt.Errorf("stored redirect URI does not parse"))
 	}
-	if input.approved {
+	if input.approved && input.agentID != nil {
+		// Fork (S6b): a connection "as agent".
+		group, err := approveAgent(ctx, tx, user, *input.agentID, clientID, resource, now)
+		if err != nil {
+			return err
+		}
+		code := opaqueToken()
+		if _, err := tx.ExecContext(ctx, "UPDATE oauth_requests SET code_hash = $1, grant_id = $2, csrf_hash = NULL, expires_at = $3 WHERE id = $4",
+			hash(code), group.String(), now+60_000, requestID); err != nil {
+			return dbErr(err)
+		}
+		callback.appendPair("code", code)
+	} else if input.approved {
 		if len(input.workspaces) == 0 || len(input.workspaces) > maxWorkspaces {
 			return invalid("invalid_request")
 		}
@@ -722,6 +747,9 @@ func (h *routes) approve(c *httpx.Ctx) error {
 	callback.appendPair("iss", issuer)
 	if err := tx.Commit(); err != nil {
 		return dbErr(err)
+	}
+	if input.approved && input.agentID != nil {
+		announceAgent(ctx, h.db, *input.agentID)
 	}
 	return c.OK(map[string]any{"redirect_uri": callback.String()})
 }
