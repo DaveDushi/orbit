@@ -15,8 +15,9 @@ func TestSchemaTableLoadsAndVersionsAreStable(t *testing.T) {
 	if _, ok := Schema().Blocks["callout"]; !ok {
 		t.Fatal("no callout")
 	}
-	// The value that Orbit 0.5.1 computed for the same schema file.
-	if got := ConverterVersion(); got != 9170975219573642285 {
+	// Fork: the value that the Rust fork computes for its schema file (with the driveFile block); production's
+	// newest page_collab_docs and task_collab_docs rows carry it (2026-12-06). Upstream 0.5.1: 9170975219573642285.
+	if got := ConverterVersion(); got != 8089829563338177212 {
 		t.Fatalf("converter version %d", got)
 	}
 }
