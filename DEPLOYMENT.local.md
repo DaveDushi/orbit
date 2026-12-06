@@ -293,6 +293,78 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 6, 2026 upgrade: support replies through Cloudflare Email Service SMTP + secret paths redacted in logs (no migration)
+
+`main` from `76c43103` (production `c9615ba7` + its record commit) to `5a95843e` (standing approval of 2026-12-04; coordinator Jean
+a249c63d). First `4338e5b1` on main: security fix (Medium): the request log span and the timeout/failure logs of
+`crates/platform/src/http/mod.rs` wrote the full path, so the support hook secret reached the journal. New
+`crates/platform/src/http/log_path.rs` `redact_path` (logs only; routing, responses and problem `instance` unchanged) writes
+`[redacted]` for the secret segment of `/api/v1/hooks/support/{mailbox_id}/{secret}`, `/api/v1/hooks/chat/{webhook_id}/{secret}`,
+`/api/v1/hooks/chat/{webhook_id}/responses/{token}`, `/api/v1/public/drive/shares/{token}[/…]`, `/api/v1/push/devices/{token}`
+and the web page `/s/{token}`; 2 unit tests. Logs never had the query string (`uri().path()` only; invitation, recovery and
+OAuth tokens are in queries or bodies). Other hooks checked: chat events `/hooks/chat/{id}/messages` (no secret in the path),
+external agent / LogicPair push (outbound only), Discord/GitHub/Stripe webhooks (signed headers). Then tag
+`pre-helpdesk-merge` (= `4338e5b1`), `helpdesk-info-mailbox` (`4e8c368d`, 1 commit) merged `--no-ff` as `0624d3de` (no
+conflicts): support replies through Cloudflare Email Service SMTP (`smtp.mx.cloudflare.net:465` TLS, user `api_token`), the
+`250` answer's Message-ID saved for threading, Cloudflare error texts, web "Reply server" preset buttons, `docs/support.md`.
+Then `5a95843e`: What's new `## 2026-12-06` (1 more line; 8 entries kept). No env, nginx or gateway change. Sidecar: `src` only.
+
+Journal before the fix (not changed: no vacuum, no edit): 2 lines of 2026-11-19 (13:11 and 13:34, "support email made a
+ticket") hold the `info@wellrox.com` mailbox's inbound secret in the span path. The 4 `/hooks/chat/…` lines in 30 days are
+`/messages` (no secret). The hooks gateway logs MCP routes only; the main nginx log has no hook paths. Open: rotate the inbound
+URL (Make new URL) together with the Cloudflare Email Worker (owner step), or let the journal age out.
+
+Checks on the merged main: web `tsc -b` + build ok, lint 0 errors (61 warnings), `bun test src` 1858 pass / 3 fail (the 2 known
+TaskList bulk tests, and `TaskTextFields` under load: 6/6 alone); `apps/agent` tsc ok, `node --test` 131 pass / 0 fail / 40
+skipped. Server, 8 suites of `it` (support_api 13, chat_apps 6, public_hooks_url 2, webhooks_api 6, drive_shares_api 4,
+external_agents 19, public_api 39, openapi_contract 19): SQLite 108 passed / 0 failed; Postgres the same (my 5 `orbit_t_*`
+databases dropped; 27 older ones of other runs kept); lib tests platform 72 (incl. the 2 `log_path` tests) + server 406 (incl.
+9 `outbound`) passed / 1 ignored. Clippy `-p orbit-platform -p orbit-server --all-targets`: 0 errors, 21 warnings (lib 18, `it`
+2, lib test 1), none in the changed files; not fixed. `target/` deleted. Logs: `/root/ops/helpdesk-cf/`.
+Test instance (the image's binary, seeded DB, port 4748 in a netns, `seeded.sh`): a fake support hook and a fake chat hook got
+404; with `RUST_LOG=orbit_platform::http=debug` the "http request" lines show `…/hooks/support/<id>/[redacted]` and
+`…/hooks/chat/<id>/[redacted]`, 0 lines with the fake secret; Project settings → Support email: "Reply server:" with
+Microsoft 365 (pressed) and Cloudflare Email Service; a click fills `smtp.mx.cloudflare.net`, 465, TLS (465), `api_token`
+(nothing saved; every write blocked).
+
+Deploy id `20261206T121301Z-3467036` (keep-alive loop; the old agent-access keep-alive loop, which only logged "lock not held",
+stopped). `orbit:5a95843` (image id `sha256:01265722274c5619ef24d892491f145b3aaa260968e9a539202629dea5e95c61`, label = the full
+commit): Orbit crates 18 min 55 s. `deploy/smoke.sh` passed. Hot dry run on a copy (`dryrun.sh`): schema 20261206073755 (147
+rows), applied 0 migrations, schema unchanged, quick_check ok; the stopped dry run in the window the same.
+
+Switch (`/root/ops/helpdesk-cf/switch.sh 5a95843`): stop 13:06:04 UTC (the stop took 30 s); snapshot
+`01a24b76-9f4b-7786-856e-2c2cbff1c769` with `/usr/local/bin/orbit-c9615ba`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-5a95843.sqlite`; sidecar data `/var/backups/orbit-agent/orbit-agent-before-5a95843.tgz`,
+old code `/opt/orbit-agent.before-5a95843`; ready 13:07:01 (57 s down). Sandbox egress proxy: new binary, restarted.
+`vm-health.conf`: `PROD_TAG=5a95843`, `ROLLBACK_TAG=c9615ba`, `ROLLBACK_BACKUP=01a24b76-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress, hooks gateway, `jean-bridge` active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `5a95843e…`; installed binary = proxy copy =
+the image's `/orbit`; `/opt/orbit-agent/src` = `main`. Journal since 13:06:30: 0 errors, only the known startup WARN lines. Jean
+bridge: 2 "orbit wait failed" lines in the window, then a live connection to 127.0.0.1:8080. Fake support hook from outside
+(`POST https://orbit-hooks.easytomanage.com/api/v1/hooks/support/<new UUID v7>/<43 random chars>`): Orbit's
+`support_mailbox_not_found` 404; the journal has 0 lines with the fake secret or id (production logs at `info`: a 404 writes no
+line; the redacted form shows in lines written inside a request, as in the test instance). **Signed in as David Dusi**
+(temporary session row inserted live, socat TLS hop on 127.0.0.1:8443, read-only `ui-check.ts prod`, every API write aborted
+(`tasks/query`, by the app), `POST /auth/logout` 204, session revoked, token, pem and socat removed): revision ok; Support
+project → Project settings → Support email shows "Reply server:" with Microsoft 365 (pressed, the saved host) and Cloudflare
+Email Service; a click fills the 4 fields; not saved (the mailbox row still has `smtp.office365.com`, updated 2026-11-19).
+Screenshots: `/root/.local/share/com.jean.desktop/pasted-images/helpdesk-cf-deploy/`. `vm-health`: nginx WARN = the switch window
+(12 connection-refused lines, 0 other lines, 0 5xx), the known `r2-backup` FAIL, `script-login` = the temporary sessions (revoked),
+`git-owner` = older root files in `.git` (mine chowned back). Not done: a real reply through Cloudflare (needs the owner's
+Cloudflare onboarding and API token).
+
+Rollback to `c9615ba` (no schema step: no migration; nothing is lost):
+
+```sh
+sudo bash /root/ops/helpdesk-cf/rollback.sh 5a95843
+# = stop orbit-agent orbit; install -m 755 /usr/local/bin/orbit-c9615ba /usr/local/bin/orbit; also the proxy copy;
+#   /opt/orbit-agent.before-5a95843 back; start orbit, orbit-agent; restart orbit-sandbox-egress; vm-health.conf.before-5a95843 back
+# Only for a data problem (work after 13:06 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+# Sidecar data, only if needed: sudo rm -rf /var/lib/orbit-agent && sudo tar -C /var/lib -xzf /var/backups/orbit-agent/orbit-agent-before-5a95843.tgz
+```
+
 ### December 6, 2026 upgrade: "Who can use this agent" access list for internal and external agents (1 migration)
 
 `main` from `91a9a808` (tag `pre-agent-access-merge`; production `b8e6e32f` + 2 docs commits) to `c9615ba7` (standing approval of
