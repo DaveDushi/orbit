@@ -275,8 +275,12 @@ func (l *Loader) finish(ctx context.Context, workspaceID, actorID id.ID, list []
 	if err != nil {
 		return nil, err
 	}
+	driveFiles, err := l.loadDriveFiles(ctx, actorID, list) // Fork: fork_s4b_drive.go.
+	if err != nil {
+		return nil, err
+	}
 	return &export.Source{Pages: list, Titles: titles, Files: files, Members: members, RootDirs: rootDirs,
-		Databases: loadedDatabases}, nil
+		Databases: loadedDatabases, DriveFiles: driveFiles}, nil
 }
 
 func (l *Loader) loadFiles(ctx context.Context, workspaceID id.ID, list []export.Page) (map[export.FileKey]export.File,
