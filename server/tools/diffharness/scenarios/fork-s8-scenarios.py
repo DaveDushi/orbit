@@ -44,8 +44,10 @@ def http(method, path, token=None, header=None, **rest):
 P, R, C = "${probe_token}", "${reader_token}", "${chatter_token}"
 API = "orb_s8_all"  # an API token planted by fork-s8-prep.sh (all scopes)
 
-# Lists and info.
-for token in (P, R, C, API):
+# Lists and info: each scope's token (fork-s8-tokens.py), all scopes, and each agent card.
+SCOPES = ["tasks_read", "tasks_write", "tasks_manage", "docs_read", "docs_write", "docs_manage", "chat_read",
+          "drive_read", "drive_write", "webhooks_manage", "all", "tw_manage"]
+for token in ["orb_s8_" + scope for scope in SCOPES] + [P, R, C]:
     mcp(token, "tools/list")
 mcp(P, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "s8", "version": "1"}})
 call(P, "get_me", {})

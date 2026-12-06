@@ -38,8 +38,8 @@ fork + `fork-s8-tokens.py`). Replay:
 
 | Run | Result |
 |---|---|
-| `tools/list` + `initialize`, 13 credentials (`/root/ops/go-port/s8-scripts/tools_eq.py`) | Rust vs Go **byte-equal**, 0 differences |
-| `fork-s8-agents.json` (91 steps) Rust vs Rust | 0 steps differ (DB: only the file-preview job timing, ignored in the config) |
+| `tools/list` + `initialize`, 17 credentials: 12 API tokens (each scope, all, tasks:write+manage) and 5 agent cards (all scopes; tasks:read only; default; 2 push agents) (`scenarios/fork-s8-tools-eq.py`) | Rust vs Go **byte-equal**, 0 differences |
+| `fork-s8-agents.json` (102 steps) Rust vs Rust | 0 steps differ (DB: only the file-preview job timing, ignored in the config) |
 | `fork-s8-agents.json` Rust vs Go | every step equal except the CSP header (S2) and 11 steps owned by other areas: GET `/mcp/files` text file headers (S2: fork `download_metadata` = stored type, inline only images; Go serves `text/plain; charset=utf-8` inline), POST `/mcp/files` CSV `mime_type` (S2: fork `detect_media_type` knows CSV), `list_tasks` extra fields `completed_at`/`creator_id`/`creator_service_account`/`external_id` (S4 token API shape), chat attachments without `drive_node_id`/`preview` (S4/S5), live_events `hidden` in state frames (S4) |
 | `fork-s8-push-compare.py` (receiver 200, then 500) | **0 differences**: bodies byte-equal, header names equal, Slack and LogicPair signatures verify on both, DB push state equal |
 | MCP host (`ORBIT_PUBLIC_MCP_URL`): agent token, API token, other host, `/mcp/files` | statuses equal; challenge text now equal too |
