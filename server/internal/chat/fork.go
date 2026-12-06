@@ -18,10 +18,16 @@ import (
 	"github.com/coollabsio/orbit/server/internal/policy"
 )
 
-// PurgeChatDriveFolders deletes the Drive folders of a conversation that is deleted for good, in its transaction,
-// and returns how many Drive nodes went. The Drive package (S5) sets it; nil deletes none.
-var PurgeChatDriveFolders func(ctx context.Context, tx *sql.Tx, workspaceID, conversationID id.ID,
+// purgeChatDriveFolders deletes the Drive folders of a conversation that is deleted for good, in its transaction,
+// and returns how many Drive nodes went. nil deletes none; the Drive package (S5) sets it with SetChatDrivePurge.
+var purgeChatDriveFolders func(ctx context.Context, tx *sql.Tx, workspaceID, conversationID id.ID,
 	now timestamp.Millis) (int64, error)
+
+// SetChatDrivePurge sets how a DM deleted for good purges its Drive folders (drive::purge_chat_folders).
+func SetChatDrivePurge(purge func(ctx context.Context, tx *sql.Tx, workspaceID, conversationID id.ID,
+	now timestamp.Millis) (int64, error)) {
+	purgeChatDriveFolders = purge
+}
 
 func init() {
 	extraRoutes = append(extraRoutes, func(r *httpx.Router, h *routes) {
@@ -153,8 +159,8 @@ func (s *Store) DeleteDm(ctx context.Context, workspaceID, actorID, conversation
 		return nil, err
 	}
 	driveNodes := int64(0)
-	if PurgeChatDriveFolders != nil {
-		if driveNodes, err = PurgeChatDriveFolders(ctx, tx, workspaceID, conversationID, now); err != nil {
+	if purgeChatDriveFolders != nil {
+		if driveNodes, err = purgeChatDriveFolders(ctx, tx, workspaceID, conversationID, now); err != nil {
 			return nil, err
 		}
 	}

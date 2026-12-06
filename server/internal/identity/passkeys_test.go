@@ -144,6 +144,9 @@ func TestPasskeyCeremonies(t *testing.T) {
 			t.Fatalf("a replayed counter signed in: %v", body)
 		}
 
+		if forkNoProviderSignIn { // Fork: no passkey app handoff.
+			return
+		}
 		// The app: start with a challenge, the web page proves the passkey, the app trades the handoff.
 		app := &browser{t: t, router: router, bearer: "none"}
 		status, appStart, _ := app.call("POST", "/api/v1/auth/passkey/app/start",

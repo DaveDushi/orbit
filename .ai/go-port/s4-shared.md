@@ -31,7 +31,7 @@ Notes of the S4 area (brief: `.ai/go-port.md`, "#### S4 shared"). The merge sess
   `img-src … https:`, `frame-src … youtube-nocookie`, `media-src …`, `form-action 'self' https://github.com`); it is
   the only remaining difference of the d2/d3/d4/d6 scenarios. Also `x-frame-options`/`referrer-policy` on some
   public API answers.
-- **S5**: `chat.PurgeChatDriveFolders` (set it from `drive`): DM delete for good must purge the DM's Drive folders in
+- **S5**: `chat.SetChatDrivePurge` (call it from your mount with `drive`'s purge): DM delete for good must purge the DM's Drive folders in
   its transaction (Rust `drive::purge_chat_folders`; its count goes to the audit `drive_nodes`). Without it a DM with
   Drive nodes cannot be deleted (FK). Jobs `drive.maintenance`, `file.preview.backfill` and their schedules (only
   in A in every scenario).
