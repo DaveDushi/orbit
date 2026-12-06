@@ -16,7 +16,7 @@ import { useDelayed, useWindowFocused } from '../messages/environment'
 import { restoreFocusAfterThread } from '../messages/focusReturn'
 import { MessageList, type MessageListHandle } from '../messages/MessageList'
 import { firstLine } from '../messages/messageText'
-import { conversationTitle, useChatPeople } from '../messages/people'
+import { conversationTitle, dmWithUnavailableAgent, UNAVAILABLE_AGENT_NOTICE, useChatPeople } from '../messages/people'
 import { notifyMarkedUnread } from '../messages/unreadSignal'
 import { ThreadHeader } from './ThreadHeader'
 import { forgetThreadScroll, keepThreadScroll, keptThreadScroll } from './threadScroll'
@@ -44,7 +44,8 @@ interface ThreadBodyProps {
 /** The messages and the composer. Mounted when the thread has loaded, so what it captures on open stays. */
 function ThreadBody({ conversation, root, state, focusMessageId, announce, list }: ThreadBodyProps) {
   const thread = useThread(root.id)
-  const { workspaceId } = useChatContext()
+  const { workspaceId, currentUserId } = useChatContext()
+  const people = useChatPeople()
   const queryClient = useQueryClient()
   const focused = useWindowFocused()
   const { mutate: markThreadRead } = useMarkThreadRead()
@@ -76,7 +77,8 @@ function ThreadBody({ conversation, root, state, focusMessageId, announce, list 
     if (!focusLoaded && hasPreviousPage && !isFetchingPreviousPage && !isFetchPreviousPageError) void fetchPreviousPage({ cancelRefetch: false })
   }, [focusLoaded, hasPreviousPage, isFetchingPreviousPage, isFetchPreviousPageError, fetchPreviousPage])
 
-  const canWrite = conversation.isMember && !conversation.archived
+  const agentLocked = dmWithUnavailableAgent(conversation, people, currentUserId)
+  const canWrite = conversation.isMember && !conversation.archived && !agentLocked
 
   return (
     <>
@@ -126,7 +128,7 @@ function ThreadBody({ conversation, root, state, focusMessageId, announce, list 
         </>
       ) : (
         <p data-slot="thread-notice" className="shrink-0 border-t border-border px-4 py-3 text-sm text-muted-foreground max-[899px]:px-3">
-          {conversation.archived ? 'This channel is archived. You can read it, but you cannot send messages.' : 'Join the channel to reply.'}
+          {agentLocked ? UNAVAILABLE_AGENT_NOTICE : conversation.archived ? 'This channel is archived. You can read it, but you cannot send messages.' : 'Join the channel to reply.'}
         </p>
       )}
     </>

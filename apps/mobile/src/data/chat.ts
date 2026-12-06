@@ -4,6 +4,8 @@ import type { CategoryRecord, ConversationRecord, ConversationStateRecord, Membe
 export interface Person {
   id: string
   name: string
+  /** An agent whose card does not list the current user: kept for names, offered in no picker. */
+  unavailable?: boolean
 }
 
 const isMember = (conversation: ConversationRecord, userId: string) => conversation.member_ids.includes(userId)
@@ -234,6 +236,13 @@ export const newNonce = () => `${Date.now().toString(36)}-${Math.random().toStri
 /** Workspace owners and admins, and custom roles with `chat.manage`, manage every channel and the shared categories. */
 export const isChatAdmin = (role: MemberRecord['role'] | undefined, granted = false) => granted || role === 'owner' || role === 'admin'
 
+/** The web's `dmWithUnavailableAgent`: a DM with an agent whose card does not list you stays readable, but takes no new message. */
+export function dmWithUnavailableAgent(conversation: ConversationRecord, people: readonly Person[], userId: string): boolean {
+  return conversation.kind === 'dm' && conversation.member_ids.some((id) => id !== userId && people.some((person) => person.id === id && person.unavailable === true))
+}
+
+export const UNAVAILABLE_AGENT_NOTICE = "Only the people on this agent's list can use it. You can read this conversation, but you cannot send messages."
+
 /**
  * The web's `dmPeersGone`: everyone else in a DM is removed from the workspace, deleted or suspended (a deleted agent is
  * suspended too). Only then may a workspace owner or admin delete it for good; the server checks again.
@@ -375,10 +384,10 @@ export function channelNameInput(value: string): string {
 /** The name that is sent: no hyphen at the end. Empty when there is nothing to send. */
 export const channelNameFinal = (value: string) => channelNameInput(value).replace(/-+$/, '')
 
-/** People a picker offers: not you, not suspended, not in `excludeIds`; by name. */
+/** People a picker offers: not you, not suspended, not an agent you may not use, not in `excludeIds`; by name. */
 export function pickablePeople(members: readonly MemberRecord[], userId: string, excludeIds: readonly string[] = []): Person[] {
   return members
-    .filter((member) => member.user_id !== userId && !member.suspended_at && !excludeIds.includes(member.user_id))
+    .filter((member) => member.user_id !== userId && !member.suspended_at && !member.agent_unavailable && !excludeIds.includes(member.user_id))
     .map((member) => ({ id: member.user_id, name: member.display_name }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }

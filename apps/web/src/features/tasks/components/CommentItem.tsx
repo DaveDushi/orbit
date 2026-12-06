@@ -24,6 +24,7 @@ import { workedOnLabel } from '@/features/tasks/timeLib'
 import { TimeEntryDialog } from './TimeEntryDialog'
 import { useDeleteTaskComment, useUpdateTaskComment } from '@/features/tasks/api/tasks'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
+import { isPickable } from '@/features/workspaces/models'
 import { agoLabel } from '@/features/tasks/tasksLib'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
 
@@ -55,7 +56,7 @@ export function CommentItem({ state, taskId, task, comment, spent, reply }: Comm
   const author = comment.authorServiceAccountName ? undefined : state.users.find((u) => u.id === comment.authorId)
   const github = comment.githubAuthor
   const name = github?.login || comment.authorServiceAccountName || author?.name || 'Someone'
-  const mentions = useMemo(() => ({ members: state.users, candidates: state.users.filter((user) => !user.suspended), privatePage: false }), [state.users])
+  const mentions = useMemo(() => ({ members: state.users, candidates: state.users.filter(isPickable), privatePage: false }), [state.users])
   const fileScope = useMemo(() => ({ workspaceId: workspace.id, taskId }), [workspace.id, taskId])
   const [bodyRef, nearScreen] = useNearViewport<HTMLDivElement>()
   const mentionTokens = useMemo(() => buildMentionTokens(state.users, []), [state.users])

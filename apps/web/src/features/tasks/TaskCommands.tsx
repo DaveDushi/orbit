@@ -169,7 +169,7 @@ export function TaskCommands({ tasks, users, labels, statuses, groupContext, cur
             </CommandItem>
           )) : null}
           {/* assignees and labels are sets: the list stays open so several can be flipped in a row */}
-          {menu.field === 'assignee' ? users.map((user) => (
+          {menu.field === 'assignee' ? users.filter((user) => !user.unavailable).map((user) => (
             <CommandItem key={user.id} value={user.name} data-checked={menuTasks.every((task) => task.assigneeIds.includes(user.id))} onSelect={() => mutate(assigneeToggleUpdates(menuTasks, user.id))}>
               <UserAvatar user={user} size={16} />
               {user.name}

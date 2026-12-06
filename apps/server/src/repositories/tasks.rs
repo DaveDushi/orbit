@@ -2240,6 +2240,7 @@ impl TaskRepository {
         }
         validate_assignees(&mut tx, workspace_id, &input.assignee_ids).await?;
         validate_assignees_see_project(&mut tx, input.project_id, &input.assignee_ids).await?;
+        validate_agents_usable(&mut tx, actor_id, &input.assignee_ids).await?;
         validate_labels(&mut tx, workspace_id, input.project_id, &input.label_ids).await?;
         validate_plan(
             &mut tx,
@@ -4203,6 +4204,7 @@ pub(super) async fn update_task_in_tx(
             .filter(|id| !current.assignee_ids.contains(id))
             .collect();
         validate_assignees_see_project(tx, project_id, &added).await?;
+        validate_agents_usable(tx, actor_id, &added).await?;
     }
     // A moved task keeps the labels whose name the target project also has.
     let label_ids = match &update.changes.label_ids {
@@ -4969,6 +4971,23 @@ async fn validate_assignees(
         let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM memberships JOIN users ON users.id = memberships.user_id WHERE memberships.workspace_id = $1 AND memberships.user_id = $2 AND memberships.role <> 'guest' AND users.suspended_at IS NULL")
             .bind(workspace_id.to_string()).bind(id.to_string()).fetch_one(&mut **tx).await?;
         if exists != 1 {
+            return Err(TaskError::Invalid {
+                field: "assignee_ids",
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Nobody assigns a task to an agent they may not use (`agent::profiles::may_use`). It answers like an
+/// unknown assignee, so it does not tell that the agent exists.
+async fn validate_agents_usable(
+    tx: &mut Transaction<'_, Any>,
+    actor_id: Id,
+    ids: &[Id],
+) -> Result<(), TaskError> {
+    for id in ids {
+        if !crate::agent::profiles::may_use(tx, *id, actor_id).await? {
             return Err(TaskError::Invalid {
                 field: "assignee_ids",
             });

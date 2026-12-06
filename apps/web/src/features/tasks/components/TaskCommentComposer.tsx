@@ -13,6 +13,7 @@ import { trimBlocks } from '@/features/docs/editor/content'
 // Type-only import: erased at build time, so the BlockNote chunk stays lazy.
 import type { PageEditorHandle } from '@/features/docs/editor/PageEditor'
 import { EditorFallback, PageEditor } from './lazyEditor'
+import { isPickable } from '@/features/workspaces/models'
 
 /**
  * A comment or reply field: rich text with @mentions, the slash menu and inline files (paste, drop, paperclip).
@@ -91,7 +92,7 @@ export function TaskCommentComposer({
     }
   }
   const mentions = useMemo(
-    () => ({ members, candidates: (members ?? []).filter((member) => !member.suspended), privatePage: false }),
+    () => ({ members, candidates: (members ?? []).filter(isPickable), privatePage: false }),
     [members],
   )
   const fileScope = useMemo(() => ({ workspaceId, taskId }), [workspaceId, taskId])

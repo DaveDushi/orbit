@@ -1,7 +1,7 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { Image, View } from 'react-native'
-import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, type AgentProfile, type AgentProfiles, type AnswerLevel } from '@orbit/api/agent'
+import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessLabel, type AgentProfile, type AgentProfiles, type AnswerLevel } from '@orbit/api/agent'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 
@@ -17,9 +17,9 @@ import { useAgentProfiles, useDeleteAgentProfile, useSaveAgentProfile, useSaveDe
 import { SANDBOX_TOOL, sandboxOff, useAgentSandbox, useSaveAgentSandbox } from '../../hooks/agentSandbox'
 import { SandboxFields } from './AgentSandbox'
 import { useOrbit } from '../../orbit-context'
-import { useConversations } from '../../queries'
+import { useConversations, useMembers } from '../../queries'
 import { errorMessage } from '../../session-context'
-import { Button, Input, Text } from '../../ui'
+import { Button, Input, LabelTip, Text } from '../../ui'
 
 /** What the sheet edits: the default agent, a custom agent, or a new one (`agent` null). */
 type Editing = { kind: 'default' } | { kind: 'custom'; agent: AgentProfile | null }
@@ -55,7 +55,7 @@ export function AgentsCard() {
             {data.can_manage ? <Button label="Edit" variant="ghost" size="sm" onPress={() => setEditing({ kind: 'default' })} /> : null}
           </AgentRow>
           {agents.map((agent) => (
-            <AgentRow key={agent.id} id={agent.user_id} name={agent.name} avatarUrl={agent.avatar_url} badges={agent.kind === 'external' ? [{ label: 'External', secondary: true }, ...(agent.external?.push_state === 'failing' ? [{ label: 'Push failing', outline: true }] : [])] : [{ label: `${agent.tools.length} tools`, secondary: true }, ...(agent.model ? [{ label: agent.model, outline: true }] : []), { label: `${answerLevelLabel(agent.answer_level)} answers`, outline: true }]} line={agent.kind === 'external' ? `${channelsLabel(agent)}${agent.external?.allow_dms ? ' and direct messages' : ''} · run outside Orbit` : `${channelsLabel(agent)} · ${servicesLabel(data, agent.integration_ids)}`} instructions={agent.instructions}>
+            <AgentRow key={agent.id} id={agent.user_id} name={agent.name} avatarUrl={agent.avatar_url} badges={[...(agent.kind === 'external' ? [{ label: 'External', secondary: true }, ...(agent.external?.push_state === 'failing' ? [{ label: 'Push failing', outline: true }] : [])] : [{ label: `${agent.tools.length} tools`, secondary: true }, ...(agent.model ? [{ label: agent.model, outline: true }] : []), { label: `${answerLevelLabel(agent.answer_level)} answers`, outline: true }]), ...(agent.selected_users_only ? [{ label: 'Private', outline: true }] : [])]} line={`${agent.kind === 'external' ? `${channelsLabel(agent)}${agent.external?.allow_dms ? ' and direct messages' : ''} · run outside Orbit` : `${channelsLabel(agent)} · ${servicesLabel(data, agent.integration_ids)}`}${data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}`} instructions={agent.instructions}>
               {data.can_manage ? (
                 <View className="flex-row flex-wrap justify-end">
                   {agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
@@ -148,7 +148,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
   const channels = agentChannelChoices(useConversations().data ?? [], user.id)
   // The default agent's name and avatar are the installation's.
   const canRename = !isDefault || main.can_rename
-  const [form, setForm] = useState<AgentForm>(() => agentFormOf(custom, isDefault ? main : undefined))
+  const [form, setForm] = useState<AgentForm>(() => agentFormOf(custom, isDefault ? main : undefined, user.id))
   const set = (change: Partial<AgentForm>) => {
     save.reset()
     setForm((current) => ({ ...current, ...change }))
@@ -189,7 +189,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
   }
 
   return (
-    <FormSheet visible title={title} submitLabel={custom || isDefault ? 'Save' : 'Create'} canSubmit={agentNameValid(form.name) && !busy && sandboxValues !== null} busy={busy} onSubmit={submit} onClose={onClose}>
+    <FormSheet visible title={title} submitLabel={custom || isDefault ? 'Save' : 'Create'} canSubmit={agentNameValid(form.name) && !busy && sandboxValues !== null && (isDefault || !form.selectedOnly || form.userIds.length > 0)} busy={busy} onSubmit={submit} onClose={onClose}>
       <View className="flex-row items-center gap-3">
         {localUri ? <Image accessibilityLabel="New avatar" source={{ uri: localUri }} className="rounded-full" style={{ width: 48, height: 48 }} /> : <ProfilePicture id={isDefault ? main.user_id : (custom?.user_id ?? 'new')} name={form.name || '?'} url={avatar === null ? null : savedAvatar} size={48} />}
         {canRename ? (
@@ -310,7 +310,38 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
           )}
         </View>
       )}
+      {isDefault ? null : <AccessFields form={form} me={user.id} onChange={set} />}
       {save.isError ? <Note error>{problemDetail(save.error, 'The agent could not be saved.')}</Note> : null}
     </FormSheet>
+  )
+}
+
+/** The web's `AgentAccessFields`: "Who can use this agent", everyone in the workspace or the ticked people. */
+function AccessFields({ form, me, onChange }: { form: AgentForm; me: string; onChange: (change: Partial<AgentForm>) => void }) {
+  // People only: no guests (they never use agents), no agents (placeholder address), no suspended accounts.
+  const people = (useMembers().data ?? [])
+    .filter((member) => member.role !== 'guest' && !member.suspended_at && !/\.invalid$/i.test(member.email))
+    .sort((a, b) => a.display_name.localeCompare(b.display_name))
+  const onlyMe = form.selectedOnly && form.userIds.length === 1 && form.userIds[0] === me
+  return (
+    <View className="gap-2">
+      <LabelTip
+        label="Who can use this agent"
+        text="People not on the list do not see it in mentions, new messages or pickers. Orbit refuses their direct messages, mentions and tasks for it. Owners and admins still edit this card, but they use the agent only when they are on the list."
+      />
+      <Segmented<'everyone' | 'selected'>
+        label="Who can use this agent"
+        value={form.selectedOnly ? 'selected' : 'everyone'}
+        options={[{ value: 'everyone', label: 'Everyone' }, { value: 'selected', label: 'Only selected people' }]}
+        onChange={(value) => onChange({ selectedOnly: value === 'selected' })}
+      />
+      {onlyMe ? null : <View className="flex-row"><Button label="Only me" size="sm" variant="outline" onPress={() => onChange({ selectedOnly: true, userIds: [me] })} /></View>}
+      {form.selectedOnly ? (
+        <>
+          {people.map((person) => <CheckRow key={person.user_id} label={person.display_name} hint={person.user_id === me ? 'you' : undefined} checked={form.userIds.includes(person.user_id)} onChange={(on) => onChange({ userIds: toggled(form.userIds, person.user_id, on) })} />)}
+          {form.userIds.length === 0 ? <Note error>Tick at least one person.</Note> : null}
+        </>
+      ) : null}
+    </View>
   )
 }

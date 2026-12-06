@@ -53,6 +53,14 @@ export function authorName(people: ChatPeople, authorId: string, botName?: strin
   return botName ?? people.byId.get(authorId)?.name ?? fallback
 }
 
+/** A DM with an agent whose card does not list the current user: it stays readable, but takes no new message. */
+export function dmWithUnavailableAgent(conversation: Conversation, people: ChatPeople, currentUserId: string | null): boolean {
+  return conversation.kind === 'dm' && conversation.memberIds.some((id) => id !== currentUserId && people.byId.get(id)?.unavailable === true)
+}
+
+/** What a conversation that takes no new message from the user says instead of the composer. */
+export const UNAVAILABLE_AGENT_NOTICE = 'Only the people on this agent\'s list can use it. You can read this conversation, but you cannot send messages.'
+
 /** The title of a conversation: `#name` for a channel, the other members' names for a DM. */
 export function conversationTitle(conversation: Conversation, people: ChatPeople, currentUserId: string | null): string {
   if (conversation.kind !== 'dm') return `#${conversation.name}`

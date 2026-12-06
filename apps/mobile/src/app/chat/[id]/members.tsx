@@ -42,7 +42,8 @@ function MembersScreenContent() {
   const conversation = conversations.data?.find((item) => item.id === id)
   const permissions = conversation ? conversationPermissions(conversation, user.id, admin) : null
   const inIt = (conversation?.member_ids ?? [])
-    .flatMap((userId) => members.data?.find((member) => member.user_id === userId) ?? [])
+    // An agent whose card does not list you is not shown.
+    .flatMap((userId) => members.data?.find((member) => member.user_id === userId && !member.agent_unavailable) ?? [])
     .sort((a, b) => a.display_name.localeCompare(b.display_name))
 
   const openProfile = useOpenProfile()

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
+import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, agentAccessLabel, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
 import { ApiProblem } from '@orbit/api/problem'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -19,12 +19,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useCurrentUser } from '@/features/auth/api'
 import { useConversations } from '@/features/chat/api/queries'
 import { avatarImage } from '@/features/profile/avatarImage'
 import { FieldGrid } from '@/features/settings/components/SettingsParts'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useAgentProfiles, useDeleteAgentProfile, useSaveAgentProfile, useSaveDefaultAgent } from './api'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
+import { AgentAccessFields } from './AgentAccessFields'
 import { ExternalAgentDialog } from './ExternalAgentDialog'
 import { lastSeenLabel, scopesLabel } from './externalAgent'
 import { SandboxFields } from './SandboxFields'
@@ -92,8 +94,9 @@ export function AgentsPage() {
                       <Badge variant="secondary">External</Badge>
                       <Badge variant="outline">{scopesLabel(agent.external.scopes)}</Badge>
                       {agent.external.push_state === 'failing' ? <Badge variant="destructive">Push failing</Badge> : null}
+                      {agent.selected_users_only ? <Badge variant="outline">Private</Badge> : null}
                     </div>
-                    <p className="text-xs text-muted-foreground">{externalChannelsLabel(agent)} · {lastSeenLabel(agent.external.last_seen_at)}</p>
+                    <p className="text-xs text-muted-foreground">{externalChannelsLabel(agent)} · {lastSeenLabel(agent.external.last_seen_at)}{data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}</p>
                   </>
                 ) : (
                   <>
@@ -103,8 +106,9 @@ export function AgentsPage() {
                       {agent.model ? <Badge variant="outline">{agent.model}</Badge> : null}
                       <Badge variant="outline">{answerLevelLabel(agent.answer_level)} answers</Badge>
                       {data?.can_manage && agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
+                      {agent.selected_users_only ? <Badge variant="outline">Private</Badge> : null}
                     </div>
-                    <p className="text-xs text-muted-foreground">{channelsLabel(agent)} · {servicesLabel(data, agent.integration_ids)}</p>
+                    <p className="text-xs text-muted-foreground">{channelsLabel(agent)} · {servicesLabel(data, agent.integration_ids)}{data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}</p>
                     {agent.instructions ? <p className="line-clamp-2 text-sm text-muted-foreground">{agent.instructions}</p> : null}
                   </>
                 )}
@@ -202,6 +206,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   const saveDefault = useSaveDefaultAgent(workspace.id)
   const saveSandbox = useSaveAgentSandbox(workspace.id, editing.kind === 'custom' ? (editing.agent?.id ?? '') : '')
   const save = editing.kind === 'default' ? saveDefault : saveCustom
+  const me = useCurrentUser().data?.id
   const channels = (useConversations().data ?? []).filter((conversation) => conversation.kind !== 'dm' && !conversation.archived && (conversation.kind === 'public' || conversation.isMember))
   const isDefault = editing.kind === 'default'
   const custom = editing.kind === 'custom' ? editing.agent : null
@@ -217,6 +222,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   const [answerLevel, setAnswerLevel] = useState<AnswerLevel>(agent?.answer_level ?? 'normal')
   const [allChannels, setAllChannels] = useState(custom?.all_channels ?? false)
   const [channelIds, setChannelIds] = useState<string[]>(custom?.channels.map((channel) => channel.id) ?? [])
+  const [access, setAccess] = useState(() => agentAccessDraft(custom, me))
   const [avatar, setAvatar] = useState<{ blob: Blob; url: string } | null | undefined>(undefined)
   const models = [{ value: DEFAULT, label: 'Default (the Default model below)' }, ...(profiles.models?.models ?? []).map((option) => ({ value: option.id, label: option.name }))]
   if (agent?.model && !models.some((option) => option.value === agent.model)) models.push({ value: agent.model, label: agent.model })
@@ -264,6 +270,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
           tools: services.length ? [...tools, INTEGRATION_TOOL] : tools,
           all_channels: allChannels,
           channel_ids: channelIds,
+          ...agentAccessInput(access.selectedOnly, access.userIds),
         },
         avatar: newAvatar,
       },
@@ -423,11 +430,12 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
           )}
           <p className="text-xs text-muted-foreground">Direct messages with it always work. A mention in another channel gets no answer there: the agent tells the person in a direct message.</p>
         </fieldset>}
+        {isDefault ? null : <AgentAccessFields value={access} onChange={setAccess} />}
         {save.isError ? <p role="alert" className="text-sm text-destructive">{save.error instanceof ApiProblem ? save.error.detail : 'The agent could not be saved.'}</p> : null}
       </form>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-        <Button type="submit" form="agent-profile-form" disabled={save.isPending || saveSandbox.isPending || name.trim().length < 2 || sandboxValues === null}>{save.isPending || saveSandbox.isPending ? 'Saving…' : agent ? 'Save' : 'Create agent'}</Button>
+        <Button type="submit" form="agent-profile-form" disabled={save.isPending || saveSandbox.isPending || name.trim().length < 2 || sandboxValues === null || (!isDefault && access.selectedOnly && access.userIds.length === 0)}>{save.isPending || saveSandbox.isPending ? 'Saving…' : agent ? 'Save' : 'Create agent'}</Button>
       </DialogFooter>
     </Modal>
   )

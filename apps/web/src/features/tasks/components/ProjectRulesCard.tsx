@@ -13,6 +13,7 @@ import { useCreateLabelRule, useDeleteLabelRule, useLabelRules, useSetOwnerLabel
 import { LabelPill } from '@/features/tasks/components/TaskLabels'
 import { projectLabels } from '@/features/tasks/taskMeta'
 import { useTeamMembers } from '@/features/workspaces/api'
+import { isPickable } from '@/features/workspaces/models'
 import { useCan } from '@/features/workspaces/permissions'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 
@@ -110,7 +111,7 @@ export function ProjectRulesCard({ projectId }: { projectId: string }) {
     .filter((label) => !ownerName(label.name))
     .map((label) => ({ value: label.id, label: label.name }))
   const peopleOptions = (members.data ?? [])
-    .filter((member) => !member.suspended)
+    .filter(isPickable)
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((member) => ({ value: member.id, label: member.name }))
   const ownerLabelsOn = rules.data?.owner_labels ?? false

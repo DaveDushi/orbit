@@ -374,6 +374,30 @@ pub(super) async fn require_dm_not_blocked(
     }
 }
 
+/// Refuses a message in a DM with an agent that `actor_id` may no longer use (its card lists only
+/// selected people): the DM stays readable, as history, but takes no new message.
+pub(super) async fn require_dm_agents_usable(
+    conn: &mut AnyConnection,
+    conversation_id: Id,
+    actor_id: Id,
+) -> Result<(), ChatError> {
+    let Flag(refused) = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS(SELECT 1 FROM chat_members m WHERE m.conversation_id = $1 AND m.user_id <> $2 AND {})",
+        crate::agent::profiles::unusable_agent_sql("m.user_id", actor_id)
+    )))
+    .bind(conversation_id.to_string())
+    .bind(actor_id.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
+    if refused {
+        Err(ChatError::Forbidden(
+            "Only the people on this agent's list can use it.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 async fn require_chat_manager(
     conn: &mut AnyConnection,
     workspace_id: Id,

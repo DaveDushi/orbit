@@ -375,7 +375,7 @@ export function TaskDetail({ task, project, state, onClose, onOpenTask, onOpenPr
                 label="Assignees"
                 placeholder="Assign to…"
                 emptyText="No people match"
-                options={audience.map(personOption)}
+                options={audience.filter((user) => !user.unavailable || task.assigneeIds.includes(user.id)).map(personOption)}
                 selected={task.assigneeIds}
                 onSelect={(id) => updateTask.mutate({ taskId: task.id, body: { expected_version: task.version, assignee_ids: task.assigneeIds.includes(id) ? task.assigneeIds.filter((item) => item !== id) : [...task.assigneeIds, id] } })}
                 trigger={

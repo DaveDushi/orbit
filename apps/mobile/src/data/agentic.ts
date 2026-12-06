@@ -2,7 +2,7 @@
  * The Agentic settings' rules without React, so Bun tests check them: which tabs and web links a person sees, and how
  * the agent and routine forms become the API's bodies (the web's `AgentsPage` and `RoutinesPage`).
  */
-import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, type AgentProfile, type AgentProfileInput, type AgentProfiles, type AnswerLevel, type DefaultAgentInput, type ExternalAgentInput } from '@orbit/api/agent'
+import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, type AgentProfile, type AgentProfileInput, type AgentProfiles, type AnswerLevel, type DefaultAgentInput, type ExternalAgentInput } from '@orbit/api/agent'
 import type { AgentSkill } from '@orbit/api/agentSkills'
 import { ApiProblem } from '@orbit/api/problem'
 import type { Routine, RoutineChange, Script } from '@orbit/api/scheduled'
@@ -76,9 +76,13 @@ export interface AgentForm {
   channelIds: string[]
   /** An external agent's "Allow direct messages". */
   allowDms: boolean
+  /** "Who can use this agent": only `userIds`, else everyone in the workspace. */
+  selectedOnly: boolean
+  userIds: string[]
 }
 
-export function agentFormOf(agent: AgentProfile | null, defaultAgent?: AgentProfiles['default_agent']): AgentForm {
+/** `me`: a new agent's list starts with its creator (used once "Only selected people" is on). */
+export function agentFormOf(agent: AgentProfile | null, defaultAgent?: AgentProfiles['default_agent'], me?: string): AgentForm {
   const source = agent ?? defaultAgent ?? null
   return {
     name: source?.name ?? '',
@@ -91,6 +95,7 @@ export function agentFormOf(agent: AgentProfile | null, defaultAgent?: AgentProf
     allChannels: agent?.all_channels ?? false,
     channelIds: agent?.channels.map((channel) => channel.id) ?? [],
     allowDms: agent?.external?.allow_dms ?? true,
+    ...agentAccessDraft(agent, me),
   }
 }
 
@@ -110,15 +115,16 @@ export function customAgentInput(form: AgentForm): AgentProfileInput {
     tools: form.services.length ? [...form.tools, INTEGRATION_TOOL] : form.tools,
     all_channels: form.allChannels,
     channel_ids: form.channelIds,
+    ...agentAccessInput(form.selectedOnly, form.userIds),
   }
 }
 
 /**
  * The save call of a custom agent's sheet. An external agent has its own route and fields (the custom route answers
- * 422 for it), so it sends only what this sheet shows for it: name, channels and direct messages.
+ * 422 for it), so it sends only what this sheet shows for it: name, channels, direct messages and who can use it.
  */
 export function agentSave(agent: AgentProfile | null, form: AgentForm): { external: false; input: AgentProfileInput } | { external: true; input: ExternalAgentInput } {
-  if (agent?.kind === 'external') return { external: true, input: { name: form.name.trim(), channel_ids: form.channelIds, allow_dms: form.allowDms } }
+  if (agent?.kind === 'external') return { external: true, input: { name: form.name.trim(), channel_ids: form.channelIds, allow_dms: form.allowDms, ...agentAccessInput(form.selectedOnly, form.userIds) } }
   return { external: false, input: customAgentInput(form) }
 }
 

@@ -16,6 +16,7 @@ import { LoadingText } from '@/components/ui/spinner'
 import { SettingsRow } from '@/features/settings/components/SettingsParts'
 import { useDeleteSupportMailbox, useRotateSupportMailbox, useSaveSupportMailbox, useSupportMailbox, useTestSupportMailbox } from '@/features/tasks/api/support'
 import { useTeamMembers } from '@/features/workspaces/api'
+import { isPickable } from '@/features/workspaces/models'
 import { useCan } from '@/features/workspaces/permissions'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 
@@ -115,7 +116,7 @@ function MailboxForm({ projectId, mailbox, onUrl }: { projectId: string; mailbox
   const ids = { address: useId(), name: useId(), host: useId(), port: useId(), user: useId(), password: useId() }
   const people = [
     { value: NOBODY, label: 'Nobody' },
-    ...(members.data ?? []).filter((member) => !member.suspended).sort((a, b) => a.name.localeCompare(b.name)).map((member) => ({ value: member.id, label: member.name })),
+    ...(members.data ?? []).filter(isPickable).sort((a, b) => a.name.localeCompare(b.name)).map((member) => ({ value: member.id, label: member.name })),
   ]
 
   const submit = async (event: FormEvent) => {

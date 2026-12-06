@@ -83,7 +83,15 @@ describe('agent form → body', () => {
       tools: ['read_doc', INTEGRATION_TOOL],
       all_channels: false,
       channel_ids: ['c1'],
+      selected_users_only: false,
     })
+  })
+
+  test('who can use it: the list goes only with "Only selected people"; a new agent starts with its creator', () => {
+    const form = agentFormOf(agent({ selected_users_only: true, user_ids: ['u1', 'u2'] }))
+    expect(customAgentInput(form)).toMatchObject({ selected_users_only: true, user_ids: ['u1', 'u2'] })
+    expect(customAgentInput({ ...form, selectedOnly: false }).user_ids).toBeUndefined()
+    expect(agentFormOf(null, undefined, 'me')).toMatchObject({ selectedOnly: false, userIds: ['me'] })
   })
 
   test('no service: no services tool', () => {
@@ -191,7 +199,7 @@ describe('agentSave', () => {
     const external = agent({ kind: 'external', external: { scopes: ['tasks:read'], allow_dms: false, projects: [], last_seen_at: null, tokens: [], connections: [] } })
     const form = { ...agentFormOf(external), name: ' Muse ' }
     expect(form.allowDms).toBe(false)
-    expect(agentSave(external, form)).toEqual({ external: true, input: { name: 'Muse', channel_ids: ['c1'], allow_dms: false } })
+    expect(agentSave(external, form)).toEqual({ external: true, input: { name: 'Muse', channel_ids: ['c1'], allow_dms: false, selected_users_only: false } })
   })
 
   test('a custom agent and a new one keep the custom body', () => {

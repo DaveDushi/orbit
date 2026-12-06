@@ -495,6 +495,12 @@ impl ChatRepository {
             .filter(|id| *id != actor_id)
             .collect();
         super::safety::require_not_blocked_by(&mut tx, actor_id, &others).await?;
+        // An agent whose card does not list the caller is like an unknown person: no DM.
+        for other in &others {
+            if !crate::agent::profiles::may_use(&mut tx, *other, actor_id).await? {
+                return Err(ChatError::NotFound);
+            }
+        }
         let existing: Option<String> = sqlx::query_scalar(
             "SELECT id FROM chat_conversations WHERE workspace_id = $1 AND dm_key = $2",
         )

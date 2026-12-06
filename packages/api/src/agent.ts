@@ -221,6 +221,19 @@ export interface AgentProfile {
   kind?: 'internal' | 'external'
   /** Only for an external agent. */
   external?: ExternalAgentCard
+  /** Who can use it: everyone in the workspace (`false`), or only `user_ids`. Absent on older servers. */
+  selected_users_only?: boolean
+  /** The people who can use it when `selected_users_only` (owners and admins only; else empty). */
+  user_ids?: string[]
+  /** Whether the current user may use it (DM, mention, tasks). */
+  usable?: boolean
+}
+
+/** "Who can use this agent" on an agent's card, internal or external. */
+export interface AgentAccessInput {
+  selected_users_only?: boolean
+  /** The people who can use it when `selected_users_only`; the creator by default on create. */
+  user_ids?: string[]
 }
 
 /** The permissions an external agent can have. `tasks:read` is always on. */
@@ -263,7 +276,7 @@ export interface AgentPushDelivery {
   created_at: number
 }
 
-export interface ExternalAgentInput {
+export interface ExternalAgentInput extends AgentAccessInput {
   name?: string
   channel_ids?: string[]
   project_ids?: string[]
@@ -330,7 +343,7 @@ export interface AgentProfiles {
   max_agents: number
 }
 
-export interface AgentProfileInput {
+export interface AgentProfileInput extends AgentAccessInput {
   name?: string
   instructions?: string
   tools?: string[]
@@ -426,3 +439,27 @@ export const ANSWER_LEVELS: readonly { value: AnswerLevel; label: string; help: 
   { value: 'normal', label: 'Normal', help: 'Its model and thinking level as set.' },
   { value: 'thorough', label: 'Thorough', help: 'More thinking, full detail. Slower, and it uses more of each person’s ChatGPT limits.' },
 ]
+
+/** The line on an agent's card that says who can use it. */
+export function agentAccessLabel(agent: Pick<AgentProfile, 'selected_users_only' | 'user_ids'>): string {
+  if (!agent.selected_users_only) return 'Everyone can use it'
+  const count = agent.user_ids?.length ?? 0
+  return count === 0 ? 'Only selected people' : `Only ${count} ${count === 1 ? 'person' : 'people'}`
+}
+
+/** "Who can use this agent" while a card is edited. */
+export interface AgentAccessDraft {
+  selectedOnly: boolean
+  userIds: string[]
+}
+
+/** The draft of an agent's card: a new agent is for everyone, with its creator ticked for a switch to "Only selected people". */
+export function agentAccessDraft(agent: Pick<AgentProfile, 'selected_users_only' | 'user_ids'> | null, me: string | undefined): AgentAccessDraft {
+  if (agent) return { selectedOnly: agent.selected_users_only ?? false, userIds: agent.user_ids ?? [] }
+  return { selectedOnly: false, userIds: me ? [me] : [] }
+}
+
+/** The access fields to save: the list only while "Only selected people" is on (the server keeps it otherwise). */
+export function agentAccessInput(selectedOnly: boolean, userIds: string[]): AgentAccessInput {
+  return selectedOnly ? { selected_users_only: true, user_ids: userIds } : { selected_users_only: false }
+}

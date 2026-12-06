@@ -13,6 +13,8 @@ export interface PageMentionMember {
   avatarUrl?: string | null
   /** Suspended members cannot see anything and are never offered. */
   suspended?: boolean
+  /** An agent the current user may not use: never offered. */
+  unavailable?: boolean
 }
 
 /** What the page body's "@" picker offers, and whether to say that the page is private. */
@@ -37,7 +39,7 @@ export function pageMentionCandidates<T extends PageMentionMember>(
   page: { teamspace_id: string | null },
   selfId: string | null,
 ): T[] {
-  const active = members.filter((member) => !member.suspended)
+  const active = members.filter((member) => !member.suspended && !member.unavailable)
   if (page.teamspace_id === null) return active.filter((member) => member.id === selfId)
   // Yourself last: you rarely mention yourself.
   return [...active.filter((member) => member.id !== selfId), ...active.filter((member) => member.id === selfId)]

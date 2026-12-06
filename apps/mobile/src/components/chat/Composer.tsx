@@ -83,7 +83,7 @@ export function useComposer(conversationId: string, threadRootId: string | null,
   const mentionable: Person[] = useMemo(
     () =>
       (members ?? [])
-        .filter((member) => !member.suspended_at && member.user_id !== user.id && (conversation?.kind === 'public' || (conversation?.member_ids.includes(member.user_id) ?? false)))
+        .filter((member) => !member.suspended_at && !member.agent_unavailable && member.user_id !== user.id && (conversation?.kind === 'public' || (conversation?.member_ids.includes(member.user_id) ?? false)))
         .map((member) => ({ id: member.user_id, name: member.display_name })),
     [conversation, members, user.id],
   )

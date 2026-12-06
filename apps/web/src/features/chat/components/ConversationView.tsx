@@ -14,7 +14,7 @@ import { useReplyTarget } from './composer/useReplyTarget'
 import { ConversationStart } from './messages/ConversationStart'
 import { useWindowFocused } from './messages/environment'
 import { MessageList, type MessageListHandle } from './messages/MessageList'
-import { conversationTitle, useChatPeople } from './messages/people'
+import { conversationTitle, dmWithUnavailableAgent, UNAVAILABLE_AGENT_NOTICE, useChatPeople } from './messages/people'
 import { onMarkedUnread } from './messages/unreadSignal'
 import { EphemeralMessages } from './messages/EphemeralMessages'
 import type { PageContext } from '@/features/askDonna/pageContext'
@@ -109,7 +109,8 @@ function ConversationColumn({ conversation, state, focusMessageId, pageContext, 
   // After "Mark as unread" the line follows the cursor the user chose.
   const cursor = suspended ? state?.lastReadMessageId : openCursor
   const unread = state !== undefined && (state.unreadCount > 0 || state.mentionCount > 0)
-  const canWrite = conversation.isMember && !conversation.archived
+  const agentLocked = dmWithUnavailableAgent(conversation, people, currentUserId)
+  const canWrite = conversation.isMember && !conversation.archived && !agentLocked
 
   // Read means: open, the window has focus, and the list is at the newest message.
   useEffect(() => {
@@ -216,6 +217,10 @@ function ConversationColumn({ conversation, state, focusMessageId, pageContext, 
             pageContext={pageContext}
           />
         </>
+) : agentLocked ? (
+        <p data-slot="agent-locked-notice" className="shrink-0 border-t border-border px-4 py-3 text-sm text-muted-foreground max-[899px]:px-3">
+          {UNAVAILABLE_AGENT_NOTICE}
+        </p>
       ) : conversation.archived ? (
         <p data-slot="archived-notice" className="shrink-0 border-t border-border px-4 py-3 text-sm text-muted-foreground max-[899px]:px-3">
           This channel is archived. You can read it, but you cannot send messages.

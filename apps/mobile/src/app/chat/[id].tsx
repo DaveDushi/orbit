@@ -8,7 +8,7 @@ import { AddPeopleSheet } from '../../components/chat/ChannelSheets'
 import { Composer, useComposer } from '../../components/chat/Composer'
 import { ConversationOptions } from '../../components/chat/ConversationOptions'
 import { type ListRow, MessageList, useMessageSheet } from '../../components/chat/MessageList'
-import { buildMessageRows, conversationPermissions, conversationTitle, hasGuests } from '../../data/chat'
+import { buildMessageRows, conversationPermissions, conversationTitle, dmWithUnavailableAgent, hasGuests, UNAVAILABLE_AGENT_NOTICE } from '../../data/chat'
 import * as chat from '../../data/chat-api'
 import { fullDate, timeOfDay } from '../../data/format'
 import type { ConversationRecord } from '../../data/orbit'
@@ -137,6 +137,8 @@ function ConversationScreenContent() {
         ) : null}
         {!conversation ? null : conversation.archived ? (
           <Notice text="This channel is archived. Its messages stay searchable." />
+        ) : dmWithUnavailableAgent(conversation, people, user.id) ? (
+          <Notice text={UNAVAILABLE_AGENT_NOTICE} />
         ) : member ? (
           <Composer state={composer} placeholder={placeholder} nameOf={handlers.nameOf} />
         ) : (

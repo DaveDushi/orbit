@@ -39,7 +39,7 @@ export function ProjectRulesCard({ projectId }: { projectId: string }) {
   const own = projectLabels(labels.data ?? [], projectId).sort((a, b) => a.name.localeCompare(b.name))
   const labelOptions = own.filter((label) => !ownerName(label.name)).map((label) => ({ value: label.id, label: label.name }))
   const people = (members.data ?? [])
-    .filter((member) => !member.suspended_at && member.role !== 'guest')
+    .filter((member) => !member.suspended_at && !member.agent_unavailable && member.role !== 'guest')
     .sort((a, b) => a.display_name.localeCompare(b.display_name))
     .map((member) => ({ value: member.user_id, label: member.display_name }))
   const ownerLabelsOn = rules.data?.owner_labels ?? false

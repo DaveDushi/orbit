@@ -94,6 +94,8 @@ export function MembersPage() {
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
     const list = users.filter((u) => {
+      // An agent whose card does not list you is not shown (its messages still show its name).
+      if (u.unavailable) return false
       const matchesSearch =
         !query || [u.name, u.email, u.role, u.customRole?.name ?? ''].some((v) => v.toLowerCase().includes(query))
       const matchesRole = roleFilter === 'all' || u.role === roleFilter

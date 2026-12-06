@@ -855,3 +855,55 @@ async fn a_private_projects_agent_must_be_on_its_member_list() {
     assert_eq!(code, StatusCode::NOT_FOUND);
     assert_eq!(fixture.runs(&task).await.len(), 1);
 }
+
+#[tokio::test]
+async fn only_people_on_a_private_agents_list_assign_it_or_start_it_from_a_comment() {
+    let fixture = Fixture::new().await;
+    let mia = fixture.add_person("Mia", "member").await;
+    let writer = fixture
+        .create_agent(json!({ "name": "Writer", "tools": ["get_task", "comment_on_task"] }))
+        .await;
+    let (agent_id, writer) = (
+        writer["id"].as_str().unwrap().to_owned(),
+        writer["user_id"].as_str().unwrap().to_owned(),
+    );
+    // "Only me": the owner alone may use it.
+    fixture
+        .ok(
+            &fixture.owner,
+            "PATCH",
+            &format!("/agents/{agent_id}"),
+            Some(
+                json!({ "selected_users_only": true, "user_ids": [fixture.owner.id.to_string()] }),
+            ),
+        )
+        .await;
+
+    // Mia cannot assign it (answered like an unknown person), nor start it with a mention.
+    let task = fixture.task(&mia, None, &[]).await;
+    let (status, problem) = fixture.assign(&mia, &task, &[&writer]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    let (status, problem) = fixture
+        .api(
+            &mia,
+            "POST",
+            "/tasks",
+            Some(json!({ "project_id": fixture.general().await.0, "status_id": fixture.general().await.1,
+                "title": "Sneaky", "assignee_ids": [writer] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    fixture
+        .comment(&mia, &task, "@Writer draft the notes", &[&writer])
+        .await;
+    assert!(fixture.runs(&task).await.is_empty());
+
+    // The owner can; then Mia's comment on its task starts nothing for her.
+    let (status, value) = fixture.assign(&fixture.owner, &task, &[&writer]).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let runs = fixture.runs(&task).await;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1, fixture.owner.id.to_string());
+    fixture.comment(&mia, &task, "and the changelog", &[]).await;
+    assert_eq!(fixture.runs(&task).await.len(), 1);
+}

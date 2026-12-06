@@ -180,7 +180,7 @@ export function TaskContextMenu({ tasks, users, labels, statuses, groupContext, 
               <ContextMenuShortcut><Shortcut id="task.setAssignee" /></ContextMenuShortcut>
             </ContextMenuSubTrigger>
             <ContextMenuSubContent className="min-w-45">
-              {users.map((user) => (
+              {users.filter((user) => !user.unavailable).map((user) => (
                 <ContextMenuCheckboxItem key={user.id} checked={targets.every((task) => task.assigneeIds.includes(user.id))} onCheckedChange={() => mutate(assigneeToggleUpdates(targets, user.id))}>
                   <UserAvatar user={user} size={16} />
                   {user.name}

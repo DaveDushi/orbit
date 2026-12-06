@@ -338,6 +338,7 @@ impl ChatRepository {
         let conversation_id = access.conversation.id;
         if access.conversation.kind == ConversationKind::Dm {
             super::safety::require_dm_not_blocked(&mut tx, conversation_id, actor_id).await?;
+            super::safety::require_dm_agents_usable(&mut tx, conversation_id, actor_id).await?;
         }
         let mut events = Events::default();
 

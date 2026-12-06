@@ -7,7 +7,7 @@ import { View } from 'react-native'
 import { Composer, useComposer } from '../../../components/chat/Composer'
 import { MessageItem } from '../../../components/chat/Message'
 import { type ListRow, MessageList, useMessageSheet } from '../../../components/chat/MessageList'
-import { buildMessageRows, conversationTitle } from '../../../data/chat'
+import { buildMessageRows, conversationTitle, dmWithUnavailableAgent } from '../../../data/chat'
 import * as chat from '../../../data/chat-api'
 import { useChatWrite, useFollowedThreads, useThread, useThreadFollowsRoot } from '../../../hooks/chat'
 import { useOrbit } from '../../../orbit-context'
@@ -129,7 +129,7 @@ function ThreadScreenContent() {
             }
           />
         )}
-        {root && member && !conversation?.archived ? <Composer state={composer} placeholder="Reply…" nameOf={handlers.nameOf} alsoSendTo={conversation?.kind === 'dm' ? 'this conversation' : where} /> : null}
+        {root && member && conversation && !conversation.archived && !dmWithUnavailableAgent(conversation, people, user.id) ? <Composer state={composer} placeholder="Reply…" nameOf={handlers.nameOf} alsoSendTo={conversation?.kind === 'dm' ? 'this conversation' : where} /> : null}
       </KeyboardView>
       {sheet}
     </SafeAreaView>

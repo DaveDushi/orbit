@@ -135,6 +135,7 @@ agent has:
 | Answer level | Short, Normal or Thorough; see [Answer level](#answer-level). |
 | Channels | Every channel, or chosen channels (an **All channels listed** checkbox ticks the channels the form shows; at most 100). Direct messages with it always work. |
 | Connected services | Ticks per workspace integration (`integration_ids`), with an **All connected services** checkbox; see below. The form has no separate `use_integration` tick: the tool is on exactly when a service is ticked. |
+| Who can use this agent | **Everyone in the workspace** (the default) or **Only selected people**, with a tick per person (members, admins and owners; never guests or agents) and an **Only me** button. See [Who can use an agent](#who-can-use-an-agent). |
 
 - People reach an agent like a person: `@mention` it in one of its channels (the answer comes in the thread under
   the message) or send it a DM. It acts **as the driver**, with the same write approvals, ChatGPT payer and limits as
@@ -149,6 +150,29 @@ agent has:
 - **Guests** cannot use any agent, and cannot see the Agents list.
 - Each agent has its own thread state: in one chat thread the default agent and a custom agent each keep their own
   run, queue and transcript (`inputs::agent_thread_key`).
+
+### Who can use an agent
+
+Every custom agent, internal or external, has **Who can use this agent** on its card. **Everyone in the workspace** is
+the default (also for every agent made before this setting). **Only selected people** limits it to the ticked people;
+a new agent's list starts with its creator. Only owners and admins edit the card (`agents.manage`); the list does not
+exempt them: an owner or admin who is not on it cannot use the agent either, but can add themselves. The default
+agent is always for everyone.
+
+For a person who is not on the list, Orbit enforces it on the server (`agent::profiles::may_use`), not only in the apps:
+
+| What | Not on the list |
+|---|---|
+| Mention in a channel, reply in its thread, DM | Queues nothing (`inputs::record`): no run, no `wait_for_messages` event, no push, no refusal message. |
+| Open a new DM with it | `404`, as for an unknown person. |
+| A DM opened before | Stays readable as history; a new message is refused (`403`) and the apps show a note instead of the composer. |
+| Assign a task to it | `422 assignee_ids`, as for an unknown person. A comment that mentions it, or a comment on its task, starts no run for them. A queued run whose driver left the list is cancelled when it would start. |
+| Routine with it | Refused like an unknown agent; a routine whose creator left the list pauses. |
+| A button or form on its card in chat | `403`. |
+| Agents list (Settings → Agentic) | Members see only the agents they may use; owners and admins see all, with the list. |
+| People lists | The members API marks the agent `agent_unavailable`; the apps leave it out of @mention lists, the new-message and add-people pickers, assignee pickers, channel member lists and Settings → Members. Its messages still show its name and avatar. |
+
+Data: `agent_profiles.selected_users_only` and `agent_profile_users`; migration `20261206073755_agent_access_list`.
 
 ## Tasks for agents
 
@@ -687,6 +711,7 @@ push).
 | Name and avatar | The same rules as the other agents; it counts in the 20 agents of a workspace. |
 | Channels | Chosen channels only, never "every channel". A private channel only when an owner or admin who is in it ticks it. Orbit adds the bot user to the ticked channels. |
 | Allow direct messages | On by default. Off: DMs with it start nothing and its MCP tools cannot read or post in DMs. |
+| Who can use this agent | Everyone in the workspace, or only selected people, as for the other agents ([Who can use an agent](#who-can-use-an-agent)). A mention, DM or task by someone not on the list never reaches it. |
 | Projects | Its tasks, and the docs of these projects' teamspaces. A private project also needs the agent on the project's member list. |
 | Permissions | `tasks:read` always; `tasks:write`, `docs:read`, `docs:write`, `chat:read`, `chat:write`, `drive:read`, `drive:write`. A new agent has `chat:read chat:write`; an owner or admin ticks the others. |
 | Push (for a server) | **Push URL** (https on a public host), the signing secret (**Reveal**, **Rotate**), the push state and the last 20 tries. Owners and admins only; members see none of it. See [Push](#push). |

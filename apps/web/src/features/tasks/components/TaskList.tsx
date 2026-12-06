@@ -564,7 +564,7 @@ function BulkBar({
         <DropdownMenu>
           <DropdownMenuTrigger render={<BulkAction icon={<UserAdd aria-hidden />} label="Assignee" />} />
           <DropdownMenuContent side="top" align="end" className="w-auto min-w-45">
-            {users.map((u) => {
+            {users.filter((u) => !u.unavailable).map((u) => {
               const everyone = tasks.every((t) => t.assigneeIds.includes(u.id))
               return (
                 <DropdownMenuCheckboxItem key={u.id} checked={everyone} closeOnClick onCheckedChange={() => bulkAssign(u.id)}>
