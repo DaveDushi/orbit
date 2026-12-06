@@ -236,7 +236,9 @@ func insertTaskRowsInTx(ctx context.Context, tx *sql.Tx, taskID, workspaceID, ac
 	if err := replaceAssignees(ctx, tx, taskID, input.AssigneeIDs); err != nil {
 		return nil, err
 	}
-	if err := replaceLabels(ctx, tx, taskID, input.LabelIDs); err != nil {
+	// Fork (S6): new labels run the label rules.
+	if err := replaceLabelsForkS6(ctx, tx, labelWrite{workspaceID, actorID, requestIDOf(ctx), now}, taskID,
+		input.LabelIDs); err != nil {
 		return nil, err
 	}
 	return blocks, nil
@@ -806,7 +808,9 @@ func updateTaskInTx(ctx context.Context, tx *sql.Tx, backend db.Backend, scope a
 		}
 	}
 	if labelIDs != nil {
-		if err := replaceLabels(ctx, tx, update.ID, *labelIDs); err != nil {
+		// Fork (S6): only added labels run the label rules.
+		if err := replaceLabelsForkS6(ctx, tx, labelWrite{workspaceID, actorID, requestID, now}, update.ID,
+			*labelIDs); err != nil {
 			return nil, err
 		}
 	}
