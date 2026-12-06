@@ -48,6 +48,14 @@ the harness drops `ORBIT_DEV_*`). Config: the repo config minus the CSP header a
 Outbound `github.comment` cannot be compared with the release Rust binary (it reads `ORBIT_DEV_GITHUB_API_URL` only in
 debug builds and would call api.github.com): covered by Go unit tests; replay inside `unshare -n`.
 
+## Tests
+
+`go build ./server/...` and `go vet` of the S6 packages clean; `gofmt -l server` empty. `go test` of `tasks`, `support`,
+`apps`, `oauth`, `integrations`, `github`, `mailer`, `smtpclient`, `mail/supportmail`, `platform/files`, `app`: green on
+SQLite and on Postgres (`ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit`). New unit tests: the Rust
+tests of `support/{inbound,html,thread,outbound}.rs`, `apps/mod.rs`, `label_rules.rs` (owner names), OIDC key/JWT
+signing and expiry, callback URLs, comment-sync mapping and GitHub labels.
+
 ## Needs from other areas
 
 - **S2** (`httpx`): origin-check exemptions as Rust `security.rs`: `/oauth/userinfo` and prefix `/api/v1/hooks/support/`;
