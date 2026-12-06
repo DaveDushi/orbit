@@ -24,7 +24,9 @@
     "token_prefix",
     "secret",
     "otpauth_url",
-    "qr_code"
+    "qr_code",
+    "inbound_url",
+    "client_secret"
   ],
   "ignore_tables": [],
   "ignore_columns": [

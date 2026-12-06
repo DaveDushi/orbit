@@ -991,6 +991,7 @@ func (s *Store) ReceiveSupportEmail(ctx context.Context, uploads *files.UploadSe
 	if err != nil {
 		return SupportReceived{}, err
 	}
+	defer finalization.Close()
 	// The bytes go to the store before the write transaction; nil is an attachment over the quota.
 	blobs := make([]*files.PreparedBlob, len(email.Attachments))
 	abandon := func() {

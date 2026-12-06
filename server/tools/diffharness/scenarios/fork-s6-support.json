@@ -1,0 +1,473 @@
+{
+ "version": 1,
+ "name": "fork-s6-support",
+ "description": "Hand-written: the support desk (support_routes.rs): mailbox, inbound hook (secret URL, threading by Message-ID and subject tag, HTML clean, attachments, bounces), reply through the SMTP stand-in fork-s6-smtp-sink.py on 127.0.0.1:4781 (start it first). Base: Rust dev seed.",
+ "origin": "http://127.0.0.1:8888",
+ "vars": {
+  "email": "test@example.com",
+  "password": "password",
+  "member_email": "member@example.com"
+ },
+ "steps": [
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "ws": "/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "project": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/statuses",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "status": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/members",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "member": "/items/1/user_id",
+    "owner": "/items/0/user_id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "address": "x",
+    "display_name": "Acme"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "address": "Support@Acme.test",
+    "display_name": "Acme Support",
+    "smtp_host": "127.0.0.1",
+    "smtp_port": 4781,
+    "smtp_security": "none",
+    "smtp_password": "pw",
+    "default_assignee_id": "${member}"
+   },
+   "capture": {
+    "hook": "/inbound_url|after:/api/v1/hooks/support/"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "address": "support@acme.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "address": "support@acme.test",
+    "display_name": "Acme Help",
+    "smtp_host": "127.0.0.1",
+    "smtp_port": 4781,
+    "smtp_security": "none",
+    "move_to_pending": true,
+    "default_assignee_id": "${member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox/test",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/statuses",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/01a24d6d-0000-7000-8000-000000000000/nope",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: Ada Lovelace <ada@customer.test>\r\nTo: support@acme.test\r\nSubject: Login broken\r\nMessage-ID: <first@customer.test>\r\nDate: Mon, 07 Dec 2026 10:00:00 +0000\r\n\r\nHello,\r\nI cannot log in.\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}x",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: Ada Lovelace <ada@customer.test>\r\nTo: support@acme.test\r\nSubject: Login broken\r\nMessage-ID: <first@customer.test>\r\nDate: Mon, 07 Dec 2026 10:00:00 +0000\r\n\r\nHello,\r\nI cannot log in.\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "not an email"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: MAILER-DAEMON@customer.test\r\nTo: support@acme.test\r\nSubject: Undeliverable\r\nMessage-ID: <bounce@customer.test>\r\n\r\nx"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: Ada Lovelace <ada@customer.test>\r\nTo: support@acme.test\r\nSubject: Login broken\r\nMessage-ID: <first@customer.test>\r\nDate: Mon, 07 Dec 2026 10:00:00 +0000\r\n\r\nHello,\r\nI cannot log in.\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: Ada Lovelace <ada@customer.test>\r\nTo: support@acme.test\r\nSubject: Login broken\r\nMessage-ID: <first@customer.test>\r\nDate: Mon, 07 Dec 2026 10:00:00 +0000\r\n\r\nHello,\r\nI cannot log in.\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks?project_id=${project}&assignee_id=${member}",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "ticket": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${ticket}/support",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "ws_open",
+   "conn": "wait",
+   "path": "/api/v1/workspaces/${ws}/events",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/tasks/${ticket}/support/replies",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/tasks/${ticket}/support/replies",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "body": "Hello Ada,\nfixed."
+   },
+   "capture": {
+    "reply": "/id"
+   }
+  },
+  {
+   "kind": "ws_recv",
+   "conn": "wait"
+  },
+  {
+   "kind": "ws_recv",
+   "conn": "wait"
+  },
+  {
+   "kind": "ws_recv",
+   "conn": "wait"
+  },
+  {
+   "kind": "ws_close",
+   "conn": "wait"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${ticket}/support",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/support/messages/${reply}/retry",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: Ada Lovelace <ada@customer.test>\r\nTo: support@acme.test\r\nSubject: Re: Login broken\r\nMessage-ID: <second@customer.test>\r\nIn-Reply-To: <first@customer.test>\r\nReferences: <first@customer.test>\r\n\r\nStill broken.\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: ada@customer.test\r\nTo: support@acme.test\r\nSubject: Re: Login broken [#GEN-1]\r\nMessage-ID: <third@customer.test>\r\n\r\nAny news?\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: eve@attacker.test\r\nTo: support@acme.test\r\nSubject: Re: Login broken [#GEN-1]\r\nMessage-ID: <fourth@attacker.test>\r\n\r\nLet me in\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: Bob <bob@client.test>\r\nTo: support@acme.test\r\nSubject: Files\r\nMessage-ID: <html@client.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n--outer\r\nContent-Type: multipart/related; boundary=\"rel\"\r\n\r\n--rel\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p onclick=\"x()\">HTML <img src=\"cid:logo@x\"><script>alert(1)</script><a href=\"https://example.com\">link</a></p>\r\n--rel\r\nContent-Type: image/png\r\nContent-ID: <logo@x>\r\nContent-Disposition: inline; filename=\"logo.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--rel--\r\n--outer\r\nContent-Type: application/pdf; name=\"../a.pdf\"\r\nContent-Disposition: attachment; filename=\"../a.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQ=\r\n--outer--\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${ticket}/support",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks?project_id=${project}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/notifications",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox/rotate",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "hook2": "/inbound_url|after:/api/v1/hooks/support/"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/hooks/support/${hook}",
+   "header": {
+    "origin": "${origin}",
+    "content-type": "message/rfc822"
+   },
+   "text": "From: Ada Lovelace <ada@customer.test>\r\nTo: support@acme.test\r\nSubject: Login broken\r\nMessage-ID: <first@customer.test>\r\nDate: Mon, 07 Dec 2026 10:00:00 +0000\r\n\r\nHello,\r\nI cannot log in.\r\n"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${member_email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${ticket}/support",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/notifications",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${ticket}/support",
+   "header": {
+    "origin": "${origin}"
+   }
+  }
+ ]
+}

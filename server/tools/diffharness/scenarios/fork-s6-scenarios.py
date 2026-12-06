@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Writes the S6 fork scenarios (label rules, support desk, apps + OIDC, issuers on 3 hosts, GitHub comment sync).
+Base: the Rust dev seed (`orbit seed`, development mode): test@example.com / member@example.com, password
+`password`, workspace "Orbit Development", project "Foundation". Run: python3 fork-s6-scenarios.py"""
+import json
+
+ORIGIN = "http://127.0.0.1:8888"
+H = {"origin": "${origin}"}
+
+
+def http(method, path, body=None, capture=None, header=None, text=None, content_type=None):
+    step = {"kind": "http", "method": method, "path": path, "header": dict(header or H)}
+    if body is not None:
+        step["json"] = body
+    if text is not None:
+        step["text"] = text
+        if content_type:
+            step["header"]["content-type"] = content_type
+    if capture:
+        step["capture"] = capture
+    return step
+
+
+def login(email="${email}"):
+    return http("POST", "/api/v1/auth/login", {"email": email, "password": "${password}"})
+
+
+def common():
+    return [
+        login(),
+        http("GET", "/api/v1/workspaces", capture={"ws": "/0/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/projects", capture={"project": "/items/0/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/projects/${project}/statuses", capture={"status": "/items/0/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/members", capture={"member": "/items/1/user_id", "owner": "/items/0/user_id"}),
+    ]
+
+
+def scenario(name, description, steps, extra_vars=None):
+    vars_ = {"email": "test@example.com", "password": "password", "member_email": "member@example.com"}
+    vars_.update(extra_vars or {})
+    return {"version": 1, "name": name, "description": description, "origin": ORIGIN, "vars": vars_, "steps": steps}
+
+
+def label_rules():
+    p = "/api/v1/workspaces/${ws}/projects/${project}"
+    steps = common() + [
+        http("POST", p + "/labels", {"name": "bug", "color": "#ff0000"}, capture={"bug": "/id"}),
+        http("POST", p + "/labels", {"name": "owner:orbit-member", "color": "#00ff00"}, capture={"ownerlabel": "/id"}),
+        http("POST", p + "/labels", {"name": "owner:nobody", "color": "#0000ff"}),
+        http("GET", p + "/label-rules"),
+        # invalid label, invalid user, unknown field
+        http("POST", p + "/label-rules", {"label_id": "x", "user_id": "${member}"}),
+        http("POST", p + "/label-rules", {"label_id": "${bug}", "user_id": "x"}),
+        http("POST", p + "/label-rules", {"label_id": "${bug}", "user_id": "${member}", "extra": 1}),
+        http("POST", p + "/label-rules", {"label_id": "${bug}", "user_id": "${member}"}, capture={"rule": "/id"}),
+        http("POST", p + "/label-rules", {"label_id": "${bug}", "user_id": "${member}"}),
+        # a task with the label gets the member as assignee (rule), a notification and history
+        http("POST", "/api/v1/workspaces/${ws}/tasks", {"project_id": "${project}", "status_id": "${status}",
+             "title": "Crash on start", "label_ids": ["${bug}"]}, capture={"task": "/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${task}"),
+        # the owner switch assigns `owner:<name>` labels
+        http("PUT", p + "/label-rule-settings", {"owner_labels": True}),
+        http("POST", "/api/v1/workspaces/${ws}/tasks", {"project_id": "${project}", "status_id": "${status}",
+             "title": "Owner label", "label_ids": ["${ownerlabel}"]}, capture={"task2": "/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${task2}"),
+        # a task updated with the label later
+        http("POST", "/api/v1/workspaces/${ws}/tasks", {"project_id": "${project}", "status_id": "${status}",
+             "title": "Later"}, capture={"task3": "/id"}),
+        http("PATCH", "/api/v1/workspaces/${ws}/tasks/${task3}", {"label_ids": ["${bug}"], "expected_version": 0}),
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${task3}"),
+        http("PATCH", p + "/label-rules/${rule}", {"enabled": False}),
+        http("PATCH", p + "/label-rules/${rule}", {"label_id": "${ownerlabel}"}),
+        http("GET", p + "/label-rules"),
+        http("DELETE", p + "/label-rules/${rule}"),
+        http("DELETE", p + "/label-rules/${rule}"),
+        http("PUT", p + "/label-rule-settings", {"owner_labels": False}),
+        http("GET", p + "/label-rules"),
+        # a member may not manage rules
+        http("POST", "/api/v1/auth/logout", {}),
+        login("${member_email}"),
+        http("GET", p + "/label-rules"),
+        http("GET", "/api/v1/workspaces/${ws}/notifications"),
+    ]
+    return scenario("fork-s6-label-rules", "Hand-written: project label rules and the owner switch (label_rule_routes.rs), "
+                    "applied on task create and update. Base: Rust dev seed.", steps)
+
+
+def email(headers, body):
+    return "\r\n".join(headers) + "\r\n\r\n" + body
+
+
+def support():
+    mb = "/api/v1/workspaces/${ws}/projects/${project}/support-mailbox"
+    hook = "/api/v1/hooks/support/${hook}"
+    raw = lambda *a: {"content_type": "message/rfc822"}
+    first = email(["From: Ada Lovelace <ada@customer.test>", "To: support@acme.test", "Subject: Login broken",
+                   "Message-ID: <first@customer.test>", "Date: Mon, 07 Dec 2026 10:00:00 +0000"],
+                  "Hello,\r\nI cannot log in.\r\n")
+    reply_by_id = email(["From: Ada Lovelace <ada@customer.test>", "To: support@acme.test", "Subject: Re: Login broken",
+                         "Message-ID: <second@customer.test>", "In-Reply-To: <first@customer.test>",
+                         "References: <first@customer.test>"], "Still broken.\r\n")
+    reply_by_tag = email(["From: ada@customer.test", "To: support@acme.test", "Subject: Re: Login broken [#GEN-1]",
+                          "Message-ID: <third@customer.test>"], "Any news?\r\n")
+    stranger_tag = email(["From: eve@attacker.test", "To: support@acme.test", "Subject: Re: Login broken [#GEN-1]",
+                          "Message-ID: <fourth@attacker.test>"], "Let me in\r\n")
+    html = email(["From: Bob <bob@client.test>", "To: support@acme.test", "Subject: Files",
+                  "Message-ID: <html@client.test>", "MIME-Version: 1.0",
+                  "Content-Type: multipart/mixed; boundary=\"outer\""],
+                 "--outer\r\nContent-Type: multipart/related; boundary=\"rel\"\r\n\r\n--rel\r\n"
+                 "Content-Type: text/html; charset=utf-8\r\n\r\n<p onclick=\"x()\">HTML <img src=\"cid:logo@x\">"
+                 "<script>alert(1)</script><a href=\"https://example.com\">link</a></p>\r\n"
+                 "--rel\r\nContent-Type: image/png\r\nContent-ID: <logo@x>\r\nContent-Disposition: inline; "
+                 "filename=\"logo.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--rel--\r\n"
+                 "--outer\r\nContent-Type: application/pdf; name=\"../a.pdf\"\r\nContent-Disposition: attachment; "
+                 "filename=\"../a.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQ=\r\n--outer--\r\n")
+    bounce = email(["From: MAILER-DAEMON@customer.test", "To: support@acme.test", "Subject: Undeliverable",
+                    "Message-ID: <bounce@customer.test>"], "x")
+    steps = common() + [
+        http("GET", mb),
+        # smtp_security none and a local host are development only; the stand-in listens on ${smtp_port}
+        http("POST", mb, {"address": "x", "display_name": "Acme"}),
+        http("POST", mb, {"address": "Support@Acme.test", "display_name": "Acme Support", "smtp_host": "127.0.0.1",
+                          "smtp_port": 4781, "smtp_security": "none", "smtp_password": "pw",
+                          "default_assignee_id": "${member}"},
+             capture={"hook": "/inbound_url|after:/api/v1/hooks/support/"}),
+        http("POST", mb, {"address": "support@acme.test"}),
+        http("GET", mb),
+        http("PUT", mb, {"address": "support@acme.test", "display_name": "Acme Help", "smtp_host": "127.0.0.1",
+                         "smtp_port": 4781, "smtp_security": "none", "move_to_pending": True,
+                         "default_assignee_id": "${member}"}),
+        http("POST", mb + "/test"),
+        http("GET", "/api/v1/workspaces/${ws}/projects/${project}/statuses"),
+        # inbound: unknown mailbox, wrong secret, not an email, a bounce, the first email, a redelivery
+        http("POST", "/api/v1/hooks/support/01a24d6d-0000-7000-8000-000000000000/nope", text=first,
+             content_type="message/rfc822"),
+        http("POST", "/api/v1/hooks/support/${hook}x", text=first, content_type="message/rfc822"),
+        http("POST", hook, text="not an email", content_type="message/rfc822"),
+        http("POST", hook, text=bounce, content_type="message/rfc822"),
+        http("POST", hook, text=first, content_type="message/rfc822"),
+        http("POST", hook, text=first, content_type="message/rfc822"),
+        http("GET", "/api/v1/workspaces/${ws}/tasks?project_id=${project}&assignee_id=${member}", capture={"ticket": "/items/0/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${ticket}/support"),
+        # a reply: queued, sent by the support.send job to the stand-in, the ticket moves to Pending
+        {"kind": "ws_open", "conn": "wait", "path": "/api/v1/workspaces/${ws}/events", "header": dict(H)},
+        http("POST", "/api/v1/workspaces/${ws}/tasks/${ticket}/support/replies", {"body": ""}),
+        http("POST", "/api/v1/workspaces/${ws}/tasks/${ticket}/support/replies", {"body": "Hello Ada,\nfixed."},
+             capture={"reply": "/id"}),
+        {"kind": "ws_recv", "conn": "wait"},
+        {"kind": "ws_recv", "conn": "wait"},
+        {"kind": "ws_recv", "conn": "wait"},
+        {"kind": "ws_close", "conn": "wait"},
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${ticket}/support"),
+        http("POST", "/api/v1/workspaces/${ws}/support/messages/${reply}/retry"),
+        # threading: In-Reply-To of an earlier email, the subject tag from the customer, the tag from a stranger
+        http("POST", hook, text=reply_by_id, content_type="message/rfc822"),
+        http("POST", hook, text=reply_by_tag, content_type="message/rfc822"),
+        http("POST", hook, text=stranger_tag, content_type="message/rfc822"),
+        http("POST", hook, text=html, content_type="message/rfc822"),
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${ticket}/support"),
+        http("GET", "/api/v1/workspaces/${ws}/tasks?project_id=${project}"),
+        http("GET", "/api/v1/workspaces/${ws}/notifications"),
+        http("POST", mb + "/rotate", capture={"hook2": "/inbound_url|after:/api/v1/hooks/support/"}),
+        http("POST", hook, text=first, content_type="message/rfc822"),
+        # a member: no mailbox settings, but the ticket (a task) is theirs to read
+        http("POST", "/api/v1/auth/logout", {}),
+        login("${member_email}"),
+        http("GET", mb),
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${ticket}/support"),
+        http("GET", "/api/v1/workspaces/${ws}/notifications"),
+        http("POST", "/api/v1/auth/logout", {}),
+        login(),
+        http("DELETE", mb),
+        http("GET", "/api/v1/workspaces/${ws}/tasks/${ticket}/support"),
+    ]
+    return scenario("fork-s6-support", "Hand-written: the support desk (support_routes.rs): mailbox, inbound hook "
+                    "(secret URL, threading by Message-ID and subject tag, HTML clean, attachments, bounces), reply "
+                    "through the SMTP stand-in fork-s6-smtp-sink.py on 127.0.0.1:4781 (start it first). Base: Rust "
+                    "dev seed.", steps)
+
+
+if __name__ == "__main__":
+    for build in [label_rules, support]:
+        data = build()
+        with open(data["name"] + ".json", "w") as out:
+            json.dump(data, out, indent=1)
+            out.write("\n")
+        print(data["name"], len(data["steps"]), "steps")
