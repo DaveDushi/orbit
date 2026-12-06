@@ -87,6 +87,27 @@ async fn a_reviewer_without_an_orbit_account_is_named_by_login() {
 }
 
 #[tokio::test]
+async fn every_github_notice_keeps_the_actor_login() {
+    // upstream's Go server reads github_actor_login (.ai/go-port.md): set for a member and for a stranger
+    let (fixture, _) = setup().await;
+    let requested = delivery("review_requested", json!({ "pull_request": pull((1, "octo")), "requested_reviewer": { "id": 2, "login": "mia" }, "sender": { "id": 1, "login": "octo" } }));
+    assert!(fixture.webhook("pull_request", "d-1", requested).await.status().is_success());
+    let submitted = delivery("submitted", json!({ "pull_request": pull((2, "mia")), "review": review(510, "approved", (9, "stranger")), "sender": { "id": 9, "login": "stranger" } }));
+    assert!(fixture.webhook("pull_request_review", "d-2", submitted).await.status().is_success());
+    let rows: Vec<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as("SELECT actor_user_id, actor_github_login, github_actor_login FROM notifications WHERE kind LIKE 'github_%' ORDER BY created_at, id")
+        .fetch_all(fixture.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (Some(fixture.user_id.to_string()), None, Some("octo".to_owned())),
+            (None, Some("stranger".to_owned()), Some("stranger".to_owned())),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn guests_and_suspended_members_get_no_notice() {
     let (fixture, member) = setup().await;
     let request = |delivery_id: &'static str, at: &'static str| {
