@@ -132,10 +132,10 @@ pub async fn notify_pull_event(state: &IntegrationState, workspace: &Id, event: 
     // one atomic statement: the recipient is checked again where the row is written
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, actor_github_login, kind, \
-         dedupe_key, created_at, github_repository, github_pull_number, github_review_state) \
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 WHERE {} \
+         dedupe_key, created_at, github_repository, github_pull_number, github_review_state, github_actor_login) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 WHERE {} \
          ON CONFLICT (dedupe_key) DO NOTHING",
-        github_person_sql("$12", "$13")
+        github_person_sql("$13", "$14")
     )))
     .bind(Id::new_v7().to_string())
     .bind(workspace.to_string())
@@ -150,6 +150,8 @@ pub async fn notify_pull_event(state: &IntegrationState, workspace: &Id, event: 
     .bind(&repository)
     .bind(number)
     .bind(notice.review_state.as_deref())
+    // always the login, as upstream's Go server reads it (go schema bridge, .ai/go-port.md)
+    .bind(&actor_login)
     .bind(workspace.to_string())
     .bind(&recipient)
     .execute(pool)
