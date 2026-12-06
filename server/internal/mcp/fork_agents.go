@@ -101,8 +101,8 @@ func isDriveTool(name string) bool {
 // as Rust without a Drive service: "Resource is not available". An area that registers a handler deletes its
 // names here (register panics on a name that is both).
 var pendingTools = map[string]bool{
-	"drive_list": true, "drive_search": true, "drive_info": true, "drive_read": true, "drive_create_folder": true,
-	"drive_upload_text": true, "drive_move": true, "drive_rename": true, "drive_trash": true,
+	// S5 registers the other 8 drive_* tools (fork_s5_drive_tools.go); drive_read waits for the file parser.
+	"drive_read": true,
 }
 
 func init() {

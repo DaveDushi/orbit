@@ -1,0 +1,509 @@
+{
+ "version": 1,
+ "name": "s5-drive-shares",
+ "origin": "http://127.0.0.1:8888",
+ "vars": {},
+ "steps": [
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/folders",
+   "json": {
+    "name": "Shared"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "sf": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/folders",
+   "json": {
+    "name": "Inner",
+    "parent_id": "${sf}"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "inner": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/folders",
+   "json": {
+    "name": "Deeper",
+    "parent_id": "${inner}"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "deeper": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/folders",
+   "json": {
+    "name": "Outside"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "out": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {},
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "tok1": "/url|after:/s/",
+    "sh1": "/share/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "expires_at": "2999-01-01T00:00:00.000Z"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   },
+   "capture": {
+    "tok2": "/url|after:/s/",
+    "sh2": "/share/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "password": "short"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "password": "password1234"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "password": "correct horse battery staple"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "tok3": "/url|after:/s/",
+    "sh3": "/share/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "password": ""
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "tok4": "/url|after:/s/",
+    "sh4": "/share/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "expires_at": "2001-01-01T00:00:00Z"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "expires_at": "soon"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {
+    "bogus": 1
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {},
+   "header": {
+    "authorization": "Bearer ${tok_outsider}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "json": {},
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "header": {
+    "authorization": "Bearer ${tok_guest}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/shares/${sh1}/revoke",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/shares/${sh2}/revoke",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/shares/${sh2}/revoke",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/shares/not-an-id/revoke",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/shares/01a23dc1-0000-7000-8000-0000000000ff/revoke",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok2}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/short"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/folder"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/folder?folder_id=${inner}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/folder?folder_id=${deeper}&limit=1"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/folder?folder_id=${out}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/folder?folder_id=bad"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/folder?bogus=1"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/download"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/download?node_id=${out}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok1}/download?node_id=bad&inline=true"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok3}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok3}/folder"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok3}/download"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/public/drive/shares/${tok3}/unlock",
+   "json": {
+    "password": "wrong password here"
+   },
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/public/drive/shares/${tok3}/unlock",
+   "json": {},
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/public/drive/shares/${tok3}/unlock",
+   "json": {
+    "password": "correct horse battery staple"
+   },
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "pass3": "/pass"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok3}",
+   "header": {
+    "x-orbit-share-pass": "${pass3}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok3}",
+   "header": {
+    "x-orbit-share-pass": "forged"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok3}/folder",
+   "header": {
+    "x-orbit-share-pass": "${pass3}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok3}/download?pass=${pass3}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/public/drive/shares/${tok4}/unlock",
+   "json": {
+    "password": "anything"
+   },
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "pass4": "/pass"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/public/drive/shares/${tok1}/unlock",
+   "json": {
+    "password": "anything"
+   },
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "pass1": "/pass"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/trash",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok4}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/restore",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok4}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${inner}/shares",
+   "json": {},
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "tok5": "/url|after:/s/"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok5}/folder?folder_id=${sf}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/public/drive/shares/${tok5}/folder?folder_id=${deeper}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/${sf}/shares",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  }
+ ]
+}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/audit"
+	"github.com/coollabsio/orbit/server/internal/fileparse"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -30,6 +31,11 @@ type PageFile struct {
 	MimeType  string           `json:"mime_type"`
 	SizeBytes uint64           `json:"size_bytes"`
 	CreatedAt timestamp.Millis `json:"created_at"`
+	// Fork (S5): page file versions. Version starts at 1; each save or restore adds one. Kind is how the file is
+	// read; CanEdit: the preview panel may save it (an editable kind, the page not locked).
+	Version uint64         `json:"version"`
+	Kind    fileparse.Kind `json:"kind"`
+	CanEdit bool           `json:"can_edit"`
 }
 
 var (
@@ -155,8 +161,10 @@ func (s *Store) Finalize(ctx context.Context, workspaceID, pageID, actorID id.ID
 	if err := tx.Commit(); err != nil {
 		return PageFile{}, err
 	}
+	kind := fileparse.Classify(upload.DisplayName, upload.DetectedMediaType)
 	return PageFile{ID: fileID, PageID: pageID, URL: URL(workspaceID, pageID, fileID), FileName: upload.DisplayName,
-		MimeType: upload.DetectedMediaType, SizeBytes: upload.SizeBytes, CreatedAt: now}, nil
+		MimeType: upload.DetectedMediaType, SizeBytes: upload.SizeBytes, CreatedAt: now, Version: 1, Kind: kind,
+		CanEdit: kind.Editable()}, nil
 }
 
 // Download opens a page file for actorID with the shared download safety metadata.

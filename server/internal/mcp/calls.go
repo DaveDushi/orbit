@@ -98,6 +98,10 @@ func result(value any, err error) (json.RawMessage, *RPCError) {
 	if err != nil {
 		return toolError(err)
 	}
+	// Fork (S5): a Drive tool's answer is a complete result already (one text block, no structuredContent).
+	if drive, ok := value.(driveToolResult); ok {
+		return json.RawMessage(drive), nil
+	}
 	out, err := structured(value)
 	if err != nil {
 		slog.Error("mcp tool result does not encode", "error", err)

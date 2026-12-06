@@ -50,7 +50,8 @@
     "api_tokens.token_hash",
     "api_tokens.token_prefix",
     "user_totp.secret",
-    "oidc_signing_keys.sealed_key"
+    "oidc_signing_keys.sealed_key",
+    "drive_shares.token_hash"
   ],
   "awareness_volatile_keys": [
     "color"
