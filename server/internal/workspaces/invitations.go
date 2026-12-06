@@ -43,6 +43,10 @@ type Invitation struct {
 type Preview struct {
 	Email         string `json:"email"`
 	WorkspaceName string `json:"workspace_name"`
+	// Fork: the workspace logo as a data: URL (the invitee is not a member yet, so it cannot load the logo URL);
+	// null while the workspace has none.
+	WorkspaceLogo *string `json:"workspace_logo"`
+	workspaceID   id.ID
 	// The private channels a guest invitation adds the guest to; empty for other roles.
 	Channels []string `json:"channels"`
 }
@@ -532,13 +536,14 @@ func (s *Store) RegisterInvitedAccount(ctx context.Context, token, email, displa
 func (s *Store) PreviewInvitation(ctx context.Context, token string, now timestamp.Millis) (Preview, error) {
 	var invitationID string
 	var p Preview
-	err := s.db.Pool().QueryRowContext(ctx, "SELECT invitations.id, invitations.email, workspaces.name AS workspace_name "+
+	err := s.db.Pool().QueryRowContext(ctx, "SELECT invitations.id, invitations.email, workspaces.name AS workspace_name, "+
+		"workspaces.id "+
 		"FROM workspace_invitations AS invitations "+
 		"JOIN workspaces ON workspaces.id = invitations.workspace_id "+
 		"WHERE invitations.token_hash = $1 AND invitations.expires_at > $2 "+
 		"AND invitations.accepted_at IS NULL AND invitations.revoked_at IS NULL "+
 		"AND invitations.replaced_at IS NULL AND workspaces.deleted_at IS NULL", tokenHash(token), now).
-		Scan(&invitationID, &p.Email, &p.WorkspaceName)
+		Scan(&invitationID, &p.Email, &p.WorkspaceName, &p.workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Preview{}, ErrInvalidInvitation
 	}

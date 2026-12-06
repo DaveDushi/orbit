@@ -221,6 +221,15 @@ func (s *Store) insertCommentInTx(ctx context.Context, tx *sql.Tx, workspaceID, 
 			TaskID: taskID, CommentID: &commentID, Recipients: mentioned}, now); err != nil {
 			return CommentRecord{}, err
 		}
+		// Fork: the followers hear of the note (the mentioned already have a notification of it), and the author
+		// and the mentioned follow the task from now on.
+		if err := notifyFollowersInTx(ctx, tx, workspaceID, actorID, "task_commented", taskID, &commentID, mentioned,
+			now); err != nil {
+			return CommentRecord{}, err
+		}
+		if err := followInTx(ctx, tx, taskID, append([]id.ID{actorID}, mentioned...), now); err != nil {
+			return CommentRecord{}, err
+		}
 	}
 	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.created", "comment", commentID, requestID, nil, now); err != nil {
 		return CommentRecord{}, err
@@ -293,6 +302,9 @@ func (s *Store) UpdateComment(ctx context.Context, workspaceID, taskID, commentI
 			TaskID: taskID, CommentID: &commentID, Recipients: added}, now); err != nil {
 			return CommentRecord{}, err
 		}
+	}
+	if err := followInTx(ctx, tx, taskID, added, now); err != nil { // Fork: the newly mentioned follow.
+		return CommentRecord{}, err
 	}
 	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "comment.updated", "comment", commentID, requestID, now); err != nil {
 		return CommentRecord{}, err

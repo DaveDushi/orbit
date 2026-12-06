@@ -202,3 +202,16 @@ func (a Actor) ownerProtected(targetRole WorkspaceRole) error {
 		return OwnerProtected
 	}
 }
+
+// SuspendMember returns nil or a MembershipDenied (Fork: member suspension). Suspending (or resuming) a member
+// takes members.manage, as removing one does, and an admin needs the owner. Nobody suspends the owner or
+// themselves: that would lock them out.
+func (a Actor) SuspendMember(targetUserID id.ID, targetRole WorkspaceRole) error {
+	if !a.Can(MembersManage) {
+		return RoleForbidden
+	}
+	if targetRole == Owner || a.UserID == targetUserID {
+		return OwnerProtected
+	}
+	return a.adminProtected(targetRole)
+}

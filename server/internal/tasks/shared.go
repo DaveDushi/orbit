@@ -114,8 +114,9 @@ func notifyUsers(ctx context.Context, tx *sql.Tx, workspaceID, actorID id.ID, re
 			subject = *request.CommentID
 		}
 		dedupeKey := fmt.Sprintf("%s:%s:%s:%s", workspaceID, recipient, request.Kind, subject)
-		if request.Kind == "description_mentioned" {
-			// a description can mention someone again later (see descriptionMentionWindow)
+		if request.Kind == "description_mentioned" || request.Kind == "task_status_changed" {
+			// a description can mention someone again later (see descriptionMentionWindow), and a task can change
+			// its status again (Fork: task_status_changed)
 			dedupeKey += ":" + strconv.FormatInt(now.Int64(), 10)
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO notifications "+
@@ -236,8 +237,11 @@ func notifyDescriptionMentions(ctx context.Context, tx *sql.Tx, workspaceID, tas
 	if len(recipients) == 0 {
 		return nil
 	}
-	return notifyUsers(ctx, tx, workspaceID, editor, NotificationRequest{Kind: "description_mentioned",
-		TaskID: taskID, Recipients: recipients}, now)
+	if err := notifyUsers(ctx, tx, workspaceID, editor, NotificationRequest{Kind: "description_mentioned",
+		TaskID: taskID, Recipients: recipients}, now); err != nil {
+		return err
+	}
+	return followInTx(ctx, tx, taskID, recipients, now) // Fork: the mentioned follow the task.
 }
 
 // taskPolicy is the content policy of a task's description: its own attachments, no page blocks.

@@ -114,10 +114,10 @@ print_vars() { # print_vars QUERY_CMD
 
 case "${1:-}" in
 sqlite)
-  mkdir -p /tmp/d2
-  base=/tmp/d2/base.sqlite
+  mkdir -p "$(dirname "${D2_BASE:-/tmp/d2/base.sqlite}")"
+  base=${D2_BASE:-/tmp/d2/base.sqlite}
   rm -f "$base"
-  sqlite3 -readonly "$root/data/orbit.sqlite" ".backup $base"
+  sqlite3 -readonly "${D2_SOURCE:-$root/data/orbit.sqlite}" ".backup $base"
   ws=$(sqlite3 "$base" "SELECT id FROM workspaces ORDER BY created_at LIMIT 1")
   sql_rows sqlite "$ws" | sqlite3 "$base"
   echo "snapshot: $base" >&2
