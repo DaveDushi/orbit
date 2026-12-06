@@ -74,10 +74,20 @@ send(owner, dm, "hello probe, a direct message")
 # A file of a channel the card does not have (get_message_file must not tell it exists).
 hidden = member.upload(ws, "hidden.txt", "text/plain", b"secret")
 send(member, other, "a file elsewhere", [hidden["id"]])
+# Push agents (fork-s8-push-compare.py): a Slack-signed one and a LogicPair one, each with one input in
+# #push-s8. The prep script resets their push tries after the seed server stops.
+push_chan = channel("push-s8")
+pusher, pusher_token = agent("Pusher", channel_ids=[push_chan], push_url="http://127.0.0.1:4793/orbit")
+lp, lp_token = agent("LogicPairAgent", channel_ids=[push_chan], push_url="http://127.0.0.1:4793/lp/trigger",
+                     push_format="logicpair", push_secret="lp-secret-0123456789abcdef")
+pusher_secret = owner.call("GET", f"/api/v1/workspaces/{ws}/agents/{pusher['id']}/push-secret")["signing_secret"]
+send(member, push_chan, f"<@{pusher['user_id']}> push me")
+send(member, push_chan, f"<@{lp['user_id']}> trigger the routine", [member.upload(ws, "lp.txt", "text/plain", b"lp")["id"]])
 vars_ = {"ws": ws, "project": project, "chan": chan, "other": other, "private": private, "dm": dm,
          "probe": probe["id"], "probe_user": bot, "probe_token": probe_token, "reader_token": reader_token,
          "chatter_token": chatter_token, "text_file": text["id"], "png_file": image["id"], "hidden_file": hidden["id"],
-         "member": member_id}
+         "member": member_id, "push_chan": push_chan, "pusher": pusher["id"], "pusher_secret": pusher_secret,
+         "lp": lp["id"], "lp_secret": "lp-secret-0123456789abcdef", "pusher_token": pusher_token, "lp_token": lp_token}
 with open(out, "w") as f:
     f.write(" ".join(f"--var {k}={v}" for k, v in vars_.items()) + "\n")
 print(json.dumps(vars_, indent=1))
