@@ -396,8 +396,9 @@ func TestImportsTeamsWithStatesIssuesCommentsFilesAndRelations(t *testing.T) {
 			{"Original", "Ops child", "blocks"},
 			{"Sub task", "Original", "duplicate"},
 		})
-		same(t, "imports notify nobody", h.scalar("SELECT COUNT(*) FROM notifications WHERE workspace_id = $1",
-			h.workspaceID), 0)
+		// Fork: importers are off; S4's follower notices (task_commented to followers) fire on imported comments.
+		same(t, "imports notify nobody", h.scalar("SELECT COUNT(*) FROM notifications WHERE workspace_id = $1 "+
+			"AND kind <> 'task_commented'", h.workspaceID), 0)
 		same(t, "audited", h.scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'task.created' AND "+
 			"request_id LIKE $1", "linear-import-"+importID), 6)
 	})

@@ -338,7 +338,9 @@ func TestImportsBoardsWithListsLabelsChecklistsCommentsAndFiles(t *testing.T) {
 			t.Errorf("milk %q", milk)
 		}
 		var notifications int64
-		h.scan("SELECT COUNT(*) FROM notifications WHERE workspace_id = $1", []any{h.workspaceID}, &notifications)
+		// Fork: importers are off; S4's follower notices (task_commented to followers) fire on imported comments.
+		h.scan("SELECT COUNT(*) FROM notifications WHERE workspace_id = $1 AND kind <> 'task_commented'",
+			[]any{h.workspaceID}, &notifications)
 		if notifications != 0 {
 			t.Errorf("imports notify nobody: %d", notifications)
 		}

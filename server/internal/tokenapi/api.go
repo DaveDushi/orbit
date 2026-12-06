@@ -161,10 +161,23 @@ func (api *TokenApi) Authorize(ctx context.Context, principal *apitokens.Princip
 func (a *Authorized) Principal() *apitokens.Principal { return a.principal }
 
 func (a *Authorized) need(scope apitokens.Scope) error {
-	if a.scope != scope {
+	if a.scope != scope && !a.manageOnWrite(scope) {
 		return ErrMissingScope
 	}
 	return nil
+}
+
+// manageOnWrite (fork): a manage scope also passes on a handle authorized with its write scope when the token holds
+// the manage scope: the public API authorizes writes with tasks:write/docs:write and checks the manage scope of the
+// route itself (publicapi forkManage), while MCP authorizes a manage tool with the manage scope.
+func (a *Authorized) manageOnWrite(scope apitokens.Scope) bool {
+	switch scope {
+	case apitokens.TasksManage:
+		return a.scope == apitokens.TasksWrite && a.principal.Has(scope)
+	case apitokens.DocsManage:
+		return a.scope == apitokens.DocsWrite && a.principal.Has(scope)
+	}
+	return false
 }
 
 func (a *Authorized) approved(projectID id.ID) bool {

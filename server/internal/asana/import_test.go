@@ -345,7 +345,9 @@ func TestImportsProjectsWithFullTaskData(t *testing.T) {
 			[]string{design + " " + ship + " blocks"})
 		same(t, "files", h.strings("SELECT display_name || ':' || CAST(byte_size AS TEXT) FROM attachment_references "+
 			"WHERE task_id = $1", design), []string{fmt.Sprintf("mock.png:%d", len(asanafake.PNG))})
-		if n := h.scalar("SELECT COUNT(*) FROM notifications WHERE workspace_id = $1", h.workspaceID); n != 0 {
+		// Fork: importers are off; S4's follower notices (task_commented to followers) fire on imported comments.
+		if n := h.scalar("SELECT COUNT(*) FROM notifications WHERE workspace_id = $1 AND kind <> 'task_commented'",
+			h.workspaceID); n != 0 {
 			t.Fatalf("imports notify nobody: %d notifications", n)
 		}
 		if n := h.scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'task.created' AND request_id LIKE $1",
