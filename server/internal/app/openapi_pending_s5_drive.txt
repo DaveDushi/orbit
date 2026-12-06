@@ -1,8 +1,4 @@
 GET /api/v1/workspaces/{workspace_id}/chat/files/{file_id}/content
-GET /api/v1/workspaces/{workspace_id}/chat/files/{file_id}/preview
-GET /api/v1/workspaces/{workspace_id}/chat/files/{file_id}/preview/{role}
 GET /api/v1/workspaces/{workspace_id}/drive/nodes/{node_id}/content
 GET /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/content
-POST /api/v1/workspaces/{workspace_id}/chat/files/drive
-POST /api/v1/workspaces/{workspace_id}/chat/files/{file_id}/preview
 PUT /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/content
