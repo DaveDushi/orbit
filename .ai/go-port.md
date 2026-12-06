@@ -62,13 +62,13 @@ git diff 2de83b163 upstream/main -- server go.mod go.sum apps/web/embed.go apps/
 |---|---|---|---|
 | S0 | Schema bridge in the Rust fork (branch `go-schema-bridge`): upstream's missing tables/columns, `users.pronouns`, `member_project_grants.workspace_id` fill rule, `notifications.github_actor_login` | 2 | **done** 2026-12-06 (`50980a4aa`, merged into go-port and into `main` as `b1933fe80`; its deploy image was building on 2026-12-06 20:30 UTC); notes below "S0 schema bridge" |
 | S1 | Go server on the branch, our migrations, fork `ORBIT_*` settings, web dist + `orbit-build.json` revision, start on fresh DB and prod copy | 2 | **done 2026-12-06** (S1 + S1b, see "S1b results") |
-| S2 | Platform deltas (F11): S3/tiered storage parity on our settings, log path redaction, rate limits, security/frame headers, update check off | 2 | open |
-| S3 | Push (F8): `push_devices`, `/push/devices`, `/push/badge`, APNs sandbox (`APNSConfig.Sandbox` is parsed) | 2 | open |
-| S4 | Shared-code deltas (F12, F10) and the fork edits of ported features | 4–5 | open |
-| S5 | Drive family (F5) | 5–6 | open |
-| S6 | Support desk (F6), Apps + OIDC + app host sign-in (F7), GitHub sync + label rules (F9) | 4–5 | open |
-| S7 | Donna core (F1), sandbox/egress (F2), routines (F4) | 9–12 | open |
-| S8 | External agents (F3) + fork MCP `tools.json` (the fork's `tools/list` is dumped: `server/internal/mcp/tools_fork.json`) | 2 | open |
+| S2 | Platform deltas (F11): S3/tiered storage parity on our settings, log path redaction, rate limits, security/frame headers, update check off | 2 | run 1 merged (round 1); S2b open |
+| S3 | Push (F8): `push_devices`, `/push/devices`, `/push/badge`, APNs sandbox (`APNSConfig.Sandbox` is parsed) | 2 | **done** (round 1) |
+| S4 | Shared-code deltas (F12, F10) and the fork edits of ported features | 4–5 | run 1 merged; S4b open |
+| S5 | Drive family (F5) | 5–6 | run 1 merged (~60 %); S5b open |
+| S6 | Support desk (F6), Apps + OIDC + app host sign-in (F7), GitHub sync + label rules (F9) | 4–5 | run 1 merged; S6b open |
+| S7 | Donna core (F1), sandbox/egress (F2), routines (F4) | 9–12 | part 1 merged; S7b open |
+| S8 | External agents (F3) + fork MCP `tools.json` (switched to the fork's list) | 2 | run 1 merged; S8b open |
 | S9 | Tests: harness Rust fork vs Go fork, `routes`, MCP sweep, `apps/agent` tests against Go, web e2e, iPhone on a test instance, Jean bridge live check | 4–5 | open |
 | S10 | Soak 1 week on nightly prod copies, then cutover (`Dockerfile.go` → `Dockerfile`, remove Rust) | 1 week + 2 | open |
 
@@ -258,7 +258,7 @@ Shared rules for all areas:
   `nohup … & disown` and poll). Disk: stop under 8 GB free. Production read-only; no Donna from a copy; commit on your
   branch, no push, merge or deploy.
 
-### Parallel briefs
+### Parallel briefs (round 1: sent and done; Round 2 briefs below "Round 2")
 
 Every brief starts with the same frame (send it with the brief):
 
@@ -400,12 +400,169 @@ Every brief starts with the same frame (send it with the brief):
 
 ### Open items
 
-- Storage tier parity on our settings (rule 7) before any networked Go run on production data (S2).
-- `ORBIT_UPDATE_CHECK`: upstream's release check would compare our 0.1.0 with upstream releases; default off for the
-  fork (S2).
+- Storage tier parity on our settings: proven by S2 (test `objectstorage.TestForkProductionSettingsKeepFilesOnDisk`,
+  production copy in a netns). Rule 7 stays: never run Go or Rust on a production copy with network and the real key.
+- `ORBIT_UPDATE_CHECK`: off unless `=true` (S2). Rust refuses this variable: never put it in production's env file
+  and never pass it to a harness run (both sides get the same env).
 - `Dockerfile.go` not built; build it at S9/S10 with the limited builder.
 - The 41 MCP tools whose definition differs from upstream's (mostly our `tasks:manage`/`docs:manage` scopes) and the
   5 external-agent tools that `tools_fork.json` lacks (they show only for `orb_agent_` tokens): S8.
+
+## Merge round 1 (2026-12-06)
+
+The seven area branches of run 1 are merged into `go-port`, in this order, with a full check after each merge
+(`go build ./server/...`, `gofmt`, `go vet ./server/...`, `go test -p 2 ./server/...` on SQLite, and `diffh routes`:
+Rust `orbit:b1933fe` = A, Go = B, a fresh DB made by the Rust binary's `seed`). Area notes stay in
+`.ai/go-port/<area>.md` (what each area ported, its scenarios and results); this section has the merge results and the
+open work.
+
+| Merge | Commit | Conflicts / breakage fixed at the merge | Tests (SQLite) | `diffh routes` (609 ops) |
+|---|---|---|---|---|
+| before | `a9aec5c5f` | — | 71 ok | 514 same, 8 differ, 87 not ported |
+| S2 platform | `e35841922` | none | 71 ok | 514 / 8 / 87 |
+| S3 push | `00561d655` | none | 71 ok | 518 / 8 / 83 |
+| S8 external, MCP, tokens | `5608a1f7d` | none | 73 ok | 518 / 8 / 83 |
+| S4 shared | `7c0bd2f8e` + `c5e30da2a` | `publicapi/mail_test.go` (both skipped mail); `tokenapi.need()`: the public API authorizes with the write scope and checks the manage scope itself, MCP with the manage scope (4 public API tests); importer tests see S4's follower notices (importers off: allowed) | 77 ok after the fix | 539 / 2 / 68 |
+| S6 support, apps, GitHub | `7b817ad51` | `tasks/core_write.go` (followers + label rules), `tasks/social_comments.go` (followers + GitHub comment queue + S4's `recordWrite`) | 76 ok | 554 / 2 / 53 |
+| S5 Drive (run 1) | `2751f4c5b` | `diffharness/config.json`; `mcp`: 8 `drive_*` names out of S8's `pendingTools` (`drive_read` stays), `result()` passes `driveToolResult` through | (check rerun below) | 595 / 3 / 11 |
+| cross-area part 1 | `f1acc4d1b` | see "Cross-area items done" | | |
+| S7 Donna (part 1) | `d982c0424` + `87b2beee4` + `c433e9973` | duplicate code: S7 and S8 both ported `check_ui` (kept S8's `CheckUI`, sorted keys), S4 and S7 both `sent_agent_actions` (kept S7's); `collab/doc` converter version test (the fork schema gives the Rust fork's value `8089829563338177212`, which production rows carry) | 77 ok (+1 fixed) | **599 same, 3 differ, 7 not ported** |
+
+Final run on the merged head (`c433e9973`): `go test -count=1 -p 2 ./server/...` **SQLite 78 packages ok, 0 failed; Postgres (`ORBIT_TEST_POSTGRES_URL`, dev Postgres 15432) 78 packages ok, 0 failed**; `gofmt -l server` empty; `go vet ./server/...` clean.
+
+Routes left: 7 not ported (S5: chat Drive files, file content, preview routes), 3 differ: `POST …/chat/files/drive`
+(S5, 405), and 2 page file version routes where Rust's path extractor answers a plain-text 400 (S5 kept on purpose).
+
+### Cross-area items done in the merge session
+
+| Need (from → owner) | Done | Files |
+|---|---|---|
+| S8 → S4 **security**: agent card in the token API | docs list/get/search, link titles, doc create (parent / private / teamspace, default teamspace named) and update, every database method (14) + create refused, chat search (SQL `ConversationSQL("c")` + conversation check). Test `publicapi/fork_agent_card_test.go` | `tokenapi/fork_agent_docs.go`, `docs.go`, `doc_actions.go`, `databases.go`, `chat.go`; `chat/search.go` (`SearchInput.AgentSQL`) |
+| S8 → S4: online agents in the live hello frame | `chat.SetOnlineAgents` (setter, no import cycle), set from `external.OnlineAgents` | `chat/fork_online_agents.go`, `chat/socket.go`, `app/mount_mcp.go` |
+| S6 → S8: OAuth on the MCP host | MCP checks OAuth tokens with `AuthenticateRequest` (a token works only on the host it was issued for); the MCP mount's `oauth.State` has the MCP origin | `mcp/mcp.go`, `app/mount_mcp.go` |
+| S5 → S8: Drive tools | `drive_*` handlers registered (8), `driveToolResult` passed through | `mcp/fork_agents.go`, `mcp/calls.go` |
+| S3 → S4: badge pushes | `hooks.PushBadgeChanged(actor)` after mark-read / mark-all-read and after every chat write (`publish`) | `tasks/routes_social.go`, `chat/routes.go` |
+| S5 → S4: chat file record | `drive_node_id`, `preview` (always present, null) in Rust's order | `chat/types.go` |
+| S5 → S4: fork blocknote schema | `collab/doc/blocknote-schema.json` = `apps/server/src/collab/blocknote-schema.json` (driveFile) | `collab/doc/` |
+| S5/S4: DM delete purges its Drive folders | `chat.SetChatDrivePurge(drive.PurgeChatFolders)`; objects go with the hourly `drive.maintenance` | `app/mount_s5_drive.go` |
+| S7 → S4: agent inputs | `RecordAgentInput` in `SendMessage`'s transaction; send body `page_context` (Rust's enums, `deny_unknown_fields`, title cleaned, `item: null` kept); `TypedByPerson` = no `orbit-agent.` token | `chat/messages.go`, `chat/routes_messages.go`, `chat/fork_page_context.go` |
+| S7 → S4: card clicks | `QueueAgentAction` before the integration path, form `values` | `chat/routes_interactions.go` |
+| S7 → S2: schedule | `agent.sign_in_notices` every 6 h (`drive.maintenance` is ensured by S5's mount) | `app/production.go` |
+| S6 → S4: `apps.RevokeMember` on leave | already done by S4 (`workspaces/fork.go revokeAppSignIns`, same SQL) | — |
+| S2 for S6/S7/S5 (origin, body limit, redaction, timeouts, rate classes, app host) | already done in S2's run (see `.ai/go-port/s2-platform.md`) | — |
+| S4: auth order 400 vs 401 | already done in S4's run (`diffh routes`: same) | — |
+
+## Round 2 (open work, by area)
+
+Status per area after run 1 (details in `.ai/go-port/<area>.md`): S2 done except the items below; S3 done; S4 run 1
+done (17 routes, records, public API, auth); S5 ~60 % (core, shares, pages; chat files, parse, previews, import
+open); S6 done except GitHub details; S7 part 1 (internal API, settings, memory, scope, cards, task-run queue); S8
+done except the card REST routes and the cross items.
+
+| Area | Item | Files / where | Source of the need |
+|---|---|---|---|
+| S2b | Downloads: stored media type, inline only `INLINE_IMAGE_TYPES` (Rust `download_metadata`); one name-based type detection for uploads too (`fork_s6_media.go`, CSV) | `platform/files` | S4, S5, S8 |
+| S2b | An unreadable `ORBIT_APNS_KEY_FILE` logs and starts with APNs off (Rust), not a config error | `platform/config`, `app/mount_push.go` | S3 |
+| S2b | Re-run the header scenario (`fork-s2-headers.sh`) and S5/S6 scenarios on the merged head: CSP and `/oauth/userinfo` Origin rule, public Drive share rate class (`rate_limit_windows` row) | `httpx` | S4, S5, S6 |
+| S2b | Guard test: every Rust job kind has a Go handler (list from production `jobs`/`schedules` + Rust constants) | `app/*_test.go` | rule |
+| S2b | `reconcile_github_attribution` at startup (Rust `TaskRepository`) | `app/app.go` or S6 | S2 |
+| S2b | Cluster `StorageChanged` message (several servers) | `platform/files`, `hooks` | S2 left |
+| S4b | **Security**: databases rows: relation targets on writes (`relation_targets_allowed`) and `hide_related_for_agent` (related pages/rollups/formulas outside the card); doc links: Drive names only with `drive:read` for an agent | `tokenapi/databases.go`, `docs.go` (+ `databases` read by note to S7) | S8 |
+| S4b | Agent hooks from S7: `hooks.AgentTaskAssigned` (assignee change tx, `automated`), `AgentTaskCommented`, `AgentTaskDeleted`, `AgentProjectDeleted`, `AgentMayUse` (assign = unknown user; DM open), `AgentUnusableSQL` (chat safety, member lists); chat file download by an agent session: images only | `tasks/core_write.go`, `social_comments.go`, `meta_projects.go`, `chat/conversations.go`, `chat/safety.go`, `workspaces/members.go`, `chat/files.go`(S5: by note) | S7 |
+| S4b | `require_dm_agents_usable` in DM sends | `chat/messages.go` | S8 |
+| S4b | Chat search filters `mentions_me`, `has_link`, `threads_only`, `oldest_first` (Rust `search.rs`; check that the web's query params are accepted) | `chat/search.go`, `chat/routes*.go`, `tokenapi/chat.go` | merge |
+| S4b | S6's diffs: update audit `changes` from the request (rule-added assignees not listed); `task_status_changed` when a support reply moves the ticket (fork status notices on that path) | `tasks/core_write.go` | S6 |
+| S4b | Personal export as Rust (one per workspace, list the workspace's); d8a audit row without `api_token_id`; empty 400 body of an invalid trash cursor | `workspaceexport` (S4 takes it), `tasks` | S4 left |
+| S4b | Invitation mail with the workspace logo (template from S6's `mailer`) | `workspaces/invitations.go`, `mailer` (S6) | S6 |
+| S4b | Upstream scenarios not run yet: d6 live/realtime/files/images/safety, d4 files/collab/export, d2a; Rust business-rule tests as Go tests (followers, linked docs, suspension, logo) | harness | S4 left |
+| S5b | Chat Drive files (`POST chat/files/drive`, preview routes, `chat_drive_files` in listings, Drive-backed download redirect, forward copies, fill `drive_node_id`/`preview`) | `chat/files.go`, `chat/routes_files.go`, `drive` | S5 left |
+| S5b | File parse + content routes (`drive/nodes/{id}/content`, `chat/files/{id}/content`, page file content GET/PUT), MCP `drive_read` (delete it from `mcp/fork_agents.go` `pendingTools`), xlsx patch; `external.FileReader` for S8's `get_message_file` | `fileparse`, `xlsxpatch`, `drive`, `mcp/fork_s5_drive_tools.go` | S5 left, S8 |
+| S5b | Previews: `file.preview`, `file.preview.backfill` handlers + start-up `queue_backfill`, converter (`ORBIT_MEDIA_*`, ffmpeg/LibreOffice). Production has these jobs queued: Go fails them until then | `previews`, `app/mount_s5_*.go` | S5, S2 |
+| S5b | wellrox import + CLI `drive` (`forkCommands["drive"]` in your own `cmd/orbit/fork_drive.go`); Range on page/chat file downloads; `DriveConversationSQL` in Drive reads for agents | `drive`, `cmd/orbit` | S5, S8 |
+| S6b | GitHub: revoke member tokens at disconnect/client replace, audit PR merge/branch delete, GitHub-person check before a stored member token, branch name `.`/`..`, diff `github_links.rs` | `github`, `integrations` | S6 left |
+| S6b | OAuth consent "as agent" (`agent_profile_id` grants, `approve_agent`; `oauth.SetAgentHooks` with S8's `external.Service.Principal`); DB-level tests for support/apps/label rules | `oauth`, `support`, `apps`, `tasks/fork_s6_*` | S6, S8 |
+| S7b | Profiles routes (`/agents`, default card, avatars, channels, access lists) — first, S8b's card routes build on them | `agent` | S7 left |
+| S7b | Integrations + MCP OAuth + outbound + token cache + GraphQL + Shopify + jobs + trash + agent Drive tools; skills + packages; sandbox (broker, egress, usage, typed yes) + `egress-proxy` CLI; routines and scheduled messages | `agent/…`, `scheduled` | S7 left |
+| S7b | `chat.PushChatMessage` from every agent chat writer (routes, sandbox, task runs, routines); `external.Hooks` (`StartQueuedTaskRuns`, `ThreadReported`, `RefuseMention`); one copy of the private-memory drop (S4 deletes `agent_memory_scopes` inline in `workspaces/fork.go`; S7 has `hooks.AgentDropPrivateMemory`: keep one, Rust `memory::drop_private`); sidecar harness (record against Rust, mock model) | `agent`, `chat/fork_s7_*.go` | S3, S8, merge |
+| S8b | Agent card REST routes (create/update external card, tokens, disconnect, push secret) and the card view — after S7b's profiles | `agent/external` | S8 left |
+| S8b | MCP error texts: `tokenapi.ErrPurgeNeedsManage` ("Deleting a task forever needs a connection with the Manage level …"), `ForbiddenError` of workspace views; a token with an upstream-only scope (`workspace:export`) is refused with 401 (d8a-core step 12) | `mcp/calls.go`, `apitokens` | S4 |
+| S8b | `/api/internal/agent/health` (presence, `external.UsageLimit` + `Announce`); `get_message_file` for PDF/Docx/sheets via S5's reader; unify `agent_profiles` reads with S7 | `agent/external`, `mcp` | S7, S8 |
+
+### Round 2 briefs
+
+Every brief starts with this frame (send it with the brief):
+
+> Go port, round 2, area **<AREA>**. Make a worktree branch `<BRANCH>` from `go-port` HEAD (after merge round 1, not
+> from `main`). Read first: `AGENTS.md`, `.ai/lessons.md`, `.ai/go-port.md` (Rules, "Parallel work": ownership map
+> and shared rules, "Merge round 1", "Round 2"), then your area notes `.ai/go-port/<area>.md`. Your work is every
+> row of your area in the "Round 2" table, in the order of your brief. Edit existing files only in the packages your
+> area owns; elsewhere add `fork_<area>_*.go` files and register them from your own mount file. Write notes, needs
+> from other areas and results to `.ai/go-port/<area>.md` (add a "Round 2" section). Done = your rows ported, your
+> fork scenarios clean Rust (`orbit:b1933fe`) vs Rust and Rust vs Go, your packages' tests green on SQLite and
+> Postgres, `go build ./server/...`, `go vet` of your packages and the `app` tests green. Commit on your branch; no
+> push, merge or deploy. End with: what is ported, scenario results, tests, what is left.
+
+#### S2b platform — `go-port-s2b-platform`
+Order: (1) downloads = Rust `download_metadata` (stored media type; inline only `INLINE_IMAGE_TYPES`; everything
+else `attachment`) and one name-based media type detection for uploads (fold `platform/files/fork_s6_media.go`,
+CSV); prove it with the d8a content-files steps and S8's `/mcp/files` steps that differ today. (2) Unreadable
+`ORBIT_APNS_KEY_FILE`: log and start with APNs off, as Rust. (3) Re-run `fork-s2-headers.sh`, the S5 shares and S6
+apps scenarios on the merged head; fix what is still yours (CSP, `/oauth/userinfo` Origin, Drive share rate class).
+(4) A guard test in `app`: every job kind that Rust runs (production `jobs` and `schedules` kinds + Rust constants,
+listed in the test) has a Go handler (start it with the kinds that are still owed as an `inProgress`-style list per
+area). (5) `reconcile_github_attribution` at startup, if S6b does not take it (agree by note). (6) Cluster
+`StorageChanged`. Rust: `crates/platform/src/files/*`, `crates/platform/src/http/*`, `apps/server/src/push/apns.rs`
+(config part), `apps/server/src/app.rs`.
+
+#### S4b shared — `go-port-s4b-shared`
+Order: (1) **Security first**: in `tokenapi/databases.go` the agent rules of Rust `token_api/databases.rs`:
+`relation_targets_allowed` on row writes and `hide_related_for_agent` on row reads (related pages, rollups, formulas
+outside the card); doc links: Drive names only with `drive:read` for an agent (`token_api.rs` `doc_links`). Helpers:
+`tokenapi/fork_agent_docs.go`, `apitokens/fork_agent.go`; extend `publicapi/fork_agent_card_test.go`. (2) S7's agent
+hooks at the call sites listed in the Round 2 table (Rust `repositories/tasks.rs` 2293, 4422, 3742, 3190, 1161, 4990;
+`conversations.rs` 500; `safety.rs` 386; `workspaces.rs` 1040); `require_dm_agents_usable` on DM sends. (3) Chat
+search filters `mentions_me`, `has_link`, `threads_only`, `oldest_first` (web route, token API, MCP), check the web
+app's query. (4) S6's two diffs (`updatedFields` from the request; `task_status_changed` on the support reply path).
+(5) Personal export as Rust, d8a audit row, trash cursor 400 body, invitation mail with logo (ask S6 for the template).
+(6) The upstream scenarios not run yet (d6 live/realtime/files/images/safety, d4 files/collab/export, d2a) and Go
+tests for followers, linked docs, suspension, logo.
+
+#### S5b Drive — `go-port-s5b-drive`
+Order (your run-1 "Left" list, now unblocked: `ChatFileRecord.DriveNodeID/Preview`, the fork blocknote schema and the
+DM purge hook are merged): (1) chat Drive files (`POST chat/files/drive`, preview routes, `chat_drive_files` in
+listings, Drive-backed download redirect, forward copies; fill `drive_node_id`/`preview`); (2) file parse, content
+routes, xlsx patch, MCP `drive_read` (delete it from `pendingTools` in `mcp/fork_agents.go` when you register it),
+`external.FileReader` for S8's `get_message_file`; (3) previews: `file.preview`, `file.preview.backfill` +
+start-up backfill, converter with `ORBIT_MEDIA_*` (production has these jobs queued; Go fails them until then);
+(4) wellrox import + CLI `drive` (`forkCommands["drive"]` in `cmd/orbit/fork_drive.go`); (5) Range downloads;
+`apitokens.DriveConversationSQL` in Drive reads for an agent. `openapi_pending_s5_drive.txt` must end empty and
+`diffh routes` show 0 S5 lines. Rust: see your run-1 notes.
+
+#### S6b support, apps, GitHub — `go-port-s6b-support-apps-github`
+Order: (1) OAuth consent "as agent" (`agent_profile_id` grants, `approve_agent`, `oauth.SetAgentHooks`) with S8's
+`external.Service.Principal` (S8b ports the card routes; agree the interface by note); (2) GitHub: member token
+revocation at disconnect / client replace, audit `github.pull.merged` / `github.pull.branch_deleted`, GitHub-person
+check before a stored member token (`user_tokens.rs`), branch name `.`/`..` on delete, diff `github_links.rs`;
+(3) invitation HTML with the workspace logo in `mailer` (S4b calls it); (4) DB-level Go tests for support, apps and
+label rules; (5) `reconcile_github_attribution` at startup if S2b leaves it to you.
+
+#### S7b Donna — `go-port-s7b-donna`
+Likely 3 sessions on this branch, in this order: (1) profiles routes (`/agents` list/create/update/delete, default
+card, avatars, channels, access lists) — S8b's card routes wait for them; `chat.PushChatMessage` from every agent
+chat writer; one copy of the private-memory drop (with S4's inline delete in `workspaces/fork.go`); `external.Hooks`
+for S8 (`StartQueuedTaskRuns`, `ThreadReported`, `RefuseMention`). (2) Integrations + agent MCP OAuth + outbound +
+token cache + GraphQL + Shopify + jobs + trash + agent Drive tools; skills + skill packages. (3) Sandbox (broker
+tickets, egress check/done, usage, egress requests and rules, typed yes) + CLI `egress-proxy`; routines and
+scheduled messages (store, routes, runner service, scripts, runs). Harness: record the sidecar against Rust with a
+mock model (never a real Donna run, never from a production copy), replay Rust vs Go; `apps/agent` tests. Every
+Rust job kind of `agent/jobs.rs` and `scheduled/` gets a Go handler.
+
+#### S8b external agents — `go-port-s8b-external`
+Order: (1) MCP error texts (`ErrPurgeNeedsManage`, workspace views `ForbiddenError`) and the 401 for a token with an
+upstream-only scope (d8a-core step 12); (2) `/api/internal/agent/health` (presence, `UsageLimit`, `Announce`);
+(3) `get_message_file` for PDF/Docx/sheets once S5b's `FileReader` lands (stub until then); (4) the agent card REST
+routes and card view after S7b's profiles land on `go-port` (rebase then); unify `agent_profiles` reads with S7.
+Re-run `fork-s8-agents.json` on the merged head: the 11 steps owned by others in run 1 should now be equal or listed.
 
 ## S0 schema bridge (from branch `go-schema-bridge`, 50980a4aa)
 
