@@ -3597,3 +3597,177 @@ async fn dropping_webhook_bots_suspends_live_bot_users_and_drops_the_tables() {
         ]
     );
 }
+
+/// The Go schema bridge (.ai/go-port.md) keeps every row, fills upstream's columns as upstream's migrations do, and
+/// lets the writes of upstream's Go server through.
+#[tokio::test]
+async fn go_bridge_migrations_fill_upstream_columns_and_accept_go_writes() {
+    // A fixed path in this build's temp directory: on Postgres its test database is made anew
+    // each run instead of piling up.
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("go-bridge.sqlite");
+    for suffix in ["", "-wal", "-shm", ".lock", ".owner.lock"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    let database = Database::open(&DatabaseConfig::new(&path)).await.unwrap();
+    MigrationRunner::embedded_through("test", 20261206073755)
+        .run(&database)
+        .await
+        .unwrap();
+    let [owner, member, workspace, project, status, task]: [Id; 6] =
+        std::array::from_fn(|_| Id::new_v7());
+    let [owner_membership, member_membership, export]: [Id; 3] =
+        std::array::from_fn(|_| Id::new_v7());
+    let seed = format!(
+        "INSERT INTO users (id, email, normalized_email, display_name, password_hash, created_at, updated_at)
+         VALUES ('{owner}', 'owner@example.com', 'owner@example.com', 'Owner', 'x', 1, 1),
+                ('{member}', 'member@example.com', 'member@example.com', 'Member', 'x', 1, 1);
+         INSERT INTO workspaces (id, name, version, owner_membership_id, created_at, updated_at)
+         VALUES ('{workspace}', 'Orbit', 0, '{owner_membership}', 10, 10);
+         INSERT INTO memberships (id, workspace_id, user_id, role, version, created_at, updated_at)
+         VALUES ('{owner_membership}', '{workspace}', '{owner}', 'owner', 0, 10, 10),
+                ('{member_membership}', '{workspace}', '{member}', 'member', 0, 10, 10);
+         INSERT INTO projects (id, workspace_id, name, project_key, color, version, created_at, updated_at)
+         VALUES ('{project}', '{workspace}', 'Live', 'LIVE', '#000000', 0, 10, 10);
+         INSERT INTO task_statuses (id, workspace_id, project_id, name, description, color, category, position, version, created_at, updated_at)
+         VALUES ('{status}', '{workspace}', '{project}', 'Todo', '', '#ffffff', 'unstarted', 0, 0, 10, 10);
+         INSERT INTO tasks (id, workspace_id, project_id, status_id, title, creator_id, created_at, updated_at)
+         VALUES ('{task}', '{workspace}', '{project}', '{status}', 'Ticket', '{owner}', 10, 10);
+         INSERT INTO member_project_grants (project_id, workspace_id, user_id, permission)
+         VALUES ('{project}', '{workspace}', '{member}', 'tasks.edit');
+         INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, created_at)
+         VALUES ('{workspace}', 7, 'orbit', '\\x00', '\\x00', 10);
+         INSERT INTO github_user_connections (workspace_id, user_id, github_user_id, login, access_token_encrypted, created_at, updated_at)
+         VALUES ('{workspace}', '{owner}', 1, 'octo', '\\x00', 10, 10);
+         INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, actor_github_login, kind, task_id, dedupe_key, created_at, github_repository, github_pull_number)
+         VALUES ('n-member', '{workspace}', '{member}', '{owner}', NULL, 'github_review_requested', NULL, 'n-member', 11, 'acme/repo', 12),
+                ('n-stranger', '{workspace}', '{member}', NULL, 'stranger', 'github_merged', NULL, 'n-stranger', 12, 'acme/repo', 12),
+                ('n-support', '{workspace}', '{member}', NULL, 'customer@example.com', 'task_commented', '{task}', 'n-support', 13, NULL, NULL);
+         INSERT INTO workspace_exports (id, workspace_id, requested_by, status, created_at, expires_at)
+         VALUES ('{export}', '{workspace}', '{owner}', 'queued', 11, 99);
+         UPDATE instance_settings SET s3_endpoint = 'https://s3.example.com', s3_bucket = 'orbit' WHERE id = 1;"
+    );
+    let mut transaction = database.transaction().await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+
+    MigrationRunner::embedded("test")
+        .run(&database)
+        .await
+        .unwrap();
+
+    // upstream's tables are there
+    for table in [
+        "mailboxes",
+        "mail_threads",
+        "sign_in_providers",
+        "apns_devices",
+        "custom_pages",
+        "used_trials",
+    ] {
+        assert_eq!(table_count(&database, table).await, 1, "{table}");
+    }
+    let certificate: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mail_certificate WHERE id = 1")
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+    assert_eq!(certificate, 1, "upstream's seed row");
+    // upstream's backfills: trials, the files bucket, the GitHub login of every GitHub notice
+    let trials: (i64, Option<i64>, Option<i64>) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT workspaces.trial_started_at, owner.trial_started_at, member.trial_started_at FROM workspaces, users owner, users member \
+         WHERE workspaces.id = '{workspace}' AND owner.id = '{owner}' AND member.id = '{member}'"
+    )))
+    .fetch_one(database.pool())
+    .await
+    .unwrap();
+    assert_eq!(trials, (10, Some(10), None));
+    let bucket: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT files_s3_endpoint, files_s3_bucket FROM instance_settings WHERE id = 1",
+    )
+    .fetch_one(database.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        bucket,
+        (
+            Some("https://s3.example.com".to_owned()),
+            Some("orbit".to_owned())
+        )
+    );
+    let logins: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT id, github_actor_login FROM notifications ORDER BY id")
+            .fetch_all(database.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        logins,
+        [
+            ("n-member".to_owned(), Some("octo".to_owned())),
+            ("n-stranger".to_owned(), Some("stranger".to_owned())),
+            ("n-support".to_owned(), None),
+        ]
+    );
+
+    // Go writes: a project grant without workspace_id takes its project's workspace; a personal export may run
+    // beside the full one; pronouns are checked
+    database
+        .execute(&format!(
+            "INSERT INTO member_project_grants (project_id, user_id, permission) VALUES ('{project}', '{member}', 'tasks.manage')"
+        ))
+        .await
+        .unwrap();
+    let grants: Vec<(String, String)> = sqlx::query_as(
+        "SELECT permission, workspace_id FROM member_project_grants ORDER BY permission",
+    )
+    .fetch_all(database.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        grants,
+        [
+            ("tasks.edit".to_owned(), workspace.to_string()),
+            ("tasks.manage".to_owned(), workspace.to_string()),
+        ]
+    );
+    let again = database
+        .execute(&format!(
+            "INSERT INTO member_project_grants (project_id, user_id, permission) VALUES ('{project}', '{member}', 'tasks.manage')"
+        ))
+        .await;
+    assert!(again.is_err(), "a grant is still unique");
+    database
+        .execute(&format!(
+            "INSERT INTO workspace_exports (id, workspace_id, requested_by, status, mode, created_at, expires_at) \
+             VALUES ('{}', '{workspace}', '{owner}', 'queued', 'personal', 12, 99)",
+            Id::new_v7()
+        ))
+        .await
+        .unwrap();
+    let full_again = database
+        .execute(&format!(
+            "INSERT INTO workspace_exports (id, workspace_id, requested_by, status, created_at, expires_at) \
+             VALUES ('{}', '{workspace}', '{owner}', 'queued', 12, 99)",
+            Id::new_v7()
+        ))
+        .await;
+    assert!(
+        full_again.is_err(),
+        "one full export per requester at a time"
+    );
+    database
+        .execute(&format!(
+            "UPDATE users SET pronouns = 'they/them' WHERE id = '{member}'"
+        ))
+        .await
+        .unwrap();
+    assert!(
+        database
+            .execute(&format!(
+                "UPDATE users SET pronouns = '' WHERE id = '{member}'"
+            ))
+            .await
+            .is_err()
+    );
+}

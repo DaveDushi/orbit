@@ -22,7 +22,8 @@ const QUARANTINE_MILLIS: i64 = 24 * HOUR_MILLIS;
 const SNIFF_BYTES: usize = 8 * 1024;
 /// References to one blob (bind its id twice): task/comment attachments, docs page files and their
 /// old versions, chat files, profile pictures, workspace logos, project icons, custom emoji, stickers and the files that file previews made. The second parameter is used for all of the
-/// newer tables.
+/// newer tables. The three `mail_*` tables belong to upstream's Go server (go schema bridge, `.ai/go-port.md`): after
+/// a rollback from a Go release, their files must stay.
 pub const BLOB_REFERENCE_COUNT: &str = "SELECT (SELECT COUNT(*) FROM attachment_references WHERE blob_id = $1) \
      + (SELECT COUNT(*) FROM page_files WHERE blob_id = $2) \
      + (SELECT COUNT(*) FROM page_file_versions WHERE blob_id = $2) \
@@ -32,9 +33,12 @@ pub const BLOB_REFERENCE_COUNT: &str = "SELECT (SELECT COUNT(*) FROM attachment_
      + (SELECT COUNT(*) FROM project_icons WHERE blob_id = $2) \
      + (SELECT COUNT(*) FROM custom_emoji WHERE blob_id = $2) \
      + (SELECT COUNT(*) FROM custom_stickers WHERE blob_id = $2) \
-     + (SELECT COUNT(*) FROM file_preview_outputs WHERE blob_id = $2)";
+     + (SELECT COUNT(*) FROM file_preview_outputs WHERE blob_id = $2) \
+     + (SELECT COUNT(*) FROM mail_receipts WHERE blob_id = $2) \
+     + (SELECT COUNT(*) FROM mail_file_links WHERE blob_id = $2) \
+     + (SELECT COUNT(*) FROM mail_draft_files WHERE blob_id = $2)";
 /// Every table that references blobs by `blob_id`.
-const BLOB_REFERENCE_TABLES: [&str; 10] = [
+const BLOB_REFERENCE_TABLES: [&str; 13] = [
     "attachment_references",
     "page_files",
     "page_file_versions",
@@ -45,6 +49,9 @@ const BLOB_REFERENCE_TABLES: [&str; 10] = [
     "custom_emoji",
     "custom_stickers",
     "file_preview_outputs",
+    "mail_receipts",
+    "mail_file_links",
+    "mail_draft_files",
 ];
 /// Raster image types that are served inline; everything else downloads as an attachment.
 pub const INLINE_IMAGE_TYPES: [&str; 5] = [
