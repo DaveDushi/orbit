@@ -47,3 +47,39 @@ Notes of the S4 area (brief: `.ai/go-port.md`, "#### S4 shared"). The merge sess
   keeps the stored media type and serves only `INLINE_IMAGE_TYPES` inline (d8a-content-files: `note.txt` is
   `application/octet-stream`, `attachment` in Rust; `text/plain`, `inline` in Go). The stored `media_type` of an
   upload differs too (Rust `application/octet-stream` for `.txt`).
+
+## Results (2026-12-06)
+
+Harness base: `rust-orbit seed` (Rust `orbit:b1933fe`, development) copied to `data/orbit.sqlite`, then the
+upstream `dX-prep.sh sqlite` scripts. A = Rust, B = Go. "Clean" = only the CSP header (S2) and the S5/S7 job and
+schedule rows differ.
+
+| Scenario | Rust vs Rust | Rust vs Go |
+|---|---|---|
+| `fork-s4-workspaces.json` (49 steps: Home layout, logo, suspension, improvements; base `d2-prep.sh`) | clean | clean |
+| `fork-s4-tasks.json` (38: followers, notices, linked docs/tasks, activity; base `d3-prep.sh`) | clean | clean |
+| `fork-s4-chat.json` (35: hidden DMs, webhook read, hook post, DM delete; base `d6-prep.sh`, `--config scenarios/fork-s4-chat-config.json`: webhook `url` volatile) | clean | clean |
+| d2 workspaces, members, roles, invitations, audit, guest-join | clean | clean |
+| d3 tasks, comments-notifications, projects, relations, subissues, statuses-labels, views, cycles-milestones, fields, filter, time-entries, recurrence | clean | clean |
+| d4 pages, comments | clean | clean |
+| d6 chat conversations, messages, state, extras-hooks | clean | clean |
+| d1-auth | 1 table (random registration token) | same + CSP |
+| d8a core, planning ×4, content docs/files | clean | 5 steps left: 3 file downloads (S2 `DownloadMetadataFor`), `GET /me` with an upstream-only scope (S8), 1 invalid-cursor 400 body; 1 audit row without `api_token_id` (d8a-planning-projects, not found yet) |
+| `diffh routes` | — | 535 same, 2 differ (S5 Drive routes), 72 not ported (S5/S6/S7); the 4 auth-order cases are the same now |
+
+Tests: `go test` of tasks, workspaces, chat, publicapi, tokenapi, identity, policy, pages, views, billing on SQLite
+and Postgres green; app, cmd/orbit green; `go build ./server/...`, `go vet` of the touched packages, `gofmt -l` clean.
+Skipped with a `Fork:` reason: public mail tests (mail off), provider sign-in tests and the passkey app handoff part
+(off); 4 public API tests skip until S8's manage scopes parse (`requireManageScopes`, they run again after the merge).
+CLI: `orbit improvements list|update`, `orbit pages repair-markdown --dry-run` print what Rust prints.
+
+## Left
+
+- Personal export (brief: "match Rust"): Rust allows one export per workspace and lists the workspace's exports; Go
+  (package `workspaceexport`, not in the ownership map) limits and lists per caller. Not checked by a scenario yet.
+- d8a: the audit row without `api_token_id` (one plan/project write in d8a-planning-projects), and the invalid-cursor
+  body of `GET /projects/trash?cursor=` (Rust: empty 400 body).
+- Upstream scenarios not run: d6 live/realtime/files/images/safety, d4 files/collab/export, d2a, d8b (S8), w5 (its
+  prep needs upstream mail data), MCP docs/setup/time tools (`mcp/fork_s4_*.go`, S8 does `tools.json`).
+- Rust tests of business rules not ported as Go tests yet (followers, linked docs, suspension, logo are covered by the
+  fork scenarios only).
