@@ -6648,3 +6648,13 @@ frontend assets, security headers, origin rejection and local backup verificatio
 passed. Private public-URL browser access could not be tested from this VM;
 the owner should complete that check when opening the setup link. Multi-user
 collaboration, SMTP and off-host recovery still require configuration/testing.
+
+### December 6, 2026: ORBIT_PUBLIC_APP_URL turned on ("Sign in with Orbit" from the iPhone; config only, server e1622cb)
+
+The owner set the Cloudflare Access Auth URL to `https://orbit-app.easytomanage.com/oauth/authorize` and chose to skip
+the GitHub App callback URL (production has 0 GitHub user connections; add
+`https://orbit-app.easytomanage.com/api/v1/integrations/github/user/callback` before anyone connects GitHub from the
+iPhone). `sudo bash /root/ops/app-host/enable.sh --owner-steps-done` at 16:13:29 UTC (restart about 30 s): config check
+OK, health ready on both hosts, app-host `/oauth/authorize` without a session → 303 to `orbit-app…/login?return_to=…`,
+passkeys off on the app host and on on the public origin, native wrong login on the app host → 401, services active.
+Rollback: `sudo bash /root/ops/app-host/disable.sh` (restores `/etc/orbit/orbit.env.before-app-host`, restarts Orbit).
