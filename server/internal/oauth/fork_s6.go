@@ -116,24 +116,34 @@ func allKnown(list []string) bool {
 	return true
 }
 
-// AgentPrincipal is the principal of a connection "as agent" (agent_profile_id) from the agent's card; nil when
-// the card gives nothing. S8 (agent/external) sets it; without it such grants authenticate nobody.
-var AgentPrincipal func(ctx context.Context, database *db.Database, agentProfileID string, grantID id.ID) (*apitokens.Principal, error)
+// AgentPrincipalFunc is the principal of a connection "as agent" (agent_profile_id) from the agent's card; nil
+// when the card gives nothing.
+type AgentPrincipalFunc func(ctx context.Context, database *db.Database, agentProfileID string, grantID id.ID) (*apitokens.Principal, error)
 
-// ConsentAgents is the external agents an owner or admin may connect a client as, for the consent page. S8 sets
-// it; without it the list is empty.
-var ConsentAgents func(ctx context.Context, tx *sql.Tx, userID id.ID) ([]any, error)
+// ConsentAgentsFunc is the external agents an owner or admin may connect a client as, for the consent page.
+type ConsentAgentsFunc func(ctx context.Context, tx *sql.Tx, userID id.ID) ([]any, error)
+
+var (
+	agentPrincipalHook AgentPrincipalFunc
+	consentAgentsHook  ConsentAgentsFunc
+)
+
+// SetAgentHooks is how S8 (agent/external) plugs in connections "as agent". Without it such grants authenticate
+// nobody and the consent page lists no agents.
+func SetAgentHooks(principal AgentPrincipalFunc, consent ConsentAgentsFunc) {
+	agentPrincipalHook, consentAgentsHook = principal, consent
+}
 
 func agentPrincipal(ctx context.Context, database *db.Database, agent string, grant id.ID) (*apitokens.Principal, error) {
-	if AgentPrincipal == nil {
+	if agentPrincipalHook == nil {
 		return nil, nil
 	}
-	return AgentPrincipal(ctx, database, agent, grant)
+	return agentPrincipalHook(ctx, database, agent, grant)
 }
 
 func consentAgents(ctx context.Context, tx *sql.Tx, user id.ID) ([]any, error) {
-	if ConsentAgents == nil {
+	if consentAgentsHook == nil {
 		return []any{}, nil
 	}
-	return ConsentAgents(ctx, tx, user)
+	return consentAgentsHook(ctx, tx, user)
 }
