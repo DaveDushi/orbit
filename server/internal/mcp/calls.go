@@ -14,7 +14,8 @@ import (
 
 // calls runs the tools (TaskTools::execute).
 type calls struct {
-	api *tokenapi.TokenApi
+	api    *tokenapi.TokenApi
+	agents AgentTools // Fork: external agents (WithAgents).
 }
 
 func NewCalls(api *tokenapi.TokenApi) *calls { return &calls{api: api} }
@@ -41,6 +42,26 @@ func (c *calls) execute(ctx context.Context, principals []*apitokens.Principal, 
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	// Fork: an external agent calls its own tools and the shared tools its card allows.
+	if limits := principal.Agent; limits != nil {
+		if c.agents == nil {
+			return nil, invalidParams("Unknown tool")
+		}
+		if !c.agents.AllowCall(limits.ProfileID) {
+			return toolRefusal("Rate limit: at most 600 calls a minute for this agent. Try again in a minute."), nil
+		}
+		if isAgentTool(name) {
+			return c.agents.Call(ctx, principal, name, args)
+		}
+		if !agentAllowed(name) {
+			return nil, invalidParams("Unknown tool")
+		}
+		// Say which permission the card lacks, so an admin knows what to turn on.
+		if scope := requiredScope(name); scope != nil && !principal.Allows(*scope) {
+			return toolRefusal("This agent's card does not allow " + scope.String() +
+				". An owner or admin can turn it on in Settings → Agentic → Agents."), nil
+		}
+	}
 	scope := requiredScope(name)
 	if scope == nil {
 		var empty struct{}
@@ -55,7 +76,8 @@ func (c *calls) execute(ctx context.Context, principals []*apitokens.Principal, 
 		return toolError(err)
 	}
 	run, ok := handlers[name]
-	if !ok {
+	// Fork: a handler of a tool that the fork does not list (mail, upstream-only tools) is never reached.
+	if !ok || definition(name) == nil {
 		if definition(name) != nil {
 			// Listed but not implemented: a server fault, never "Unknown tool" for a listed tool.
 			slog.Error("mcp tool is not ported", "tool", name)
@@ -64,7 +86,12 @@ func (c *calls) execute(ctx context.Context, principals []*apitokens.Principal, 
 		return nil, invalidParams("Unknown tool")
 	}
 	value, err := run(ctx, api, args)
-	return result(value, err)
+	out, rpcErr := result(value, err)
+	// Fork: an external agent's writes through the shared tools are audited (external::audit_write).
+	if principal.Agent != nil && c.agents != nil && agentWrite(name) && rpcErr == nil && err == nil {
+		c.agents.AuditWrite(ctx, principal, name, auditDetail(name, args, out))
+	}
+	return out, rpcErr
 }
 
 func result(value any, err error) (json.RawMessage, *RPCError) {

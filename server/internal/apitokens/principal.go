@@ -21,6 +21,9 @@ type Principal struct {
 	ActorID        id.ID
 	ServiceAccount *ServiceAccount
 	Scopes         []Scope
+	// Fork: the card of the external agent the credential acts as (ApiTokenPrincipal::agent); nil for a
+	// person's or a service account's credential.
+	Agent *AgentLimits
 }
 
 // ServiceAccount is the non-login identity a token acts as; reads still use the creator's membership.

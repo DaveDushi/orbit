@@ -51,6 +51,8 @@ type SendInput struct {
 	Online        []id.ID
 	AlsoInChannel bool
 	Nonce         string
+	// Fork (S8): an external agent's card (SendAsAgent, send_message_with_blocks); nil for a person.
+	Blocks *[]MessageBlock
 }
 
 type ForwardInput struct {
@@ -382,6 +384,7 @@ func (s *Store) SendMessage(ctx context.Context, workspaceID, actorID id.ID, inp
 		replyTo:        replyTo,
 		stickerID:      stickerID,
 		sticker:        sticker,
+		blocks:         input.Blocks, // Fork (S8)
 		now:            now,
 	})
 	if err != nil {

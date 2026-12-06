@@ -29,22 +29,11 @@ func (s *Scope) UnmarshalText(text []byte) error {
 	return errors.New("unknown api token scope")
 }
 
-// ValidCombination: an export scope stands alone on a personal token, a service account gets tasks only, and
-// tasks:import comes with tasks:write.
+// ValidCombination is the scope check of ApiTokenRepository::create. Fork: the Rust fork's rule: at least one
+// scope, no manage scope without its write scope, and a service account gets task scopes (and not tasks:manage)
+// only.
 func ValidCombination(scopes []Scope, serviceAccount bool) bool {
-	export, content := false, false
-	for _, scope := range scopes {
-		switch scope {
-		case WorkspaceExport, WorkspaceExportPersonal:
-			export = true
-		case DocsRead, DocsWrite, ChatRead, MailRead, MailWrite, WebhooksManage:
-			content = true
-		}
-	}
-	return len(scopes) > 0 &&
-		!(export && (serviceAccount || len(scopes) > 1)) &&
-		!(serviceAccount && content) &&
-		(!slices.Contains(scopes, TasksImport) || slices.Contains(scopes, TasksWrite))
+	return len(scopes) > 0 && !ManagesWithoutWrite(scopes) && !(serviceAccount && serviceAccountRefused(scopes, true))
 }
 
 // Record is a token as the API lists it (ApiTokenRecord).
@@ -350,15 +339,14 @@ func disableUnusedServiceAccount(ctx context.Context, tx *sql.Tx, workspaceID id
 }
 
 // tokenViewer: false lists and revokes every token of the workspace (a manager), true only the actor's own
-// personal tokens (a member, who can only create a personal export token).
+// personal tokens. Fork: only managers list and revoke tokens (require_manager); there is no personal export
+// token.
 func tokenViewer(actor *policy.Actor) (bool, error) {
 	switch {
 	case actor == nil:
 		return false, ErrNotFound
 	case actor.Can(policy.APITokensManage):
 		return false, nil
-	case actor.Can(policy.WorkspaceExportPersonal):
-		return true, nil
 	}
 	return false, ErrForbidden
 }

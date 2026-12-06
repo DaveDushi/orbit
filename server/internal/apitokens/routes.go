@@ -80,9 +80,10 @@ func (h *routes) create(c *httpx.Ctx) error {
 	}
 	if name == "" || utf8.RuneCountInString(name) > 100 ||
 		(taskScope && !body.AllProjects && len(projectIDs) == 0) ||
-		!ValidCombination(body.Scopes, body.ServiceAccount) {
+		!ValidRequest(body.Scopes, body.ServiceAccount) {
+		// Fork: the Rust fork's rule and text.
 		return httpx.NewError(http.StatusUnprocessableEntity, "invalid_api_token", "Invalid API token",
-			"Token names must contain 1 to 100 characters, at least one scope is required, a task scope needs at least one project or all projects, an export scope must be the only scope of a personal token, and a service account gets task scopes only.")
+			"Token names must contain 1 to 100 characters, at least one scope is required, a task scope needs at least one project or all projects, and a manage scope needs its write scope.")
 	}
 	now := timestamp.Now()
 	var expiresAt *timestamp.Millis
@@ -143,7 +144,7 @@ func problem(err error) error {
 		return notFound()
 	case errors.Is(err, ErrForbidden):
 		return httpx.NewError(http.StatusForbidden, "workspace_action_forbidden", "Workspace action forbidden",
-			"Only workspace owners and administrators may manage API tokens. Other members may create a personal token whose only scope is `workspace:export:personal`.")
+			"Only workspace owners and administrators may manage API tokens.") // Fork: the Rust fork's text.
 	}
 	return httpx.Internal(err)
 }

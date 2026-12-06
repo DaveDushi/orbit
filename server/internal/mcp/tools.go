@@ -13,8 +13,14 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/jsonx"
 )
 
+// Fork: tools.json is the Rust fork's tools/list (all scopes), tools_agent.json the external agents' own tools
+// (agent/external), which only an agent credential lists.
+//
 //go:embed tools.json
 var toolsJSON []byte
+
+//go:embed tools_agent.json
+var agentToolsJSON []byte
 
 // toolDef is one tool of tools.json: its definition as the 0.5.1 server listed it, and the scope it needs (nil: get_me,
 // which every connection may call).
@@ -83,6 +89,30 @@ func withWorkspaceArgument(tool, schema json.RawMessage) json.RawMessage {
 	return append(out, tool[at+len(schema):]...)
 }
 
+// agentDefinitions are the external agents' tools in the order Rust lists them (external::tools):
+// wait_for_messages, get_message_file, send_message, upload_file, set_status.
+var agentDefinitions = loadAgentDefinitions()
+
+func loadAgentDefinitions() []toolDef {
+	var items []json.RawMessage
+	if err := json.Unmarshal(agentToolsJSON, &items); err != nil {
+		panic("mcp: tools_agent.json: " + err.Error())
+	}
+	defs := make([]toolDef, 0, len(items))
+	for _, item := range items {
+		var head struct {
+			Name        string          `json:"name"`
+			InputSchema json.RawMessage `json:"inputSchema"`
+		}
+		if err := json.Unmarshal(item, &head); err != nil {
+			panic("mcp: tools_agent.json: " + err.Error())
+		}
+		defs = append(defs, toolDef{name: head.Name, raw: item, schema: head.InputSchema,
+			wide: withWorkspaceArgument(item, head.InputSchema)})
+	}
+	return defs
+}
+
 func definition(name string) *toolDef {
 	for i := range definitions {
 		if definitions[i].name == name {
@@ -109,11 +139,29 @@ type Tools struct {
 func NewTools(c *calls) *Tools { return &Tools{calls: c} }
 
 // ListTools is list_tools: the tools that some workspace of the connection may call, with the workspace_id
-// argument when it covers several.
+// argument when it covers several. Fork: an external agent's credential lists only the shared tools its card
+// may use (agentAllowed), then its own tools.
 func (t *Tools) ListTools(principals []*apitokens.Principal) []json.RawMessage {
+	var agent *apitokens.AgentLimits
+	for _, p := range principals {
+		if p.Agent != nil {
+			agent = p.Agent
+			break
+		}
+	}
 	out := []json.RawMessage{}
+	add := func(def *toolDef) {
+		if len(principals) > 1 {
+			out = append(out, def.wide)
+		} else {
+			out = append(out, def.raw)
+		}
+	}
 	for i := range definitions {
 		def := &definitions[i]
+		if agent != nil && !agentAllowed(def.name) {
+			continue
+		}
 		allowed := false
 		for _, p := range principals {
 			if def.scope == nil || p.Allows(*def.scope) {
@@ -121,13 +169,29 @@ func (t *Tools) ListTools(principals []*apitokens.Principal) []json.RawMessage {
 				break
 			}
 		}
-		if !allowed {
-			continue
+		if allowed {
+			add(def)
 		}
-		if len(principals) > 1 {
-			out = append(out, def.wide)
-		} else {
-			out = append(out, def.raw)
+	}
+	if agent != nil && t.calls.agents != nil {
+		chatRead := false
+		for _, p := range principals {
+			chatRead = chatRead || p.Allows(apitokens.ChatRead)
+		}
+		for i := range agentDefinitions {
+			def := &agentDefinitions[i]
+			switch def.name {
+			case "wait_for_messages":
+			case "get_message_file":
+				if !chatRead {
+					continue
+				}
+			default:
+				if !agent.ChatWrite {
+					continue
+				}
+			}
+			add(def)
 		}
 	}
 	return out
@@ -136,6 +200,12 @@ func (t *Tools) ListTools(principals []*apitokens.Principal) []json.RawMessage {
 func (t *Tools) Schema(name string) json.RawMessage {
 	if def := definition(name); def != nil {
 		return def.schema
+	}
+	// Fork: get_tool also finds the agents' tools.
+	for i := range agentDefinitions {
+		if agentDefinitions[i].name == name {
+			return agentDefinitions[i].schema
+		}
 	}
 	return nil
 }

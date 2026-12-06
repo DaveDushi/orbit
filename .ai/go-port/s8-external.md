@@ -1,0 +1,77 @@
+# S8 external agents, MCP, tokens (`go-port-s8-external`)
+
+## Step 1 (tool list switch): commit `441a0a611`
+Other areas rebase on this for `mcp/*`:
+- `mcp/tools.json` = the Rust fork's `tools/list` (130 tools, was `tools_fork.json`); `mcp/tools_agent.json` = the 5
+  agent tools (Rust bytes, dumped from `orbit:b1933fe` with an `orb_agent_` token).
+- A handler for a tool that is not in `tools.json` is never reached ("Unknown tool" after the scope check, as Rust).
+- `mcp/fork_agents.go` `pendingTools`: the 9 `drive_*` tools answer "Resource is not available" (Rust without a
+  Drive service). **S5: delete your names from `pendingTools` when you `register` them** (`register` panics on a
+  name that is both). The "every listed tool has a handler" test stays green.
+- `apitokens.AllScopes` = our 10 scopes in our order; upstream-only scopes (mail, import, export) cannot be parsed.
+
+## What is ported (commits `441a0a611` … see `git log go-port..`)
+
+| Part | Go | Notes |
+|---|---|---|
+| Tool list | `mcp/tools.json`, `tools_agent.json`, `tools.go` (agent filter, agent tools last), fork instructions | `tools/list` and `initialize` **byte-equal** Rust vs Go for each of the 10 scopes, all scopes, tasks:write+manage, and an agent token (26/26) |
+| Scopes | `apitokens/scope.go`, `fork_scopes.go`, `store.go`, `routes.go` | our 10 scopes in our order; `manages_without_write`; service account: tasks scopes only (route lets `webhooks:manage` through, repository 404s it, as Rust); list/revoke need `api_tokens.manage` (no personal export token); Rust's 422/403 texts; `Scope.Writes()` |
+| Agent tokens | `agent/external/external.go`, `mcp/mcp.go` | `orb_agent_` on `/mcp` (also on the MCP host), last used / last seen once a minute, card principal (scopes filtered to the 7 agent scopes, `chat:write` flag, card projects the bot sees) |
+| Agent calls | `mcp/calls.go`, `fork_agents.go` | rate limit 600/min, `agent_allowed`, "card does not allow X" refusal, audit `external_agent.write` of agent writes (`{"id"}`, Drive: node_id/parent_id/name) |
+| 5 tools | `agent/external/tools.go`, `files.go` | wait (ack, attempts, files, newest wait wins, 500 ms poll, ctx cancel), send (cards via `chat.ParseExternalAgentBlocks`, files, @channel refusal, 60/min, typing ends), set_status (8 s typing loop, 2 min), upload_file (1 MiB, strict base64), get_message_file (inline images ≤ 3 MiB, text files read like `file_parse` Text, `<orbit-data>` pretty JSON) |
+| `/mcp/files` | `files.go`, `mcp.RegisterAgentFiles` | POST multipart `file` (201), GET with one Range (206), 401/403/404 rules of `agent_of` |
+| Body limits | `mcp.bodyLimit` | 64 KiB; 1.5 MiB for a person with tasks:write/docs:write (not a service account) or an agent with chat:write; 4 large at once; plain 413 |
+| MCP host | `mcp.WithMCPOrigin` | `ORBIT_PUBLIC_MCP_URL` host/origin pass the transport checks; API tokens get 401 there; challenge names the MCP origin |
+| Card checks | `apitokens/fork_agent.go` | `ConversationSQL`, `ConversationAllowed`, `MessageAllowed`, `TeamspaceAllowed`, `TeamspaceProjectAllowed`, `AgentTeamspaces`, `DriveConversationSQL`; MCP chat tools apply them (`list_conversations`, `list_messages`, `get_thread`, `search_messages` with a conversation) |
+| Push | `agent/external/push.go`, `chat/fork_s8_push.go` | loop every 2 s (`m.Service`), claimed tries, 10 s/60 s/5 min, Slack v0 and LogicPair signing, `ORBIT_AGENT_PUSH_ALLOW_LOCAL` (development only, else start refused), newest 20 tries, presence flip |
+| Presence | `agent/external/presence.go` | `online` rules, `OnlineAgents`, `Announce`/`AnnounceProfile` (presence frame), `UsageLimit` for S7 |
+| chat | `chat/fork_s8_agent.go`; **2 lines in `chat/messages.go`** (`SendInput.Blocks`, passed to `insertMessage`, marked `Fork (S8)`) | `SendAsAgent` (publish + push like the send route), `SentFile`, `CheckUI`/`ParseAgentBlocks`/`ParseExternalAgentBlocks`, `SignalTyping`, `Uploads()`. S4: please keep the two lines when you edit `messages.go` |
+| Tests | `publicapi/mail_test.go`: 3 mail tests skipped (`Fork:` no mail scopes) | |
+
+## Scenario results
+
+Base: `server/tools/diffharness/scenarios/fork-s8-prep.sh RUST_BIN` (dev seed + `fork-s8-seed.py` through the Rust
+fork + `fork-s8-tokens.py`). Replay:
+`ORBIT_ENV=development ORBIT_APP_KEY=… ORBIT_AGENT_URL=… ORBIT_AGENT_SECRET=… ORBIT_AGENT_PUSH_ALLOW_LOCAL=1 diffh replay
+--env-port 0 --snapshot /tmp/s8/s8base/orbit.sqlite --attachments /tmp/s8/s8base/att $(cat /tmp/s8/s8base/vars)
+--config scenarios/fork-s8-config.json scenarios/fork-s8-agents.json` (helper: `/root/ops/go-port/s8-scripts/replay.sh`).
+
+| Run | Result |
+|---|---|
+| `tools/list` + `initialize`, 17 credentials: 12 API tokens (each scope, all, tasks:write+manage) and 5 agent cards (all scopes; tasks:read only; default; 2 push agents) (`scenarios/fork-s8-tools-eq.py`) | Rust vs Go **byte-equal**, 0 differences |
+| `fork-s8-agents.json` (102 steps) Rust vs Rust | 0 steps differ (DB: only the file-preview job timing, ignored in the config) |
+| `fork-s8-agents.json` Rust vs Go | every step equal except the CSP header (S2) and 11 steps owned by other areas: GET `/mcp/files` text file headers (S2: fork `download_metadata` = stored type, inline only images; Go serves `text/plain; charset=utf-8` inline), POST `/mcp/files` CSV `mime_type` (S2: fork `detect_media_type` knows CSV), `list_tasks` extra fields `completed_at`/`creator_id`/`creator_service_account`/`external_id` (S4 token API shape), chat attachments without `drive_node_id`/`preview` (S4/S5), live_events `hidden` in state frames (S4) |
+| `fork-s8-push-compare.py` (receiver 200, then 500) | **0 differences**: bodies byte-equal, header names equal, Slack and LogicPair signatures verify on both, DB push state equal |
+| MCP host (`ORBIT_PUBLIC_MCP_URL`): agent token, API token, other host, `/mcp/files` | statuses equal; challenge text now equal too |
+
+## Tests
+`go test` of `agent/external` (runtime, event ids, allow-local, presence rules and credential expiry, usage limits,
+text parts, `<orbit-data>`, ranges, agent token auth matrix, upload limits), `mcp` (scope matrix, agent card listing,
+body limits), `apitokens` (scope order, manage/service-account rules, allows): green on SQLite and Postgres. `chat`,
+`tokenapi`, `publicapi`, `oauth`, `app` green (SQLite; chat and tokenapi also Postgres). `go build ./server/...` clean.
+
+## Left (S8)
+- Agent card REST routes (`POST …/agents/external`, `PATCH …/agents/{id}/external`, tokens create/revoke, connection
+  disconnect, `GET/POST …/push-secret[/rotate]`) and the card view (`ExternalView`, deliveries, push state): not in
+  our OpenAPI contract; they build on S7's `profiles` (manager check, bot user + handle, channels, access). Port
+  them with or after S7's profiles router (`checked_scopes`, `checked_push_url`, `set_push_*`, `create_token` are
+  small).
+- OAuth "as agent" (consent page, `oauth_grants.agent_profile_id`): S6's `oauth`; use `external.Service.Principal`.
+- `get_message_file` for PDF/Docx/sheets needs S5's file reader (`external.Service.Reader`); text files work now.
+
+## Needs from other areas
+- **S4 (security, before cutover):** apply the card in the token API, as Rust does: docs (`get_doc`, `list_docs`,
+  `search_docs`, doc writes, doc actions, databases: `TeamspaceAllowed`/`AgentTeamspaces`, Rust `token_api.rs`
+  1463–1670, `token_api/doc_actions.rs`, `token_api/databases.rs`), and the SQL card filter of `search_messages`
+  (`chat.SearchInput` + `limits.ConversationSQL("c")`, Rust `repositories/chat/search.rs:162`). Until then an agent
+  token on Go reads docs its bot user sees outside its card. Helpers are in `apitokens/fork_agent.go`.
+- **S4:** live socket hello frame lists `external.OnlineAgents` (Rust `live/socket.rs:248`; use a hook var to avoid the
+  `live → agent/external → chat → live` cycle); `require_dm_agents_usable` in DM sends.
+- **S5:** `drive_*` handlers (delete from `pendingTools`), `DriveConversationSQL` in Drive reads, the file reader for
+  `get_message_file` (`external.FileReader`), chat attachment `drive_node_id`/`preview`.
+- **S2:** fork `download_metadata` (stored type, inline only safe images) and CSV detection (`detect_media_type`).
+- **S6:** OAuth second issuer: resource metadata and token audience per face (`authenticate_request`), grants "as
+  agent" → `external.Service.Principal(profile, grant)`.
+- **S7:** `agent_inputs` recording on chat sends (`inputs::record`) — without it Go makes no new events for
+  `wait_for_messages`; hooks `external.Hooks` (`StartQueuedTaskRuns`, `ThreadReported`, `RefuseMention`); the
+  sidecar health route uses `external.UsageLimit` + `Announce`; unify `agent_profiles` reads with your profiles code.
