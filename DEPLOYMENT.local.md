@@ -286,6 +286,76 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 6, 2026 upgrade: "Who can use this agent" access list for internal and external agents (1 migration)
+
+`main` from `91a9a808` (tag `pre-agent-access-merge`; production `b8e6e32f` + 2 docs commits) to `c9615ba7` (standing approval of
+2026-12-04; coordinator Jean a249c63d). `agent-access-list` (`5bb398f0`, 1 commit) merged `--no-ff` as `fc242f18` (no conflicts).
+Then `c9615ba7`: What's new `## 2026-12-06` (1 line: Settings → Agentic → Agents, choose who can use each agent; 8 entries kept) and
+`bun.lock` (it lacked `@orbit/database` in the mobile workspace; `bun install` added it, no package changes). Feature: on each agent's
+card (internal and external, not the default agent) "Who can use this agent": Everyone in the workspace / Only selected people; the
+server refuses DMs, mentions, the inputs queue, task assign/comment runs, routines and card clicks for people not on the list;
+members API flag `agent_unavailable`; web and iPhone UI (the iPhone part comes with its next build). Migration (SQLite + Postgres)
+`20261206073755_agent_access_list`: `agent_profiles.selected_users_only` (0 = Everyone) + table `agent_profile_users`. Sidecar: `src`
+only (whats-new.md), no `npm ci`. No env, nginx or gateway change. Donna's About Orbit text does not yet describe the access list.
+
+Checks on the merged main: web `tsc -b` + build ok, lint 0 errors (61 warnings), `bun test src` 1858 pass / 3 fail (the 2 known
+TaskList bulk tests, and `TaskTextFields` under load: 6/6 alone); mobile `tsc` ok, `bun test src` 416 pass / 0 fail, iOS `expo export`
+ok (private `TMPDIR`); `packages/api` tsc ok, 83 pass; `apps/agent` tsc ok, `node --test` (Node 24) 131 pass / 0 fail / 40 skipped.
+Server, 14 suites of `it` (agent_profiles, agent_task_runs, external_agents, agent_api, chat_api, chat_live, scheduled_api,
+routine_scripts, guest_access, private_projects, public_api, workspace_roles_api, openapi_contract, member_suspension): SQLite 231
+passed / 0 failed / 1 ignored; Postgres the same (my 41 `orbit_t_*` databases dropped after; 27 older ones of other runs kept); lib
+tests platform 70 + server 404 passed / 1 ignored. Clippy `-p orbit-server --all-targets`: 0 errors, 21 warnings (lib 18, `it` 2, lib
+test 1); none in the branch's lines (`git blame`: older commits); not fixed. `target/` deleted. Logs: `/root/ops/agent-access/`.
+
+Deploy id `20261206T085900Z-3389696` (taken before the merge; keep-alive loop). `orbit:c9615ba` (image id
+`sha256:5d4563ef5b97027a1c74cd2d2949d644f16268ef5b04dcbe6301206a54fa81cb`, label = the full commit): `cargo chef cook` layer CACHED,
+Orbit crates 18 min 34 s, web 2.6 min, ~19 min in all. `deploy/smoke.sh` passed. Hot dry run on a copy (`/root/ops/agent-access/dryrun.sh`;
+netns, S3 cleared, copy deleted after): source schema 20261204090642 (146 rows), 211 tables, 32,535 rows, 9 agents (5 external, 1
+deleted), 26 MB; applied 1 then 0 (0.04 s with binary start; the migration alone with the `sqlite3` CLI 0.017 s), schema
+20261206073755 (147 rows), 1 new table (0 rows), **agents Everyone: 9 of 9**, every other schema object, the counts of all other tables
+and the old checksums unchanged, integrity_check ok, 0 foreign-key rows, the new binary serves (0 errors). Rollback rehearsal with one
+agent on Only selected people and one people row: b8e6e32 refuses (exit 1), `rollback-schema.sql` (`.bail on`; 0.04 s), schema equal
+to the source, counts unchanged, b8e6e32 migrates 0 and serves, migrate again equal. The stopped dry run in the switch window gave the
+same results (0.04 s; CLI 0.020 s; rollback 0.04 s; 9 of 9 Everyone).
+
+Switch (`/root/ops/agent-access/switch.sh c9615ba`): stop 10:03:39 UTC (the stop took 20 s); snapshot
+`01a24acf-73d8-7308-9653-f3f416d1382e` with `/usr/local/bin/orbit-b8e6e32`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-c9615ba.sqlite`; stopped dry run passed; sidecar data
+`/var/backups/orbit-agent/orbit-agent-before-c9615ba.tgz` (with `pi.sqlite`), old code `/opt/orbit-agent.before-c9615ba`; ready
+10:04:33 (54 s down). Sandbox egress proxy: new binary copied, restarted. `vm-health.conf`: `PROD_TAG=c9615ba`,
+`ROLLBACK_TAG=b8e6e32`, `ROLLBACK_BACKUP=01a24acf-…`.
+
+Verified: `orbit`, `orbit-agent`, nginx, sandbox egress, `jean-bridge` active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `c9615ba7…`; installed binary = `orbit-c9615ba` =
+proxy copy = the image's `/orbit`; `/opt/orbit-agent/src` = `main`; schema 20261206073755 (147 rows), quick_check ok, 9 agents with
+`selected_users_only` 0, `agent_profile_users` 0 rows; sidecar `/health` ok (`mock: false`). Journal since 10:04: 0 errors, only the
+known startup WARN lines. Jean bridge: 3 "orbit wait failed: ECONNREFUSED" lines in the window (10:03:59-10:04:29), none after; a
+new connection to 127.0.0.1:8080 (long poll) from 10:04:44. **Signed in as David Dusi** (temporary session row inserted live, socat TLS
+hop on 127.0.0.1:8443, read-only Playwright `ui-check.ts`, every API write aborted (`tasks/query` and a mark-read, both by the app),
+`POST /auth/logout` 204, session revoked, token, pem and socat removed): revision ok; `GET members` 200, 14 rows, all
+`agent_unavailable: false`; Settings → Agentic → Agents: Jean's card says "Everyone can use it", its Edit dialog shows "Who can use
+this agent" with "Everyone in the workspace" pressed (Escape, nothing saved); David's DMs with Jean and Arthur open, `GET messages` 200,
+the composer shows, no "agent unavailable" notice (no message sent). 0 console errors besides the 2 aborted writes. Screenshots:
+`/root/.local/share/com.jean.desktop/pasted-images/agent-access-deploy/`. `vm-health`: nginx WARN = the switch window (33
+connection-refused lines 10:03:48-10:04:32, 0 other lines, 0 5xx), the known `r2-backup` FAIL, `script-login` = the temporary session
+(revoked), `git-owner` = older root files in `.git` (mine chowned back). Not done: an agent set to Only selected people on production
+(a write; checked on the copy and in the tests), the iPhone app (comes with its next build).
+
+Rollback to `b8e6e32` (schema step first: b8e6e32 refuses unknown migrations; lost: every agent's access list, so all agents are open
+to everyone in their workspace again):
+
+```sh
+sudo bash /root/ops/agent-access/rollback.sh c9615ba
+# = stop orbit-agent orbit; .backup to /var/backups/orbit/pre-migration/orbit-before-rollback-to-b8e6e32.sqlite;
+#   cat /root/ops/agent-access/rollback-schema.sql | sudo -u orbit sqlite3 /var/lib/orbit/orbit.sqlite; then:
+install -m 755 /usr/local/bin/orbit-b8e6e32 /usr/local/bin/orbit
+# also the proxy copy, /opt/orbit-agent.before-c9615ba back (pi.sqlite needs no change); start orbit, orbit-agent;
+#   restart orbit-sandbox-egress; vm-health.conf.before-c9615ba back
+# Only for a data problem (work after 10:03 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then the binary and sidecar lines.
+# Sidecar data, only if needed: sudo rm -rf /var/lib/orbit-agent && sudo tar -C /var/lib -xzf /var/backups/orbit-agent/orbit-agent-before-c9615ba.tgz
+```
+
 ### December 4, 2026 iPhone build 24: API & MCP page, task fields, webhooks, time tracking, workspace switch and upload fixes (TestFlight internal; server b8e6e32)
 
 Built from `main` at `edd8b0f0` (= the b8e6e32 deployment below plus its record commit, docs only) after that deploy was
