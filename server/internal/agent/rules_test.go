@@ -4,6 +4,8 @@ package agent
 
 import (
 	"net/http"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -220,5 +222,26 @@ func TestNamesAndInstructions(t *testing.T) {
 func TestMonthIsUTC(t *testing.T) {
 	if month(1_798_761_599_999) != "2026-12" || month(1_798_761_600_000) != "2027-01" {
 		t.Fatal(month(1_798_761_600_000))
+	}
+}
+
+// The Go tool catalog is Rust's TOOL_CATALOG (apps/agent/test/profiles.test.ts checks Rust's against the sidecar).
+func TestTheToolCatalogIsRusts(t *testing.T) {
+	source, err := os.ReadFile("../../../apps/server/src/agent/profiles.rs")
+	if err != nil {
+		t.Skip("the Rust server is gone: apps/agent/test/profiles.test.ts must read profiles_core.go now")
+	}
+	text := string(source)
+	start := strings.Index(text, "pub const TOOL_CATALOG")
+	catalog := text[start : start+strings.Index(text[start:], "];")]
+	entries := regexp.MustCompile(`\("([a-z_]+)", "([^"]+)", (true|false)\)`).FindAllStringSubmatch(catalog, -1)
+	if len(entries) != len(ToolCatalog) {
+		t.Fatalf("Rust has %d tools, Go %d", len(entries), len(ToolCatalog))
+	}
+	for i, entry := range entries {
+		want := ToolEntry{entry[1], entry[2], entry[3] == "true"}
+		if ToolCatalog[i] != want {
+			t.Errorf("tool %d: Go %v, Rust %v", i, ToolCatalog[i], want)
+		}
 	}
 }

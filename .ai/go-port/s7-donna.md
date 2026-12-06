@@ -23,6 +23,19 @@ Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/age
 | Agent file upload `POST /api/internal/agent/files` | `agent/routes.go` + `chat.AgentChat.UploadAgentFile` | `routes.rs` upload_file | — |
 | Profile rules used everywhere: tool catalog (66), `route_need`, `may_use`, `usable_agents`, `allowed_in`, `unusable_agent_sql` | `agent/profiles_core.go`; hooks `AgentMayUse`, `AgentUnusableSQL` | `profiles.rs` (first half) | rule tests |
 
+## Checks run (2026-12-06)
+
+- `go test ./server/internal/agent/` (rules, memory tree, tool catalog = Rust `TOOL_CATALOG`, HTTP flow) green on
+  SQLite and Postgres; `databases` green on both; `app` (openapi + wiring) green; `go build ./server/...`, `go vet`
+  of the touched packages and `gofmt -l server` clean.
+- Live A/B smoke, fresh DBs, development, `ORBIT_AGENT_URL` set, no sidecar, no model: Go (`:4785`) and Rust
+  b1933fe (`/tmp/s8/rust-orbit`, `:4787`) give the same answers for `GET /api/internal/agent/inputs?wait=0` (bot
+  made at startup; same fields and values, Rust sorts keys), a wrong secret (401, same problem), `GET /api/v1/agent`
+  without a session (401) and an unknown `orbit-agent.` token (401 "The agent session is not valid.").
+- Not run yet: a recorded sidecar scenario (`diffh record`): it needs S4's `RecordAgentInput` call, else no person
+  message reaches the queue. `apps/agent` tests use a fake Orbit in Node, so they do not exercise Go; at the cutover
+  `apps/agent/test/profiles.test.ts` must read `server/internal/agent/profiles_core.go` instead of `profiles.rs`.
+
 ## Needs from other areas
 
 ### S4 (chat, tasks, workspaces) — exact call sites
@@ -62,7 +75,9 @@ Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/age
 
 ## Left (in order)
 
-1. Profiles routes (`/agents` list/create/update/delete, default agent card, avatars, channels, access lists,
+1. Profiles routes (`GET/POST /agents`, `PATCH /agents/default`, `PUT/DELETE /agents/default/avatar`,
+   `PATCH/DELETE /agents/{id}`, `PUT/DELETE /agents/{id}/avatar`; needs S8's external agent view for `kind=external`
+  ) — details: (`/agents` list/create/update/delete, default agent card, avatars, channels, access lists,
    integrations per agent) — `profiles.rs` second half.
 2. Integrations + MCP OAuth + outbound + oauth token cache + GraphQL + Shopify + jobs + trash + drive tools
    (`integrations.rs`, `mcp_oauth.rs`, `outbound.rs`, `oauth.rs`, `graphql.rs`, `shopify.rs`, `jobs.rs`, `trash.rs`,
