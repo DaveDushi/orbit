@@ -14,7 +14,7 @@ import (
 // The mail routes (D7a) and the jobs of the mail store: ingest, send sweep, send policy, purge. The store and the
 // transport parts come from D7b's MailTransport, so both mounts share them.
 func init() {
-	register(func(m *Mount) error {
+	registerUpstreamOnly(func(m *Mount) error { // Fork: off (fork_upstream_only.go).
 		t, err := MailTransport(m)
 		if err != nil {
 			return err

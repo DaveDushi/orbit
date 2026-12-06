@@ -1,0 +1,1 @@
+50980a4aad8f feat(db): Go schema bridge (S0): upstream's tables and columns in the Rust fork

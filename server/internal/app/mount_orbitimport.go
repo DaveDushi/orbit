@@ -18,7 +18,7 @@ import (
 const orbitImportMaxArchiveBytes uint64 = 5 * 1024 * 1024 * 1024
 
 func init() {
-	register(func(m *Mount) error {
+	registerUpstreamOnly(func(m *Mount) error { // Fork: off (fork_upstream_only.go).
 		var appKey *[32]byte
 		if m.Config.AppKey != nil {
 			appKey = (*[32]byte)(m.Config.AppKey)

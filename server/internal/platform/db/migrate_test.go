@@ -25,7 +25,7 @@ func TestEmbeddedCatalogFollowsTheRules(t *testing.T) {
 			destructive[m.Version] = true
 		}
 	}
-	if !destructive[21] || !destructive[66] {
+	if !destructive[21] || !destructive[76] { // Fork: our destructive ones are 0021 and 0076.
 		t.Fatalf("the .destructive suffix is lost: %v", destructive)
 	}
 }
@@ -54,8 +54,8 @@ func TestCatalogRules(t *testing.T) {
 		edit func(fstest.MapFS)
 		want string
 	}{
-		"a new 4-digit version": {func(f fstest.MapFS) { f["0100_late.sql"] = file("") },
-			"migration 0100_late.sql: a new migration needs a UTC timestamp version"},
+		"a new 4-digit version": {func(f fstest.MapFS) { f["0101_late.sql"] = file("") }, // Fork: 0100 is ours.
+			"migration 0101_late.sql: a new migration needs a UTC timestamp version"},
 		"a short timestamp": {func(f fstest.MapFS) { f["2026120110294_x.sql"] = file("") },
 			"needs a UTC timestamp version"},
 		"no name": {func(f fstest.MapFS) { f["0002.sql"] = file("") },

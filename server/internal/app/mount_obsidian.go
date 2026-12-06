@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	register(func(m *Mount) error {
+	registerUpstreamOnly(func(m *Mount) error { // Fork: off (fork_upstream_only.go).
 		service := obsidian.NewObsidianImportService(m.DB, pagefiles.NewStore(m.DB, m.Uploads),
 			m.ObjectStorage.Storage(), m.Config.Data.Backups, obsidian.ObsidianImportSettings{
 				MaxArchiveBytes: m.Config.Uploads.MaxRequestBytes,

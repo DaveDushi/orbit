@@ -28,7 +28,8 @@ const (
 type NotificationView struct {
 	ID                 id.ID             `json:"id"`
 	Kind               string            `json:"kind"`
-	ActorUserID        id.ID             `json:"actor_user_id"`
+	ActorUserID        *id.ID            `json:"actor_user_id"` // Fork: nil without an Orbit actor.
+	ActorGithubLogin   *string           `json:"actor_github_login"`
 	TaskID             *id.ID            `json:"task_id"`
 	CommentID          *id.ID            `json:"comment_id"`
 	PageID             *id.ID            `json:"page_id"`
@@ -47,7 +48,7 @@ type NotificationView struct {
 }
 
 func newNotificationView(n tasks.NotificationRecord) NotificationView {
-	return NotificationView{ID: n.ID, Kind: n.Kind, ActorUserID: n.ActorUserID, TaskID: n.TaskID, CommentID: n.CommentID,
+	return NotificationView{ID: n.ID, Kind: n.Kind, ActorUserID: n.ActorUserID, ActorGithubLogin: n.ActorGithubLogin, TaskID: n.TaskID, CommentID: n.CommentID,
 		PageID: n.PageID, PageThreadID: n.PageThreadID, PageCommentID: n.PageCommentID,
 		ChatConversationID: n.ChatConversationID, ChatMessageID: n.ChatMessageID, ImportSource: n.ImportSource,
 		ImportStatus: n.ImportStatus, GithubRepository: n.GithubRepository, GithubPullNumber: n.GithubPullNumber,
@@ -301,7 +302,8 @@ func (a *Authorized) visibleTargets(ctx context.Context, targets []target) ([]bo
 	for _, t := range targets {
 		visible := false
 		switch t.kind {
-		case "task_assigned", "comment_mentioned", "description_mentioned":
+		case "task_assigned", "comment_mentioned", "description_mentioned",
+			"task_commented", "task_status_changed": // Fork: notices of followed tasks.
 			if t.taskID != nil {
 				project, ok := taskProjects[*t.taskID]
 				visible = ok && a.approved(project)

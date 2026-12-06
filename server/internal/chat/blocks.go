@@ -280,6 +280,8 @@ func (block MessageBlock) MarshalJSON() ([]byte, error) {
 		}{"rich_text", nonNil(value.Elements)})
 	case AttachmentBlock:
 		return withTag("attachment", value)
+	case UiBlock:
+		return value.marshal() // Fork.
 	default:
 		return nil, fmt.Errorf("message block %T has no JSON form", block.Value)
 	}
@@ -1777,7 +1779,8 @@ func validIPv6(text string) bool {
 
 func decodeMessageBlock(value any) (MessageBlock, error) {
 	variant, content, err := decodeTag(value, "internally tagged enum MessageBlock",
-		[]string{"header", "section", "actions", "context", "image", "divider", "markdown", "rich_text", "attachment"})
+		[]string{"header", "section", "actions", "context", "image", "divider", "markdown", "rich_text", "attachment",
+			"ui"}) // Fork: "ui" (fork_ui.go).
 	if err != nil {
 		return MessageBlock{}, err
 	}
@@ -1837,6 +1840,8 @@ func decodeMessageBlock(value any) (MessageBlock, error) {
 			{"elements", false, func(v any) (err error) { block.Elements, err = decodeSeq(v, decodeRichElement); return }},
 		})
 		return MessageBlock{block}, err
+	case 9:
+		return decodeUiBlock(content) // Fork.
 	default:
 		block, err := decodeAttachment(content)
 		return MessageBlock{block}, err

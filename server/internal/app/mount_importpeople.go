@@ -7,7 +7,7 @@ import (
 )
 
 func init() {
-	register(func(m *Mount) error {
+	registerUpstreamOnly(func(m *Mount) error { // Fork: off (fork_upstream_only.go).
 		importpeople.Register(m.Router, m.Auth, m.DB)
 		// The backfill starts with the server, which does not wait for it.
 		m.Background("import people backfill", func(ctx context.Context) error {

@@ -31,14 +31,19 @@ var shrinking = make(chan struct{}, 2)
 
 // BlobReferenceCount counts the references to one blob (bind its id twice): task/comment attachments, docs page
 // files, chat files, profile pictures, project icons, custom emoji, stickers, received mail and the files of
-// outgoing mail. The second parameter is used for all of the newer tables.
+// outgoing mail. The second parameter is used for all of the newer tables. Fork: also old docs page file versions,
+// workspace logos and the files that file previews made (Rust BLOB_REFERENCE_COUNT); without them reconcile deletes
+// those blobs.
 const BlobReferenceCount = "SELECT (SELECT COUNT(*) FROM attachment_references WHERE blob_id = $1) " +
 	"+ (SELECT COUNT(*) FROM page_files WHERE blob_id = $2) " +
+	"+ (SELECT COUNT(*) FROM page_file_versions WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM chat_message_files WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM user_avatars WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM project_icons WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM custom_emoji WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM custom_stickers WHERE blob_id = $2) " +
+	"+ (SELECT COUNT(*) FROM workspace_logos WHERE blob_id = $2) " +
+	"+ (SELECT COUNT(*) FROM file_preview_outputs WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM mail_receipts WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM mail_file_links WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM mail_draft_files WHERE blob_id = $2)"
@@ -47,6 +52,7 @@ const BlobReferenceCount = "SELECT (SELECT COUNT(*) FROM attachment_references W
 var blobReferenceTables = [...]string{
 	"attachment_references", "page_files", "chat_message_files", "user_avatars", "project_icons",
 	"custom_emoji", "custom_stickers", "mail_receipts", "mail_file_links", "mail_draft_files",
+	"page_file_versions", "workspace_logos", "file_preview_outputs", // Fork.
 }
 
 // InlineImageTypes are raster image types that are served inline. Video, audio and plain text are inline too
@@ -723,6 +729,7 @@ func (s *UploadService) DeleteBlob(ctx context.Context, workspaceID, blobID id.I
 	result, err := tx.ExecContext(ctx, "UPDATE attachment_blobs SET deleted_at = $1, sha256 = $2, storage_key = $2 "+
 		"WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL "+
 		"AND NOT EXISTS (SELECT 1 FROM user_avatars WHERE blob_id = $3) "+
+		"AND NOT EXISTS (SELECT 1 FROM workspace_logos WHERE blob_id = $3) "+ // Fork.
 		"AND NOT EXISTS (SELECT 1 FROM project_icons WHERE blob_id = $3) "+
 		"AND NOT EXISTS (SELECT 1 FROM custom_emoji WHERE blob_id = $3) "+
 		"AND NOT EXISTS (SELECT 1 FROM custom_stickers WHERE blob_id = $3)",

@@ -198,9 +198,13 @@ type NotificationRecord struct {
 	ID              id.ID `json:"id"`
 	WorkspaceID     id.ID `json:"workspace_id"`
 	RecipientUserID id.ID `json:"recipient_user_id"`
-	ActorUserID     id.ID `json:"actor_user_id"`
+	// Fork: nil for a notice without an Orbit actor (support mail, GitHub comment sync); then ActorGithubLogin may
+	// name the GitHub author.
+	ActorUserID      *id.ID  `json:"actor_user_id"`
+	ActorGithubLogin *string `json:"actor_github_login"`
 	// task_assigned, comment_mentioned, description_mentioned, page_comment_mentioned, page_mentioned,
-	// chat_mentioned, import_finished, chat_reported, github_review_requested, github_review, github_merged.
+	// chat_mentioned, import_finished, chat_reported, github_review_requested, github_review, github_merged;
+	// fork: task_commented, task_status_changed.
 	Kind               string            `json:"kind"`
 	TaskID             *id.ID            `json:"task_id"`
 	CommentID          *id.ID            `json:"comment_id"`

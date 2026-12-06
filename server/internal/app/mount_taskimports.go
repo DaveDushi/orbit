@@ -22,7 +22,7 @@ import (
 )
 
 func init() {
-	register(func(m *Mount) error {
+	registerUpstreamOnly(func(m *Mount) error { // Fork: off (fork_upstream_only.go).
 		notices := importnotice.New(m.DB, mailer.New(m.DB, m.Config.AppKey, m.Config.HTTP.PublicOrigin,
 			m.Config.Instance.SMTP))
 		// D9a's importers (Notion, Obsidian) tell the notices through the hook.

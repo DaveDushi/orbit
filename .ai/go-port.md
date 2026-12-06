@@ -60,15 +60,15 @@ git diff 2de83b163 upstream/main -- server go.mod go.sum apps/web/embed.go apps/
 
 | Step | Work | Sessions | Status |
 |---|---|---|---|
-| S0 | Schema bridge in the Rust fork (branch `go-schema-bridge`): upstream's missing tables/columns, `users.pronouns`, `member_project_grants.workspace_id` fill rule, `notifications.github_actor_login` | 2 | **done** 2026-12-06 (`50980a4aa`, merged into go-port; notes below "S0 schema bridge"); not deployed yet |
-| S1 | Go server on the branch, our migrations, fork `ORBIT_*` settings, web dist + `orbit-build.json` revision, start on fresh DB and prod copy | 2 | **done 2026-12-06** except the clean start without a bridge (needs S0) |
+| S0 | Schema bridge in the Rust fork (branch `go-schema-bridge`): upstream's missing tables/columns, `users.pronouns`, `member_project_grants.workspace_id` fill rule, `notifications.github_actor_login` | 2 | **done** 2026-12-06 (`50980a4aa`, merged into go-port and into `main` as `b1933fe80`; its deploy image was building on 2026-12-06 20:30 UTC); notes below "S0 schema bridge" |
+| S1 | Go server on the branch, our migrations, fork `ORBIT_*` settings, web dist + `orbit-build.json` revision, start on fresh DB and prod copy | 2 | **done 2026-12-06** (S1 + S1b, see "S1b results") |
 | S2 | Platform deltas (F11): S3/tiered storage parity on our settings, log path redaction, rate limits, security/frame headers, update check off | 2 | open |
 | S3 | Push (F8): `push_devices`, `/push/devices`, `/push/badge`, APNs sandbox (`APNSConfig.Sandbox` is parsed) | 2 | open |
 | S4 | Shared-code deltas (F12, F10) and the fork edits of ported features | 4–5 | open |
 | S5 | Drive family (F5) | 5–6 | open |
 | S6 | Support desk (F6), Apps + OIDC + app host sign-in (F7), GitHub sync + label rules (F9) | 4–5 | open |
 | S7 | Donna core (F1), sandbox/egress (F2), routines (F4) | 9–12 | open |
-| S8 | External agents (F3) + fork MCP `tools.json` (dump the fork's `tools/list`) | 2 | open |
+| S8 | External agents (F3) + fork MCP `tools.json` (the fork's `tools/list` is dumped: `server/internal/mcp/tools_fork.json`) | 2 | open |
 | S9 | Tests: harness Rust fork vs Go fork, `routes`, MCP sweep, `apps/agent` tests against Go, web e2e, iPhone on a test instance, Jean bridge live check | 4–5 | open |
 | S10 | Soak 1 week on nightly prod copies, then cutover (`Dockerfile.go` → `Dockerfile`, remove Rust) | 1 week + 2 | open |
 
@@ -119,6 +119,14 @@ tests, decide in S2), `ORBIT_MAIL_*`, `ORBIT_SMTP_*`/`ORBIT_S3_*` env layer, `OR
 - `server/internal/platform/db/migrate.go`: `lastSequentialVersion = 100` (our 4-digit numbers end at `0100`).
 - `server/cmd/orbit/main.go`: `version = "0.1.0"` (Cargo.toml version, recorded in `schema_migrations`), new
   `revision` (ldflags); `serve.go`, `internal/app/app.go`, `internal/webapp/webapp.go`: revision check.
+- S1b: `platform/files/upload.go` (blob references: `page_file_versions`, `workspace_logos`, `file_preview_outputs`;
+  admin delete spares workspace logos), `tasks/records.go` + `tasks/social_notifications.go` +
+  `tokenapi/notifications.go` (nullable `actor_user_id`, `actor_github_login`, fork kinds `task_commented` /
+  `task_status_changed`), `chat/blocks.go` + new `chat/fork_ui.go` (the agent's `ui` card block: stored, read,
+  written; checks and clicks are S7/S8), new `app/fork_upstream_only.go` + `registerUpstreamOnly` in 7 mount files +
+  `production.go` + `mount_publicapi_mail.go` (mail, importers, import people, custom pages off; no `mail.*`
+  schedules), new `apitokens/fork_scopes.go` (scope constants only), `app/openapi_test.go` (per-area
+  `openapi_pending_<area>.txt`, `openapi_extra.txt`), new `mcp/tools_fork.json` (reference, not embedded).
 - `Dockerfile.go` (not built yet): fork web stage (`apps/agent/src/ui-catalog.ts`, `ORBIT_BUILD_REVISION`), revision
   ldflag. `scripts/go-port-ledger`: fork base and ledger.
 
@@ -177,14 +185,207 @@ Run Rust against Rust first (`--b-bin` = Rust) so a scenario is known clean.
 
 ## Ported twice (features on `main` during the port)
 
-None yet (`scripts/go-port-ledger`: open 0 on 2026-12-06).
+| Rust commit on `main` | Go side |
+|---|---|
+| `50980a4aa` S0 schema bridge (Rust: GitHub notices write `github_actor_login`, blob reconcile counts `mail_*`) | merged into go-port; Go already writes `github_actor_login` and counts `mail_*`; fork blob tables added in S1b. Ledger: done. |
 
-## Open items
+## S1b results (2026-12-06)
 
-- After S0: rerun the S1 starts without the scratch bridge; run `go test ./server/...` once for a baseline.
+@@RESULTS@@
+
+## Parallel work (from S1b on)
+
+Seven area branches run at the same time, each off `go-port` (create the branch from `go-port` HEAD, not from
+`main`). A merge session merges them back into `go-port` one by one (build + `go test ./server/...` + harness after
+each). The plan stays in this file; an area writes its notes to `.ai/go-port/<area>.md` (its own file), never to this
+file. The merge session folds those notes in here.
+
+### Ownership map (who may edit which existing file)
+
+An area edits **existing** files only in the packages it owns. In any other package it may only **add new files**
+named `fork_<area>_*.go` (for example `server/internal/chat/fork_s5_drive_files.go`) and register them through its
+own mount file. A needed change in a file someone else owns goes to the owner as a note in your `.ai/go-port/<area>.md`
+("needs from S4: …"), not into the file.
+
+| Area (branch) | Owns (existing files it may edit) | Adds | Never edits |
+|---|---|---|---|
+| S2 platform (`go-port-s2-platform`) | `platform/*` (incl. `files`, `objectstorage`, `config`, `backup`, `jobs`), `httpx`, `webapp`, `workspacestorage`, `admin`, `cmd/orbit/*`, `app/app.go`, `app/mount.go`, `app/production.go`, `app/health.go`, `app/fork_upstream_only.go`, `app/*_test.go` | `app/mount_s2_*.go`, `hooks/zz_s2.go` | other domains |
+| S3 push (`go-port-s3-push`) | `push/*`, `app/mount_push.go` | new files as needed | `tasks` (notification rows), `chat` |
+| S4 shared (`go-port-s4-shared`) | `tasks`, `workspaces`, `pages`, `pagecomments`, `chat` (all files except `files.go`, `routes_files.go`), `tokenapi`, `publicapi`, `identity`, `access`, `views`, `webhooks`, `teamspaces`, `realtime`, `live`, `collab`, `notion`, `attachments`, `audit`, `session`, `app/openapi_extra.txt` | `improvements`, `homelayout` (new), `mcp/fork_s4_*.go`, `app/mount_s4_*.go`, `hooks/zz_s4.go` | `databases`, `pagefiles`, `push`, `github`, `oauth`, `mcp` core |
+| S5 drive (`go-port-s5-drive`) | `pagefiles`, `chat/files.go`, `chat/routes_files.go`, `imageproxy`, `linkpreview` | `drive`, `previews`, `fileparse`, `xlsxpatch` (new), `chat/fork_s5_*.go`, `tokenapi/fork_s5_*.go`, `mcp/fork_s5_drive_tools.go`, `cmd/orbit/fork_drive.go`, `app/mount_s5_*.go`, `hooks/zz_s5.go` | `platform/files` (ask S2), `mcp` core |
+| S6 support/apps/github (`go-port-s6-support-apps-github`) | `github`, `oauth`, `integrations`, `smtpclient`, `mailer` | `support`, `apps`, `appsoidc`, `labelrules` (new), `tasks/fork_s6_*.go`, `app/mount_s6_*.go`, `hooks/zz_s6.go` | `push`, `mcp` core |
+| S7 Donna (`go-port-s7-donna`) | `databases` | `agent/…` (core, sandbox, egress, integrations, skills, memory), `scheduled` (new), `chat/fork_s7_*.go`, `app/mount_s7_*.go`, `hooks/zz_s7.go`, `cmd/orbit/fork_s7_*.go` | `agent/external` (S8), `mcp` core |
+| S8 external agents + MCP + tokens (`go-port-s8-external`) | `mcp/*` (core, `tools.go`, `tools.json`, transport), `apitokens` | `agent/external` (new), `chat/fork_s8_*.go`, `app/mount_s8_*.go`, `hooks/zz_s8.go` | `agent` core (S7) |
+
+Shared rules for all areas:
+- `packages/api/src/generated/openapi.json` is the Rust fork's contract: never edit it. Each area deletes the lines of
+  its routes from its own `server/internal/app/openapi_pending_<area>.txt` as they land (the test fails while a
+  served route is still listed). `openapi_extra.txt` (Go routes our contract lacks) belongs to S4; S2 decides the ones
+  of `admin`/`identity` provider sign-in with S4 by note.
+- No migration. If an area needs a schema change, stop and write it in your notes: it must ship in Rust first (rule 6).
+- Every Rust job kind must have a Go handler before the cutover (Go fails an unknown kind permanently). Production
+  job kinds: `agent.sign_in_notices` (S7), `backup.scheduled`, `integrity.weekly`, `workspace.retention`,
+  `notion.cleanup`, `docs.search_text` (Go has them), `drive.maintenance`, `file.preview`, `file.preview.backfill`
+  (S5), `github.comment` (S6), `support.send` (S6), `webhook.deliver`, `workspace.export` (Go has them; S4 checks
+  them), plus the agent kinds of `apps/server/src/agent/jobs.rs` and `scheduled/` (S7).
+- Ports per area: S2 4760–4764, S3 4765–4769, S4 4770–4774, S5 4775–4779, S6 4780–4784, S7 4785–4789, S8 4790–4794.
+- Harness: A = the Rust fork with S0: `docker create orbit:b1933fe` (or a newer `main` image), `docker cp <id>:/orbit
+  /tmp/<area>/rust-orbit`; B = your Go build. Write fork scenarios as
+  `server/tools/diffharness/scenarios/fork-<area>-*.json` (hand-written or `diffh record` against Rust). A scenario
+  counts only after it replays clean Rust vs Rust; then it must replay clean Rust vs Go. Base DB: a fresh DB made by
+  the Rust binary (`seed`, development mode) or a production copy with the S0 migrations applied by the Rust
+  binary (`migrate run`), always inside `unshare -n` (rule 7).
+- Tests: `orbit-build go test ./server/internal/<your packages>/...` on SQLite, then the same with
+  `ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit`. Port the Rust tests of your feature that
+  check business rules (not the ones the harness covers better). `gofmt -l server` empty; `go vet` your packages.
+- Build through `orbit-build` (shared lock; a Rust image build can hold it 30–90 min: start long builds with
+  `nohup … & disown` and poll). Disk: stop under 8 GB free. Production read-only; no Donna from a copy; commit on your
+  branch, no push, merge or deploy.
+
+### Parallel briefs
+
+Every brief starts with the same frame (send it with the brief):
+
+> Go port, area **<AREA>**. Make a worktree branch `<BRANCH>` from `go-port` HEAD (not from `main`). Read first:
+> `AGENTS.md`, `.ai/lessons.md`, then `.ai/go-port.md` (Rules, "Parallel work": ownership map and shared rules, and
+> this brief). Edit existing files only in the packages your area owns; elsewhere add `fork_<area>_*.go` files.
+> Notes, needs from other areas and results go to `.ai/go-port/<area>.md`. Done = your routes/tools/jobs served by
+> Go, your `openapi_pending_<area>.txt` empty, your fork scenarios clean Rust vs Rust and Rust vs Go, your package
+> tests green on SQLite and Postgres, `go build ./server/...` and the `app` tests green. Commit on your branch; no
+> push, merge or deploy. End with: what is ported, scenario results, tests, what is left.
+
+#### S2 platform — `go-port-s2-platform`
+- Goal: F11 and the server frame. (1) **Storage tier parity first**: prove that Go picks the same active tier,
+  bucket and `workspace_storage` behavior as Rust on our settings (`instance_settings.s3_*` and the S0-filled
+  `files_s3_*`, tiered/fake S3), before any networked run on production data; test with a local S3 (RustFS image,
+  see lessons) and a production copy in `unshare -n`. (2) Log path redaction (secret path parts in request logs), rate
+  limits, security headers, frame rules and CSP as Rust (incl. the app host and hooks host variants). (3)
+  `ORBIT_UPDATE_CHECK` off by default for the fork. (4) CLI parity for `config`, `migrate`, `backup`, `attachments`,
+  `db`, `root`, `setup-token`, `recovery-link`, `seed` (S4 adds `improvements`/`pages`, S5 `drive`, S7
+  `egress-proxy`). (5) Startup order and services as `apps/server/src/app.rs` (ownership lock, schedules: Go must
+  create no schedule kind that Rust lacks). (6) Make `go test ./server/internal/app/` green with the per-area
+  pending files.
+- Rust sources: `crates/platform/src/{files,http,config.rs,backup*,jobs,integrity.rs,observability.rs}`,
+  `apps/server/src/{object_storage.rs,static_assets.rs,metrics.rs,cli.rs,app.rs,cluster.rs,router.rs}`.
+- Go target: `platform/*`, `httpx`, `webapp`, `workspacestorage`, `admin`, `cmd/orbit`, `app/{app,mount,production,health}.go`.
+- Harness: `diffh routes` (both servers, our openapi.json): status and `code` equal for every route; upstream
+  `w5-*` config/CLI scenarios and `d10-cli-compare.sh` adapted to our CLI; a fork scenario that compares response
+  headers (CSP, frame, security) on `/`, `/api/v1/…`, the hooks and app hosts.
+- Tests: `platform/files` tier tests on SQLite + Postgres with a fake S3; config tests; app tests.
+
+#### S3 push — `go-port-s3-push`
+- Goal: F8, our iPhone push contract: `push_devices` (one table), `GET/POST/DELETE /api/v1/push/devices`,
+  `POST /api/v1/push/badge`, the APNs sandbox host (`config.APNSConfig.Sandbox`), the badge count, the default topic.
+  The inbox push must handle notices without an Orbit actor (`actor_user_id` NULL: support mail, GitHub; today
+  `push/inbox.go` inner-joins users and skips them) and our kinds `task_commented`, `task_status_changed`. Upstream's
+  `apns_devices`/`fcm_devices` routes are not in our contract: unregister them (they must answer as Rust does).
+- Rust sources: `apps/server/src/push/*` (`mod.rs`, `apns.rs`, `badge.rs`, routes), the push calls in chat/tasks.
+- Go target: `push/*`, `app/mount_push.go`. Chat mention pushes are sent from `chat` (S4): agree the hook by note.
+- Harness: upstream `d6-push.json` (APNs stand-in) adapted to our routes; a fork scenario: register a device, a
+  mention, a task assignment, a GitHub notice with NULL actor, a badge call; compare the payloads that the APNs
+  stand-in receives (Rust vs Go) and the `push_devices` rows.
+- Tests: push package tests (payloads, badge, device limit 20, sandbox host).
+
+#### S4 shared — `go-port-s4-shared`
+- Goal: F10 + F12: the 17 routes of `openapi_pending_s4_shared.txt` (conversation delete + deletion status, message
+  actions, chat webhook read, home layout, workspace logo, member suspension, task followers, task↔doc links, page
+  linked tasks), chat hidden members, "Suggest a change" (`improvements`, incl. CLI `improvements`), page markdown
+  repair (+ CLI `pages`), and every fork edit in shared code that the harness finds (tasks, workspaces, token API,
+  public API, chat, auth routes, workspace routes). JSON parity: the notification record must match ours exactly
+  (`actor_user_id` nullable, `actor_github_login`; Go's extra fields `import_*`, `github_actor_login`,
+  `task_status_*` must not appear unless Rust sends them). Fix the 4 auth-order differences (fork 400 vs Go 401 on
+  `passkeys/register/start`, `two-factor/disable`, `two-factor/recovery-codes`, `two-factor/totp/setup`). Own
+  `openapi_extra.txt`: for each Go route that our contract lacks, unregister it or record why it stays.
+- Rust sources: `apps/server/src/{workspace_routes.rs,task_routes.rs,page_routes.rs,improvements.rs,
+  page_markdown_repair.rs,token_api*,public_api*,auth_routes*,chat_routes/*}` (not `files.rs`),
+  `repositories/{tasks.rs,workspaces.rs,chat/*,…}`, `mcp/{docs,setup,time}.rs` (as `mcp/fork_s4_*.go`).
+- Go target: the packages S4 owns (map), new `improvements`, `homelayout`.
+- Harness: upstream hand/recorded scenarios of tasks, workspaces, chat, pages, token API, replayed Rust fork vs Go
+  fork on one base DB (every difference is either a fork edit to port or a Rust-only fix); fork scenarios for each
+  F10 feature; `diffh routes` for the auth-order cases.
+- Tests: the packages' Go tests (SQLite + Postgres) plus new tests for followers, linked docs, suspension, logo.
+
+#### S5 drive — `go-port-s5-drive`
+- Goal: F5, the 51 routes of `openapi_pending_s5_drive.txt` (Drive nodes, folders, uploads, downloads, search,
+  trash, shares + public shares, page Drive files and page file versions, chat files from Drive, chat upload limit,
+  previews), the 9 MCP tools `drive_*` (definitions in `server/internal/mcp/tools_fork.json`; handlers in
+  `mcp/fork_s5_drive_tools.go`, token API in `tokenapi/fork_s5_*.go`; scopes `apitokens.DriveRead/DriveWrite`
+  exist as constants, S8 adds their rules), the jobs `drive.maintenance`, `file.preview`, `file.preview.backfill`,
+  previews/transcode with `ORBIT_MEDIA_*`, file parse, xlsx patch, the wellrox import and CLI `drive`.
+- Rust sources: `apps/server/src/{drive.rs,drive_routes.rs,drive_content_routes.rs,drive_share_routes.rs,
+  drive_import.rs,previews/*,file_parse.rs,xlsx_patch.rs,file_content.rs,mcp_drive.rs,page_drive_routes.rs,
+  page_file_routes.rs,chat_routes/files.rs}`, `repositories/{drive*,chat/files.rs}`; tables `drive_*`,
+  `chat_drive_files`, `file_previews`, `file_preview_outputs`, `page_file_versions`.
+- Go target: new `drive`, `previews`, `fileparse`, `xlsxpatch`; owned `pagefiles`, `chat/files.go`,
+  `chat/routes_files.go`. Blob storage through `platform/files` (S2 owns: ask by note).
+- Harness: fork scenarios per route group (multipart uploads, Range downloads, shares with and without a session,
+  previews with a stand-in for the media sandbox, MCP `drive_*` calls); a local S3 (RustFS) for blob parity.
+- Tests: drive tree rules (move into own subtree, names, trash, 30-day purge), quotas, previews, xlsx patch.
+  Likely 2–3 sessions on this branch, in that order: Drive core + shares → page/chat files + MCP → previews + import.
+
+#### S6 support, apps, GitHub — `go-port-s6-support-apps-github`
+- Goal: F6, F7, F9: the 15 routes of `openapi_pending_s6_support_apps_github.txt` (support mailbox per project,
+  support messages, task support thread, `POST /hooks/support/{mailbox_id}/{secret}`, label rules + settings), the
+  `support.send` and `github.comment` jobs, Apps (`/api/v1/…/apps` routes, not in OpenAPI: register undocumented),
+  Apps OIDC (`/.well-known/openid-configuration` on every host Rust serves it, JWKS, `oidc_signing_keys`,
+  `app_oidc_codes/tokens`), "Sign in with Orbit" from the app host (`ORBIT_PUBLIC_APP_URL`), the OAuth issuer on the
+  MCP host (`ORBIT_PUBLIC_MCP_URL`) and the hooks host (`ORBIT_PUBLIC_HOOKS_URL`), GitHub comment sync, GitHub task
+  labels. Support notices write notifications with a NULL actor.
+- Rust sources: `apps/server/src/{support/*,support_routes.rs,apps/*,oauth.rs,github_comments.rs,github/*,
+  label_rule_routes.rs}`, `repositories/{support.rs,label_rules*,github*}`.
+- Go target: new `support`, `apps`, `appsoidc`, `labelrules`; owned `github`, `oauth`, `integrations`,
+  `smtpclient`, `mailer`; task hooks as `tasks/fork_s6_*.go`. Host-specific headers: ask S2 by note.
+- Harness: upstream `d1b-oauth.json` replayed fork vs fork (issuers on 3 hosts); fork scenarios: support inbound
+  hook (signed secret, threading by Message-ID) and reply (SMTP stand-in: compare the sent message), apps OIDC code
+  flow + userinfo, label rules applied on task create, GitHub comment sync with upstream's demo GitHub
+  (`d10-github-prep.sh`).
+- Tests: Message-ID threading, OIDC token/ID token signing and expiry, label rule matching, comment sync mapping.
+
+#### S7 Donna — `go-port-s7-donna`
+- Goal: F1, F2, F4: the sidecar internal API (`/api/internal/agent/*`, ~22 routes, undocumented) and the
+  `/api/v1/…/agent*` routes (~25, undocumented), the 4 database agent routes of `openapi_pending_s7_donna.txt`,
+  profiles, settings, memory, skills + skill packages, integrations + agent MCP OAuth, Shopify, GraphQL, task runs,
+  jobs, trash, credentials, ChatGPT login, webhook bots, agent cards (`chat/fork_ui.go` has the `ui` block: add its
+  checks and clicks), sandbox + egress proxy (CLI `egress-proxy`) + usage limits, routines and scheduled messages,
+  job `agent.sign_in_notices` and every kind of `agent/jobs.rs` and `scheduled/`. The sidecar (`apps/agent`) must
+  work against Go unchanged: its JSON contract is the judge.
+- Rust sources: `apps/server/src/agent/*` except `external*.rs`, `presence.rs`; `agent_scope.rs`,
+  `database_routes/agent.rs`, `scheduled/*`; settings `ORBIT_AGENT_*`.
+- Go target: new `agent/…`, `scheduled`; owned `databases`; chat hooks as `chat/fork_s7_*.go`.
+- Harness: record the sidecar's traffic against Rust with `diffh record` (sidecar pointed at the recording proxy, a
+  mock model; never a real Donna run and never from a production copy), replay Rust vs Go; `apps/agent` tests
+  (`npm test` with Node 24, see lessons) against a Go server.
+- Tests: scope rules (`agent_scope.rs`), memory, skills package parsing, routine schedule math, sandbox key checks.
+  Likely 3 sessions on this branch: internal API + profiles/settings/memory → integrations/skills/MCP OAuth →
+  sandbox/egress/routines.
+
+#### S8 external agents, MCP, tokens — `go-port-s8-external`
+- Goal: F3 and the MCP/token frame. (1) Switch `mcp/tools.json` to our tool list: `tools_fork.json` (130 tools from
+  the Rust fork's `tools/list`, generated by `/root/ops/go-port/s1-scripts/gen_fork_tools.py`) + the 5 external-agent
+  tools (`wait_for_messages`, `send_message`, `set_status`, `upload_file`, `get_message_file`, listed for `orb_agent_`
+  tokens only); 41 tools differ from upstream's definitions (scopes/descriptions); upstream-only tools (mail …) leave
+  the list. Handlers of other areas (`drive_*` S5, docs/setup/time S4) come as `mcp/fork_<area>_*.go`: keep the
+  "every tool has a handler" test green with a temporary stub list that those areas shrink. (2) `apitokens`: our
+  scopes `tasks:manage`, `docs:manage`, `drive:read`, `drive:write` (constants exist), their rules, token creation
+  validation, OAuth grant scopes. (3) External agents: `orb_agent_` tokens on `/mcp` (also on the MCP host), files
+  send/receive, cards, LogicPair push (`ORBIT_AGENT_PUSH_ALLOW_LOCAL`), presence, access lists, the Jean bridge
+  tools. Agent core tables (profiles, bot users) are S7's: read them in `agent/external` and note what to unify.
+- Rust sources: `apps/server/src/{mcp.rs,mcp/*,agent/external.rs,agent/external_files.rs,agent/external_push.rs,
+  agent/presence.rs,agent/handle.rs}`, `repositories/api_tokens.rs`; migrations `20261118180902`,
+  `20261119125533`, `20261202143046`, `20261206073755`.
+- Go target: owned `mcp/*`, `apitokens`; new `agent/external`.
+- Harness: upstream `d8b-mcp-tools.json` regenerated for our list (`tools/list` byte-equal Rust vs Go for each scope
+  and for an agent token), fork scenarios for the 5 external tools and the push to a local stand-in.
+- Tests: scope matrix (which tool for which scope), agent token auth, file size limits, presence expiry.
+
+### Open items
+
 - Storage tier parity on our settings (rule 7) before any networked Go run on production data (S2).
-- `ORBIT_UPDATE_CHECK`: upstream's release check would compare our 0.1.0 with upstream releases; default off for the fork? (S2)
+- `ORBIT_UPDATE_CHECK`: upstream's release check would compare our 0.1.0 with upstream releases; default off for the
+  fork (S2).
 - `Dockerfile.go` not built; build it at S9/S10 with the limited builder.
+- The 41 MCP tools whose definition differs from upstream's (mostly our `tasks:manage`/`docs:manage` scopes) and the
+  5 external-agent tools that `tools_fork.json` lacks (they show only for `orb_agent_` tokens): S8.
 
 ## S0 schema bridge (from branch `go-schema-bridge`, 50980a4aa)
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -69,20 +70,23 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 		return
 	}
 
+	// Fork: Go routes that our document does not list yet (openapi_extra.txt), one area at a time.
+	extra := readOperations(t, "openapi_extra.txt")
 	for operation := range registered {
-		if !spec[operation] {
+		if !spec[operation] && !extra[operation] {
 			t.Errorf("%s is registered but not in openapi.json; register it with HandleUndocumented if Rust leaves it "+
 				"out of the document", operation)
 		}
 	}
-	text, err := os.ReadFile(pendingFile)
+	// Fork: each port area keeps its own list, openapi_pending_<area>.txt, so parallel branches do not edit one file.
+	pending := map[string]bool{}
+	files, err := filepath.Glob("openapi_pending*.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending := map[string]bool{}
-	for _, line := range strings.Split(strings.TrimSpace(string(text)), "\n") {
-		if line != "" {
-			pending[line] = true
+	for _, file := range files {
+		for operation := range readOperations(t, file) {
+			pending[operation] = true
 		}
 	}
 	for _, operation := range missing {
@@ -90,11 +94,32 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 			t.Errorf("%s is in openapi.json but no route serves it and %s does not list it", operation, pendingFile)
 		}
 	}
+	for operation := range extra {
+		if !registered[operation] || spec[operation] {
+			t.Errorf("%s in openapi_extra.txt is not an extra Go route any more: delete its line", operation)
+		}
+	}
 	for operation := range pending {
 		if registered[operation] {
-			t.Errorf("%s is registered now: delete its line from %s", operation, pendingFile)
+			t.Errorf("%s is registered now: delete its line from openapi_pending*.txt", operation)
 		} else if !spec[operation] {
 			t.Errorf("%s in %s is not in openapi.json", operation, pendingFile)
 		}
 	}
+}
+
+// readOperations reads a list of "METHOD /path" lines; a missing file is an empty list.
+func readOperations(t *testing.T, file string) map[string]bool {
+	t.Helper()
+	text, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	operations := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(text)), "\n") {
+		if line != "" {
+			operations[line] = true
+		}
+	}
+	return operations
 }

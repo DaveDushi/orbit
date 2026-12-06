@@ -20,7 +20,8 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"chat_report_id, read_at, created_at, " +
 	"(SELECT s.name FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_name, " +
 	"(SELECT s.color FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_color, " +
-	"(SELECT s.category FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_category"
+	"(SELECT s.category FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_category, " +
+	"actor_github_login" // Fork.
 
 // reachableDMSQL is the SQL condition that a DM conversation `c` stays readable while no guest in it lost every
 // shared non-DM conversation with the other member.
@@ -137,7 +138,8 @@ func (s *Store) MarkNotificationsRead(ctx context.Context, workspaceID, actorID 
 func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) {
 	var (
 		n                                                   NotificationRecord
-		idText, workspaceText, recipientText, actorText     string
+		idText, workspaceText, recipientText                string
+		actorText                                           *string // Fork: NULL without an Orbit actor.
 		task, comment, page, thread, pageComment, chat, msg *string
 		importID, report                                    *string
 		readAt                                              *int64
@@ -146,14 +148,14 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 	if err := scan(&idText, &workspaceText, &recipientText, &actorText, &n.Kind, &task, &comment, &page, &thread,
 		&pageComment, &n.PageBlockID, &chat, &msg, &n.ImportSource, &importID, &n.ImportStatus, &n.GithubRepository,
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
-		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory); err != nil {
+		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin); err != nil {
 		return NotificationRecord{}, err
 	}
 	var err error
 	for _, field := range []struct {
 		text string
 		dst  *id.ID
-	}{{idText, &n.ID}, {workspaceText, &n.WorkspaceID}, {recipientText, &n.RecipientUserID}, {actorText, &n.ActorUserID}} {
+	}{{idText, &n.ID}, {workspaceText, &n.WorkspaceID}, {recipientText, &n.RecipientUserID}} {
 		if *field.dst, err = parseStoredID(field.text); err != nil {
 			return NotificationRecord{}, err
 		}
@@ -163,7 +165,7 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		dst  **id.ID
 	}{{task, &n.TaskID}, {comment, &n.CommentID}, {page, &n.PageID}, {thread, &n.PageThreadID},
 		{pageComment, &n.PageCommentID}, {chat, &n.ChatConversationID}, {msg, &n.ChatMessageID},
-		{importID, &n.ImportID}, {report, &n.ChatReportID}} {
+		{importID, &n.ImportID}, {report, &n.ChatReportID}, {actorText, &n.ActorUserID}} {
 		if *field.dst, err = socialOptionalID(field.text); err != nil {
 			return NotificationRecord{}, err
 		}

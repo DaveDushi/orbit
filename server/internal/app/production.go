@@ -121,6 +121,9 @@ func (a *App) ensureSchedules(ctx context.Context) error {
 		return err
 	}
 	for i, s := range schedules {
+		if upstreamOnlySchedule(s.kind) {
+			continue // Fork.
+		}
 		kind := maintenanceKind(s.kind)
 		if s.kind == integrityWeekly {
 			kind = integrityKind()
