@@ -179,16 +179,13 @@ func (h *routes) storeGithubApp(c *httpx.Ctx, workspace string, hash []byte, key
 	if consumed, _ := result.RowsAffected(); consumed != 1 {
 		return invalidRegistration("The GitHub registration is invalid or expired.")
 	}
-	// Re-creating an app from before PR review replaces it; the cascade drops its installations, repository
-	// links, project connections and member connections (all tied to the old app).
-	if _, err := tx.ExecContext(c.Context(), "DELETE FROM github_apps WHERE workspace_id = $1 AND client_id IS NULL",
-		workspace); err != nil {
-		return internal(err)
-	}
+	// Fork (S6): an App is never replaced here (the fork changes it in place), and the callback origin comes from
+	// configuration, not from the App row.
+	_ = callbackOrigin
 	_, err = tx.ExecContext(c.Context(), "INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, "+
-		"webhook_secret_encrypted, created_at, client_id, client_secret_encrypted, callback_origin) "+
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", workspace, app.id, app.slug, pem, secret, timestamp.Now().Int64(),
-		clientID, nullable(clientSecret), callbackOrigin)
+		"webhook_secret_encrypted, created_at, client_id, client_secret_encrypted) "+
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", workspace, app.id, app.slug, pem, secret, timestamp.Now().Int64(),
+		clientID, nullable(clientSecret))
 	switch {
 	case db.IsUniqueViolation(err):
 		return problem(http.StatusConflict, "github_app_exists", "GitHub App exists", "This workspace already has a GitHub App.")

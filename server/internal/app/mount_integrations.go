@@ -43,6 +43,7 @@ func init() {
 			Github:             github.NewService(m.DB, key, github.NewClient(endpoints), m.Config.HTTP.PublicOrigin),
 			AllowRequestOrigin: development,
 			NativeRedirects:    m.Config.HTTP.DevNativeRedirects,
+			AppOrigin:          m.Config.HTTP.AppOrigin(), // Fork (S6)
 		})
 		// Fork (S6): members' notes on synced tasks go to GitHub.
 		return m.Job(tasks.GithubCommentKind(), integrations.NewCommentSyncer(m.DB, key, development).Run)

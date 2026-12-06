@@ -55,17 +55,8 @@ func pkceChallenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (h *routes) nativeRedirectAllowed(url string) bool {
-	if url == appRedirect {
-		return true
-	}
-	for _, allowed := range h.NativeRedirects {
-		if allowed == url {
-			return true
-		}
-	}
-	return false
-}
+// nativeRedirectAllowed: the one return URL of the phone app (Fork S6: no ORBIT_DEV_NATIVE_REDIRECTS).
+func (h *routes) nativeRedirectAllowed(url string) bool { return url == appRedirect }
 
 func (h *routes) githubConnection(c *httpx.Ctx) error {
 	workspace := c.Path("workspace_id")
@@ -152,10 +143,7 @@ func (h *routes) startGithubConnection(c *httpx.Ctx) error {
 	if err := tx.Commit(); err != nil {
 		return internal(err)
 	}
-	origin := h.Github.PublicOrigin
-	if client.CallbackOrigin != nil {
-		origin = *client.CallbackOrigin
-	}
+	origin := h.callbackOriginFor(body.Client) // Fork (S6)
 	return c.OK(connectURL{AuthorizeURL: h.Github.Client.AuthorizeURL(client.ClientID, callbackURL(origin), token,
 		pkceChallenge(verifier))})
 }
@@ -240,11 +228,9 @@ func (h *routes) keepCode(c *httpx.Ctx, token, code string) (connectReturn, stri
 	}
 	defer tx.Rollback()
 	var back connectReturn
-	var callbackOrigin *string
-	if err := tx.QueryRowContext(ctx, "SELECT a.workspace_id, a.client, a.return_url, g.callback_origin "+
-		"FROM github_user_authorizations a JOIN github_apps g ON g.workspace_id = a.workspace_id "+
-		"WHERE a.state_hash = $1 AND a.code_encrypted IS NULL AND a.expires_at > $2", hash[:], now).Scan(&back.workspace,
-		&back.client, &back.returnURL, &callbackOrigin); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT workspace_id, client, return_url FROM github_user_authorizations "+
+		"WHERE state_hash = $1 AND code_encrypted IS NULL AND expires_at > $2", hash[:], now).Scan(&back.workspace,
+		&back.client, &back.returnURL); err != nil {
 		return connectReturn{}, "", false
 	}
 	encrypted, err := secretbox.EncryptSecret(key, code)
@@ -262,10 +248,7 @@ func (h *routes) keepCode(c *httpx.Ctx, token, code string) (connectReturn, stri
 	if tx.Commit() != nil {
 		return connectReturn{}, "", false
 	}
-	back.origin = h.Github.PublicOrigin
-	if callbackOrigin != nil {
-		back.origin = *callbackOrigin
-	}
+	back.origin = h.callbackOriginFor(back.client) // Fork (S6)
 	return back, finish, true
 }
 
@@ -309,12 +292,11 @@ func (h *routes) finishGithubConnection(c *httpx.Ctx) error {
 		starter                   string
 		codeEncrypted, verifierEn []byte
 		expiresAt                 int64
-		callbackOrigin            *string
+		connectClient             string
 	)
-	err = tx.QueryRowContext(c.Context(), "SELECT a.user_id, a.code_encrypted, a.code_verifier_encrypted, a.expires_at, "+
-		"g.callback_origin FROM github_user_authorizations a JOIN github_apps g ON g.workspace_id = a.workspace_id "+
-		"WHERE a.finish_hash = $1 AND a.workspace_id = $2", hash[:], workspace).Scan(&starter, &codeEncrypted, &verifierEn,
-		&expiresAt, &callbackOrigin)
+	err = tx.QueryRowContext(c.Context(), "SELECT user_id, client, code_encrypted, code_verifier_encrypted, expires_at "+
+		"FROM github_user_authorizations WHERE finish_hash = $1 AND workspace_id = $2", hash[:], workspace).Scan(&starter,
+		&connectClient, &codeEncrypted, &verifierEn, &expiresAt)
 	found := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return internal(err)
@@ -346,10 +328,7 @@ func (h *routes) finishGithubConnection(c *httpx.Ctx) error {
 	if err != nil {
 		return failed()
 	}
-	origin := h.Github.PublicOrigin
-	if callbackOrigin != nil {
-		origin = *callbackOrigin
-	}
+	origin := h.callbackOriginFor(connectClient) // Fork (S6)
 	login, outcome := h.finish(c, workspaceID, user, verifier, code, origin)
 	switch outcome {
 	case finishTaken:

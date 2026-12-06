@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/jobs"
@@ -399,4 +400,38 @@ func githubTaskLabels(labels []any, syncLabel string) []tasks.GithubLabel {
 		result = append(result, tasks.GithubLabel{Name: name, Color: color})
 	}
 	return result
+}
+
+// callbackOriginFor is the origin of the OAuth callback URL of a connect flow (Fork S6): from configuration only;
+// the phone app returns on ORBIT_PUBLIC_APP_URL when it is set.
+func (h *routes) callbackOriginFor(client string) string {
+	if client == "mobile" && h.AppOrigin != "" {
+		return strings.TrimRight(h.AppOrigin, "/")
+	}
+	return strings.TrimRight(h.Github.PublicOrigin, "/")
+}
+
+// callbackURLs is every OAuth callback URL the GitHub App must list.
+func (h *routes) callbackURLs() []string {
+	urls := []string{callbackURL(h.Github.PublicOrigin)}
+	if h.AppOrigin != "" {
+		if other := callbackURL(h.AppOrigin); other != urls[0] {
+			urls = append(urls, other)
+		}
+	}
+	return urls
+}
+
+// ownerOrAdmin: a custom role's integrations.manage is not enough for the GitHub App's OAuth client.
+func (h *routes) ownerOrAdmin(c *httpx.Ctx, workspace string, user id.ID) (bool, error) {
+	var role string
+	err := h.db.Pool().QueryRowContext(c.Context(), "SELECT role FROM memberships WHERE workspace_id = $1 AND user_id = $2",
+		workspace, user).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, internal(err)
+	}
+	return role == "owner" || role == "admin", nil
 }

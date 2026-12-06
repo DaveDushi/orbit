@@ -44,8 +44,10 @@ type Options struct {
 	// AllowRequestOrigin: development registers the App for the browser's origin, not the public origin.
 	AllowRequestOrigin bool
 	// NativeRedirects are the return URLs the mobile app may use besides orbit://auth/callback
-	// (ORBIT_DEV_NATIVE_REDIRECTS).
+	// (ORBIT_DEV_NATIVE_REDIRECTS). Fork (S6): not used, the fork allows only orbit://auth/callback.
 	NativeRedirects []string
+	// AppOrigin is the phone app's origin (ORBIT_PUBLIC_APP_URL): its GitHub connection returns there (Fork S6).
+	AppOrigin string
 }
 
 type routes struct {
@@ -225,13 +227,17 @@ type projectSettings struct {
 // workspaceSettings is GithubWorkspaceSettings.
 type workspaceSettings struct {
 	// The projects with a connected repository that the member sees (for their pull request lists).
-	ConnectedProjects []string           `json:"connected_projects"`
-	AppSlug           *string            `json:"app_slug"`
-	InstallURL        *string            `json:"install_url"`
-	Repositories      []repositoryOption `json:"repositories"`
-	CanManage         bool               `json:"can_manage"`
-	KeyConfigured     bool               `json:"key_configured"`
-	NeedsRecreate     bool               `json:"needs_recreate"`
+	ConnectedProjects []string `json:"connected_projects"`
+	// Fork (S6): the caller is an owner or admin (only they save or replace the OAuth client), and the OAuth
+	// callback URLs the App must list.
+	CanManageClient bool               `json:"can_manage_client"`
+	CallbackURLs    []string           `json:"callback_urls"`
+	AppSlug         *string            `json:"app_slug"`
+	InstallURL      *string            `json:"install_url"`
+	Repositories    []repositoryOption `json:"repositories"`
+	CanManage       bool               `json:"can_manage"`
+	KeyConfigured   bool               `json:"key_configured"`
+	NeedsRecreate   bool               `json:"needs_recreate"`
 }
 
 func installURL(slug *string) *string {
@@ -274,8 +280,14 @@ func (h *routes) githubWorkspaceSettings(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
+	canManageClient, err := h.ownerOrAdmin(c, workspace, user)
+	if err != nil {
+		return err
+	}
 	return c.OK(workspaceSettings{
 		ConnectedProjects: connected,
+		CanManageClient:   canManageClient,
+		CallbackURLs:      h.callbackURLs(),
 		AppSlug:           slug,
 		InstallURL:        installURL(slug),
 		Repositories:      repositories,
@@ -543,11 +555,12 @@ func (h *routes) startGithubManifest(c *httpx.Ctx) error {
 		return problem(http.StatusUnprocessableEntity, "invalid_github_organization", "Invalid organization",
 			"Enter a valid GitHub organization name.")
 	}
-	slug, needsRecreate, err := h.appSlug(c, workspace)
+	// Fork (S6): an existing App is changed in place on GitHub (and its OAuth client saved here), never replaced.
+	slug, _, err := h.appSlug(c, workspace)
 	if err != nil {
 		return err
 	}
-	if slug != nil && !needsRecreate {
+	if slug != nil {
 		return problem(http.StatusConflict, "github_app_exists", "GitHub App exists", "This workspace already has a GitHub App.")
 	}
 	token := identity.GenerateOpaqueToken()
@@ -574,14 +587,14 @@ func (h *routes) startGithubManifest(c *httpx.Ctx) error {
 			"hook_attributes": map[string]any{"url": origin + "/api/v1/integrations/github/webhook", "active": true},
 			"redirect_url":    origin + "/api/v1/integrations/github/manifest/callback",
 			"setup_url":       origin + "/settings/github?workspace=" + workspace + "&github=installed",
-			"callback_urls":   []string{callbackURL(origin)},
+			"callback_urls":   h.callbackURLs(), // Fork (S6)
 			"public":          false,
 			"default_permissions": map[string]any{
-				"issues": "read", "pull_requests": "write", "contents": "write",
+				"issues": "write", "pull_requests": "write", "contents": "write", // Fork (S6): issues write
 				"checks": "read", "statuses": "read", "metadata": "read",
 			},
 			"default_events": []string{
-				"issues", "pull_request", "pull_request_review", "pull_request_review_comment",
+				"issues", "issue_comment", "pull_request", "pull_request_review", "pull_request_review_comment",
 				"pull_request_review_thread", "check_suite", "check_run", "status",
 			},
 		},
@@ -605,10 +618,13 @@ func isAlnum(c byte) bool {
 type appClientBody struct {
 	ClientID     string `json:"client_id"`
 	ClientSecret string `json:"client_secret"`
+	// Fork (S6): replace a stored client; every member's GitHub connection ends.
+	Replace *bool `json:"replace"`
 }
 
-// saveGithubAppClient upgrades an app from before PR review in place: the admin gives the OAuth client from the
-// app's settings on GitHub, so the installations and project connections stay.
+// saveGithubAppClient saves the OAuth client of the workspace's GitHub App (Fork S6, Rust save_github_app_client):
+// an App from before PR review is upgraded in place; replace swaps a stored client (a lost or leaked secret) and
+// ends every member's GitHub connection. Owners and admins only.
 func (h *routes) saveGithubAppClient(c *httpx.Ctx) error {
 	var body appClientBody
 	if err := decode(c, &body); err != nil {
@@ -619,16 +635,17 @@ func (h *routes) saveGithubAppClient(c *httpx.Ctx) error {
 		return err
 	}
 	workspace := c.Path("workspace_id")
-	_, _, canManage, err := h.workspaceAccess(c, workspace)
+	workspaceID, user, _, err := h.workspaceAccess(c, workspace)
 	if err != nil {
 		return err
 	}
-	if err := requireManager(canManage); err != nil {
-		return err
-	}
-	origin, err := h.registrationOrigin(c)
+	owner, err := h.ownerOrAdmin(c, workspace, user)
 	if err != nil {
 		return err
+	}
+	if !owner {
+		return problem(http.StatusForbidden, "github_owner_required", "Owner or admin required",
+			"Only a workspace owner or admin can change the GitHub App's OAuth client.")
 	}
 	clientID, clientSecret := strings.TrimSpace(body.ClientID), strings.TrimSpace(body.ClientSecret)
 	token := func(value string, max int) bool {
@@ -646,26 +663,58 @@ func (h *routes) saveGithubAppClient(c *httpx.Ctx) error {
 		return problem(http.StatusUnprocessableEntity, "invalid_github_client", "Invalid OAuth client",
 			"Copy the Client ID and a new client secret from the app's settings on GitHub.")
 	}
+	replace := body.Replace != nil && *body.Replace
 	secret, err := secretbox.EncryptSecret(key, clientSecret)
 	if err != nil {
 		return internal(err)
 	}
-	tx, err := h.db.ImmediateTransaction(c.Context())
+	tx, err := h.db.WorkspaceTransaction(c.Context(), workspaceID.String())
 	if err != nil {
 		return internal(err)
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(c.Context(), "UPDATE github_apps SET client_id = $1, client_secret_encrypted = $2, "+
-		"callback_origin = $3 WHERE workspace_id = $4 AND client_id IS NULL", clientID, secret, origin, workspace)
+	condition := "client_id IS NULL"
+	if replace {
+		condition = "client_id IS NOT NULL"
+	}
+	result, err := tx.ExecContext(c.Context(), "UPDATE github_apps SET client_id = $1, client_secret_encrypted = $2 "+
+		"WHERE workspace_id = $3 AND "+condition, clientID, secret, workspace)
 	if err != nil {
 		return internal(err)
 	}
 	if updated, _ := result.RowsAffected(); updated != 1 {
-		return problem(http.StatusConflict, "github_client_not_needed", "No upgrade needed",
-			"This workspace has no GitHub App from an older Orbit version.")
+		if replace {
+			return problem(http.StatusConflict, "github_client_missing", "Nothing to replace",
+				"This workspace's GitHub App has no OAuth client yet. Save one first.")
+		}
+		return problem(http.StatusConflict, "github_client_exists", "OAuth client saved already",
+			"This workspace's GitHub App has an OAuth client. Replace it to use a new one.")
 	}
-	if err := recordGithubChange(c, tx, workspace, "github.app.upgraded"); err != nil {
-		return err
+	disconnected := int64(0)
+	if replace {
+		result, err := tx.ExecContext(c.Context(), "DELETE FROM github_user_connections WHERE workspace_id = $1", workspace)
+		if err != nil {
+			return internal(err)
+		}
+		disconnected, _ = result.RowsAffected()
+		if _, err := tx.ExecContext(c.Context(), "DELETE FROM github_user_authorizations WHERE workspace_id = $1",
+			workspace); err != nil {
+			return internal(err)
+		}
+	}
+	action := "github.app.upgraded"
+	if replace {
+		action = "github.app.client_replaced"
+	}
+	requestID := c.RequestID()
+	if requestID == "" {
+		requestID = "github-client"
+	}
+	// never the secret: only how many members lost their connection
+	if err := audit.Record(c.Context(), tx, workspaceID, audit.Entry{ActorID: &user, Action: action,
+		Outcome: audit.Success, ResourceType: "github", RequestID: requestID,
+		Metadata: map[string]any{"disconnected_members": disconnected}, Now: timestamp.Now()}); err != nil {
+		return internal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return internal(err)

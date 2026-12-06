@@ -159,34 +159,33 @@ func NotifyPullEvent(ctx context.Context, database *db.Database, workspace id.ID
 	var sees int64
 	if err := pool.QueryRowContext(ctx, "SELECT COUNT(*) FROM github_project_connections c JOIN projects p ON p.id = c.project_id "+
 		"WHERE c.workspace_id = $1 AND lower(c.repository) = $2 AND p.deleted_at IS NULL AND "+
-		access.UserSeesProjectSQL("p.id", "$3"), workspace.String(), repository, *recipient).Scan(&sees); err != nil {
+		access.UserSeesProjectSQL("p.id", "$3")+" AND "+GithubPersonSQL("$1", "$3"), // Fork (S6): a GitHub person
+		workspace.String(), repository, *recipient).Scan(&sees); err != nil {
 		return err
 	}
 	if sees == 0 {
 		return nil
 	}
-	// the actor column needs an Orbit user: the recipient stands in for a GitHub account without one
-	actorUser := *recipient
-	if actor != nil {
-		actorUser = *actor
+	// Fork (S6): exactly one of actor_user_id (a member) and actor_github_login (a GitHub login without an Orbit
+	// account here); github_actor_login always holds the login. One atomic statement: the recipient is checked
+	// again where the row is written.
+	actorLogin := n.actorLogin
+	if runes := []rune(actorLogin); len(runes) > 100 {
+		actorLogin = string(runes[:100])
 	}
-	tx, err := database.ImmediateTransaction(ctx)
-	if err != nil {
-		return err
+	var externalLogin *string
+	if actor == nil {
+		externalLogin = &actorLogin
 	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, "+
-		"dedupe_key, created_at, github_repository, github_pull_number, github_actor_login, github_review_state) "+
-		"SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 "+
-		"WHERE EXISTS (SELECT 1 FROM memberships WHERE workspace_id = $12 AND user_id = $13) "+
-		"ON CONFLICT (dedupe_key) DO NOTHING",
-		id.New().String(), workspace.String(), *recipient, actorUser, n.kind,
+	_, err = pool.ExecContext(ctx, "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, "+
+		"actor_github_login, kind, dedupe_key, created_at, github_repository, github_pull_number, github_review_state, "+
+		"github_actor_login) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 WHERE "+GithubPersonSQL("$13", "$14")+
+		" ON CONFLICT (dedupe_key) DO NOTHING",
+		id.New().String(), workspace.String(), *recipient, actor, externalLogin, n.kind,
 		// dedupe_key is unique across workspaces; two workspaces can connect the same repository
 		workspace.String()+":"+n.dedupeKey,
-		timestamp.Now().Int64(), repository, number, n.actorLogin, n.reviewState, workspace.String(), *recipient); err != nil {
-		return err
-	}
-	return tx.Commit()
+		timestamp.Now().Int64(), repository, number, n.reviewState, actorLogin, workspace.String(), *recipient)
+	return err
 }
 
 // ChangedPulls is changed_pulls: the pull requests a webhook delivery changes for an open viewer, `owner/repo#n`,
@@ -206,13 +205,9 @@ func ChangedPulls(event string, payload any) []string {
 		if number, ok := asI64(at(payload, "pull_request", "number")); ok {
 			numbers = append(numbers, number)
 		}
-	case event == "check_suite" && action == "completed":
-		for _, pull := range list(at(payload, "check_suite", "pull_requests")) {
-			if number, ok := asI64(at(pull, "number")); ok {
-				numbers = append(numbers, number)
-			}
-		}
 	}
+	// Fork (S6): CI events (check_suite, check_run, status) write no row; an open viewer shows new checks on its
+	// next refresh.
 	var pulls []string
 	for i, number := range numbers {
 		if i == 20 {

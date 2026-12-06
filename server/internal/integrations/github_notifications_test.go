@@ -207,7 +207,8 @@ func TestLiveRefreshEvents(t *testing.T) {
 		f.deliver("check_suite", "d-2", delivery("completed", obj{"check_suite": obj{"pull_requests": []any{
 			obj{"number": 12}, obj{"number": 13}}}}))
 		events, err = realtime.Replay(context.Background(), f.db, f.workspace, &zero)
-		if err != nil || !jsonEqual(events.GithubPulls, []string{"acme/repo#12", "acme/repo#13"}) {
+		// Fork (S6): CI events (check_suite too) write no row.
+		if err != nil || !jsonEqual(events.GithubPulls, []string{"acme/repo#12"}) {
 			t.Fatalf("events: %+v %v", events, err)
 		}
 		listed, _, err := audit.List(context.Background(), f.db.Pool(), f.workspace, nil, 100)

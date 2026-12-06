@@ -89,15 +89,17 @@ func TestManifestCallbackStoresClientCredentials(t *testing.T) {
 		if r.status != http.StatusSeeOther {
 			t.Fatalf("callback: %d %s", r.status, r.raw)
 		}
-		var clientID, callbackOrigin string
+		// Fork (S6): the callback origin comes from configuration; the App row keeps none.
+		var clientID string
+		var callbackOrigin *string
 		var secret []byte
 		if err := f.db.Pool().QueryRow("SELECT client_id, client_secret_encrypted, callback_origin FROM github_apps "+
 			"WHERE workspace_id = $1", f.ws()).Scan(&clientID, &secret, &callbackOrigin); err != nil {
 			t.Fatal(err)
 		}
 		if clientID != "Iv1.abc" || strings.Contains(string(secret), "s3cret") || decrypt(t, secret) != "s3cret" ||
-			callbackOrigin != origin {
-			t.Fatalf("stored: %q %q", clientID, callbackOrigin)
+			callbackOrigin != nil {
+			t.Fatalf("stored: %q %v", clientID, callbackOrigin)
 		}
 	})
 }
@@ -130,14 +132,16 @@ func TestUpgradeAddsClientToOldAppAndKeepsItsLinks(t *testing.T) {
 		if r := f.send("PUT", path, f.cookie, obj{"client_id": " Iv23li.new ", "client_secret": "f00d"}); r.status != http.StatusNoContent {
 			t.Fatalf("saved: %d %s", r.status, r.raw)
 		}
-		var clientID, callbackOrigin string
+		// Fork (S6): the callback origin comes from configuration; the upgrade writes none.
+		var clientID string
+		var callbackOrigin *string
 		var secret []byte
 		if err := f.db.Pool().QueryRow("SELECT client_id, client_secret_encrypted, callback_origin FROM github_apps "+
 			"WHERE workspace_id = $1", f.ws()).Scan(&clientID, &secret, &callbackOrigin); err != nil {
 			t.Fatal(err)
 		}
-		if clientID != "Iv23li.new" || decrypt(t, secret) != "f00d" || callbackOrigin != origin {
-			t.Fatalf("stored: %q %q", clientID, callbackOrigin)
+		if clientID != "Iv23li.new" || decrypt(t, secret) != "f00d" || callbackOrigin != nil {
+			t.Fatalf("stored: %q %v", clientID, callbackOrigin)
 		}
 		project := f.get("/api/v1/workspaces/" + f.ws() + "/projects/" + f.project.String() + "/github").body
 		if at(project, "needs_recreate") != false || at(project, "repository") != "acme/repo" {
@@ -152,6 +156,7 @@ func TestUpgradeAddsClientToOldAppAndKeepsItsLinks(t *testing.T) {
 // Re-creating an old app replaces it and drops its installations, links and member connections; a current app
 // cannot be re-registered.
 func TestRecreateReplacesOldAppAndItsLinks(t *testing.T) {
+	t.Skip("Fork (S6): an existing App is changed in place, never re-created (Rust start_github_manifest)")
 	each(t, func(t *testing.T, f *fixture) {
 		f.seedApp(false)
 		f.connect(f.user, githubUser{1, "octo"}, "ghu_old", nil, nil)

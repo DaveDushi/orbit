@@ -73,7 +73,8 @@ func TestGithubAppRegistrationAndProjectLinks(t *testing.T) {
 		manifest := at(register.body, "manifest")
 		if register.status != http.StatusOK ||
 			!strings.HasPrefix(str(at(register.body, "action")), "https://github.com/organizations/acme/settings/apps/new?state=") ||
-			!jsonEqual(at(manifest, "default_events"), []string{"issues", "pull_request", "pull_request_review",
+			// Fork (S6): issue_comment for the comment sync.
+			!jsonEqual(at(manifest, "default_events"), []string{"issues", "issue_comment", "pull_request", "pull_request_review",
 				"pull_request_review_comment", "pull_request_review_thread", "check_suite", "check_run", "status"}) ||
 			at(manifest, "public") != false ||
 			at(manifest, "hook_attributes", "url") != "https://orbit.test/api/v1/integrations/github/webhook" ||
