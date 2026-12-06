@@ -12,6 +12,7 @@ import (
 type stateBody struct {
 	Notify   *NotifyLevel `json:"notify"`
 	Favorite *bool        `json:"favorite"`
+	Hidden   *bool        `json:"hidden"` // Fork.
 }
 
 type followBody struct {
@@ -59,7 +60,7 @@ func (h *routes) updateState(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	update := StateUpdate{Notify: body.Notify, Favorite: body.Favorite}
+	update := StateUpdate{Notify: body.Notify, Favorite: body.Favorite, Hidden: body.Hidden}
 	_, err = write(c, h, k, func(ctx context.Context) (*Written[ConversationStateRecord], error) {
 		return h.store.UpdateState(ctx, k.workspaceID, k.actorID, conversationID, update)
 	})

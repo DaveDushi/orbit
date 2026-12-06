@@ -643,22 +643,11 @@ func ensureRoleNameFree(ctx context.Context, tx *sql.Tx, workspaceID id.ID, name
 	return nil
 }
 
-// Fork: MayHoldGrantsSQL is the SQL condition that the membership row alias may hold a custom role or a project
-// grant: an ordinary member whose account is active, and not an agent (may_hold_grants_sql).
-func MayHoldGrantsSQL(membership string) string {
-	return "(" + membership + ".role = 'member' " +
-		"AND EXISTS (SELECT 1 FROM users AS grantee WHERE grantee.id = " + membership + ".user_id " +
-		"AND grantee.suspended_at IS NULL AND grantee.deleted_at IS NULL) " +
-		"AND NOT EXISTS (SELECT 1 FROM agent_bot WHERE agent_bot.user_id = " + membership + ".user_id) " +
-		"AND NOT EXISTS (SELECT 1 FROM agent_profiles AS grantee_agent WHERE grantee_agent.user_id = " +
-		membership + ".user_id))"
-}
-
 // mayHoldGrants: the user is a member who may hold a custom role or a project grant (Fork).
 func mayHoldGrants(ctx context.Context, tx *sql.Tx, workspaceID, userID id.ID) (bool, error) {
 	var may db.Flag
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM memberships WHERE workspace_id = $1 AND user_id = $2 AND "+
-		MayHoldGrantsSQL("memberships")+")", workspaceID, userID).Scan(&may)
+		access.MayHoldGrantsSQL("memberships")+")", workspaceID, userID).Scan(&may)
 	return bool(may), err
 }
 

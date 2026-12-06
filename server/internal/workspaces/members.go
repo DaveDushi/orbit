@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/coollabsio/orbit/server/internal/access"
 	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/identity"
@@ -86,7 +87,7 @@ func (s *Store) Members(ctx context.Context, workspaceID, actorID id.ID, cursor 
 			"users.suspended_workspace_id, users.installation_admin, "+
 			"(SELECT COUNT(*) FROM memberships other WHERE other.user_id = memberships.user_id "+
 			"AND other.workspace_id <> $1) AS elsewhere, "+
-			MayHoldGrantsSQL("memberships")+" AS can_hold_custom_role, "+
+			access.MayHoldGrantsSQL("memberships")+" AS can_hold_custom_role, "+
 			"CAST(CASE WHEN "+unusableAgentSQL("memberships.user_id", 6)+" THEN 1 ELSE 0 END AS BIGINT) AS agent_unavailable "+
 			"FROM memberships "+
 			"JOIN users ON users.id = memberships.user_id "+

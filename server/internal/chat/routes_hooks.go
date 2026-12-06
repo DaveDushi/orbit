@@ -55,7 +55,7 @@ type webhookWithURL struct {
 
 func (h *routes) withURL(created *WebhookWithSecret) webhookWithURL {
 	return webhookWithURL{
-		Webhook: created.Webhook,
+		Webhook: h.located(created.Webhook),
 		URL: strings.TrimRight(h.services.PublicOrigin, "/") + "/api/v1/hooks/chat/" + created.Webhook.ID.String() +
 			"/" + created.Secret,
 	}
@@ -72,6 +72,9 @@ func (h *routes) listWebhooks(c *httpx.Ctx) error {
 		return err
 	}
 	webhooks, err := h.store.ListWebhooks(c.Context(), k.workspaceID, k.actorID, conversationID)
+	for i := range webhooks {
+		webhooks[i] = h.located(webhooks[i])
+	}
 	return read(c, webhooks, err)
 }
 
@@ -108,7 +111,7 @@ func (h *routes) updateWebhook(c *httpx.Ctx) error {
 	}
 	webhook, err := h.store.UpdateWebhook(c.Context(), k.workspaceID, k.actorID, conversationID, webhookID,
 		body.input())
-	return read(c, webhook, err)
+	return read(c, h.located(webhook), err)
 }
 
 // rotateWebhook is a new URL for a webhook. The old URL stops working at once.

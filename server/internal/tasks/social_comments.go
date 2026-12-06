@@ -48,7 +48,8 @@ type ImportedComment struct {
 const commentColumns = "SELECT task_comments.id, task_comments.workspace_id, task_id, author_id, author_service_account_id, " +
 	"service_accounts.name AS author_service_account_name, parent_id, task_comments.external_id, body, body_json, " +
 	"task_comments.version, task_comments.created_at, task_comments.updated_at, " +
-	"(SELECT tasks.project_id FROM tasks WHERE tasks.id = task_comments.task_id) AS project_id FROM task_comments " +
+	"(SELECT tasks.project_id FROM tasks WHERE tasks.id = task_comments.task_id) AS project_id, " +
+	"task_comments.github_author_login, task_comments.github_author_avatar_url FROM task_comments " + // Fork: GitHub author.
 	"LEFT JOIN service_accounts ON service_accounts.id = task_comments.author_service_account_id "
 
 // Comment is one comment of a task the caller sees.
@@ -415,7 +416,8 @@ func scanComment(scan func(dest ...any) error, actor *policy.Actor) (CommentReco
 		version, createdAt, updatedAt                        int64
 	)
 	if err := scan(&idText, &workspaceText, &taskText, &authorText, &accountText, &c.AuthorServiceAccountName,
-		&parentText, &c.ExternalID, &c.Body, &bodyJSON, &version, &createdAt, &updatedAt, &project); err != nil {
+		&parentText, &c.ExternalID, &c.Body, &bodyJSON, &version, &createdAt, &updatedAt, &project,
+		&c.GithubAuthorLogin, &c.GithubAuthorAvatarURL); err != nil {
 		return CommentRecord{}, err
 	}
 	var err error

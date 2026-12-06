@@ -180,7 +180,10 @@ type CommentRecord struct {
 	AuthorID                 id.ID   `json:"author_id"`
 	AuthorServiceAccountID   *id.ID  `json:"author_service_account_id"`
 	AuthorServiceAccountName *string `json:"author_service_account_name"`
-	ParentID                 *id.ID  `json:"parent_id"`
+	// Fork: the GitHub login of a comment that came from GitHub, and its avatar.
+	GithubAuthorLogin     *string `json:"github_author_login"`
+	GithubAuthorAvatarURL *string `json:"github_author_avatar_url"`
+	ParentID              *id.ID  `json:"parent_id"`
 	// Only the token API shows ExternalID.
 	ExternalID *string `json:"-"`
 	// Markdown copy of BodyJSON.
@@ -214,17 +217,17 @@ type NotificationRecord struct {
 	PageBlockID        *string           `json:"page_block_id"`
 	ChatConversationID *id.ID            `json:"chat_conversation_id"`
 	ChatMessageID      *id.ID            `json:"chat_message_id"`
-	ImportSource       *string           `json:"import_source"`
-	ImportID           *id.ID            `json:"import_id"`
-	ImportStatus       *string           `json:"import_status"`
+	ImportSource       *string           `json:"-"` // Fork: not in the fork's record.
+	ImportID           *id.ID            `json:"-"` // Fork: not in the fork's record.
+	ImportStatus       *string           `json:"-"` // Fork: not in the fork's record.
 	GithubRepository   *string           `json:"github_repository"`
 	GithubPullNumber   *int64            `json:"github_pull_number"`
-	GithubActorLogin   *string           `json:"github_actor_login"`
+	GithubActorLogin   *string           `json:"-"` // Fork: not in the fork's record.
 	GithubReviewState  *string           `json:"github_review_state"`
 	ChatReportID       *id.ID            `json:"chat_report_id"`
-	TaskStatusName     *string           `json:"task_status_name"`
-	TaskStatusColor    *string           `json:"task_status_color"`
-	TaskStatusCategory *string           `json:"task_status_category"`
+	TaskStatusName     *string           `json:"-"` // Fork: not in the fork's record.
+	TaskStatusColor    *string           `json:"-"` // Fork: not in the fork's record.
+	TaskStatusCategory *string           `json:"-"` // Fork: not in the fork's record.
 	ReadAt             *timestamp.Millis `json:"read_at"`
 	CreatedAt          timestamp.Millis  `json:"created_at"`
 }

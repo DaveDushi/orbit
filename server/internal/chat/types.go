@@ -342,6 +342,8 @@ type ConversationStateRecord struct {
 	MentionCount int64       `json:"mention_count"`
 	Notify       NotifyLevel `json:"notify"`
 	Favorite     bool        `json:"favorite"`
+	// Fork: the member closed this DM in their list; the next message in it opens it again.
+	Hidden bool `json:"hidden"`
 }
 
 // ThreadStateRecord is the caller's state in one thread.

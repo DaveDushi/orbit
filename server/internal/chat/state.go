@@ -25,6 +25,8 @@ const baselineChunk = 500
 type StateUpdate struct {
 	Notify   *NotifyLevel
 	Favorite *bool
+	// Fork: DMs only. Hiding also reads the DM, so a hidden DM counts nothing.
+	Hidden *bool
 }
 
 // ReadSnapshot is the states that "mark all as read" changed, as they were before, so the caller can undo it.
@@ -458,7 +460,13 @@ func (s *Store) UpdateState(ctx context.Context, workspaceID, actorID, conversat
 	if err != nil {
 		return nil, err
 	}
-	notify, favorite := m.Notify, m.Favorite
+	notify, favorite, hidden := m.Notify, m.Favorite, m.Hidden
+	if update.Hidden != nil {
+		if a.conversation.Kind != KindDm {
+			return nil, invalid("hidden")
+		}
+		hidden = *update.Hidden
+	}
 	if update.Notify != nil {
 		notify = *update.Notify
 	}
@@ -466,11 +474,27 @@ func (s *Store) UpdateState(ctx context.Context, workspaceID, actorID, conversat
 		favorite = *update.Favorite
 	}
 	if _, err := tx.ExecContext(ctx,
-		"UPDATE chat_members SET notify = $1, favorite = $2 WHERE conversation_id = $3 AND user_id = $4",
-		string(notify), db.Flag(favorite), conversationID, actorID); err != nil {
+		"UPDATE chat_members SET notify = $1, favorite = $2, hidden = $3 WHERE conversation_id = $4 AND user_id = $5",
+		string(notify), db.Flag(favorite), db.Flag(hidden), conversationID, actorID); err != nil {
 		return nil, err
 	}
 	e := &events{}
+	if update.Hidden != nil && *update.Hidden {
+		newest, err := newestMainID(ctx, tx, conversationID)
+		if err != nil {
+			return nil, err
+		}
+		if newest == nil {
+			newest = m.LastReadMessageID
+		}
+		marked, err := markReadTo(ctx, tx, conversationID, actorID, newest)
+		if err != nil {
+			return nil, err
+		}
+		if marked {
+			e.inbox = append(e.inbox, actorID)
+		}
+	}
 	state, err := emitState(ctx, tx, workspaceID, conversationID, actorID, e)
 	if err != nil {
 		return nil, err

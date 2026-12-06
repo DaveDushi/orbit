@@ -131,16 +131,22 @@ func (s *Store) CreateProjectWithID(ctx context.Context, projectID, workspaceID,
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO projects (id, workspace_id, name, project_key, color, private, version, "+
 		"created_at, updated_at, created_by) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9)",
-		projectID, workspaceID, name, key, color, boolFlag(private), now, now, actorID)
+		projectID, workspaceID, name, key, color, boolFlag(private), now, now, s.projectCreator(actorID))
 	if db.IsUniqueViolation(err) {
 		return ProjectRecord{}, ErrConflict
 	}
 	if err != nil {
 		return ProjectRecord{}, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO member_project_grants (project_id, user_id, permission) VALUES ($1, $2, $3)",
-		projectID, actorID, string(policy.ProjectsManage)); err != nil {
-		return ProjectRecord{}, err
+	// Fork: a member who creates a project manages it until an owner or admin revokes it; owners and admins need
+	// no grant, and a service account's project gets none.
+	if s.serviceAccount() == nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO member_project_grants (project_id, workspace_id, user_id, "+
+			"permission) SELECT $1, workspace_id, user_id, $2 FROM memberships WHERE workspace_id = $3 "+
+			"AND user_id = $4 AND "+access.MayHoldGrantsSQL("memberships"),
+			projectID, string(policy.ProjectsManage), workspaceID, actorID); err != nil {
+			return ProjectRecord{}, err
+		}
 	}
 	if private {
 		if _, err := insertProjectMember(ctx, tx, workspaceID, projectID, actorID, now); err != nil {
@@ -587,4 +593,12 @@ func (s *Store) TrashedProjectTasks(ctx context.Context, workspaceID, projectID,
 	return finishPage(items, limit, fingerprint, func(t TaskRecord) []string {
 		return []string{strconv.FormatInt(t.Number, 10), t.ID.String()}
 	})
+}
+
+// projectCreator is the created_by of a new project: the person, or none for a service account (Fork).
+func (s *Store) projectCreator(actorID id.ID) *id.ID {
+	if s.serviceAccount() != nil {
+		return nil
+	}
+	return &actorID
 }

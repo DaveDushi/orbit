@@ -580,6 +580,13 @@ func (s *Store) OpenDm(ctx context.Context, workspaceID, actorID id.ID, userIDs 
 		workspaceID, dmKey).Scan(&existing)
 	switch {
 	case err == nil:
+		// Fork: the caller closed it before: opening it shows it again.
+		result, err := tx.ExecContext(ctx, "UPDATE chat_members SET hidden = 0 WHERE conversation_id = $1 "+
+			"AND user_id = $2 AND hidden = 1", existing, actorID)
+		if err != nil {
+			return nil, err
+		}
+		shown, _ := result.RowsAffected()
 		// A member who left the workspace and came back lost the row; put it back.
 		var present int64
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1",
@@ -600,7 +607,14 @@ func (s *Store) OpenDm(ctx context.Context, workspaceID, actorID id.ID, userIDs 
 			if err != nil {
 				return nil, err
 			}
-			return writtenOnly(&events{}, record), nil
+			if shown == 0 {
+				return writtenOnly(&events{}, record), nil
+			}
+			e := &events{}
+			if _, err := emitState(ctx, tx, workspaceID, existing, actorID, e); err != nil {
+				return nil, err
+			}
+			return finish(ctx, tx, e, record)
 		}
 		if err := s.addMembers(ctx, tx, existing, members, NotifyAll, now); err != nil {
 			return nil, err
