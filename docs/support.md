@@ -86,6 +86,32 @@ cannot post to a URL, so its mail goes through the Cloudflare Worker above:
 
 The mailbox settings show these steps under **Use an existing Microsoft 365 mailbox**.
 
+### Replies with Cloudflare Email Service
+
+When the support domain's DNS is on Cloudflare, Cloudflare Email Service (Email Sending, public
+beta since April 2026) sends the replies over SMTP, from the support address, with Cloudflare's
+DKIM signature. Its domain records go on `cf-bounce.<domain>`, so the domain's MX and SPF (for
+example Microsoft 365) stay as they are.
+
+1. **Cloudflare → Compute → Email Service → Email Sending → Onboard Domain**: the support domain
+   (for `support@example.com`, `example.com`). Cloudflare adds MX, SPF and DKIM records on
+   `cf-bounce.example.com`, and a DMARC record only if the domain has none.
+2. Sending to customers needs the **Workers Paid** plan (5 US$ a month: 3,000 emails a month
+   included, then 0.35 US$ per 1,000). On the Free plan, Cloudflare sends only to verified
+   destination addresses of the account and refuses customers (`550 5.7.1`). New accounts start
+   with a low daily limit that grows (`451 4.7.1`: Orbit retries).
+3. **Manage account → Account API tokens → Create token**, permission **Email Sending: Edit**.
+4. In Project settings → Support email, select **Reply server: Cloudflare Email Service** (SMTP
+   server `smtp.mx.cloudflare.net`, port `465`, TLS, user name `api_token`), paste the token as the
+   SMTP password, save, then **Test connection**.
+
+Cloudflare sets its own `Message-ID` on each email. Orbit keeps the id from Cloudflare's answer
+(`250 2.0.0 Ok <id>`) on the reply, so a customer's answer finds its ticket by `In-Reply-To`, as
+with Orbit's own ids. Cloudflare docs: [SMTP](https://developers.cloudflare.com/email-service/api/send-emails/smtp/),
+[domains](https://developers.cloudflare.com/email-service/configuration/domains/),
+[pricing](https://developers.cloudflare.com/email-service/platform/pricing/),
+[limits](https://developers.cloudflare.com/email-service/platform/limits/).
+
 Errors the test and failed replies explain:
 
 | Answer | Meaning |
@@ -98,9 +124,9 @@ Microsoft retires password sign-in (Basic authentication) for SMTP AUTH: per Mes
 MC786329 (updated January 2026) it is off by default for existing tenants from the end of
 December 2026, an admin can allow it again for a while, and the final date comes in 2027
 (<https://mc.merill.net/message/MC786329>). Orbit signs in with a password only (no OAuth yet);
-after that date use another SMTP server for replies (for example the provider of the support
-domain, or a relay such as SMTP2GO or Postmark) with the same From address, and keep the redirect
-of step 2 for incoming mail.
+after that date use another SMTP server for replies with the same From address, for example
+[Cloudflare Email Service](#replies-with-cloudflare-email-service), and keep the redirect of step 2
+for incoming mail.
 
 **Forwarded mail keeps the customer.** When the mailbox itself or a colleague of the support domain
 forwards an email (Outlook "Forward"), `From` is that mailbox. Orbit then takes the customer from
@@ -120,7 +146,8 @@ An inbound email finds its ticket in this order, only among the tickets of the s
 
 1. `In-Reply-To` / `References` name a reply Orbit sent. Orbit's Message-IDs carry the task id and
    an HMAC of it under the app key, so a made-up id cannot put mail into another ticket.
-2. `In-Reply-To` / `References` name an earlier email of the ticket.
+2. `In-Reply-To` / `References` name an earlier email of the ticket (also a reply whose SMTP
+   server gave it its own Message-ID, see Cloudflare above).
 3. The subject has the ticket's tag, for example `[#SUP-12]`, and the sender is the ticket's
    customer.
 
