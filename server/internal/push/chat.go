@@ -93,10 +93,13 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 		online = s.hub.Online(parsed)
 	}
 
-	url := "/chat/" + message.ConversationID.String()
+	// Fork: the workspace too: a tap opens the conversation in its workspace, also when another one is open (the
+	// web and the app switch to it).
+	url := "/chat/" + message.ConversationID.String() + "?"
 	if threadOnly {
-		url += "?thread=" + message.ThreadRootID.String()
+		url += "thread=" + message.ThreadRootID.String() + "&"
 	}
+	url += "workspace=" + workspaceID
 	title := author
 	if !dm {
 		title = author + " in #" + name

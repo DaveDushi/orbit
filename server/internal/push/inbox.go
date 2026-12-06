@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/access"
@@ -11,10 +12,14 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
+// Fork: the inbox push of the Rust fork (PushService::push_inbox): notices without an Orbit actor (a GitHub login
+// or a customer's address in actor_github_login, actor_user_id NULL), the followed-task kinds, the GitHub notice
+// visibility, and links to the Activity inbox of the notice's workspace.
 type inboxRow struct {
-	id, recipient, kind, actorID   string
+	id, workspace, recipient, kind string
+	actorID                        *string
 	avatarUpdatedAt                *int64
-	actor                          string
+	actor                          *string
 	taskTitle, pageTitle           *string
 	githubRepository               *string
 	githubPullNumber               *int64
@@ -27,14 +32,16 @@ type inboxRow struct {
 func (s *Service) PushInbox(ctx context.Context) (int, error) {
 	pool := s.database.Pool()
 	// A task notification whose recipient no longer sees the project is claimed and dropped.
-	rows, err := pool.QueryContext(ctx, "SELECT notifications.id, notifications.recipient_user_id, notifications.kind, "+
+	rows, err := pool.QueryContext(ctx, "SELECT notifications.id, notifications.workspace_id, "+
+		"notifications.recipient_user_id, notifications.kind, "+
 		"notifications.actor_user_id, user_avatars.updated_at AS avatar_updated_at, "+
 		"users.display_name AS actor, tasks.title AS task_title, pages.title AS page_title, "+
-		"notifications.github_repository, notifications.github_pull_number, notifications.github_actor_login, "+
+		"notifications.github_repository, notifications.github_pull_number, notifications.actor_github_login, "+
 		"notifications.github_review_state, "+
-		"CASE WHEN notifications.task_id IS NULL OR "+
-		access.UserSeesProjectSQL("tasks.project_id", "notifications.recipient_user_id")+" THEN 1 ELSE 0 END AS visible "+
-		"FROM notifications JOIN users ON users.id = notifications.actor_user_id "+
+		"CASE WHEN (notifications.task_id IS NULL OR "+
+		access.UserSeesProjectSQL("tasks.project_id", "notifications.recipient_user_id")+") AND "+
+		githubNoticeVisibleSQL("notifications")+" THEN 1 ELSE 0 END AS visible "+
+		"FROM notifications LEFT JOIN users ON users.id = notifications.actor_user_id "+
 		"LEFT JOIN user_avatars ON user_avatars.user_id = users.id "+
 		"LEFT JOIN tasks ON tasks.id = notifications.task_id "+
 		"LEFT JOIN pages ON pages.id = notifications.page_id "+
@@ -45,9 +52,9 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 	var batch []inboxRow
 	for rows.Next() {
 		var r inboxRow
-		if err := rows.Scan(&r.id, &r.recipient, &r.kind, &r.actorID, &r.avatarUpdatedAt, &r.actor, &r.taskTitle,
-			&r.pageTitle, &r.githubRepository, &r.githubPullNumber, &r.githubActorLogin, &r.githubReview,
-			&r.visible); err != nil {
+		if err := rows.Scan(&r.id, &r.workspace, &r.recipient, &r.kind, &r.actorID, &r.avatarUpdatedAt, &r.actor,
+			&r.taskTitle, &r.pageTitle, &r.githubRepository, &r.githubPullNumber, &r.githubActorLogin,
+			&r.githubReview, &r.visible); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -80,6 +87,20 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 		if err != nil {
 			continue
 		}
+		// Unset for a note from GitHub or a customer (actor_github_login).
+		var actorID *id.ID
+		if r.actorID != nil {
+			if parsed, err := id.Parse(*r.actorID); err == nil {
+				actorID = &parsed
+			}
+		}
+		// Nobody is notified of what they did themselves.
+		if actorID != nil && *actorID == userID {
+			continue
+		}
+		if actorID != nil {
+			notice.Icon = avatarURL(*actorID, r.avatarUpdatedAt)
+		}
 		if err := s.Notify(ctx, userID, kind, notice); err != nil {
 			return 0, err
 		}
@@ -87,7 +108,8 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 	return len(batch), nil
 }
 
-// inboxNotice is what an inbox notification shows; ok is false for a kind that is not pushed (chat mentions).
+// inboxNotice is what an inbox notification shows (without its icon); ok is false for a kind that is not pushed
+// (chat mentions).
 func inboxNotice(r inboxRow) (Kind, Notice, bool) {
 	subject := func(title *string) string {
 		if title == nil || *title == "" {
@@ -101,32 +123,48 @@ func inboxNotice(r inboxRow) (Kind, Notice, bool) {
 		}
 		return *value
 	}
+	// An external author: a GitHub login, or a customer's address (support email).
+	email := r.githubActorLogin != nil && strings.Contains(*r.githubActorLogin, "@")
+	actor := text(r.actor)
+	switch {
+	case email:
+		actor = *r.githubActorLogin
+	case r.githubActorLogin != nil:
+		actor = *r.githubActorLogin + " (GitHub)"
+	}
 	var kind Kind
 	var title, body string
 	switch r.kind {
 	case "task_assigned":
-		kind, title, body = TaskAssigned, r.actor+" assigned you a task", subject(r.taskTitle)
+		kind, title, body = TaskAssigned, actor+" assigned you a task", subject(r.taskTitle)
 	case "comment_mentioned":
-		kind, title, body = Mentions, r.actor+" mentioned you in a comment", subject(r.taskTitle)
+		kind, title, body = Mentions, actor+" mentioned you in a comment", subject(r.taskTitle)
 	case "description_mentioned":
-		kind, title, body = Mentions, r.actor+" mentioned you in a task", subject(r.taskTitle)
+		kind, title, body = Mentions, actor+" mentioned you in a task", subject(r.taskTitle)
+	case "task_commented":
+		if email {
+			kind, title, body = FollowedTasks, "New email from "+actor, subject(r.taskTitle)
+		} else {
+			kind, title, body = FollowedTasks, actor+" commented on a task you follow", subject(r.taskTitle)
+		}
+	case "task_status_changed":
+		kind, title, body = FollowedTasks, actor+" changed the status of a task you follow", subject(r.taskTitle)
 	case "page_comment_mentioned":
-		kind, title, body = Mentions, r.actor+" mentioned you in a comment", subject(r.pageTitle)
+		kind, title, body = Mentions, actor+" mentioned you in a comment", subject(r.pageTitle)
 	case "page_mentioned":
-		kind, title, body = Mentions, r.actor+" mentioned you in a page", subject(r.pageTitle)
+		kind, title, body = Mentions, actor+" mentioned you in a page", subject(r.pageTitle)
 	case "github_review_requested", "github_review", "github_merged":
-		who := text(r.githubActorLogin)
 		switch {
 		case r.kind == "github_review_requested":
-			title = who + " asked for your review"
+			title = actor + " asked for your review"
 		case r.kind == "github_merged":
-			title = who + " merged your pull request"
+			title = actor + " merged your pull request"
 		case r.githubReview != nil && *r.githubReview == "approved":
-			title = who + " approved your pull request"
+			title = actor + " approved your pull request"
 		case r.githubReview != nil && *r.githubReview == "changes_requested":
-			title = who + " requested changes"
+			title = actor + " requested changes"
 		default:
-			title = who + " commented on your pull request"
+			title = actor + " commented on your pull request"
 		}
 		var number int64
 		if r.githubPullNumber != nil {
@@ -136,18 +174,11 @@ func inboxNotice(r inboxRow) (Kind, Notice, bool) {
 	default:
 		return "", Notice{}, false
 	}
-	url := "/activity"
+	url := "/activity?workspace=" + r.workspace
 	if r.githubRepository != nil && r.githubPullNumber != nil {
-		url = fmt.Sprintf("/tasks/pulls/%s/%d", *r.githubRepository, *r.githubPullNumber)
+		url += fmt.Sprintf("&pr=%s/%d", *r.githubRepository, *r.githubPullNumber)
 	}
-	notice := Notice{Title: title, Body: body, URL: url, Tag: "inbox:" + r.id, Sound: kind.sound()}
-	// A GitHub notice whose actor has no Orbit account stores the recipient as the actor: no picture then.
-	if r.actorID != r.recipient {
-		if actorID, err := id.Parse(r.actorID); err == nil {
-			notice.Icon = avatarURL(actorID, r.avatarUpdatedAt)
-		}
-	}
-	return kind, notice, true
+	return kind, Notice{Title: title, Body: body, URL: url, Tag: "inbox:" + r.id, Sound: kind.sound()}, true
 }
 
 // RunInboxService pushes new inbox notifications until ctx ends. Every server runs it: the claim in PushInbox

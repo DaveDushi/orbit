@@ -393,8 +393,8 @@ func TestANoticeGoesToTheActiveTabOrElseToEveryBrowserAndRespectsTheUser(t *test
 		}
 		hub.Disconnect(f.ws, tab.ID, owner)
 
-		// A kind the user turned off, and "do not disturb". An app from before GitHub notices sends no github:
-		// it stays on.
+		// A kind the user turned off, and "do not disturb". An app from before GitHub notices (and followed tasks)
+		// sends no github: it stays on.
 		prefs := map[string]any{"direct_messages": false, "chat_mentions": true, "thread_replies": true,
 			"channel_messages": true, "task_assigned": true, "mentions": true}
 		if status, body := f.call("PUT", "/api/v1/notification-preferences", f.ownerTok, prefs); status != 200 ||
@@ -402,7 +402,7 @@ func TestANoticeGoesToTheActiveTabOrElseToEveryBrowserAndRespectsTheUser(t *test
 			t.Fatalf("put prefs: %d %v", status, body)
 		}
 		_, stored := f.call("GET", "/api/v1/notification-preferences", f.ownerTok, nil)
-		if jsonText(stored) != `{"channel_messages":true,"chat_mentions":true,"direct_messages":false,"github":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
+		if jsonText(stored) != `{"channel_messages":true,"chat_mentions":true,"direct_messages":false,"followed_tasks":true,"github":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
 			t.Fatalf("stored prefs %v", stored)
 		}
 		notify(DirectMessages)
@@ -437,7 +437,7 @@ func TestNotificationPreferencesRefuseBadBodies(t *testing.T) {
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		f := newFixture(t, database)
 		if _, body := f.call("GET", "/api/v1/notification-preferences", f.ownerTok, nil); jsonText(body) !=
-			`{"channel_messages":true,"chat_mentions":true,"direct_messages":true,"github":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
+			`{"channel_messages":true,"chat_mentions":true,"direct_messages":true,"followed_tasks":true,"github":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
 			t.Fatalf("defaults %v", body)
 		}
 		all := map[string]any{"direct_messages": true, "chat_mentions": true, "thread_replies": true,
@@ -629,225 +629,5 @@ func TestABusyPushServiceGetsThePushAgainAndASubscriptionThatKeepsFailingGoes(t 
 	})
 }
 
-func TestPhonesRegisterWithApnsGetPushesAndGoWithTheirTokenOrSession(t *testing.T) {
-	eachBackend(t, func(t *testing.T, database *db.Database) {
-		f := newFixture(t, database)
-		ctx := context.Background()
-		ada, adaTok := f.member("ada")
-		owner := f.ownerTok
-		good := strings.Repeat("AB", 32)
-		dead := "dead" + strings.Repeat("00", 30)
-		busyToken := "b0" + strings.Repeat("11", 31)
-		register := func(token, tokenOf, environment string) (int, map[string]any) {
-			status, body := f.call("POST", "/api/v1/push/apns", token,
-				map[string]any{"token": tokenOf, "environment": environment, "label": "iPhone · iOS 26.1"})
-			record, _ := body.(map[string]any)
-			return status, record
-		}
-
-		// A server without an APNs key says so.
-		if status, problem := register(owner, good, "production"); status != 503 || problem["code"] != "push_not_configured" {
-			t.Fatalf("no key: %d %v", status, problem)
-		}
-		phones := &fakePhones{}
-		f.push.SetApnsSender(phones)
-		for _, token := range []string{"abc", strings.Repeat("zz", 32), strings.Repeat("a", 63)} {
-			if status, problem := register(owner, token, "production"); status != 422 || problem["code"] != "invalid_token" {
-				t.Fatalf("%s: %d %v", token, status, problem)
-			}
-		}
-		if status, _ := register(owner, good, "staging"); status != 400 {
-			t.Fatalf("staging: %d", status)
-		}
-		status, record := register(owner, good, "sandbox")
-		if status != 200 || record["label"] != "iPhone · iOS 26.1" || record["environment"] != "sandbox" {
-			t.Fatalf("register: %d %v", status, record)
-		}
-		if _, ok := record["created_at"].(string); !ok {
-			t.Fatalf("created_at %v", record["created_at"])
-		}
-		// The same phone again, now a production build: still one row, the same id.
-		if _, again := register(owner, good, "production"); again["id"] != record["id"] {
-			t.Fatalf("again %v", again)
-		}
-		register(owner, dead, "production")
-		register(owner, busyToken, "production")
-		if n := len(f.list("/api/v1/push/apns", owner)); n != 3 {
-			t.Fatalf("%d phones", n)
-		}
-		if n := len(f.list("/api/v1/push/apns", adaTok)); n != 0 {
-			t.Fatalf("ada sees %d", n)
-		}
-
-		// A test push reaches the good phone and, on the second try, the busy one; the dead token goes.
-		if _, result := f.call("POST", "/api/v1/push/test", owner, nil); result.(map[string]any)["sent"] != 2.0 {
-			t.Fatalf("test push %v", result)
-		}
-		phones.mu.Lock()
-		devices, messages := phones.apns, phones.apnsM
-		phones.apns, phones.apnsM = nil, nil
-		phones.mu.Unlock()
-		if len(devices) != 2 {
-			t.Fatalf("sent to %v", devices)
-		}
-		i := slices.IndexFunc(devices, func(d ApnsDevice) bool { return d.Token == strings.Repeat("ab", 32) })
-		if i < 0 || devices[i].Environment != ApnsProduction || messages[i].CollapseID != "test" ||
-			string(messages[i].Payload) != `{"aps":{"alert":{"body":"Push notifications work on this device.","title":"Orbit"},"sound":"default","thread-id":"test"},"url":"/profile/notifications"}` {
-			t.Fatalf("good phone: %v %s", devices, messages[max(i, 0)].Payload)
-		}
-		if n := len(f.list("/api/v1/push/apns", owner)); n != 2 {
-			t.Fatalf("%d phones after the dead one", n)
-		}
-
-		// Somebody else cannot remove a phone; its owner can.
-		path := "/api/v1/push/apns/" + record["id"].(string)
-		if status, _ := f.call("DELETE", path, adaTok, nil); status != 204 {
-			t.Fatalf("delete by ada %d", status)
-		}
-		if n := len(f.list("/api/v1/push/apns", owner)); n != 2 {
-			t.Fatal("ada removed a phone")
-		}
-		f.call("DELETE", path, owner, nil)
-		if n := len(f.list("/api/v1/push/apns", owner)); n != 1 {
-			t.Fatalf("%d after delete", n)
-		}
-
-		// A phone signed in to another account: the token moves to that user and session.
-		register(adaTok, busyToken, "production")
-		if n := len(f.list("/api/v1/push/apns", owner)); n != 0 {
-			t.Fatalf("owner still has %d", n)
-		}
-		takeApns := func() []ApnsMessage {
-			phones.mu.Lock()
-			defer phones.mu.Unlock()
-			taken := phones.apnsM
-			phones.apns, phones.apnsM = nil, nil
-			return taken
-		}
-		if err := f.push.Notify(ctx, ada, DirectMessages, testNotice()); err != nil {
-			t.Fatal(err)
-		}
-		if n := len(takeApns()); n != 1 {
-			t.Fatalf("ada's phone got %d", n)
-		}
-		// An active live tab gets the signal and no phone gets a push; then the app goes to the background.
-		hub := live.Of(database)
-		tab := hub.Connect(f.ws, ada, false, live.DefaultStatus())
-		_ = f.push.Notify(ctx, ada, DirectMessages, testNotice())
-		if n := len(takeApns()); n != 0 {
-			t.Fatal("pushed to a phone while a tab is active")
-		}
-		hub.SetAway(f.ws, tab.ID, ada, true)
-		_ = f.push.Notify(ctx, ada, DirectMessages, testNotice())
-		if got := takeApns(); len(got) != 1 || got[0].CollapseID != "chat:1" {
-			t.Fatalf("away: %v", got)
-		}
-		hub.Disconnect(f.ws, tab.ID, ada)
-
-		// A revoked session gets no pushes; a deleted one takes its phone with it.
-		f.exec("UPDATE sessions SET revoked_at = 1 WHERE user_id = $1", ada)
-		if n, err := f.push.Push(ctx, ada, testNotice()); err != nil || n != 0 || len(takeApns()) != 0 {
-			t.Fatalf("revoked: %d %v", n, err)
-		}
-		f.exec("DELETE FROM sessions WHERE user_id = $1", ada)
-		var left int64
-		_ = database.Pool().QueryRow("SELECT COUNT(*) FROM apns_devices").Scan(&left)
-		if left != 0 {
-			t.Fatalf("%d phones left", left)
-		}
-	})
-}
-
-func TestAndroidPhonesRegisterWithFcmGetPushesAndGoWithTheirTokenOrSession(t *testing.T) {
-	eachBackend(t, func(t *testing.T, database *db.Database) {
-		f := newFixture(t, database)
-		ctx := context.Background()
-		ada, adaTok := f.member("ada")
-		owner := f.ownerTok
-		good := "cX9good:APA91b" + strings.Repeat("Z-_9", 36)
-		dead := "dead:APA91b" + strings.Repeat("a", 140)
-		busyToken := "busy:APA91b" + strings.Repeat("b", 140)
-		register := func(token, tokenOf string) (int, map[string]any) {
-			status, body := f.call("POST", "/api/v1/push/fcm", token, map[string]any{"token": tokenOf, "label": "Pixel 9 · Android 16"})
-			record, _ := body.(map[string]any)
-			return status, record
-		}
-		if status, problem := register(owner, good); status != 503 || problem["code"] != "push_not_configured" {
-			t.Fatalf("no account: %d %v", status, problem)
-		}
-		phones := fakeFcm{&fakePhones{}}
-		f.push.SetFcmSender(phones)
-		for _, token := range []string{"short", strings.Repeat("a", 40) + "/../x", strings.Repeat("a", 1025)} {
-			if status, problem := register(owner, token); status != 422 || problem["code"] != "invalid_token" {
-				t.Fatalf("%s: %d %v", token, status, problem)
-			}
-		}
-		if status, _ := f.call("POST", "/api/v1/push/fcm", owner, map[string]any{"token": good, "label": "x", "user_id": ada.String()}); status != 400 {
-			t.Fatalf("unknown field: %d", status)
-		}
-		status, record := register(owner, good)
-		if status != 200 || record["label"] != "Pixel 9 · Android 16" {
-			t.Fatalf("register: %d %v", status, record)
-		}
-		if _, again := register(owner, good); again["id"] != record["id"] {
-			t.Fatal("the same token made a second row")
-		}
-		register(owner, dead)
-		register(owner, busyToken)
-		if n := len(f.list("/api/v1/push/fcm", owner)); n != 3 {
-			t.Fatalf("%d phones", n)
-		}
-		if _, result := f.call("POST", "/api/v1/push/test", owner, nil); result.(map[string]any)["sent"] != 2.0 {
-			t.Fatalf("test push %v", result)
-		}
-		take := func() ([]FcmDevice, []FcmMessage) {
-			phones.mu.Lock()
-			defer phones.mu.Unlock()
-			devices, messages := phones.fcm, phones.fcmM
-			phones.fcm, phones.fcmM = nil, nil
-			return devices, messages
-		}
-		devices, messages := take()
-		i := slices.IndexFunc(devices, func(d FcmDevice) bool { return d.Token == good })
-		if len(devices) != 2 || i < 0 {
-			t.Fatalf("sent to %v", devices)
-		}
-		body, _ := json.Marshal(messages[i].Body(good))
-		if string(body) != `{"message":{"android":{"notification":{"channel_id":"default","sound":"default","tag":"test"},"priority":"high","ttl":"86400s"},"data":{"url":"/profile/notifications"},"notification":{"body":"Push notifications work on this device.","title":"Orbit"},"token":"`+good+`"}}` {
-			t.Fatalf("body %s", body)
-		}
-		if n := len(f.list("/api/v1/push/fcm", owner)); n != 2 {
-			t.Fatalf("%d after the dead one", n)
-		}
-		path := "/api/v1/push/fcm/" + record["id"].(string)
-		f.call("DELETE", path, adaTok, nil)
-		if n := len(f.list("/api/v1/push/fcm", owner)); n != 2 {
-			t.Fatal("ada removed a phone")
-		}
-		f.call("DELETE", path, owner, nil)
-		register(adaTok, busyToken)
-		if n := len(f.list("/api/v1/push/fcm", owner)); n != 0 {
-			t.Fatalf("owner still has %d", n)
-		}
-		tab := live.Of(database).Connect(f.ws, ada, false, live.DefaultStatus())
-		_ = f.push.Notify(ctx, ada, DirectMessages, testNotice())
-		if devices, _ := take(); len(devices) != 0 {
-			t.Fatal("pushed while a tab is active")
-		}
-		live.Of(database).Disconnect(f.ws, tab.ID, ada)
-		_ = f.push.Notify(ctx, ada, DirectMessages, testNotice())
-		if _, messages := take(); len(messages) != 1 || messages[0].Message["data"].(map[string]any)["url"] != "/chat/1" {
-			t.Fatalf("after disconnect: %v", messages)
-		}
-		f.exec("UPDATE sessions SET revoked_at = 1 WHERE user_id = $1", ada)
-		if n, _ := f.push.Push(ctx, ada, testNotice()); n != 0 {
-			t.Fatalf("revoked got %d", n)
-		}
-		f.exec("DELETE FROM sessions WHERE user_id = $1", ada)
-		var left int64
-		_ = database.Pool().QueryRow("SELECT COUNT(*) FROM fcm_devices").Scan(&left)
-		if left != 0 {
-			t.Fatalf("%d phones left", left)
-		}
-	})
-}
+// Fork: upstream's TestPhonesRegisterWithApns… and TestAndroidPhonesRegisterWithFcm… are gone with the push/apns and
+// push/fcm routes; the iPhone app's devices are tested in fork_devices_test.go.
