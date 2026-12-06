@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
+
 	"github.com/coollabsio/orbit/server/internal/agent/external"
 	"github.com/coollabsio/orbit/server/internal/apitokens"
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/mcp"
 	"github.com/coollabsio/orbit/server/internal/oauth"
 	"github.com/coollabsio/orbit/server/internal/platform/config"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/tokenapi"
 )
 
@@ -16,11 +19,15 @@ func init() {
 		if m.Backups != nil {
 			version = m.Backups.AppVersion()
 		}
-		server := mcp.NewServer(apitokens.NewStore(m.DB), oauth.New(m.DB, m.Config.HTTP.PublicOrigin),
+		server := mcp.NewServer(apitokens.NewStore(m.DB), oauth.New(m.DB, m.Config.HTTP.PublicOrigin).WithMCPOrigin(m.Config.HTTP.MCPOrigin()),
 			mcp.NewTools(mcp.NewCalls(withPublicMail(m, tokenapi.New(m.DB, m.Config.HTTP.PublicOrigin).WithUploads(m.Uploads)))),
 			m.Config.HTTP.PublicOrigin, version)
 		// Fork (S8): external agents: orb_agent_ tokens, their tools and /mcp/files, and their push loop.
 		agents := external.New(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads))
+		// Fork (merge round 1): the live socket's hello frame shows the online external agents.
+		chat.SetOnlineAgents(func(ctx context.Context, workspaceID id.ID) ([]id.ID, error) {
+			return external.OnlineAgents(ctx, m.DB, workspaceID)
+		})
 		server.WithAgents(agents).WithMCPOrigin(m.Config.HTTP.MCPOrigin())
 		allowLocal, err := external.AllowLocalFromEnv(m.Config.Environment == config.EnvironmentDevelopment)
 		if err != nil {

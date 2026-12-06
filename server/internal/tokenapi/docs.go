@@ -186,6 +186,18 @@ func (a *Authorized) ListDocs(ctx context.Context, projectID *id.ID) (pages.List
 	if err != nil {
 		return pages.List{}, hiddenPage(err)
 	}
+	// Fork: an external agent lists only the docs of the teamspaces on its card.
+	if allowed, err := a.agentTeamspaces(ctx); err != nil {
+		return pages.List{}, taskErr(err)
+	} else if allowed != nil {
+		kept := list.Items[:0]
+		for _, page := range list.Items {
+			if onCard(allowed, page.TeamspaceID) {
+				kept = append(kept, page)
+			}
+		}
+		list.Items = kept
+	}
 	if projectID != nil {
 		rows, err := a.api.db.Pool().QueryContext(ctx, "SELECT id FROM teamspaces WHERE workspace_id = $1 AND "+
 			"project_id IS NOT NULL AND project_id <> $2", p.WorkspaceID.String(), projectID.String())
@@ -233,6 +245,9 @@ func (a *Authorized) GetDoc(ctx context.Context, pageID id.ID) (DocView, error) 
 	if err != nil {
 		return DocView{}, hiddenPage(err)
 	}
+	if err := a.teamspaceAllowed(ctx, page.TeamspaceID); err != nil { // Fork: the agent's card.
+		return DocView{}, err
+	}
 	return a.docView(ctx, page)
 }
 
@@ -249,9 +264,16 @@ func (a *Authorized) linkTitles(ctx context.Context, pageID id.ID) (map[string]s
 	if err != nil {
 		return nil, hiddenPage(err)
 	}
+	// Fork: an external agent sees only the titles of docs on its card; others show as "Untitled".
+	allowed, err := a.agentTeamspaces(ctx)
+	if err != nil {
+		return nil, err
+	}
 	titles := map[string]string{}
 	for _, summary := range append(tree.Items, sub.Items...) {
-		titles[summary.ID.String()] = summary.Title
+		if onCard(allowed, summary.TeamspaceID) {
+			titles[summary.ID.String()] = summary.Title
+		}
 	}
 	return titles, nil
 }
@@ -337,6 +359,29 @@ func (a *Authorized) CreateDoc(ctx context.Context, input NewDoc) (DocView, erro
 		return DocView{}, &PageError{Err: pages.ErrTooLarge}
 	}
 	p := a.principal
+	// Fork: an external agent writes only where it reads: under a doc there, or at the root of a teamspace on its
+	// card (the default one when none is named); never in a private space.
+	if p.Agent != nil {
+		switch {
+		case input.ParentID != nil:
+			if err := a.docAllowed(ctx, *input.ParentID); err != nil {
+				return DocView{}, err
+			}
+		case input.Private != nil && *input.Private:
+			return DocView{}, ErrNotAvailable
+		default:
+			if input.TeamspaceID == nil {
+				teamspace, err := a.defaultTeamspace(ctx)
+				if err != nil {
+					return DocView{}, err
+				}
+				input.TeamspaceID = teamspace
+			}
+			if err := a.teamspaceAllowed(ctx, input.TeamspaceID); err != nil {
+				return DocView{}, err
+			}
+		}
+	}
 	page, err := a.pagesStore().CreateWithContent(ctx, p.WorkspaceID, p.ActorID, pages.CreatePage{Kind: pages.KindPage,
 		ParentID: input.ParentID, Space: pages.SpaceRequest{TeamspaceID: input.TeamspaceID, Private: input.Private},
 		Title: input.Title, Icon: input.Icon}, content, a.requestID, timestamp.Now())
@@ -352,6 +397,9 @@ func (a *Authorized) UpdateDoc(ctx context.Context, pageID id.ID, expectedVersio
 		return DocView{}, err
 	}
 	if err := validateDocInput(patch.Title, patch.Icon.Value, patch.Markdown); err != nil {
+		return DocView{}, err
+	}
+	if err := a.docAllowed(ctx, pageID); err != nil { // Fork: the agent's card.
 		return DocView{}, err
 	}
 	p := a.principal

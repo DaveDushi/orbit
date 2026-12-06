@@ -98,6 +98,22 @@ func (a *Authorized) SearchMessages(ctx context.Context, input chat.SearchInput)
 		return chat.SearchPage{}, invalid("Invalid query length")
 	}
 	p := a.principal
+	// Fork: an external agent searches only the conversations on its card, in SQL; one outside answers like an
+	// unknown conversation.
+	if p.Agent != nil {
+		if input.ConversationID != nil {
+			allowed, err := apitokens.ConversationAllowed(ctx, a.api.db.Pool(), p.Agent, *input.ConversationID)
+			if err != nil {
+				return chat.SearchPage{}, err
+			}
+			if !allowed {
+				return chat.SearchPage{}, ErrNotAvailable
+			}
+		}
+		input.AgentSQL = p.Agent.ConversationSQL("c")
+	} else {
+		input.AgentSQL = ""
+	}
 	page, err := a.chatStore().SearchMessages(ctx, p.WorkspaceID, p.ActorID, input)
 	return page, hiddenChat(err)
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/jsonx"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
+	"github.com/coollabsio/orbit/server/internal/previews"
 )
 
 // MessageMaxCharsCeiling is the highest message limit an admin can set (Admin → Limits), as in Slack. Imported
@@ -185,6 +186,11 @@ type ChatFileRecord struct {
 	Height *int64 `json:"height"`
 	// An admin deleted the stored file.
 	Deleted bool `json:"deleted"`
+	// Fork: the Drive file that this chat file is (a chat file added from Drive, or one copied into the
+	// conversation's Drive folder); nil for an ordinary upload. S5 fills it from chat_drive_files.
+	DriveNodeID *id.ID `json:"drive_node_id"`
+	// Fork: the file's preview (video, PDF of an office document); nil without one. S5 fills it.
+	Preview *previews.FilePreview `json:"preview"`
 }
 
 type ReactionRecord struct {

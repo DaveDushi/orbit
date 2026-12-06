@@ -25,6 +25,9 @@ type SearchInput struct {
 	HasFile bool
 	// The cursor of the page before: messages older than it.
 	Cursor *id.ID
+	// Fork: an external agent's card as an SQL condition on the conversation alias c
+	// (apitokens.AgentLimits.ConversationSQL("c"): parsed IDs only); empty for everyone else.
+	AgentSQL string
 }
 
 type SearchHitRecord struct {
@@ -114,6 +117,9 @@ func (s *Store) SearchMessages(ctx context.Context, workspaceID, actorID id.ID, 
 	}
 	if input.HasFile {
 		sql.WriteString(" AND EXISTS (SELECT 1 FROM chat_message_files WHERE message_id = m.id)")
+	}
+	if input.AgentSQL != "" {
+		sql.WriteString(" AND " + input.AgentSQL) // Fork: the agent's card (search.rs).
 	}
 	if input.Cursor != nil {
 		sql.WriteString(" AND m.id < " + param())

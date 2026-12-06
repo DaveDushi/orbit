@@ -3,6 +3,7 @@ package tasks
 // Owner: SOCIAL (comments, notifications, time entries; the views routes live in package views).
 
 import (
+	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -322,6 +323,7 @@ func (h *routes) readNotification(c *httpx.Ctx) error {
 	if err != nil {
 		return Problem(err)
 	}
+	hooks.PushBadgeChanged(actorID) // Fork (S3): the app icon's badge.
 	return c.OK(notification)
 }
 
@@ -334,5 +336,6 @@ func (h *routes) readAllNotifications(c *httpx.Ctx) error {
 	if err != nil {
 		return Problem(err)
 	}
+	hooks.PushBadgeChanged(actorID) // Fork (S3): the app icon's badge.
 	return c.OK(readAllResponse{Updated: updated})
 }

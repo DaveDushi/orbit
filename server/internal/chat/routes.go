@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/imageproxy"
 	"github.com/coollabsio/orbit/server/internal/linkpreview"
@@ -126,6 +127,8 @@ func publish[T any](ctx context.Context, h *routes, workspaceID, actorID id.ID, 
 	if err != nil {
 		return nil, 0, err
 	}
+	// Fork (S3): a read (or a reply, which reads the conversation) can change the app icon's badge.
+	hooks.PushBadgeChanged(actorID)
 	newEvents := make([]live.NewEvent, len(written.Events))
 	for i, emitted := range written.Events {
 		newEvents[i] = emitted.Live()

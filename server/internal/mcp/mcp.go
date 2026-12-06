@@ -103,7 +103,8 @@ func (s *Server) authenticate(r *http.Request) ([]*apitokens.Principal, int) {
 		if s.oauth == nil {
 			return nil, http.StatusUnauthorized
 		}
-		principals, err := s.oauth.Authenticate(r.Context(), token)
+		// Fork (S6): a token works only on the origin (resource) it was issued for: the base or the MCP host.
+		principals, err := s.oauth.AuthenticateRequest(r.Context(), token, r)
 		switch {
 		case err != nil:
 			return nil, http.StatusServiceUnavailable

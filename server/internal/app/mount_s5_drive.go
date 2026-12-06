@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -24,6 +25,13 @@ func init() {
 		drive.Register(m.Router, m.Auth, service)
 		drive.RegisterPageFiles(m.Router, m.Auth, service)
 		chat.Drive = chatDrive{service}
+		// A DM deleted for good purges its Drive folders in its transaction (S4 deleteDm, Rust
+		// drive::purge_chat_folders); their objects go with the hourly drive.maintenance.
+		chat.SetChatDrivePurge(func(ctx context.Context, tx *sql.Tx, workspaceID, conversationID id.ID,
+			now timestamp.Millis) (int64, error) {
+			purged, err := drive.PurgeChatFolders(ctx, tx, workspaceID, conversationID, now)
+			return int64(purged), err
+		})
 		mcp.DriveTools = service
 		if m.Config.AppKey != nil {
 			if err := drive.RegisterShares(m.Router, m.Auth, service, [32]byte(*m.Config.AppKey),

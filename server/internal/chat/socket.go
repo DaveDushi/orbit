@@ -463,9 +463,10 @@ func (h *routes) opening(ctx context.Context, workspaceID, userID id.ID, guest b
 			}
 		}
 	}
-	presence := attached.Presence
-	if presence == nil {
-		presence = []live.Shown{}
+	presence := append([]live.Shown{}, attached.Presence...)
+	presence, err = withOnlineAgents(ctx, workspaceID, guest, presence) // Fork: agents show as online.
+	if err != nil {
+		return nil, err
 	}
 	hello, err := live.Canonical(map[string]any{"type": "hello", "epoch": epoch, "seq": newest, "presence": presence})
 	if err != nil {

@@ -41,7 +41,24 @@ func (a *Authorized) SearchDocs(ctx context.Context, query string) (pages.Search
 	}
 	p := a.principal
 	found, err := a.pagesStore().Search(ctx, p.WorkspaceID, p.ActorID, query)
-	return found, hiddenPage(err)
+	if err != nil {
+		return found, hiddenPage(err)
+	}
+	// Fork: an external agent finds only the docs on its card.
+	allowed, err := a.agentTeamspaces(ctx)
+	if err != nil {
+		return pages.Search{}, err
+	}
+	if allowed != nil {
+		kept := found.Items[:0]
+		for _, item := range found.Items {
+			if onCard(allowed, item.TeamspaceID) {
+				kept = append(kept, item)
+			}
+		}
+		found.Items = kept
+	}
+	return found, nil
 }
 
 func (a *Authorized) RecentDocs(ctx context.Context, limit *uint) (pages.RecentPageList, error) {

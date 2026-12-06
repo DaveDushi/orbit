@@ -78,6 +78,9 @@ func (a *Authorized) CreateDatabase(ctx context.Context, input NewDatabase) (dat
 	if err != nil {
 		return databases.AgentDatabase{}, err
 	}
+	if a.principal.Agent != nil { // Fork: external agents have no tool that creates a database.
+		return databases.AgentDatabase{}, ErrNotAvailable
+	}
 	if err := validateDocInput(&input.Title, input.Icon, nil); err != nil {
 		return databases.AgentDatabase{}, err
 	}
@@ -97,7 +100,7 @@ func (a *Authorized) CreateDatabase(ctx context.Context, input NewDatabase) (dat
 }
 
 func (a *Authorized) GetDatabase(ctx context.Context, databaseID id.ID) (databases.AgentDatabase, error) {
-	store, err := a.databaseStore(apitokens.DocsRead)
+	store, err := a.databaseFor(ctx, apitokens.DocsRead, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.AgentDatabase{}, err
 	}
@@ -111,7 +114,7 @@ func (a *Authorized) readDatabase(ctx context.Context, store *databases.Store, d
 }
 
 func (a *Authorized) QueryDatabase(ctx context.Context, databaseID id.ID, query databases.AgentQuery) (databases.AgentRowPage, error) {
-	store, err := a.databaseStore(apitokens.DocsRead)
+	store, err := a.databaseFor(ctx, apitokens.DocsRead, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.AgentRowPage{}, err
 	}
@@ -124,7 +127,7 @@ func (a *Authorized) QueryDatabase(ctx context.Context, databaseID id.ID, query 
 }
 
 func (a *Authorized) CreateDatabaseRow(ctx context.Context, databaseID id.ID, input NewDatabaseRow) (databases.AgentRow, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.AgentRow{}, err
 	}
@@ -175,7 +178,7 @@ func (a *Authorized) CreateDatabaseRow(ctx context.Context, databaseID id.ID, in
 }
 
 func (a *Authorized) UpdateDatabaseRow(ctx context.Context, databaseID, rowID id.ID, patch DatabaseRowPatch) (databases.AgentRow, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.AgentRow{}, err
 	}
@@ -216,7 +219,7 @@ func (a *Authorized) UpdateDatabaseRow(ctx context.Context, databaseID, rowID id
 }
 
 func (a *Authorized) TrashDatabaseRows(ctx context.Context, databaseID id.ID, rowIDs []id.ID) (uint64, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return 0, err
 	}
@@ -227,7 +230,7 @@ func (a *Authorized) TrashDatabaseRows(ctx context.Context, databaseID id.ID, ro
 
 func (a *Authorized) CreateDatabaseProperty(ctx context.Context, databaseID id.ID, name, propertyType string,
 	config any, position *int64) (databases.DatabaseProperty, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.DatabaseProperty{}, err
 	}
@@ -239,7 +242,7 @@ func (a *Authorized) CreateDatabaseProperty(ctx context.Context, databaseID id.I
 
 func (a *Authorized) UpdateDatabaseProperty(ctx context.Context, databaseID id.ID, key string,
 	changes databases.AgentPropertyChanges) (databases.PropertyUpdate, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.PropertyUpdate{}, err
 	}
@@ -250,7 +253,7 @@ func (a *Authorized) UpdateDatabaseProperty(ctx context.Context, databaseID id.I
 }
 
 func (a *Authorized) DeleteDatabaseProperty(ctx context.Context, databaseID id.ID, key string) (id.ID, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return id.ID{}, err
 	}
@@ -270,7 +273,7 @@ func (a *Authorized) rowPage(ctx context.Context, rowID id.ID) (pages.Record, er
 }
 
 func (a *Authorized) DatabaseViews(ctx context.Context, databaseID id.ID, link *id.ID) ([]databases.AgentViewDetail, error) {
-	store, err := a.databaseStore(apitokens.DocsRead)
+	store, err := a.databaseFor(ctx, apitokens.DocsRead, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +297,7 @@ func (a *Authorized) DatabaseView(ctx context.Context, databaseID, viewID id.ID,
 
 func (a *Authorized) CreateDatabaseView(ctx context.Context, databaseID id.ID, link *id.ID,
 	spec databases.AgentViewSpec) (databases.AgentViewDetail, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.AgentViewDetail{}, err
 	}
@@ -305,7 +308,7 @@ func (a *Authorized) CreateDatabaseView(ctx context.Context, databaseID id.ID, l
 
 func (a *Authorized) UpdateDatabaseView(ctx context.Context, databaseID, viewID id.ID, link *id.ID,
 	changes databases.AgentViewChanges) (databases.AgentViewDetail, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return databases.AgentViewDetail{}, err
 	}
@@ -316,7 +319,7 @@ func (a *Authorized) UpdateDatabaseView(ctx context.Context, databaseID, viewID 
 }
 
 func (a *Authorized) DeleteDatabaseView(ctx context.Context, databaseID, viewID id.ID, link *id.ID) error {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return err
 	}
@@ -328,7 +331,7 @@ func (a *Authorized) DeleteDatabaseView(ctx context.Context, databaseID, viewID 
 // CreateDatabaseLink adds a linked view of the database at the end of a doc. When the doc write fails, the link
 // is deleted again.
 func (a *Authorized) CreateDatabaseLink(ctx context.Context, databaseID, hostPageID id.ID, fromViewID *id.ID) (LinkedDatabase, error) {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return LinkedDatabase{}, err
 	}
@@ -367,7 +370,7 @@ func (a *Authorized) CreateDatabaseLink(ctx context.Context, databaseID, hostPag
 
 // DeleteDatabaseLink takes the linked view out of its doc, then deletes it.
 func (a *Authorized) DeleteDatabaseLink(ctx context.Context, databaseID, linkID id.ID) error {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseFor(ctx, apitokens.DocsWrite, databaseID) // Fork: the agent's card.
 	if err != nil {
 		return err
 	}
