@@ -1913,12 +1913,13 @@ impl SupportRepository {
         .transpose()
     }
 
-    /// Records the result of a send attempt: `Ok` sent, `Err((text, last))` failed (`last`: no
-    /// retry follows, so the reply shows "Not sent").
+    /// Records the result of a send attempt: `Ok` sent (with the Message-ID the SMTP server gave
+    /// the reply instead of Orbit's, so a customer's `In-Reply-To` finds the ticket),
+    /// `Err((text, last))` failed (`last`: no retry follows, so the reply shows "Not sent").
     pub async fn finish_send(
         &self,
         message_id: Id,
-        result: Result<(), (String, bool)>,
+        result: Result<Option<String>, (String, bool)>,
     ) -> Result<(), TaskError> {
         let now = TimestampMillis::now();
         let mut tx = self.database.immediate_transaction().await?;
@@ -1932,9 +1933,13 @@ impl SupportRepository {
         let workspace_id = parse_id(row.get("workspace_id"))?;
         let task_id = parse_id(row.get("task_id"))?;
         let action = match &result {
-            Ok(()) => {
-                sqlx::query("UPDATE support_messages SET send_state = 'sent', send_error = NULL, sent_at = $1 WHERE id = $2")
+            Ok(assigned) => {
+                sqlx::query(
+                    "UPDATE support_messages SET send_state = 'sent', send_error = NULL, sent_at = $1, \
+                     message_id = COALESCE($2, message_id) WHERE id = $3",
+                )
                     .bind(now.as_millis())
+                    .bind(assigned.as_deref())
                     .bind(message_id.to_string())
                     .execute(&mut *tx)
                     .await?;

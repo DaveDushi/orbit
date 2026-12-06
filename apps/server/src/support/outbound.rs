@@ -106,7 +106,7 @@ impl SupportSender {
         };
         let result = self.send(&outgoing).await;
         let recorded = match &result {
-            Ok(()) => Ok(()),
+            Ok(assigned) => Ok(assigned.clone()),
             Err(failure) => Err((failure.text.clone(), last || !failure.retry)),
         };
         repository
@@ -116,10 +116,11 @@ impl SupportSender {
                 text: "The send result could not be saved.".to_owned(),
                 retry: true,
             })?;
-        result
+        result.map(|_| ())
     }
 
-    async fn send(&self, outgoing: &Outgoing) -> Result<(), SendFailure> {
+    /// Sends the reply; `Ok(Some(id))` when the server gave it another Message-ID than Orbit's.
+    async fn send(&self, outgoing: &Outgoing) -> Result<Option<String>, SendFailure> {
         let message = build_message(outgoing)?;
         let decision = email_quota::take(
             &self.database,
@@ -145,7 +146,7 @@ impl SupportSender {
             sent.lock()
                 .expect("sent mail lock")
                 .push(message.formatted());
-            return Ok(());
+            return Ok(None);
         }
         let settings = smtp_settings(outgoing)?;
         if !self.development {
@@ -159,10 +160,10 @@ impl SupportSender {
         transport
             .send(message)
             .await
-            .map(|_| ())
+            .map(|response| assigned_message_id(response.first_line(), &outgoing.header_id))
             .map_err(|error| SendFailure {
                 // The server's answer, never the message or the password.
-                text: explain(&error.to_string(), password.as_deref()),
+                text: explain(&error.to_string(), password.as_deref(), &settings.host),
                 retry: !error.is_permanent(),
             })
     }
@@ -187,7 +188,11 @@ impl SupportSender {
         match transport.test_connection().await {
             Ok(true) => Ok(()),
             Ok(false) => Err("The SMTP server closed the connection.".to_owned()),
-            Err(error) => Err(explain(&error.to_string(), password.as_deref())),
+            Err(error) => Err(explain(
+                &error.to_string(),
+                password.as_deref(),
+                &settings.host,
+            )),
         }
     }
 }
@@ -206,9 +211,42 @@ fn scrub(text: &str, password: Option<&str>) -> String {
         })
 }
 
-/// What an SMTP failure means, with the fix for the common Microsoft 365 answers.
-pub(crate) fn explain(error: &str, password: Option<&str>) -> String {
+/// The Message-ID in the server's answer to the message (`250 2.0.0 Ok <id@domain>`), when it
+/// is not Orbit's own. Cloudflare Email Service replaces the Message-ID, so a customer's reply
+/// names its id in `In-Reply-To`; Microsoft 365 answers with Orbit's id.
+fn assigned_message_id(answer: Option<&str>, ours: &str) -> Option<String> {
+    let answer = answer?;
+    let start = answer.find('<')? + 1;
+    let end = start + answer[start..].find('>')?;
+    let id = &answer[start..end];
+    let valid = id.len() <= 500
+        && id.contains('@')
+        && !id.contains(|c: char| c.is_whitespace() || c.is_control() || c == '<');
+    (valid && id != ours).then(|| id.to_owned())
+}
+
+/// Cloudflare Email Service's SMTP endpoint (docs/support.md).
+const CLOUDFLARE_SMTP_HOST: &str = "smtp.mx.cloudflare.net";
+
+/// What an SMTP failure means, with the fix for the common Microsoft 365 and Cloudflare answers.
+pub(crate) fn explain(error: &str, password: Option<&str>, host: &str) -> String {
     let error = scrub(error, password);
+    if host.eq_ignore_ascii_case(CLOUDFLARE_SMTP_HOST) {
+        if error.contains("535") {
+            return format!(
+                "Cloudflare refused the sign-in (535). The SMTP user name must be api_token and the password a \
+                 Cloudflare API token with the permission Email Sending: Edit. Server answer: {error}"
+            );
+        }
+        if error.contains("5.7.1") {
+            return format!(
+                "Cloudflare refused the sender or the recipient (5.7.1). The support address's domain must be \
+                 onboarded in Cloudflare → Email Service → Email Sending on the token's account, and sending to \
+                 customers needs the Workers Paid plan (the Free plan sends only to verified addresses). \
+                 Server answer: {error}"
+            );
+        }
+    }
     if error.contains("5.7.139") {
         return format!(
             "Microsoft 365 refused the sign-in: SMTP AUTH is off for this mailbox or the whole tenant (535 5.7.139). \
@@ -397,22 +435,75 @@ mod tests {
         let text = explain(
             "permanent error (535): 5.7.139 Authentication unsuccessful, SmtpClientAuthentication is disabled for the Mailbox. p@ss w0rd",
             Some("p@ss w0rd"),
+            "smtp.office365.com",
         );
         assert!(text.contains("Authenticated SMTP"), "{text}");
         assert!(!text.contains("p@ss w0rd"), "{text}");
         assert!(
             explain(
                 "permanent error (550): 5.7.30 Basic authentication is not supported",
-                None
+                None,
+                "smtp.office365.com",
             )
             .contains("5.7.30")
         );
         let text = explain(
             "permanent error (535): 5.7.3 Authentication unsuccessful cEBzcyB3MHJk",
             Some("p@ss w0rd"),
+            "smtp.office365.com",
         );
         assert!(text.contains("user name or password"), "{text}");
         assert!(!text.contains("cEBzcyB3MHJk"), "{text}");
+    }
+
+    #[test]
+    fn cloudflare_answers_name_the_token_the_domain_and_the_plan() {
+        let text = explain(
+            "permanent error (535): 5.7.8 Authentication failed",
+            None,
+            "SMTP.mx.cloudflare.net",
+        );
+        assert!(text.contains("api_token"), "{text}");
+        let text = explain(
+            "permanent error (550): 5.7.1 Recipient denied",
+            None,
+            "smtp.mx.cloudflare.net",
+        );
+        assert!(text.contains("Workers Paid"), "{text}");
+        // another server's 5.7.1 keeps the plain text
+        let text = explain(
+            "permanent error (550): 5.7.1 Relay denied",
+            None,
+            "smtp.example.com",
+        );
+        assert!(text.starts_with("The mail server refused"), "{text}");
+    }
+
+    #[test]
+    fn the_servers_own_message_id_is_kept() {
+        let ours = "orbit.x.y.z@example.com";
+        assert_eq!(
+            assigned_message_id(Some("2.0.0 Ok <jZTWt0pQO4p2@example.com>"), ours).as_deref(),
+            Some("jZTWt0pQO4p2@example.com")
+        );
+        // Microsoft 365 echoes Orbit's id; other servers name a queue id
+        assert_eq!(
+            assigned_message_id(
+                Some("2.0.0 OK <orbit.x.y.z@example.com> [Hostname=X]"),
+                ours
+            ),
+            None
+        );
+        assert_eq!(
+            assigned_message_id(Some("2.0.0 Ok: queued as 4ABC"), ours),
+            None
+        );
+        assert_eq!(assigned_message_id(Some("Ok <no-at-sign>"), ours), None);
+        assert_eq!(
+            assigned_message_id(Some("Ok <a b@example.com>"), ours),
+            None
+        );
+        assert_eq!(assigned_message_id(None, ours), None);
     }
 
     #[test]

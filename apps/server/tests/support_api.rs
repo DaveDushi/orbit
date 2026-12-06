@@ -1251,6 +1251,130 @@ async fn the_smtp_password_never_reaches_responses_logs_or_error_texts() {
     assert!(!String::from_utf8_lossy(&stored).contains(PASSWORD));
 }
 
+/// An SMTP server that takes every message and answers it as Cloudflare Email Service does: with a
+/// Message-ID of its own (`250 2.0.0 Ok <id>`).
+async fn smtp_renaming(assigned: &'static str) -> u16 {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let (read, mut write) = stream.into_split();
+                let mut lines = BufReader::new(read).lines();
+                write
+                    .write_all(b"220 mx.cloudflare.test ESMTP\r\n")
+                    .await
+                    .unwrap();
+                let mut in_data = false;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let upper = line.to_ascii_uppercase();
+                    let answer = if in_data {
+                        if line != "." {
+                            continue;
+                        }
+                        in_data = false;
+                        format!("250 2.0.0 Ok <{assigned}>\r\n")
+                    } else if upper.starts_with("EHLO") || upper.starts_with("HELO") {
+                        "250-mx.cloudflare.test\r\n250 AUTH PLAIN LOGIN\r\n".to_owned()
+                    } else if upper.starts_with("AUTH") {
+                        "235 2.7.0 Authentication successful\r\n".to_owned()
+                    } else if upper.starts_with("DATA") {
+                        in_data = true;
+                        "354 Start mail input\r\n".to_owned()
+                    } else if upper.starts_with("QUIT") {
+                        let _ = write.write_all(b"221 Bye\r\n").await;
+                        break;
+                    } else {
+                        "250 OK\r\n".to_owned()
+                    };
+                    if write.write_all(answer.as_bytes()).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn a_reply_to_the_message_id_the_smtp_server_gave_finds_its_ticket() {
+    let fixture = Fixture::new().await;
+    let port = smtp_renaming("cf-assigned-1@acme.test").await;
+    let created = fixture
+        .ok(
+            &fixture.owner,
+            "POST",
+            &format!("/projects/{}/support-mailbox", fixture.project_id),
+            Some(json!({
+                "address": "support@acme.test",
+                "smtp_host": "127.0.0.1",
+                "smtp_port": port,
+                "smtp_security": "none",
+                "smtp_username": "api_token",
+                "smtp_password": "cloudflare token",
+            })),
+        )
+        .await;
+    let hook = created["inbound_url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("https://hooks.orbit.test")
+        .unwrap()
+        .to_owned();
+    fixture
+        .deliver(
+            &hook,
+            &email(
+                "ada@customer.test",
+                "Login",
+                "first@customer.test",
+                "",
+                "Help",
+            ),
+        )
+        .await;
+    let task_id = fixture.tickets().await.remove(0);
+    fixture
+        .ok(
+            &fixture.owner,
+            "POST",
+            &format!("/tasks/{task_id}/support/replies"),
+            Some(json!({ "body": "Try again" })),
+        )
+        .await;
+    let queued: String =
+        sqlx::query_scalar("SELECT id FROM support_messages WHERE direction = 'out'")
+            .fetch_one(fixture.database.pool())
+            .await
+            .unwrap();
+    let sender = SupportSender::new((*fixture.database).clone(), Some(KEY), true);
+    sender.deliver(queued.parse().unwrap(), true).await.unwrap();
+    let stored: String = sqlx::query_scalar(
+        "SELECT message_id FROM support_messages WHERE direction = 'out' AND send_state = 'sent'",
+    )
+    .fetch_one(fixture.database.pool())
+    .await
+    .unwrap();
+    assert_eq!(stored, "cf-assigned-1@acme.test");
+
+    // only In-Reply-To, no References and no subject tag: still the same ticket
+    fixture
+        .deliver(
+            &hook,
+            &email(
+                "ada@customer.test",
+                "Re: Login",
+                "second@customer.test",
+                "In-Reply-To: <cf-assigned-1@acme.test>\r\n",
+                "Works now",
+            ),
+        )
+        .await;
+    assert_eq!(fixture.tickets().await, vec![task_id]);
+}
+
 #[tokio::test]
 async fn a_forward_from_the_support_mailbox_files_the_original_customer() {
     let fixture = Fixture::new().await;

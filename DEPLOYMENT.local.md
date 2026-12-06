@@ -15,9 +15,16 @@ Private team trial; upstream explicitly labels Orbit alpha, not production-ready
   (`deploy/host-guards/README.md`). No agent has `sandbox_shell` ticked and no host is allowed: nothing runs until the
   owner does Part B (`deploy/agent-sandbox/PILOT.md` step 7).
 - Support email (`docs/support.md`): inbound email is `POST /api/v1/hooks/support/{mailbox_id}/{secret}` on
-  `ORBIT_PUBLIC_HOOKS_URL`. No mailbox is connected, and the hooks gateway does not let `/api/v1/hooks/support/` through
-  yet: both are a separate Ops step (with its own yes), with the DNS/MX or Cloudflare Email Worker change. Mailbox SMTP
-  passwords are encrypted with the existing app key (`ORBIT_APP_KEY_FILE`); no new env key.
+  `ORBIT_PUBLIC_HOOKS_URL`. The hooks gateway lets it through since 2026-11-19 (rule 7 in
+  `/etc/orbit-hooks-gateway/nginx.conf`, bodies up to 36 MB). Checked 2026-12-06 from outside: a well-formed fake
+  mailbox id gets Orbit's `support_mailbox_not_found` problem+json, a malformed path the gateway's HTML 404, a 3 MB body
+  reaches Orbit. One mailbox: `info@wellrox.com`, project "Support" (2026-11-19); Cloudflare Email Routing on
+  `support-in.wellrox.com` (MX route1-3.mx.cloudflare.net) with the Email Worker → inbound URL delivered one test email
+  that day. Nothing since: Microsoft 365 has no working mail flow redirect `info@` → `inbound@support-in.wellrox.com`
+  (owner step, `docs/support.md`). Replies: SMTP `smtp.office365.com` is filled in but no password is saved, so no reply
+  can be sent; plan: Cloudflare Email Service SMTP (`smtp.mx.cloudflare.net:465`, needs Workers Paid and the domain
+  onboarded). This VM cannot open port 25 out (probe through Cloudflare MX impossible); port 465 to Cloudflare works.
+  Mailbox SMTP passwords are encrypted with the existing app key (`ORBIT_APP_KEY_FILE`); no new env key.
 - Chat webhook URLs and the `response_url` of button clicks use `ORBIT_PUBLIC_HOOKS_URL=https://orbit-hooks.easytomanage.com`
   (in `/etc/orbit/orbit.env` since f14e780; Cloudflare tunnel → hooks gateway → Orbit, outside this VM). Binaries before
   f14e780 refuse this key: a rollback to them also needs `/etc/orbit/orbit.env.before-hooks`.

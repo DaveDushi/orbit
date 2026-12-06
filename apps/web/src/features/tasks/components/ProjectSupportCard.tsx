@@ -4,9 +4,10 @@ import { toast } from 'sonner'
 import { ApiProblem, fieldErrors } from '@orbit/api/problem'
 import type { SupportMailbox, SupportMailboxBody } from '@orbit/api/generated/types.gen'
 import { confirmAction } from '@/components/common/confirmAction'
+import { InfoTip } from '@/components/common/InfoTip'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { PasswordInput } from '@/components/ui/password-input'
@@ -26,6 +27,11 @@ const SECURITY = [
   { value: 'none', label: 'None (development only)' },
 ]
 const NOBODY = 'nobody'
+/** Reply servers a mailbox often uses; a button fills in their SMTP settings (the password stays to type). */
+const PRESETS = [
+  { label: 'Microsoft 365', host: 'smtp.office365.com', port: '587', security: 'starttls', username: '' },
+  { label: 'Cloudflare Email Service', host: 'smtp.mx.cloudflare.net', port: '465', security: 'tls', username: 'api_token' },
+]
 
 function copy(text: string, done: string) {
   navigator.clipboard.writeText(text).then(
@@ -81,6 +87,21 @@ function InboundUrl({ url, onDone }: { url: string; onDone: () => void }) {
   )
 }
 
+/** How replies go out through Cloudflare Email Service (SMTP with an API token), from the support address. */
+function CloudflareSendingSteps() {
+  return (
+    <details data-slot="cloudflare-sending-steps" className="group text-xs text-muted-foreground">
+      <summary className="cursor-pointer font-medium text-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50">Send replies with Cloudflare Email Service</summary>
+      <ol className="mt-2 ml-4 grid list-decimal gap-1.5">
+        <li>The support domain must use Cloudflare DNS. Cloudflare → Email Service → Email Sending → Onboard Domain: it adds its records on <code>cf-bounce.</code> of the domain and leaves your MX alone.</li>
+        <li>Sending to customers needs the Workers Paid plan (3,000 emails a month included). The Free plan sends only to verified addresses.</li>
+        <li>Create an account API token with the permission <em>Email Sending: Edit</em>.</li>
+        <li>Here: select <em>Cloudflare Email Service</em> above the SMTP fields, paste the token as the SMTP password, save, then Test connection.</li>
+      </ol>
+    </details>
+  )
+}
+
 /** How a Microsoft 365 mailbox that the team already uses sends its email here and its replies out. */
 function Microsoft365Steps({ address }: { address?: string }) {
   const mailbox = address || 'the support mailbox'
@@ -91,7 +112,7 @@ function Microsoft365Steps({ address }: { address?: string }) {
         <li>Microsoft 365 cannot post to a URL: set up the Cloudflare Email Worker (docs/support.md) with this inbound URL, on an address such as <code>support-inbound@help.your-domain</code>.</li>
         <li>Exchange admin center → Mail flow → Rules → Add a rule → <em>Redirect the message to</em> that address, applied if <em>the recipient is</em> {mailbox}. A redirect keeps the customer as the sender. An Outlook “Forward” rule also works: Orbit takes the customer from the forwarded message.</li>
         <li>An Outlook rule or mailbox forwarding (not a mail flow rule) also needs external forwarding on: Microsoft Defender → Policies → Anti-spam → Anti-spam outbound policy → Automatic forwarding rules → On.</li>
-        <li>Replies: SMTP server <code>smtp.office365.com</code>, port 587, STARTTLS, user {mailbox}, its password. Turn on Authenticated SMTP for it (Microsoft 365 admin center → Users → Active users → {mailbox} → Mail → Manage email apps), save, then Test connection.</li>
+        <li>Replies: SMTP server <code>smtp.office365.com</code>, port 587, STARTTLS, user {mailbox}, its password. Turn on Authenticated SMTP for it (Microsoft 365 admin center → Users → Active users → {mailbox} → Mail → Manage email apps), save, then Test connection. Microsoft turns password SMTP off from the end of December 2026: then send with Cloudflare Email Service.</li>
       </ol>
     </details>
   )
@@ -114,6 +135,12 @@ function MailboxForm({ projectId, mailbox, onUrl }: { projectId: string; mailbox
   const [moveToPending, setMoveToPending] = useState(mailbox?.move_to_pending ?? true)
   const [assignee, setAssignee] = useState(mailbox?.default_assignee_id ?? NOBODY)
   const ids = { address: useId(), name: useId(), host: useId(), port: useId(), user: useId(), password: useId() }
+  const applyPreset = (preset: (typeof PRESETS)[number]) => {
+    setHost(preset.host)
+    setPort(preset.port)
+    setSecurity(preset.security)
+    setUsername(preset.username)
+  }
   const people = [
     { value: NOBODY, label: 'Nobody' },
     ...(members.data ?? []).filter(isPickable).sort((a, b) => a.name.localeCompare(b.name)).map((member) => ({ value: member.id, label: member.name })),
@@ -147,18 +174,22 @@ function MailboxForm({ projectId, mailbox, onUrl }: { projectId: string; mailbox
     <form className="grid gap-4 p-4" onSubmit={(event) => void submit(event)}>
       <div className="grid gap-4 min-[600px]:grid-cols-2">
         <Field>
-          <FieldLabel htmlFor={ids.address}>Support address</FieldLabel>
+          <FieldLabel htmlFor={ids.address}>Support address <InfoTip text="Customers write here; replies come from it." /></FieldLabel>
           <Input id={ids.address} type="email" required placeholder="support@example.com" value={address} onChange={(event) => setAddress(event.target.value)} />
-          <FieldDescription>Customers write here; replies come from it.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor={ids.name}>Sender name</FieldLabel>
           <Input id={ids.name} placeholder="Acme Support" value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
         </Field>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground min-[600px]:col-span-2">
+          <span>Reply server:</span>
+          {PRESETS.map((preset) => (
+            <Button key={preset.label} type="button" variant="outline" size="xs" aria-pressed={host === preset.host} onClick={() => applyPreset(preset)}>{preset.label}</Button>
+          ))}
+        </div>
         <Field>
-          <FieldLabel htmlFor={ids.host}>SMTP server</FieldLabel>
+          <FieldLabel htmlFor={ids.host}>SMTP server <InfoTip text="A server allowed to send for your support domain sends the replies (Microsoft 365: smtp.office365.com, 587, STARTTLS; Cloudflare Email Service: smtp.mx.cloudflare.net, 465, TLS). Empty: the project only receives email." /></FieldLabel>
           <Input id={ids.host} placeholder="smtp.office365.com" value={host} onChange={(event) => setHost(event.target.value)} />
-          <FieldDescription>The server of your support domain sends the replies (Microsoft 365: smtp.office365.com, 587, STARTTLS). Empty: the project only receives email.</FieldDescription>
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field>
@@ -174,28 +205,24 @@ function MailboxForm({ projectId, mailbox, onUrl }: { projectId: string; mailbox
           </Field>
         </div>
         <Field>
-          <FieldLabel htmlFor={ids.user}>SMTP user name</FieldLabel>
+          <FieldLabel htmlFor={ids.user}>SMTP user name <InfoTip text="Empty: the support address signs in (as Microsoft 365 expects). Cloudflare Email Service: api_token." /></FieldLabel>
           <Input id={ids.user} autoComplete="off" placeholder={address || 'The support address'} value={username} onChange={(event) => setUsername(event.target.value)} />
-          <FieldDescription>Empty: the support address signs in (as Microsoft 365 expects).</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel htmlFor={ids.password}>SMTP password</FieldLabel>
+          <FieldLabel htmlFor={ids.password}>SMTP password <InfoTip text="For Cloudflare Email Service, the API token. Stored encrypted with the server's app key." /></FieldLabel>
           <PasswordInput id={ids.password} autoComplete="new-password" placeholder={mailbox?.smtp_password_set ? 'Saved — type to replace' : ''} value={password} onChange={(event) => setPassword(event.target.value)} />
-          <FieldDescription>Stored encrypted with the server's app key.</FieldDescription>
         </Field>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-medium text-foreground">Move to Pending after a reply</span>
-          <span className="text-xs text-muted-foreground">A customer's answer moves the ticket back to Open.</span>
-        </div>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+          Move to Pending after a reply <InfoTip text="A customer's answer moves the ticket back to Open." />
+        </span>
         <Switch aria-label="Move to Pending after a reply" checked={moveToPending} onCheckedChange={(checked: boolean) => setMoveToPending(checked)} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-medium text-foreground">Assign new tickets to</span>
-          <span className="text-xs text-muted-foreground">Assignees and followers get an Inbox notification for each customer email.</span>
-        </div>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+          Assign new tickets to <InfoTip text="Assignees and followers get an Inbox notification for each customer email." />
+        </span>
         <Select items={people} value={assignee} onValueChange={(value) => setAssignee(value ?? NOBODY)}>
           <SelectTrigger aria-label="Assign new tickets to" className="w-48"><SelectValue /></SelectTrigger>
           <SelectContent>{people.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
@@ -274,6 +301,7 @@ export function ProjectSupportCard({ projectId }: { projectId: string }) {
             </SettingsRow>
             {rotate.isError || disconnect.isError ? <SettingsRow role="alert" className="text-xs text-destructive">The change could not be saved.</SettingsRow> : null}
             <SettingsRow><Microsoft365Steps address={current.address} /></SettingsRow>
+            <SettingsRow><CloudflareSendingSteps /></SettingsRow>
           </div>
         </SettingsCard>
       ) : null}
