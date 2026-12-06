@@ -178,8 +178,103 @@ def support():
                     "dev seed.", steps)
 
 
+def apps():
+    admin = "/api/v1/workspaces/${ws}/workspace-apps"
+    mcp = {"origin": "${origin}", "host": "mcp.orbit.test"}
+    app_host = {"origin": "${origin}", "host": "app.orbit.test"}
+    hooks = {"host": "hooks.orbit.test"}
+    redirect = "http://app.example.test/cb"
+    authorize = ("/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb"
+                 "&scope=openid+email+profile+offline&state=s1&nonce=n1")
+    form = "content-type"
+    steps = [
+        # the issuers: the public origin, the MCP host (its own issuer), the app and hooks hosts
+        http("GET", "/.well-known/openid-configuration", header={}),
+        http("GET", "/.well-known/openid-configuration", header=app_host),
+        http("GET", "/.well-known/openid-configuration", header=hooks),
+        http("OPTIONS", "/.well-known/openid-configuration", header={}),
+        http("GET", "/.well-known/oauth-authorization-server", header={}),
+        http("GET", "/.well-known/oauth-authorization-server", header=mcp),
+        http("GET", "/.well-known/oauth-protected-resource/mcp", header=mcp),
+        http("GET", "/.well-known/oauth-protected-resource", header=app_host),
+        http("GET", "/oauth/jwks", header={}),
+        http("GET", "/oauth/userinfo", header={}),
+        http("GET", "/oauth/userinfo", header={"authorization": "Bearer nope"}),
+    ] + common() + [
+        http("GET", "/api/v1/workspaces/${ws}/apps"),
+        http("GET", admin),
+        http("POST", admin, {"url": "https://shop.example.test"}),
+        http("POST", admin, {"name": "Shop", "url": "javascript:alert(1)"}),
+        http("POST", admin, {"name": "Shop", "url": "${origin}/x"}),
+        http("POST", admin, {"name": "Shop", "url": "https://shop.example.test", "icon": "nope"}),
+        http("POST", admin, {"name": "Shop", "url": "https://shop.example.test", "redirect_uris": ["https://shop.example.test"]}),
+        http("POST", admin, {"name": "Shop  App!", "url": "HTTPS://Shop.Example.test:443/a?x=\"y", "icon": "shop",
+                             "allowed_roles": ["member", "owner"], "redirect_uris": [redirect]},
+             capture={"app": "/id", "client": "/sign_in/client_id", "secret": "/client_secret"}),
+        http("POST", admin, {"name": "Docs", "url": "https://docs.example.test", "open_mode": "new_tab",
+                             "allowed_roles": ["owner"]}, capture={"app2": "/id"}),
+        http("POST", admin, {"name": "Docs", "slug": "shop-app", "url": "https://docs.example.test"}),
+        http("GET", admin),
+        http("GET", "/api/v1/workspaces/${ws}/apps"),
+        http("GET", "/api/v1/workspaces/${ws}/apps/shop-app/frame"),
+        http("GET", "/api/v1/workspaces/${ws}/apps/docs/frame"),
+        http("GET", "/oauth/jwks", header={}, capture={"kid": "/keys/0/kid", "n": "/keys/0/n"}),
+        # Sign in with Orbit: authorize (errors back to the client, then a code), token, userinfo
+        http("GET", "/oauth/authorize?response_type=code&client_id=orbit-app-nope&redirect_uri=x&scope=openid"),
+        http("GET", "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fother.test%2Fcb&scope=openid"),
+        http("GET", "/oauth/authorize?response_type=token&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid&state=s"),
+        http("GET", "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=email"),
+        http("GET", authorize + "&prompt=login"),
+        http("GET", authorize, header={"origin": "${origin}", "sec-fetch-dest": "iframe"},
+             capture={"code0": "header:location|after:code=|before:&"}),
+        http("GET", authorize, capture={"code": "header:location|after:code=|before:&"}),
+        http("POST", "/oauth/token", header={form: "application/x-www-form-urlencoded"},
+             text="grant_type=authorization_code&code=${code}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&client_id=${client}&client_secret=wrong"),
+        http("POST", "/oauth/token", header={form: "application/x-www-form-urlencoded"},
+             text="grant_type=authorization_code&code=${code}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&client_id=${client}&client_secret=${secret}",
+             capture={"access": "/access_token", "id_token": "/id_token"}),
+        http("GET", "/oauth/userinfo", header={"authorization": "Bearer ${access}"}),
+        http("POST", "/oauth/userinfo", header={"authorization": "Bearer ${access}"}),
+        # a second use of the code ends what the first gave
+        http("POST", "/oauth/token", header={form: "application/x-www-form-urlencoded"},
+             text="grant_type=authorization_code&code=${code}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&client_id=${client}&client_secret=${secret}"),
+        http("GET", "/oauth/userinfo", header={"authorization": "Bearer ${access}"}),
+        # client_secret_basic of the iframe's code
+        http("POST", "/oauth/token", header={form: "application/x-www-form-urlencoded", "authorization": "Basic nope"},
+             text="grant_type=authorization_code&code=${code0}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb"),
+        # without a session: login on the public origin, or on the app host for the app host
+        http("POST", "/api/v1/auth/logout", {}),
+        http("GET", authorize),
+        http("GET", authorize, header=app_host),
+        http("GET", authorize + "&prompt=none"),
+        http("GET", authorize, header={"origin": "${origin}", "host": "app.orbit.test", "sec-fetch-dest": "iframe"}),
+        login(),
+        # rotate the secret: the old one and its token stop working
+        http("POST", admin + "/${app}/rotate-secret", capture={"secret2": "/client_secret"}),
+        http("GET", "/oauth/userinfo", header={"authorization": "Bearer ${access}"}),
+        http("POST", admin + "/${app2}/rotate-secret"),
+        http("PATCH", admin + "/${app}", {"name": "Shop 2", "allowed_roles": ["guest"]}),
+        http("PATCH", admin + "/${app}", {"name": "Shop 2", "redirect_uris": []}),
+        http("GET", admin),
+        http("POST", "/api/v1/auth/logout", {}),
+        login("${member_email}"),
+        http("GET", "/api/v1/workspaces/${ws}/apps"),
+        http("GET", admin),
+        http("GET", "/api/v1/workspaces/${ws}/apps/docs/frame"),
+        http("POST", "/api/v1/auth/logout", {}),
+        login(),
+        http("DELETE", admin + "/${app}"),
+        http("DELETE", admin + "/${app}"),
+        http("GET", "/api/v1/oauth/grants"),
+    ]
+    return scenario("fork-s6-apps", "Hand-written: workspace apps (apps/mod.rs), Sign in with Orbit (apps/oidc.rs) and "
+                    "the OAuth issuers on the public, MCP, app and hooks hosts. Run with ORBIT_PUBLIC_MCP_URL="
+                    "http://mcp.orbit.test ORBIT_PUBLIC_APP_URL=http://app.orbit.test ORBIT_PUBLIC_HOOKS_URL="
+                    "http://hooks.orbit.test. Base: Rust dev seed.", steps)
+
+
 if __name__ == "__main__":
-    for build in [label_rules, support]:
+    for build in [label_rules, support, apps]:
         data = build()
         with open(data["name"] + ".json", "w") as out:
             json.dump(data, out, indent=1)

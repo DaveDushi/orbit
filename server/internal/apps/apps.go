@@ -89,12 +89,9 @@ func Register(r *httpx.Router, s *State) {
 	r.HandleUndocumented("DELETE "+admin+"/{app_id}", s.remove)
 	r.HandleUndocumented("POST "+admin+"/{app_id}/rotate-secret", s.rotateSecret)
 	r.HandleUndocumented("GET /.well-known/openid-configuration", publicCORS(s.discovery))
-	r.HandleUndocumented("OPTIONS /.well-known/openid-configuration", publicCORS(noContent))
 	r.HandleUndocumented("GET /oauth/jwks", publicCORS(s.jwks))
-	r.HandleUndocumented("OPTIONS /oauth/jwks", publicCORS(noContent))
 	r.HandleUndocumented("GET /oauth/userinfo", publicCORS(s.userinfo))
 	r.HandleUndocumented("POST /oauth/userinfo", publicCORS(s.userinfo))
-	r.HandleUndocumented("OPTIONS /oauth/userinfo", publicCORS(noContent))
 }
 
 // ---- errors

@@ -52,8 +52,6 @@ func publicCORS(h httpx.Handler) httpx.Handler {
 	}
 }
 
-func noContent(c *httpx.Ctx) error { return c.NoContent() }
-
 func (s *State) discovery(c *httpx.Ctx) error {
 	o := s.origin
 	return c.OK(map[string]any{
