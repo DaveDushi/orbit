@@ -63,7 +63,6 @@ type updateTaskArgs struct {
 	MilestoneID     httpx.Patch[string]               `json:"milestone_id"`
 	CycleID         httpx.Patch[string]               `json:"cycle_id"`
 	Estimate        httpx.Patch[int64]                `json:"estimate"`
-	DuplicateOfID   httpx.Patch[string]               `json:"duplicate_of_id"`
 	DueAt           httpx.Patch[string]               `json:"due_at"`
 	DueStartAt      httpx.Patch[string]               `json:"due_start_at"`
 }
@@ -462,8 +461,6 @@ func taskPatch(ctx context.Context, api *tokenapi.Authorized, a updateTaskArgs) 
 	if patch.ParentTaskID, err = optionalTask(ctx, api, a.ParentTaskID); err != nil {
 		return patch, err
 	}
-	if patch.DuplicateOfID, err = optionalTask(ctx, api, a.DuplicateOfID); err != nil {
-		return patch, err
-	}
+	// Fork: update_task has no duplicate_of_id (the Rust fork's tools.json).
 	return patch, nil
 }
