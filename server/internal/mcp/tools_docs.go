@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/httpx"
@@ -203,6 +204,10 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		// Fork: an external agent's card.
+		if list, err = cardConversations(ctx, api, list); err != nil {
+			return nil, err
+		}
 		return map[string]any{"items": items(list)}, nil
 	})
 	register("list_messages", func(ctx context.Context, api *tokenapi.Authorized, args map[string]json.RawMessage) (any, error) {
@@ -218,6 +223,9 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		if err := cardConversation(ctx, api, conversationID); err != nil { // Fork: an external agent's card.
+			return nil, err
+		}
 		return api.Messages(ctx, conversationID, before, limit(a.Limit))
 	})
 	register("get_thread", func(ctx context.Context, api *tokenapi.Authorized, args map[string]json.RawMessage) (any, error) {
@@ -231,6 +239,9 @@ func init() {
 		}
 		messageID, err := id1(a.MessageID)
 		if err != nil {
+			return nil, err
+		}
+		if err := cardMessage(ctx, api, messageID); err != nil { // Fork: an external agent's card.
 			return nil, err
 		}
 		return api.Thread(ctx, messageID, before, limit(a.Limit))
@@ -250,6 +261,13 @@ func init() {
 		}
 		if input.Cursor, err = optionalID(a.Cursor); err != nil {
 			return nil, err
+		}
+		// Fork: an external agent's card, after the query length check (500 characters) as in Rust. Its search
+		// in SQL (only the conversations on the card) is S4's (chat.SearchInput).
+		if input.ConversationID != nil && utf8.RuneCountInString(a.Query) <= 500 {
+			if err := cardConversation(ctx, api, *input.ConversationID); err != nil {
+				return nil, err
+			}
 		}
 		return api.SearchMessages(ctx, input)
 	})

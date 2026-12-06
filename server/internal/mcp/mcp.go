@@ -62,6 +62,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		return
 	}
+	// Fork: the body limits of mcp::run (64 KiB, 1.5 MiB for a credential that may upload).
+	release, ok := bodyLimit(w, r, principals)
+	if !ok {
+		return
+	}
+	defer release()
 	s.serveTransport(w, r, principals)
 }
 

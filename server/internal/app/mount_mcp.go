@@ -1,7 +1,9 @@
 package app
 
 import (
+	"github.com/coollabsio/orbit/server/internal/agent/external"
 	"github.com/coollabsio/orbit/server/internal/apitokens"
+	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/mcp"
 	"github.com/coollabsio/orbit/server/internal/oauth"
 	"github.com/coollabsio/orbit/server/internal/tokenapi"
@@ -16,7 +18,10 @@ func init() {
 		server := mcp.NewServer(apitokens.NewStore(m.DB), oauth.New(m.DB, m.Config.HTTP.PublicOrigin),
 			mcp.NewTools(mcp.NewCalls(withPublicMail(m, tokenapi.New(m.DB, m.Config.HTTP.PublicOrigin).WithUploads(m.Uploads)))),
 			m.Config.HTTP.PublicOrigin, version)
+		// Fork (S8): external agents: orb_agent_ tokens, their tools and /mcp/files.
+		server.WithAgents(external.New(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads)))
 		mcp.Register(m.Router, server)
+		mcp.RegisterAgentFiles(m.Router, server)
 		return nil
 	})
 }
