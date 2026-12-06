@@ -54,6 +54,8 @@ type Options struct {
 	Version string
 	// Frontend is the web build (apps/web/dist); empty without the webdist build tag.
 	Frontend fs.FS
+	// Fork: the build revision that the web build's orbit-build.json must name.
+	Revision string
 }
 
 // App is a built server: migrated database, router, health checks, job worker and scheduler.
@@ -155,7 +157,7 @@ func Build(ctx context.Context, cfg config.Config, options Options) (*App, error
 	a.mover = &objectstorage.Mover{Database: database, Uploads: uploads, Store: blobStore, Storage: storage.Storage(),
 		Applied: storage, Environment: &cfg.Instance, StorageChanged: func() { hooks.StorageChanged() }}
 
-	assets, err := webapp.Verified(options.Frontend, ContractID)
+	assets, err := webapp.Verified(options.Frontend, ContractID, options.Revision)
 	if err != nil {
 		if cfg.Environment != config.EnvironmentDevelopment {
 			return fail(fmt.Errorf("embedded frontend validation failed: %w", err))

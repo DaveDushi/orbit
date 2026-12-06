@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Lists the Rust backend commits on main that the Go rewrite has not ported yet.
+# Lists the Rust backend commits on main that the Go port (branch go-port) has not ported yet.
+# Fork version of upstream's script: base = main when the go-port branch started; ledger in .ai/.
 #
 # Usage:
 #   scripts/go-port-ledger            # open commits (exit 1 when there is one)
@@ -7,11 +8,12 @@
 #
 # The rewrite started at FORK_BASE. A commit after it that changes the Rust server must get the same
 # change in server/ before the cutover. Migration files need no port: the Go server reads the same files.
+# Run it in the go-port worktree; `main` is the local main branch (the deployed history).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-FORK_BASE=221e650c
-LEDGER=server/ported-commits.txt
+FORK_BASE=a319ab14c
+LEDGER=.ai/go-port-ledger.txt
 touch "$LEDGER"
 
 if [[ "${1:-}" == done ]]; then
@@ -20,12 +22,11 @@ if [[ "${1:-}" == done ]]; then
     exit 0
 fi
 
-git fetch -q origin main
 open=0
 while read -r sha subject; do
     grep -q "^${sha:0:12}" "$LEDGER" && continue
     echo "$sha $subject"
     open=$((open + 1))
-done < <(git log --reverse --format='%h %s' --abbrev=12 "$FORK_BASE..origin/main" -- apps/server/src crates apps/server/Cargo.toml Cargo.toml)
+done < <(git log --reverse --format='%h %s' --abbrev=12 "$FORK_BASE..main" -- apps/server/src crates apps/server/Cargo.toml Cargo.toml)
 echo "open: $open"
 [[ $open -eq 0 ]]

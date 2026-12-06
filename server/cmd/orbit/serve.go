@@ -87,7 +87,7 @@ func serve(c *cli) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	server, err := app.Build(ctx, cfg, app.Options{Version: version, Frontend: web.Dist})
+	server, err := app.Build(ctx, cfg, app.Options{Version: version, Revision: revision, Frontend: web.Dist})
 	if err != nil {
 		return err
 	}

@@ -19,7 +19,7 @@ import (
 
 const (
 	// Versions up to this are the old 4-digit numbers; newer ones are UTC timestamps (YYYYMMDDHHMMSS).
-	lastSequentialVersion = 99
+	lastSequentialVersion = 100 // Fork: our 4-digit numbers end at 0100 (upstream: 0099).
 	// The Postgres catalog starts with one baseline at this version.
 	postgresBaselineVersion = 46
 )

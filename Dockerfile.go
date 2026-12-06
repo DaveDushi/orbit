@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1.7
+# Fork (go-port branch): the Go server image. Not built yet; the cutover (S10) replaces Dockerfile with it.
+ARG ORBIT_BUILD_REVISION=container
 # The Orbit server image.
 # The web and Go stages run on the build machine; Go cross-compiles for TARGETARCH, so an arm64 image needs no arm host.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-alpine AS web
@@ -14,8 +16,11 @@ COPY packages/api/ packages/api/
 COPY packages/editor/ packages/editor/
 COPY packages/database/ packages/database/
 COPY apps/web/ apps/web/
+# Fork: the catalog of the team agent's cards, shared with the sidecar (apps/agent).
+COPY apps/agent/src/ui-catalog.ts apps/agent/src/
 WORKDIR /src/apps/web
-RUN bun run build
+ARG ORBIT_BUILD_REVISION
+RUN ORBIT_BUILD_REVISION=${ORBIT_BUILD_REVISION} bun run build
 
 # The Go version of go.mod. The module download is its own layer: it changes only with go.mod and go.sum.
 FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine3.23 AS server
@@ -30,12 +35,11 @@ COPY packages/api/embed.go packages/api/
 COPY packages/api/src/generated/openapi.json packages/api/src/generated/
 COPY apps/web/embed.go apps/web/embed_none.go apps/web/
 COPY --from=web /src/apps/web/dist/ apps/web/dist/
-# `[workspace.package] version` in Cargo.toml (scripts/version.sh), as the Rust image: schema_migrations records it.
-ARG ORBIT_VERSION TARGETOS TARGETARCH
-RUN test -n "$ORBIT_VERSION" || { echo 'Set --build-arg ORBIT_VERSION=$(scripts/version.sh)' >&2; exit 1; }
+# Fork: the version is main.version (0.1.0, as Cargo.toml); the revision must match the web build's orbit-build.json.
+ARG ORBIT_BUILD_REVISION TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webdist \
-      -ldflags "-s -w -X main.version=$ORBIT_VERSION" -o /orbit ./server/cmd/orbit
+      -ldflags "-s -w -X main.revision=$ORBIT_BUILD_REVISION" -o /orbit ./server/cmd/orbit
 
 FROM alpine:3.23
 RUN apk add --no-cache bash ca-certificates tzdata postgresql-client sqlite \

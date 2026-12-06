@@ -36,22 +36,29 @@ type Assets struct {
 	FrameSources func(r *http.Request) ([]string, error)
 }
 
-// Verified checks the build in files (StaticAssets::verified).
-func Verified(files fs.FS, expectedContract string) (*Assets, error) {
+// Verified checks the build in files (StaticAssets::verified). Fork: the manifest's revision must be
+// expectedRevision, as in the Rust fork.
+func Verified(files fs.FS, expectedContract, expectedRevision string) (*Assets, error) {
 	manifestBytes, err := fs.ReadFile(files, "orbit-build.json")
 	if err != nil {
 		return nil, ErrMissingManifest
 	}
 	var manifest struct {
 		Contract      *string `json:"contract"`
+		Revision      *string `json:"revision"`
 		CSPScriptHash *string `json:"csp_script_hash"`
 	}
-	if json.Unmarshal(manifestBytes, &manifest) != nil || manifest.Contract == nil || manifest.CSPScriptHash == nil {
+	if json.Unmarshal(manifestBytes, &manifest) != nil || manifest.Contract == nil || manifest.Revision == nil ||
+		manifest.CSPScriptHash == nil {
 		return nil, ErrInvalidManifest
 	}
 	if *manifest.Contract != expectedContract {
 		return nil, fmt.Errorf("embedded frontend expects API contract %s, but server provides %s",
 			*manifest.Contract, expectedContract)
+	}
+	if *manifest.Revision != expectedRevision {
+		return nil, fmt.Errorf("embedded frontend revision %s does not match server revision %s",
+			*manifest.Revision, expectedRevision)
 	}
 	index, err := fs.ReadFile(files, "index.html")
 	if err != nil {

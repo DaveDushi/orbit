@@ -19,9 +19,13 @@ import (
 const maxSecretFileBytes = 64 * 1024
 
 const (
-	httpPortEnv               = "ORBIT_PORT"
-	httpBindEnv               = "ORBIT_BIND"
-	httpPublicOriginEnv       = "ORBIT_PUBLIC_ORIGIN"
+	httpPortEnv         = "ORBIT_PORT"
+	httpBindEnv         = "ORBIT_BIND"
+	httpPublicOriginEnv = "ORBIT_PUBLIC_ORIGIN"
+	// Fork: the second origins of the hooks gateway, the MCP gateway and the phone app's host.
+	httpPublicHooksURLEnv     = "ORBIT_PUBLIC_HOOKS_URL"
+	httpPublicMCPURLEnv       = "ORBIT_PUBLIC_MCP_URL"
+	httpPublicAppURLEnv       = "ORBIT_PUBLIC_APP_URL"
 	httpTrustedProxiesEnv     = "ORBIT_TRUSTED_PROXIES"
 	httpShutdownDelayEnv      = "ORBIT_SHUTDOWN_DELAY_SECONDS"
 	httpDevNativeRedirectsEnv = "ORBIT_DEV_NATIVE_REDIRECTS"
@@ -70,21 +74,23 @@ const (
 	apnsKeyIDEnv              = "ORBIT_APNS_KEY_ID"
 	apnsTeamIDEnv             = "ORBIT_APNS_TEAM_ID"
 	apnsTopicEnv              = "ORBIT_APNS_TOPIC"
+	apnsSandboxEnv            = "ORBIT_APNS_SANDBOX" // Fork.
 	fcmServiceAccountEnv      = "ORBIT_FCM_SERVICE_ACCOUNT"
 	fcmServiceAccountFileEnv  = "ORBIT_FCM_SERVICE_ACCOUNT_FILE"
 
 	// Let's Encrypt production.
 	defaultACMEDirectory = "https://acme-v02.api.letsencrypt.org/directory"
-	// The bundle id of the Orbit iOS app.
-	apnsDefaultTopic = "io.coollabs.orbit"
+	// The bundle id of the Orbit iOS app (fork: the Wellrox build).
+	apnsDefaultTopic = "com.easytomanage.orbit"
 	StripeAPIBase    = "https://api.stripe.com"
 )
 
 // The default Docker bridge gateway: every container on the bridge seems to connect from it.
 var dockerGateway = netip.MustParseAddr("172.17.0.1")
 
-// Variables that scripts and tests use, not the server.
-var ignoredEnvPrefixes = []string{"ORBIT_DEV_", "ORBIT_TEST_"}
+// Variables that scripts and tests use, not the server. Fork: the team agent's settings (ORBIT_AGENT_*) and the
+// file preview settings (ORBIT_MEDIA_*), which their own packages read and check, as in the Rust fork.
+var ignoredEnvPrefixes = []string{"ORBIT_DEV_", "ORBIT_TEST_", "ORBIT_AGENT_", "ORBIT_MEDIA_"}
 
 type Config struct {
 	Environment EnvironmentMode
@@ -176,7 +182,28 @@ type HTTPConfig struct {
 	ShutdownDelaySeconds uint64
 	// Extra native sign-in redirect URIs (ORBIT_DEV_NATIVE_REDIRECTS), for Expo Go. Refused in production.
 	DevNativeRedirects []string
+	// Fork: the origin of the chat webhook URLs, for a gateway that lets only /api/v1/hooks/ through.
+	// Empty: PublicOrigin.
+	PublicHooksURL string
+	// Fork: a second origin for /mcp and its OAuth endpoints (agents outside a login gateway). Empty: off.
+	PublicMCPURL string
+	// Fork: a second origin of the whole app, for the phone app outside a login gateway. Empty: off.
+	PublicAppURL string
 }
+
+// HooksOrigin is the origin of the chat webhook URLs, without a trailing slash.
+func (h HTTPConfig) HooksOrigin() string {
+	if h.PublicHooksURL != "" {
+		return strings.TrimRight(h.PublicHooksURL, "/")
+	}
+	return strings.TrimRight(h.PublicOrigin, "/")
+}
+
+// MCPOrigin is the MCP public origin without a trailing slash; empty when it is not set.
+func (h HTTPConfig) MCPOrigin() string { return strings.TrimRight(h.PublicMCPURL, "/") }
+
+// AppOrigin is the phone app's origin without a trailing slash; empty when it is not set.
+func (h HTTPConfig) AppOrigin() string { return strings.TrimRight(h.PublicAppURL, "/") }
 
 func (h HTTPConfig) ListenAddr() netip.AddrPort { return netip.AddrPortFrom(h.Bind, h.Port) }
 
@@ -393,12 +420,17 @@ type APNSConfig struct {
 	KeyID  string
 	TeamID string
 	Topic  string
+	// Fork: send to the APNs development host (ORBIT_APNS_SANDBOX), for a debug build of the app.
+	Sandbox bool
 }
 
 // FCMConfig is the JSON key of a Google service account of the Firebase project.
 type FCMConfig struct{ ServiceAccount Secret }
 
-type apnsEnvironment struct{ key, keyID, teamID, topic *string }
+type apnsEnvironment struct {
+	key, keyID, teamID, topic *string
+	sandbox                   bool
+}
 
 func (a apnsEnvironment) config() (*APNSConfig, error) {
 	missing := []struct {
@@ -417,7 +449,7 @@ func (a apnsEnvironment) config() (*APNSConfig, error) {
 	if a.topic != nil && *a.topic != "" {
 		topic = *a.topic
 	}
-	return &APNSConfig{Key: Secret(*a.key), KeyID: *a.keyID, TeamID: *a.teamID, Topic: topic}, nil
+	return &APNSConfig{Key: Secret(*a.key), KeyID: *a.keyID, TeamID: *a.teamID, Topic: topic, Sandbox: a.sandbox}, nil
 }
 
 // BillingConfig is Orbit Cloud billing: every workspace needs a Stripe subscription to write.
@@ -625,6 +657,15 @@ func (c *Config) Validate() error {
 	if !isHTTPOrigin(c.HTTP.PublicOrigin) {
 		return invalid(httpPublicOriginEnv, "must be an absolute http or https origin without a path or query")
 	}
+	for _, origin := range []struct{ key, value string }{
+		{httpPublicHooksURLEnv, c.HTTP.PublicHooksURL},
+		{httpPublicMCPURLEnv, c.HTTP.PublicMCPURL},
+		{httpPublicAppURLEnv, c.HTTP.PublicAppURL},
+	} {
+		if origin.value != "" && !isHTTPOrigin(origin.value) {
+			return invalid(origin.key, "must be an absolute http or https origin without a path or query")
+		}
+	}
 	switch c.Environment {
 	case EnvironmentUnspecified:
 		return invalid(environmentEnv, "must be explicitly set to development or production")
@@ -743,6 +784,12 @@ func applyEnvironment(config *Config, env map[string]string) error {
 			config.HTTP.Bind, err = parseEnv(key, value, parseIP)
 		case httpPublicOriginEnv:
 			config.HTTP.PublicOrigin = value
+		case httpPublicHooksURLEnv:
+			config.HTTP.PublicHooksURL = strings.TrimSpace(value)
+		case httpPublicMCPURLEnv:
+			config.HTTP.PublicMCPURL = strings.TrimSpace(value)
+		case httpPublicAppURLEnv:
+			config.HTTP.PublicAppURL = strings.TrimSpace(value)
 		case httpTrustedProxiesEnv:
 			config.HTTP.TrustedProxies, err = parseList(key, value, parsePrefix)
 		case httpDevNativeRedirectsEnv:
@@ -856,6 +903,15 @@ func applyEnvironment(config *Config, env map[string]string) error {
 			apns.teamID = &trimmed
 		case apnsTopicEnv:
 			apns.topic = &trimmed
+		case apnsSandboxEnv:
+			switch value {
+			case "true", "1":
+				apns.sandbox = true
+			case "false", "0":
+				apns.sandbox = false
+			default:
+				err = invalid(key, "use true or false")
+			}
 		case fcmServiceAccountEnv:
 			config.FCM = &FCMConfig{ServiceAccount: Secret(value)}
 		case fcmServiceAccountFileEnv:
