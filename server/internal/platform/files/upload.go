@@ -55,8 +55,8 @@ var blobReferenceTables = [...]string{
 	"page_file_versions", "workspace_logos", "file_preview_outputs", // Fork.
 }
 
-// InlineImageTypes are raster image types that are served inline. Video, audio and plain text are inline too
-// (servesInline). SVG, HTML and PDF stay attachments: a same-origin viewer could run their content.
+// InlineImageTypes are raster image types that are served inline; everything else downloads as an attachment.
+// Fork: only these (Rust INLINE_IMAGE_TYPES); upstream also served video, audio and plain text inline.
 var InlineImageTypes = [...]string{"image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"}
 
 // WorkspaceStorageUsed is the bytes of files a workspace stores: each blob once, however many references it has.
@@ -609,7 +609,7 @@ func (s *UploadService) stageInto(ctx context.Context, temporaryPath string, wor
 	}
 
 	sha := hex.EncodeToString(digest.Sum(nil))
-	detectedMediaType := detectMediaType(sniffed)
+	detectedMediaType := DetectMediaTypeNamed(sniffed, displayName) // Fork: name-based detection.
 	if shrink {
 		smaller, err := shrinkStaged(temporaryPath, detectedMediaType, sizeBytes)
 		if err != nil {
@@ -622,7 +622,7 @@ func (s *UploadService) stageInto(ctx context.Context, temporaryPath string, wor
 			sum := sha256.Sum256(smaller)
 			sha = hex.EncodeToString(sum[:])
 			sizeBytes = uint64(len(smaller))
-			detectedMediaType = detectMediaType(smaller)
+			detectedMediaType = DetectMediaTypeNamed(smaller, displayName) // Fork.
 			displayName = withExtension(displayName, "webp")
 		}
 	}
@@ -904,7 +904,7 @@ func (s *UploadService) installClaimedBytes(ctx context.Context, scopeID id.ID, 
 	sum := sha256.Sum256(data)
 	staged := &StagedUpload{
 		ID: id.New(), WorkspaceID: scopeID, OwnerID: id.New(), SHA256: hex.EncodeToString(sum[:]),
-		SizeBytes: uint64(len(data)), DetectedMediaType: detectMediaType(data), temporaryPath: temporaryPath,
+		SizeBytes: uint64(len(data)), DetectedMediaType: DetectMediaTypeNamed(data, ""), temporaryPath: temporaryPath, // Fork: as Rust.
 	}
 	claimed, err := s.claimBlob(ctx, staged, kind)
 	if err != nil {
@@ -1217,18 +1217,16 @@ func queryRows(ctx context.Context, pool *sql.DB, scan func(*sql.Rows) error, qu
 	return rows.Err()
 }
 
-// DownloadMetadataFor is the response headers of a blob. Sniffing keeps unknown bytes as
-// `application/octet-stream`, and `nosniff` then stops a `<video>` or `<audio>` from playing, so the stored name's
-// extension picks a player type. PDF stays `application/pdf` and an attachment: the editor shows it from a blob,
-// not this URL.
+// DownloadMetadataFor is the response headers of a blob. Fork: as Rust download_metadata: the stored media type,
+// inline only InlineImageTypes, everything else an attachment (upstream turned `octet-stream` with a player or
+// text extension into that type and served video, audio and plain text inline).
 func DownloadMetadataFor(mediaType, displayName string) DownloadMetadata {
-	contentType := presentedMediaType(mediaType, displayName)
 	disposition, kind := DispositionAttachment, "attachment"
-	if servesInline(contentType) {
+	if slices.Contains(InlineImageTypes[:], mediaType) {
 		disposition, kind = DispositionInline, "inline"
 	}
 	return DownloadMetadata{
-		ContentType:         contentType,
+		ContentType:         mediaType,
 		Disposition:         disposition,
 		ContentDisposition:  kind + "; filename=\"" + headerFilename(displayName) + "\"",
 		XContentTypeOptions: "nosniff",
@@ -1322,59 +1320,4 @@ func headerFilename(value string) string {
 		}
 	}
 	return filename.String()
-}
-
-// presentedMediaType: `octet-stream` plus a known extension becomes a player type. Any other stored type is kept
-// (a sniffed `text/html` must not become `text/plain` because the name says `.txt`).
-func presentedMediaType(mediaType, displayName string) string {
-	if mediaType != "application/octet-stream" {
-		return mediaType
-	}
-	extension, ok := fileExtension(displayName)
-	if !ok {
-		return mediaType
-	}
-	switch extension {
-	case "mp4", "m4v":
-		return "video/mp4"
-	case "webm":
-		return "video/webm"
-	case "mov":
-		return "video/quicktime"
-	case "ogv":
-		return "video/ogg"
-	case "mp3":
-		return "audio/mpeg"
-	case "wav":
-		return "audio/wav"
-	case "ogg", "oga":
-		return "audio/ogg"
-	case "m4a", "aac":
-		return "audio/mp4"
-	case "flac":
-		return "audio/flac"
-	case "opus":
-		return "audio/opus"
-	case "txt", "md", "markdown", "csv", "json", "log", "yaml", "yml", "tsv", "xml":
-		return "text/plain; charset=utf-8"
-	}
-	return mediaType
-}
-
-func fileExtension(name string) (string, bool) {
-	index := strings.LastIndexByte(name, '.')
-	if index < 0 {
-		return "", false
-	}
-	extension := name[index+1:]
-	if extension == "" || len(extension) > 8 || !isASCIIAlphanumeric(extension) {
-		return "", false
-	}
-	return asciiLower(extension), true
-}
-
-// servesInline: images, video, audio and plain text can be shown in the page. HTML, SVG and PDF cannot.
-func servesInline(mediaType string) bool {
-	return slices.Contains(InlineImageTypes[:], mediaType) || strings.HasPrefix(mediaType, "video/") ||
-		strings.HasPrefix(mediaType, "audio/") || strings.HasPrefix(mediaType, "text/plain")
 }

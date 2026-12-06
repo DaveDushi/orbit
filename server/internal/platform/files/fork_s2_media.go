@@ -1,8 +1,8 @@
 package files
 
-// Fork (S6): the fork's detect_media_type(bytes, name) (crates/platform/src/files/upload.rs): the basic sniff,
-// then video, audio, office and CSV types by their magic bytes and the file name's extension. The support desk
-// stores it for email attachments. (S2/S5: one copy for the whole fork when uploads take it.)
+// Fork: the fork's detect_media_type(bytes, name) (crates/platform/src/files/upload.rs): the basic sniff, then
+// video, audio, office and CSV types by their magic bytes and the file name's extension. Uploads (stage, shrink,
+// prepared bytes), the local store's content check and the support desk's email attachments all use it.
 
 import (
 	"bytes"
