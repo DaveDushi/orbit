@@ -123,7 +123,11 @@ func (a *Authorized) QueryDatabase(ctx context.Context, databaseID id.ID, query 
 	}
 	p := a.principal
 	rows, err := store.AgentQuery(ctx, p.WorkspaceID, databaseID, p.ActorID, query, a.api.webOrigin)
-	return rows, databaseErr(err)
+	if err != nil {
+		return databases.AgentRowPage{}, databaseErr(err)
+	}
+	// Fork: an agent sees no related pages outside its card.
+	return rows, a.hideRelatedForAgent(ctx, databaseID, rows.Items)
 }
 
 func (a *Authorized) CreateDatabaseRow(ctx context.Context, databaseID id.ID, input NewDatabaseRow) (databases.AgentRow, error) {
@@ -150,6 +154,9 @@ func (a *Authorized) CreateDatabaseRow(ctx context.Context, databaseID id.ID, in
 		return databases.AgentRow{}, databaseErr(err)
 	}
 	ids := valueIDs(values)
+	if err := a.relationTargetsAllowed(ctx, ids); err != nil { // Fork: an agent links only rows on its card.
+		return databases.AgentRow{}, err
+	}
 	row := databases.NewRow{Title: input.Title, Values: values}
 	now := timestamp.Now()
 	var created databases.DatabaseRow
@@ -174,7 +181,10 @@ func (a *Authorized) CreateDatabaseRow(ctx context.Context, databaseID id.ID, in
 		}
 	}
 	out, err := store.AgentRow(ctx, p.WorkspaceID, databaseID, created.ID, p.ActorID, a.api.webOrigin)
-	return out, databaseErr(err)
+	if err != nil {
+		return databases.AgentRow{}, databaseErr(err)
+	}
+	return a.agentRowView(ctx, databaseID, out) // Fork: the agent's card.
 }
 
 func (a *Authorized) UpdateDatabaseRow(ctx context.Context, databaseID, rowID id.ID, patch DatabaseRowPatch) (databases.AgentRow, error) {
@@ -198,6 +208,9 @@ func (a *Authorized) UpdateDatabaseRow(ctx context.Context, databaseID, rowID id
 			return databases.AgentRow{}, databaseErr(err)
 		}
 		ids := valueIDs(values)
+		if err := a.relationTargetsAllowed(ctx, ids); err != nil { // Fork: an agent links only rows on its card.
+			return databases.AgentRow{}, err
+		}
 		if _, err := store.UpdateValues(ctx, p.WorkspaceID, databaseID, rowID, p.ActorID, values, a.requestID,
 			timestamp.Now()); err != nil {
 			return databases.AgentRow{}, databaseErr(databases.AgentValueError(err, patch.Values, ids))
@@ -215,7 +228,10 @@ func (a *Authorized) UpdateDatabaseRow(ctx context.Context, databaseID, rowID id
 		}
 	}
 	out, err := store.AgentRow(ctx, p.WorkspaceID, databaseID, rowID, p.ActorID, a.api.webOrigin)
-	return out, databaseErr(err)
+	if err != nil {
+		return databases.AgentRow{}, databaseErr(err)
+	}
+	return a.agentRowView(ctx, databaseID, out) // Fork: the agent's card.
 }
 
 func (a *Authorized) TrashDatabaseRows(ctx context.Context, databaseID id.ID, rowIDs []id.ID) (uint64, error) {

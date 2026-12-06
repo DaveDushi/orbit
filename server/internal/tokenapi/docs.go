@@ -14,6 +14,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/collab"
 	"github.com/coollabsio/orbit/server/internal/collab/doc"
 	"github.com/coollabsio/orbit/server/internal/databases"
+	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/pages"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -132,6 +133,7 @@ type DocPatch struct {
 type docLinks struct {
 	doc.KeepLinks
 	titles map[string]string
+	drive  map[driveKey]drive.RefState // Fork: fork_drive_links.go.
 }
 
 func (l docLinks) Page(pageID string) (doc.PageLink, bool) {
@@ -307,7 +309,11 @@ func (a *Authorized) markdown(ctx context.Context, pageID id.ID, blocks []any) (
 			}
 		}
 	}
-	return doc.BlocksToMarkdown(blocks, docLinks{titles: titles}), nil
+	files, err := a.driveFiles(ctx, blocks) // Fork: Drive files.
+	if err != nil {
+		return "", err
+	}
+	return doc.BlocksToMarkdown(blocks, docLinks{titles: titles, drive: files}), nil
 }
 
 // rowValues is the values of page when it is a row of a database, as query_database shows them.
@@ -323,6 +329,9 @@ func (a *Authorized) rowValues(ctx context.Context, page pages.Record) (map[stri
 			// A template of the database, or a database the reader cannot see.
 			return nil, nil
 		}
+		return nil, err
+	}
+	if row, err = a.agentRowView(ctx, *page.DatabaseID, row); err != nil { // Fork: the agent's card.
 		return nil, err
 	}
 	if row.Values == nil {
@@ -418,8 +427,18 @@ func (a *Authorized) UpdateDoc(ctx context.Context, pageID id.ID, expectedVersio
 		if err != nil {
 			return DocView{}, err
 		}
+		// Fork: the Drive files of the current content, as the read showed them.
+		current, err := store.Get(ctx, p.WorkspaceID, pageID, p.ActorID)
+		if err != nil {
+			return DocView{}, hiddenPage(err)
+		}
+		files, err := a.driveFiles(ctx, current.Content)
+		if err != nil {
+			return DocView{}, err
+		}
 		page, err = store.UpdateMarkdownAtRevision(ctx, p.WorkspaceID, pageID, p.ActorID, expectedVersion, changes,
-			pages.MarkdownContent{Markdown: *patch.Markdown, Members: members, Links: docLinks{titles: titles}},
+			pages.MarkdownContent{Markdown: *patch.Markdown, Members: members,
+				Links: docLinks{titles: titles, drive: files}},
 			a.requestID, timestamp.Now())
 		if err != nil {
 			return DocView{}, pageErr(err)

@@ -58,6 +58,39 @@ func (KeepLinks) MemberName(string) (string, bool) { return "", false }
 
 func (KeepLinks) DatabaseTable(string, string) (string, bool) { return "", false }
 
+// Fork: Drive file blocks (Rust export/markdown.rs DriveFileLink, drive_file).
+
+// DriveFileState is what the reader may see of the Drive file of a `driveFile` block.
+type DriveFileState int
+
+const (
+	// DriveFileLocked: the reader has no Drive access to the file: no name.
+	DriveFileLocked DriveFileState = iota
+	// DriveFileAvailable: the file's current name and where it is in Orbit (Link).
+	DriveFileAvailable
+	// DriveFileUnavailable: in the trash, deleted, or not a file.
+	DriveFileUnavailable
+)
+
+// DriveFileLink is a resolved `driveFile` block.
+type DriveFileLink struct {
+	State DriveFileState
+	Link  PageLink
+}
+
+// DriveFileResolver is the optional part of an ExportLinkResolver that resolves Drive files. A resolver without
+// it (one that does not check the reader's Drive access) shows every Drive file locked.
+type DriveFileResolver interface {
+	DriveFile(workspaceID, nodeID string) DriveFileLink
+}
+
+func driveFileLink(resolver ExportLinkResolver, workspaceID, nodeID string) DriveFileLink {
+	if drive, ok := resolver.(DriveFileResolver); ok {
+		return drive.DriveFile(workspaceID, nodeID)
+	}
+	return DriveFileLink{State: DriveFileLocked}
+}
+
 // LineRange is a half-open range of 0-based line indexes.
 type LineRange struct {
 	Start, End int
@@ -724,6 +757,17 @@ func (c converter) blockText(block any, number int64) (string, Span) {
 			}
 		}
 		return joined(link, nested)
+	case "driveFile": // Fork: Drive file blocks.
+		var text string
+		switch file := driveFileLink(c.resolver, exportPropStr(block, "workspaceId"), exportPropStr(block, "nodeId")); file.State {
+		case DriveFileAvailable:
+			text = "[" + EscapeLabel(strings.TrimSpace(file.Link.Title)) + "](" + LinkDestination(file.Link.Href) + ")"
+		case DriveFileUnavailable:
+			text = "*File not available*"
+		default:
+			text = "*Locked Drive file*"
+		}
+		return joined(text, nested)
 	}
 	// Paragraphs and anything unknown: the text, then the children.
 	return joined(c.paragraph(get(block, "content")), nested)
