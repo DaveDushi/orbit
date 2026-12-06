@@ -1,4 +1,0 @@
-DELETE /api/v1/push/devices
-DELETE /api/v1/push/devices/{token}
-GET /api/v1/push/badge
-POST /api/v1/push/devices

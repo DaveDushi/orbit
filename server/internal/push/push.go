@@ -87,6 +87,8 @@ const (
 	ChannelMessages Kind = "channel_messages"
 	TaskAssigned    Kind = "task_assigned"
 	Mentions        Kind = "mentions"
+	// FollowedTasks is new notes and status changes of a task the user follows (Fork).
+	FollowedTasks Kind = "followed_tasks"
 	// Github is the pull request notices: review requested, a review on your pull request, your pull request
 	// merged.
 	Github Kind = "github"
@@ -94,7 +96,7 @@ const (
 
 // sound is the sound an open tab plays: mention for what is addressed to the user.
 func (k Kind) sound() string {
-	if k == ThreadReplies || k == ChannelMessages {
+	if k == ThreadReplies || k == ChannelMessages || k == FollowedTasks { // Fork: FollowedTasks.
 		return "message"
 	}
 	return "mention"
@@ -173,6 +175,9 @@ type NotificationPrefs struct {
 	TaskAssigned    bool `json:"task_assigned"`
 	// Mentions in task comments, pages and page comments.
 	Mentions bool `json:"mentions"`
+	// Fork: new notes and status changes of tasks the user follows. Missing in a request from an older client:
+	// on (set before decoding).
+	FollowedTasks bool `json:"followed_tasks" default:""`
 	// GitHub pull request notices. Missing in a request from an older app: on (set before decoding).
 	Github bool `json:"github" default:""`
 }
@@ -334,6 +339,12 @@ type Service struct {
 	subject string
 	// Set when the server has an APNs key (or a test set a fake one); the first one set stays.
 	apns ApnsSender
+	// Fork: the iPhone app's sender (push_devices, fork_devices.go); nil without ORBIT_APNS_*. The first one set
+	// stays.
+	devices DeviceSender
+	// Fork: the badge each user's iPhones got last (fork_badge.go).
+	badgeMu sync.Mutex
+	badges  map[id.ID]int64
 	// Set when the server has an FCM service account (or a test set a fake one); the first one set stays.
 	fcm FcmSender
 }
@@ -608,11 +619,12 @@ func (s *Service) UnregisterFcm(ctx context.Context, userID id.ID, rowID string)
 }
 
 func (s *Service) Prefs(ctx context.Context, userID id.ID) (NotificationPrefs, error) {
-	var values [7]int64
+	// Fork: followed_tasks.
+	var values [8]int64
 	err := s.database.Pool().QueryRowContext(ctx,
 		"SELECT direct_messages, chat_mentions, thread_replies, channel_messages, task_assigned, "+
-			"mentions, github FROM notification_prefs WHERE user_id = $1", userID).
-		Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6])
+			"mentions, github, followed_tasks FROM notification_prefs WHERE user_id = $1", userID).
+		Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6], &values[7])
 	if errors.Is(err, sql.ErrNoRows) {
 		for i := range values {
 			values[i] = 1
@@ -623,20 +635,23 @@ func (s *Service) Prefs(ctx context.Context, userID id.ID) (NotificationPrefs, e
 	return NotificationPrefs{
 		DirectMessages: values[0] == 1, ChatMentions: values[1] == 1, ThreadReplies: values[2] == 1,
 		ChannelMessages: values[3] == 1, TaskAssigned: values[4] == 1, Mentions: values[5] == 1,
-		Github: values[6] == 1,
+		Github: values[6] == 1, FollowedTasks: values[7] == 1,
 	}, nil
 }
 
 func (s *Service) SetPrefs(ctx context.Context, userID id.ID, prefs NotificationPrefs, now timestamp.Millis) error {
 	_, err := s.database.Pool().ExecContext(ctx,
 		"INSERT INTO notification_prefs (user_id, direct_messages, chat_mentions, thread_replies, "+
-			"channel_messages, task_assigned, mentions, updated_at, github) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) "+
+			"channel_messages, task_assigned, mentions, updated_at, github, followed_tasks) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) "+
 			"ON CONFLICT (user_id) DO UPDATE SET direct_messages = excluded.direct_messages, "+
 			"chat_mentions = excluded.chat_mentions, thread_replies = excluded.thread_replies, "+
 			"channel_messages = excluded.channel_messages, task_assigned = excluded.task_assigned, "+
-			"mentions = excluded.mentions, updated_at = excluded.updated_at, github = excluded.github",
+			"mentions = excluded.mentions, updated_at = excluded.updated_at, github = excluded.github, "+
+			"followed_tasks = excluded.followed_tasks", // Fork: followed_tasks.
 		userID, flag(prefs.DirectMessages), flag(prefs.ChatMentions), flag(prefs.ThreadReplies),
-		flag(prefs.ChannelMessages), flag(prefs.TaskAssigned), flag(prefs.Mentions), now, flag(prefs.Github))
+		flag(prefs.ChannelMessages), flag(prefs.TaskAssigned), flag(prefs.Mentions), now, flag(prefs.Github),
+		flag(prefs.FollowedTasks))
 	return err
 }
 
@@ -666,21 +681,28 @@ func (s *Service) wanted(ctx context.Context, userID id.ID, kind Kind) (bool, er
 	return wanted == 1 && presence != "dnd", nil
 }
 
-// Notify notifies a user. The tabs they are at get a signal and show it themselves, and nothing is pushed.
-// Without such a tab, every browser and phone they subscribed with gets a push.
+// Notify notifies a user. The tabs they are at get a signal and show it themselves, and their browsers get no
+// push. Without such a tab, every browser they subscribed with gets a push.
+//
+// Fork: their iPhones get it in both cases, as a phone app does (the app hides the banner when the conversation of
+// the push is open on it), and a notice the user does not want now still changes the iPhones' badge.
 func (s *Service) Notify(ctx context.Context, userID id.ID, kind Kind, notice Notice) error {
 	wanted, err := s.wanted(ctx, userID, kind)
-	if err != nil || !wanted {
+	if err != nil {
+		return err
+	}
+	if !wanted {
+		// Not shown, still counted: the iPhones' badge shows it.
+		_, err := s.UpdateBadge(ctx, userID)
 		return err
 	}
 	notice = notice.clamped()
-	if s.hub.SignalUser(userID, true, "notify", notice) {
-		return nil
+	atTab := s.hub.SignalUser(userID, true, "notify", notice)
+	if !atTab {
+		// Nobody is at an open tab. The open tabs still show it and play the sound.
+		s.hub.SignalUser(userID, false, "notify", notice)
 	}
-	// Nobody is at an open tab. The open tabs still show it and play the sound, and the other devices get the
-	// push.
-	s.hub.SignalUser(userID, false, "notify", notice)
-	_, err = s.deliver(ctx, userID, notice)
+	_, err = s.deliverEach(ctx, userID, notice, !atTab)
 	return err
 }
 
@@ -693,21 +715,28 @@ func (s *Service) Push(ctx context.Context, userID id.ID, notice Notice) (int, e
 // deliver is Push of a notice that was clamped. The browsers and the phones get it at the same time: a user has
 // MaxSubscriptions of each at most.
 func (s *Service) deliver(ctx context.Context, userID id.ID, notice Notice) (int, error) {
-	var counts [3]int
-	var errs [3]error
+	return s.deliverEach(ctx, userID, notice, true)
+}
+
+// deliverEach is deliver; the browsers only with browsers.
+//
+// Fork: the phones are the iPhone app's push_devices (deliverDevices); upstream's apns_devices and fcm_devices
+// get nothing (their routes are not served).
+func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, browsers bool) (int, error) {
+	var counts [2]int
+	var errs [2]error
 	var wg sync.WaitGroup
-	for i, deliver := range []func(context.Context, id.ID, Notice) (int, error){
-		s.deliverWeb, s.deliverApns, s.deliverFcm,
-	} {
-		wg.Go(func() { counts[i], errs[i] = deliver(ctx, userID, notice) })
+	if browsers {
+		wg.Go(func() { counts[0], errs[0] = s.deliverWeb(ctx, userID, notice) })
 	}
+	wg.Go(func() { counts[1], errs[1] = s.deliverDevices(ctx, userID, &notice) })
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
 			return 0, err
 		}
 	}
-	return counts[0] + counts[1] + counts[2], nil
+	return counts[0] + counts[1], nil
 }
 
 // liveDevices is the id and the columns of each row of table of the user whose session is still good.

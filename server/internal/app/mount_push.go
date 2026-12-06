@@ -1,36 +1,36 @@
 package app
 
 import (
-	"fmt"
+	"log/slog"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/push"
 )
 
-// Push notifications (D6): the push routes, the chat hook, the APNs and FCM senders and the inbox loop.
+// Push notifications (D6): the push routes, the chat hook, the APNs sender and the inbox loop.
+//
+// Fork (F8): the iPhone app's push_devices and badge, one APNs host (ORBIT_APNS_SANDBOX); no FCM. A wrong APNs
+// key turns iPhone push off with an error in the log, as the Rust fork does; the server still starts.
 func init() {
 	register(func(m *Mount) error {
 		service := push.Of(m.DB)
 		service.SetOrigin(m.Config.HTTP.PublicOrigin)
 		if m.Config.APNS != nil {
-			client, err := push.NewApnsClient(m.Config.APNS)
+			client, err := push.NewDeviceClient(m.Config.APNS)
 			if err != nil {
-				return fmt.Errorf("push: %w", err)
+				slog.Error("iPhone push (APNs) is off", "error", err.Error())
+			} else {
+				slog.Info("iPhone push (APNs) is on", "topic", m.Config.APNS.Topic, "sandbox", m.Config.APNS.Sandbox)
+				service.SetDeviceSender(client)
 			}
-			service.SetApnsSender(client)
-		}
-		if m.Config.FCM != nil {
-			client, err := push.NewFcmClient(m.Config.FCM)
-			if err != nil {
-				return fmt.Errorf("push: %w", err)
-			}
-			service.SetFcmSender(client)
 		}
 		push.Register(m.Router, m.Auth, service)
 		chat.PushChatMessage = func(database *db.Database, message *chat.MessageRecord) {
 			push.Of(database).ChatMessage(message)
 		}
+		hooks.SetPushBadgeChanged(service.BadgeChanged)
 		m.Service("push inbox", service.RunInboxService)
 		return nil
 	})

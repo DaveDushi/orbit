@@ -33,13 +33,16 @@ func (f *fixture) notification(recipient id.ID, kind string, taskID *id.ID, gith
 	f.t.Helper()
 	notificationID := id.New()
 	repository, number, login, state := any(nil), any(nil), any(nil), any(nil)
+	actor := any(f.owner)
 	if len(github) == 4 {
-		repository, number, login, state = github[0], github[1], github[2], github[3]
+		// Fork: a notice from GitHub has no Orbit actor (actor_user_id and actor_github_login: one of them).
+		repository, number, login, state, actor = github[0], github[1], github[2], github[3], nil
 	}
+	// Fork: the Rust fork writes a GitHub notice's login to actor_github_login (and github_actor_login, S0).
 	f.exec("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, task_id, dedupe_key, "+
-		"created_at, github_repository, github_pull_number, github_actor_login, github_review_state) "+
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $10, $11)",
-		notificationID, f.ws, recipient, f.owner, kind, taskID, id.New().String(), repository, number, login, state)
+		"created_at, github_repository, github_pull_number, github_actor_login, github_review_state, actor_github_login) "+
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $10, $11, $10)",
+		notificationID, f.ws, recipient, actor, kind, taskID, id.New().String(), repository, number, login, state)
 	return notificationID
 }
 
@@ -65,6 +68,95 @@ func (f *fixture) pushedAt(notificationID id.ID) *int64 {
 		f.t.Fatal(err)
 	}
 	return pushed
+}
+
+// githubRepository connects a new project of the workspace to repository (Fork: GitHub notices show only for a
+// connected repository).
+func (f *fixture) githubRepository(repository string) {
+	f.t.Helper()
+	project, now := id.New(), timestamp.Now()
+	f.exec("INSERT INTO projects (id, workspace_id, name, project_key, color, private, created_at, updated_at) "+
+		"VALUES ($1, $2, 'Repo', 'GH', '#112233', 0, $3, $4)", project, f.ws, now, now)
+	f.exec("INSERT INTO github_apps (workspace_id, app_id, slug, private_key_encrypted, webhook_secret_encrypted, "+
+		"created_at) VALUES ($1, 1, 'orbit', $2, $3, $4)", f.ws, []byte{1}, []byte{1}, now)
+	f.exec("INSERT INTO github_installations (installation_id, workspace_id, account_login) VALUES (7, $1, 'acme')", f.ws)
+	f.exec("INSERT INTO github_project_connections (project_id, workspace_id, installation_id, repository, label) "+
+		"VALUES ($1, $2, 7, $3, 'github')", project, f.ws, repository)
+}
+
+// externalNotice inserts a notification without an Orbit actor: from a GitHub login or a customer's address.
+func (f *fixture) externalNotice(recipient id.ID, kind string, taskID *id.ID, login string) id.ID {
+	f.t.Helper()
+	notificationID := id.New()
+	f.exec("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, task_id, dedupe_key, "+
+		"created_at, actor_github_login) VALUES ($1, $2, $3, NULL, $4, $5, $6, 1, $7)",
+		notificationID, f.ws, recipient, kind, taskID, id.New().String(), login)
+	return notificationID
+}
+
+// Fork: notices without an Orbit actor (GitHub, support email) and the followed-task kinds are pushed; nobody is
+// pushed what they did themselves.
+func TestNoticesWithoutAnActorAndFollowedTasksArePushed(t *testing.T) {
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		f := newFixture(t, database)
+		ctx := context.Background()
+		ada, adaTok := f.member("ada")
+		f.subscribe(adaTok, "https://web.push.apple.com/ada")
+		task := f.task("Invoice", false)
+		inbox := "/activity?workspace=" + f.ws.String()
+		cases := []struct {
+			insert       func() id.ID
+			title, sound string
+		}{
+			{func() id.ID { return f.externalNotice(ada, "task_commented", &task, "customer@example.com") },
+				"New email from customer@example.com", "message"},
+			{func() id.ID { return f.externalNotice(ada, "task_commented", &task, "octo") },
+				"octo (GitHub) commented on a task you follow", "message"},
+			{func() id.ID { return f.notification(ada, "task_commented", &task) },
+				"Owner commented on a task you follow", "message"},
+			{func() id.ID { return f.notification(ada, "task_status_changed", &task) },
+				"Owner changed the status of a task you follow", "message"},
+			{func() id.ID { return f.externalNotice(ada, "task_assigned", &task, "octo") },
+				"octo (GitHub) assigned you a task", "mention"},
+		}
+		for _, c := range cases {
+			notificationID := c.insert()
+			if _, err := f.push.PushInbox(ctx); err != nil {
+				t.Fatal(err)
+			}
+			sent := f.sender.take()
+			if len(sent) != 1 {
+				t.Fatalf("%s: %v", c.title, sent)
+			}
+			p := sent[0].payload
+			if p["title"] != c.title || p["body"] != "Invoice" || p["url"] != inbox || p["sound"] != c.sound ||
+				p["tag"] != "inbox:"+notificationID.String() || p["icon"] != nil {
+				t.Fatalf("%s: %v", c.title, p)
+			}
+		}
+		// The owner's own action: claimed, not pushed.
+		own := f.notification(f.owner, "task_commented", &task)
+		f.subscribe(f.ownerTok, "https://web.push.apple.com/owner")
+		if _, err := f.push.PushInbox(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if sent := f.sender.take(); len(sent) != 0 || f.pushedAt(own) == nil {
+			t.Fatalf("own action: %v", sent)
+		}
+		// Followed tasks can be turned off.
+		prefs := map[string]any{"direct_messages": true, "chat_mentions": true, "thread_replies": true,
+			"channel_messages": true, "task_assigned": true, "mentions": true, "followed_tasks": false, "github": true}
+		if status, _ := f.call("PUT", "/api/v1/notification-preferences", adaTok, prefs); status != 200 {
+			t.Fatalf("prefs %d", status)
+		}
+		f.notification(ada, "task_status_changed", &task)
+		if _, err := f.push.PushInbox(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if sent := f.sender.take(); len(sent) != 0 {
+			t.Fatalf("followed tasks off: %v", sent)
+		}
+	})
 }
 
 func TestInboxNotificationsArePushedOnce(t *testing.T) {
@@ -94,7 +186,7 @@ func TestInboxNotificationsArePushedOnce(t *testing.T) {
 		}
 		payload := sent[0].payload
 		if payload["title"] != "Owner assigned you a task" || payload["body"] != "Ship the parser" ||
-			payload["url"] != "/activity" || payload["icon"] != nil || payload["sound"] != "mention" ||
+			payload["url"] != "/activity?workspace="+f.ws.String() || payload["icon"] != nil || payload["sound"] != "mention" ||
 			!strings.HasPrefix(payload["tag"].(string), "inbox:") {
 			t.Fatalf("payload %v", payload)
 		}
@@ -116,12 +208,22 @@ func TestGithubNoticesArePushedWithALinkToThePullRequestAndCanBeTurnedOff(t *tes
 		ctx := context.Background()
 		ada, adaTok := f.member("ada")
 		f.subscribe(adaTok, "https://web.push.apple.com/ada")
+		// Fork: a notice of a repository that no live project of the workspace is connected to is claimed and
+		// dropped.
+		dropped := f.notification(ada, "github_merged", nil, "acme/repo", int64(12), "octo", nil)
+		if _, err := f.push.PushInbox(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if sent := f.sender.take(); len(sent) != 0 || f.pushedAt(dropped) == nil {
+			t.Fatalf("a notice of an unconnected repository: %v", sent)
+		}
+		f.githubRepository("acme/repo")
 		cases := []struct{ kind, state, title string }{
-			{"github_review", "approved", "octo approved your pull request"},
-			{"github_review", "changes_requested", "octo requested changes"},
-			{"github_review", "commented", "octo commented on your pull request"},
-			{"github_review_requested", "", "octo asked for your review"},
-			{"github_merged", "", "octo merged your pull request"},
+			{"github_review", "approved", "octo (GitHub) approved your pull request"},
+			{"github_review", "changes_requested", "octo (GitHub) requested changes"},
+			{"github_review", "commented", "octo (GitHub) commented on your pull request"},
+			{"github_review_requested", "", "octo (GitHub) asked for your review"},
+			{"github_merged", "", "octo (GitHub) merged your pull request"},
 		}
 		for _, c := range cases {
 			var state any
@@ -134,12 +236,12 @@ func TestGithubNoticesArePushedWithALinkToThePullRequestAndCanBeTurnedOff(t *tes
 			}
 			sent := f.sender.take()
 			if len(sent) != 1 || sent[0].payload["title"] != c.title || sent[0].payload["body"] != "acme/repo#12" ||
-				sent[0].payload["url"] != "/tasks/pulls/acme/repo/12" {
+				sent[0].payload["url"] != "/activity?workspace="+f.ws.String()+"&pr=acme/repo/12" {
 				t.Fatalf("%s %s: %v", c.kind, c.state, sent)
 			}
 		}
 		prefs := map[string]any{"direct_messages": true, "chat_mentions": true, "thread_replies": true,
-			"channel_messages": true, "task_assigned": true, "mentions": true, "github": false}
+			"channel_messages": true, "task_assigned": true, "mentions": true, "followed_tasks": true, "github": false}
 		if status, _ := f.call("PUT", "/api/v1/notification-preferences", adaTok, prefs); status != 200 {
 			t.Fatalf("prefs %d", status)
 		}
@@ -173,8 +275,9 @@ func TestTwoServersOnOnePostgresPushEachNotificationOnce(t *testing.T) {
 			f.subscribe(token, fmt.Sprintf("https://fcm.googleapis.com/fcm/send/%d", i))
 		}
 		const count = 230 // more than two batches
+		f.githubRepository("acme/repo") // Fork: GitHub notices show for a connected repository only.
 		for i := range count {
-			f.notification(users[i%len(users)], "github_merged", nil, "acme/repo", int64(i), "octo", nil)
+			f.notification(users[i%len(users)], "github_merged", nil, "acme/repo", int64(i+1), "octo", nil)
 		}
 		var wg sync.WaitGroup
 		for _, service := range []*Service{f.push, other} {
@@ -212,11 +315,12 @@ func TestTheInboxLoopSurvivesDatabaseErrors(t *testing.T) {
 		defer func() { inboxInterval = previous }()
 		ada, adaTok := f.member("ada")
 		f.subscribe(adaTok, "https://web.push.apple.com/ada")
+		task := f.task("Ship", false)
 		f.exec("ALTER TABLE user_avatars RENAME TO user_avatars_away")
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- f.push.RunInboxService(ctx) }()
-		f.notification(ada, "github_merged", nil, "acme/repo", int64(1), "octo", nil)
+		f.notification(ada, "task_assigned", &task)
 		time.Sleep(100 * time.Millisecond)
 		select {
 		case err := <-done:
@@ -325,8 +429,8 @@ func TestAChatMessageIsPushedToTheMembersItIsFor(t *testing.T) {
 		body := fmt.Sprintf("<@%s> can you check\nthe <#%s> import?", ada, general.conversation)
 		sent := send(general.message(f.owner, body, ada))
 		want := fmt.Sprintf(`{"body":"@ada can you check the #town import?","icon":"/api/v1/users/%s/avatar?v=7",`+
-			`"sound":"mention","tag":"chat:%s","title":"Owner in #town","url":"/chat/%s"}`, f.owner, general.conversation,
-			general.conversation)
+			`"sound":"mention","tag":"chat:%s","title":"Owner in #town","url":"/chat/%s?workspace=%s"}`, f.owner,
+			general.conversation, general.conversation, f.ws)
 		if len(sent) != 1 || sent[0].endpoint != endpoint(ada) || jsonText(sent[0].payload) != want {
 			t.Fatalf("mention: %v", sent)
 		}
@@ -365,7 +469,7 @@ func TestAChatMessageIsPushedToTheMembersItIsFor(t *testing.T) {
 		reply.ThreadRootID = &root.ID
 		sent = send(reply)
 		if len(sent) != 1 || sent[0].endpoint != endpoint(ada) ||
-			sent[0].payload["url"] != fmt.Sprintf("/chat/%s?thread=%s", general.conversation, root.ID) ||
+			sent[0].payload["url"] != fmt.Sprintf("/chat/%s?thread=%s&workspace=%s", general.conversation, root.ID, f.ws) ||
 			sent[0].payload["sound"] != "message" {
 			t.Fatalf("reply: %v", sent)
 		}

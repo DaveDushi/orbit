@@ -1,6 +1,0 @@
-DELETE /api/v1/push/apns/{id}
-DELETE /api/v1/push/fcm/{id}
-GET /api/v1/push/apns
-GET /api/v1/push/fcm
-POST /api/v1/push/apns
-POST /api/v1/push/fcm

@@ -23,12 +23,8 @@ func Register(r *httpx.Router, auth *session.Authenticator, service *Service) {
 	r.Handle("GET /api/v1/push/subscriptions", h.listPushSubscriptions)
 	r.Handle("POST /api/v1/push/subscriptions", h.createPushSubscription)
 	r.Handle("DELETE /api/v1/push/subscriptions/{id}", h.deletePushSubscription)
-	r.Handle("GET /api/v1/push/apns", h.listApnsDevices)
-	r.Handle("POST /api/v1/push/apns", h.createApnsDevice)
-	r.Handle("DELETE /api/v1/push/apns/{id}", h.deleteApnsDevice)
-	r.Handle("GET /api/v1/push/fcm", h.listFcmDevices)
-	r.Handle("POST /api/v1/push/fcm", h.createFcmDevice)
-	r.Handle("DELETE /api/v1/push/fcm/{id}", h.deleteFcmDevice)
+	// Fork: the iPhone app's devices and badge (fork_routes.go) instead of upstream's push/apns and push/fcm.
+	registerFork(r, h)
 	r.Handle("POST /api/v1/push/test", h.sendTestPush)
 	r.Handle("GET /api/v1/notification-preferences", h.getNotificationPreferences)
 	r.Handle("PUT /api/v1/notification-preferences", h.putNotificationPreferences)
@@ -298,7 +294,7 @@ func (h *routes) getNotificationPreferences(c *httpx.Ctx) error {
 }
 
 func (h *routes) putNotificationPreferences(c *httpx.Ctx) error {
-	body := NotificationPrefs{Github: true}
+	body := NotificationPrefs{Github: true, FollowedTasks: true} // Fork: FollowedTasks.
 	if err := c.DecodeJSON(&body); err != nil {
 		return err
 	}
