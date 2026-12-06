@@ -7,7 +7,6 @@ package chat
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/audit"
@@ -272,64 +271,8 @@ func (h *routes) setWebhookRead(c *httpx.Ctx) error {
 	return read(c, h.located(webhook), err)
 }
 
-// ---- sent actions on an agent card --------------------------------------------------------------------------
-
-// SentAction is a click or form send of the caller on a card of the team agent.
-type SentAction struct {
-	BlockID string `json:"block_id"`
-	// The button or form.
-	ElementID string `json:"element_id"`
-	// A form's values, as sent.
-	Values map[string]any `json:"values"`
-}
-
-// SentAgentActions is the caller's clicks and form sends on a card of the team agent, oldest first: the card shows
-// them as sent.
-func (s *Store) SentAgentActions(ctx context.Context, workspaceID, actorID, messageID id.ID) ([]SentAction, error) {
-	a, message, err := s.loadMessageAccess(ctx, s.db.Pool(), workspaceID, actorID, messageID)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := a.requireMember(); err != nil {
-		return nil, err
-	}
-	if message.Deleted {
-		return nil, ErrNotFound
-	}
-	rows, err := s.db.Pool().QueryContext(ctx, "SELECT action FROM agent_inputs WHERE card_message_id = $1 "+
-		"AND author_id = $2 ORDER BY created_at, message_id", message.ID, actorID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	sent := []SentAction{}
-	for rows.Next() {
-		var text *string
-		if err := rows.Scan(&text); err != nil {
-			return nil, err
-		}
-		if text == nil {
-			continue
-		}
-		var action struct {
-			Card struct {
-				BlockID   *string `json:"block_id"`
-				ElementID *string `json:"element_id"`
-			} `json:"card"`
-			Values json.RawMessage `json:"values"`
-		}
-		if json.Unmarshal([]byte(*text), &action) != nil || action.Card.BlockID == nil || action.Card.ElementID == nil {
-			continue
-		}
-		next := SentAction{BlockID: *action.Card.BlockID, ElementID: *action.Card.ElementID}
-		var values map[string]any
-		if json.Unmarshal(action.Values, &values) == nil && values != nil {
-			next.Values = values
-		}
-		sent = append(sent, next)
-	}
-	return sent, rows.Err()
-}
+// ---- sent actions on an agent card: SentAction and Store.SentAgentActions are in fork_s7_cards.go (S7; the
+// merge kept one copy).
 
 func (h *routes) listSentActions(c *httpx.Ctx) error {
 	k, err := h.enter(c)

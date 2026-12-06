@@ -43,6 +43,9 @@ var schedules = []struct {
 	{"mail.purge", 24 * time.Hour},
 	{"mail.certificate.renew", 24 * time.Hour},
 	{searchTextFill, time.Hour},
+	// Fork (S7): agent tool sign-ins that end soon (Rust AGENT_SIGN_IN_NOTICES, every 6 hours); the handler is in
+	// mount_s7_agent.go. drive.maintenance is ensured by mount_s5_drive.go.
+	{"agent.sign_in_notices", 6 * time.Hour},
 }
 
 // maintenanceKind is the policy of every scheduled maintenance job: one at a time on the cluster.

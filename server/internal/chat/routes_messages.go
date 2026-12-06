@@ -5,6 +5,7 @@ package chat
 import (
 	"context"
 
+	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
@@ -60,6 +61,8 @@ type sendBody struct {
 	StickerID *string `json:"sticker_id"`
 	// Made by the caller (1–64 bytes). A send that is tried again with the same nonce returns the first message.
 	Nonce string `json:"nonce"`
+	// Fork (S7): sent from the Ask bar: the page the caller is on, for the team agent.
+	PageContext *PageContext `json:"page_context"`
 }
 
 type forwardBody struct {
@@ -124,6 +127,17 @@ func (h *routes) sendMessage(c *httpx.Ctx) error {
 		return err
 	}
 	input.Online = h.hub.Online(k.workspaceID)
+	// Fork (S7): the Ask bar's page, and whether a person typed it (code with an agent token acts as its driver:
+	// its "yes" is not theirs).
+	if body.PageContext != nil {
+		if !body.PageContext.valid() {
+			return invalid("page_context")
+		}
+		if input.PageContext, err = body.PageContext.cleanedJSON(); err != nil {
+			return err
+		}
+	}
+	input.TypedByPerson = !agentctx.IsAgentToken(c.R.Header)
 	written, err := write(c, h, k, func(ctx context.Context) (*Written[MessageRecord], error) {
 		return h.store.SendMessage(ctx, k.workspaceID, k.actorID, input)
 	})

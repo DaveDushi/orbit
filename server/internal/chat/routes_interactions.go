@@ -173,6 +173,9 @@ type actionBody struct {
 	BlockID string `json:"block_id"`
 	// The button's action_id.
 	ActionID string `json:"action_id"`
+	// Fork (S7): a form's values, by field name (text, or a checkbox's true/false); only for a form on a card of
+	// the team agent.
+	Values map[string]any `json:"values"`
 }
 
 type actionResult struct {
@@ -214,6 +217,15 @@ func (h *routes) clickAction(c *httpx.Ctx) error {
 	messageID, err := pathID(c, "message_id")
 	if err != nil {
 		return err
+	}
+	// Fork (S7): a click on a card of the team agent is the agent's input, not an integration's.
+	queued, err := h.store.QueueAgentAction(c.Context(), k.workspaceID, k.actorID, messageID, body.BlockID,
+		body.ActionID, body.Values)
+	if err != nil {
+		return problem(err)
+	}
+	if queued {
+		return c.OK(actionResult{OK: true})
 	}
 	key, err := h.appKey()
 	if err != nil {
