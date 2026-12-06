@@ -33,6 +33,8 @@ var (
 	ErrBillingUnavailable = errors.New("billing is unavailable")
 	// ErrNotAvailable: outside the grant, hidden, or missing; callers must not tell these apart.
 	ErrNotAvailable = errors.New("resource is not available")
+	// ErrPurgeNeedsManage: deleting a task forever needs tasks:manage (Fork).
+	ErrPurgeNeedsManage = errors.New("deleting a task forever needs tasks:manage")
 	// ErrPurgeForbidden: deleting a task forever takes a workspace owner or admin.
 	ErrPurgeForbidden = errors.New("only owners and admins may delete tasks forever")
 	// ErrAllProjectsRequired: creating a project takes a credential for all projects.

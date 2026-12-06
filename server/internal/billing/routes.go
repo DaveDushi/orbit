@@ -40,7 +40,8 @@ func Register(r *httpx.Router, auth *session.Authenticator, billing *Billing) {
 	r.Handle("GET /api/v1/workspaces/{workspace_id}/billing", h.getBilling)
 	r.Handle("POST /api/v1/workspaces/{workspace_id}/billing/checkout", h.checkout)
 	r.Handle("POST /api/v1/workspaces/{workspace_id}/billing/portal", h.portal)
-	r.Handle("GET /api/v1/billing/trial", h.accountTrial)
+	// Fork: the Rust fork has no account trial route (openapi_extra_s4_shared.txt).
+	_ = h.accountTrial
 	r.Handle("POST "+webhookPath, h.stripeWebhook)
 }
 

@@ -135,8 +135,12 @@ func (h *routes) providerCredentials(ctx context.Context, provider instance.Prov
 	return credentials, nil
 }
 
-// registerProviders adds the provider sign-in and connected-account routes.
+// registerProviders adds the provider sign-in and connected-account routes. Fork: the Rust fork has no provider
+// sign-in (Google, GitHub, OIDC) and no connected accounts, so none of them is mounted.
 func (h *routes) registerProviders(r *httpx.Router) {
+	if forkNoProviderSignIn {
+		return
+	}
 	r.Handle("POST /api/v1/auth/providers/{provider}/start", h.startProviderSignIn)
 	r.Handle("GET /api/v1/auth/providers/{provider}/callback", h.providerCallback)
 	r.Handle("POST /api/v1/auth/providers/exchange", h.exchangeProviderSignIn)

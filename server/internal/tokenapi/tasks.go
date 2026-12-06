@@ -749,6 +749,10 @@ func (a *Authorized) DeleteTask(ctx context.Context, taskRef string, expectedVer
 	if err := a.need(apitokens.TasksWrite); err != nil {
 		return err
 	}
+	// Fork: permanent also needs tasks:manage, which service accounts and agents never have.
+	if permanent && !a.principal.Allows(apitokens.TasksManage) {
+		return ErrPurgeNeedsManage
+	}
 	p := a.principal
 	taskID, err := a.taskID(ctx, taskRef)
 	if err != nil {

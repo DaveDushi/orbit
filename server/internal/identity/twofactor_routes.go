@@ -191,8 +191,10 @@ func (h *routes) getTwoFactor(c *httpx.Ctx) error {
 	return c.OK(status)
 }
 
+// Fork: password is required, as in the Rust fork's PasswordConfirmationBody (a body without it is 400 before the
+// sign-in check); the fork has no passwordless accounts.
 type passwordConfirmation struct {
-	Password *string `json:"password"`
+	Password string `json:"password"`
 }
 
 func alreadyEnabled() *httpx.Error {
@@ -209,7 +211,7 @@ func (h *routes) setupTOTP(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := h.confirmIdentity(c, s, body.Password); err != nil {
+	if err := h.confirmIdentity(c, s, &body.Password); err != nil {
 		return err
 	}
 	if h.AppKey == nil {
@@ -301,7 +303,7 @@ func (h *routes) disableTwoFactor(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := h.confirmIdentity(c, s, body.Password); err != nil {
+	if err := h.confirmIdentity(c, s, &body.Password); err != nil {
 		return err
 	}
 	if err := h.store.DisableTOTP(c.Context(), s.User.ID, c.RequestID(), timestamp.Now()); err != nil {
@@ -319,7 +321,7 @@ func (h *routes) regenerateRecoveryCodes(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := h.confirmIdentity(c, s, body.Password); err != nil {
+	if err := h.confirmIdentity(c, s, &body.Password); err != nil {
 		return err
 	}
 	if h.AppKey == nil {
