@@ -128,6 +128,12 @@ func (s *Store) insertTask(ctx context.Context, taskID, workspaceID, actorID id.
 		return TaskUpdateOutcome{}, err
 	}
 	notifies := interactive && s.notifies()
+	// Fork: the creator (a person, not a service account) follows the task too.
+	if s.notifies() {
+		if err := followInTx(ctx, tx, taskID, []id.ID{actorID}, now); err != nil {
+			return TaskUpdateOutcome{}, err
+		}
+	}
 	if blocks != nil && notifies {
 		// everyone the new description mentions is newly mentioned
 		if err := notifyDescriptionMentions(ctx, tx, workspaceID, taskID, nil, blocks, actorID, now); err != nil {
@@ -234,6 +240,10 @@ func insertTaskRowsInTx(ctx context.Context, tx *sql.Tx, taskID, workspaceID, ac
 		return nil, err
 	}
 	if err := replaceAssignees(ctx, tx, taskID, input.AssigneeIDs); err != nil {
+		return nil, err
+	}
+	// Fork: the assignees follow the task.
+	if err := followInTx(ctx, tx, taskID, input.AssigneeIDs, now); err != nil {
 		return nil, err
 	}
 	if err := replaceLabels(ctx, tx, taskID, input.LabelIDs); err != nil {
@@ -798,6 +808,9 @@ func updateTaskInTx(ctx context.Context, tx *sql.Tx, backend db.Backend, scope a
 		if err := replaceAssignees(ctx, tx, update.ID, *changes.AssigneeIDs); err != nil {
 			return nil, err
 		}
+		if err := followInTx(ctx, tx, update.ID, added, now); err != nil { // Fork: new assignees follow.
+			return nil, err
+		}
 		if notify {
 			if err := notifyUsers(ctx, tx, workspaceID, actorID, NotificationRequest{Kind: "task_assigned",
 				TaskID: update.ID, Recipients: added}, now); err != nil {
@@ -807,6 +820,18 @@ func updateTaskInTx(ctx context.Context, tx *sql.Tx, backend db.Backend, scope a
 	}
 	if labelIDs != nil {
 		if err := replaceLabels(ctx, tx, update.ID, *labelIDs); err != nil {
+			return nil, err
+		}
+	}
+	// Fork: a status someone chose (not one a project move picks) notifies the followers; a new assignee hears of
+	// the task through its assignment.
+	if notify && changes.StatusID != nil && statusID != current.StatusID {
+		var skip []id.ID
+		if changes.AssigneeIDs != nil {
+			skip = added
+		}
+		if err := notifyFollowersInTx(ctx, tx, workspaceID, actorID, "task_status_changed", update.ID, nil, skip,
+			now); err != nil {
 			return nil, err
 		}
 	}

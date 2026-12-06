@@ -224,7 +224,7 @@ func (h *routes) readHookMessages(c *httpx.Ctx) error {
 	if err != nil {
 		return fail(err)
 	}
-	if target == nil || !target.Events {
+	if target == nil || !target.Events && !target.CanRead { // Fork: or "Can read this channel".
 		return fail(ErrNotFound)
 	}
 	parse := func(value *string, field string) (*id.ID, error) {

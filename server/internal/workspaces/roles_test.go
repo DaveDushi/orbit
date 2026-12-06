@@ -185,8 +185,8 @@ func TestOnlyOwnersAndAdminsManageRoles(t *testing.T) {
 				}
 			}
 		}
-		// Any member reads the list; an admin writes it.
-		if status := w.status(w.bob, "GET", "/roles", nil); status != http.StatusOK {
+		// Fork: only those who manage roles read the list (the grants name private projects); an admin writes it.
+		if status := w.status(w.bob, "GET", "/roles", nil); status != http.StatusForbidden {
 			t.Fatalf("member reads roles: %d", status)
 		}
 		if status := w.status(w.admin, "POST", "/roles", create); status != http.StatusCreated {

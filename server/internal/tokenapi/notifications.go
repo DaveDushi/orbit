@@ -37,12 +37,12 @@ type NotificationView struct {
 	PageCommentID      *id.ID            `json:"page_comment_id"`
 	ChatConversationID *id.ID            `json:"chat_conversation_id"`
 	ChatMessageID      *id.ID            `json:"chat_message_id"`
-	ImportSource       *string           `json:"import_source"`
-	ImportStatus       *string           `json:"import_status"`
-	GithubRepository   *string           `json:"github_repository"`
-	GithubPullNumber   *int64            `json:"github_pull_number"`
-	GithubActorLogin   *string           `json:"github_actor_login"`
-	GithubReviewState  *string           `json:"github_review_state"`
+	ImportSource       *string           `json:"-"` // Fork: not in the fork's record.
+	ImportStatus       *string           `json:"-"` // Fork: not in the fork's record.
+	GithubRepository   *string           `json:"-"` // Fork: not in the fork's record.
+	GithubPullNumber   *int64            `json:"-"` // Fork: not in the fork's record.
+	GithubActorLogin   *string           `json:"-"` // Fork: not in the fork's record.
+	GithubReviewState  *string           `json:"-"` // Fork: not in the fork's record.
 	ReadAt             *timestamp.Millis `json:"read_at"`
 	CreatedAt          timestamp.Millis  `json:"created_at"`
 }

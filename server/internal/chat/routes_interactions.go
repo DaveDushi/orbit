@@ -277,7 +277,7 @@ func (h *routes) setInteractivity(c *httpx.Ctx) error {
 	}
 	webhook, err := h.store.SetRequestURL(c.Context(), k.workspaceID, k.actorID, conversationID, webhookID,
 		body.RequestURL, body.Events, key, h.clicks.development)
-	return read(c, webhook, err)
+	return read(c, h.located(webhook), err)
 }
 
 // signingSecret is the signing secret that checks this webhook's clicks; rotate makes a new one first, and clicks

@@ -182,8 +182,11 @@ func (h *routes) registerPasskeys(r *httpx.Router) {
 	r.Handle("DELETE /api/v1/auth/passkeys/{id}", h.deletePasskey)
 	r.Handle("POST /api/v1/auth/passkey/login/start", h.startPasskeyLogin)
 	r.Handle("POST /api/v1/auth/passkey/login/finish", h.finishPasskeyLogin)
-	r.Handle("POST /api/v1/auth/passkey/app/start", h.startAppPasskeySignIn)
-	r.Handle("POST /api/v1/auth/passkey/app/finish", h.finishAppPasskeySignIn)
+	// Fork: the fork has no passkey sign-in handoff for the apps (provider/app sign-in).
+	if !forkNoProviderSignIn {
+		r.Handle("POST /api/v1/auth/passkey/app/start", h.startAppPasskeySignIn)
+		r.Handle("POST /api/v1/auth/passkey/app/finish", h.finishAppPasskeySignIn)
+	}
 }
 
 func (h *routes) listPasskeys(c *httpx.Ctx) error {
@@ -199,9 +202,7 @@ func (h *routes) listPasskeys(c *httpx.Ctx) error {
 }
 
 func (h *routes) startPasskeyRegistration(c *httpx.Ctx) error {
-	var body struct {
-		Password *string `json:"password"`
-	}
+	var body passwordConfirmation // Fork: password required.
 	if err := c.DecodeJSON(&body); err != nil {
 		return err
 	}
@@ -212,7 +213,7 @@ func (h *routes) startPasskeyRegistration(c *httpx.Ctx) error {
 	if h.passkeys == nil {
 		return unavailable()
 	}
-	if err := h.confirmIdentity(c, s, body.Password); err != nil {
+	if err := h.confirmIdentity(c, s, &body.Password); err != nil {
 		return err
 	}
 	ctx := c.Context()

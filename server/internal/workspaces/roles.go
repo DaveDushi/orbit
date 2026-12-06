@@ -154,10 +154,15 @@ func storedNames(stored string) any {
 	return names
 }
 
-// Roles is every custom role of the workspace, for any member: the members list names them.
+// Roles is every custom role of the workspace. Fork: only for those who manage roles (the grants name private
+// projects); the members list names each member's role.
 func (s *Store) Roles(ctx context.Context, workspaceID, actorID id.ID) ([]Role, error) {
-	if _, err := requireActor(ctx, s.db.Pool(), workspaceID, actorID); err != nil {
+	actor, err := requireActor(ctx, s.db.Pool(), workspaceID, actorID)
+	if err != nil {
 		return nil, err
+	}
+	if !actor.Can(policy.RolesManage) {
+		return nil, ErrForbidden
 	}
 	rows, err := s.db.Pool().QueryContext(ctx, selectRole+" ORDER BY lower(workspace_roles.name), workspace_roles.id", workspaceID)
 	if err != nil {
@@ -205,6 +210,8 @@ func (s *Store) ProjectGrants(ctx context.Context, workspaceID, actorID id.ID) (
 			"FROM member_project_grants g JOIN projects ON projects.id = g.project_id "+
 			"JOIN users ON users.id = g.user_id "+
 			"JOIN memberships ON memberships.workspace_id = projects.workspace_id AND memberships.user_id = g.user_id "+
+			// Fork: the grant's own workspace, ordinary members only.
+			"AND memberships.workspace_id = g.workspace_id AND memberships.role = 'member' "+
 			"WHERE projects.workspace_id = $1 AND projects.deleted_at IS NULL "+
 			"ORDER BY lower(projects.name), g.project_id, lower(users.display_name), g.user_id", workspaceID)
 	if err != nil {
@@ -276,13 +283,11 @@ func (s *Store) SetProjectGrant(ctx context.Context, workspaceID, actorID, proje
 	if len(rows) == 0 {
 		return invalidRole("Pick at least one permission.")
 	}
-	var member int64
-	if err := tx.QueryRowContext(ctx, "SELECT CAST(COUNT(*) AS BIGINT) FROM memberships WHERE workspace_id = $1 "+
-		"AND user_id = $2 AND role = 'member'", workspaceID, userID).Scan(&member); err != nil {
+	// Fork: an active ordinary member, not an agent (may_hold_grants).
+	if may, err := mayHoldGrants(ctx, tx, workspaceID, userID); err != nil {
 		return err
-	}
-	if member == 0 {
-		return invalidRole("Only an ordinary member can hold a project permission.")
+	} else if !may {
+		return invalidRole("Only an active ordinary member can hold a project permission.")
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM member_project_grants WHERE project_id = $1 AND user_id = $2",
 		projectID, userID); err != nil {
@@ -290,13 +295,13 @@ func (s *Store) SetProjectGrant(ctx context.Context, workspaceID, actorID, proje
 	}
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO member_project_grants (project_id, user_id, permission) VALUES ($1, $2, $3)",
-			projectID, userID, string(row.permission)); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO member_project_grants (project_id, workspace_id, user_id, permission) "+
+			"VALUES ($1, $2, $3, $4)", projectID, workspaceID, userID, string(row.permission)); err != nil {
 			return err
 		}
 		names = append(names, string(row.permission))
 	}
-	if err := record(ctx, tx, workspaceID, &actorID, "project_grant.set", audit.Success, "project", &projectID,
+	if err := record(ctx, tx, workspaceID, &actorID, "project_grant.set", audit.Success, "project_grant", &projectID,
 		requestID, map[string]any{"user_id": userID.String(), "permissions": names}, now); err != nil {
 		return err
 	}
@@ -315,7 +320,7 @@ func (s *Store) RevokeProjectGrant(ctx context.Context, workspaceID, actorID, pr
 		return err
 	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM member_project_grants WHERE project_id = $1 AND user_id = $2 "+
-		"AND EXISTS (SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $3)", projectID, userID, workspaceID)
+		"AND workspace_id = $3", projectID, userID, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -324,7 +329,7 @@ func (s *Store) RevokeProjectGrant(ctx context.Context, workspaceID, actorID, pr
 	} else if removed == 0 {
 		return ErrNotFound
 	}
-	if err := record(ctx, tx, workspaceID, &actorID, "project_grant.revoked", audit.Success, "project", &projectID,
+	if err := record(ctx, tx, workspaceID, &actorID, "project_grant.revoked", audit.Success, "project_grant", &projectID,
 		requestID, map[string]any{"user_id": userID.String()}, now); err != nil {
 		return err
 	}
@@ -374,7 +379,7 @@ func (s *Store) CreateRole(ctx context.Context, workspaceID, actorID id.ID, name
 		return Role{}, err
 	}
 	if err := record(ctx, tx, workspaceID, &actorID, "role.created", audit.Success, "workspace_role", &roleID,
-		requestID, map[string]any{"name": name, "permissions": storedNames(stored), "project_grants": len(rows)}, now); err != nil {
+		requestID, map[string]any{"name": name, "permissions": storedNames(stored), "project_grants": grantNames(rows)}, now); err != nil {
 		return Role{}, err
 	}
 	role, err := loadRole(ctx, tx, workspaceID, roleID)
@@ -442,7 +447,8 @@ func (s *Store) UpdateRole(ctx context.Context, workspaceID, actorID, roleID id.
 		}
 	}
 	if err := record(ctx, tx, workspaceID, &actorID, "role.updated", audit.Success, "workspace_role", &roleID,
-		requestID, map[string]any{"name": name, "permissions": storedNames(stored)}, now); err != nil {
+		requestID, map[string]any{"name": name, "permissions": storedNames(stored),
+			"project_grants": updatedGrantNames(changes.ProjectGrants != nil, rows)}, now); err != nil { // Fork.
 		return Role{}, err
 	}
 	role, err := loadRole(ctx, tx, workspaceID, roleID)
@@ -494,13 +500,19 @@ func (s *Store) SetMemberCustomRole(ctx context.Context, workspaceID, actorID, m
 	if target.version != expectedVersion {
 		return &VersionConflictError{Current: target.version}
 	}
-	if target.role != policy.Member {
-		return invalidRole("Only an ordinary member holds a custom role.")
-	}
+	// Fork: only a new role needs an active ordinary member (not an agent); the audit names the role.
+	var roleName any
 	if roleID != nil {
-		if _, err := loadRole(ctx, tx, workspaceID, *roleID); err != nil {
+		if may, err := mayHoldGrants(ctx, tx, workspaceID, target.userID); err != nil {
+			return err
+		} else if !may {
+			return invalidRole("Only an active ordinary member holds a custom role.")
+		}
+		role, err := loadRole(ctx, tx, workspaceID, *roleID)
+		if err != nil {
 			return err
 		}
+		roleName = role.Name
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE memberships SET custom_role_id = $1, version = version + 1, updated_at = $2 "+
 		"WHERE id = $3 AND workspace_id = $4", roleID, now, membershipID, workspaceID); err != nil {
@@ -511,7 +523,8 @@ func (s *Store) SetMemberCustomRole(ctx context.Context, workspaceID, actorID, m
 		metadataRole = roleID.String()
 	}
 	if err := record(ctx, tx, workspaceID, &actorID, "membership.custom_role_changed", audit.Success, "membership",
-		&membershipID, requestID, map[string]any{"role_id": metadataRole}, now); err != nil {
+		&membershipID, requestID, map[string]any{"user_id": target.userID.String(), "role_id": metadataRole,
+			"role_name": roleName}, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -628,4 +641,33 @@ func ensureRoleNameFree(ctx context.Context, tx *sql.Tx, workspaceID id.ID, name
 		return ErrRoleNameTaken
 	}
 	return nil
+}
+
+// mayHoldGrants: the user is a member who may hold a custom role or a project grant (Fork).
+func mayHoldGrants(ctx context.Context, tx *sql.Tx, workspaceID, userID id.ID) (bool, error) {
+	var may db.Flag
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM memberships WHERE workspace_id = $1 AND user_id = $2 AND "+
+		access.MayHoldGrantsSQL("memberships")+")", workspaceID, userID).Scan(&may)
+	return bool(may), err
+}
+
+// grantNames is the audit form of project grant rows: "<project id>:<permission>", or only their number past 20
+// (Fork: grant_names).
+func grantNames(rows []roleGrant) any {
+	if len(rows) > 20 {
+		return len(rows)
+	}
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, row.projectID.String()+":"+string(row.permission))
+	}
+	return names
+}
+
+// updatedGrantNames is grantNames of an update that set the grants, else null.
+func updatedGrantNames(set bool, rows []roleGrant) any {
+	if !set {
+		return nil
+	}
+	return grantNames(rows)
 }

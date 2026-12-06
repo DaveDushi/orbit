@@ -103,7 +103,7 @@ func (a *Authorized) UpdateMilestone(ctx context.Context, projectID, milestoneID
 
 // DeleteMilestone deletes a milestone; its tasks stay, without a milestone.
 func (a *Authorized) DeleteMilestone(ctx context.Context, projectID, milestoneID id.ID, expectedVersion uint64) error {
-	if err := a.planProject(projectID); err != nil {
+	if err := a.planProjectWith(apitokens.TasksManage, projectID); err != nil {
 		return err
 	}
 	p := a.principal
@@ -171,7 +171,7 @@ func (a *Authorized) UpdateCycle(ctx context.Context, projectID, cycleID id.ID, 
 
 // DeleteCycle deletes a cycle; its tasks stay, without a cycle.
 func (a *Authorized) DeleteCycle(ctx context.Context, projectID, cycleID id.ID, expectedVersion uint64) error {
-	if err := a.planProject(projectID); err != nil {
+	if err := a.planProjectWith(apitokens.TasksManage, projectID); err != nil {
 		return err
 	}
 	p := a.principal
@@ -182,7 +182,7 @@ func (a *Authorized) DeleteCycle(ctx context.Context, projectID, cycleID id.ID, 
 // DeleteStatus deletes an unused status of an approved project. Needs a member who may manage the project; the
 // Duplicate status stays.
 func (a *Authorized) DeleteStatus(ctx context.Context, projectID, statusID id.ID, expectedVersion uint64) error {
-	if err := a.planProject(projectID); err != nil {
+	if err := a.planProjectWith(apitokens.TasksManage, projectID); err != nil {
 		return err
 	}
 	p := a.principal
@@ -201,7 +201,7 @@ func (a *Authorized) DeleteStatus(ctx context.Context, projectID, statusID id.ID
 // DeleteLabel deletes a label of an approved project and takes it off its tasks. Needs a member who may manage
 // the project.
 func (a *Authorized) DeleteLabel(ctx context.Context, projectID, labelID id.ID, expectedVersion uint64) error {
-	if err := a.planProject(projectID); err != nil {
+	if err := a.planProjectWith(apitokens.TasksManage, projectID); err != nil {
 		return err
 	}
 	p := a.principal
@@ -211,7 +211,12 @@ func (a *Authorized) DeleteLabel(ctx context.Context, projectID, labelID id.ID, 
 
 // planProject: a task write in an approved project.
 func (a *Authorized) planProject(projectID id.ID) error {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	return a.planProjectWith(apitokens.TasksWrite, projectID)
+}
+
+// planProjectWith is planProject with the scope of the write (Fork: tasks:manage for deletes).
+func (a *Authorized) planProjectWith(scope apitokens.Scope, projectID id.ID) error {
+	if err := a.need(scope); err != nil {
 		return err
 	}
 	if !a.approved(projectID) {

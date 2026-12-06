@@ -12,7 +12,7 @@ func init() {
 	register(func(m *Mount) error {
 		cfg := m.Config
 		services := chat.Services{
-			PublicOrigin: cfg.HTTP.PublicOrigin,
+			PublicOrigin: cfg.HTTP.HooksOrigin(), // Fork: webhook and read URLs on the hooks origin, as Rust.
 			Development:  cfg.Environment == config.EnvironmentDevelopment,
 			Mailer:       mailer.New(m.DB, cfg.AppKey, cfg.HTTP.PublicOrigin, cfg.Instance.SMTP),
 		}

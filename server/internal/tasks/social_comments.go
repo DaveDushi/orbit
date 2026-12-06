@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/access"
-	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/collab/doc"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -48,7 +47,8 @@ type ImportedComment struct {
 const commentColumns = "SELECT task_comments.id, task_comments.workspace_id, task_id, author_id, author_service_account_id, " +
 	"service_accounts.name AS author_service_account_name, parent_id, task_comments.external_id, body, body_json, " +
 	"task_comments.version, task_comments.created_at, task_comments.updated_at, " +
-	"(SELECT tasks.project_id FROM tasks WHERE tasks.id = task_comments.task_id) AS project_id FROM task_comments " +
+	"(SELECT tasks.project_id FROM tasks WHERE tasks.id = task_comments.task_id) AS project_id, " +
+	"task_comments.github_author_login, task_comments.github_author_avatar_url FROM task_comments " + // Fork: GitHub author.
 	"LEFT JOIN service_accounts ON service_accounts.id = task_comments.author_service_account_id "
 
 // Comment is one comment of a task the caller sees.
@@ -221,6 +221,15 @@ func (s *Store) insertCommentInTx(ctx context.Context, tx *sql.Tx, workspaceID, 
 			TaskID: taskID, CommentID: &commentID, Recipients: mentioned}, now); err != nil {
 			return CommentRecord{}, err
 		}
+		// Fork: the followers hear of the note (the mentioned already have a notification of it), and the author
+		// and the mentioned follow the task from now on.
+		if err := notifyFollowersInTx(ctx, tx, workspaceID, actorID, "task_commented", taskID, &commentID, mentioned,
+			now); err != nil {
+			return CommentRecord{}, err
+		}
+		if err := followInTx(ctx, tx, taskID, append([]id.ID{actorID}, mentioned...), now); err != nil {
+			return CommentRecord{}, err
+		}
 	}
 	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.created", "comment", commentID, requestID, nil, now); err != nil {
 		return CommentRecord{}, err
@@ -294,7 +303,10 @@ func (s *Store) UpdateComment(ctx context.Context, workspaceID, taskID, commentI
 			return CommentRecord{}, err
 		}
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "comment.updated", "comment", commentID, requestID, now); err != nil {
+	if err := followInTx(ctx, tx, taskID, added, now); err != nil { // Fork: the newly mentioned follow.
+		return CommentRecord{}, err
+	}
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.updated", "comment", commentID, requestID, nil, now); err != nil {
 		return CommentRecord{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -330,7 +342,7 @@ func (s *Store) DeleteComment(ctx context.Context, workspaceID, taskID, commentI
 		commentID, workspaceID, taskID, int64(expectedVersion)); err != nil {
 		return err
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, "comment.deleted", "comment", commentID, requestID, now); err != nil {
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.deleted", "comment", commentID, requestID, nil, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -403,7 +415,8 @@ func scanComment(scan func(dest ...any) error, actor *policy.Actor) (CommentReco
 		version, createdAt, updatedAt                        int64
 	)
 	if err := scan(&idText, &workspaceText, &taskText, &authorText, &accountText, &c.AuthorServiceAccountName,
-		&parentText, &c.ExternalID, &c.Body, &bodyJSON, &version, &createdAt, &updatedAt, &project); err != nil {
+		&parentText, &c.ExternalID, &c.Body, &bodyJSON, &version, &createdAt, &updatedAt, &project,
+		&c.GithubAuthorLogin, &c.GithubAuthorAvatarURL); err != nil {
 		return CommentRecord{}, err
 	}
 	var err error

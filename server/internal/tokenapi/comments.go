@@ -77,7 +77,7 @@ func (a *Authorized) UpdateComment(ctx context.Context, taskRef string, commentI
 // DeleteComment deletes a comment of the token's user, or any comment with comment moderation. Not for service
 // accounts.
 func (a *Authorized) DeleteComment(ctx context.Context, taskRef string, commentID id.ID, expectedVersion uint64) error {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return err
 	}
 	if err := a.personal(); err != nil {

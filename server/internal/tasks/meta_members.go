@@ -144,8 +144,11 @@ func (s *Store) RemoveProjectMember(ctx context.Context, workspaceID, projectID,
 	if _, err := projectInTx(ctx, tx, access.ScopeOf(actor), workspaceID, projectID, false); err != nil {
 		return err
 	}
-	if err := requireManager(actor, projectID); err != nil {
-		return err
+	// Fork: a member may leave the project without managing it.
+	if userID != actorID {
+		if err := requireManager(actor, projectID); err != nil {
+			return err
+		}
 	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM project_members WHERE project_id = $1 AND user_id = $2", projectID, userID)
 	if err != nil {

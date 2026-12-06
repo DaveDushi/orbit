@@ -140,6 +140,7 @@ func google(sub, email string, verified bool) map[string]any {
 // A verified email links to the account with that email once its password is given; then the subject signs in
 // on its own. The handoff is single use and needs the starting verifier.
 func TestProviderLinkThenSignIn(t *testing.T) {
+	t.Skip("Fork: the fork has no provider sign-in; its routes are not mounted")
 	run := func(t *testing.T, database *db.Database) {
 		userID := passwordUser(t, database, "ada@example.com")
 		if _, err := database.Pool().ExecContext(context.Background(), "UPDATE users SET email_verified_at = 1 WHERE id = $1",
@@ -197,6 +198,7 @@ func TestProviderLinkThenSignIn(t *testing.T) {
 // A provider account with an unknown email needs open registration; the new account has no password, and its
 // only sign-in method cannot be removed. GitHub reads the primary verified address of /user/emails.
 func TestProviderSignUp(t *testing.T) {
+	t.Skip("Fork: the fork has no provider sign-in; its routes are not mounted")
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		router := providerTestServer(t, database, map[string]map[string]any{"octo": {
 			"user":   map[string]any{"id": 42, "login": "octocat", "name": nil},
@@ -240,6 +242,7 @@ func eachBackend(t *testing.T, test func(t *testing.T, database *db.Database)) {
 
 // The callback without a known state goes back to the sign-in page; a repeated parameter is a plain 400.
 func TestProviderCallbackRefusals(t *testing.T) {
+	t.Skip("Fork: the fork has no provider sign-in; its routes are not mounted")
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		router := providerTestServer(t, database, nil)
 		for query, want := range map[string]int{"state=unknown&code=x": 303, "": 303, "state=a&state=b": 400} {

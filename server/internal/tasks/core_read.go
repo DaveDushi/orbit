@@ -202,6 +202,10 @@ func (s *Store) TaskActivity(ctx context.Context, workspaceID, taskID, actorID i
 	if err != nil {
 		return Page[audit.Event]{}, err
 	}
+	// Fork: the titles of linked pages the actor sees.
+	if err := s.addDocTitles(ctx, workspaceID, actorID, events); err != nil {
+		return Page[audit.Event]{}, err
+	}
 	page := Page[audit.Event]{Items: events}
 	if next != nil {
 		text := next.String()

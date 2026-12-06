@@ -60,6 +60,9 @@ func (a *Authorized) CreateView(ctx context.Context, input views.ViewCreate) (vi
 	if !a.viewInGrant(&input.State) {
 		return views.SavedViewRecord{}, invalid(viewProjectOutsideGrant)
 	}
+	if err := a.sharedView(input.Visibility); err != nil { // Fork.
+		return views.SavedViewRecord{}, err
+	}
 	p := a.principal
 	view, err := views.NewStore(a.api.db).CreateView(ctx, p.WorkspaceID, p.ActorID, input, a.requestID)
 	return view, viewError(err)
@@ -73,8 +76,18 @@ func (a *Authorized) UpdateView(ctx context.Context, viewID id.ID, input views.V
 	if !a.viewInGrant(input.State) {
 		return views.SavedViewRecord{}, invalid(viewProjectOutsideGrant)
 	}
-	if _, err := a.grantedView(ctx, viewID); err != nil {
+	current, err := a.grantedView(ctx, viewID)
+	if err != nil {
 		return views.SavedViewRecord{}, err
+	}
+	// Fork: a workspace view needs a token for all projects, before and after the change.
+	if err := a.sharedView(current.Visibility); err != nil {
+		return views.SavedViewRecord{}, err
+	}
+	if input.Visibility != nil {
+		if err := a.sharedView(*input.Visibility); err != nil {
+			return views.SavedViewRecord{}, err
+		}
 	}
 	p := a.principal
 	view, err := views.NewStore(a.api.db).UpdateView(ctx, p.WorkspaceID, p.ActorID, viewID, input, a.requestID)
@@ -82,10 +95,14 @@ func (a *Authorized) UpdateView(ctx context.Context, viewID id.ID, input views.V
 }
 
 func (a *Authorized) DeleteView(ctx context.Context, viewID id.ID) error {
-	if err := a.viewScope(apitokens.TasksWrite); err != nil {
+	if err := a.viewScope(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return err
 	}
-	if _, err := a.grantedView(ctx, viewID); err != nil {
+	current, err := a.grantedView(ctx, viewID)
+	if err != nil {
+		return err
+	}
+	if err := a.sharedView(current.Visibility); err != nil { // Fork.
 		return err
 	}
 	p := a.principal
@@ -273,4 +290,16 @@ func viewError(err error) error {
 func compareIDs(x, y id.ID) int {
 	xb, yb := x.Bytes(), y.Bytes()
 	return bytes.Compare(xb[:], yb[:])
+}
+
+// workspaceViewLimited: a workspace view is shared by all members (Fork: shared_view).
+const workspaceViewLimited = "A workspace view is shared by all members: changing it needs a token for all projects. " +
+	"Use a personal view."
+
+// sharedView: a workspace view changes what every member sees, so it needs a credential for all projects (Fork).
+func (a *Authorized) sharedView(visibility views.Visibility) error {
+	if visibility == views.Workspace && !a.principal.AllProjects {
+		return &ForbiddenError{Message: workspaceViewLimited}
+	}
+	return nil
 }

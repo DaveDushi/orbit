@@ -403,6 +403,12 @@ func (s *Store) spawnNext(ctx context.Context, tx *sql.Tx, actor automationActor
 	if _, err := tx.ExecContext(ctx, "UPDATE tasks SET recurrence_next_id = $1 WHERE id = $2", nextID, closedID); err != nil {
 		return err
 	}
+	// Fork: the series keeps its followers; who no longer sees the project is left out when read.
+	if _, err := tx.ExecContext(ctx, "INSERT INTO task_followers (task_id, user_id, created_at) "+
+		"SELECT $1, user_id, $2 FROM task_followers WHERE task_id = $3 ON CONFLICT DO NOTHING",
+		nextID, actor.Now, closedID); err != nil {
+		return err
+	}
 	metadata := map[string]any{"recurrence_of": closedID}
 	user := &actor.ActorID
 	if account := actor.ServiceAccount; account != nil {

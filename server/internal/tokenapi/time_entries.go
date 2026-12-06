@@ -56,7 +56,7 @@ func (a *Authorized) UpdateTimeEntry(ctx context.Context, entryID id.ID, changes
 }
 
 func (a *Authorized) DeleteTimeEntry(ctx context.Context, entryID id.ID) error {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return err
 	}
 	p := a.principal

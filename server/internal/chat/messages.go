@@ -1151,6 +1151,11 @@ func (s *Store) insertMessage(ctx context.Context, q db.Querier, n newMessage) (
 		n.stickerID, webhookID, botName, botIconURL, botIconEmoji, blocks, n.now); err != nil {
 		return nil, err
 	}
+	// Fork: a DM that members closed opens again for them (their state goes out with the write).
+	if _, err := q.ExecContext(ctx, "UPDATE chat_members SET hidden = 0 WHERE conversation_id = $1 AND hidden = 1",
+		n.conversationID); err != nil {
+		return nil, err
+	}
 	mentioned := []id.ID{}
 	if n.forwarded == nil {
 		mentioned = mentionedUserIDs(n.body)

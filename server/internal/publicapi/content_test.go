@@ -82,7 +82,8 @@ func expect(t *testing.T, r response, status int, code string) {
 func TestTaskCommentsCanBeEditedAndDeletedAndActivityIsListed(t *testing.T) {
 	eachContentBackend(t, func(t *testing.T, database *db.Database) {
 		f := contentSetup(t, database)
-		writer := f.token(f.owner, nil, apitokens.TasksRead, apitokens.TasksWrite)
+		requireManageScopes(t) // Fork: deleting a comment needs tasks:manage.
+		writer := f.token(f.owner, nil, apitokens.TasksRead, apitokens.TasksWrite, apitokens.TasksManage)
 		reader := f.token(f.owner, nil, apitokens.TasksRead)
 		bot := f.serviceToken(apitokens.TasksWrite)
 		task := f.createTask(writer, f.project.ID, "Write the plan")
@@ -238,7 +239,8 @@ func TestTheTrashListsShowsAndRestoresTasksAndDocs(t *testing.T) {
 func TestDatabaseRefusalsMapToTheirProblems(t *testing.T) {
 	eachContentBackend(t, func(t *testing.T, database *db.Database) {
 		f := contentSetup(t, database)
-		writer := f.token(f.owner, nil, apitokens.DocsRead, apitokens.DocsWrite)
+		requireManageScopes(t) // Fork: deleting database parts needs docs:manage.
+		writer := f.token(f.owner, nil, apitokens.DocsRead, apitokens.DocsWrite, apitokens.DocsManage)
 		reader := f.token(f.owner, nil, apitokens.DocsRead)
 		created := writer.call("POST", f.base+"/databases", `{"title":"Tracker"}`)
 		expect(t, created, http.StatusCreated, "")

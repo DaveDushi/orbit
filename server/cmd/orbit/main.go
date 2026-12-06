@@ -123,6 +123,9 @@ func main() {
 }
 
 func run(args []string) int {
+	if code, ok := runForkCommand(args); ok { // Fork: fork_commands.go.
+		return code
+	}
 	if exit := checkArgs(args); exit != nil {
 		return printClapExit(exit)
 	}

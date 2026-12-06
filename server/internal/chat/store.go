@@ -167,6 +167,7 @@ type member struct {
 	ReadCount         int64
 	MentionCount      int64
 	BroadcastCount    int64
+	Hidden            bool // Fork: the member closed this DM in their list.
 }
 
 func (m *member) state(c *conversation) ConversationStateRecord {
@@ -181,22 +182,24 @@ func (m *member) state(c *conversation) ConversationStateRecord {
 		MentionCount:      m.MentionCount + broadcasts,
 		Notify:            m.Notify,
 		Favorite:          m.Favorite,
+		Hidden:            m.Hidden,
 	}
 }
 
 const memberColumns = "m.notify, m.favorite, m.last_read_message_id, m.read_count, " +
-	"m.mention_count, m.broadcast_count"
+	"m.mention_count, m.broadcast_count, m.hidden" // Fork: hidden.
 
 // memberScan holds the scan targets of memberColumns.
 type memberScan struct {
 	m        member
 	notify   string
 	favorite db.Flag
+	hidden   db.Flag
 }
 
 func (s *memberScan) dest() []any {
 	return []any{&s.notify, &s.favorite, &s.m.LastReadMessageID, &s.m.ReadCount, &s.m.MentionCount,
-		&s.m.BroadcastCount}
+		&s.m.BroadcastCount, &s.hidden}
 }
 
 func (s *memberScan) member() (*member, error) {
@@ -205,7 +208,7 @@ func (s *memberScan) member() (*member, error) {
 		return nil, err
 	}
 	m := s.m
-	m.Notify, m.Favorite = notify, bool(s.favorite)
+	m.Notify, m.Favorite, m.Hidden = notify, bool(s.favorite), bool(s.hidden)
 	return &m, nil
 }
 

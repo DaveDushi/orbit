@@ -41,6 +41,10 @@ const (
 // with the header is affected).
 func (h *routes) handleIdempotent(r *httpx.Router, pattern string,
 	fn func(c *httpx.Ctx, p *apitokens.Principal) error) {
+	if forkRouteOff(pattern) { // Fork.
+		return
+	}
+	fn = forkScoped(pattern, fn) // Fork.
 	r.Handle(pattern, func(c *httpx.Ctx) error {
 		p, err := h.authenticate(c)
 		if err != nil {

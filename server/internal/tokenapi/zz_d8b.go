@@ -30,11 +30,11 @@ type ReadTask struct {
 	Estimate    *int64                `json:"estimate"`
 	CreatedAt   timestamp.Millis      `json:"created_at"`
 	UpdatedAt   timestamp.Millis      `json:"updated_at"`
-	CompletedAt *timestamp.Millis     `json:"completed_at"`
-	CreatorID   *id.ID                `json:"creator_id"`
+	CompletedAt *timestamp.Millis     `json:"-"` // Fork: not in the fork's ReadTask.
+	CreatorID   *id.ID                `json:"-"` // Fork: not in the fork's ReadTask.
 	// Set when a service account created the task.
-	CreatorServiceAccount *Named  `json:"creator_service_account"`
-	ExternalID            *string `json:"external_id"`
+	CreatorServiceAccount *Named  `json:"-"` // Fork: not in the fork's ReadTask.
+	ExternalID            *string `json:"-"` // Fork: not in the fork's ReadTask.
 	// The task's revision (pages::revision of version and updated_at).
 	Version uint64 `json:"version"`
 }

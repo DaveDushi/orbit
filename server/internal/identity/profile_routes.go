@@ -80,7 +80,7 @@ func (h *routes) updateMe(c *httpx.Ctx) error {
 	var body struct {
 		DisplayName string  `json:"display_name"`
 		Title       *string `json:"title"`
-		Pronouns    *string `json:"pronouns"`
+		Pronouns    *string `json:"-"` // Fork: the fork has no pronouns (unknown field, 400).
 		Timezone    *string `json:"timezone"`
 		Bio         *string `json:"bio"`
 		Phone       *string `json:"phone"`
@@ -119,7 +119,7 @@ func (h *routes) updateMe(c *httpx.Ctx) error {
 	}
 	if !ok {
 		return httpx.NewError(http.StatusUnprocessableEntity, "invalid_profile", "Invalid profile",
-			"The title may have 80 characters, the pronouns 40, the time zone 64, the bio 500 and the phone number 32 (digits, spaces and + - ( ) . only).")
+			"The title may have 80 characters, the time zone 64, the bio 500 and the phone number 32 (digits, spaces and + - ( ) . only).")
 	}
 	if err := h.store.UpdateProfileAudited(c.Context(), s.User.ID, displayName, changes, c.RequestID(),
 		timestamp.Now()); err != nil {

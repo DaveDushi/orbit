@@ -411,7 +411,8 @@ func (a *Authorized) CreateProject(ctx context.Context, name, key string, color 
 	project, err := a.granted().CreateProject(ctx, p.WorkspaceID, p.ActorID, name, normalized, colorValue, false,
 		a.requestID, timestamp.Now())
 	if errors.Is(err, tasks.ErrConflict) {
-		return tasks.ProjectRecord{}, &ConflictError{Message: "A project with this key already exists"}
+		// Fork: a taken key is an invalid request (400), as in the Rust fork.
+		return tasks.ProjectRecord{}, invalid("A project with this key already exists")
 	}
 	return project, taskErr(err)
 }
@@ -749,6 +750,10 @@ func (a *Authorized) DeleteTask(ctx context.Context, taskRef string, expectedVer
 	if err := a.need(apitokens.TasksWrite); err != nil {
 		return err
 	}
+	// Fork: permanent also needs tasks:manage, which service accounts and agents never have.
+	if permanent && !a.principal.Allows(apitokens.TasksManage) {
+		return ErrPurgeNeedsManage
+	}
 	p := a.principal
 	taskID, err := a.taskID(ctx, taskRef)
 	if err != nil {
@@ -836,7 +841,8 @@ func (a *Authorized) CreateComment(ctx context.Context, taskRef string, comment 
 		return none, invalid("Invalid comment body")
 	}
 	if len(comment.MentionedUserIDs) > 0 && (a.importing() || a.principal.ServiceAccount != nil) {
-		return none, invalid("mentioned_user_ids needs a personal token without tasks:import: other tokens notify nobody")
+		// Fork: the fork's text (it has no tasks:import).
+		return none, invalid("mentioned_user_ids needs a personal token: a service account notifies nobody")
 	}
 	task, err := a.task(ctx, taskRef)
 	if err != nil {

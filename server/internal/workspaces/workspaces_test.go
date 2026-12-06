@@ -265,7 +265,7 @@ func TestInvitationPreviewIsPublicReadOnlyAndRejectsInactiveTokens(t *testing.T)
 					body := preview.obj(t)
 					channels, _ := body["channels"].([]any)
 					if preview.status != http.StatusOK || body["email"] != email || body["workspace_name"] != "Orbit" ||
-						channels == nil || len(channels) != 0 || len(body) != 3 {
+						channels == nil || len(channels) != 0 || len(body) != 4 || body["workspace_logo"] != nil { // Fork: logo.
 						t.Fatalf("%s: %d %s", state, preview.status, preview.raw)
 					}
 				} else if preview.status != http.StatusNotFound || code(t, preview) != "invitation_not_found" {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/coollabsio/orbit/server/internal/access"
 	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/identity"
@@ -33,21 +34,28 @@ type Member struct {
 	AvatarURL  *string              `json:"avatar_url"`
 	Role       policy.WorkspaceRole `json:"role"`
 	CustomRole *CustomRoleRef       `json:"custom_role"`
+	// Fork: whether the member may hold a custom role and project access: an active ordinary member, not an agent.
+	CanHoldCustomRole bool `json:"can_hold_custom_role"`
+	// Fork: an agent whose card lists only selected people, and not the caller.
+	AgentUnavailable bool `json:"agent_unavailable"`
 	// Whether the caller may change this member's role.
 	CanChangeRole bool `json:"can_change_role"`
 	// Whether the caller may remove this member (for the caller's own row: leave).
-	CanRemove            bool              `json:"can_remove"`
-	CanTransferOwnership bool              `json:"can_transfer_ownership"`
-	Version              uint64            `json:"version"`
-	CreatedAt            timestamp.Millis  `json:"created_at"`
-	SuspendedAt          *timestamp.Millis `json:"suspended_at"`
+	CanRemove            bool `json:"can_remove"`
+	CanTransferOwnership bool `json:"can_transfer_ownership"`
+	// Fork: whether the caller may suspend this member, or resume them when this workspace suspended them.
+	CanSuspend  bool              `json:"can_suspend"`
+	Version     uint64            `json:"version"`
+	CreatedAt   timestamp.Millis  `json:"created_at"`
+	SuspendedAt *timestamp.Millis `json:"suspended_at"`
 }
 
 // Profile is what a profile popover shows of a member beside the member list's fields (MemberProfile).
 type Profile struct {
-	UserID   id.ID   `json:"user_id"`
-	Title    *string `json:"title"`
-	Pronouns *string `json:"pronouns"`
+	UserID id.ID   `json:"user_id"`
+	Title  *string `json:"title"`
+	// Fork: the fork has no pronouns in profiles (the column stays for upstream).
+	Pronouns *string `json:"-"`
 	Timezone *string `json:"timezone"`
 	Bio      *string `json:"bio"`
 	Phone    *string `json:"phone"`
@@ -74,7 +82,13 @@ func (s *Store) Members(ctx context.Context, workspaceID, actorID id.ID, cursor 
 		"SELECT memberships.id, memberships.user_id, memberships.role, memberships.version, "+
 			"memberships.created_at, users.email, users.display_name, users.suspended_at, "+
 			"user_avatars.updated_at AS avatar_updated_at, "+
-			"workspace_roles.id AS custom_role_id, workspace_roles.name AS custom_role_name "+
+			"workspace_roles.id AS custom_role_id, workspace_roles.name AS custom_role_name, "+
+			// Fork: suspension, custom role and agent access fields.
+			"users.suspended_workspace_id, users.installation_admin, "+
+			"(SELECT COUNT(*) FROM memberships other WHERE other.user_id = memberships.user_id "+
+			"AND other.workspace_id <> $1) AS elsewhere, "+
+			access.MayHoldGrantsSQL("memberships")+" AS can_hold_custom_role, "+
+			"CAST(CASE WHEN "+unusableAgentSQL("memberships.user_id", 6)+" THEN 1 ELSE 0 END AS BIGINT) AS agent_unavailable "+
 			"FROM memberships "+
 			"JOIN users ON users.id = memberships.user_id "+
 			"LEFT JOIN workspace_roles ON workspace_roles.id = memberships.custom_role_id "+
@@ -105,8 +119,12 @@ func (s *Store) Members(ctx context.Context, workspaceID, actorID id.ID, cursor 
 		var versionValue int64
 		var avatar *int64
 		var customID, customName *string
+		var suspendedWorkspace *string
+		var installationAdmin, elsewhere, agentUnavailable int64
+		var canHold db.Flag
 		if err := rows.Scan(&m.ID, &m.UserID, &role, &versionValue, &m.CreatedAt, &m.Email, &m.DisplayName,
-			&m.SuspendedAt, &avatar, &customID, &customName); err != nil {
+			&m.SuspendedAt, &avatar, &customID, &customName, &suspendedWorkspace, &installationAdmin, &elsewhere,
+			&canHold, &agentUnavailable); err != nil {
 			return nil, nil, err
 		}
 		if m.Role, err = parseRole(role); err != nil {
@@ -120,10 +138,28 @@ func (s *Store) Members(ctx context.Context, workspaceID, actorID id.ID, cursor 
 			m.Email = ""
 		}
 		m.AvatarURL = identity.AvatarURL(m.UserID, avatar)
-		if m.CustomRole, err = customRoleRef(customID, customName, m.Role); err != nil {
-			return nil, nil, err
+		// Fork: a guest learns nothing about who may do what.
+		if !actor.IsGuest() {
+			if m.CustomRole, err = customRoleRef(customID, customName, m.Role); err != nil {
+				return nil, nil, err
+			}
 		}
-		m.CanChangeRole = actor.ChangeMemberRole(m.Role, policy.Member) == nil
+		m.CanHoldCustomRole, m.AgentUnavailable = bool(canHold), agentUnavailable == 1
+		// Fork: some other role than the present one: a member manager without the admin role may make a guest a
+		// member, but nobody an admin.
+		for _, newRole := range []policy.WorkspaceRole{policy.Admin, policy.Member} {
+			if newRole != m.Role && actor.ChangeMemberRole(m.Role, newRole) == nil {
+				m.CanChangeRole = true
+			}
+		}
+		// Fork: the same rules as SetMemberSuspended, so the menu offers only what the server allows.
+		if actor.SuspendMember(m.UserID, m.Role) == nil {
+			if m.SuspendedAt != nil {
+				m.CanSuspend = suspendedWorkspace != nil && *suspendedWorkspace == workspaceID.String()
+			} else {
+				m.CanSuspend = installationAdmin == 0 && elsewhere == 0
+			}
+		}
 		m.CanRemove = actor.RemoveMember(m.UserID, m.Role) == nil
 		m.CanTransferOwnership = transferAvailable && actor.CanTransferOwnershipTo(m.UserID)
 		members = append(members, m)
@@ -369,6 +405,12 @@ func (s *Store) removeMember(ctx context.Context, workspaceID, membershipID, act
 		membershipID, workspaceID, int64(expectedVersion)); err != nil {
 		return err
 	}
+	// Fork: a suspension that this workspace set ends with the membership, their private agent memory here goes,
+	// and their sign-ins to the workspace's apps end.
+	suspensionLifted, err := forkRemoveMemberInTx(ctx, tx, workspaceID, target.userID, now)
+	if err != nil {
+		return err
+	}
 	// A removed member's own credentials end here. Service-account tokens belong to the workspace and stay.
 	if _, err := tx.ExecContext(ctx, "UPDATE api_tokens SET revoked_at = $1 WHERE workspace_id = $2 AND created_by = $3 "+
 		"AND service_account_id IS NULL AND revoked_at IS NULL", now, workspaceID, target.userID); err != nil {
@@ -388,7 +430,7 @@ func (s *Store) removeMember(ctx context.Context, workspaceID, membershipID, act
 		return err
 	}
 	if err := record(ctx, tx, workspaceID, &actorID, "membership.removed", audit.Success, "membership", &membershipID,
-		requestID, empty(), now); err != nil {
+		requestID, map[string]any{"suspension_lifted": suspensionLifted}, now); err != nil {
 		return err
 	}
 	return tx.Commit()

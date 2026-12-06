@@ -109,7 +109,7 @@ func (c client) upload(path, name, contentType string, content []byte) response 
 }
 
 func TestMailReadsFollowTheWebAppRules(t *testing.T) {
-	t.Skip("Fork: no mail scopes (apitokens.AllScopes); mail is off in the fork")
+	t.Skip("Fork: the fork has no mail; the public mail routes are not mounted")
 	eachContentBackend(t, func(t *testing.T, database *db.Database) {
 		f := mailSetup(t, database)
 		owner := f.token(f.owner, nil, apitokens.MailRead)
@@ -184,7 +184,7 @@ func (f *fixture) mailServiceToken() client {
 }
 
 func TestMailDraftsAreSentHeldAndUndone(t *testing.T) {
-	t.Skip("Fork: no mail scopes (apitokens.AllScopes); mail is off in the fork")
+	t.Skip("Fork: the fork has no mail; the public mail routes are not mounted")
 	eachContentBackend(t, func(t *testing.T, database *db.Database) {
 		f := mailSetup(t, database)
 		writer := f.token(f.owner, nil, apitokens.MailRead, apitokens.MailWrite)
@@ -258,7 +258,7 @@ func TestMailDraftsAreSentHeldAndUndone(t *testing.T) {
 }
 
 func TestMailRefusalsKeepTheWebAppCodes(t *testing.T) {
-	t.Skip("Fork: no mail scopes (apitokens.AllScopes); mail is off in the fork")
+	t.Skip("Fork: the fork has no mail; the public mail routes are not mounted")
 	eachContentBackend(t, func(t *testing.T, database *db.Database) {
 		f := mailSetup(t, database)
 		owner := f.token(f.owner, nil, apitokens.MailRead, apitokens.MailWrite)

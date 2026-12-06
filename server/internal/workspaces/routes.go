@@ -18,6 +18,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/importpeople"
 	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/platform/config"
+	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/password"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -39,6 +40,8 @@ type Routes struct {
 	// Open registration is throttled like sign-in, on every server of the database.
 	Registration *identity.Throttler
 	Identity     *identity.Store
+	// Fork: stores workspace logos; nil answers 500 on a logo route.
+	Uploads *files.UploadService
 }
 
 // Register adds the workspace routes of workspace_router that D2 owns: workspaces, members, roles, project grants,
@@ -76,6 +79,7 @@ func Register(r *httpx.Router, h *Routes) {
 	r.Handle("GET "+w+"/audit", h.audit)
 	r.Handle("GET /api/v1/admin/audit", h.globalAudit)
 	r.Handle("GET /api/v1/admin/audit/export", h.exportGlobalAudit)
+	h.registerFork(r, w) // Fork.
 }
 
 // ---- request types -----------------------------------------------------------------------------------------
@@ -773,6 +777,7 @@ func (h *Routes) previewInvitation(c *httpx.Ctx) error {
 	if err != nil {
 		return h.problem(c, err)
 	}
+	preview.WorkspaceLogo = h.invitationLogo(c.Context(), preview.workspaceID) // Fork.
 	return c.OK(preview)
 }
 

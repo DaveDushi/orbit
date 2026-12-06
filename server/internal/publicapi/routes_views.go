@@ -118,7 +118,7 @@ type CommentOut struct {
 	Body     string `json:"body"`
 	ParentID *id.ID `json:"parent_id"`
 	// The source tool's ID of an imported comment (tasks:import); null otherwise.
-	ExternalID *string          `json:"external_id"`
+	ExternalID *string          `json:"-"` // Fork: not in the fork's PublicComment.
 	Version    uint64           `json:"version"`
 	CreatedAt  timestamp.Millis `json:"created_at"`
 	UpdatedAt  timestamp.Millis `json:"updated_at"`

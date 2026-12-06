@@ -7,7 +7,6 @@ import (
 	"database/sql"
 
 	"github.com/coollabsio/orbit/server/internal/access"
-	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -27,5 +26,5 @@ func (s *Store) unmarkDuplicateInTx(ctx context.Context, tx *sql.Tx, scope acces
 		true); err != nil {
 		return err
 	}
-	return audit.RecordMutation(ctx, tx, workspaceID, actorID, "task.updated", "task", duplicateID, requestID, now)
+	return s.recordWrite(ctx, tx, workspaceID, actorID, "task.updated", "task", duplicateID, requestID, nil, now)
 }

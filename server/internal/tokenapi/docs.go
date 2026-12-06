@@ -94,7 +94,7 @@ type DocView struct {
 // MovedDocView is a doc after a move.
 type MovedDocView struct {
 	DocView
-	DroppedValues uint64 `json:"dropped_values"`
+	DroppedValues uint64 `json:"-"` // Fork: the fork's move answers the doc only.
 }
 
 // DocVersionView is a stored version of a doc with its content as Markdown.

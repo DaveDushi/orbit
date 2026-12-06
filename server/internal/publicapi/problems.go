@@ -92,6 +92,10 @@ func problem(err error) error {
 	case errors.Is(err, tokenapi.ErrAllProjectsRequired):
 		return newProblem(http.StatusForbidden, "all_projects_required", "All projects required",
 			"Creating a project needs a token for all projects.")
+	case errors.Is(err, tokenapi.ErrPurgeNeedsManage): // Fork.
+		return newProblem(http.StatusForbidden, "insufficient_scope", "Insufficient scope",
+			"Deleting a task forever needs the tasks:manage scope (the Manage level). Without permanent=true, the "+
+				"task moves to the trash.")
 	case errors.Is(err, tokenapi.ErrPurgeForbidden):
 		return newProblem(http.StatusForbidden, "workspace_action_forbidden", "Workspace action forbidden",
 			"Only workspace owners and administrators may delete tasks forever.")

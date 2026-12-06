@@ -34,7 +34,7 @@ const (
 )
 
 const webhookColumns = "id, conversation_id, name, icon_url, created_by, created_at, rotated_at, last_used_at, " +
-	"request_url, events"
+	"request_url, events, can_read" // Fork: can_read.
 
 type WebhookRecord struct {
 	ID             id.ID `json:"id"`
@@ -52,6 +52,11 @@ type WebhookRecord struct {
 	// Members' messages in the channel are sent to the request URL, and the webhook's secret can read the
 	// channel. Always false without a request URL.
 	Events bool `json:"events"`
+	// Fork: the webhook's secret can read the channel and its threads, also without events.
+	CanRead bool `json:"can_read"`
+	// Fork: with events or can_read on, where the integration reads the channel, on the hooks origin; null
+	// otherwise. The routes set it (located).
+	MessagesURL *string `json:"messages_url"`
 }
 
 // DeliveryRecord is one click (or event) that Orbit sent to a webhook's request URL.
@@ -94,6 +99,8 @@ type HookTarget struct {
 	Sender         BotSender
 	// Events are on: the secret may also read the channel.
 	Events bool
+	// Fork: "Can read this channel" is on: the secret may read the channel without events.
+	CanRead bool
 }
 
 // EventTarget is a webhook that gets the events of a channel, with its decrypted signing secret.
@@ -152,15 +159,15 @@ func scanWebhook(row interface{ Scan(...any) error }) (WebhookRecord, error) {
 		w                     WebhookRecord
 		createdAt             int64
 		rotatedAt, lastUsedAt *int64
-		events                int64
+		events, canRead       int64
 	)
 	if err := row.Scan(&w.ID, &w.ConversationID, &w.Name, &w.IconURL, &w.CreatedBy, &createdAt, &rotatedAt,
-		&lastUsedAt, &w.RequestURL, &events); err != nil {
+		&lastUsedAt, &w.RequestURL, &events, &canRead); err != nil {
 		return w, err
 	}
 	w.CreatedAt = timestamp.FromMillis(createdAt)
 	w.RotatedAt, w.LastUsedAt = millisPtr(rotatedAt), millisPtr(lastUsedAt)
-	w.Events = events != 0
+	w.Events, w.CanRead = events != 0, canRead != 0
 	return w, nil
 }
 
@@ -525,16 +532,16 @@ func (s *Store) RevokeWebhook(ctx context.Context, workspaceID, actorID, convers
 // unknown id, a wrong secret and a revoked webhook alike.
 func (s *Store) FindWebhook(ctx context.Context, webhookID id.ID, secret string) (*HookTarget, error) {
 	var (
-		target HookTarget
-		hash   []byte
-		events int64
+		target          HookTarget
+		hash            []byte
+		events, canRead int64
 	)
 	err := s.db.Pool().QueryRowContext(ctx,
 		"SELECT h.workspace_id, h.conversation_id, h.name, h.icon_url, h.created_by, "+
-			"h.secret_hash, h.events FROM chat_webhooks h JOIN workspaces w ON w.id = h.workspace_id "+
+			"h.secret_hash, h.events, h.can_read FROM chat_webhooks h JOIN workspaces w ON w.id = h.workspace_id "+
 			"WHERE h.id = $1 AND h.revoked_at IS NULL AND w.deleted_at IS NULL", webhookID).
 		Scan(&target.WorkspaceID, &target.ConversationID, &target.Sender.Name, &target.Sender.IconURL,
-			&target.Sender.CreatedBy, &hash, &events)
+			&target.Sender.CreatedBy, &hash, &events, &canRead)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -546,7 +553,7 @@ func (s *Store) FindWebhook(ctx context.Context, webhookID id.ID, secret string)
 		return nil, nil
 	}
 	target.Sender.WebhookID = webhookID
-	target.Events = events != 0
+	target.Events, target.CanRead = events != 0, canRead != 0
 	return &target, nil
 }
 

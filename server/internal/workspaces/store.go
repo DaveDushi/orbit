@@ -38,6 +38,8 @@ type Workspace struct {
 	ProjectPermissions []policy.ProjectPermissions `json:"project_permissions"`
 	Version            uint64                      `json:"version"`
 	DeletedAt          *timestamp.Millis           `json:"deleted_at"`
+	// Fork: the workspace logo (a square PNG, JPEG or WebP); null while it has none.
+	LogoURL *string `json:"logo_url"`
 	// The built-in task properties the workspace hides; left out when none.
 	HiddenTaskProperties []TaskProperty `json:"hidden_task_properties,omitempty"`
 }
@@ -212,14 +214,17 @@ func parseRole(value string) (policy.WorkspaceRole, error) {
 // ---- workspaces --------------------------------------------------------------------------------------------
 
 const workspaceColumns = "workspaces.id, workspaces.name, workspaces.version, workspaces.deleted_at, " +
-	"workspaces.hidden_task_properties, memberships.role, "
+	"workspaces.hidden_task_properties, memberships.role, " +
+	// Fork: the logo's upload time.
+	"(SELECT workspace_logos.updated_at FROM workspace_logos WHERE workspace_logos.workspace_id = workspaces.id) AS logo_updated_at, "
 
 func scanWorkspace(scan func(...any) error) (Workspace, error) {
 	var w Workspace
 	var versionValue int64
 	var hidden, role string
 	var rolePermissions *string
-	if err := scan(&w.ID, &w.Name, &versionValue, &w.DeletedAt, &hidden, &role, &rolePermissions); err != nil {
+	var logoUpdatedAt *int64
+	if err := scan(&w.ID, &w.Name, &versionValue, &w.DeletedAt, &hidden, &role, &logoUpdatedAt, &rolePermissions); err != nil {
 		return Workspace{}, err
 	}
 	parsed, err := parseRole(role)
@@ -230,6 +235,7 @@ func scanWorkspace(scan func(...any) error) (Workspace, error) {
 		return Workspace{}, err
 	}
 	w.Role = parsed
+	w.LogoURL = LogoURL(w.ID, logoUpdatedAt)
 	w.Permissions = policy.PermissionsWith(parsed, access.ParsePermissions(rolePermissions))
 	w.ProjectPermissions = []policy.ProjectPermissions{}
 	w.HiddenTaskProperties = parseHiddenTaskProperties(hidden)
@@ -365,26 +371,14 @@ func (s *Store) Create(ctx context.Context, actorID id.ID, name, requestID strin
 	if err := ensureMayOwnAnother(ctx, tx, actorID); err != nil {
 		return Workspace{}, err
 	}
-	// The trial is the creator's: a workspace copies the account's trial start, so a new workspace never starts a
-	// new trial. The root user's first workspace is exempt from billing.
-	trialStartedAt, err := accountTrialStart(ctx, tx, actorID)
-	if err != nil {
-		return Workspace{}, err
-	}
-	trial := now.Int64()
-	if trialStartedAt != nil {
-		trial = *trialStartedAt
-	}
+	// Fork: no trials (the Rust fork leaves workspaces.trial_started_at at 0 and users.trial_started_at NULL). The
+	// root user's first workspace is exempt from billing.
+	trial := int64(0)
 	if _, err := tx.ExecContext(ctx, "INSERT INTO workspaces (id, name, version, owner_membership_id, created_at, updated_at, "+
 		"billing_exempt, trial_started_at) VALUES ($1, $2, 0, $3, $4, $5, CASE WHEN EXISTS (SELECT 1 FROM "+
 		"installation_state WHERE id = 1 AND root_user_id = $6) AND NOT EXISTS (SELECT 1 FROM "+
 		"workspaces WHERE billing_exempt = 1) THEN 1 ELSE 0 END, $7)",
 		workspaceID, name, ownerID, now, now, actorID, trial); err != nil {
-		return Workspace{}, err
-	}
-	// The first workspace that is not billing-exempt starts the account's trial.
-	if _, err := tx.ExecContext(ctx, "UPDATE users SET trial_started_at = $1 WHERE id = $2 AND trial_started_at IS NULL "+
-		"AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = $3 AND billing_exempt = 1)", trial, actorID, workspaceID); err != nil {
 		return Workspace{}, err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO memberships (id, workspace_id, user_id, role, version, created_at, updated_at) "+
@@ -459,11 +453,15 @@ func (s *Store) Rename(ctx context.Context, workspaceID, actorID id.ID, name str
 		requestID, empty(), now); err != nil {
 		return Workspace{}, err
 	}
+	logoUpdatedAt, err := logoUpdatedAtInTx(ctx, tx, workspaceID) // Fork.
+	if err != nil {
+		return Workspace{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Workspace{}, err
 	}
 	return Workspace{ID: workspaceID, Name: name, Role: actor.Role, Permissions: actor.Permissions(),
-		ProjectPermissions: actor.ProjectPermissions(), Version: current + 1,
+		ProjectPermissions: actor.ProjectPermissions(), Version: current + 1, LogoURL: LogoURL(workspaceID, logoUpdatedAt),
 		HiddenTaskProperties: parseHiddenTaskProperties(hidden)}, nil
 }
 

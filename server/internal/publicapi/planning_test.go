@@ -31,7 +31,8 @@ func TestMilestonesCyclesStatusesAndLabelsCanBeWrittenAndDeleted(t *testing.T) {
 	eachPlanningBackend(t, func(t *testing.T, database *db.Database) {
 		f := setup(t, database)
 		other := f.createProject("Other", "OTH")
-		writer := f.token(f.owner, []id.ID{f.project.ID}, apitokens.TasksWrite)
+		requireManageScopes(t) // Fork: deletes need tasks:manage.
+		writer := f.token(f.owner, []id.ID{f.project.ID}, apitokens.TasksWrite, apitokens.TasksManage)
 		reader := f.token(f.owner, []id.ID{f.project.ID}, apitokens.TasksRead)
 		project := f.base + "/projects/" + f.project.ID.String()
 
@@ -132,7 +133,8 @@ func TestTasksMoveOnlyBetweenApprovedProjects(t *testing.T) {
 func TestReorderRelationsAndTimeEntries(t *testing.T) {
 	eachPlanningBackend(t, func(t *testing.T, database *db.Database) {
 		f := setup(t, database)
-		writer := f.token(f.owner, nil, apitokens.TasksWrite)
+		requireManageScopes(t) // Fork: deletes and reorders need tasks:manage.
+		writer := f.token(f.owner, nil, apitokens.TasksWrite, apitokens.TasksManage)
 		first := f.createTask(writer, f.project.ID, "First")
 		second := f.createTask(writer, f.project.ID, "Second")
 		one := writer.call("GET", f.base+"/tasks/"+first, "")

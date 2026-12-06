@@ -181,7 +181,7 @@ type AuthUserResponse struct {
 	DisplayName       string     `json:"display_name"`
 	InstallationAdmin bool       `json:"installation_admin"`
 	Root              bool       `json:"root"`
-	HasPassword       bool       `json:"has_password"`
+	HasPassword       bool       `json:"-"` // Fork: not in the fork's user.
 	AvatarURL         *string    `json:"avatar_url"`
 	Status            UserStatus `json:"status"`
 	ProfileFields
@@ -766,13 +766,13 @@ type authOptions struct {
 	EmailEnabled             bool                `json:"email_enabled"`
 	PasskeysEnabled          bool                `json:"passkeys_enabled"`
 	BillingEnabled           bool                `json:"billing_enabled"`
-	MailEnabled              bool                `json:"mail_enabled"`
-	Providers                []instance.Provider `json:"providers"`
-	ProviderRegistrationOpen bool                `json:"provider_registration_open"`
-	OIDCProvision            bool                `json:"oidc_provision"`
-	OIDCName                 *string             `json:"oidc_name"`
+	MailEnabled              bool                `json:"-"` // Fork: not in the fork's options.
+	Providers                []instance.Provider `json:"-"` // Fork: not in the fork's options.
+	ProviderRegistrationOpen bool                `json:"-"` // Fork: not in the fork's options.
+	OIDCProvision            bool                `json:"-"` // Fork: not in the fork's options.
+	OIDCName                 *string             `json:"-"` // Fork: not in the fork's options.
 	ChatMessageMaxChars      uint32              `json:"chat_message_max_chars"`
-	Version                  string              `json:"version"`
+	Version                  string              `json:"-"` // Fork: not in the fork's options.
 }
 
 func (h *routes) authOptions(c *httpx.Ctx) error {
