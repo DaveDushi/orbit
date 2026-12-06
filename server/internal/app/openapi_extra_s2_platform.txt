@@ -1,0 +1,7 @@
+DELETE /api/v1/admin/settings/sign-in-providers/{provider}
+GET /api/v1/admin/alerts
+GET /api/v1/admin/update
+POST /api/v1/admin/alerts/{kind}/dismiss
+PUT /api/v1/admin/settings/custom-pages
+PUT /api/v1/admin/settings/oidc-provision
+PUT /api/v1/admin/settings/sign-in-providers/{provider}

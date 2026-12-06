@@ -70,8 +70,17 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 		return
 	}
 
-	// Fork: Go routes that our document does not list yet (openapi_extra.txt), one area at a time.
-	extra := readOperations(t, "openapi_extra.txt")
+	// Fork: Go routes that our document does not list yet, one list per port area (openapi_extra_<area>.txt).
+	extra := map[string]bool{}
+	extraFiles, err := filepath.Glob("openapi_extra*.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range extraFiles {
+		for operation := range readOperations(t, file) {
+			extra[operation] = true
+		}
+	}
 	for operation := range registered {
 		if !spec[operation] && !extra[operation] {
 			t.Errorf("%s is registered but not in openapi.json; register it with HandleUndocumented if Rust leaves it "+
@@ -96,7 +105,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 	}
 	for operation := range extra {
 		if !registered[operation] || spec[operation] {
-			t.Errorf("%s in openapi_extra.txt is not an extra Go route any more: delete its line", operation)
+			t.Errorf("%s in openapi_extra*.txt is not an extra Go route any more: delete its line", operation)
 		}
 	}
 	for operation := range pending {

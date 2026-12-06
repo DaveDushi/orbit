@@ -122,7 +122,7 @@ func TestRoleTable(t *testing.T) {
 	for _, permission := range AllPermissions() {
 		check(t, "admin "+permission.String(), Can(Admin, permission), !slices.Contains(ownerOnly, permission))
 	}
-	if !slices.Equal(Permissions(Member), []Permission{WorkspaceExportPersonal}) {
+	if len(Permissions(Member)) != 0 { // Fork: no workspace.export_personal permission.
 		t.Errorf("member: %v", Permissions(Member))
 	}
 	if len(Permissions(Guest)) != 0 {
@@ -254,7 +254,7 @@ func TestCustomRoles(t *testing.T) {
 	check(t, "mail.manage", member.Can(MailManage), false)
 	check(t, "roles.manage", member.Can(RolesManage), false)
 	check(t, "deletes chat message", member.CanDeleteChatMessage(id.New()), true)
-	if want := []Permission{AuditView, ChatManage, WorkspaceExportPersonal}; !slices.Equal(member.Permissions(), want) {
+	if want := []Permission{AuditView, ChatManage}; !slices.Equal(member.Permissions(), want) { // Fork.
 		t.Errorf("custom member permissions: %v", member.Permissions())
 	}
 	check(t, "guest gains audit.view", actor(Guest).WithCustomRole(granted, ProjectGrants{}).Can(AuditView), false)

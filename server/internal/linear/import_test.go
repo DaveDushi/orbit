@@ -601,6 +601,7 @@ func TestACancelledImportShowsNoStageOrWait(t *testing.T) {
 }
 
 func TestALongImportNotifiesItsUserOnceByInboxAndEmail(t *testing.T) {
+	t.Skip("Fork: importers are off; our notifications CHECK has no import_finished kind (S0 notes)")
 	eachBackend(t, func(t *testing.T, h *harness) {
 		mail, outbox := mailer.Recording(h.database, "https://orbit.example")
 		notices := importnotice.New(h.database, mail)

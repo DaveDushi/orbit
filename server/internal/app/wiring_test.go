@@ -57,7 +57,10 @@ var settable = map[string]func() any{
 // when its owner wires it; the test fails on a line that is no longer needed, so this list only shrinks.
 // Keys: a settable key, "job:<kind>" (a scheduled kind without a handler) or "steps:<kind>" (a shared
 // maintenance job without steps).
-var inProgress = map[string]string{}
+var inProgress = map[string]string{
+	// Fork: set by the importers' mount (mount_taskimports.go), which is off (fork_upstream_only.go).
+	"hooks.ImportRunEnded": "fork: importers off",
+}
 
 // TestEverythingIsWired builds the real server and fails for each hook that is still at its default, each
 // scheduled job kind without a handler, and each shared maintenance job without steps: work that a finished
@@ -94,6 +97,9 @@ func TestEverythingIsWired(t *testing.T) {
 		}
 	}
 	for _, s := range schedules {
+		if upstreamOnlySchedule(s.kind) {
+			continue // Fork: not created (fork_upstream_only.go).
+		}
 		if !server.worker.Handles(s.kind) {
 			unwired["job:"+s.kind] = "no handler for this scheduled kind (Mount.Job)"
 		}

@@ -862,6 +862,7 @@ func TestFiltersNestAndOrGroupsThreeLevelsDeep(t *testing.T) {
 }
 
 func TestTheFilterMigrationTurnsP1RulesIntoTheRootAndGroup(t *testing.T) {
+	t.Skip("Fork: upstream migration 0089 (filter groups) is not ours; our databases came in 20261203164523 with groups")
 	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
 		f := newFixture(t, database)
 		rules := []any{vwObj{"property_id": f.title.String(), "operator": "contains", "value": "rust"}}

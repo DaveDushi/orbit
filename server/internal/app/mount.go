@@ -76,8 +76,9 @@ func (m *Mount) MaintenanceStep(kind, failure string, run func(ctx context.Conte
 // order.
 var maintenanceOrder = map[string][]string{
 	WorkspaceRetention: {"workspace export cleanup failed", "retention maintenance failed", "OAuth client pruning failed"},
-	ImportCleanup: {"Notion import cleanup failed", "Asana import cleanup failed", "Linear import cleanup failed",
-		"Trello import cleanup failed", "Obsidian import cleanup failed", "Orbit import cleanup failed"},
+	// Fork: only the Notion step, as the Rust fork; the other importers are off (fork_upstream_only.go). Turning one
+	// on puts its step back here: upstream's order is Notion, Asana, Linear, Trello, Obsidian, Orbit.
+	ImportCleanup: {"Notion import cleanup failed"},
 }
 
 // orderedSteps is the steps of kind in maintenanceOrder. A step that the table does not name is an error, so a new

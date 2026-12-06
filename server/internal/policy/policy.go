@@ -16,7 +16,9 @@ func Can(role WorkspaceRole, permission Permission) bool {
 		return role == Owner
 	case WorkspaceUpdate, MembersManage, AuditView, APITokensManage, IntegrationsManage, TeamspacesDelete,
 		PagesPurge, ViewsManageShared, CommentsModerate, ChatManage, MailManage, StorageManage, WorkspaceExport,
-		RolesManage, ProjectsViewPrivate, TasksPurge, ProjectsManage, TimeManage:
+		RolesManage, ProjectsViewPrivate, TasksPurge, ProjectsManage, TimeManage,
+		// Fork.
+		AgentMemoryManage, AppsManage, DrivePurge, DriveSharesManage, RoutinesManage, LabelRulesManage, AgentsManage:
 		return role == Owner || role == Admin
 	case WorkspaceExportPersonal:
 		return role != Guest

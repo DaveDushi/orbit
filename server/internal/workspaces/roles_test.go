@@ -107,7 +107,7 @@ func TestACustomRoleGivesAMemberItsPermissions(t *testing.T) {
 		if status := w.status(w.bob, "GET", "/audit", nil); status != http.StatusForbidden {
 			t.Fatalf("audit before: %d", status)
 		}
-		if got := w.permissions(w.bob); got != "workspace.export_personal" {
+		if got := w.permissions(w.bob); got != "" { // Fork: no workspace.export_personal.
 			t.Fatalf("permissions before: %s", got)
 		}
 		role := w.createRole("Auditor", "chat.manage", "audit.view", "audit.view")
@@ -119,7 +119,7 @@ func TestACustomRoleGivesAMemberItsPermissions(t *testing.T) {
 		if status := w.status(w.bob, "GET", "/audit", nil); status != http.StatusOK {
 			t.Fatalf("audit with role: %d", status)
 		}
-		if got := w.permissions(w.bob); got != "audit.view,chat.manage,workspace.export_personal" {
+		if got := w.permissions(w.bob); got != "audit.view,chat.manage" { // Fork.
 			t.Fatalf("permissions with role: %s", got)
 		}
 		if status := w.status(w.alice, "GET", "/audit", nil); status != http.StatusForbidden {

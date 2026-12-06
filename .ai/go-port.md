@@ -191,7 +191,22 @@ Run Rust against Rust first (`--b-bin` = Rust) so a scenario is known clean.
 
 ## S1b results (2026-12-06)
 
-@@RESULTS@@
+Done on `go-port` (S0 merged, then the Go-side musts of S0):
+
+| Item | Result |
+|---|---|
+| Merge | `go-schema-bridge` (`50980a4aa`) merged; `.ai/go-port.md` = both sides' notes. |
+| Blob references | Go counts `page_file_versions`, `workspace_logos`, `file_preview_outputs` (13 tables = Rust `BLOB_REFERENCE_COUNT`; `file_previews.source_blob_id` is CASCADE and not counted, as Rust; Drive uses `drive_blobs`). Admin "delete file" spares workspace logos. |
+| Notifications | `actor_user_id` nullable + `actor_github_login` in the web and token API records; `task_commented`, `task_status_changed` visible as task notices in the token API. Push inbox still skips NULL-actor rows (S3). |
+| Chat blocks | `ui` card block read/stored/written as Rust (`chat/fork_ui.go`); payloads still cannot post it. |
+| Mail, importers off | mail (web, transport, SMTP listener 2525), Asana/Linear/Trello/Obsidian/Orbit importers, import people, custom pages are not mounted (`registerUpstreamOnly`); no `mail.*` schedules (only Rust-known schedule kinds are created); no mail in public API/MCP. `notion.cleanup` runs only the Notion step, as Rust. |
+| Permissions | `policy` = our 27 permissions in our order (7 fork ones; `mail.manage`, `workspace.export_personal` not published), our grantable rule. |
+| MCP | `mcp/tools_fork.json` = the Rust fork's `tools/list` (130 tools; 9 `drive_*` not in Go; 41 differ; 54 Go-only). Not embedded yet (S8). |
+| OpenAPI test | 91 operations of our contract that Go lacks, split per area (`openapi_pending_<area>.txt`: S3 4, S4 17, S5 51, S6 15, S7 4); 79 Go routes our contract lacks, split per area (`openapi_extra_<area>.txt`: S2 7, S3 6, S4 66, of which 37 public mail routes that answer 404 with mail off). |
+| Fresh DB, clean (no scratch patch) | 149 migrations (version `20261206185312`), ready 200, schedules = the 5 Rust kinds; setup 201, workspace, **project 201** (S0 trigger fills `member_project_grants.workspace_id`), task 201, notifications 200, mail route 404. |
+| Production copy, clean, netns | Go applied the 2 bridge migrations itself (147 → 149 rows), started, ready 200; schedules stay the 7 production kinds (no `mail.*`). GET sweep as the owner (3 workspaces): **130 OK, 35 not OK** — 0 × 5xx from code (was 2: `chat/threads`, `notifications`); 1 × 500 `admin/backups` (no network, expected); 26 × 404 fork routes not ported (`drive/*`, `home-layout`, `logo`, `chat/upload-limit`, `push/badge`, `billing`, `integrations/github/user/callback`); 8 × 400 (7 need query parameters, 1 GitHub manifest callback). Production mode + our web build: `/`, `/tasks`, `/orbit-build.json` 200, CSP hash equal, RSS 89 MB. Log: only "could not reach S3" (netns) and "recording the bucket of the attachment files failed" (S2: the files bucket record). Copy deleted. |
+| `go test ./server/...` baseline (SQLite) | First run: 67 packages ok, 4 failed: `app` (wiring: mail jobs/importer steps; 79 extra routes), `databases` (replays upstream migration 0089, not ours), `linear` (importer notice kind not in our CHECK), `policy` (our permission table); plus `platform/db` (catalog tests: 0100, destructive 0021/0076) in the targeted run. All fixed or skipped with a `Fork:` reason (2 skips: `linear` import notice, `databases` filter migration 0089), `workspaces` role test adapted. Second full run (`go test -p 2 ./server/...`, SQLite): **71 packages ok, 0 failed**; `app` again after the extra-list split: ok. Postgres baseline not run yet (S2 first task). |
+| Build | `go build ./server/...` + `go vet` of the touched packages clean; one full `go test` ≈ 155 s of package time (with `-p 2`), most of the 1,511 s wall time was the wait for the shared lock behind a Rust image build. |
 
 ## Parallel work (from S1b on)
 
@@ -211,7 +226,7 @@ own mount file. A needed change in a file someone else owns goes to the owner as
 |---|---|---|---|
 | S2 platform (`go-port-s2-platform`) | `platform/*` (incl. `files`, `objectstorage`, `config`, `backup`, `jobs`), `httpx`, `webapp`, `workspacestorage`, `admin`, `cmd/orbit/*`, `app/app.go`, `app/mount.go`, `app/production.go`, `app/health.go`, `app/fork_upstream_only.go`, `app/*_test.go` | `app/mount_s2_*.go`, `hooks/zz_s2.go` | other domains |
 | S3 push (`go-port-s3-push`) | `push/*`, `app/mount_push.go` | new files as needed | `tasks` (notification rows), `chat` |
-| S4 shared (`go-port-s4-shared`) | `tasks`, `workspaces`, `pages`, `pagecomments`, `chat` (all files except `files.go`, `routes_files.go`), `tokenapi`, `publicapi`, `identity`, `access`, `views`, `webhooks`, `teamspaces`, `realtime`, `live`, `collab`, `notion`, `attachments`, `audit`, `session`, `app/openapi_extra.txt` | `improvements`, `homelayout` (new), `mcp/fork_s4_*.go`, `app/mount_s4_*.go`, `hooks/zz_s4.go` | `databases`, `pagefiles`, `push`, `github`, `oauth`, `mcp` core |
+| S4 shared (`go-port-s4-shared`) | `policy`, `tasks`, `workspaces`, `pages`, `pagecomments`, `chat` (all files except `files.go`, `routes_files.go`), `tokenapi`, `publicapi`, `identity`, `access`, `views`, `webhooks`, `teamspaces`, `realtime`, `live`, `collab`, `notion`, `attachments`, `audit`, `session` | `improvements`, `homelayout` (new), `mcp/fork_s4_*.go`, `app/mount_s4_*.go`, `hooks/zz_s4.go` | `databases`, `pagefiles`, `push`, `github`, `oauth`, `mcp` core |
 | S5 drive (`go-port-s5-drive`) | `pagefiles`, `chat/files.go`, `chat/routes_files.go`, `imageproxy`, `linkpreview` | `drive`, `previews`, `fileparse`, `xlsxpatch` (new), `chat/fork_s5_*.go`, `tokenapi/fork_s5_*.go`, `mcp/fork_s5_drive_tools.go`, `cmd/orbit/fork_drive.go`, `app/mount_s5_*.go`, `hooks/zz_s5.go` | `platform/files` (ask S2), `mcp` core |
 | S6 support/apps/github (`go-port-s6-support-apps-github`) | `github`, `oauth`, `integrations`, `smtpclient`, `mailer` | `support`, `apps`, `appsoidc`, `labelrules` (new), `tasks/fork_s6_*.go`, `app/mount_s6_*.go`, `hooks/zz_s6.go` | `push`, `mcp` core |
 | S7 Donna (`go-port-s7-donna`) | `databases` | `agent/…` (core, sandbox, egress, integrations, skills, memory), `scheduled` (new), `chat/fork_s7_*.go`, `app/mount_s7_*.go`, `hooks/zz_s7.go`, `cmd/orbit/fork_s7_*.go` | `agent/external` (S8), `mcp` core |
@@ -220,8 +235,9 @@ own mount file. A needed change in a file someone else owns goes to the owner as
 Shared rules for all areas:
 - `packages/api/src/generated/openapi.json` is the Rust fork's contract: never edit it. Each area deletes the lines of
   its routes from its own `server/internal/app/openapi_pending_<area>.txt` as they land (the test fails while a
-  served route is still listed). `openapi_extra.txt` (Go routes our contract lacks) belongs to S4; S2 decides the ones
-  of `admin`/`identity` provider sign-in with S4 by note.
+  served route is still listed). Go routes that our contract lacks are listed per area in
+  `openapi_extra_<area>.txt` (S2 admin, S3 push, S4 the rest): unregister each one or keep it with a reason in your
+  notes, then delete its line. A new permission goes into `policy` (S4) by note.
 - No migration. If an area needs a schema change, stop and write it in your notes: it must ship in Rust first (rule 6).
 - Every Rust job kind must have a Go handler before the cutover (Go fails an unknown kind permanently). Production
   job kinds: `agent.sign_in_notices` (S7), `backup.scheduled`, `integrity.weekly`, `workspace.retention`,
@@ -263,8 +279,9 @@ Every brief starts with the same frame (send it with the brief):
   `ORBIT_UPDATE_CHECK` off by default for the fork. (4) CLI parity for `config`, `migrate`, `backup`, `attachments`,
   `db`, `root`, `setup-token`, `recovery-link`, `seed` (S4 adds `improvements`/`pages`, S5 `drive`, S7
   `egress-proxy`). (5) Startup order and services as `apps/server/src/app.rs` (ownership lock, schedules: Go must
-  create no schedule kind that Rust lacks). (6) Make `go test ./server/internal/app/` green with the per-area
-  pending files.
+  create no schedule kind that Rust lacks; fix "recording the bucket of the attachment files failed" on our settings).
+  (6) The 7 admin routes of `openapi_extra_s2_platform.txt` (settings for sign-in providers, OIDC provision, custom
+  pages, alerts, update): unregister or keep with a reason. Keep `go test ./server/internal/app/` green.
 - Rust sources: `crates/platform/src/{files,http,config.rs,backup*,jobs,integrity.rs,observability.rs}`,
   `apps/server/src/{object_storage.rs,static_assets.rs,metrics.rs,cli.rs,app.rs,cluster.rs,router.rs}`.
 - Go target: `platform/*`, `httpx`, `webapp`, `workspacestorage`, `admin`, `cmd/orbit`, `app/{app,mount,production,health}.go`.
@@ -278,7 +295,8 @@ Every brief starts with the same frame (send it with the brief):
   `POST /api/v1/push/badge`, the APNs sandbox host (`config.APNSConfig.Sandbox`), the badge count, the default topic.
   The inbox push must handle notices without an Orbit actor (`actor_user_id` NULL: support mail, GitHub; today
   `push/inbox.go` inner-joins users and skips them) and our kinds `task_commented`, `task_status_changed`. Upstream's
-  `apns_devices`/`fcm_devices` routes are not in our contract: unregister them (they must answer as Rust does).
+  `apns_devices`/`fcm_devices` routes are not in our contract: unregister them (they must answer as Rust does) and
+  empty `openapi_extra_s3_push.txt`.
 - Rust sources: `apps/server/src/push/*` (`mod.rs`, `apns.rs`, `badge.rs`, routes), the push calls in chat/tasks.
 - Go target: `push/*`, `app/mount_push.go`. Chat mention pushes are sent from `chat` (S4): agree the hook by note.
 - Harness: upstream `d6-push.json` (APNs stand-in) adapted to our routes; a fork scenario: register a device, a
@@ -295,7 +313,9 @@ Every brief starts with the same frame (send it with the brief):
   (`actor_user_id` nullable, `actor_github_login`; Go's extra fields `import_*`, `github_actor_login`,
   `task_status_*` must not appear unless Rust sends them). Fix the 4 auth-order differences (fork 400 vs Go 401 on
   `passkeys/register/start`, `two-factor/disable`, `two-factor/recovery-codes`, `two-factor/totp/setup`). Own
-  `openapi_extra.txt`: for each Go route that our contract lacks, unregister it or record why it stays.
+  `openapi_extra_s4_shared.txt` (66 Go routes our contract lacks: public mail 37, public teamspaces/exports/docs
+  extras, provider sign-in, passkey app sign-in, connected accounts, billing trial): unregister each or record why it
+  stays. Personal export (`workspace.export_personal` is not our permission any more): match Rust.
 - Rust sources: `apps/server/src/{workspace_routes.rs,task_routes.rs,page_routes.rs,improvements.rs,
   page_markdown_repair.rs,token_api*,public_api*,auth_routes*,chat_routes/*}` (not `files.rs`),
   `repositories/{tasks.rs,workspaces.rs,chat/*,…}`, `mcp/{docs,setup,time}.rs` (as `mcp/fork_s4_*.go`).

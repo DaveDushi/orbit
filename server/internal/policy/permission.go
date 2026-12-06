@@ -45,9 +45,20 @@ const (
 	ProjectsManage Permission = "projects.manage"
 	// TimeManage logs, edits and deletes other members' time. Per project in a custom role.
 	TimeManage Permission = "time.manage"
+
+	// Fork permissions (crates/orbit/src/policy.rs).
+	AgentMemoryManage Permission = "agent_memory.manage" // the team agent's workspace memory
+	AppsManage        Permission = "apps.manage"         // the workspace's apps (members sign in to them)
+	DrivePurge        Permission = "drive.purge"         // delete Drive items forever
+	DriveSharesManage Permission = "drive.shares.manage" // Drive share links of others
+	RoutinesManage    Permission = "routines.manage"     // routines and scheduled messages
+	LabelRulesManage  Permission = "label_rules.manage"  // project label rules
+	AgentsManage      Permission = "agents.manage"       // the workspace's agents
 )
 
-// allPermissions is every permission: display order, and the bit index of each permission.
+// allPermissions is every permission: display order, and the bit index of each permission. Fork: the order and
+// the list of the Rust fork's Permission::ALL (the API publishes it). MailManage and WorkspaceExportPersonal stay
+// as constants for upstream-only code, but are not permissions here: not published, not parsed, never granted.
 var allPermissions = [...]Permission{
 	WorkspaceUpdate,
 	WorkspaceDelete,
@@ -61,15 +72,20 @@ var allPermissions = [...]Permission{
 	ViewsManageShared,
 	CommentsModerate,
 	ChatManage,
-	MailManage,
 	BillingManage,
 	StorageManage,
+	AgentMemoryManage,
+	AppsManage,
 	WorkspaceExport,
-	WorkspaceExportPersonal,
+	DrivePurge,
+	DriveSharesManage,
+	RoutinesManage,
+	LabelRulesManage,
 	RolesManage,
 	ProjectsViewPrivate,
 	TasksPurge,
 	ProjectsManage,
+	AgentsManage,
 	TimeManage,
 }
 
@@ -104,10 +120,12 @@ func (p *Permission) UnmarshalText(text []byte) error {
 }
 
 // IsGrantable reports whether a custom role may carry the permission. The owner's own powers (deleting or
-// handing over the workspace, billing), role management, and what every member holds already stay out.
+// handing over the workspace, billing), role management, and what every member holds already stay out. Fork (as
+// Permission::is_grantable): also API tokens, the workspace's own bucket, its apps and the agents.
 func (p Permission) IsGrantable() bool {
 	switch p {
-	case WorkspaceDelete, WorkspaceTransfer, BillingManage, RolesManage, WorkspaceExportPersonal:
+	case WorkspaceDelete, WorkspaceTransfer, BillingManage, RolesManage, WorkspaceExportPersonal,
+		APITokensManage, StorageManage, AppsManage, AgentsManage, AgentMemoryManage, RoutinesManage:
 		return false
 	}
 	_, known := permissionBits[p]
