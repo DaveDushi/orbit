@@ -270,19 +270,25 @@ func (c *Client) Rcpt(to string) error {
 
 // Data sends DATA, then text with leading dots doubled and the closing "\r\n.\r\n" (lettre's message()).
 func (c *Client) Data(text []byte, timeout time.Duration) error {
+	_, err := c.DataReply(text, timeout)
+	return err
+}
+
+// DataReply is Data with the server's answer to the message. Fork (S6): the support desk keeps the Message-ID
+// that the server names in its 250 answer (Cloudflare Email Service replaces Orbit's).
+func (c *Client) DataReply(text []byte, timeout time.Duration) (Reply, error) {
 	reply, err := c.Command("DATA")
 	if err != nil {
-		return err
+		return Reply{}, err
 	}
 	if reply.Code != 354 {
-		return &Error{Kind: KindResponse, Message: "Unexpected response code"}
+		return Reply{}, &Error{Kind: KindResponse, Message: "Unexpected response code"}
 	}
 	_ = c.conn.SetDeadline(time.Now().Add(timeout))
 	if _, err := c.conn.Write(dotStuff(text)); err != nil {
-		return ioError(err, false)
+		return Reply{}, ioError(err, false)
 	}
-	_, err = c.read()
-	return err
+	return c.read()
 }
 
 // Quit sends QUIT and closes the connection.

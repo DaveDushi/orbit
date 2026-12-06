@@ -180,6 +180,14 @@ func (s *Side) doHTTP(step Step) *Observation {
 		request.Header.Set("Content-Type", "application/json")
 	}
 	request.Host = hostOf(s.origin)
+	// Fork (S6): a recorded "host" header sends the request to another face of the server (the MCP or app host).
+	for name, value := range step.Header {
+		if strings.EqualFold(name, "host") {
+			if request.Host, err = s.rewrite(value); err != nil {
+				return &Observation{Err: err.Error()}
+			}
+		}
+	}
 	response, err := s.client.Do(request)
 	if err != nil {
 		return &Observation{Err: err.Error()}

@@ -31,6 +31,8 @@ type GithubWorkItem struct {
 	// open or closed; pull requests also merged.
 	State        string
 	StateChanged bool
+	// Fork (S6): the item's GitHub labels without the project's sync label.
+	Labels []GithubLabel
 }
 
 // DiscordTask is a task created from a Discord message.
@@ -256,7 +258,12 @@ func (s *Store) SyncGithubWorkItem(ctx context.Context, workspaceID, actorID id.
 		account.ID, now, now); err != nil {
 		return id.ID{}, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2)", taskID, labelID); err != nil {
+	// Fork (S6): the sync label and the item's GitHub labels run the label rules.
+	if err := insertTaskLabel(ctx, tx, labelWrite{workspaceID, actorID, requestID, now}, taskID, labelID); err != nil {
+		return id.ID{}, err
+	}
+	if _, _, err := syncGithubLabelsInTx(ctx, tx, workspaceID, issue.ProjectID, taskID, issue.Labels, actorID, &account,
+		requestID, now); err != nil {
 		return id.ID{}, err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO github_issue_links (workspace_id, repository, issue_number, task_id, "+
@@ -406,6 +413,10 @@ func (s *Store) syncLinkedTask(ctx context.Context, tx *sql.Tx, workspaceID, act
 			return id.ID{}, err
 		}
 	}
+	// Fork (S6): GitHub labels, one way.
+	if err := githubLabelChangeInTx(ctx, tx, workspaceID, issue, taskID, actorID, account, requestID, now); err != nil {
+		return id.ID{}, err
+	}
 	if err := s.spawnNextInTx(ctx, tx, automation); err != nil {
 		return id.ID{}, err
 	}
@@ -535,7 +546,8 @@ func (s *Store) CreateDiscordTask(ctx context.Context, workspaceID, actorID id.I
 		actorID, serviceAccountID, now, now); err != nil {
 		return TaskRecord{}, false, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2)", taskID, labelID); err != nil {
+	// Fork (S6): the label runs the label rules.
+	if err := insertTaskLabel(ctx, tx, labelWrite{workspaceID, actorID, requestID, now}, taskID, labelID); err != nil {
 		return TaskRecord{}, false, err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO integration_events (workspace_id, provider, external_event_id, "+

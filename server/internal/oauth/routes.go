@@ -1,12 +1,14 @@
 package oauth
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -110,9 +112,10 @@ func dbErr(err error) error {
 	return serverError(err)
 }
 
+// Fork (S6): on the MCP public origin, only the browser step (authorize, then consent) stays on the public origin.
 func (h *routes) serverMetadata(c *httpx.Ctx) error {
-	o := h.origin
-	return c.OK(map[string]any{"issuer": o, "authorization_endpoint": o + "/oauth/authorize",
+	o, _ := h.face(c.R)
+	return c.OK(map[string]any{"issuer": o, "authorization_endpoint": h.origin + "/oauth/authorize",
 		"token_endpoint": o + "/oauth/token", "registration_endpoint": o + "/oauth/register",
 		"revocation_endpoint": o + "/oauth/revoke", "scopes_supported": scopes,
 		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
@@ -121,9 +124,10 @@ func (h *routes) serverMetadata(c *httpx.Ctx) error {
 }
 
 func (h *routes) resourceMetadata(c *httpx.Ctx) error {
-	return c.OK(map[string]any{"resource": h.resource, "authorization_servers": []string{h.origin},
+	issuer, resource := h.face(c.R)
+	return c.OK(map[string]any{"resource": resource, "authorization_servers": []string{issuer},
 		"scopes_supported": scopes, "bearer_methods_supported": []string{"header"},
-		"resource_name": "Orbit tasks, docs, chat and mail"})
+		"resource_name": "Orbit tasks, docs, chat and Drive"})
 }
 
 type registration struct {
@@ -340,6 +344,10 @@ type authorizationRequest struct {
 }
 
 func (h *routes) authorize(c *httpx.Ctx) error {
+	// Fork (S6): the sign-in clients of workspace apps share this endpoint.
+	if h.apps != nil && IsAppClient(c.R.URL.RawQuery) {
+		return h.apps.Authorize(c, c.R.URL.RawQuery)
+	}
 	fields := []string{"response_type", "client_id", "redirect_uri", "code_challenge", "code_challenge_method", "state", "scope", "resource"}
 	values, problem := stringFields(parsePairs(c.R.URL.RawQuery), fields, map[string]bool{"response_type": true,
 		"client_id": true, "redirect_uri": true, "code_challenge": true, "code_challenge_method": true})
@@ -363,7 +371,12 @@ func (h *routes) authorize(c *httpx.Ctx) error {
 	if input.scope != nil && !validScopes(*input.scope) {
 		return invalid("invalid_scope")
 	}
-	if input.resource != nil && *input.resource != h.resource {
+	// Fork (S6): authorization always runs on the public origin; the resource picks the face the code is for.
+	resource := h.resource
+	if input.resource != nil {
+		resource = *input.resource
+	}
+	if _, ok := h.issuerOf(resource); !ok {
 		return invalid("invalid_target")
 	}
 	ctx := c.Context()
@@ -397,7 +410,7 @@ func (h *routes) authorize(c *httpx.Ctx) error {
 		requested = *input.scope
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO oauth_requests (id, client_id, redirect_uri, state, pkce, resource, expires_at, mcp_scopes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-		requestID, input.clientID, input.redirectURI, input.state, pkceChallenge(input.codeChallenge), h.resource,
+		requestID, input.clientID, input.redirectURI, input.state, pkceChallenge(input.codeChallenge), resource,
 		now+requestMillis, requested); err != nil {
 		return dbErr(err)
 	}
@@ -490,18 +503,25 @@ func (h *routes) consent(c *httpx.Ctx) error {
 		return dbErr(err)
 	}
 	// Listed apart from projects, so a workspace without projects can still be picked.
-	rows, err = tx.QueryContext(ctx, "SELECT w.id, w.name FROM workspaces w JOIN memberships m ON m.workspace_id = w.id AND m.role <> 'guest' WHERE m.user_id = $1 AND w.deleted_at IS NULL ORDER BY w.name, w.id", user.String())
+	// Fork (S6): with the workspace logo.
+	rows, err = tx.QueryContext(ctx, "SELECT w.id, w.name, l.updated_at AS logo_updated_at FROM workspaces w JOIN memberships m ON m.workspace_id = w.id AND m.role <> 'guest' LEFT JOIN workspace_logos l ON l.workspace_id = w.id WHERE m.user_id = $1 AND w.deleted_at IS NULL ORDER BY w.name, w.id", user.String())
 	if err != nil {
 		return dbErr(err)
 	}
 	workspaces := []map[string]any{}
 	for rows.Next() {
 		var wid, name string
-		if err := rows.Scan(&wid, &name); err != nil {
+		var logo *int64
+		if err := rows.Scan(&wid, &name, &logo); err != nil {
 			rows.Close()
 			return dbErr(err)
 		}
-		workspaces = append(workspaces, map[string]any{"id": wid, "name": name})
+		var logoURL *string
+		if logo != nil {
+			url := fmt.Sprintf("/api/v1/workspaces/%s/logo?v=%d", wid, *logo)
+			logoURL = &url
+		}
+		workspaces = append(workspaces, map[string]any{"id": wid, "name": name, "logo_url": logoURL})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -511,11 +531,16 @@ func (h *routes) consent(c *httpx.Ctx) error {
 	if err := tx.QueryRowContext(ctx, "SELECT mcp_scopes FROM oauth_requests WHERE id = $1", requestID).Scan(&requested); err != nil {
 		return dbErr(err)
 	}
+	// Fork (S6): owners and admins may connect the client as one of their workspace's external agents (S8).
+	agents, err := consentAgents(ctx, tx, user)
+	if err != nil {
+		return dbErr(err)
+	}
 	if err := tx.Commit(); err != nil {
 		return dbErr(err)
 	}
 	return c.OK(map[string]any{"client_name": client, "redirect_to": redirectTarget(redirectURI), "scope": requested,
-		"csrf_token": nonce, "workspaces": workspaces, "projects": projects})
+		"csrf_token": nonce, "workspaces": workspaces, "projects": projects, "agents": agents})
 }
 
 type workspaceAccess struct {
@@ -630,6 +655,10 @@ func (h *routes) approve(c *httpx.Ctx) error {
 			}
 		}
 		var extra []string
+		// Fork (S6): a manage scope needs its write scope (unknown scopes are refused first, below).
+		if managesWithoutWrite(input.scopes) && allKnown(input.scopes) {
+			return invalid("invalid_scope")
+		}
 		for _, s := range input.scopes {
 			if !contains(scopes, s) {
 				return invalid("invalid_scope")
@@ -685,7 +714,12 @@ func (h *routes) approve(c *httpx.Ctx) error {
 	if clientState != nil {
 		callback.appendPair("state", *clientState)
 	}
-	callback.appendPair("iss", h.origin)
+	// Fork (S6): the issuer of the face the code is for.
+	issuer, ok := h.issuerOf(resource)
+	if !ok {
+		issuer = h.origin
+	}
+	callback.appendPair("iss", issuer)
 	if err := tx.Commit(); err != nil {
 		return dbErr(err)
 	}
@@ -693,17 +727,30 @@ func (h *routes) approve(c *httpx.Ctx) error {
 }
 
 func (h *routes) token(c *httpx.Ctx) error {
+	// Fork (S6): the sign-in clients of workspace apps share this endpoint.
+	if h.apps != nil {
+		body, rej := readBody(c.R)
+		if rej != nil {
+			return rej
+		}
+		if UsesBasicAuth(c.R) || IsAppClient(string(body)) {
+			return h.apps.Token(c, body)
+		}
+		c.R.Body = io.NopCloser(bytes.NewReader(body))
+	}
 	pairs, rej := formPairs(c.R)
 	if rej != nil {
 		return rej
 	}
+	// Fork (S6): each origin's token endpoint issues tokens for its own resource only.
+	_, faceResource := h.face(c.R)
 	fields := []string{"grant_type", "client_id", "code", "redirect_uri", "code_verifier", "refresh_token", "resource", "scope"}
 	values, problem := stringFields(pairs, fields, map[string]bool{"grant_type": true, "client_id": true})
 	if problem != "" {
 		return &rejection{http.StatusUnprocessableEntity, "Failed to deserialize form body: " + problem}
 	}
 	opt := func(name string) (string, bool) { v, ok := values[name]; return v, ok }
-	if resource, ok := opt("resource"); ok && resource != h.resource {
+	if resource, ok := opt("resource"); ok && resource != faceResource {
 		return invalid("invalid_target")
 	}
 	if requested, ok := opt("scope"); ok && !validScopes(requested) {
@@ -738,7 +785,7 @@ func (h *routes) token(c *httpx.Ctx) error {
 		var pkce string
 		var usedAt *int64
 		err := tx.QueryRowContext(ctx, "SELECT grant_id, pkce, used_at FROM oauth_requests WHERE code_hash = $1 AND client_id = $2 AND redirect_uri = $3 AND expires_at > $4 AND resource = $5",
-			hash(code), clientID, redirectURI, now, h.resource).Scan(&grant, &pkce, &usedAt)
+			hash(code), clientID, redirectURI, now, faceResource).Scan(&grant, &pkce, &usedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return invalid("invalid_grant")
 		}
@@ -767,7 +814,7 @@ func (h *routes) token(c *httpx.Ctx) error {
 		}
 		var usedAt *int64
 		err := tx.QueryRowContext(ctx, "SELECT t.grant_id, t.refresh_used_at FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id WHERE t.refresh_hash = $1 AND t.refresh_expires_at > $2 AND g.client_id = $3 AND g.resource = $4",
-			hash(refresh), now, clientID, h.resource).Scan(&grant, &usedAt)
+			hash(refresh), now, clientID, faceResource).Scan(&grant, &usedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return invalid("invalid_grant")
 		}
@@ -896,7 +943,12 @@ func (h *routes) grants(c *httpx.Ctx) error {
 	if err := rows.Err(); err != nil {
 		return dbErr(err)
 	}
-	return c.OK(map[string]any{"items": items})
+	// Fork (S6): the address agents use when the public origin is behind a login gateway (ORBIT_PUBLIC_MCP_URL).
+	var mcpURL *string
+	if h.mcp != nil {
+		mcpURL = &h.mcp.resource
+	}
+	return c.OK(map[string]any{"items": items, "mcp_url": mcpURL})
 }
 
 func (h *routes) disconnect(c *httpx.Ctx) error {

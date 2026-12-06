@@ -231,6 +231,10 @@ func (s *Store) insertCommentInTx(ctx context.Context, tx *sql.Tx, workspaceID, 
 			return CommentRecord{}, err
 		}
 	}
+	// Fork (S6): a note on a synced task goes to GitHub too.
+	if err := QueueGithubCommentInTx(ctx, tx, workspaceID, taskID, commentID, now); err != nil {
+		return CommentRecord{}, err
+	}
 	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.created", "comment", commentID, requestID, nil, now); err != nil {
 		return CommentRecord{}, err
 	}
@@ -306,6 +310,10 @@ func (s *Store) UpdateComment(ctx context.Context, workspaceID, taskID, commentI
 	if err := followInTx(ctx, tx, taskID, added, now); err != nil { // Fork: the newly mentioned follow.
 		return CommentRecord{}, err
 	}
+	// Fork (S6): the GitHub copy follows the edit.
+	if err := QueueGithubCommentInTx(ctx, tx, workspaceID, taskID, commentID, now); err != nil {
+		return CommentRecord{}, err
+	}
 	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "comment.updated", "comment", commentID, requestID, nil, now); err != nil {
 		return CommentRecord{}, err
 	}
@@ -336,6 +344,10 @@ func (s *Store) DeleteComment(ctx context.Context, workspaceID, taskID, commentI
 		return ErrForbidden
 	}
 	if err := checkVersion(expectedVersion, current.Version, current); err != nil {
+		return err
+	}
+	// Fork (S6): the GitHub copy goes too (queued before the note is gone).
+	if err := QueueGithubCommentInTx(ctx, tx, workspaceID, taskID, commentID, now); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM task_comments WHERE id = $1 AND workspace_id = $2 AND task_id = $3 AND version = $4",
