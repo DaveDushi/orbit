@@ -107,6 +107,9 @@ type Config struct {
 	Billing *BillingConfig
 	// Native iOS pushes (ORBIT_APNS_*); nil when the key is not set.
 	APNS *APNSConfig
+	// Fork: why the ORBIT_APNS_* settings are wrong (an unreadable key file, a missing key id, a bad
+	// ORBIT_APNS_SANDBOX). As Rust ApnsSender::from_env, the server starts with iPhone push off and logs this.
+	APNSError string
 	// Native Android pushes (ORBIT_FCM_SERVICE_ACCOUNT); nil when it is not set.
 	FCM *FCMConfig
 	// Instance settings from the environment: each one replaces the value saved in Admin.
@@ -432,9 +435,13 @@ type FCMConfig struct{ ServiceAccount Secret }
 type apnsEnvironment struct {
 	key, keyID, teamID, topic *string
 	sandbox                   bool
+	err                       error // Fork: the first wrong ORBIT_APNS_* value (see Config.APNSError).
 }
 
 func (a apnsEnvironment) config() (*APNSConfig, error) {
+	if a.err != nil { // Fork.
+		return nil, a.err
+	}
 	missing := []struct {
 		key     string
 		missing bool
@@ -898,7 +905,10 @@ func applyEnvironment(config *Config, env map[string]string) error {
 		case apnsKeyEnv:
 			apns.key = &valueCopy
 		case apnsKeyFileEnv:
-			apns.key, err = readSecretFilePtr(key, value)
+			// Fork: an unreadable key file turns iPhone push off; it does not stop the server (Rust).
+			if apns.key, err = readSecretFilePtr(key, value); err != nil && apns.err == nil {
+				apns.err, err = err, nil
+			}
 		case apnsKeyIDEnv:
 			apns.keyID = &trimmed
 		case apnsTeamIDEnv:
@@ -912,7 +922,9 @@ func applyEnvironment(config *Config, env map[string]string) error {
 			case "false", "0":
 				apns.sandbox = false
 			default:
-				err = invalid(key, "use true or false")
+				if apns.err == nil { // Fork: iPhone push off, not a config error (Rust).
+					apns.err = invalid(key, "use true or false")
+				}
 			}
 		case fcmServiceAccountEnv:
 			config.FCM = &FCMConfig{ServiceAccount: Secret(value)}
@@ -945,7 +957,8 @@ func applyEnvironment(config *Config, env map[string]string) error {
 		return err
 	}
 	if config.APNS, err = apns.config(); err != nil {
-		return err
+		// Fork: wrong ORBIT_APNS_* settings start the server with iPhone push off (Rust ApnsSender::from_env).
+		config.APNS, config.APNSError = nil, err.Error()
 	}
 	if config.Instance, err = instanceFromEnvironment(env); err != nil {
 		return err

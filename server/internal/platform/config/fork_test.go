@@ -38,7 +38,6 @@ func TestForkSettings(t *testing.T) {
 	for key, value := range map[string]string{
 		"ORBIT_PUBLIC_MCP_URL": "https://mcp.example/mcp",
 		"ORBIT_PUBLIC_APP_URL": "app.example",
-		"ORBIT_APNS_SANDBOX":   "yes",
 	} {
 		env := production(map[string]string{key: value, "ORBIT_APNS_KEY": "k", "ORBIT_APNS_KEY_ID": "i", "ORBIT_APNS_TEAM_ID": "t"})
 		if got := invalidKey(t, env); got != key {
@@ -56,5 +55,24 @@ func TestForkUpdateCheckIsOffByDefault(t *testing.T) {
 	config, err = FromEnvironment(production(map[string]string{"ORBIT_UPDATE_CHECK": "true"}))
 	if err != nil || config.NoUpdateCheck {
 		t.Fatal(err, config.NoUpdateCheck)
+	}
+}
+
+// Fork: wrong ORBIT_APNS_* settings start the server with iPhone push off and a reason to log (Rust
+// ApnsSender::from_env), never a config error.
+func TestForkWrongAPNSSettingsTurnPushOff(t *testing.T) {
+	for name, values := range map[string]map[string]string{
+		"unreadable key file": {"ORBIT_APNS_KEY_FILE": "/nonexistent/apns.p8", "ORBIT_APNS_KEY_ID": "i", "ORBIT_APNS_TEAM_ID": "t"},
+		"bad sandbox":         {"ORBIT_APNS_KEY": "k", "ORBIT_APNS_KEY_ID": "i", "ORBIT_APNS_TEAM_ID": "t", "ORBIT_APNS_SANDBOX": "yes"},
+		"no key id":           {"ORBIT_APNS_KEY": "k", "ORBIT_APNS_TEAM_ID": "t"},
+	} {
+		config, err := FromEnvironment(production(values))
+		if err != nil || config.APNS != nil || config.APNSError == "" {
+			t.Errorf("%s: err %v, apns %v, reason %q", name, err, config.APNS, config.APNSError)
+		}
+	}
+	config, err := FromEnvironment(production(map[string]string{}))
+	if err != nil || config.APNS != nil || config.APNSError != "" {
+		t.Fatal(err, config.APNS, config.APNSError)
 	}
 }

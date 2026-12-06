@@ -17,6 +17,9 @@ func init() {
 	register(func(m *Mount) error {
 		service := push.Of(m.DB)
 		service.SetOrigin(m.Config.HTTP.PublicOrigin)
+		if m.Config.APNSError != "" { // Fork (S2b): wrong ORBIT_APNS_* settings, see config.APNSError.
+			slog.Error("iPhone push (APNs) is off", "error", m.Config.APNSError)
+		}
 		if m.Config.APNS != nil {
 			client, err := push.NewDeviceClient(m.Config.APNS)
 			if err != nil {
