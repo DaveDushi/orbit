@@ -55,6 +55,9 @@
 ## Team agent transcripts are shared per thread
 - One Pi conversation serves a whole chat thread, so anything a run reads (tool results, prompt sections) stays in the transcript for the next driver of that thread. Data that only one person may see (their private agent memory) is read only where that person is alone with the agent (a DM of two); see `.ai/agent-design.md`, "Memory", M2.
 
+## Who can use an agent
+- An agent's card can list only selected people. Every new path that starts agent work for a person or takes an agent's user id (queue an input, open a DM, assign, routine, card action) must check `agent::profiles::may_use` (or use `usable_agents`); an agent a person may not use answers like an unknown one. The apps keep such an agent in the members list (`agent_unavailable`) for names, so a new picker must leave it out (web `isPickable`) (2026-12-06).
+
 ## New agent tools
 - A new sidecar tool also needs its row in `TOOL_CATALOG` and its routes in `route_need` (`apps/server/src/agent/profiles.rs`): custom agents' sessions are refused every route that no tool names there (fail closed). `apps/agent/test/profiles.test.ts` fails when the catalog and the sidecar's tools differ (2026-11-11).
 - Pi code mode passes a nested call's result to the script as text only (images are dropped), and a nested call's `control.terminate` does not end the run: the script and the model go on. A tool that returns images or ends the run (approval question, `ask_teammate`) must stay a direct model call, or the host must end the run itself in `afterTool` (`evals/donna-codemode`, 2026-11-15).

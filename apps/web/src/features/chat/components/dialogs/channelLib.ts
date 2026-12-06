@@ -24,6 +24,8 @@ interface Person {
   id: string
   role: 'Owner' | 'Admin' | 'Member' | 'Guest'
   suspended?: boolean
+  /** An agent the current user may not use. */
+  unavailable?: boolean
 }
 
 /** The creator of a channel and those who manage chat (`manager`, or an owner or admin) can edit it, archive it and (private) manage its members. */
@@ -42,14 +44,14 @@ export function canAddPeople(
   return conversation.kind === 'private' ? canManageChannel(conversation, user, manager) : conversation.isMember
 }
 
-/** People a picker can offer: not the current user, not suspended, and not the ones in `excludeIds`. By name. */
+/** People a picker can offer: not the current user, not suspended, not an agent they may not use, and not the ones in `excludeIds`. By name. */
 export function pickablePeople<T extends Person & { name: string }>(
   members: readonly T[],
   currentUserId: string | null,
   excludeIds: readonly string[] = [],
 ): T[] {
   return members
-    .filter((member) => member.id !== currentUserId && !member.suspended && !excludeIds.includes(member.id))
+    .filter((member) => member.id !== currentUserId && !member.suspended && !member.unavailable && !excludeIds.includes(member.id))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 

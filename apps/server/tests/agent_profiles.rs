@@ -318,6 +318,17 @@ impl Fixture {
             .await
     }
 
+    /// Opens `member`'s DM with `user`.
+    async fn open_dm(&self, member: &Member, user: &str) -> (StatusCode, Value) {
+        self.api(
+            member,
+            "POST",
+            "/chat/dms",
+            Some(json!({ "user_ids": [user] })),
+        )
+        .await
+    }
+
     async fn ack(&self, input: &Value) {
         let (status, _) = self
             .internal(
@@ -1466,4 +1477,150 @@ async fn an_agents_handle_comes_from_its_name_stays_unique_and_follows_a_rename(
         .await
         .unwrap();
     assert_eq!(changed, 0);
+}
+
+#[tokio::test]
+async fn only_people_on_a_private_agents_list_can_dm_or_mention_it() {
+    let fixture = Fixture::new().await;
+    let mia = fixture.add_person("Mia", "member").await;
+    let ada = fixture.add_person("Ada", "admin").await;
+    let guest = fixture.add_person("Gus", "guest").await;
+    let room = fixture.channel("room", "public").await;
+    for member in [&mia, &ada] {
+        fixture
+            .chat(member, "POST", &format!("/conversations/{room}/join"), None)
+            .await;
+    }
+    let agent = fixture
+        .create_agent(json!({ "name": "Jean", "tools": ["read_page"], "all_channels": true }))
+        .await;
+    let (id, bot) = (
+        agent["id"].as_str().unwrap().to_owned(),
+        agent["user_id"].as_str().unwrap().to_owned(),
+    );
+    // The default: everyone in the workspace; the creator is already on the (unused) list.
+    assert_eq!(agent["selected_users_only"], false);
+    assert_eq!(agent["user_ids"], json!([fixture.owner.id.to_string()]));
+    fixture.pending().await;
+    let (status, dm) = fixture.open_dm(&mia, &bot).await;
+    assert_eq!(status, StatusCode::OK, "{dm}");
+    let mia_dm = dm["result"]["id"].as_str().unwrap().to_owned();
+    fixture.send(&mia, &mia_dm, "hello").await;
+    let inputs = fixture.pending().await;
+    assert_eq!(inputs.len(), 1);
+    fixture.ack(&inputs[0]).await;
+
+    // Only owners and admins edit the list, and only with people of the workspace (no guest).
+    let only_owner =
+        json!({ "selected_users_only": true, "user_ids": [fixture.owner.id.to_string()] });
+    let (status, _) = fixture
+        .api(
+            &mia,
+            "PATCH",
+            &format!("/agents/{id}"),
+            Some(only_owner.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for wrong in [guest.id.to_string(), Id::new_v7().to_string(), bot.clone()] {
+        let (status, problem) = fixture
+            .api(
+                &fixture.owner,
+                "PATCH",
+                &format!("/agents/{id}"),
+                Some(json!({ "selected_users_only": true, "user_ids": [wrong] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    }
+    let (status, problem) = fixture
+        .api(
+            &fixture.owner,
+            "PATCH",
+            &format!("/agents/{id}"),
+            Some(json!({ "selected_users_only": true, "user_ids": [] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    let (status, saved) = fixture
+        .api(
+            &fixture.owner,
+            "PATCH",
+            &format!("/agents/{id}"),
+            Some(only_owner),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["selected_users_only"], true);
+
+    // Mia (and Ada, an admin not on the list): the agent is gone from the list, a new DM is "not found",
+    // the old DM takes no message, and a mention queues nothing.
+    let (_, list) = fixture.api(&mia, "GET", "/agents", None).await;
+    assert!(list["agents"].as_array().unwrap().is_empty(), "{list}");
+    let (_, list) = fixture.api(&ada, "GET", "/agents", None).await;
+    assert_eq!(list["agents"][0]["usable"], false);
+    for member in [&mia, &ada] {
+        let (status, _) = fixture.open_dm(member, &bot).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let (status, _) = fixture
+        .api(
+            &mia,
+            "POST",
+            &format!("/chat/conversations/{mia_dm}/messages"),
+            Some(json!({ "body": "still there?", "nonce": "locked" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    fixture.send(&mia, &room, &format!("<@{bot}> help")).await;
+    fixture.send(&ada, &room, &format!("<@{bot}> help")).await;
+    assert!(fixture.pending().await.is_empty());
+
+    // The owner is on the list: everything works as before.
+    let asked = fixture
+        .send(&fixture.owner, &room, &format!("<@{bot}> help"))
+        .await;
+    let inputs = fixture.pending().await;
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
+    assert_eq!(inputs[0]["message_id"], asked);
+    // While it waits for an answer in that thread, a reply by someone not on the list does not reach it.
+    fixture
+        .set_thread(&inputs[0], "waiting", &fixture.owner)
+        .await;
+    fixture.ack(&inputs[0]).await;
+    fixture
+        .chat(
+            &mia,
+            "POST",
+            &format!("/conversations/{room}/messages"),
+            Some(json!({ "body": "me too", "nonce": "reply-mia", "thread_root_id": asked })),
+        )
+        .await;
+    assert!(fixture.pending().await.is_empty());
+
+    // An admin adds themselves: then they use it too.
+    let (status, _) = fixture
+        .api(
+            &ada,
+            "PATCH",
+            &format!("/agents/{id}"),
+            Some(json!({ "user_ids": [fixture.owner.id.to_string(), ada.id.to_string()] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = fixture.open_dm(&ada, &bot).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Back to everyone: Mia's DM works again.
+    let (status, _) = fixture
+        .api(
+            &fixture.owner,
+            "PATCH",
+            &format!("/agents/{id}"),
+            Some(json!({ "selected_users_only": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    fixture.send(&mia, &mia_dm, "back").await;
+    assert_eq!(fixture.pending().await.len(), 1);
 }

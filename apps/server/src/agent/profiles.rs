@@ -421,6 +421,130 @@ pub(crate) async fn workspace_agents(
         .collect())
 }
 
+/// The bot users of the workspace's live custom agents that `user_id` may use ([`may_use`]).
+pub(crate) async fn usable_agents(
+    conn: &mut AnyConnection,
+    workspace_id: Id,
+    user_id: Id,
+) -> Result<Vec<Id>, sqlx::Error> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT p.user_id FROM agent_profiles p WHERE p.workspace_id = $1 AND p.deleted_at IS NULL \
+         AND (p.selected_users_only = 0 OR EXISTS (SELECT 1 FROM agent_profile_users a \
+         WHERE a.agent_id = p.id AND a.user_id = $2)) ORDER BY p.created_at",
+    )
+    .bind(workspace_id.to_string())
+    .bind(user_id.to_string())
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(ids.iter().filter_map(|id| id.parse().ok()).collect())
+}
+
+/// Whether `user_id` may use the agent with the bot user `agent`: DM it, mention it, assign it a
+/// task or start it. Everyone may, unless its card lists only selected people ("Who can use this
+/// agent"); owners and admins are no exception. `true` for the default agent and for a person:
+/// other checks refuse those where they must.
+pub(crate) async fn may_use(
+    conn: &mut AnyConnection,
+    agent: Id,
+    user_id: Id,
+) -> Result<bool, sqlx::Error> {
+    let Flag(refused) = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_profiles p WHERE p.user_id = $1 AND p.selected_users_only = 1 \
+         AND NOT EXISTS (SELECT 1 FROM agent_profile_users a WHERE a.agent_id = p.id AND a.user_id = $2))",
+    )
+    .bind(agent.to_string())
+    .bind(user_id.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(!refused)
+}
+
+/// The SQL condition that the user in `user_column` is the bot user of an agent that the
+/// user `viewer` may not use ([`may_use`]). The ID is a parsed UUID, so it is safe as a literal.
+#[must_use]
+pub(crate) fn unusable_agent_sql(user_column: &str, viewer: Id) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM agent_profiles uap WHERE uap.user_id = {user_column} AND uap.selected_users_only = 1 \
+         AND NOT EXISTS (SELECT 1 FROM agent_profile_users uau WHERE uau.agent_id = uap.id AND uau.user_id = '{viewer}'))"
+    )
+}
+
+/// The most people one agent's list may hold.
+pub const MAX_AGENT_USERS: usize = 200;
+
+/// Sets who can use the agent: everyone (`selected_only` false; the list is kept for a later
+/// switch back) or the people in `user_ids`, each a member of the workspace who is not a guest or
+/// an agent. An absent list keeps the old one. A list with nobody is refused.
+pub(super) async fn set_access(
+    conn: &mut AnyConnection,
+    workspace_id: Id,
+    profile_id: Id,
+    selected_only: Option<bool>,
+    user_ids: Option<&[Id]>,
+) -> Result<(), SaveError> {
+    if let Some(user_ids) = user_ids {
+        if user_ids.len() > MAX_AGENT_USERS {
+            return Err(SaveError::Invalid(
+                "An agent's list can have at most 200 people.",
+            ));
+        }
+        for user in user_ids {
+            let Flag(person) = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id \
+                 WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.role <> 'guest' \
+                 AND NOT EXISTS (SELECT 1 FROM agent_profiles p WHERE p.user_id = m.user_id) \
+                 AND NOT EXISTS (SELECT 1 FROM agent_bot b WHERE b.user_id = m.user_id))",
+            )
+            .bind(workspace_id.to_string())
+            .bind(user.to_string())
+            .fetch_one(&mut *conn)
+            .await?;
+            if !person {
+                return Err(SaveError::Invalid(
+                    "One of the people is not a member of this workspace.",
+                ));
+            }
+        }
+        sqlx::query("DELETE FROM agent_profile_users WHERE agent_id = $1")
+            .bind(profile_id.to_string())
+            .execute(&mut *conn)
+            .await?;
+        if !user_ids.is_empty() {
+            let mut insert =
+                SqlBuilder::new("INSERT INTO agent_profile_users (agent_id, user_id) VALUES ");
+            for (index, user) in user_ids.iter().enumerate() {
+                insert.push(if index == 0 { "(" } else { ", (" });
+                insert.push_bind(profile_id.to_string());
+                insert.push(", ");
+                insert.push_bind(user.to_string());
+                insert.push(")");
+            }
+            insert.push(" ON CONFLICT (agent_id, user_id) DO NOTHING");
+            insert.build().execute(&mut *conn).await?;
+        }
+    }
+    if let Some(selected_only) = selected_only {
+        sqlx::query("UPDATE agent_profiles SET selected_users_only = $1 WHERE id = $2")
+            .bind(i64::from(selected_only))
+            .bind(profile_id.to_string())
+            .execute(&mut *conn)
+            .await?;
+    }
+    let Flag(empty) = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_profiles p WHERE p.id = $1 AND p.selected_users_only = 1 \
+         AND NOT EXISTS (SELECT 1 FROM agent_profile_users a WHERE a.agent_id = p.id))",
+    )
+    .bind(profile_id.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
+    if empty {
+        return Err(SaveError::Invalid(
+            "Pick at least one person who can use this agent.",
+        ));
+    }
+    Ok(())
+}
+
 /// Whether the agent may be used in this conversation: a DM or group DM it is in, every channel,
 /// or a channel of its list.
 pub(crate) async fn allowed_in(
@@ -745,6 +869,12 @@ struct AgentView {
     channels: Vec<ChannelView>,
     /// The integrations it may use (ticked on its card).
     integration_ids: Vec<String>,
+    /// Who can use it: everyone in the workspace (`false`) or only `user_ids`.
+    selected_users_only: bool,
+    /// The people who can use it when `selected_users_only` (owners and admins only).
+    user_ids: Vec<String>,
+    /// Whether the caller may use it.
+    usable: bool,
     created_at: i64,
     updated_at: i64,
     /// `internal` (the sidecar runs it) or `external` (an outside client, `external`).
@@ -785,11 +915,13 @@ struct ToolView {
 async fn agent_views(
     database: &Database,
     workspace_id: Id,
+    viewer: Id,
     only: Option<Id>,
 ) -> Result<Vec<AgentView>, sqlx::Error> {
     let mut query = SqlBuilder::new(
         "SELECT p.id, p.user_id, u.display_name, a.updated_at AS avatar_at, p.instructions, p.tools, \
-         p.model, p.thinking, p.answer_level, p.all_channels, p.created_at, p.updated_at, p.kind FROM agent_profiles p \
+         p.model, p.thinking, p.answer_level, p.all_channels, p.created_at, p.updated_at, p.kind, \
+         p.selected_users_only FROM agent_profiles p \
          JOIN users u ON u.id = p.user_id LEFT JOIN user_avatars a ON a.user_id = p.user_id \
          WHERE p.deleted_at IS NULL AND p.workspace_id = ",
     );
@@ -824,6 +956,17 @@ async fn agent_views(
         .bind(&id)
         .fetch_all(database.pool())
         .await?;
+        // Only people who are still members (not guests): a member who left keeps no place on it.
+        let user_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT a.user_id FROM agent_profile_users a JOIN memberships m ON m.user_id = a.user_id \
+             AND m.workspace_id = $2 AND m.role <> 'guest' WHERE a.agent_id = $1 ORDER BY a.user_id",
+        )
+        .bind(&id)
+        .bind(workspace_id.to_string())
+        .fetch_all(database.pool())
+        .await?;
+        let selected_users_only = row.get::<bool, _>("selected_users_only");
+        let usable = !selected_users_only || user_ids.contains(&viewer.to_string());
         let external = {
             let mut conn = database.pool().acquire().await?;
             super::external::view(&mut conn, &id).await?
@@ -843,6 +986,9 @@ async fn agent_views(
             all_channels: row.get::<bool, _>("all_channels"),
             channels,
             integration_ids,
+            selected_users_only,
+            user_ids,
+            usable,
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
             kind: row.get("kind"),
@@ -862,10 +1008,17 @@ async fn list_agents(
     request_id: RequestIdExtension,
 ) -> Result<Json<Value>, ApiError> {
     let (workspace_id, actor) = member(&state, &headers, &workspace_id, &uri, &request_id).await?;
-    let mut agents = agent_views(state.database(), workspace_id, None)
+    let mut agents = agent_views(state.database(), workspace_id, actor.user_id, None)
         .await
         .map_err(|error| unavailable(&error, &uri, &request_id))?;
     let can_manage = actor.can(Permission::AgentsManage);
+    // Who can use an agent is for owners and admins; others see only the agents they may use.
+    if !can_manage {
+        agents.retain(|agent| agent.usable);
+        for agent in &mut agents {
+            agent.user_ids.clear();
+        }
+    }
     // An external agent's credentials are for owners and admins only.
     for external in agents
         .iter_mut()
@@ -943,6 +1096,10 @@ struct AgentBody {
     channel_ids: Option<Vec<Id>>,
     /// The integrations it may use; absent on update keeps them.
     integration_ids: Option<Vec<String>>,
+    /// Only `user_ids` may use it; absent keeps it (everyone on create).
+    selected_users_only: Option<bool>,
+    /// The people who may use it when `selected_users_only`; absent keeps them (the creator on create).
+    user_ids: Option<Vec<Id>>,
 }
 
 /// Tells an absent field (`None`) from `null` (`Some(None)`).
@@ -1266,6 +1423,18 @@ async fn create_agent(
         )
         .await?;
         set_integrations(&mut tx, profile_id, &integrations).await?;
+        let users = body
+            .user_ids
+            .clone()
+            .unwrap_or_else(|| vec![actor.user_id]);
+        set_access(
+            &mut tx,
+            workspace_id,
+            profile_id,
+            body.selected_users_only,
+            Some(&users),
+        )
+        .await?;
         audit::record(
             &mut tx,
             workspace_id,
@@ -1275,7 +1444,8 @@ async fn create_agent(
             "agent_profile",
             Some(profile_id),
             &request,
-            json!({ "name": name, "tools": tools.len(), "integrations": integrations.len() }),
+            json!({ "name": name, "tools": tools.len(), "integrations": integrations.len(),
+                "selected_users_only": body.selected_users_only.unwrap_or(false), "users": users.len() }),
             now,
         )
         .await?;
@@ -1284,17 +1454,26 @@ async fn create_agent(
     }
     .await
     .map_err(|error| save_failure(error, &uri, &request_id))?;
-    one(&state, workspace_id, created, &uri, &request_id).await
+    one(
+        &state,
+        workspace_id,
+        actor.user_id,
+        created,
+        &uri,
+        &request_id,
+    )
+    .await
 }
 
 pub(super) async fn one(
     state: &AgentState,
     workspace_id: Id,
+    viewer: Id,
     profile_id: Id,
     uri: &Uri,
     request_id: &RequestIdExtension,
 ) -> Result<Json<Value>, ApiError> {
-    let view = agent_views(state.database(), workspace_id, Some(profile_id))
+    let view = agent_views(state.database(), workspace_id, viewer, Some(profile_id))
         .await
         .map_err(|error| unavailable(&error, uri, request_id))?
         .into_iter()
@@ -1442,6 +1621,14 @@ async fn update_agent(
             }
             None => None,
         };
+        set_access(
+            &mut tx,
+            workspace_id,
+            agent_id,
+            body.selected_users_only,
+            body.user_ids.as_deref(),
+        )
+        .await?;
         audit::record(
             &mut tx,
             workspace_id,
@@ -1451,7 +1638,8 @@ async fn update_agent(
             "agent_profile",
             Some(agent_id),
             &request,
-            json!({ "name": name, "tools": tools.as_ref().map(Vec::len), "integrations": integrations }),
+            json!({ "name": name, "tools": tools.as_ref().map(Vec::len), "integrations": integrations,
+                "selected_users_only": body.selected_users_only, "users": body.user_ids.as_ref().map(Vec::len) }),
             now,
         )
         .await?;
@@ -1460,7 +1648,15 @@ async fn update_agent(
     }
     .await
     .map_err(|error| save_failure(error, &uri, &request_id))?;
-    one(&state, workspace_id, agent_id, &uri, &request_id).await
+    one(
+        &state,
+        workspace_id,
+        actor.user_id,
+        agent_id,
+        &uri,
+        &request_id,
+    )
+    .await
 }
 
 /// Deletes an agent: nobody can reach it any more, its routines pause, its waiting inputs go, and

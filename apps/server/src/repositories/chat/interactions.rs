@@ -136,6 +136,13 @@ impl ChatRepository {
         if access.actor.is_guest() {
             return Err(ChatError::Forbidden("Guests cannot use the agent."));
         }
+        if let Some(agent) = custom
+            && !crate::agent::profiles::may_use(&mut tx, agent, actor_id).await?
+        {
+            return Err(ChatError::Forbidden(
+                "Only the people on this agent's list can use it.",
+            ));
+        }
         access.require_member()?;
         access.require_open()?;
         if message.deleted {

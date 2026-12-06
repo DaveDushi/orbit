@@ -58,15 +58,15 @@ export function useMembers() {
 /** Members as `{ id, name }` by user id. Empty while they load. */
 export function usePeople(): Person[] {
   const members = useMembers()
-  return useMemo(() => (members.data ?? []).map((member) => ({ id: member.user_id, name: member.display_name })), [members.data])
+  return useMemo(() => (members.data ?? []).map((member) => ({ id: member.user_id, name: member.display_name, unavailable: member.agent_unavailable })), [members.data])
 }
 
-/** Who `@` offers in a task or page comment: members who are not suspended, not you. */
+/** Who `@` offers in a task or page comment: members who are not suspended, not you, not an agent you may not use. */
 export function useMentionPeople(): Person[] {
   const { user } = useOrbit()
   const members = useMembers()
   return useMemo(
-    () => (members.data ?? []).filter((member) => !member.suspended_at && member.user_id !== user.id).map((member) => ({ id: member.user_id, name: member.display_name })),
+    () => (members.data ?? []).filter((member) => !member.suspended_at && !member.agent_unavailable && member.user_id !== user.id).map((member) => ({ id: member.user_id, name: member.display_name })),
     [members.data, user.id],
   )
 }

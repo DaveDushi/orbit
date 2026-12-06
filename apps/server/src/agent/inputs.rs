@@ -226,15 +226,11 @@ pub(crate) async fn record(
     if donna == Some(message.author_id) || custom.iter().any(|(id, _)| *id == message.author_id) {
         return Ok(());
     }
-    let live_agents: Vec<Id> = donna
-        .into_iter()
-        .chain(
-            custom
-                .iter()
-                .filter(|(_, deleted)| !deleted)
-                .map(|(id, _)| *id),
-        )
-        .collect();
+    // Only the agents the author may use (`profiles::may_use`): to everyone else an agent whose
+    // card lists only selected people is like no agent. Its mention, DM or thread reply queues
+    // nothing, so an external agent gets no event and no push, and no run starts.
+    let usable = super::profiles::usable_agents(conn, workspace_id, message.author_id).await?;
+    let live_agents: Vec<Id> = donna.into_iter().chain(usable).collect();
     if live_agents.is_empty() {
         return Ok(());
     }

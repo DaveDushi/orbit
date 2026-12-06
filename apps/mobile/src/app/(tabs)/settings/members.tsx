@@ -38,7 +38,8 @@ export default function MembersScreen() {
   const [managing, setManaging] = useState<MemberRecord | null>(null)
   const [assigning, setAssigning] = useState<MemberRecord | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
-  const list = filterMembers(members.data ?? [], search)
+  // An agent whose card does not list you is not shown (its messages still show its name).
+  const list = filterMembers((members.data ?? []).filter((member) => !member.agent_unavailable), search)
   const writeError = [writes.changeRole, writes.setCustomRole, writes.remove, writes.transfer, writes.suspension].find((write) => write.isError)?.error
 
   const run = (member: MemberRecord, action: MemberAction) => {

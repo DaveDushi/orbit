@@ -98634,6 +98634,7 @@
           "display_name",
           "role",
           "can_hold_custom_role",
+          "agent_unavailable",
           "can_change_role",
           "can_remove",
           "can_transfer_ownership",
@@ -98642,6 +98643,10 @@
           "created_at"
         ],
         "properties": {
+          "agent_unavailable": {
+            "type": "boolean",
+            "description": "An agent whose card lists only selected people, and not the caller: the apps keep it for names (its\nmessages) but offer it in no list or picker, and the server refuses the caller's DM, mention or task for it."
+          },
           "avatar_url": {
             "type": [
               "string",
@@ -101584,6 +101589,7 @@
                 "display_name",
                 "role",
                 "can_hold_custom_role",
+                "agent_unavailable",
                 "can_change_role",
                 "can_remove",
                 "can_transfer_ownership",
@@ -101592,6 +101598,10 @@
                 "created_at"
               ],
               "properties": {
+                "agent_unavailable": {
+                  "type": "boolean",
+                  "description": "An agent whose card lists only selected people, and not the caller: the apps keep it for names (its\nmessages) but offer it in no list or picker, and the server refuses the caller's DM, mention or task for it."
+                },
                 "avatar_url": {
                   "type": [
                     "string",

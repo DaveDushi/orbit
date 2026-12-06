@@ -165,6 +165,9 @@ pub struct MemberRecord {
     pub custom_role: Option<CustomRoleRef>,
     /// Whether the member may hold a custom role and project access: an active ordinary member, not an agent.
     pub can_hold_custom_role: bool,
+    /// An agent whose card lists only selected people, and not the caller: the apps keep it for names (its
+    /// messages) but offer it in no list or picker, and the server refuses the caller's DM, mention or task for it.
+    pub agent_unavailable: bool,
     /// Whether the caller may change this member's role.
     pub can_change_role: bool,
     /// Whether the caller may remove this member (for the caller's own row: leave).
@@ -880,7 +883,6 @@ impl WorkspaceRepository {
         self.get(workspace_id, actor_id).await
     }
 
-
     /// Replaces the built-in task properties the workspace hides. Owners and admins may.
     pub async fn set_hidden_task_properties(
         &self,
@@ -1020,7 +1022,8 @@ impl WorkspaceRepository {
               AND other.workspace_id <> $1) AS elsewhere, \
              user_avatars.updated_at AS avatar_updated_at, \
              workspace_roles.id AS custom_role_id, workspace_roles.name AS custom_role_name, \
-             {} AS can_hold_custom_role \
+             {} AS can_hold_custom_role, \
+             CAST(CASE WHEN {} THEN 1 ELSE 0 END AS BIGINT) AS agent_unavailable \
              FROM memberships \
              JOIN users ON users.id = memberships.user_id \
              LEFT JOIN workspace_roles ON workspace_roles.id = memberships.custom_role_id \
@@ -1033,7 +1036,8 @@ impl WorkspaceRepository {
                  WHERE own.workspace_id = $1 AND own.user_id = $6 \
                  AND theirs.user_id = memberships.user_id)) \
              ORDER BY memberships.id LIMIT $4",
-            membership::may_hold_grants_sql("memberships")
+            membership::may_hold_grants_sql("memberships"),
+            crate::agent::profiles::unusable_agent_sql("memberships.user_id", actor_id)
         )))
         .bind(workspace_id.to_string())
         .bind(cursor.map(|id| id.to_string()))
@@ -3261,6 +3265,7 @@ fn member_from_row(
         avatar_url: crate::auth_routes::avatar_url(user_id, row.get("avatar_updated_at")),
         role,
         can_hold_custom_role: row.get("can_hold_custom_role"),
+        agent_unavailable: row.get::<i64, _>("agent_unavailable") == 1,
         // A guest learns nothing about who may do what.
         custom_role: if actor.is_guest() {
             None

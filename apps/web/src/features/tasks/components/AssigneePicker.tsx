@@ -48,7 +48,7 @@ export function AssigneePicker({ task, users, size = 18, max = 2, align = 'end',
         <DropdownMenuContent align={align} className="w-auto min-w-45">
           <DropdownMenuGroup>
             <DropdownMenuLabel>Assignees</DropdownMenuLabel>
-            {users.map((user) => (
+            {users.filter((user) => !user.unavailable || task.assigneeIds.includes(user.id)).map((user) => (
               <DropdownMenuCheckboxItem
                 key={user.id}
                 checked={task.assigneeIds.includes(user.id)}

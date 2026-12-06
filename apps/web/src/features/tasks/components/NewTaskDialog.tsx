@@ -30,6 +30,7 @@ import { fileBlock, fileUrls, isEmptyRichText, mapFileUrls } from '@/features/ta
 // Type-only import: erased at build time, so the BlockNote chunk stays lazy.
 import type { PageEditorHandle } from '@/features/docs/editor/PageEditor'
 import { useTeamMembers } from '@/features/workspaces/api'
+import { isPickable } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useLabels } from '@/features/tasks/api/labels'
 import { taskIdentifier, type Task, type TaskPriority } from '@/features/tasks/api/models'
@@ -336,7 +337,7 @@ export function NewTaskDialog({ defaults = {}, initialTitle = '', initialDescrip
                     editable={!busy}
                     onChange={(content) => setHasDescription(!isEmptyRichText(content))}
                     submitShortcut={() => void submit()}
-                    mentions={{ members, candidates: audience.filter((member) => !member.suspended), privatePage: false }}
+                    mentions={{ members, candidates: audience.filter(isPickable), privatePage: false }}
                     sideMenu={false}
                     ariaLabel="New task description"
                   />
@@ -432,7 +433,7 @@ export function NewTaskDialog({ defaults = {}, initialTitle = '', initialDescrip
               label="Assignees"
               placeholder="Assign to…"
               emptyText="No people match"
-              options={audience.map(personOption)}
+              options={audience.filter((member) => !member.unavailable).map(personOption)}
               selected={draft.assigneeIds}
               onSelect={(id) => setDraft((current) => ({ ...current, assigneeIds: current.assigneeIds.includes(id) ? current.assigneeIds.filter((item) => item !== id) : [...current.assigneeIds, id] }))}
               trigger={

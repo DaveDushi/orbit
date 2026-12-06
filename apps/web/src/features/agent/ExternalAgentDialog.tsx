@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { type AgentProfile, type AgentPushFormat, type ExternalAgentScope, type IssuedAgentToken } from '@orbit/api/agent'
+import { agentAccessDraft, agentAccessInput, type AgentProfile, type AgentPushFormat, type ExternalAgentScope, type IssuedAgentToken } from '@orbit/api/agent'
 import { mcpSetup } from '@orbit/api/mcp'
 import { ApiProblem } from '@orbit/api/problem'
 import { CopyCodeButton } from '@/components/common/CopyCodeButton'
@@ -14,12 +14,14 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { useCurrentUser } from '@/features/auth/api'
 import { useOAuthGrants } from '@/features/auth/oauth'
 import { useConversations } from '@/features/chat/api/queries'
 import { avatarImage } from '@/features/profile/avatarImage'
 import { useProjects } from '@/features/tasks/api/projects'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useAgentProfiles, useAgentPushSecret, useCreateAgentToken, useRevokeAgentCredential, useSaveExternalAgent } from './api'
+import { AgentAccessFields } from './AgentAccessFields'
 import { deliveryLabel, lastSeenLabel, PUSH_STATE_LABELS, SCOPE_ROWS } from './externalAgent'
 
 const DAYS = [30, 90, 365] as const
@@ -50,6 +52,8 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
   const [pushUrl, setPushUrl] = useState(card?.push_url ?? '')
   const [pushFormat, setPushFormat] = useState<AgentPushFormat>(card?.push_format ?? 'orbit')
   const [pushSecret, setPushSecret] = useState('')
+  const me = useCurrentUser().data?.id
+  const [access, setAccess] = useState(() => agentAccessDraft(agent, me))
   const [avatar, setAvatar] = useState<{ blob: Blob; url: string } | null | undefined>(undefined)
   const avatarUrl = avatar === undefined ? agent?.avatar_url : (avatar?.url ?? null)
   const toggle = <T,>(list: T[], item: T, on: boolean) => (on ? [...list, item] : list.filter((own) => own !== item))
@@ -78,7 +82,7 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
     save.mutate(
       {
         id: agent?.id ?? null,
-        input: { name: name.trim(), channel_ids: channelIds, project_ids: projectIds, scopes: scopes.filter((scope) => scope !== 'tasks:read'), allow_dms: allowDms, push_url: pushUrl.trim(), push_format: pushFormat, push_secret: pushSecret.trim() },
+        input: { name: name.trim(), channel_ids: channelIds, project_ids: projectIds, scopes: scopes.filter((scope) => scope !== 'tasks:read'), allow_dms: allowDms, push_url: pushUrl.trim(), push_format: pushFormat, push_secret: pushSecret.trim(), ...agentAccessInput(access.selectedOnly, access.userIds) },
         avatar: avatar === undefined ? undefined : (avatar?.blob ?? null),
       },
       {
@@ -150,6 +154,7 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
           )}
           <p className="text-xs text-muted-foreground">Its tasks, and the docs of their teamspaces. A private project also needs the agent on the project's member list.</p>
         </fieldset>
+        <AgentAccessFields value={access} onChange={setAccess} />
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-foreground">Permissions</legend>
           {SCOPE_ROWS.map((row) => (
@@ -195,7 +200,7 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
       </form>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" />}>{agent ? 'Close' : 'Cancel'}</DialogClose>
-        <Button type="submit" form="external-agent-form" disabled={save.isPending || name.trim().length < 2}>{save.isPending ? 'Saving…' : agent ? 'Save' : 'Create agent'}</Button>
+        <Button type="submit" form="external-agent-form" disabled={save.isPending || name.trim().length < 2 || (access.selectedOnly && access.userIds.length === 0)}>{save.isPending ? 'Saving…' : agent ? 'Save' : 'Create agent'}</Button>
       </DialogFooter>
     </Modal>
   )

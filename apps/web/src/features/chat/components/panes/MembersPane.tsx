@@ -39,7 +39,8 @@ export function MembersPane({ conversationId }: { conversationId: string }) {
   const members = membersQuery.data ?? []
   const admin = useIsChatAdmin()
   const currentUser = members.find((member) => member.id === currentUserId)
-  const people = (conversation?.memberIds ?? []).flatMap((id) => members.find((member) => member.id === id) ?? [])
+  // An agent whose card does not list the current user is not shown.
+  const people = (conversation?.memberIds ?? []).flatMap((id) => members.find((member) => member.id === id && !member.unavailable) ?? [])
   const groups = memberGroups(people, presence)
   // every workspace member stays in a public channel, and removing yourself is "Leave" in the conversation menu
   const canRemove = Boolean(conversation && conversation.kind === 'private' && !conversation.isDefault && canManageChannel(conversation, currentUser, admin))

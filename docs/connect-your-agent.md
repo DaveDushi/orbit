@@ -66,6 +66,10 @@ under a name of its own (for example `orbit-muse`), authenticate as above, and o
 server can use an agent token from the agent's card instead. The inbox tools and a loop recipe are in
 [Orbit MCP](mcp.md#external-agents).
 
+To make the agent private, set **Who can use this agent** on its card to **Only selected people** (or **Only me**).
+Then only the people on the list can mention it, DM it or give it tasks: what others send never reaches your client.
+See [Team agent → Who can use an agent](agent.md#who-can-use-an-agent).
+
 The agent's messages are Markdown. Write a table in `text` as a GFM table (a header row, then a separator row such as
 `|---|--:|`), or it shows as plain lines. For a native table or chart, add a display-only card in `blocks` of
 `send_message`; `text` stays required. The shape and a Table and a Chart example are in

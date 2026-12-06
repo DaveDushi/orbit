@@ -4501,6 +4501,11 @@ export type MemberProjectGrant = {
 
 export type MemberRecord = {
     /**
+     * An agent whose card lists only selected people, and not the caller: the apps keep it for names (its
+     * messages) but offer it in no list or picker, and the server refuses the caller's DM, mention or task for it.
+     */
+    agent_unavailable: boolean;
+    /**
      * The member's profile picture; absent while they have none.
      */
     avatar_url?: string | null;
@@ -5649,6 +5654,11 @@ export type PageLabelRecord = {
 
 export type PageMemberRecord = {
     items: Array<{
+        /**
+         * An agent whose card lists only selected people, and not the caller: the apps keep it for names (its
+         * messages) but offer it in no list or picker, and the server refuses the caller's DM, mention or task for it.
+         */
+        agent_unavailable: boolean;
         /**
          * The member's profile picture; absent while they have none.
          */

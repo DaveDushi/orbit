@@ -36,7 +36,7 @@ import {
   updateRole,
 } from '@orbit/api/generated/sdk.gen'
 import { STORAGE_FILES_PAGE } from '@orbit/api/storage'
-import { memberHandle, visibleEmail } from '@orbit/api/members'
+import { isPlaceholderEmail, memberHandle, visibleEmail } from '@orbit/api/members'
 import type { AcceptBody, InvitationBody, MemberRecord, OptionalTaskProperty, ProjectGrantBody, RoleBody, RoleCreateBody, RoleUpdateBody, S3Body, WorkspaceBucketView, WorkspaceRecord } from '@orbit/api/generated/types.gen'
 import type { User } from './models'
 
@@ -83,6 +83,8 @@ export function memberFromRecord(member: MemberRecord): User {
     suspended: Boolean(member.suspended_at),
     customRole: member.custom_role ?? null,
     canHoldCustomRole: member.can_hold_custom_role,
+    agent: isPlaceholderEmail(member.email),
+    unavailable: Boolean(member.agent_unavailable),
   }
 }
 

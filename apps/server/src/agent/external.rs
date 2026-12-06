@@ -37,7 +37,7 @@ use sqlx::AnyConnection;
 
 use super::profiles::{
     LiveAgent, MAX_AGENTS, RequestIdExtension, SaveError, invalid, load_live, manager, name_taken,
-    not_found, one, save_failure, set_channels, unavailable,
+    not_found, one, save_failure, set_access, set_channels, unavailable,
 };
 use super::settings::checked_name;
 use super::{AgentState, external_files};
@@ -101,6 +101,9 @@ pub(super) struct ExternalBody {
     push_format: Option<String>,
     /// A signing secret the receiver made (LogicPair's), replacing the stored one; empty leaves it.
     push_secret: Option<String>,
+    /// Who can use it, as on an internal agent's card (`profiles::set_access`).
+    selected_users_only: Option<bool>,
+    user_ids: Option<Vec<Id>>,
 }
 
 #[derive(Deserialize)]
@@ -378,6 +381,18 @@ async fn create_external(
             push_secret.as_deref(),
         )
         .await?;
+        let users = body
+            .user_ids
+            .clone()
+            .unwrap_or_else(|| vec![actor.user_id]);
+        set_access(
+            &mut tx,
+            workspace_id,
+            profile_id,
+            body.selected_users_only,
+            Some(&users),
+        )
+        .await?;
         audit::record(
             &mut tx,
             workspace_id,
@@ -389,7 +404,8 @@ async fn create_external(
             &request,
             json!({ "name": name, "kind": "external", "scopes": scopes, "channels": channels.len(), "projects": projects.len(),
                 "push": push_url.as_ref().is_some_and(Option::is_some), "push_format": push_format,
-                "push_secret_set": push_secret.is_some() }),
+                "push_secret_set": push_secret.is_some(),
+                "selected_users_only": body.selected_users_only.unwrap_or(false), "users": users.len() }),
             now,
         )
         .await?;
@@ -398,7 +414,15 @@ async fn create_external(
     }
     .await
     .map_err(|error| save_failure(error, &uri, &request_id))?;
-    one(&state, workspace_id, created, &uri, &request_id).await
+    one(
+        &state,
+        workspace_id,
+        actor.user_id,
+        created,
+        &uri,
+        &request_id,
+    )
+    .await
 }
 
 /// The live external agent `agent_id` of the workspace, in a write transaction.
@@ -498,6 +522,14 @@ async fn update_external(
             push_secret.as_deref(),
         )
         .await?;
+        set_access(
+            &mut tx,
+            workspace_id,
+            agent_id,
+            body.selected_users_only,
+            body.user_ids.as_deref(),
+        )
+        .await?;
         audit::record(
             &mut tx,
             workspace_id,
@@ -511,7 +543,8 @@ async fn update_external(
                 "channels": body.channel_ids.as_ref().map(Vec::len), "projects": body.project_ids.as_ref().map(Vec::len),
                 // Never the URL itself: its path can be a credential.
                 "push": push_url.as_ref().map(Option::is_some), "push_format": push_format,
-                "push_secret_set": push_secret.is_some() }),
+                "push_secret_set": push_secret.is_some(),
+                "selected_users_only": body.selected_users_only, "users": body.user_ids.as_ref().map(Vec::len) }),
             now,
         )
         .await?;
@@ -520,7 +553,15 @@ async fn update_external(
     }
     .await
     .map_err(|error| save_failure(error, &uri, &request_id))?;
-    one(&state, workspace_id, agent_id, &uri, &request_id).await
+    one(
+        &state,
+        workspace_id,
+        actor.user_id,
+        agent_id,
+        &uri,
+        &request_id,
+    )
+    .await
 }
 
 fn hash(secret: &str) -> Vec<u8> {

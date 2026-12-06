@@ -31,4 +31,12 @@ export interface User {
   customRole?: { id: string; name: string } | null
   /** An active ordinary member, not an agent: may hold a custom role and project access. */
   canHoldCustomRole?: boolean
+  /** An agent's bot user (its address is a placeholder). */
+  agent?: boolean
+  /** An agent whose card lists only selected people, not the current user: kept for names, offered in no list or picker. */
+  unavailable?: boolean
 }
+
+/** Whether a member may be offered in a list or picker (mentions, assignees, new DM): not suspended, and not an agent the
+ * current user may not use. */
+export const isPickable = (member: Pick<User, 'suspended' | 'unavailable'>) => !member.suspended && !member.unavailable

@@ -159,11 +159,12 @@ export function EstimateChoices({ value, onSelect }: { value: number | null; onS
   )
 }
 
-/** The workspace members with a check each: every tap changes the assignees and the sheet stays open. */
+/** The workspace members with a check each: every tap changes the assignees and the sheet stays open. An agent you may not
+ * use shows only while it is assigned (to take it off). */
 export function PeopleChoices({ people, value, onChange }: { people: readonly Person[]; value: readonly string[]; onChange: (ids: string[]) => void }) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
-  const shown = people.filter((person) => !needle || person.name.toLowerCase().includes(needle))
+  const shown = people.filter((person) => (!person.unavailable || value.includes(person.id)) && (!needle || person.name.toLowerCase().includes(needle)))
   return (
     <>
       <SheetSearch value={query} onChange={setQuery} placeholder="Change assignees…" />

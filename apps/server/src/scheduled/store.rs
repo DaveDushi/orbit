@@ -438,20 +438,30 @@ pub struct Preview<T> {
     pub input: T,
 }
 
-/// The agent of a routine: the default agent, or a live custom agent of the workspace.
+/// The agent of a routine: the default agent, or a live custom agent of the workspace that
+/// `user_id` may use (`agent::profiles::may_use`; another answers like an unknown agent).
 async fn routine_agent(
     conn: &mut AnyConnection,
     workspace_id: Id,
     wanted: Option<Id>,
+    user_id: Id,
 ) -> Result<Id, ScheduledError> {
     let donna = bot_user_id(conn).await?;
     match wanted {
         None => donna.ok_or(ScheduledError::AgentOff),
         Some(agent) if Some(agent) == donna => Ok(agent),
-        Some(agent) => crate::agent::profiles::live_agent(conn, workspace_id, agent)
-            .await?
-            .map(|profile| profile.user_id)
-            .ok_or(ScheduledError::Invalid("Pick an agent of this workspace.")),
+        Some(agent) => {
+            let unknown = ScheduledError::Invalid("Pick an agent of this workspace.");
+            let Some(profile) =
+                crate::agent::profiles::live_agent(conn, workspace_id, agent).await?
+            else {
+                return Err(unknown);
+            };
+            if !crate::agent::profiles::may_use(conn, profile.user_id, user_id).await? {
+                return Err(unknown);
+            }
+            Ok(profile.user_id)
+        }
     }
 }
 
@@ -539,7 +549,7 @@ async fn change_routine(
         None => current.status == "active",
     };
     let agent: Id = match change.agent_user_id {
-        Some(wanted) => routine_agent(&mut *conn, workspace_id, Some(wanted)).await?,
+        Some(wanted) => routine_agent(&mut *conn, workspace_id, Some(wanted), user_id).await?,
         None => current
             .agent_user_id
             .parse()
@@ -670,7 +680,7 @@ impl Store {
                 Some(own) => own,
                 None => input.agent_user_id,
             };
-            routine_agent(&mut conn, workspace_id, wanted).await?
+            routine_agent(&mut conn, workspace_id, wanted, user_id).await?
         };
         let conversation_id = match input.conversation_id {
             Some(id) => id,
@@ -759,7 +769,7 @@ impl Store {
         let prompt = clean_prompt(&input.prompt)?;
         let mut conn = self.database.pool().acquire().await?;
         member(&mut conn, workspace_id, user_id).await?;
-        let agent = routine_agent(&mut conn, workspace_id, session_agent).await?;
+        let agent = routine_agent(&mut conn, workspace_id, session_agent, user_id).await?;
         let zone = match input.time_zone.filter(|zone| !zone.trim().is_empty()) {
             Some(zone) => zone.trim().to_owned(),
             None => profile_zone(&mut conn, user_id).await?,
@@ -1480,6 +1490,11 @@ pub(super) async fn routine_problem(
             {
                 return Ok(Some(
                     "Paused: its agent may no longer post in the channel it posts to.",
+                ));
+            }
+            if !crate::agent::profiles::may_use(conn, agent, creator).await? {
+                return Ok(Some(
+                    "Paused: its creator is no longer on its agent's list of people.",
                 ));
             }
         }

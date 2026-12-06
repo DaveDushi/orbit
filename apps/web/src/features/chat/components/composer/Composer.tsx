@@ -20,6 +20,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useCustomStickers } from '@/features/workspaces/customStickers'
 import { useIsGuest } from '@/features/workspaces/permissions'
+import { isPickable } from '@/features/workspaces/models'
 import { useScheduleMessage } from '@/features/scheduled/api'
 import { problemDetail } from '@/features/scheduled/problem'
 import { whenLabel } from '@/features/scheduled/times'
@@ -122,7 +123,7 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
 
   // People who can be mentioned here: everybody in a public channel, the members of a private channel or a DM.
   const candidates = people.members.filter(
-    (member) => !member.suspended && (conversation.kind === 'public' || conversation.memberIds.includes(member.id)),
+    (member) => isPickable(member) && (conversation.kind === 'public' || conversation.memberIds.includes(member.id)),
   )
   const everyone = inThread
     ? []

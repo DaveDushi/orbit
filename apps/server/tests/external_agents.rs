@@ -3013,3 +3013,69 @@ async fn agent_files_go_both_ways_within_the_card() {
         StatusCode::UNAUTHORIZED
     );
 }
+
+#[tokio::test]
+async fn a_private_external_agent_gets_events_only_from_people_on_its_list() {
+    let fixture = Fixture::new().await;
+    let mia = fixture.add_person("Mia", "member").await;
+    let channel = fixture.channel("ops", "public").await;
+    fixture
+        .chat(
+            &mia,
+            "POST",
+            &format!("/conversations/{channel}/join"),
+            None,
+        )
+        .await;
+    // Created as "Only selected people" without a list: its creator alone.
+    let shmulik = fixture
+        .create_external(
+            json!({ "name": "Shmulik", "channel_ids": [channel], "selected_users_only": true }),
+        )
+        .await;
+    assert_eq!(shmulik["selected_users_only"], true);
+    assert_eq!(shmulik["user_ids"], json!([fixture.owner.id.to_string()]));
+    let token = fixture.token(&shmulik).await;
+    let bot = shmulik["user_id"].as_str().unwrap();
+
+    // Mia's mention and DM: no event, no input row (so no push either).
+    fixture
+        .send(&mia, &channel, &format!("<@{bot}> summarize this"))
+        .await;
+    let (status, _) = fixture
+        .api(
+            &mia,
+            "POST",
+            "/chat/dms",
+            Some(json!({ "user_ids": [bot] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(fixture.wait(&token, 0, &[]).await.is_empty());
+    assert_eq!(
+        fixture
+            .count(
+                "SELECT COUNT(*) FROM agent_inputs WHERE agent_user_id = $1",
+                bot
+            )
+            .await,
+        0
+    );
+
+    // Once she is on the list, her mention is an event.
+    let (status, saved) = fixture
+        .api(
+            &fixture.owner,
+            "PATCH",
+            &format!("/agents/{}/external", shmulik["id"].as_str().unwrap()),
+            Some(json!({ "user_ids": [fixture.owner.id.to_string(), mia.id.to_string()] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    fixture
+        .send(&mia, &channel, &format!("<@{bot}> now?"))
+        .await;
+    let events = fixture.wait(&token, 0, &[]).await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["author_id"], mia.id.to_string());
+}

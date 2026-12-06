@@ -82,6 +82,18 @@ async fn is_live_agent(
     Ok(live_agents(conn, workspace_id).await?.contains(&agent))
 }
 
+/// The live agents that `driver` may use: the default agent's bot and the custom agents not
+/// deleted whose card lets them (`profiles::may_use`).
+async fn usable_agents(
+    conn: &mut AnyConnection,
+    workspace_id: Id,
+    driver: Id,
+) -> Result<Vec<Id>, sqlx::Error> {
+    let donna = super::inputs::bot_user_id(conn).await?;
+    let custom = super::profiles::usable_agents(conn, workspace_id, driver).await?;
+    Ok(donna.into_iter().chain(custom).collect())
+}
+
 /// The workspace's live agents: the default agent's bot and the custom agents not deleted.
 async fn live_agents(conn: &mut AnyConnection, workspace_id: Id) -> Result<Vec<Id>, sqlx::Error> {
     let donna = super::inputs::bot_user_id(conn).await?;
@@ -209,7 +221,7 @@ pub(crate) async fn assigned(
     if added.is_empty() {
         return Ok(());
     }
-    let live = live_agents(conn, workspace_id).await?;
+    let live = usable_agents(conn, workspace_id, actor).await?;
     if !added.iter().any(|id| live.contains(id)) {
         return Ok(());
     }
@@ -249,7 +261,7 @@ pub(crate) async fn commented(
     if automated {
         return Ok(());
     }
-    let live = live_agents(conn, workspace_id).await?;
+    let live = usable_agents(conn, workspace_id, author).await?;
     let assignees: Vec<Id> =
         sqlx::query_scalar::<_, String>("SELECT user_id FROM task_assignees WHERE task_id = $1")
             .bind(task_id.to_string())
@@ -567,6 +579,11 @@ async fn problem(
     if !user_sees_task(&mut *conn, task_id, driver).await? {
         return Ok(Some(
             "the person who started it cannot see the task any more",
+        ));
+    }
+    if !super::profiles::may_use(conn, agent, driver).await? {
+        return Ok(Some(
+            "the person who started it may no longer use this agent",
         ));
     }
     Ok(None)
