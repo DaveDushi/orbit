@@ -14,11 +14,10 @@ import (
 )
 
 func (h *routes) registerUsers(r *httpx.Router) {
+	// Fork: no release check (it would compare the fork's version with upstream's releases) and no alert list
+	// (the fork's Admin has none).
 	r.Handle("GET /api/v1/admin/users", h.listUsers)
 	r.Handle("GET /api/v1/admin/users/summary", h.userSummary)
-	r.Handle("GET /api/v1/admin/update", h.updateStatus)
-	r.Handle("GET /api/v1/admin/alerts", h.listAlerts)
-	r.Handle("POST /api/v1/admin/alerts/{kind}/dismiss", h.dismissAlert)
 	r.Handle("POST /api/v1/admin/users/{user_id}/suspension", h.setSuspension)
 	r.Handle("POST /api/v1/admin/users/{user_id}/recovery-link", h.createRecoveryLink)
 	r.Handle("POST /api/v1/admin/users/{user_id}/two-factor/reset", h.resetTwoFactor)

@@ -143,14 +143,15 @@ func TestOriginPolicy(t *testing.T) {
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Origin", testOrigin + "/"}}, false},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Origin", testOrigin}, {"Origin", testOrigin}}, false},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Origin", "https://evil.example"}}, false},
-		{"POST", "/api/v1/mail/inbound/postshiba/x", nil, true},
+		{"POST", "/api/v1/mail/inbound/postshiba/x", nil, false}, // Fork: no mail webhooks
+		{"POST", "/api/v1/hooks/support/m/secret", nil, true},    // Fork: support email hook
 		{"POST", "/api/v1/hooks/chat/a/b", nil, true},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Authorization", "Bearer secret"}}, true},
 		{"GET", "/api/v1/live", [][2]string{{"Authorization", "bearer secret"}, {"Upgrade", "websocket"}}, true},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Authorization", "Bearer s"}, {"Cookie", "a=b"}}, false},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Authorization", "Basic abc"}}, false},
 		{"POST", "/api/v1/auth/login", nil, true},
-		{"POST", "/api/v1/auth/providers/google/start", nil, true},
+		{"POST", "/api/v1/auth/providers/google/start", nil, false}, // Fork: no provider sign-in
 		{"POST", "/api/v1/auth/providers/Google/start", nil, false},
 		{"POST", "/api/v1/auth/login", [][2]string{{"Cookie", "s=1"}}, false},
 		{"POST", "/api/v1/auth/recovery/request", nil, false},
@@ -165,7 +166,7 @@ func TestOriginPolicy(t *testing.T) {
 		for _, header := range tc.headers {
 			r.Header.Add(header[0], header[1])
 		}
-		if got := policy.permits(r.Method, rawPath(r), r.URL.RawQuery, r.Header); got != tc.want {
+		if got := policy.permits(r.Method, rawPath(r), r.URL.RawQuery, r.Host, r.Header); got != tc.want {
 			t.Errorf("%s %s %v: %v", tc.method, tc.target, tc.headers, got)
 		}
 	}
@@ -373,8 +374,9 @@ func TestHandlerHeadersAndFrameSources(t *testing.T) {
 		}))
 	recorder := serve(t, handler, httptest.NewRequest("GET", "/doc", nil))
 	csp := recorder.Header().Get("Content-Security-Policy")
+	// Fork: no extra frame sources (no mail view, no custom pages).
 	if !strings.Contains(csp, "script-src 'self' 'sha256-abc'; ") ||
-		!strings.Contains(csp, "frame-src 'self' https://mail.orbit.test https://grafana.example.com blob: ") ||
+		!strings.Contains(csp, "frame-src 'self' https://www.youtube-nocookie.com; ") || strings.Contains(csp, "grafana") ||
 		strings.Contains(csp, "bad.example") || recorder.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("csp %q", csp)
 	}

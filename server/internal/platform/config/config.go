@@ -111,13 +111,15 @@ type Config struct {
 	FCM *FCMConfig
 	// Instance settings from the environment: each one replaces the value saved in Admin.
 	Instance InstanceConfig
-	// ORBIT_UPDATE_CHECK=false.
+	// ORBIT_UPDATE_CHECK=false. Fork: true unless ORBIT_UPDATE_CHECK=true (upstream's release check would compare
+	// the fork's version with upstream's releases).
 	NoUpdateCheck bool
 }
 
 // Default is the configuration before the environment is applied.
 func Default() Config {
 	return Config{
+		NoUpdateCheck: true, // Fork: the release check is off unless ORBIT_UPDATE_CHECK=true.
 		HTTP: HTTPConfig{
 			Bind:         netip.MustParseAddr("127.0.0.1"),
 			Port:         8080,

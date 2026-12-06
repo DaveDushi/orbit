@@ -232,6 +232,9 @@ func Build(ctx context.Context, cfg config.Config, options Options) (*App, error
 		CSPFrameSources:    frameSources,
 		// The billing guard (D1) wraps the router here (Mount.Wrap), inside the platform layer.
 		RequireSecureTransport: cfg.Environment == config.EnvironmentProduction,
+		// Fork: the app host's rules and the bucket origins in the CSP (Drive's presigned URLs).
+		AppOrigin:  cfg.HTTP.AppOrigin(),
+		CSPBuckets: storage.Storage().CSPOrigins,
 	}, mount.wrap(router))
 	a.metrics = &httpx.Metrics{}
 	a.handler = a.metrics.Instrument(router.WithAllow(platform))

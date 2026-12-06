@@ -46,3 +46,15 @@ func TestForkSettings(t *testing.T) {
 		}
 	}
 }
+
+// Fork: upstream's release check is off unless ORBIT_UPDATE_CHECK=true.
+func TestForkUpdateCheckIsOffByDefault(t *testing.T) {
+	config, err := FromEnvironment(production(map[string]string{}))
+	if err != nil || !config.NoUpdateCheck {
+		t.Fatal(err, config.NoUpdateCheck)
+	}
+	config, err = FromEnvironment(production(map[string]string{"ORBIT_UPDATE_CHECK": "true"}))
+	if err != nil || config.NoUpdateCheck {
+		t.Fatal(err, config.NoUpdateCheck)
+	}
+}

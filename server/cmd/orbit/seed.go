@@ -9,11 +9,8 @@ import (
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/github"
 	"github.com/coollabsio/orbit/server/internal/identity"
-	"github.com/coollabsio/orbit/server/internal/mailintake"
-	"github.com/coollabsio/orbit/server/internal/mailstore"
 	"github.com/coollabsio/orbit/server/internal/platform/config"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
-	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 	"github.com/coollabsio/orbit/server/internal/tasks"
@@ -21,7 +18,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/workspaces"
 )
 
-// The development seed: two users, a workspace with a task, chat, mail
+// The development seed: two users, a workspace with a task, chat (Fork: no mail)
 // and the GitHub demo. Safe to run again: it adds what is missing.
 
 const (
@@ -128,14 +125,7 @@ func installSeedData(ctx context.Context, database *db.Database, cfg config.Conf
 	if err := seedChat(ctx, database, workspaceID, userID, memberID); err != nil {
 		return "", err
 	}
-	if cfg.AppKey != nil {
-		uploads := files.NewUploadService(database, files.NewLocalBlobStore(cfg.Data.Attachments),
-			files.NewAttachmentMutationCoordinator(), files.DefaultUploadLimits())
-		store := mailstore.NewStore(database, uploads, *cfg.AppKey)
-		if err := mailintake.SeedMail(ctx, database, store, workspaceID, userID, memberID); err != nil {
-			return "", fmt.Errorf("mail seed: %w", err)
-		}
-	}
+	// Fork: no sample mailboxes (mail is off in the fork).
 	// Development mail goes to the local Mailpit (AGENTS.md), unless a mail server is set already.
 	if _, err := database.Pool().ExecContext(ctx, "UPDATE instance_settings SET smtp_host = $1, smtp_port = $2, "+
 		"smtp_security = 'none', smtp_from_address = $3, updated_at = $4 WHERE id = 1 AND smtp_host IS NULL",
@@ -172,11 +162,6 @@ func installSeedData(ctx context.Context, database *db.Database, cfg config.Conf
 	}
 	output := "development seed data installed\nusers: test@example.com, member@example.com\npassword: password\n" +
 		"registration: open\nmail: Mailpit at 127.0.0.1:11025 unless a mail server is set"
-	if cfg.AppKey != nil {
-		output += fmt.Sprintf("\nmailboxes: dev@, member@ and support@%s (sample mail in each)", mailintake.SeedDomain)
-	} else {
-		output += "\nmailboxes: skipped, they need ORBIT_APP_KEY"
-	}
 	if github.DemoEnabled() {
 		if cfg.AppKey == nil {
 			output += "\ngithub: demo skipped, it needs ORBIT_APP_KEY"

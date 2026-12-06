@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/platform/config"
@@ -39,6 +40,12 @@ type PlatformOptions struct {
 	// Origins the app may frame (the mail content origin).
 	CSPFrameSources        []string
 	RequireSecureTransport bool
+	// Fork: the phone app's public origin (ORBIT_PUBLIC_APP_URL), "" for none: its sign-in page may post the
+	// password, and requests on its host get no cookie except on /oauth/authorize.
+	AppOrigin string
+	// Fork: the object storage origins pages may fetch from (Drive's presigned URLs), read on each response;
+	// nil for none.
+	CSPBuckets func() []string
 }
 
 // acmeChallengePrefix: HTTP-01 challenge answers are served without HTTPS in production (RFC 8555 §8.3).
@@ -70,13 +77,16 @@ func Platform(opts PlatformOptions, next http.Handler) http.Handler {
 	if rateLimits == (config.RateLimitConfig{}) {
 		rateLimits = config.Default().RateLimits
 	}
+	policy := originPolicy{allowedOrigin: opts.PublicOrigin, allowAnyHTTPOrigin: opts.AllowAnyHTTPOrigin,
+		trustedProxies: opts.TrustedProxies}
+	policy.withAppOrigin(opts.AppOrigin) // Fork
 	return &platform{
-		next: next,
-		policy: originPolicy{allowedOrigin: opts.PublicOrigin, allowAnyHTTPOrigin: opts.AllowAnyHTTPOrigin,
-			trustedProxies: opts.TrustedProxies},
-		limits:         limits,
-		contractID:     opts.ContractID,
-		csp:            cspSources{scriptHash: opts.CSPScriptHash, frameSources: opts.CSPFrameSources},
+		next:       next,
+		policy:     policy,
+		limits:     limits,
+		contractID: opts.ContractID,
+		csp: cspSources{scriptHash: opts.CSPScriptHash, frameSources: opts.CSPFrameSources,
+			buckets: opts.CSPBuckets},
 		rateLimiter:    newRateLimiter(rateLimits, opts.SessionCookie, opts.Database),
 		secureRequired: opts.RequireSecureTransport,
 	}
@@ -96,7 +106,7 @@ func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"Production requests must arrive through the configured HTTPS proxy boundary.", path, requestID), false, "")
 		return
 	}
-	if !p.policy.permits(r.Method, path, r.URL.RawQuery, r.Header) {
+	if !p.policy.permits(r.Method, path, r.URL.RawQuery, r.Host, r.Header) {
 		p.refuse(w, NewProblem(http.StatusForbidden, "origin_forbidden", "Forbidden origin",
 			"The request origin is not allowed.", path, requestID), secure, "")
 		return
@@ -122,7 +132,9 @@ func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	info := &RequestInfo{RequestID: requestID, ClientIP: inspected.clientIP, Secure: secure}
-	pw := &platformWriter{w: w, p: p, info: info, instance: path, header: make(http.Header)}
+	// Fork: logs get the path with secret segments redacted (log_path.rs).
+	loggedPath := redactPath(path)
+	pw := &platformWriter{w: w, p: p, info: info, instance: path, loggedPath: loggedPath, header: make(http.Header)}
 	if charge != nil {
 		pw.charge = charge
 		pw.chargeContext = context.WithoutCancel(r.Context())
@@ -147,15 +159,18 @@ func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if inner.Body != nil && inner.Body != http.NoBody {
 		// The body stays lazy, so route authentication runs before an upload is read.
 		inner.Body = http.MaxBytesReader(w, inner.Body, p.limits.bodyLimit(r, path))
+		// Fork: remember a body over the limit, so a handler that maps every read error to a 500 (such as the
+		// MCP transport) still answers 413.
+		inner.Body = &tooLargeBody{ReadCloser: inner.Body, flag: &pw.bodyTooLarge}
 	}
-	inner.Header = stripForwardingHeaders(r.Header)
+	inner.Header = p.policy.stripAppHostCookies(path, r.Host, stripForwardingHeaders(r.Header)) // Fork
 
-	slog.Debug("http request", "request_id", requestID, "method", r.Method, "path", path)
+	slog.Debug("http request", "request_id", requestID, "method", r.Method, "path", loggedPath)
 	p.next.ServeHTTP(pw, inner)
 	pw.finish()
 
 	status, timedOut := pw.result()
-	if timedOut || status < 500 {
+	if timedOut || status < 500 || pw.replacedTooLarge {
 		return
 	}
 	cause := info.Cause
@@ -168,7 +183,7 @@ func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		level = slog.LevelError
 	}
 	slog.Log(context.Background(), level, "http request failed", "request_id", requestID, "method", r.Method,
-		"path", path, "status", status, "cause", cause)
+		"path", loggedPath, "status", status, "cause", cause)
 }
 
 // peerOf is the connection's peer address, canonical (a dual-stack listener gives IPv4 peers as ::ffff:a.b.c.d).
@@ -225,6 +240,10 @@ type platformWriter struct {
 	p        *platform
 	info     *RequestInfo
 	instance string
+	// Fork: the path for logs (redactPath), and whether the handler read a body over the limit.
+	loggedPath       string
+	bodyTooLarge     atomic.Bool
+	replacedTooLarge bool
 
 	charge        *workspaceCharge
 	chargeContext context.Context
@@ -256,6 +275,14 @@ func (pw *platformWriter) WriteHeader(status int) {
 // start sends the handler's status and headers; mu is held. It reports whether the workspace is to be charged.
 func (pw *platformWriter) start(status int) bool {
 	pw.status = status
+	// Fork: a body over the limit fails inside the handler as a 500; it is the client's 413, not a failure.
+	if status == http.StatusInternalServerError && pw.bodyTooLarge.Load() {
+		pw.state, pw.status, pw.replacedTooLarge = stateReplaced, http.StatusRequestEntityTooLarge, true
+		pw.p.writeProblem(pw.w, NewProblem(http.StatusRequestEntityTooLarge, "request_too_large",
+			"Request too large", "The request exceeds the configured limit.", pw.instance, pw.info.RequestID),
+			pw.info.Secure)
+		return false
+	}
 	if status == http.StatusInternalServerError {
 		pw.state = stateReplaced
 		pw.p.writeProblem(pw.w, InternalProblem(pw.instance, pw.info.RequestID), pw.info.Secure)
@@ -363,7 +390,7 @@ func (pw *platformWriter) timeOut(method string, timeout time.Duration) bool {
 		return false
 	}
 	pw.state = stateTimedOut
-	slog.Warn("request timed out", "request_id", pw.info.RequestID, "method", method, "path", pw.instance,
+	slog.Warn("request timed out", "request_id", pw.info.RequestID, "method", method, "path", pw.loggedPath,
 		"timeout", timeout)
 	pw.p.writeProblem(pw.w, NewProblem(http.StatusRequestTimeout, "request_timeout", "Request timed out",
 		"The request took too long. Try again.", pw.instance, pw.info.RequestID), pw.info.Secure)
@@ -388,4 +415,19 @@ func (pw *platformWriter) result() (int, bool) {
 	pw.mu.Lock()
 	defer pw.mu.Unlock()
 	return pw.status, pw.state == stateTimedOut
+}
+
+// tooLargeBody records that the body went over its limit (Fork).
+type tooLargeBody struct {
+	io.ReadCloser
+	flag *atomic.Bool
+}
+
+func (b *tooLargeBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		b.flag.Store(true)
+	}
+	return n, err
 }
