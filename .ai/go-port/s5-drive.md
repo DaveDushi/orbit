@@ -27,6 +27,7 @@ previews job, wellrox import, CLI `drive`) not started.
   `s5`, path style) + known session tokens (owner, member, guest, outsider) + one Drive file row; prints the replay
   vars (workspace, conversations, tokens). App key in `/tmp/s5/appkey`; replay env:
   `ORBIT_APP_KEY=$(cat /tmp/s5/appkey) ORBIT_ENV=development … --env-port 0`.
+- RustFS container `s5-rustfs` removed after run 1: recreate it with the two commands in the prep header.
 - `s5-drive-scenarios.py` writes `s5-drive-core.json` (125 steps), `s5-drive-shares.json` (59), `s5-drive-pages.json` (65).
 - `s5-drive-e2e.py`: bytes through presigned URLs (single PUT, 3-part multipart of 32 MiB, downloads, thumbnail,
   video/sheet previews queued, share download, purge deletes the object), A and B on copies of the base.
@@ -68,6 +69,9 @@ to the top level under a free name, purge needs trashed + `drive.purge`, deletio
 - **S4** (chat): `ChatFileRecord` (`chat/types.go`) needs the fork fields `DriveNodeID *id.ID json:"drive_node_id"`
   and `Preview *previews.FilePreview json:"preview"` (both always present, null when empty). S5 then fills them in
   `chat/files.go` and adds `chat_drive_files`.
+- **S4** (chat): deleting a DM for good must purge its Drive folders in the same transaction:
+  `drive.PurgeChatFolders(ctx, tx, workspaceID, conversationID, now)` (Rust `purge_chat_folders`), then
+  `DeleteObjectsLater` after the commit.
 - **S8** (MCP): (1) list the fork tools (`tools_fork.json`) with the `drive:read`/`drive:write` scopes
   (`drive.ToolScopes`); (2) in `calls.go` `result()`, pass a `driveToolResult` (`mcp/fork_s5_drive_tools.go`)
   through unchanged: Drive tools answer one text block in `<orbit-data>`, no `structuredContent`, as Rust.
