@@ -1,4 +1,0 @@
-GET /api/v1/workspaces/{workspace_id}/databases/{database_id}/schema
-PATCH /api/v1/workspaces/{workspace_id}/databases/{database_id}/agent-rows/{row_id}
-POST /api/v1/workspaces/{workspace_id}/databases/{database_id}/agent-rows
-POST /api/v1/workspaces/{workspace_id}/databases/{database_id}/query

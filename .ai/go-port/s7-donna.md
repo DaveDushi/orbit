@@ -1,0 +1,90 @@
+# S7 Donna — notes (branch `go-port-s7-donna`)
+
+Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/agent/*` (not `external*`, `presence`),
+`agent_scope.rs`, `database_routes/agent.rs`, `scheduled/*`.
+
+## Done (session 1, 2026-12-06)
+
+| Part | Go | Rust source | Tests |
+|---|---|---|---|
+| 4 database agent routes (`/schema`, `/query`, `/agent-rows`, `/agent-rows/{row_id}`) | `databases/routes_agent.go` (owned package); `openapi_pending_s7_donna.txt` empty | `database_routes/agent.rs` | `databases` package green SQLite + Postgres |
+| Config `ORBIT_AGENT_URL` + `ORBIT_AGENT_SECRET(_FILE)` (≥ 32 chars) | `agent/agent.go` `ConfigFromEnv` | `agent/mod.rs` | — |
+| Bot user (ensure, join workspaces + public channels; startup step when configured) | `agent/bot.go` | `bot.rs` | flow test |
+| Sidecar secret check (constant time) | `agent/agent.go` `sidecarOnly` | `routes.rs` | flow test |
+| Internal API: `GET inputs` (long poll ≤ 25 s, 250 ms steps; refusals answered by Orbit), `POST inputs/{id}/ack`, `PUT threads/{key}`, `POST messages`, `PATCH messages/{id}` (card), `POST sessions`, `PUT task-runs/{id}/comment`, `POST task-runs/{id}/stopped`, `GET workspaces/{id}/people`, credentials GET/PUT/DELETE/`invalid`, `POST sandbox/stops/{id}/done` | `agent/routes.go`, `inputs.go`, `sessions.go`, `credentials.go`, `task_runs.go`, `sandbox_stops.go` | `routes.rs`, `inputs.rs`, `sessions.rs`, `credentials.rs`, `task_runs.rs` | `flow_test.go` (both DBs) |
+| Person routes `GET /api/v1/agent`, `POST /api/v1/agent/chatgpt/login`, `DELETE /api/v1/agent/chatgpt` | `agent/routes.go` | `routes.rs` | flow test (status) |
+| Settings `GET/PUT /api/v1/admin/agent/model`, `GET/PUT /api/v1/workspaces/{id}/agent` (+ audit rows) | `agent/settings.go` | `settings.rs` | flow test (team), rule tests |
+| Scope layer of `orbit-agent.` sessions (cookie refusal, workspace rules, custom agent tools, dry run, sandbox call thread) | `agent/scope.go`, mounted with `Mount.Wrap`; request values in leaf package `agent/agentctx` | `scope.rs`, `profiles.rs` route_need | `rules_test.go` (all Rust cases) + flow test |
+| Input queue `record` (the chat send hook), pending inputs JSON (same fields/order as Rust), thread update | `agent/inputs.go` `RecordInput` → `chat.RecordAgentInput` | `inputs.rs` | flow test |
+| Task runs: queue on assign/comment, cancel on unassign/delete/project trash, start on poll, header DM post, comment write | `agent/task_runs.go`; hooks `hooks.AgentTask*` | `task_runs.rs` | needs S4 calls to run end to end |
+| Agent card: `ui` block checks (`check_ui`), edit with card, clicks (`QueueAgentAction`) and sent list (`SentAgentActions`) | `chat/fork_s7_agent.go`, `chat/fork_s7_cards.go` | `repositories/chat/ui.rs`, `interactions.rs` | flow test |
+| Job `agent.sign_in_notices` (handler + mail template) | `agent/notices.go`, `mailer/fork_s7_agent.go`, `app/mount_s7_agent.go` | `mcp_oauth.rs` send_notices, `mail.rs` | — |
+| Agent memory: `/agent-memory/{team|private}` list, note, wake, summaries (save, zoom, forget), memory delete; wake-view tree (`cover`, `due`, claims); `drop_private` hook | `agent/memory.go`, `agent/memory_routes.go`; `hooks.AgentDropPrivateMemory` | `memory.rs`, `memory_routes.rs` | `memory_test.go` (all Rust cases) + flow test (both DBs) |
+| Agent file upload `POST /api/internal/agent/files` | `agent/routes.go` + `chat.AgentChat.UploadAgentFile` | `routes.rs` upload_file | — |
+| Profile rules used everywhere: tool catalog (66), `route_need`, `may_use`, `usable_agents`, `allowed_in`, `unusable_agent_sql` | `agent/profiles_core.go`; hooks `AgentMayUse`, `AgentUnusableSQL` | `profiles.rs` (first half) | rule tests |
+
+## Checks run (2026-12-06)
+
+- `go test ./server/internal/agent/` (rules, memory tree, tool catalog = Rust `TOOL_CATALOG`, HTTP flow) green on
+  SQLite and Postgres; `databases` green on both; `app` (openapi + wiring) green; `go build ./server/...`, `go vet`
+  of the touched packages and `gofmt -l server` clean.
+- Live A/B smoke, fresh DBs, development, `ORBIT_AGENT_URL` set, no sidecar, no model: Go (`:4785`) and Rust
+  b1933fe (`/tmp/s8/rust-orbit`, `:4787`) give the same answers for `GET /api/internal/agent/inputs?wait=0` (bot
+  made at startup; same fields and values, Rust sorts keys), a wrong secret (401, same problem), `GET /api/v1/agent`
+  without a session (401) and an unknown `orbit-agent.` token (401 "The agent session is not valid.").
+- Not run yet: a recorded sidecar scenario (`diffh record`): it needs S4's `RecordAgentInput` call, else no person
+  message reaches the queue. `apps/agent` tests use a fake Orbit in Node, so they do not exercise Go; at the cutover
+  `apps/agent/test/profiles.test.ts` must read `server/internal/agent/profiles_core.go` instead of `profiles.rs`.
+
+## Needs from other areas
+
+### S4 (chat, tasks, workspaces) — exact call sites
+1. `chat/messages.go` `SendMessage`: after `insertMessage` + files, in the same tx:
+   `if err := RecordAgentInput(ctx, tx, AgentInput{WorkspaceID: workspaceID, ConversationID: conversationID,
+   IsDm: a.conversation.Kind == KindDm, Message: message, PageContext: <cleaned page context JSON or nil>,
+   TypedByPerson: input.TypedByPerson}); err != nil { return nil, err }`. `SendInput` needs the fork fields
+   `PageContext` (Rust `PageContext::cleaned`, title ≤ 200 chars, control chars → spaces) and `TypedByPerson`
+   (= the request has no agent token: `!agentctx.IsAgentToken(c.R.Header)` in `routes_messages.go`). Without this
+   call no person's message reaches the agent (the sidecar sees no inputs).
+2. `chat/routes_interactions.go` `clickAction`: before the integration path,
+   `queued, err := h.store.QueueAgentAction(ctx, ws, actor, messageID, body.BlockID, body.ActionID, body.Values)`
+   (body gets `values` map, optional); `queued` → `{"ok": true}`. Register
+   `GET …/chat/messages/{message_id}/actions` → `store.SentAgentActions` (line in `openapi_pending_s4_shared.txt`).
+3. `tasks`: in the assignee-change tx `hooks.AgentTaskAssigned(ctx, tx, ws, task, actor, added, removed,
+   automated, now)` (Rust `repositories/tasks.rs:2293`, `:4422`); in the comment tx `hooks.AgentTaskCommented`
+   (`:3742`); task delete `hooks.AgentTaskDeleted` (`:3190`); project to trash `hooks.AgentProjectDeleted` (`:1161`);
+   assigning an agent the person may not use answers like an unknown user: `hooks.AgentMayUse` (`:4990`).
+   `automated` = agent session (`agentctx.Of(ctx) != nil`) or service-account token.
+4. `chat/conversations.go` open DM: refuse an agent the actor may not use (`hooks.AgentMayUse`, Rust
+   `conversations.rs:500`); `chat/safety.go` and `workspaces` member lists: `hooks.AgentUnusableSQL("m.user_id",
+   actor)` (Rust `safety.rs:386`, `workspaces.rs:1040`); member removal: `hooks.AgentDropPrivateMemory` (memory
+   port, `workspaces.rs:2024`).
+5. Chat file download by an agent session: only images (`chat_routes/files.rs` uses `SessionAgent`): read
+   `agentctx.Of(ctx)`.
+
+### S2 (platform)
+1. `httpx/limits.go` `requestTimeout`: no timeout for paths ending `/agent-tools/call`, `/agent-integrations/*/test`
+   and `/agent-skills/install` (Rust `crates/platform/src/http/limits.rs:77-81`).
+2. `app/production.go` `schedules`: add `{"agent.sign_in_notices", 6 * time.Hour}` (Rust `app.rs:1257`; the handler
+   is registered in `mount_s7_agent.go`; production already has the schedule row).
+
+### S8
+- `/api/internal/agent/health` (Rust `presence.rs`) is S8's; the sidecar calls it every poll round.
+- `external::dms_allowed` is read in `agent/profiles_core.go` `externalDmsAllowed` (column `allow_dms`); unify with
+  `agent/external` later. `RefuseMention` is exported for the external agents' own poll.
+
+## Left (in order)
+
+1. Profiles routes (`GET/POST /agents`, `PATCH /agents/default`, `PUT/DELETE /agents/default/avatar`,
+   `PATCH/DELETE /agents/{id}`, `PUT/DELETE /agents/{id}/avatar`; needs S8's external agent view for `kind=external`
+  ) — details: (`/agents` list/create/update/delete, default agent card, avatars, channels, access lists,
+   integrations per agent) — `profiles.rs` second half.
+2. Integrations + MCP OAuth + outbound + oauth token cache + GraphQL + Shopify + jobs + trash + drive tools
+   (`integrations.rs`, `mcp_oauth.rs`, `outbound.rs`, `oauth.rs`, `graphql.rs`, `shopify.rs`, `jobs.rs`, `trash.rs`,
+   `drive.rs`).
+3. Skills + skill packages (`skills.rs`, `skill_package.rs`).
+4. Sandbox (broker tickets, egress check/done, usage, egress requests and rules, typed yes `typedAnswer`), egress
+   proxy CLI (`egress_proxy.rs`), budget notices, sweep.
+5. Routines and scheduled messages (`scheduled/*`): routes, store, runner service, scripts, runs, `finish_run`.
+6. Harness: record sidecar traffic against Rust (mock model), replay Rust vs Rust, then Rust vs Go; `apps/agent`
+   tests against Go.
