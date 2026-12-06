@@ -141,7 +141,7 @@ ORBIT_ENV=development ORBIT_APP_KEY_FILE=/tmp/gp/appkey ORBIT_UPDATE_CHECK=false
 orbit-build go test ./server/internal/platform/config/
 ```
 
-Scratch scripts of S1 (in `/tmp/gp/scripts`, not committed; copy what you need): `scratch_bridge.py` (adds
+Scratch scripts of S1 (in `/root/ops/go-port/s1-scripts`, not committed; they write to `/tmp/gp`): `scratch_bridge.py` (adds
 upstream's missing tables/columns to a DB copy — a probe only, never a substitute for S0), `netns-run.sh`,
 `netns-probe.sh` + `probe.py` + `add_session.py` (temporary session on a copy, GET sweep of every OpenAPI path with
 only `{workspace_id}`), `netns-prodmode.sh` + `prod-env.sh` (production env without APNs/agent secrets).
