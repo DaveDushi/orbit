@@ -46,6 +46,8 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	r.Handle("POST "+base+"/templates", h.createTemplate)
 	r.Handle("PATCH "+base+"/templates/{template_id}", h.updateTemplate)
 	r.Handle("DELETE "+base+"/templates/{template_id}", h.deleteTemplate)
+	// Fork: the agent's routes by names (routes_agent.go).
+	registerAgent(r, h)
 }
 
 // scope is the session's user (401 first) and the parsed workspace and database ids (an unparseable id names
