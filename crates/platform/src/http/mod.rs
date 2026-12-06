@@ -1,4 +1,5 @@
 mod limits;
+mod log_path;
 mod rate_limit;
 mod request_id;
 mod security;
@@ -339,6 +340,8 @@ where
             let timeout = limits.request_timeout(&request);
             let (mut parts, body) = request.into_parts();
             let instance = parts.uri.path().to_owned();
+            // Logs get the path only (never the query), with secret segments redacted.
+            let logged_path = log_path::redact_path(&instance);
             let method = parts.method.clone();
             // Keep the body lazy so route authentication runs before an upload is read.
             // Remember a body over the limit: a handler that maps every read error to a 500
@@ -361,7 +364,7 @@ where
             tracing::debug!(
                 request_id = request_id.as_str(),
                 %method,
-                path = %instance,
+                path = %logged_path,
                 "http request"
             );
             // Logs written while the handler runs carry the request ID, method and path, so an error a handler
@@ -370,7 +373,7 @@ where
                 "request",
                 request_id = request_id.as_str(),
                 %method,
-                path = %instance
+                path = %logged_path
             );
             let call = inner
                 .call(Request::from_parts(parts, body))
@@ -382,7 +385,7 @@ where
                         tracing::warn!(
                             request_id = request_id.as_str(),
                             %method,
-                            path = %instance,
+                            path = %logged_path,
                             ?timeout,
                             "request timed out"
                         );
@@ -409,7 +412,7 @@ where
                     tracing::error!(
                         request_id = request_id.as_str(),
                         %method,
-                        path = %instance,
+                        path = %logged_path,
                         error_type = std::any::type_name::<S::Error>(),
                         "inner HTTP service failed"
                     );
@@ -428,8 +431,8 @@ where
             }
             let status = response.status();
             // A body over the limit fails inside the handler as a 500; it is the client's 413, not a failure.
-            let too_large =
-                status == StatusCode::INTERNAL_SERVER_ERROR && body_too_large.load(Ordering::Relaxed);
+            let too_large = status == StatusCode::INTERNAL_SERVER_ERROR
+                && body_too_large.load(Ordering::Relaxed);
             if status.is_server_error() && !too_large {
                 let cause = response
                     .extensions()
@@ -440,7 +443,7 @@ where
                     tracing::error!(
                         request_id = request_id.as_str(),
                         %method,
-                        path = %instance,
+                        path = %logged_path,
                         %status,
                         cause,
                         "http request failed"
@@ -449,7 +452,7 @@ where
                     tracing::warn!(
                         request_id = request_id.as_str(),
                         %method,
-                        path = %instance,
+                        path = %logged_path,
                         %status,
                         cause,
                         "http request failed"
