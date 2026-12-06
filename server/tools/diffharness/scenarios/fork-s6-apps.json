@@ -13,9 +13,7 @@
    "kind": "http",
    "method": "GET",
    "path": "/.well-known/openid-configuration",
-   "header": {
-    "origin": "${origin}"
-   }
+   "header": {}
   },
   {
    "kind": "http",
@@ -38,17 +36,13 @@
    "kind": "http",
    "method": "OPTIONS",
    "path": "/.well-known/openid-configuration",
-   "header": {
-    "origin": "${origin}"
-   }
+   "header": {}
   },
   {
    "kind": "http",
    "method": "GET",
    "path": "/.well-known/oauth-authorization-server",
-   "header": {
-    "origin": "${origin}"
-   }
+   "header": {}
   },
   {
    "kind": "http",
@@ -81,17 +75,13 @@
    "kind": "http",
    "method": "GET",
    "path": "/oauth/jwks",
-   "header": {
-    "origin": "${origin}"
-   }
+   "header": {}
   },
   {
    "kind": "http",
    "method": "GET",
    "path": "/oauth/userinfo",
-   "header": {
-    "origin": "${origin}"
-   }
+   "header": {}
   },
   {
    "kind": "http",
@@ -330,9 +320,7 @@
    "kind": "http",
    "method": "GET",
    "path": "/oauth/jwks",
-   "header": {
-    "origin": "${origin}"
-   },
+   "header": {},
    "capture": {
     "kid": "/keys/0/kid",
     "n": "/keys/0/n"
@@ -425,6 +413,22 @@
   },
   {
    "kind": "http",
+   "method": "GET",
+   "path": "/oauth/userinfo",
+   "header": {
+    "authorization": "Bearer ${access}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/oauth/userinfo",
+   "header": {
+    "authorization": "Bearer ${access}"
+   }
+  },
+  {
+   "kind": "http",
    "method": "POST",
    "path": "/oauth/token",
    "header": {
@@ -443,10 +447,12 @@
   {
    "kind": "http",
    "method": "POST",
-   "path": "/oauth/userinfo",
+   "path": "/oauth/token",
    "header": {
-    "authorization": "Bearer ${access}"
-   }
+    "content-type": "application/x-www-form-urlencoded",
+    "authorization": "Basic nope"
+   },
+   "text": "grant_type=authorization_code&code=${code0}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb"
   },
   {
    "kind": "http",

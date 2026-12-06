@@ -2,6 +2,8 @@
 """Writes the S6 fork scenarios (label rules, support desk, apps + OIDC, issuers on 3 hosts, GitHub comment sync).
 Base: the Rust dev seed (`orbit seed`, development mode): test@example.com / member@example.com, password
 `password`, workspace "Orbit Development", project "Foundation". Run: python3 fork-s6-scenarios.py"""
+import hashlib
+import hmac
 import json
 
 ORIGIN = "http://127.0.0.1:8888"
@@ -9,7 +11,7 @@ H = {"origin": "${origin}"}
 
 
 def http(method, path, body=None, capture=None, header=None, text=None, content_type=None):
-    step = {"kind": "http", "method": method, "path": path, "header": dict(header or H)}
+    step = {"kind": "http", "method": method, "path": path, "header": dict(H if header is None else header)}
     if body is not None:
         step["json"] = body
     if text is not None:
@@ -273,8 +275,58 @@ def apps():
                     "http://hooks.orbit.test. Base: Rust dev seed.", steps)
 
 
+def github_delivery(event, delivery, payload):
+    body = json.dumps(payload, separators=(",", ":"))
+    signature = "sha256=" + hmac.new(b"demo-webhook-secret", body.encode(), hashlib.sha256).hexdigest()
+    return http("POST", "/api/v1/integrations/github/webhook", text=body, content_type="application/json", header={
+        "x-github-event": event, "x-github-delivery": delivery, "x-hub-signature-256": signature,
+        "x-github-hook-installation-target-type": "integration", "x-github-hook-installation-target-id": "999001"})
+
+
+def github_comments():
+    def comment(action, comment_id, body, login="octo-cat", via_app=None, number=482):
+        c = {"id": comment_id, "body": body, "user": {"login": login,
+             "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"}}
+        if via_app:
+            c["performed_via_github_app"] = {"id": via_app}
+        return {"action": action, "comment": c, "issue": {"number": number, "pull_request": {"url": "x"}},
+                "repository": {"full_name": "acme/orbit"}, "installation": {"id": 999001}}
+    task = "/api/v1/workspaces/${ws}/tasks/${task}"
+    steps = [
+        login(),
+        http("GET", "/api/v1/workspaces", capture={"ws": "/0/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/members", capture={"member": "/items/1/user_id"}),
+        # the seed's only task is the one linked to acme/orbit#482
+        http("GET", "/api/v1/workspaces/${ws}/tasks", capture={"task": "/items/0/id"}),
+        http("GET", "/api/v1/workspaces/${ws}/github"),
+        github_delivery("issue_comment", "c1", comment("created", 7001, "Looks good, **ship it**")),
+        github_delivery("issue_comment", "c1", comment("created", 7001, "Looks good, **ship it**")),
+        github_delivery("issue_comment", "c2", comment("created", 7002, "Orbit's own copy", via_app=999001)),
+        github_delivery("issue_comment", "c3", comment("created", 7003, "bot copy", login="orbit-demo[bot]")),
+        github_delivery("issue_comment", "c4", comment("created", 7004, "on another PR", number=9999)),
+        github_delivery("issue_comment", "c5", comment("created", 7005, "   ")),
+        github_delivery("issue_comment", "c6", comment("edited", 7001, "Looks good, ship it now")),
+        github_delivery("issue_comment", "c7", comment("edited", 7001, "Looks good, ship it now")),
+        github_delivery("issue_comment", "c8", comment("pinned", 7001, "x")),
+        http("GET", task + "/comments"),
+        http("GET", "/api/v1/workspaces/${ws}/notifications"),
+        # a member's note on the synced task is queued for GitHub (github.comment; no network here)
+        http("POST", task + "/comments", {"body_json": [{"type": "paragraph", "content": [
+            {"type": "text", "text": "Thanks", "styles": {}}]}]}, capture={"note": "/id"}),
+        github_delivery("issue_comment", "c9", comment("deleted", 7001, "")),
+        http("GET", task + "/comments"),
+        http("POST", "/api/v1/auth/logout", {}),
+        login("${member_email}"),
+        http("GET", "/api/v1/workspaces/${ws}/notifications"),
+    ]
+    return scenario("fork-s6-github-comments", "Hand-written: GitHub comment sync (github_comments.rs): issue_comment "
+                    "deliveries become notes of the synced task; Orbit's own copies are skipped. Base: Rust dev seed "
+                    "with ORBIT_DEV_DEMO_GITHUB=1 (app 999001, PR acme/orbit#482). Run inside unshare -n: the "
+                    "github.comment job of a release binary calls api.github.com.", steps)
+
+
 if __name__ == "__main__":
-    for build in [label_rules, support, apps]:
+    for build in [label_rules, support, apps, github_comments]:
         data = build()
         with open(data["name"] + ".json", "w") as out:
             json.dump(data, out, indent=1)
