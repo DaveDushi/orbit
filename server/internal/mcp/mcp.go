@@ -43,6 +43,8 @@ type Server struct {
 	origin  string
 	version string
 	agents  AgentTools // Fork: external agents; nil refuses their tokens.
+	// Fork: the MCP public origin (ORBIT_PUBLIC_MCP_URL), for OAuth and agent connections; "" when not set.
+	mcpOrigin string
 }
 
 func NewServer(tokens *apitokens.Store, o *oauth.State, tools *Tools, publicOrigin, version string) *Server {
@@ -55,7 +57,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch status {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		w.Header().Set("WWW-Authenticate", s.challenge())
+		w.Header().Set("WWW-Authenticate", s.challengeFor(r))
 		w.WriteHeader(status)
 		return
 	default:
@@ -109,6 +111,11 @@ func (s *Server) authenticate(r *http.Request) ([]*apitokens.Principal, int) {
 			return nil, http.StatusUnauthorized
 		}
 		return principals, http.StatusOK
+	}
+	// Fork: the MCP public origin is for OAuth and agent connections only: API tokens stay behind the login
+	// gateway.
+	if s.onMCPOrigin(r) {
+		return nil, http.StatusUnauthorized
 	}
 	principal, err := s.tokens.Authenticate(r.Context(), token, nil, timestamp.Now())
 	switch {

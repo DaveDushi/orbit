@@ -21,7 +21,7 @@ func init() {
 			m.Config.HTTP.PublicOrigin, version)
 		// Fork (S8): external agents: orb_agent_ tokens, their tools and /mcp/files, and their push loop.
 		agents := external.New(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads))
-		server.WithAgents(agents)
+		server.WithAgents(agents).WithMCPOrigin(m.Config.HTTP.MCPOrigin())
 		allowLocal, err := external.AllowLocalFromEnv(m.Config.Environment == config.EnvironmentDevelopment)
 		if err != nil {
 			return err

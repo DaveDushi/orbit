@@ -44,7 +44,7 @@ func (s *Server) serveTransport(w http.ResponseWriter, r *http.Request, principa
 }
 
 func (s *Server) post(w http.ResponseWriter, r *http.Request, principals []*apitokens.Principal) *reply {
-	if refusal := newDNSRebindingGuard(s.origin).check(r); refusal != nil {
+	if refusal := s.rebindingCheck(r); refusal != nil { // Fork: also the MCP public origin.
 		return refusal
 	}
 	if r.Method != http.MethodPost {

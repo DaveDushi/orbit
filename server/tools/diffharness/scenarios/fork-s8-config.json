@@ -54,7 +54,8 @@
   "oauth_tokens.refresh_hash",
   "api_tokens.token_hash",
   "api_tokens.token_prefix",
-  "user_totp.secret"
+  "user_totp.secret",
+  "agent_push_deliveries.duration_ms"
  ],
  "awareness_volatile_keys": [
   "color"

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/apitokens"
 	"github.com/coollabsio/orbit/server/internal/chat"
@@ -192,7 +193,7 @@ func (s *Server) agentOf(w http.ResponseWriter, r *http.Request) *apitokens.Prin
 	principals, status := s.authenticate(r)
 	switch {
 	case status == http.StatusUnauthorized:
-		w.Header().Set("WWW-Authenticate", s.challenge())
+		w.Header().Set("WWW-Authenticate", s.challengeFor(r))
 		w.WriteHeader(status)
 		return nil
 	case status != http.StatusOK:
@@ -315,4 +316,42 @@ func cardConversations(ctx context.Context, api *tokenapi.Authorized, list []cha
 		kept = append(kept, conversation)
 	}
 	return kept, nil
+}
+
+// WithMCPOrigin serves /mcp on the MCP public origin too (OAuthState::mcp_origins): its host and origin pass the
+// transport's checks, and it takes OAuth and agent credentials only. "" leaves it off.
+func (s *Server) WithMCPOrigin(origin string) *Server {
+	s.mcpOrigin = strings.TrimRight(origin, "/")
+	return s
+}
+
+// onMCPOrigin is OAuthState::on_mcp_origin: the request's Host is the MCP public origin's authority.
+func (s *Server) onMCPOrigin(r *http.Request) bool {
+	if s.mcpOrigin == "" {
+		return false
+	}
+	authority := s.mcpOrigin
+	if _, rest, ok := strings.Cut(authority, "://"); ok {
+		authority = rest
+	}
+	return strings.EqualFold(r.Host, authority)
+}
+
+// rebindingCheck is the transport's host and origin check with the allowed origins of the server: the public
+// origin, and the MCP public origin when set.
+func (s *Server) rebindingCheck(r *http.Request) *reply {
+	refusal := newDNSRebindingGuard(s.origin).check(r)
+	if refusal != nil && s.mcpOrigin != "" && newDNSRebindingGuard(s.mcpOrigin).check(r) == nil {
+		return nil
+	}
+	return refusal
+}
+
+// challengeFor is OAuthState::challenge(headers): on the MCP public origin, its own resource metadata (the
+// second issuer, S6); else the public origin's.
+func (s *Server) challengeFor(r *http.Request) string {
+	if s.oauth != nil && s.onMCPOrigin(r) {
+		return `Bearer resource_metadata="` + s.mcpOrigin + `/.well-known/oauth-protected-resource/mcp", scope="tasks:read"`
+	}
+	return s.challenge()
 }
