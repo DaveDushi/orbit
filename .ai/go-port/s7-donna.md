@@ -19,6 +19,8 @@ Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/age
 | Task runs: queue on assign/comment, cancel on unassign/delete/project trash, start on poll, header DM post, comment write | `agent/task_runs.go`; hooks `hooks.AgentTask*` | `task_runs.rs` | needs S4 calls to run end to end |
 | Agent card: `ui` block checks (`check_ui`), edit with card, clicks (`QueueAgentAction`) and sent list (`SentAgentActions`) | `chat/fork_s7_agent.go`, `chat/fork_s7_cards.go` | `repositories/chat/ui.rs`, `interactions.rs` | flow test |
 | Job `agent.sign_in_notices` (handler + mail template) | `agent/notices.go`, `mailer/fork_s7_agent.go`, `app/mount_s7_agent.go` | `mcp_oauth.rs` send_notices, `mail.rs` | — |
+| Agent memory: `/agent-memory/{team|private}` list, note, wake, summaries (save, zoom, forget), memory delete; wake-view tree (`cover`, `due`, claims); `drop_private` hook | `agent/memory.go`, `agent/memory_routes.go`; `hooks.AgentDropPrivateMemory` | `memory.rs`, `memory_routes.rs` | `memory_test.go` (all Rust cases) + flow test (both DBs) |
+| Agent file upload `POST /api/internal/agent/files` | `agent/routes.go` + `chat.AgentChat.UploadAgentFile` | `routes.rs` upload_file | — |
 | Profile rules used everywhere: tool catalog (66), `route_need`, `may_use`, `usable_agents`, `allowed_in`, `unusable_agent_sql` | `agent/profiles_core.go`; hooks `AgentMayUse`, `AgentUnusableSQL` | `profiles.rs` (first half) | rule tests |
 
 ## Needs from other areas
@@ -62,15 +64,12 @@ Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/age
 
 1. Profiles routes (`/agents` list/create/update/delete, default agent card, avatars, channels, access lists,
    integrations per agent) — `profiles.rs` second half.
-2. Memory (`memory.rs`, `memory_routes.rs`): `/agent-memory/{scope}` routes + `drop_private` hook.
-3. Integrations + MCP OAuth + outbound + oauth token cache + GraphQL + Shopify + jobs + trash + drive tools
+2. Integrations + MCP OAuth + outbound + oauth token cache + GraphQL + Shopify + jobs + trash + drive tools
    (`integrations.rs`, `mcp_oauth.rs`, `outbound.rs`, `oauth.rs`, `graphql.rs`, `shopify.rs`, `jobs.rs`, `trash.rs`,
    `drive.rs`).
-4. Skills + skill packages (`skills.rs`, `skill_package.rs`).
-5. Sandbox (broker tickets, egress check/done, usage, egress requests and rules, typed yes `typedAnswer`), egress
+3. Skills + skill packages (`skills.rs`, `skill_package.rs`).
+4. Sandbox (broker tickets, egress check/done, usage, egress requests and rules, typed yes `typedAnswer`), egress
    proxy CLI (`egress_proxy.rs`), budget notices, sweep.
-6. Routines and scheduled messages (`scheduled/*`): routes, store, runner service, scripts, runs, `finish_run`.
-7. File upload route `POST /api/internal/agent/files` (needs the chat upload staging that S5 owns:
-   `chat/files.go` `FinalizeFile` + a multipart staging helper).
-8. Harness: record sidecar traffic against Rust (mock model), replay Rust vs Rust, then Rust vs Go; `apps/agent`
+5. Routines and scheduled messages (`scheduled/*`): routes, store, runner service, scripts, runs, `finish_run`.
+6. Harness: record sidecar traffic against Rust (mock model), replay Rust vs Rust, then Rust vs Go; `apps/agent`
    tests against Go.

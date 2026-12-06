@@ -22,5 +22,4 @@ func init() {
 	} {
 		settable[key] = get
 	}
-	inProgress["hooks.AgentDropPrivateMemory"] = "S7: agent memory port"
 }

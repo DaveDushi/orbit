@@ -219,6 +219,48 @@ func TestTheSidecarAPI(t *testing.T) {
 			t.Fatalf("sent: %v %v", sent, err)
 		}
 
+		// Memory: the agent notes in the team memory as its driver; people read it; an agent never names another.
+		for i, line := range []string{"Ada likes tea", "Deploys run on Fridays", "The office is in Bern"} {
+			status, body = c.call("POST", ws+"/agent-memory/team", agentToken, map[string]any{"body": line,
+				"source": map[string]any{"conversation_id": dm, "root_message_id": nil}})
+			if status != 200 || body["position"] != float64(i) {
+				t.Fatalf("note %d: %d %v", i, status, body)
+			}
+			if i == 1 {
+				due := body["due"].(map[string]any)
+				if due["lo"] != float64(0) || due["hi"] != float64(1) || len(due["halves"].([]any)) != 2 {
+					t.Fatalf("due: %v", due)
+				}
+				status, body = c.call("POST", ws+"/agent-memory/team/summaries", agentToken, map[string]any{
+					"block": "0-1", "claim": due["claim"], "body": "Ada likes tea; deploys on Fridays"})
+				if status != 200 || body["saved"] != true {
+					t.Fatalf("summary: %d %v", status, body)
+				}
+			}
+		}
+		if status, body = c.call("GET", ws+"/agent-memory/team/wake?bytes=110", agentToken, nil); status != 200 ||
+			body["total"] != float64(3) || !strings.Contains(body["text"].(string), "#0-1 Ada likes tea; deploys on Fridays") {
+			t.Fatalf("wake: %d %v", status, body)
+		}
+		if status, body = c.call("GET", ws+"/agent-memory/team?query=TEA", ownerToken, nil); status != 200 ||
+			len(body["items"].([]any)) != 1 || body["can_delete"] != true {
+			t.Fatalf("list: %d %v", status, body)
+		}
+		if status, body = c.call("GET", ws+"/agent-memory/team?agent="+owner.String(), agentToken, nil); status != 403 ||
+			body["code"] != "agent_memory_other_agent" {
+			t.Fatalf("other agent: %d %v", status, body)
+		}
+		if status, _ = c.call("DELETE", ws+"/agent-memory/team/memories/0", agentToken, nil); status != 403 {
+			t.Fatalf("an agent deletes memory: %d", status)
+		}
+		if status, _ = c.call("DELETE", ws+"/agent-memory/team/memories/0", ownerToken, nil); status != 204 {
+			t.Fatalf("owner deletes memory: %d", status)
+		}
+		if status, body = c.call("GET", ws+"/agent-memory/team/summaries/0-1", ownerToken, nil); status != 200 ||
+			body["lines"].([]any)[0].(map[string]any)["body"] != "(deleted)" {
+			t.Fatalf("zoom: %d %v", status, body)
+		}
+
 		// Credentials, sealed with the app key.
 		path := "/api/internal/agent/credentials/" + owner.String()
 		if status, _ = c.call("PUT", path, secret, map[string]any{"credential": map[string]any{"access": "a"},
