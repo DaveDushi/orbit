@@ -62,7 +62,7 @@ func (s UserStatus) At(now timestamp.Millis) UserStatus {
 // ProfileFields are the optional parts of a profile.
 type ProfileFields struct {
 	Title    *string `json:"title"`
-	Pronouns *string `json:"pronouns"`
+	Pronouns *string `json:"-"` // Fork: the fork has no pronouns.
 	Timezone *string `json:"timezone"`
 	Bio      *string `json:"bio"`
 	Phone    *string `json:"phone"`
