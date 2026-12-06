@@ -5,7 +5,6 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/coollabsio/orbit/server/internal/platform/config"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
 
@@ -14,6 +13,9 @@ type originPolicy struct {
 	allowedOrigin      string
 	allowAnyHTTPOrigin bool
 	trustedProxies     []netip.Prefix
+	// Fork: the phone app's public host (ORBIT_PUBLIC_APP_URL): its origin lowercased without a trailing slash,
+	// and its authority. Empty when not set.
+	appOrigin, appAuthority string
 }
 
 func (p *originPolicy) isTrustedIP(ip netip.Addr) bool {
@@ -26,19 +28,19 @@ func (p *originPolicy) isTrustedIP(ip netip.Addr) bool {
 	return false
 }
 
-// permits is whether a request may reach the handlers. path is the raw path, query the raw query.
-func (p *originPolicy) permits(method, path, query string, header http.Header) bool {
+// permits is whether a request may reach the handlers. path is the raw path, query the raw query, host the
+// request's Host.
+func (p *originPolicy) permits(method, path, query, host string, header http.Header) bool {
 	switch path {
+	// Fork: /oauth/userinfo (Apps OIDC) is machine-to-machine too.
 	case "/api/public/v1/integrations/discord/events", "/api/v1/integrations/github/webhook",
-		"/api/v1/billing/stripe/webhook", "/oauth/register", "/oauth/token", "/oauth/revoke":
+		"/api/v1/billing/stripe/webhook", "/oauth/register", "/oauth/token", "/oauth/revoke", "/oauth/userinfo":
 		// Machine-to-machine: the secret in the path is the credential, and no cookie is read.
 		return true
 	}
-	if strings.HasPrefix(path, "/api/v1/hooks/chat/") {
-		return true
-	}
-	if strings.HasPrefix(path, "/api/v1/mail/inbound/") || strings.HasPrefix(path, "/api/v1/mail/events/") {
-		// Webhooks from servers (inbound mail, send route events): no Origin, and the handler checks their signature.
+	// Fork: the inbound support email hook; the fork has no mail webhooks (upstream's /api/v1/mail/inbound/,
+	// /api/v1/mail/events/).
+	if strings.HasPrefix(path, "/api/v1/hooks/chat/") || strings.HasPrefix(path, "/api/v1/hooks/support/") {
 		return true
 	}
 	upgrade := len(header.Values("Upgrade")) > 0
@@ -69,30 +71,15 @@ func (p *originPolicy) permits(method, path, query string, header http.Header) b
 	if len(origins) > 1 || !visibleASCII(origin) || !isValidHTTPOrigin(origin) {
 		return false
 	}
-	return p.allowAnyHTTPOrigin || origin == p.allowedOrigin
+	// Fork: a native app's socket or call with its own host as Origin, and the app host's sign-in page.
+	return p.allowAnyHTTPOrigin || origin == p.allowedOrigin || isNativeOwnOrigin(origin, host, header) ||
+		p.isAppHostLogin(method, path, host, origin)
 }
 
 // isNativeSignIn: the sign-in POSTs a native app sends before it has a session.
+// Fork: only password sign-in; the fork has no provider or app passkey sign-in.
 func isNativeSignIn(path string) bool {
-	switch path {
-	case "/api/v1/auth/login", "/api/v1/auth/login/two-factor", "/api/v1/auth/providers/exchange",
-		"/api/v1/auth/providers/link", "/api/v1/auth/passkey/app/start":
-		return true
-	}
-	rest, ok := strings.CutPrefix(path, "/api/v1/auth/providers/")
-	if !ok {
-		return false
-	}
-	provider, ok := strings.CutSuffix(rest, "/start")
-	if !ok || provider == "" {
-		return false
-	}
-	for i := 0; i < len(provider); i++ {
-		if provider[i] < 'a' || provider[i] > 'z' {
-			return false
-		}
-	}
-	return true
+	return path == "/api/v1/auth/login" || path == "/api/v1/auth/login/two-factor"
 }
 
 // isTicketSocket: a co-editing socket opened with a socket ticket and no cookie, from any or no Origin. The ticket
@@ -299,51 +286,40 @@ func stripForwardingHeaders(header http.Header) http.Header {
 	return header
 }
 
-// maxCustomFrameSourceBytes is the most bytes that custom page origins (RequestInfo.FrameSources) add to frame-src.
-// A workspace admin chooses them, so the limit keeps the header small enough for every proxy.
-const maxCustomFrameSourceBytes = 2048
-
 // cspSources are the sources the app's own policy adds for this server.
 type cspSources struct {
 	scriptHash   string
 	frameSources []string
+	// Fork: the object storage origins (Drive's presigned URLs), read on each response.
+	buckets func() []string
 }
 
-func addSecurityHeaders(header http.Header, secure bool, csp cspSources, custom []string) {
+// Fork: the fork's policy (crates/platform/src/http/security.rs): bucket origins in img-src, connect-src and
+// media-src, frame-src for YouTube only, and `same-origin-allow-popups`. The fork has no custom pages and no mail
+// view, so frameSources and custom (upstream's extra frame-src origins) are not used.
+func addSecurityHeaders(header http.Header, secure bool, csp cspSources, _ []string) {
 	scriptSource := "script-src 'self'; "
 	if csp.scriptHash != "" {
 		scriptSource = "script-src 'self' '" + csp.scriptHash + "'; "
 	}
-	var frameSource strings.Builder
-	for _, origin := range csp.frameSources {
-		frameSource.WriteString(" " + origin)
+	buckets := ""
+	if csp.buckets != nil {
+		buckets = bucketSources(csp.buckets())
 	}
-	customBytes := 0
-	for _, value := range custom {
-		origin, ok := config.FrameOrigin(value)
-		if !ok {
-			continue
-		}
-		customBytes += len(origin) + 1
-		if customBytes > maxCustomFrameSourceBytes {
-			break
-		}
-		frameSource.WriteString(" " + origin)
-	}
-	// A handler that sets its own policy keeps it (the sandboxed mail view document).
+	// A handler that sets its own policy keeps it and decides its framing (the app host's sign-in pages).
 	_, handlerPolicy := header["Content-Security-Policy"]
-	if !handlerPolicy {
+	if handlerPolicy {
+		header.Del("X-Frame-Options")
+	} else {
 		header.Set("Content-Security-Policy", "default-src 'self'; "+scriptSource+
 			"style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; style-src-attr 'unsafe-inline'; "+
-			"img-src 'self' data: blob: https:; frame-src 'self'"+frameSource.String()+
-			" blob: https://www.youtube-nocookie.com https://player.vimeo.com; media-src 'self' https:; "+
-			"frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self' https://github.com")
-	}
-	header.Set("X-Content-Type-Options", "nosniff")
-	if !handlerPolicy {
+			"img-src 'self' data: blob: https:"+buckets+"; connect-src 'self'"+buckets+
+			"; frame-src 'self' https://www.youtube-nocookie.com; media-src 'self' blob: https://video.twimg.com"+
+			buckets+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self' https://github.com")
 		header.Set("X-Frame-Options", "DENY")
 	}
-	header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 	if _, ok := header["Referrer-Policy"]; !ok {
 		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	}

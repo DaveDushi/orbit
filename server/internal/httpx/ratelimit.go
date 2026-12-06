@@ -159,6 +159,10 @@ func (l *rateLimiter) check(ctx context.Context, ip netip.Addr, method, path str
 	if class == classWebhook {
 		webhook, ok := firstSegmentAfter(path, "/api/v1/hooks/chat/")
 		if !ok {
+			// Fork: inbound support email is limited per mailbox.
+			webhook, ok = firstSegmentAfter(path, "/api/v1/hooks/support/")
+		}
+		if !ok {
 			return nil, 0, false
 		}
 		s := subject{kind: subjectWebhook, digest: digest(webhook)}
@@ -360,10 +364,13 @@ func endpointClassOf(method, path string) (endpointClass, bool) {
 		return classAuthentication, true
 	}
 	// Before the rules below: their words (/session, /attachments, …) can be in any path that a client makes up.
-	if path == "/mcp" || path == "/api/public" || strings.HasPrefix(path, "/api/public/") {
+	// Fork: /mcp/… (the orbit-hooks MCP paths) too.
+	if path == "/mcp" || strings.HasPrefix(path, "/mcp/") || path == "/api/public" || strings.HasPrefix(path, "/api/public/") {
 		return classTokenAPI, true
 	}
-	if strings.HasPrefix(path, "/.well-known/oauth-") {
+	// Fork: the public OpenID endpoints of Apps OIDC.
+	if path == "/oauth/jwks" || path == "/oauth/userinfo" || path == "/.well-known/openid-configuration" ||
+		strings.HasPrefix(path, "/.well-known/oauth-") {
 		return classGeneral, true
 	}
 	if path != "/api" && !strings.HasPrefix(path, "/api/") {
@@ -372,9 +379,14 @@ func endpointClassOf(method, path string) (endpointClass, bool) {
 	if strings.HasPrefix(path, "/api/v1/hooks/") {
 		return classWebhook, true
 	}
-	// The provider callback is a GET that calls out to Google or GitHub; the generic rules below miss it.
-	if strings.HasPrefix(path, "/api/v1/auth/providers/") {
-		return classAuthentication, true
+	// Fork: public Drive links: password tries share the strict sign-in limit; opening, folders and downloads
+	// are browsing, and decided here so that no word inside a random token picks another class. The fork has no
+	// provider sign-in (upstream's /api/v1/auth/providers/ rule).
+	if strings.HasPrefix(path, "/api/v1/public/drive/") {
+		if strings.HasSuffix(path, "/unlock") {
+			return classAuthentication, true
+		}
+		return classGeneral, true
 	}
 	switch {
 	// Both send email to an address anyone can type, so they share the strict recovery limit.
@@ -388,7 +400,7 @@ func endpointClassOf(method, path string) (endpointClass, bool) {
 		// A chat file upload. The downloads (GET …/chat/files/{id}) are chat requests.
 		return classUpload, true
 	case strings.HasSuffix(path, "/login") || strings.HasPrefix(path, "/api/v1/auth/login/") ||
-		strings.HasPrefix(path, "/api/v1/auth/passkey/") || path == "/api/v1/auth/password" ||
+		strings.HasPrefix(path, "/api/v1/auth/passkey/login/") || path == "/api/v1/auth/password" || // Fork: login/ only
 		strings.Contains(path, "/session") || strings.Contains(path, "/setup"):
 		return classAuthentication, true
 	case strings.Contains(path, "/chat/"):

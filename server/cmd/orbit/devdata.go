@@ -150,6 +150,9 @@ func attachments(ctx context.Context, cfg config.Config, path string, flags map[
 	}
 	database, err := openDatabase(ctx, cfg.Data, db.Exclusive)
 	if errors.Is(err, db.ErrOwned) {
+		if path == "attachments compress" { // Fork: the Rust fork's text
+			return "", errors.New("Orbit is running: use Admin → Storage → Compress images instead, or stop it first")
+		}
 		return "", errors.New("Orbit is running: stop it first (to compress images while it runs, use Admin → " +
 			"Storage → Compress images)")
 	}
@@ -398,6 +401,9 @@ func redactedConfig(cfg config.Config) string {
 		"ORBIT_BIND=" + cfg.HTTP.Bind.String(),
 		fmt.Sprintf("ORBIT_PORT=%d", cfg.HTTP.Port),
 		"ORBIT_PUBLIC_ORIGIN=" + cfg.HTTP.PublicOrigin,
+		// Fork: the hooks and MCP hosts, as the Rust fork prints them.
+		"ORBIT_PUBLIC_HOOKS_URL=" + cfg.HTTP.HooksOrigin(),
+		"ORBIT_PUBLIC_MCP_URL=" + cfg.HTTP.MCPOrigin(),
 		"ORBIT_TRUSTED_PROXIES=" + strings.Join(proxies, ","),
 		fmt.Sprintf("ORBIT_SHUTDOWN_DELAY_SECONDS=%d", cfg.HTTP.ShutdownDelaySeconds),
 		"ORBIT_DATABASE_PATH=" + cfg.Data.Database,
@@ -428,8 +434,6 @@ func redactedConfig(cfg config.Config) string {
 	} else {
 		lines = append(lines, "# ORBIT_METRICS_LISTEN is not set: metrics are disabled")
 	}
-	lines = append(lines, "ORBIT_UPDATE_CHECK="+strconv.FormatBool(!cfg.NoUpdateCheck))
-	lines = append(lines, redactedMailConfig(cfg.Mail)...)
 	if cfg.AppKey != nil {
 		lines = append(lines, "ORBIT_APP_KEY=[REDACTED]")
 	}
@@ -445,22 +449,17 @@ func redactedConfig(cfg config.Config) string {
 	} else {
 		lines = append(lines, "ORBIT_CLOUD=false")
 	}
-	if a := cfg.APNS; a != nil {
-		lines = append(lines, "ORBIT_APNS_KEY=[REDACTED]", "ORBIT_APNS_KEY_ID="+a.KeyID, "ORBIT_APNS_TEAM_ID="+a.TeamID,
-			"ORBIT_APNS_TOPIC="+a.Topic)
-	} else {
-		lines = append(lines, "# ORBIT_APNS_KEY is not set: no native iOS pushes")
+	// Fork: the Rust fork's output ends here. Settings only the Go server reads are shown when they are set.
+	if !cfg.NoUpdateCheck {
+		lines = append(lines, "ORBIT_UPDATE_CHECK=true")
+	}
+	if cfg.Mail.Enabled {
+		lines = append(lines, redactedMailConfig(cfg.Mail)...)
 	}
 	if cfg.FCM != nil {
 		lines = append(lines, "ORBIT_FCM_SERVICE_ACCOUNT=[REDACTED]")
-	} else {
-		lines = append(lines, "# ORBIT_FCM_SERVICE_ACCOUNT is not set: no native Android pushes")
 	}
-	instance := cfg.Instance.RedactedLines()
-	if len(instance) == 0 {
-		lines = append(lines, "# No instance settings are set by variables: Admin saves them")
-	}
-	return strings.Join(append(lines, instance...), "\n")
+	return strings.Join(append(lines, cfg.Instance.RedactedLines()...), "\n")
 }
 
 func redactedMailConfig(mail config.MailConfig) []string {

@@ -413,7 +413,8 @@ func (t *TieredBlobStore) movePass(ctx context.Context, state *ObjectStorageStat
 		}
 		return len(objects), nil
 	}
-	all, err := bucket.List(ctx, "blobs/")
+	// Fork: only Orbit's attachment keys (blobs/{workspace_id}/…), not the Worker's blobs/<id>.
+	all, err := listAttachments(ctx, bucket)
 	if err != nil {
 		return 0, err
 	}
@@ -639,7 +640,8 @@ func (t *TieredBlobStore) Blobs(ctx context.Context) ([]BlobObject, error) {
 	state := t.storage.Current()
 	var remote []S3Object
 	if state.Bucket != nil {
-		if remote, err = state.Bucket.List(ctx, "blobs/"); err != nil {
+		// Fork: only Orbit's attachment keys (blobs/{workspace_id}/…), not the Worker's blobs/<id>.
+		if remote, err = listAttachments(ctx, state.Bucket); err != nil {
 			return nil, err
 		}
 	}

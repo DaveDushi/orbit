@@ -45,6 +45,13 @@ func (l Limits) bodyLimit(r *http.Request, path string) int64 {
 	contentType, ok := headerStr(r.Header, "Content-Type")
 	multipart := ok && strings.HasPrefix(strings.ToLower(strings.TrimLeftFunc(contentType, unicode.IsSpace)),
 		"multipart/form-data")
+	// Fork: saving an edited page file sends the whole text as JSON (its route has its own limit), and an
+	// inbound support email is raw MIME with its attachments (its route caps it).
+	pageFileSave := r.Method == http.MethodPut && strings.Contains(path, "/files/") && strings.HasSuffix(path, "/content")
+	supportEmail := r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/hooks/support/")
+	if pageFileSave || supportEmail {
+		return l.MaxBodyBytes
+	}
 	if !multipart {
 		return min(l.MaxOtherBodyBytes, l.MaxBodyBytes)
 	}
@@ -64,7 +71,12 @@ func (l Limits) requestTimeout(r *http.Request, path string) time.Duration {
 		multipart ||
 		strings.HasPrefix(path, "/api/v1/admin/") ||
 		strings.HasSuffix(path, "/download") ||
-		strings.HasSuffix(path, "/export")
+		strings.HasSuffix(path, "/export") ||
+		// Fork: an agent tool call can wait for a token, the API and one retry, each up to 30 seconds;
+		// installing an agent skill downloads up to 101 files from GitHub, one after the other.
+		strings.HasSuffix(path, "/agent-tools/call") ||
+		(strings.Contains(path, "/agent-integrations/") && strings.HasSuffix(path, "/test")) ||
+		strings.HasSuffix(path, "/agent-skills/install")
 	if long {
 		return 0
 	}

@@ -79,17 +79,15 @@ func Register(r *httpx.Router, database *db.Database, options Options) {
 		instance: instance.NewStore(database), settings: NewSettingsStore(database, options.Billing, options.Environment),
 		accounts:    NewAccountStore(database),
 		customPages: custompages.NewStore(database, options.Environment.FramePolicy, options.PublicOrigin)}
+	// Fork: no OIDC provisioning, custom pages or sign-in provider settings (upstream-only features; the fork's
+	// contract has no such routes).
 	r.Handle("GET /api/v1/admin/settings", h.getSettings)
 	r.Handle("PUT /api/v1/admin/settings/registration", h.setRegistration)
-	r.Handle("PUT /api/v1/admin/settings/oidc-provision", h.setOIDCProvision)
-	r.Handle("PUT /api/v1/admin/settings/custom-pages", h.setCustomPagePolicy)
 	r.Handle("PUT /api/v1/admin/settings/smtp", h.saveSMTP)
 	r.Handle("DELETE /api/v1/admin/settings/smtp", h.removeSMTP)
 	r.Handle("POST /api/v1/admin/settings/smtp/test", h.sendTestEmail)
 	r.Handle("PUT /api/v1/admin/settings/s3", h.saveS3)
 	r.Handle("DELETE /api/v1/admin/settings/s3", h.removeS3)
-	r.Handle("PUT /api/v1/admin/settings/sign-in-providers/{provider}", h.saveSignInProvider)
-	r.Handle("DELETE /api/v1/admin/settings/sign-in-providers/{provider}", h.removeSignInProvider)
 	r.Handle("PUT /api/v1/admin/settings/storage", h.saveStorageOptions)
 	r.Handle("PUT /api/v1/admin/settings/limits", h.saveLimits)
 	r.Handle("GET /api/v1/admin/jobs/limits", h.getJobLimits)
