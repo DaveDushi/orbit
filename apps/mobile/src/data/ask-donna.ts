@@ -5,7 +5,7 @@
  * The server checks the context's shape (`agent::inputs::PageContext`), and the agent reads the item with its tools as
  * the person, so the context names nothing the person cannot read.
  */
-import type { AgentStatus } from '@orbit/api/agent'
+import { askAgentOf, type AgentStatus, type AskAgents } from '@orbit/api/agent'
 
 export type PageArea = 'home' | 'tasks' | 'docs' | 'drive' | 'activity' | 'settings' | 'account' | 'admin' | 'apps' | 'other'
 
@@ -26,16 +26,18 @@ export interface PageContext {
 /** What Ask Donna needs to show: the agent's name and its user (the other member of the DM). */
 export interface AskDonnaAgent {
   name: string
-  botId: string
+  userId: string
 }
 
 /**
  * The agent the person can ask, or `null`: guests never have it, and the others only when the server runs the agent
- * and their own connection for the agent's model (today ChatGPT) is connected. The same rule as the web's Ask bar.
+ * and picked one that can run for them (`ask.agent`: their choice, else the default agent with their ChatGPT sign-in,
+ * else an agent the workspace pays for). The same rule as the web's Ask bar.
  */
-export function askDonnaAgent(status: AgentStatus | undefined, guest: boolean): AskDonnaAgent | null {
-  if (guest || !status?.enabled || !status.bot_user_id || !status.chatgpt.connected) return null
-  return { name: status.name, botId: status.bot_user_id }
+export function askDonnaAgent(status: AgentStatus | undefined, ask: AskAgents | undefined, guest: boolean): AskDonnaAgent | null {
+  if (guest || !status?.enabled) return null
+  const agent = askAgentOf(ask)
+  return agent ? { name: agent.name, userId: agent.user_id } : null
 }
 
 /** The account pages of the phone's Settings tab (the web's `/profile/*`). */

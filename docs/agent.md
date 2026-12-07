@@ -205,6 +205,17 @@ Usage per person and agent for the month is on the same card. Setting for tests 
 Data: `agent_profiles.billing`, `agent_default_profiles.billing`, `agent_model_keys`, `agent_model_usage`,
 `agent_model_budget_notices`; migration `20261207115438_agent_workspace_model_access`.
 
+### The Ask bar's agent
+
+The Ask bar (web: every page but Chat; iPhone: above the dock) is the person's DM with one agent. Orbit picks it per
+person and workspace (`GET /api/v1/workspaces/{id}/agent/ask`, `agent::PickAskAgent`) from the agents the person may
+use (access list; no external agents) that can run for them now (personal: their ChatGPT sign-in; workspace: the key
+is set and the budget is not used): their own choice, else the default agent, else the first agent the workspace pays
+for, else any that can run. So a person without ChatGPT gets a workspace agent with no setup, and a person with
+ChatGPT keeps the default agent. They choose in the bar's picker (web) or in Agentic → You → Ask bar agent (web and
+iPhone); `PUT …/agent/ask` with `agent_user_id` (`null`: automatic). A choice that cannot run now stays stored and the
+bar falls back. Data: `agent_ask_choices`; migration `20261207122823_agent_ask_choice`.
+
 ## Tasks for agents
 
 An agent (the default agent or any other) works on tasks like a teammate:

@@ -26,6 +26,8 @@ import {
   saveWorkspaceModelAccess,
   testWorkspaceModelAccess,
   type WorkspaceModelAccessInput,
+  chooseAskAgent,
+  readAskAgents,
 } from '@orbit/api/agent'
 import { deleteRoutine, deleteScript, listRoutineRuns, listRoutines, listScripts, testRoutine, updateRoutine, updateScript, type RoutineChange, type ScriptChange } from '@orbit/api/scheduled'
 
@@ -152,6 +154,8 @@ function useRefreshAgents() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: profilesKey(workspaceId) })
     void queryClient.invalidateQueries({ queryKey: keys.members(workspaceId) })
+    // who pays and who may use an agent change the Ask bar's agents
+    void queryClient.invalidateQueries({ queryKey: askKey(workspaceId) })
   }
 }
 
@@ -290,6 +294,7 @@ export function useSaveWorkspaceModelAccess() {
     onSuccess: (view) => {
       queryClient.setQueryData(modelAccessKey(workspaceId), view)
       void queryClient.invalidateQueries({ queryKey: profilesKey(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: askKey(workspaceId) })
     },
   })
 }
@@ -297,4 +302,22 @@ export function useSaveWorkspaceModelAccess() {
 export function useTestWorkspaceModelAccess() {
   const { client, workspaceId } = useOrbit()
   return useMutation({ mutationFn: (apiKey?: string) => testWorkspaceModelAccess(client, workspaceId, apiKey) })
+}
+
+const askKey = (workspaceId: string) => ['agent', 'ask', workspaceId] as const
+
+/** The Ask bar's agents and the one it uses; the ChatGPT sign-in is in the key, so signing in or out picks again. */
+export function useAskAgents(enabled: boolean, connected: boolean) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: [...askKey(workspaceId), connected], queryFn: () => readAskAgents(client, workspaceId), enabled })
+}
+
+/** `null`: automatic; remembered per person and workspace. */
+export function useChooseAskAgent() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (agentUserId: string | null) => chooseAskAgent(client, workspaceId, agentUserId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: askKey(workspaceId) }),
+  })
 }

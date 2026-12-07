@@ -572,3 +572,43 @@ export function usageByPerson(usage: readonly WorkspaceModelUsage[]): { user_id:
   }
   return [...people.values()].sort((a, b) => b.cost_usd - a.cost_usd || a.user_name.localeCompare(b.user_name))
 }
+
+/** One agent the Ask bar can use, for the signed-in person. */
+export interface AskAgent {
+  user_id: string
+  name: string
+  avatar_url: string | null
+  /** The workspace's default agent. */
+  default: boolean
+  billing: AgentBilling
+  /** It can run for this person now; else `reason` says why not (no ChatGPT sign-in, no key, budget used). */
+  ready: boolean
+  reason: string | null
+}
+
+/**
+ * The Ask bar's agents: the ones the person may use, the default first. `choice`: the person's own choice in this
+ * workspace (`null`: automatic). `agent`: the one the bar uses now (the server picks it: the choice when it can run,
+ * else the default agent when it can, else a workspace-paid agent); `null`: none can run, so the bar does not show.
+ */
+export interface AskAgents {
+  agents: AskAgent[]
+  choice: string | null
+  agent: string | null
+}
+
+const askUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent/ask`
+
+export async function readAskAgents(client: Client, workspaceId: string): Promise<AskAgents> {
+  const { data } = await client.get({ url: askUrl(workspaceId), throwOnError: true })
+  return data as AskAgents
+}
+
+/** `null`: automatic again. 422 for an agent the person may not use. */
+export async function chooseAskAgent(client: Client, workspaceId: string, agentUserId: string | null): Promise<AskAgents> {
+  const { data } = await client.put({ url: askUrl(workspaceId), body: { agent_user_id: agentUserId }, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
+  return data as AskAgents
+}
+
+/** The agent the bar uses now, or `null`. */
+export const askAgentOf = (view: AskAgents | undefined): AskAgent | null => view?.agents.find((agent) => agent.user_id === view.agent) ?? null

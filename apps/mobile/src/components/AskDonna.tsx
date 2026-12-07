@@ -13,7 +13,7 @@ import { askDonnaAgent, type AskDonnaAgent, clearPageItem, currentPageItem, type
 import * as chat from '../data/chat-api'
 import { buildMessageRows } from '../data/chat'
 import { useChatWrite, useMessages } from '../hooks/chat'
-import { useAgentStatus } from '../hooks/agent'
+import { useAgentStatus, useAskAgents } from '../hooks/agent'
 import { useIsGuest, useOrbit } from '../orbit-context'
 import { useTheme } from '../theme'
 import { ErrorView, Icon, IconButton, KeyboardSheetRoot, KeyboardView, LoadingView, SafeAreaView, Text } from '../ui'
@@ -31,11 +31,12 @@ export function usePublishPageItem(kind: PageItemKind, id: string | null | undef
   }, [kind, id, title])
 }
 
-/** The agent the signed-in person can ask here, or `null` (guest, no agent, ChatGPT not connected). */
+/** The agent the signed-in person can ask here, or `null` (guest, no agent, none can run for them). */
 export function useAskDonnaAgent(): AskDonnaAgent | null {
   const guest = useIsGuest()
   const status = useAgentStatus(!guest).data
-  return askDonnaAgent(status, guest)
+  const ask = useAskAgents(!guest && status?.enabled === true, status?.enabled === true && status.chatgpt.connected).data
+  return askDonnaAgent(status, ask, guest)
 }
 
 /** The "Ask Donna…" bar above the dock; nothing in Chat or when the person cannot ask the agent. */
@@ -49,8 +50,8 @@ export function AskDonnaBar() {
   const [busy, setBusy] = useState(false)
   const { workspaceId } = useOrbit()
 
-  // another workspace has another DM; losing the connection closes the sheet
-  useEffect(() => setConversationId(null), [workspaceId])
+  // another workspace or another agent (the person chose one) has another DM; losing the agent closes the sheet
+  useEffect(() => setConversationId(null), [workspaceId, agent?.userId])
   useEffect(() => {
     if (!agent) setOpen(false)
   }, [agent])
@@ -59,7 +60,7 @@ export function AskDonnaBar() {
     if (!agent || busy) return
     if (conversationId) return setOpen(true)
     setBusy(true)
-    const dm = await run(`Could not open your conversation with ${agent.name}`, (client, workspaceId) => chat.openDm(client, workspaceId, [agent.botId]))
+    const dm = await run(`Could not open your conversation with ${agent.name}`, (client, workspaceId) => chat.openDm(client, workspaceId, [agent.userId]))
     setBusy(false)
     if (!dm) return
     setConversationId(dm.id)

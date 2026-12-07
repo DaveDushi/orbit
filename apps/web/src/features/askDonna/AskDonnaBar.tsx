@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react'
 import { Add, ArrowUp } from 'reicon-react'
 import { Tip } from '@/components/common/Tip'
+import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { MicButton, VoiceStatus } from '@/features/chat/components/composer/MicButton'
 import { useFieldVoice, voicePlaceholder } from '@/features/chat/components/composer/useVoiceInput'
 import type { AskDonna } from './useAskDonna'
@@ -34,6 +36,7 @@ export function AskDonnaBar({ ask }: { ask: AskDonna }) {
         void submit()
       }}
     >
+      <AgentPicker ask={ask} />
       <Tip label="Attach files">
         <Button type="button" variant="ghost" size="icon" className="rounded-full" aria-label="Attach files" onClick={() => picker.current?.click()}>
           <Add className="size-5" />
@@ -75,5 +78,48 @@ export function AskDonnaBar({ ask }: { ask: AskDonna }) {
         </Button>
       </Tip>
     </form>
+  )
+}
+
+/** "Automatic" in the picker's radio group (the person's choice `null`). */
+const AUTOMATIC = 'automatic'
+
+/**
+ * Which agent the bar asks, when the person may use two or more: Automatic (the server's pick) or one agent, kept for
+ * this person in this workspace. An agent that cannot run for them now is shown, disabled, with the reason.
+ */
+function AgentPicker({ ask }: { ask: AskDonna }) {
+  if (ask.agents.length < 2) return null
+  const current = ask.agents.find((agent) => agent.user_id === ask.agentUserId)
+  return (
+    <DropdownMenu>
+      <Tip label={`Asking ${ask.name}. Change the agent`}>
+        <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon" className="rounded-full" aria-label={`Agent: ${ask.name}. Change the agent`} />}>
+          <UserAvatar user={{ name: ask.name, color: 'var(--primary)', avatarUrl: current?.avatar_url ?? null }} size={24} />
+        </DropdownMenuTrigger>
+      </Tip>
+      <DropdownMenuContent side="top" align="start" className="w-72">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Ask bar agent</DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuRadioGroup value={ask.choice ?? AUTOMATIC} onValueChange={(value: string) => ask.choose(value === AUTOMATIC ? null : value)}>
+          <DropdownMenuRadioItem value={AUTOMATIC}>
+            <span className="flex flex-col">
+              <span>Automatic</span>
+              <span className="text-xs text-muted-foreground">{ask.choice ? 'Picks an agent that can run for you' : `Now ${ask.name}`}</span>
+            </span>
+          </DropdownMenuRadioItem>
+          {ask.agents.map((agent) => (
+            <DropdownMenuRadioItem key={agent.user_id} value={agent.user_id} disabled={!agent.ready}>
+              <span className="flex flex-col">
+                <span>{agent.name}</span>
+                <span className="text-xs text-muted-foreground">{agent.ready ? (agent.billing === 'workspace' ? 'Paid by the workspace' : 'With your ChatGPT') : agent.reason}</span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
