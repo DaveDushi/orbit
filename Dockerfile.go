@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# Fork (go-port branch): the Go server image. Not built yet; the cutover (S10) replaces Dockerfile with it.
+# Fork (go-port branch): the Go server image (first built in S2c, 2026-12-07); the cutover (S10) replaces Dockerfile
+# with it. Build: orbit-build docker buildx build --builder=orbit-limited --load -f Dockerfile.go \
+#   --build-arg ORBIT_BUILD_REVISION=<full sha> -t orbit-go:<sha> <git archive of the commit>
 ARG ORBIT_BUILD_REVISION=container
 # The Orbit server image.
 # The web and Go stages run on the build machine; Go cross-compiles for TARGETARCH, so an arm64 image needs no arm host.
@@ -55,7 +57,8 @@ ENV ORBIT_ENV=production \
     ORBIT_BACKUPS_PATH=/var/backups/orbit
 USER 65532:65532
 VOLUME ["/var/lib/orbit", "/var/backups/orbit"]
-EXPOSE 8080 2525
+# Fork: no 2525, the fork's server has no mail (SMTP listener off).
+EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=10 CMD ["/orbit", "healthcheck"]
 ENTRYPOINT ["/orbit"]
 CMD ["serve"]
