@@ -11,6 +11,7 @@ import (
 
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
 
 // typedYes is the words a driver types to say "allow" (lower case; mentions and end punctuation are removed first).
@@ -78,4 +79,45 @@ func (s *Service) stopDone(c *httpx.Ctx) error {
 		return unavailable(err)
 	}
 	return c.NoContent()
+}
+
+// SandboxTool is the tool that runs commands in the agent's sandbox (Rust sandbox::TOOL).
+const SandboxTool = "sandbox_shell"
+
+// sandboxLifeMs is a thread sandbox's longest life.
+const sandboxLifeMs = 4 * 60 * 60 * 1_000
+
+// interruptCalls ends the running sandbox calls (of agent, or all when nil) and their sessions.
+func interruptCalls(ctx context.Context, q db.Querier, agent *string, reason string, now int64) (int64, error) {
+	if _, err := q.ExecContext(ctx, "DELETE FROM sessions WHERE id IN (SELECT session_id FROM agent_sandbox_calls "+
+		"WHERE status = 'running' AND (CAST($1 AS TEXT) IS NULL OR agent_user_id = $1))", agent); err != nil {
+		return 0, err
+	}
+	result, err := q.ExecContext(ctx, "UPDATE agent_sandbox_calls SET status = 'done', ended_at = $2, session_id = NULL, "+
+		"interrupted = $3 WHERE status = 'running' AND (CAST($1 AS TEXT) IS NULL OR agent_user_id = $1)", agent, now, reason)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+// SwitchOffSandbox is the kill path (Rust sandbox::switch_off), in the caller's transaction: the agent's running
+// calls end now, and when a thread sandbox of the agent may still live, a stop for the broker is queued (the sidecar
+// takes it with its inputs).
+func SwitchOffSandbox(ctx context.Context, q db.Querier, agent id.ID, reason string, now int64) error {
+	text := agent.String()
+	if _, err := interruptCalls(ctx, q, &text, reason, now); err != nil {
+		return err
+	}
+	var recent db.Flag
+	if err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_sandbox_calls WHERE agent_user_id = $1 "+
+		"AND started_at > $2)", text, now-sandboxLifeMs).Scan(&recent); err != nil {
+		return err
+	}
+	if recent {
+		_, err := q.ExecContext(ctx, "INSERT INTO agent_sandbox_stops (id, agent_user_id, reason, created_at) "+
+			"VALUES ($1, $2, $3, $4)", id.New(), text, reason, now)
+		return err
+	}
+	return nil
 }

@@ -23,9 +23,11 @@ import (
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/identity"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/session"
 	"github.com/coollabsio/orbit/server/internal/tasks"
@@ -79,6 +81,18 @@ type Service struct {
 	publicOrigin string
 	// sandbox: agent sandboxes are on (the broker key is set).
 	sandbox bool
+	// uploads stores avatars of agent bot users; nil: they cannot be changed.
+	uploads *files.UploadService
+	// outbound makes the calls of the integrations; tokens and connectLocks are this server's OAuth state.
+	outbound     *Outbound
+	tokens       *TokenCache
+	connectLocks *refreshLocks
+	// drive is the server's Drive (the agent Drive tools); nil: Drive is not available.
+	drive *drive.Service
+	// skillSources are the GitHub hosts skills install from.
+	skillSources SkillSources
+	// sandboxKeysValue is the broker key's derived keys; nil: agent sandboxes are off.
+	sandboxKeysValue *SandboxKeys
 }
 
 // Options are the parts of a Service.
@@ -89,21 +103,31 @@ type Options struct {
 	AppKey       *[32]byte
 	PublicOrigin string
 	Sandbox      bool
+	Uploads      *files.UploadService
+	Drive        *drive.Service
+	SandboxKeys  *SandboxKeys
 }
 
 // New is the agent service on database.
 func New(database *db.Database, options Options) *Service {
 	return &Service{
-		db:           database,
-		config:       options.Config,
-		auth:         options.Auth,
-		chat:         chat.NewAgentChat(options.Chat),
-		tasks:        tasks.NewStore(database),
-		identity:     identity.NewStore(database),
-		appKey:       options.AppKey,
-		http:         &http.Client{Timeout: 20 * time.Second},
-		publicOrigin: strings.TrimRight(options.PublicOrigin, "/"),
-		sandbox:      options.Sandbox,
+		db:               database,
+		config:           options.Config,
+		auth:             options.Auth,
+		chat:             chat.NewAgentChat(options.Chat),
+		tasks:            tasks.NewStore(database),
+		identity:         identity.NewStore(database),
+		appKey:           options.AppKey,
+		http:             &http.Client{Timeout: 20 * time.Second},
+		publicOrigin:     strings.TrimRight(options.PublicOrigin, "/"),
+		sandbox:          options.Sandbox || options.SandboxKeys != nil,
+		uploads:          options.Uploads,
+		outbound:         NewOutbound(TestHostsFromEnv()),
+		tokens:           &TokenCache{},
+		connectLocks:     &refreshLocks{},
+		drive:            options.Drive,
+		skillSources:     SkillSourcesFromEnv(),
+		sandboxKeysValue: options.SandboxKeys,
 	}
 }
 
@@ -184,3 +208,6 @@ func (s *Service) callSidecar(ctx context.Context, method, path string, timeout 
 	}
 	return value
 }
+
+// SidecarOnly checks the sidecar's shared secret (for the routines' run report).
+func (s *Service) SidecarOnly(c *httpx.Ctx) error { return s.sidecarOnly(c) }

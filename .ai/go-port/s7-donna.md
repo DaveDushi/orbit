@@ -88,3 +88,103 @@ Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/age
 5. Routines and scheduled messages (`scheduled/*`): routes, store, runner service, scripts, runs, `finish_run`.
 6. Harness: record sidecar traffic against Rust (mock model), replay Rust vs Rust, then Rust vs Go; `apps/agent`
    tests against Go.
+
+## Round 2 (S7b, branch `go-port-s7b-donna`, from 2026-12-06)
+
+### Part 1: profiles (done)
+
+| Part | Go | Rust source | Tests |
+|---|---|---|---|
+| Agent cards: `GET/POST /agents`, `PATCH /agents/default`, `PUT/DELETE /agents/default/avatar`, `PATCH/DELETE /agents/{id}`, `PUT/DELETE /agents/{id}/avatar` | `agent/profiles.go` | `profiles.rs` (second half) | `profiles_test.go` (both DBs) |
+| @handle of agent bot users (email, sync on rename, start-up backfill) | `agent/handle.go`, startup step in `app/mount_s7_agent.go` | `handle.rs` | slug test |
+| Sandbox switch-off (tool removed, agent deleted) | `agent/sandbox_stops.go` `SwitchOffSandbox` | `sandbox.rs` `switch_off` | profiles test |
+| Avatars of bot users | new `identity/fork_s7b_avatar.go` (`SetUserAvatar`, `RemoveUserAvatar`: same blob + audit rows) | identity `set_avatar_audited` | — |
+| Private-memory drop: one copy | S4's inline `DELETE` in `workspaces/fork.go forkRemoveMemberInTx` stays; `hooks.AgentDropPrivateMemory` and `agent.DropPrivateMemory` removed | `memory::drop_private` | — |
+| `chat.PushChatMessage` | agent writers already push (`AgentChat.Send/EditAgentMessage` `notify`); sandbox and routine writers push when ported | — | — |
+
+### Agreed with S8b (by note)
+- `agent/external` may import `agent` (agent never imports external). Exported for the card routes:
+  `agent.HandleEmail`, `SyncHandle`, `SetChannels`, `SetAccess`, `NameTaken`, `LoadLive`, `IsExternal`,
+  `RevokeExternal`, `SaveFailure` (Rust `save_failure`), `CheckedName`, `CheckedInstructions`, `CheckedTools`,
+  `IntegrationAccessOf`, `SwitchOffSandbox`.
+- `agent.ExternalCardView` (hook, `inProgress` in the wiring test): S8b sets it to Rust `external::view` (`ExternalCard`
+  JSON shape; the list clears tokens/connections/deliveries/push fields for non-managers). Until then no card shows
+  `external`.
+- `external.Hooks`: `app/fork_s7b_external_hooks.go` `externalAgentHooks()`; **S8b/merge adds one line in
+  `app/mount_mcp.go`: `agents.Hooks = externalAgentHooks()`** (hooks read the agent service at call time).
+
+### Part 2: integrations, jobs, trash, Drive, Shopify, skills (done)
+
+| Part | Go | Rust source | Tests |
+|---|---|---|---|
+| Outbound client: URL checks (`CheckURL`, `JoinAPIURL`), guarded dialer (every resolved address public, test hosts excepted), no proxy/redirects, size + time limits, HTTP API, token requests, multipart upload, MCP Streamable HTTP (JSON + SSE, sessions) | `agent/outbound.go` | `outbound.rs` | `integrations_test.go` (Rust cases) |
+| OAuth client-credentials token cache, MCP sign-in refresh locks | `agent/oauth.go` | `oauth.rs` | — |
+| GraphQL read check / mutation fields (own executable-document parser with Apollo's limits: 128 depth, 32,768 tokens) | `agent/graphql.go` | `graphql.rs` (apollo-parser) | all Rust cases |
+| MCP server sign-in: discovery (RFC 9728/8414/OIDC), DCR, PKCE, state, code exchange, refresh, reconnect marking | `agent/mcp_oauth.go` | `mcp_oauth.rs` | Rust helper cases |
+| Integrations admin routes (list/create/update/delete/test/connect/callback/disconnect) and agent routes (`agent-tools`, `agent-tools/call`) | `agent/integrations.go` | `integrations.rs` | unit cases |
+| Approvals (`approve`, yes/stop words, canonical JSON = serde's, hash) | `agent/approvals.go` | `integrations.rs` | unit cases |
+| Jobs (plan/start/finish, `ApproveInJob`) | `agent/jobs.go` | `jobs.rs` | unit cases |
+| Trash tool `agent-tools/trash` | `agent/trash.go` | `trash.rs` | — |
+| Drive tools `agent-tools/drive` (S5's `drive.RunTool` + trash/share approvals + media sandbox tools) | `agent/drive_tools.go`, new `drive/fork_s7b_agent.go` (`FailureText`, `IsRefusal`, `NewShareToken`) | `drive.rs` | — (`drive_read` comes with S5b's `RunTool`) |
+| Shopify image `agent-tools/shopify-image` | `agent/shopify.go` | `shopify.rs` | Rust cases |
+| Skills routes + agent skill routes; packages (.zip, GitHub, skills.sh) | `agent/skills.go`, `agent/skill_package.go` | `skills.rs`, `skill_package.rs` | `skills_test.go` (Rust cases) |
+
+### Part 3: sandbox and routines (done; egress-proxy CLI open)
+
+| Part | Go | Rust source |
+|---|---|---|
+| Sandbox keys (HMAC seal/sign as the Python broker expects), call tickets, call end, sweep, budget notices (DMs), egress check/done, run usage | `agent/sandbox.go` | `sandbox.rs` first half |
+| Egress cards: answer, typed yes (`typedAnswer` now real), conversation cards, sandbox settings page, rules (PSL: `x/net/publicsuffix`) | `agent/egress.go` | `sandbox.rs` second half |
+| Schedule math (zone-aware 5-field cron, DST rules, `ParseTime`) | new package `scheduled/schedule.go` | `scheduled/schedule.rs` | `schedule_test.go` (Rust cases) |
+
+Known differences (on purpose or small):
+- Bodies that Rust reads with axum's `Json` (not `ApiJson`) answer axum's plain-text rejections (`axum_json.go`): same
+  status (415/400/422), the text after the prefix is Go's, not serde's.
+- `GET …/agents/egress-requests` without `conversation_id`: Go a problem 400, Rust axum's plain-text 400.
+- Outbound network error texts (`the service could not be reached: …`) name Go's error, not reqwest's.
+| Routines, reminders, scheduled messages, scripts, runs (store with every check, previews for approvals) | new package `scheduled/store.go`, `scripts.go`, `runs.go` | `scheduled/store.rs`, `scripts.rs`, `runs.rs` | `flow_test.go` (both DBs) |
+| Runner (claim with CAS, skipped runs without ChatGPT, header post + agent input, reminders, stale runs, sandbox sweep) as the service "routines and scheduled messages"; test runs | `scheduled/runner.go`, `app/mount_s7b_scheduled.go` | `scheduled/runner.rs` | flow test |
+| Routes: routines, scheduled messages, scripts, runs, test, `agent-tools/scheduled` (all 9 tools), `PUT /api/internal/agent/routine-runs/{id}`; `agent.ApprovedScriptRun` wired | `scheduled/routes.go` | `scheduled/routes.rs` | A/B scenario |
+
+### Checks (2026-12-07)
+
+- `go build ./server/...`, `gofmt -l server` empty, `go vet` of `agent/...`, `scheduled`, `app`, `drive`, `identity` clean.
+- Tests green on SQLite and Postgres: `agent`, `scheduled`, `drive`, `identity`, `workspaces`; `app` (openapi +
+  wiring) green.
+- A/B scenario `server/tools/diffharness/scenarios/fork-s7b-agent-routes.json` (59 steps: bot poll, agent cards,
+  default card, integrations admin, agent tools refusal, skills, routines, runs, reminders, scripts, sandbox pages
+  off, routine run report, usage, sandbox call refusal, deletes; config `fork-s7b-config.json` = S4's without CSP,
+  because a Go build without the web app has no script hash). Base: a fresh DB seeded by `orbit:b1933fe`
+  (`rust-orbit seed`, development) plus two sessions with known tokens (owner, member); env
+  `ORBIT_ENV=development ORBIT_AGENT_URL=http://127.0.0.1:4789` (nothing listens: sidecar offline)
+  `ORBIT_AGENT_SECRET=<32+ chars>` `ORBIT_APP_KEY`, `--env-port 0`, vars `ws`, `tok_owner`, `tok_member`, `secret`.
+  **Rust vs Rust: 59 compared, 0 differ. Rust vs Go: 59 compared, 0 differ**; DB: only `jobs`/`job_attempts` of
+  `file.preview.backfill` (Rust queues it at start-up: S5b previews).
+
+### Left for the next S7b session (in this order)
+
+1. **Egress proxy CLI** `orbit egress-proxy` (Rust `agent/egress_proxy.rs`, 1,010 lines: call files, Basic proxy
+   auth, CONNECT only, Orbit's `egress/check` + `done`, public-address dial, SNI check, byte limits, the
+   `orbit.internal` forwarding with the call token; `forkCommands["egress-proxy"]` in a new `cmd/orbit/fork_s7_*.go`).
+   Orbit's side (`egress/check`, `egress/done`) is ported.
+2. **Recorded sidecar scenario** (`diffh record` with `apps/agent` and `AGENT_MOCK=1`): the recorder drops
+   `Authorization`, and the sidecar's internal API needs the shared secret on every call: add a header var to the
+   recorder (or record with `--target` and add `"header": {"authorization": "Bearer ${secret}"}` to the internal
+   steps), then replay Rust vs Rust and Rust vs Go. Needs `bun install` + Node 24 in the worktree (disk: about 1 GB).
+3. **`apps/agent` tests** (`npm test`, Node 24): they use a fake Orbit in Node, so they do not touch Go; run them once
+   at the cutover check. `apps/agent/test/profiles.test.ts` reads `profiles.rs`: point it at
+   `server/internal/agent/profiles_core.go` at the cutover.
+4. Live end-to-end checks that need outside servers (integration test/call against a local MCP or HTTP stand-in with
+   `ORBIT_AGENT_INTEGRATION_TEST_HOSTS`, MCP sign-in, Shopify image, skills install from a local GitHub stand-in,
+   sandbox tickets with a broker key). The code paths have unit tests only.
+
+### Needs from other areas
+
+- **S8b**: `app/mount_mcp.go`: `agents.Hooks = externalAgentHooks()` (one line; the hooks are in
+  `app/fork_s7b_external_hooks.go`). Set `agent.ExternalCardView` (Rust `external::view`; `inProgress` in the
+  wiring test until then). The card REST routes can use `agent.HandleEmail`, `SyncHandle`, `SetChannels`,
+  `SetAccess`, `NameTaken`, `LoadLive`, `IsExternal`, `RevokeExternal`, `SaveFailure`, `CheckedName`.
+- **S5b**: `drive.RunTool("drive_read", …)` serves the agent's `drive_read` too (no change in `agent`).
+- **S2**: `httpx` request timeout: none for `/agent-tools/call`, `/agent-integrations/*/test`, `/agent-skills/install`
+  (round 1 note, still open: check it on the merged head). `/agent-skills/upload` needs a 4 MiB + 64 KiB body limit
+  (Rust `DefaultBodyLimit`).

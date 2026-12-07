@@ -427,3 +427,13 @@ func CardOwner(ctx context.Context, q db.Querier, workspaceID, authorID id.ID) (
 	}
 	return true, &live.UserID, nil
 }
+
+// LiveAgentOf is the live custom agent with this bot user in this workspace; nil when none (Rust live_agent).
+func LiveAgentOf(ctx context.Context, q db.Querier, workspaceID, userID id.ID) (*LiveAgent, error) {
+	return liveAgent(ctx, q, workspaceID, userID)
+}
+
+// AllowedIn reports whether the agent may be used in this conversation (Rust allowed_in).
+func AllowedIn(ctx context.Context, q db.Querier, agent *LiveAgent, conversationID id.ID) (bool, error) {
+	return allowedIn(ctx, q, agent, conversationID)
+}

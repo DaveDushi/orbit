@@ -9,7 +9,9 @@ import (
 	"log/slog"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
+	"github.com/coollabsio/orbit/server/internal/agent/external"
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
@@ -27,11 +29,19 @@ func init() {
 			return err
 		}
 		options := agent.Options{Config: cfg, Auth: m.Auth, Chat: chat.NewStore(m.DB).WithUploads(m.Uploads),
-			PublicOrigin: m.Config.HTTP.PublicOrigin}
+			PublicOrigin: m.Config.HTTP.PublicOrigin, Uploads: m.Uploads}
 		if m.Config.AppKey != nil {
 			options.AppKey = (*[32]byte)(m.Config.AppKey)
 		}
+		if options.SandboxKeys, err = agent.SandboxKeysFromEnv(); err != nil {
+			return err
+		}
+		if m.ObjectStorage != nil {
+			options.Drive = drive.NewService(m.DB, m.ObjectStorage.Storage())
+		}
 		service := agent.New(m.DB, options)
+		agentService = service
+		agent.AnnouncePresence = external.Announce
 		agent.Register(m.Router, service)
 		m.Wrap(agent.ScopeLayer(m.DB))
 		setAgentHooks()
@@ -45,6 +55,15 @@ func init() {
 				return err
 			})
 		}
+		// agents made before @handles get one; a failure leaves their old handle and Orbit starts
+		m.Startup("agent handles", func(ctx context.Context) error {
+			if changed, err := agent.BackfillHandles(ctx, m.DB); err != nil {
+				slog.Warn("agent @handle backfill failed", "error", err.Error())
+			} else if changed > 0 {
+				slog.Info("agent bot users got an @handle from their name", "changed", changed)
+			}
+			return nil
+		})
 		mail := mailer.New(m.DB, m.Config.AppKey, m.Config.HTTP.PublicOrigin, m.Config.Instance.SMTP)
 		return m.Job(maintenanceKind(agentSignInNotices), func(ctx context.Context, _ jobs.JobContext) error {
 			if err := agent.SendSignInNotices(ctx, m.DB, mail); err != nil {
@@ -79,5 +98,4 @@ func setAgentHooks() {
 		return agent.MayUse(ctx, q, agentID, userID)
 	}
 	hooks.AgentUnusableSQL = agent.UnusableAgentSQL
-	hooks.AgentDropPrivateMemory = agent.DropPrivateMemory
 }

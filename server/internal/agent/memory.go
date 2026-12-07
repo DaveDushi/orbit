@@ -857,10 +857,3 @@ func (s *Service) memoryForget(ctx context.Context, place memoryPlace, userID id
 	}
 	return tx.Commit()
 }
-
-// DropPrivateMemory deletes a person's private memory in a workspace they leave, in the removal's transaction.
-func DropPrivateMemory(ctx context.Context, tx *sql.Tx, workspaceID, userID id.ID) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM agent_memory_scopes WHERE workspace_id = $1 AND owner_user_id = $2",
-		workspaceID, userID)
-	return err
-}
