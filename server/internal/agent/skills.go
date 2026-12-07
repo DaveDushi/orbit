@@ -51,7 +51,8 @@ func init() {
 }
 
 func skillInvalid(detail string) error {
-	return httpx.NewError(http.StatusUnprocessableEntity, "validation_failed", "The skill is not valid.", detail)
+	// Rust's problem(…).with_detail: the title is the status's reason phrase.
+	return httpx.NewError(http.StatusUnprocessableEntity, "validation_failed", "Unprocessable Entity", detail)
 }
 
 func skillsForbidden() error {
@@ -307,7 +308,7 @@ func skillSaveFailure(err error) error {
 	var invalidErr errInvalid
 	switch {
 	case errors.As(err, &exists):
-		return httpx.NewError(http.StatusConflict, "skill_exists", "A skill with this name exists.",
+		return httpx.NewError(http.StatusConflict, "skill_exists", "Conflict",
 			"A skill named "+string(exists)+" exists. Delete it first to add it again.")
 	case errors.As(err, &invalidErr):
 		return skillInvalid(string(invalidErr))
@@ -427,7 +428,7 @@ func (s *Service) installSkill(c *httpx.Ctx) error {
 	ctx := c.Context()
 	p, err := FetchSkill(ctx, s.outbound, s.skillSources, source)
 	if err != nil {
-		return httpx.NewError(http.StatusBadGateway, "skill_fetch_failed", "The skill could not be downloaded.", err.Error())
+		return httpx.NewError(http.StatusBadGateway, "skill_fetch_failed", "Bad Gateway", err.Error())
 	}
 	sourceURL := source.URL
 	skillID, err := s.saveNewSkill(ctx, workspaceID, actor, p, source.Kind, &sourceURL, c.RequestID())
