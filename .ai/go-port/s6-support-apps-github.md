@@ -79,3 +79,61 @@ signing and expiry, callback URLs, comment-sync mapping and GitHub labels.
   (`user_tokens.rs`), branch name check `.`/`..` on delete; `github_links.rs` (53 lines) not diffed yet.
 - Mailer: invitation HTML with logo (fork `mail.rs`).
 - DB-level Go tests for support/apps/label rules beyond the scenarios (only unit tests now).
+
+## Round 2 (S6b, branch `go-port-s6b-support-apps-github`, base `go-port` 8066921c7, 2026-12-07)
+
+### Ported
+
+| Item (brief order) | Go | Rust source |
+|---|---|---|
+| (1) OAuth consent "as agent": `agent_id` in the approval (`Option<Id>`, null = none), `approveAgent` (grant user = bot, `approved_by`, all scopes, all projects, own group, audit `{"agent_profile_id"}`), consent `agents` list, `approvable` check (owner/admin of the agent's workspace, live external agent), presence announce after the commit | `oauth/fork_s6b_agents.go`, `Fork (S6b)` in `oauth/routes.go` (decoder + approve branch), `oauth/fork_s6.go` (hooks) | `oauth.rs` `approve`/`approve_agent`, `agent/external.rs` `consent_agents`/`approvable` |
+| Agent hooks: `oauth.SetAgentHooks(oauth.AgentHooks{Principal, Announce})`, each with the request's `*db.Database` (no global DB: tests run several Apps). Principal = S8's `external.Service.Principal`, Announce = `external.AnnounceProfile`. `consent_agents`/`approvable` are plain SQL in `oauth` (no hook) | `app/mount_s6_oauth_agents.go` | — |
+| (2) GitHub: member token revocation at disconnect (read before the delete, revoked after) and at client replace (read before the tx, revoked in the background after the commit) with the app's client (Basic auth, 404 = gone) | `github/fork_s6b_tokens.go` (`RevokeUserToken`, `Revocation`, `WorkspaceTokens`, `MemberToken`), `integrations/user.go`, `integrations/routes.go`; demo stand-in answers `DELETE applications/{id}/token` 204 (`github/demo_server.go`) | `github/user_tokens.rs`, `github_user_routes.rs`, `integration_routes.rs` |
+| GitHub-person check before a stored member token (guest, suspended, deleted, bot → not connected) | `github/user_tokens.go` `UserToken` (Fork S6b) | `user_tokens.rs` `user_token` |
+| Audit `github.pull.merged` (`repository, number, method, head_sha, merge_sha`) and `github.pull.branch_deleted` (`repository, number`), written after GitHub answered, own workspace tx | `integrations/pulls.go` `auditPull` | `github_pull_routes.rs` `audit_pull` |
+| Branch name with an empty, `.` or `..` part is never deleted | `github/reviews.go` `DeleteBranch` | `reviews.rs` `delete_branch` |
+| `github_links.rs` diff: `repository`, `number`, `project_repositories` were missing (JSON of the web route, public API, token API, MCP: all use `Store.GithubLinks`) | `tasks/records.go` `GithubLink`, `tasks/core_github_links.go` (Fork S6b, S4's files: one struct + one query) | `repositories/tasks/github_links.rs` |
+| (3) Invitation with the workspace logo: `mailer.InvitationWithLogo(to, workspace, channels, url, *EmailImage)`; `OutgoingEmail.HTML`/`.Logo`; `Send` builds lettre's `multipart/alternative` (plain + `multipart/related` of HTML and the inline `cid:logo` image). Byte-equal to a mail the Rust binary sent (test `TestInvitationWithLogoIsTheRustMessage`, golden `mailer/testdata/fork_s6b_rust_invitation.eml`, boundaries and Date masked) | `mailer/fork_s6b_invitation.go`, `mailer/mailer.go`, `mailer/templates.go` (`invitedText` shared) | `mail.rs` `message`, `templates::invitation` |
+| (4) DB-level tests (both backends): support (reply → Pending + queued + sent with threading headers through a local SMTP fake; customer reply reopens; Solved reopens, Closed makes a new ticket; no-pending setting; forged Message-IDs and foreign subject tags; auto-replies dropped; inbound URL secret + rotate; only hashes stored), apps (code once / wrong secret, client, verifier, redirect; second use ends the first token; PKCE needed; rotate; role change; `RevokeMember`; sign-in off; delete), label rules (only add; unavailable people skipped; GitHub label removal unassigns only the rule's person; hand-set stays; new/enabled rule and owner switch assign open tasks once), OAuth as agent, GitHub items above | `support/fork_s6b_support_test.go`, `apps/fork_s6b_apps_db_test.go`, `tasks/fork_s6b_label_rules_db_test.go`, `oauth/fork_s6b_agents_test.go`, `integrations/fork_s6b_github_test.go`, `mailer/fork_s6b_invitation_test.go` | `tests/{support_api,apps_api,label_rules_api}.rs` |
+| Bug found by the label rule tests: a person removed by hand stayed the rule's (`task_rule_assignees`), so a later GitHub label removal took them off again. `replaceAssignees` now deletes the rule rows of people no longer assigned | `tasks/core_write_validate.go` (Fork S6b, S4's file, one statement) | `repositories/tasks.rs` `replace_assignees` |
+| (5) `reconcile_github_attribution` at startup | already in Go (upstream D10: `app/mount_integrations.go` `m.Startup`); SQL and steps equal to Rust: nothing to do | `app.rs`, `repositories/tasks.rs` |
+
+### Edits outside owned packages (tell the merge session)
+- `tasks/records.go`, `tasks/core_github_links.go`, `tasks/core_write_validate.go` (S4): marked `Fork (S6b)`; small.
+- New files: `app/mount_s6_oauth_agents.go`, test files above.
+- For S4b: call `mailer.InvitationWithLogo(..., &mailer.EmailImage{MimeType, Bytes})` with the workspace logo (Rust reads
+  `workspace_logos` before sending; nil logo = the plain invitation).
+- For S8b: the card routes do not need anything from S6b; `oauth.SetAgentHooks` is set in `mount_s6_oauth_agents.go`
+  with `external.New(database, nil).Principal` (Principal reads only the database). If S8b moves `PrincipalOf` to a
+  package function, change that one line.
+
+### Scenarios (round 2, `unshare -n`, A = Rust `orbit:b1933fe`, config = repo config minus the CSP header, plus `jobs`, `job_attempts`, `schedules` ignored)
+
+New: `fork-s6b-oauth-agent` (16 steps: consent card list, unknown/invalid/null `agent_id`, approve as agent, token,
+`tools/call list_projects` on `/mcp` with the agent token, grants list, a member refused) and `fork-s6b-github`
+(11 steps: pull detail, `github-links` fields, open branch refused, merged branch deleted (audited), merge (audited),
+disconnect with revocation, no token after). Generator `fork-s6b-scenarios.py`. Base: Rust dev seed with
+`ORBIT_DEV_DEMO_GITHUB=1`, plus one external agent added by SQL (bot user `claude-agent@agents.orbit.invalid`,
+`member` membership, `agent_profiles` kind `external`, scopes `tasks:read tasks:write chat:read`, `allow_dms` 1, card on
+the project). The agent and linked-task ids are in the scenario vars: pass `--var agent=… --var linked=…` on another
+base. Both servers through wrappers that set `ORBIT_DEV_DEMO_GITHUB=1` (the harness drops `ORBIT_DEV_*`).
+
+| Scenario | Rust vs Rust | Rust vs Go |
+|---|---|---|
+| `fork-s6b-oauth-agent` | clean (one run had `client_id_issued_at` 1 s apart: a second boundary, not a diff) | **clean** |
+| `fork-s6b-github` | clean | **clean** (audit rows equal in the DB diff) |
+| `fork-s6-label-rules` (round 1) | clean (round 1) | steps clean; 1 DB row: update audit `changes` also lists the rule-added assignee (S4b row, `tasks/core_write.go` `updatedFields`) |
+| `fork-s6-support` + SMTP sink (round 1) | clean (round 1) | **clean** (round 1's status-notice diff is gone) |
+| `fork-s6-apps` (round 1, 3 hosts) | clean (round 1) | **clean** (round 1's userinfo Origin diff is gone) |
+| `fork-s6-github-comments` (round 1) | clean (round 1) | **clean** (comment GitHub fields are there now) |
+| upstream `d1b-oauth` (146) | clean (round 1) | **clean** |
+
+### Tests (round 2)
+`gofmt -l server` empty; `go build ./server/...` ok; `go vet` of `oauth github integrations tasks support apps mailer
+smtpclient mail/supportmail app publicapi tokenapi mcp agent/...` clean. `go test -count=1 -p 2` of those 14 packages:
+**SQLite 14 ok, Postgres 14 ok** (dev Postgres 15432).
+
+### Left in S6
+- S4b: invitation call with the logo (`mailer.InvitationWithLogo`), update audit `changes` from the request.
+- The outbound `github.comment` job still cannot be compared with the release Rust binary (debug-only GitHub URL).
+- Nothing else open in S6's rows.
