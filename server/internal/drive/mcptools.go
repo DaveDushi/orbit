@@ -138,11 +138,13 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err := strictArgs(raw, &args); err != nil {
 			return ToolOutcome{}, err
 		}
-		folderID, err := toolOptionalID(args.FolderID)
+		var folderID *id.ID
+		folderID, err = toolOptionalID(args.FolderID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
-		paging, err := toolPaging(args.Offset, args.Limit)
+		var paging Paging
+		paging, err = toolPaging(args.Offset, args.Limit)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -191,7 +193,8 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if args.MimePrefix != nil {
 			search.MimePrefix = *args.MimePrefix
 		}
-		paging, err := toolPaging(args.Offset, args.Limit)
+		var paging Paging
+		paging, err = toolPaging(args.Offset, args.Limit)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -211,7 +214,8 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err := strictArgs(raw, &args); err != nil || args.NodeID == nil {
 			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
 		}
-		nodeID, err := toolID(*args.NodeID)
+		var nodeID id.ID
+		nodeID, err = toolID(*args.NodeID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -233,7 +237,8 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err := strictArgs(raw, &args); err != nil || args.Name == nil {
 			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
 		}
-		parentID, err := toolOptionalID(args.ParentID)
+		var parentID *id.ID
+		parentID, err = toolOptionalID(args.ParentID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -275,7 +280,8 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 				return ToolOutcome{}, invalidArgs("Invalid tool arguments")
 			}
 		}
-		parentID, err := toolOptionalID(args.ParentID)
+		var parentID *id.ID
+		parentID, err = toolOptionalID(args.ParentID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -295,11 +301,13 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err := strictArgs(raw, &args); err != nil || args.NodeID == nil {
 			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
 		}
-		nodeID, err := toolID(*args.NodeID)
+		var nodeID id.ID
+		nodeID, err = toolID(*args.NodeID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
-		parentID, err := toolOptionalID(args.ParentID)
+		var parentID *id.ID
+		parentID, err = toolOptionalID(args.ParentID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -315,7 +323,8 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err := strictArgs(raw, &args); err != nil || args.NodeID == nil || args.Name == nil {
 			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
 		}
-		nodeID, err := toolID(*args.NodeID)
+		var nodeID id.ID
+		nodeID, err = toolID(*args.NodeID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -330,7 +339,8 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err := strictArgs(raw, &args); err != nil || args.NodeID == nil {
 			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
 		}
-		nodeID, err := toolID(*args.NodeID)
+		var nodeID id.ID
+		nodeID, err = toolID(*args.NodeID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
@@ -347,7 +357,8 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err := strictArgs(raw, &args); err != nil || args.NodeID == nil {
 			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
 		}
-		nodeID, err := toolID(*args.NodeID)
+		var nodeID id.ID
+		nodeID, err = toolID(*args.NodeID)
 		if err != nil {
 			return ToolOutcome{}, err
 		}
