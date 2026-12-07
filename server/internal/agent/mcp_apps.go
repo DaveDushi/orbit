@@ -24,10 +24,12 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -53,6 +55,8 @@ const (
 	maxAppsPerThread = 5
 	appWindowMs      = 10 * 60 * 1_000
 	appTitleMaxChars = 150
+	// appLinksMaxAgeMs: how long this server trusts the app links in a tool snapshot (refreshAppLinks).
+	appLinksMaxAgeMs = 60 * 60 * 1_000
 )
 
 func init() {
@@ -112,6 +116,96 @@ func keptUI(tool map[string]any) map[string]any {
 func keptUIOf(tool map[string]any) map[string]any {
 	ui, _ := tool["ui"].(map[string]any)
 	return ui
+}
+
+// appLinkChecks is when this server last read each MCP server's app links: at the first app-capable call after a
+// start (so a deploy reads them again), then at most once in appLinksMaxAgeMs.
+type appLinkChecks struct {
+	mu sync.Mutex
+	at map[string]int64
+}
+
+// due: the links of integrationID are read now (and the read is marked, so parallel calls do not repeat it).
+func (c *appLinkChecks) due(integrationID string, now int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if last, ok := c.at[integrationID]; ok && now-last < appLinksMaxAgeMs {
+		return false
+	}
+	if c.at == nil {
+		c.at = map[string]int64{}
+	}
+	c.at[integrationID] = now
+	return true
+}
+
+// refreshAppLinks reads the server's tools again when due and takes only their app links (keptUI: resourceUri and
+// visibility) into the snapshot, for the tools it already has. A snapshot from before MCP Apps, or a server that
+// added, moved or removed an app, then shows apps without a new Test. Names, descriptions, schemas, annotations
+// (they decide approvals) and the list of tools change only at an admin's Test. A failure keeps the snapshot.
+func (s *Service) refreshAppLinks(ctx context.Context, integration *Integration) {
+	if integration.Kind != "mcp" || integration.tools == nil ||
+		!s.appLinks.due(integration.ID, int64(timestamp.Now())) {
+		return
+	}
+	warn := func(err error) {
+		slog.Warn("the MCP app links were not read again", "error", err.Error(), "integration", integration.Slug)
+	}
+	target, err := parseURL(integration.URL)
+	if err != nil {
+		warn(err)
+		return
+	}
+	credential, err := integration.credential(s.appKey)
+	if err != nil {
+		warn(err)
+		return
+	}
+	listed, err := s.mcp(ctx, integration, target, credential, func(credential *Credential) (any, error) {
+		return s.outbound.MCPTools(ctx, target, credential)
+	})
+	if err != nil {
+		warn(err)
+		return
+	}
+	links := map[string]map[string]any{}
+	all, _ := listed.([]any)
+	for _, tool := range all {
+		object, _ := tool.(map[string]any)
+		if name, ok := toolName(object); ok {
+			links[name] = keptUI(object)
+		}
+	}
+	changed := false
+	tools := make([]any, 0, len(integration.tools))
+	for _, tool := range integration.tools {
+		object, _ := tool.(map[string]any)
+		name, _ := toolName(object)
+		ui, listed := links[name]
+		if !listed || Canonical(ui) == Canonical(keptUIOf(object)) {
+			tools = append(tools, tool)
+			continue
+		}
+		next := maps.Clone(object)
+		if ui == nil {
+			delete(next, "ui")
+		} else {
+			next["ui"] = ui
+		}
+		tools = append(tools, next)
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	// One statement, no transaction; a Test since the load (a new tools_checked_at) has the newer snapshot.
+	if _, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET tools = $1 WHERE id = $2 "+
+		"AND tools_checked_at IS NOT DISTINCT FROM $3", Canonical(tools), integration.ID,
+		integration.toolsChecked); err != nil {
+		warn(err)
+		return
+	}
+	integration.tools = tools
 }
 
 // resourceURI is the ui:// app a kept tool shows its results in; "" for none.
@@ -374,6 +468,7 @@ func appPlainText(text string, max int) string {
 // showApp: when the agent's tool links to an app, it reads, checks and keeps the app, and posts it in the run's
 // thread as the agent. A failure is logged and only costs the app.
 func (s *Service) showApp(ctx context.Context, integration *Integration, call shownCall) {
+	s.refreshAppLinks(ctx, integration)
 	definition := integration.mcpTool(call.tool)
 	if definition == nil {
 		return
