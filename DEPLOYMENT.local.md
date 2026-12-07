@@ -299,6 +299,52 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 upgrade: Slack-style webhook lone-mark fix (upstream ef3cbaad port), code only (no migration, no env change)
+
+`main` from `2b47a781` (production `b1933fe8` + its record commit) to `b171c16f` (standing approval of 2026-12-04; user approved
+the upstream item on 2026-12-07; coordinator Jean a249c63d). `slack-webhook-marker-fix` (`779ea755`, 1 commit) merged `--no-ff`
+as `b171c16f`. Fix: `restore_tokens` (`apps/server/src/repositories/chat/slack.rs`) copied the text before a private-use start
+mark (U+E000) with no end mark, then copied it again: a Slack-style webhook text with such a stray mark showed that text twice.
+Now the rest is kept from the mark, as in upstream's Go `restoreTokens` (ef3cbaad). Unit test with upstream's cases
+(`slack::tests::a_lone_token_mark_keeps_the_text_once`). The `go-port` branch already has the fix and the tests (from upstream):
+no commit there. Small fix: no What's new line. No env, nginx, gateway or sidecar change (`ORBIT_PUBLIC_APP_URL` stays set).
+
+Checks on the merged main (`CARGO_PROFILE_DEV_DEBUG=0`, via `orbit-build`): lib tests server 407 passed / 1 ignored (406 + the
+new test); `it` suites chat_apps, public_hooks_url, support_api: SQLite 21 passed / 0 failed, Postgres the same (my 2 `orbit_t_*`
+databases dropped). Clippy `-p orbit-platform -p orbit-server --all-targets`: 0 errors, the same 21 warnings as b1933fe, none in
+`slack.rs`. No web/agent/mobile diff: no web build. `target/` deleted. Logs: `/root/ops/slack-marker/`.
+
+Deploy id `20261207T072156Z-4183902` (keep-alive loop). `orbit:b171c16` (image id
+`sha256:4e1f8c471298de670c1b84e698109ce15e8bde20bd2161421a236902cd14654b`, label = the full commit): release compile 18 min 21 s.
+`deploy/smoke.sh` passed. Hot dry run on a copy of production: applied 0 migrations, schema unchanged (20261206185312, 149),
+quick_check ok.
+
+Switch (`/root/ops/slack-marker/switch.sh b171c16`): stop 08:31:40 UTC; snapshot `01a24fa1-c377-7274-ac75-1c8a09676f5d` with
+`/usr/local/bin/orbit-b1933fe`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-b171c16.sqlite`; stopped dry run 0 migrations; ready 08:32:41 (61 s down).
+Sidecar not touched. Sandbox egress proxy: new binary, restarted. `vm-health.conf`: `PROD_TAG=b171c16`, `ROLLBACK_TAG=b1933fe`,
+`ROLLBACK_BACKUP=01a24fa1-…`.
+
+Verified: `orbit`, `orbit-agent`, sandbox egress, `jean-bridge` active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `b171c16f…` = `main`; installed binary =
+proxy copy = the image's `/orbit`; production schema 20261206185312 (149), quick_check ok. Journal since 08:32: 0 errors.
+**Signed in as David Dusi** (1 temporary session row inserted live, socat TLS hop on 127.0.0.1:8443, read-only `ui-check.ts`, every
+API write aborted, 0 writes tried): `/chat` and the first conversation render, conversations GET 200 (22), messages GET 200,
+`/chat/threads` renders; 2 GETs `/api/v1/image` answered 502 (`image_unavailable`, an external preview image: the old binary
+gave the same 81 times in 14 days, last at 08:14, so not from this deploy); `POST /auth/logout` 204, session revoked, token,
+pem and socat removed. Screenshots: `/root/.local/share/com.jean.desktop/pasted-images/slack-marker-deploy/`. `vm-health`: as
+after b1933fe (nginx WARN = switch window, 0 5xx; known `r2-backup` FAIL; `script-login` = temporary sessions of the deploys,
+revoked; `git-owner`), plus `disk` FAIL 86 % (10.9 GiB free) before `orbit-deploy cleanup --apply`.
+
+Rollback to `b1933fe` (no schema step):
+
+```sh
+sudo bash /root/ops/slack-marker/rollback.sh b171c16
+# = stop orbit-agent orbit; install the b1933fe binary and its proxy copy; start orbit, orbit-agent; restart
+#   orbit-sandbox-egress; vm-health.conf.before-b171c16 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-b1933fe /usr/local/bin/orbit
+```
+
 ### December 6, 2026 upgrade: Go schema bridge (Go port S0), 2 migrations, Rust server only
 
 `main` from `a319ab14` (tag `pre-go-bridge-merge`; production `e1622cbf` + its record commits) to `b1933fe8` (standing approval of
