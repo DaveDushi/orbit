@@ -304,7 +304,7 @@ func TestSignInCardAsksTheDriverAndTheRunGoesOn(t *testing.T) {
 		if answer := call(ownerRun); answer["status"] != "ok" {
 			t.Fatalf("after sign-in: %v", answer)
 		}
-		if n := count("SELECT COUNT(*) FROM audit_events WHERE action = 'agent_integration.connect' "+
+		if n := count("SELECT COUNT(*) FROM audit_events WHERE action = 'agent_integration.connect' " +
 			"AND outcome = 'success' AND metadata_json LIKE '%\"from\":\"chat\"%'"); n != 1 {
 			t.Fatalf("audit: %d", n)
 		}
