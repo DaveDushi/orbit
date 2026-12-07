@@ -8,6 +8,7 @@ import { MemoryPage } from '@/features/agent/MemoryPage'
 import { RoutinesPage } from '@/features/agent/RoutinesPage'
 import { SkillsPage } from '@/features/agent/SkillsPage'
 import { TeamInstructionsPage } from '@/features/agent/TeamInstructionsPage'
+import { WorkspaceModelCard } from '@/features/agent/WorkspaceModelCard'
 import { useAgentStatus } from '@/features/agent/api'
 import { AgentToolsPage } from '@/features/agentIntegrations/AgentToolsPage'
 import { OAuthConnections } from '@/features/auth/components/OAuthConnections'
@@ -66,11 +67,15 @@ export function AgenticAccount() {
   )
 }
 
-/** The team's instructions, which every member reads, and the tools, which only `integrations.manage` sees. */
+/**
+ * The team's instructions, which every member reads, the workspace model key (owners and admins), and the tools,
+ * which only `integrations.manage` sees.
+ */
 export function AgenticWorkspace() {
   return (
     <>
       <TeamInstructionsPage />
+      {useAgentStatus().data?.enabled === true ? <WorkspaceModelCard /> : null}
       <AgentToolsPage />
     </>
   )

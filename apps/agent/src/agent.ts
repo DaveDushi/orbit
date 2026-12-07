@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels, type Models } from "@earendil-works/pi-ai";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import type { ThinkingLevel } from "@earendil-works/pi-ai";
 import { configure, createRegistry, Harness, ProviderDoc, UsageDoc, type UsageState, type Conversation, type ConversationId, type ConversationView, type EntryRecord, type LiveState, type SettledSubmissionRecord, type SubmissionId } from "@earendil-works/pi-durable";
@@ -27,8 +28,8 @@ import { loadSkills } from "./skills.ts";
 import { loadWake } from "./memory.ts";
 import { namesToTokens, splitBody, tokensToNames, type Person } from "./mentions.ts";
 import { mockModels } from "./mock.ts";
-import { codexModels, PROVIDER, PeopleModels, routedModels } from "./models.ts";
-import { OrbitError, type InputAgent, type OrbitClient, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop } from "./orbit.ts";
+import { codexModels, PROVIDER, PeopleModels, routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "./models.ts";
+import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop } from "./orbit.ts";
 import { withPageContext } from "./page.ts";
 import { DEFAULT_AGENT_NAME, MEMORY_CHECK } from "./prompt.ts";
 import { brokerRequest, Sandbox } from "./sandbox.ts";
@@ -364,6 +365,54 @@ export function runModel(
 	return { model: { provider: PROVIDER, modelId }, thinkingLevel };
 }
 
+/**
+ * The model and thinking level of a workspace agent's run: the workspace key's model (Settings → Agentic →
+ * Workspace), with the thinking level as for personal runs.
+ */
+export function workspaceRunModel(workspace: WorkspaceModel, agent: Pick<InputAgent, "thinking"> | null, level: string | null | undefined): { model: { provider: string; modelId: string }; thinkingLevel: ThinkingLevel | null } {
+	const thinking = ANSWER_LEVELS[answerLevel(level)].thinking ?? agent?.thinking;
+	const thinkingLevel = thinking && THINKING.includes(thinking as ThinkingLevel) ? (thinking as ThinkingLevel) : null;
+	return { model: { provider: WORKSPACE_PROVIDER, modelId: workspace.model }, thinkingLevel };
+}
+
+/**
+ * Why a run cannot start for its payer, as the message to the driver (and a routine run's error), or `null` when it
+ * can. A workspace agent needs the workspace's key and budget; a personal one, the driver's ChatGPT.
+ */
+export function blockedRun(input: PendingInput, driverId: string, kind: string, hasCredential: boolean, publicUrl: string): { body: string; error: string } | null {
+	const spent = input.agent?.model_tokens_spent ? input.agent.name : null;
+	if (spent) {
+		return {
+			body: `<@${driverId}> ${spent} used its model tokens for this month, so it cannot start new runs until the 1st of next month (UTC). Owners and admins can raise the limit in Settings → Agentic → Agents → ${spent}.`,
+			error: "Not run: the agent used its model tokens for this month.",
+		};
+	}
+	if ((input.agent ?? input.default_agent)?.billing === "workspace") {
+		const workspace = input.workspace_model;
+		if (!workspace) {
+			return {
+				body: `<@${driverId}> I run on this workspace's model key, and none is set. Owners and admins set it in [Agentic → Workspace](${publicUrl}/settings/agentic/workspace).`,
+				error: "Not run: the workspace has no model key.",
+			};
+		}
+		if (workspace.budget_spent) {
+			return {
+				body: `<@${driverId}> This workspace used its model budget for this month, so I cannot start new runs until the 1st of next month (UTC). Owners and admins can raise it in [Agentic → Workspace](${publicUrl}/settings/agentic/workspace).`,
+				error: "Not run: the workspace used its model budget for this month.",
+			};
+		}
+		return null;
+	}
+	if (hasCredential) return null;
+	return {
+		body:
+			kind === "answer"
+				? `<@${driverId}> I need your ChatGPT connection to continue. Connect it in [Agentic](${publicUrl}/profile/agentic), then mention me again.`
+				: `<@${driverId}> To use me, connect your ChatGPT account first: [Agentic](${publicUrl}/profile/agentic). Then mention me again.`,
+		error: "Not run: its creator has no ChatGPT connection.",
+	};
+}
+
 export class Agent {
 	readonly #config: Config;
 	readonly #orbit: OrbitClient;
@@ -375,8 +424,9 @@ export class Agent {
 	botName = DEFAULT_AGENT_NAME;
 	/** The model and thinking level an installation admin chose for new runs, from Orbit's queue; `null`: default. */
 	choice: { model: string | null; thinking: string | null } = { model: null, thinking: null };
-	/** Pi provider session id → the person who pays for that conversation's requests. */
-	readonly #payers = new Map<string, string>();
+	/** Pi provider session id → who pays for that conversation's requests. */
+	readonly #payers = new Map<string, Payer>();
+	readonly #workspaceModels: WorkspaceModels;
 	/** The media sandbox, when AGENT_SANDBOX_SOCKET names one. */
 	readonly #sandbox: Sandbox | undefined;
 	#sandboxSweep: NodeJS.Timeout | undefined;
@@ -401,6 +451,7 @@ export class Agent {
 		this.#orbit = orbit;
 		this.#now = now;
 		this.#people = new PeopleModels(orbit);
+		this.#workspaceModels = new WorkspaceModels(orbit);
 		this.#sandbox = config.sandboxSocket ? new Sandbox(config.sandboxSocket) : undefined;
 	}
 
@@ -431,7 +482,12 @@ export class Agent {
 		} else {
 			const base = createModels();
 			base.setProvider(openaiCodexProvider());
-			models = routedModels(base, (sessionId) => (sessionId ? this.#payers.get(sessionId) : undefined), (userId) => this.#people.of(userId));
+			base.setProvider(anthropicProvider());
+			models = routedModels(
+				base,
+				(sessionId) => (sessionId ? this.#payers.get(sessionId) : undefined),
+				(payer) => (payer.workspace ? this.#workspaceModels.of({ ...payer, workspace: payer.workspace }) : this.#people.of(payer.userId)),
+			);
 		}
 		this.#harness = await Harness.open(
 			storage,
@@ -467,7 +523,7 @@ export class Agent {
 			const conversationId = id as ConversationId;
 			this.#threads.set(threadKey, conversationId);
 			const state = await this.#harness.snapshot(ThreadDoc, conversationId, context);
-			if (state?.driverId) await this.#rememberPayer(conversationId, state.driverId);
+			if (state?.driverId) await this.#rememberPayer(conversationId, state.payer ?? { userId: state.driverId });
 			if (state?.run) resumed.push([threadKey, conversationId]);
 		}
 		// Payers are known before any resumed request is sent.
@@ -590,9 +646,9 @@ export class Agent {
 		return conversation;
 	}
 
-	async #rememberPayer(conversationId: ConversationId, userId: string): Promise<void> {
+	async #rememberPayer(conversationId: ConversationId, payer: Payer): Promise<void> {
 		const provider = await this.#harness.snapshot(ProviderDoc, conversationId, context);
-		if (provider?.sessionId) this.#payers.set(provider.sessionId, userId);
+		if (provider?.sessionId) this.#payers.set(provider.sessionId, payer);
 	}
 
 	/** Whether the run of `input` can look at images: a media sandbox, and view_image among a custom agent's tools. */
@@ -653,21 +709,19 @@ export class Agent {
 		}
 		if ([...this.#running.values()].filter((id) => id === driverId).length >= this.#config.maxRunsPerUser) return "defer";
 
-		// An agent past its model tokens for this month (Orbit decides) does not run; the driver is told, as below.
-		const spent = input.agent?.model_tokens_spent ? input.agent.name : null;
-		const credential = spent ? undefined : await this.#orbit.readCredential(driverId);
-		if (!credential) {
-			const body = spent
-				? `<@${driverId}> ${spent} used its model tokens for this month, so it cannot start new runs until the 1st of next month (UTC). Owners and admins can raise the limit in Settings → Agentic → Agents → ${spent}.`
-				: kind === "answer"
-					? `<@${driverId}> I need your ChatGPT connection to continue. Connect it in [Agentic](${this.#config.publicUrl}/profile/agentic), then mention me again.`
-					: `<@${driverId}> To use me, connect your ChatGPT account first: [Agentic](${this.#config.publicUrl}/profile/agentic). Then mention me again.`;
+		// An agent past its model tokens for this month, a workspace agent without the workspace's key or budget, and a
+		// personal agent without the driver's ChatGPT (Orbit decides) do not run; the driver is told.
+		const personal = (input.agent ?? input.default_agent)?.billing !== "workspace";
+		const credential = personal && !input.agent?.model_tokens_spent ? await this.#orbit.readCredential(driverId) : undefined;
+		const blocked = blockedRun(input, driverId, kind, credential !== undefined && credential !== null, this.#config.publicUrl);
+		if (blocked) {
+			const body = blocked.body;
 			const agentUserId = input.agent?.user_id ?? null;
 			const messageId = await this.#orbit.postMessage({ workspaceId: input.workspace_id, conversationId: input.conversation_id, rootMessageId: state.rootMessageId, body, nonce: `agent:${input.message_id}`, agentUserId });
 			// A routine's run already has its message (Orbit posted it with this nonce): say it there, and end the run.
 			if (input.routine) {
 				await this.#orbit.editMessage(messageId, input.workspace_id, `${routineTitle(input.routine)}\n\n${body}`, undefined, agentUserId);
-				await this.#orbit.finishRoutineRun(input.message_id, { status: "failed", error: spent ? "Not run: the agent used its model tokens for this month." : "Not run: its creator has no ChatGPT connection.", tool_calls: [] });
+				await this.#orbit.finishRoutineRun(input.message_id, { status: "failed", error: blocked.error, tool_calls: [] });
 			}
 			// A task run's header too (Orbit posted it with this nonce); the task gets no comment.
 			if (input.task) await this.#orbit.editMessage(messageId, input.workspace_id, `📋 ${input.task.identifier} ${input.task.title}\n\n${body}`, undefined, agentUserId);
@@ -705,11 +759,15 @@ export class Agent {
 			// The push goes with the answer (`#finishRun`), not when the run starts.
 			silent: true,
 		});
-		await this.#rememberPayer(conversation.id, driverId);
+		// A workspace agent's requests go to Orbit's proxy as this driver, in this thread.
+		const workspace = (agent ?? input.default_agent)?.billing === "workspace" ? (input.workspace_model ?? null) : null;
+		const payer: Payer = workspace ? { userId: driverId, workspace: { workspaceId: state.workspaceId, agentUserId: state.agentUserId ?? null, threadKey: input.thread_key } } : { userId: driverId };
+		await this.#rememberPayer(conversation.id, payer);
 		await conversation.commit(async (tx) => {
 			const doc = await tx.doc(ThreadDoc, conversation.id);
 			doc.driverId = driverId;
 			doc.driverName = driverName;
+			doc.payer = payer;
 			doc.waitingFor = null;
 			doc.toolCalls = 0;
 			doc.readBytes = 0;
@@ -741,7 +799,7 @@ export class Agent {
 			// for); every other tool, whatever adds it, is called from a script (./find-tools.ts). A script run offers only
 			// the saved script, whose calls reach the agent's tools.
 			await configure(tx, conversation.id, {
-				...this.#runModel(agent ?? input.default_agent ?? null, input.answer_level),
+				...(workspace ? workspaceRunModel(workspace, agent ?? input.default_agent ?? null, input.answer_level) : this.#runModel(agent ?? input.default_agent ?? null, input.answer_level)),
 				// The default agent gets every tool but the agent sandbox's (custom agents only, for now).
 				tools: agent ? toolRegistrations(agent.tools, Boolean(this.#sandbox), Boolean(this.#config.agentSandboxSocket)) : { remove: SANDBOX_TOOLS },
 				modelTools: routine?.script ? (routine.test || (agent && !agent.tools.includes(REPAIR_SCRIPT.name)) ? [RUN_SCRIPT] : [RUN_SCRIPT, REPAIR_SCRIPT]) : MODEL_REGISTRATIONS,
@@ -974,7 +1032,8 @@ export class Agent {
 		const footer = steps.length ? `\n\n_${groupSteps(steps).join(" · ")}_` : "";
 		if (settled.status !== "done" || settled.type !== "input") {
 			const detail = `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`;
-			if (/oauth|auth|401|refresh|api key/i.test(detail) && state.driverId) {
+			// A workspace agent's auth failure is the workspace key's (Orbit's proxy), not the driver's ChatGPT.
+			if (/oauth|auth|401|refresh|api key/i.test(detail) && state.driverId && !state.payer?.workspace) {
 				await this.#orbit.invalidateCredential(state.driverId).catch(() => undefined);
 				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agentic](${this.#config.publicUrl}/profile/agentic), then mention me again.${footer}`, card: null };
 			}

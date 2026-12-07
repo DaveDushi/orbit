@@ -55,6 +55,16 @@ func CheckedInstructions(raw string) (string, error) {
 		"Instructions may not contain control characters.")
 }
 
+func checkedBilling(raw *string) (*string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if !slices.Contains(Billings, *raw) {
+		return nil, errInvalid("Who pays must be personal or workspace.")
+	}
+	return raw, nil
+}
+
 func checkedAnswerLevel(raw *string) (*string, error) {
 	if raw == nil {
 		return nil, nil
@@ -164,6 +174,7 @@ type agentView struct {
 	Model             *string       `json:"model"`
 	Thinking          *string       `json:"thinking"`
 	AnswerLevel       string        `json:"answer_level"`
+	Billing           string        `json:"billing"`
 	AllChannels       bool          `json:"all_channels"`
 	Channels          []channelView `json:"channels"`
 	IntegrationIDs    []string      `json:"integration_ids"`
@@ -184,6 +195,7 @@ type defaultAgentView struct {
 	Model          *string  `json:"model"`
 	Thinking       *string  `json:"thinking"`
 	AnswerLevel    string   `json:"answer_level"`
+	Billing        string   `json:"billing"`
 	IntegrationIDs []string `json:"integration_ids"`
 	CanRename      bool     `json:"can_rename"`
 }
@@ -221,7 +233,7 @@ func (s *Service) agentViews(ctx context.Context, workspaceID, viewer id.ID, onl
 	pool := s.db.Pool()
 	query := "SELECT p.id, p.user_id, u.display_name, a.updated_at AS avatar_at, p.instructions, p.tools, " +
 		"p.model, p.thinking, p.answer_level, p.all_channels, p.created_at, p.updated_at, p.kind, " +
-		"p.selected_users_only FROM agent_profiles p " +
+		"p.selected_users_only, p.billing FROM agent_profiles p " +
 		"JOIN users u ON u.id = p.user_id LEFT JOIN user_avatars a ON a.user_id = p.user_id " +
 		"WHERE p.deleted_at IS NULL AND p.workspace_id = $1"
 	args := []any{workspaceID}
@@ -244,7 +256,8 @@ func (s *Service) agentViews(ctx context.Context, workspaceID, viewer id.ID, onl
 			allChannels, selectedUsers db.Flag
 		)
 		if err := rows.Scan(&view.ID, &view.UserID, &view.Name, &avatarAt, &view.Instructions, &tools, &model, &thinking,
-			&view.AnswerLevel, &allChannels, &view.CreatedAt, &view.UpdatedAt, &view.Kind, &selectedUsers); err != nil {
+			&view.AnswerLevel, &allChannels, &view.CreatedAt, &view.UpdatedAt, &view.Kind, &selectedUsers,
+			&view.Billing); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -634,7 +647,12 @@ func (s *Service) listAgents(c *httpx.Ctx) error {
 	if canManage {
 		models = s.sidecarModels(ctx)
 	}
+	workspaceModel, err := workspaceModelSummary(ctx, s.db.Pool(), workspaceID)
+	if err != nil {
+		return unavailable(err)
+	}
 	return c.OK(map[string]any{
+		"workspace_model":        workspaceModel,
 		"default_agent":          defaultAgent,
 		"agents":                 agents,
 		"integrations":           integrations,
@@ -654,6 +672,7 @@ type agentBody struct {
 	Model        httpx.Patch[string] `json:"model"`
 	Thinking     httpx.Patch[string] `json:"thinking"`
 	AnswerLevel  *string             `json:"answer_level"`
+	Billing      *string             `json:"billing"`
 	AllChannels  *bool               `json:"all_channels"`
 	ChannelIDs   *[]id.ID            `json:"channel_ids"`
 	// The integrations it may use; absent on update keeps them.
@@ -716,6 +735,14 @@ func (s *Service) createAgent(c *httpx.Ctx) error {
 	if level != nil {
 		answerLevel = *level
 	}
+	pays, err := checkedBilling(body.Billing)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	billing := "personal"
+	if pays != nil {
+		billing = *pays
+	}
 	ctx := c.Context()
 	model, thinking, err := s.checkedModel(ctx, body.Model, body.Thinking)
 	if err != nil {
@@ -769,10 +796,10 @@ func (s *Service) createAgent(c *httpx.Ctx) error {
 			return id.ID{}, err
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO agent_profiles (id, workspace_id, user_id, instructions, tools, "+
-			"model, thinking, all_channels, created_by, created_at, updated_at, answer_level) "+
-			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)", profileID, workspaceID, userID, instructions,
+			"model, thinking, all_channels, created_by, created_at, updated_at, answer_level, billing) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12)", profileID, workspaceID, userID, instructions,
 			toolsJSON(tools), model.Value, thinking.Value, boolFlag(allChannels), actor.UserID, now,
-			answerLevel); err != nil {
+			answerLevel, billing); err != nil {
 			return id.ID{}, err
 		}
 		agent := &LiveAgent{ProfileID: profileID, UserID: userID, AllChannels: allChannels}
@@ -793,7 +820,8 @@ func (s *Service) createAgent(c *httpx.Ctx) error {
 		if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID, Action: "agent_profile.create",
 			Outcome: audit.Success, ResourceType: "agent_profile", ResourceID: &profileID, RequestID: c.RequestID(),
 			Metadata: map[string]any{"name": name, "tools": len(tools), "integrations": len(integrations),
-				"selected_users_only": deref(body.SelectedUsersOnly), "users": len(users)}, Now: now}); err != nil {
+				"selected_users_only": deref(body.SelectedUsersOnly), "users": len(users), "billing": billing},
+			Now: now}); err != nil {
 			return id.ID{}, err
 		}
 		return profileID, tx.Commit()
@@ -853,6 +881,10 @@ func (s *Service) updateAgent(c *httpx.Ctx) error {
 	if err != nil {
 		return invalid(err.Error())
 	}
+	billing, err := checkedBilling(body.Billing)
+	if err != nil {
+		return invalid(err.Error())
+	}
 	ctx := c.Context()
 	model, thinking, err := s.checkedModel(ctx, body.Model, body.Thinking)
 	if err != nil {
@@ -909,6 +941,9 @@ func (s *Service) updateAgent(c *httpx.Ctx) error {
 		if answerLevel != nil {
 			update.Push(", answer_level = ").PushBind(*answerLevel)
 		}
+		if billing != nil {
+			update.Push(", billing = ").PushBind(*billing)
+		}
 		if body.AllChannels != nil {
 			update.Push(", all_channels = ").PushBind(boolFlag(*body.AllChannels))
 			agent.AllChannels = *body.AllChannels
@@ -955,7 +990,7 @@ func (s *Service) updateAgent(c *httpx.Ctx) error {
 		if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID, Action: "agent_profile.update",
 			Outcome: audit.Success, ResourceType: "agent_profile", ResourceID: &agentID, RequestID: c.RequestID(),
 			Metadata: map[string]any{"name": name, "tools": toolCount, "integrations": integrations,
-				"selected_users_only": selected, "users": lenOf(body.UserIDs)}, Now: now}); err != nil {
+				"selected_users_only": selected, "users": lenOf(body.UserIDs), "billing": billing}, Now: now}); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -1154,7 +1189,7 @@ func (s *Service) defaultView(ctx context.Context, workspaceID id.ID, canRename 
 	if err != nil {
 		return nil, err
 	}
-	view := &defaultAgentView{UserID: userID.String(), AnswerLevel: "normal", CanRename: canRename}
+	view := &defaultAgentView{UserID: userID.String(), AnswerLevel: "normal", Billing: "personal", CanRename: canRename}
 	var avatarAt sql.NullInt64
 	if err := pool.QueryRowContext(ctx, "SELECT u.display_name, a.updated_at AS avatar_at FROM users u "+
 		"LEFT JOIN user_avatars a ON a.user_id = u.id WHERE u.id = $1", userID).Scan(&view.Name, &avatarAt); err != nil {
@@ -1162,8 +1197,8 @@ func (s *Service) defaultView(ctx context.Context, workspaceID id.ID, canRename 
 	}
 	view.AvatarURL = identity.AvatarURL(userID, nullInt(avatarAt))
 	var model, thinking sql.NullString
-	err = pool.QueryRowContext(ctx, "SELECT instructions, model, thinking, answer_level FROM agent_default_profiles "+
-		"WHERE workspace_id = $1", workspaceID).Scan(&view.Instructions, &model, &thinking, &view.AnswerLevel)
+	err = pool.QueryRowContext(ctx, "SELECT instructions, model, thinking, answer_level, billing FROM agent_default_profiles "+
+		"WHERE workspace_id = $1", workspaceID).Scan(&view.Instructions, &model, &thinking, &view.AnswerLevel, &view.Billing)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -1192,6 +1227,7 @@ type defaultBody struct {
 	Model          httpx.Patch[string] `json:"model"`
 	Thinking       httpx.Patch[string] `json:"thinking"`
 	AnswerLevel    *string             `json:"answer_level"`
+	Billing        *string             `json:"billing"`
 	IntegrationIDs *[]string           `json:"integration_ids"`
 }
 
@@ -1224,6 +1260,10 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 		instructions = &checked
 	}
 	answerLevel, err := checkedAnswerLevel(body.AnswerLevel)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	billing, err := checkedBilling(body.Billing)
 	if err != nil {
 		return invalid(err.Error())
 	}
@@ -1284,6 +1324,9 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 		if answerLevel != nil {
 			update.Push(", answer_level = ").PushBind(*answerLevel)
 		}
+		if billing != nil {
+			update.Push(", billing = ").PushBind(*billing)
+		}
 		update.Push(" WHERE workspace_id = ").PushBind(workspaceID)
 		if _, err := tx.ExecContext(ctx, update.SQL(), update.Args()...); err != nil {
 			return err
@@ -1321,7 +1364,8 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 		}
 		if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID, Action: "agent_default.update",
 			Outcome: audit.Success, ResourceType: "workspace", ResourceID: &workspaceID, RequestID: c.RequestID(),
-			Metadata: map[string]any{"name": name, "instructions": chars, "integrations_off": off}, Now: now}); err != nil {
+			Metadata: map[string]any{"name": name, "instructions": chars, "integrations_off": off, "billing": billing},
+			Now:      now}); err != nil {
 			return err
 		}
 		return tx.Commit()

@@ -59,9 +59,10 @@
 
 import { createModels, type AssistantMessage, type JsonObject, type Models } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 
 import { MODEL_TOOLS } from "./find-tools.ts";
-import { codexModels, PROVIDER } from "./models.ts";
+import { codexModels, PROVIDER, WORKSPACE_PROVIDER } from "./models.ts";
 import { MEMORY_CHECK } from "./prompt.ts";
 
 type Message = { role: string; content?: unknown; toolName?: string; toolCallId?: string; isError?: boolean; sections?: Record<string, string | null> };
@@ -500,9 +501,14 @@ export function mockModels(modelId: string, compactModelId?: string): Models {
 	faux.setResponses(Array.from({ length: 1_000 }, () => factory));
 	const models = createModels();
 	models.setProvider(faux.provider);
+	// Workspace agents' models (Anthropic, through Orbit's proxy in real runs).
+	const workspaceFaux = fauxProvider({ provider: WORKSPACE_PROVIDER, models: anthropicProvider().getModels().map((model) => ({ id: model.id, contextWindow: 200_000, maxTokens: 8_000, reasoning: true })), tokensPerSecond: Number(process.env.AGENT_MOCK_TOKENS_PER_SECOND) || 400 });
+	workspaceFaux.setResponses(Array.from({ length: 1_000 }, () => factory));
+	models.setProvider(workspaceFaux.provider);
 	// The queue is long but finite: top it up.
 	setInterval(() => {
 		if (faux.getPendingResponseCount() < 500) faux.appendResponses(Array.from({ length: 500 }, () => factory));
+		if (workspaceFaux.getPendingResponseCount() < 500) workspaceFaux.appendResponses(Array.from({ length: 500 }, () => factory));
 	}, 10_000).unref();
 	return models;
 }

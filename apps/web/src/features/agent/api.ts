@@ -26,6 +26,11 @@ import {
   type DefaultAgentInput,
   type AgentProfileInput,
   type ExternalAgentInput,
+  readWorkspaceModelAccess,
+  removeWorkspaceModelAccess,
+  saveWorkspaceModelAccess,
+  testWorkspaceModelAccess,
+  type WorkspaceModelAccessInput,
 } from '@orbit/api/agent'
 import { apiClient } from '@/api/client'
 
@@ -207,4 +212,27 @@ export function useRevokeAgentCredential(workspaceId: string) {
     mutationFn: ({ id, kind, credentialId }: { id: string; kind: 'tokens' | 'connections'; credentialId: string }) => revokeAgentCredential(apiClient, workspaceId, id, kind, credentialId),
     onSettled: refresh,
   })
+}
+
+const modelAccessKey = (workspaceId: string) => ['agent', 'model-access', workspaceId] as const
+
+/** The workspace's Anthropic key, budget and this month's use (owners and admins). */
+export function useWorkspaceModelAccess(workspaceId: string, enabled = true) {
+  return useQuery({ queryKey: modelAccessKey(workspaceId), queryFn: () => readWorkspaceModelAccess(apiClient, workspaceId), enabled })
+}
+
+/** Each change answers the whole view; the agent cards show the key's model, so they reload too. */
+export function useSaveWorkspaceModelAccess(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: WorkspaceModelAccessInput | null) => (input ? saveWorkspaceModelAccess(apiClient, workspaceId, input) : removeWorkspaceModelAccess(apiClient, workspaceId)),
+    onSuccess: (view) => {
+      queryClient.setQueryData(modelAccessKey(workspaceId), view)
+      void queryClient.invalidateQueries({ queryKey: profilesKey(workspaceId) })
+    },
+  })
+}
+
+export function useTestWorkspaceModelAccess(workspaceId: string) {
+  return useMutation({ mutationFn: (apiKey?: string) => testWorkspaceModelAccess(apiClient, workspaceId, apiKey) })
 }

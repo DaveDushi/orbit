@@ -361,6 +361,8 @@ type PendingInput struct {
 	Agent               *InputAgent     `json:"agent"`
 	DefaultAgent        *DefaultAgent   `json:"default_agent"`
 	AnswerLevel         string          `json:"answer_level"`
+	// WorkspaceModel is the workspace's model key, as a run of a workspace-paid agent needs it; nil: none is set.
+	WorkspaceModel *WorkspaceModel `json:"workspace_model"`
 	// refused: "channel": Orbit answers these itself; the sidecar never gets them.
 	refused *string
 }
@@ -374,6 +376,7 @@ type InputAgent struct {
 	Model            *string  `json:"model"`
 	Thinking         *string  `json:"thinking"`
 	ModelTokensSpent bool     `json:"model_tokens_spent"`
+	Billing          string   `json:"billing"`
 }
 
 // DefaultAgent is the default agent's card in one workspace.
@@ -381,6 +384,7 @@ type DefaultAgent struct {
 	Instructions string  `json:"instructions"`
 	Model        *string `json:"model"`
 	Thinking     *string `json:"thinking"`
+	Billing      string  `json:"billing"`
 }
 
 // RoutineRun is the routine behind an input.
@@ -435,7 +439,10 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"dp.instructions AS default_instructions, dp.model AS default_model, dp.thinking AS default_thinking, "+
 		"tr.id AS task_run_id, tr.task_id AS task_run_task, tr.cause AS task_run_cause, "+
 		"tr.comment_id AS task_run_comment, tt.title AS task_title, tt.number AS task_number, "+
-		"tp.project_key AS task_project_key, ss.model_tokens_month, COALESCE(su.model_tokens, 0) AS model_tokens "+
+		"tp.project_key AS task_project_key, ss.model_tokens_month, COALESCE(su.model_tokens, 0) AS model_tokens, "+
+		"COALESCE(p.billing, dp.billing, 'personal') AS billing, mk.model AS key_model, mk.budget_micros AS key_budget, "+
+		"(SELECT CAST(COALESCE(SUM(mu.cost_micros), 0) AS BIGINT) FROM agent_model_usage mu "+
+		"WHERE mu.workspace_id = i.workspace_id AND mu.month = $2) AS key_spent "+
 		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
 		"JOIN chat_conversations c ON c.id = i.conversation_id JOIN users u ON u.id = i.author_id "+
@@ -447,6 +454,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"LEFT JOIN task_comments tc ON tc.id = tr.comment_id "+
 		"LEFT JOIN agent_sandbox_settings ss ON ss.agent_user_id = i.agent_user_id "+
 		"LEFT JOIN agent_sandbox_usage su ON su.agent_user_id = i.agent_user_id AND su.month = $2 "+
+		"LEFT JOIN agent_model_keys mk ON mk.workspace_id = i.workspace_id AND mk.provider = 'anthropic' "+
 		"WHERE i.acked_at IS NULL AND (p.kind IS NULL OR p.kind <> 'external' OR i.refused IS NOT NULL) "+
 		"ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()))
 	if err != nil {
@@ -468,6 +476,10 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			taskNumber, tokensMonth                                     sql.NullInt64
 			runTest                                                     sql.NullInt64
 			modelTokens                                                 int64
+			billing                                                     string
+			keyModel                                                    sql.NullString
+			keyBudget                                                   sql.NullInt64
+			keySpent                                                    int64
 		)
 		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
 			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
@@ -476,7 +488,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			&agentUserID, &refused, &agentName, &agentInstructions, &agentTools, &agentModel, &agentThinking,
 			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
-			&modelTokens); err != nil {
+			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent); err != nil {
 			return nil, err
 		}
 		in.ConversationName = convName.String
@@ -511,11 +523,16 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			}
 			in.Agent = &InputAgent{UserID: agentUserID.String, Name: agentName.String,
 				Instructions: agentInstructions.String, Tools: tools, Model: nullString(agentModel),
-				Thinking: nullString(agentThinking), ModelTokensSpent: tokensMonth.Valid && modelTokens >= tokensMonth.Int64}
+				Thinking: nullString(agentThinking), ModelTokensSpent: tokensMonth.Valid && modelTokens >= tokensMonth.Int64,
+				Billing: billing}
 		}
 		if defaultSet.Valid {
 			in.DefaultAgent = &DefaultAgent{Instructions: defaultInstructions.String, Model: nullString(defaultModel),
-				Thinking: nullString(defaultThink)}
+				Thinking: nullString(defaultThink), Billing: billing}
+		}
+		if keyModel.Valid {
+			in.WorkspaceModel = &WorkspaceModel{Provider: ProviderAnthropic, Model: keyModel.String,
+				BudgetSpent: keyBudget.Valid && keySpent >= keyBudget.Int64}
 		}
 		inputs = append(inputs, in)
 	}

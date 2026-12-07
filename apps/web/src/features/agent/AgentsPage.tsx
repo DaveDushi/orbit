@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, agentAccessLabel, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
+import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, agentAccessLabel, type AgentBilling, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
 import { ApiProblem } from '@orbit/api/problem'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Modal } from '@/components/common/Modal'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { UserAvatar } from '@/components/common/UserAvatar'
@@ -71,7 +72,7 @@ export function AgentsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-foreground">{main.name}</span>
                 <Badge>Default</Badge>
-                {main.model ? <Badge variant="outline">{main.model}</Badge> : null}
+                {main.billing === 'workspace' ? <Badge variant="secondary">Workspace pays</Badge> : main.model ? <Badge variant="outline">{main.model}</Badge> : null}
                 <Badge variant="outline">{answerLevelLabel(main.answer_level)} answers</Badge>
               </div>
               <p className="text-xs text-muted-foreground">Every channel and direct messages · {servicesLabel(data, main.integration_ids)}</p>
@@ -103,7 +104,7 @@ export function AgentsPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-foreground">{agent.name}</span>
                       <Badge variant="secondary">{agent.tools.length} tools</Badge>
-                      {agent.model ? <Badge variant="outline">{agent.model}</Badge> : null}
+                      {agent.billing === 'workspace' ? <Badge variant="secondary">Workspace pays</Badge> : agent.model ? <Badge variant="outline">{agent.model}</Badge> : null}
                       <Badge variant="outline">{answerLevelLabel(agent.answer_level)} answers</Badge>
                       {data?.can_manage && agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
                       {agent.selected_users_only ? <Badge variant="outline">Private</Badge> : null}
@@ -220,6 +221,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   const [model, setModel] = useState(agent?.model ?? DEFAULT)
   const [thinking, setThinking] = useState(agent?.thinking ?? DEFAULT)
   const [answerLevel, setAnswerLevel] = useState<AnswerLevel>(agent?.answer_level ?? 'normal')
+  const [billing, setBilling] = useState<AgentBilling>(agent?.billing ?? 'personal')
   const [allChannels, setAllChannels] = useState(custom?.all_channels ?? false)
   const [channelIds, setChannelIds] = useState<string[]>(custom?.channels.map((channel) => channel.id) ?? [])
   const [access, setAccess] = useState(() => agentAccessDraft(custom, me))
@@ -252,7 +254,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    const choice = { instructions, model: model === DEFAULT ? null : model, thinking: thinking === DEFAULT ? null : thinking, answer_level: answerLevel, integration_ids: services }
+    const choice = { instructions, model: model === DEFAULT ? null : model, thinking: thinking === DEFAULT ? null : thinking, answer_level: answerLevel, billing, integration_ids: services }
     const done = { onSuccess: (saved: { name: string }) => { toast(`${saved.name} saved`); onClose() } }
     if (sandboxValues === null) return
     const newAvatar = avatar === undefined ? undefined : (avatar?.blob ?? null)
@@ -375,8 +377,27 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             </>
           )}
         </fieldset>
+        <Field>
+          <FieldLabel id="agent-profile-billing">
+            Who pays <InfoTip text={`${AGENT_BILLINGS.map((option) => `${option.label}: ${option.help}`).join(' ')} Either way the agent acts only with the access of the person who asks, and that person approves its changes.`} />
+          </FieldLabel>
+          <ToggleGroup
+            aria-labelledby="agent-profile-billing"
+            variant="outline"
+            value={[billing]}
+            onValueChange={(value: string[]) => {
+              const next = value[0] as AgentBilling | undefined
+              if (next) setBilling(next)
+            }}
+          >
+            {AGENT_BILLINGS.map((option) => <ToggleGroupItem key={option.value} value={option.value} className="px-3">{option.label}</ToggleGroupItem>)}
+          </ToggleGroup>
+          {billing === 'workspace' ? (
+            <FieldDescription>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agentic → Workspace first.'}</FieldDescription>
+          ) : null}
+        </Field>
         <FieldGrid>
-          <Field>
+          {billing === 'workspace' ? null : <Field>
             <FieldLabel htmlFor="agent-profile-model">Model</FieldLabel>
             <Select items={models} value={model} onValueChange={(value) => setModel(value ?? DEFAULT)}>
               <SelectTrigger id="agent-profile-model"><SelectValue /></SelectTrigger>
@@ -385,7 +406,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
               </SelectContent>
             </Select>
             {profiles.models ? null : <FieldDescription>The agent service is offline, so only the default model can be chosen now.</FieldDescription>}
-          </Field>
+          </Field>}
           <Field>
             <FieldLabel htmlFor="agent-profile-thinking">Thinking level</FieldLabel>
             <Select items={levels} value={thinking} onValueChange={(value) => setThinking(value ?? DEFAULT)}>

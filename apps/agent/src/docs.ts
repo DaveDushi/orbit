@@ -1,3 +1,4 @@
+import type { Payer } from "./models.ts";
 import { defineDoc } from "@earendil-works/pi-durable";
 
 /** The run that answers one input: its submission and the progress message it edits. */
@@ -65,6 +66,8 @@ export type ThreadState = {
 	rootMessageId: string | null;
 	driverId: string | null;
 	driverName: string | null;
+	/** Who pays for the current run's model calls; absent: the driver (personal), as before workspace agents. */
+	payer?: Payer | null;
 	run: RunState | null;
 	/** Set by `ask_teammate`: the run ends and the thread waits for an answer. */
 	waitingFor: string | null;

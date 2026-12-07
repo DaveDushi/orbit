@@ -174,6 +174,37 @@ For a person who is not on the list, Orbit enforces it on the server (`agent::pr
 
 Data: `agent_profiles.selected_users_only` and `agent_profile_users`; migration `20261206073755_agent_access_list`.
 
+### Who pays: personal or workspace agents
+
+Every internal agent card (the default agent's too) has **Who pays**:
+
+- **Personal** (the default, as before): the person who asks pays with their own ChatGPT sign-in (Account settings →
+  Agentic). Without it the agent asks them to connect.
+- **Workspace**: the workspace's model key pays, so everyone who may use the agent (its access list) can use it
+  without their own account. Owners and admins set the key in **Settings → Agentic → Workspace → Workspace model
+  key**: an Anthropic API key (stored sealed with the app key; only its last 4 characters are shown; never in a log
+  or an audit row), the model (Claude Opus 5.5 by default; Sonnet 5.5, Haiku 5.5, Fable 5.1), and an optional monthly
+  budget in US dollars. **Test key** lists Anthropic's models with the key, which costs nothing.
+
+Either way the agent acts as the person who asked (the run's driver): their projects, docs, Drive and chats, and they
+approve its changes. Who pays changes only the model credential.
+
+How a workspace run reaches the model: the key never leaves Orbit. The sidecar sends the run's Anthropic calls to
+Orbit's proxy (`POST /api/internal/agent/anthropic/v1/messages`) with the shared secret, and as the API key the
+driver's agent session (15 minutes, only for an active member who is not a guest and drives a running thread of that
+agent; a sandbox call's token is refused). Orbit checks the card and the budget, adds the key, streams Anthropic's
+answer back and counts each call's tokens and cost for that person and agent (`agent_model_usage`; prices are
+Anthropic's list prices in `server/internal/agent/model_access.go`). The budget is a hard stop on the server: at 100 %
+the proxy refuses calls (`402 billing_error`), new runs do not start (the driver gets a message), and the agents show
+as offline until the 1st of the next month (UTC) or a higher budget. Owners and admins get a direct message from the
+default agent at 80 % and 100 %. Calls that are already running can pass the budget by their own cost.
+
+Usage per person and agent for the month is on the same card. Setting for tests only: `ORBIT_AGENT_ANTHROPIC_URL`
+(default `https://api.anthropic.com`) points the proxy at a stand-in.
+
+Data: `agent_profiles.billing`, `agent_default_profiles.billing`, `agent_model_keys`, `agent_model_usage`,
+`agent_model_budget_notices`; migration `20261207115438_agent_workspace_model_access`.
+
 ## Tasks for agents
 
 An agent (the default agent or any other) works on tasks like a teammate:

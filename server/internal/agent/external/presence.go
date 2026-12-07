@@ -39,6 +39,8 @@ type facts struct {
 	tokensSpent  bool
 	connected    bool
 	pushFailed   bool
+	// budgetSpent (fork: workspace agents): the workspace pays for the agent and its monthly model budget is used.
+	budgetSpent bool
 }
 
 // online is online: online unless the agent cannot answer.
@@ -47,7 +49,7 @@ func online(f facts, now int64) bool {
 		return f.connected && !f.pushFailed
 	}
 	limited := f.usageLimited && (f.resetsAt == nil || *f.resetsAt > now)
-	return !limited && !f.tokensSpent
+	return !limited && !f.tokensSpent && !f.budgetSpent
 }
 
 var usageSigns = []string{"usage limit", "usage_limit", "usage_not_included", "insufficient_quota", "quota exceeded",
@@ -126,13 +128,18 @@ func agentsOf(ctx context.Context, database *db.Database, workspaceID id.ID) ([]
 		"AND g.revoked_at IS NULL)) AS connected, "+
 		"(SELECT CAST(CASE WHEN d.status BETWEEN 200 AND 299 THEN 0 ELSE 1 END AS BIGINT) "+
 		"FROM agent_push_deliveries d WHERE d.agent_id = p.id AND p.push_url IS NOT NULL "+
-		"ORDER BY d.created_at DESC, d.id DESC LIMIT 1) AS push_failed "+
+		"ORDER BY d.created_at DESC, d.id DESC LIMIT 1) AS push_failed, "+
+		"(SELECT CAST(CASE WHEN COALESCE(p.billing, dp.billing) = 'workspace' AND k.budget_micros IS NOT NULL "+
+		"AND (SELECT COALESCE(SUM(mu.cost_micros), 0) FROM agent_model_usage mu WHERE mu.workspace_id = $1 "+
+		"AND mu.month = $3) >= k.budget_micros THEN 1 ELSE 0 END AS BIGINT) FROM agent_model_keys k "+
+		"WHERE k.workspace_id = $1 AND k.provider = 'anthropic') AS budget_spent "+
 		"FROM memberships m "+
 		"JOIN users u ON u.id = m.user_id AND u.suspended_at IS NULL "+
 		"LEFT JOIN agent_profiles p ON p.user_id = u.id "+
 		"LEFT JOIN agent_usage_limits l ON l.agent_user_id = u.id "+
 		"LEFT JOIN agent_sandbox_settings ss ON ss.agent_user_id = u.id "+
 		"LEFT JOIN agent_sandbox_usage su ON su.agent_user_id = u.id AND su.month = $3 "+
+		"LEFT JOIN agent_default_profiles dp ON dp.workspace_id = $1 AND p.id IS NULL "+
 		"WHERE m.workspace_id = $1 "+
 		"AND ((p.id IS NOT NULL AND p.deleted_at IS NULL AND p.workspace_id = $1) "+
 		"OR u.id IN (SELECT user_id FROM agent_bot))", workspaceID, now, month(now))
@@ -146,11 +153,12 @@ func agentsOf(ctx context.Context, database *db.Database, workspaceID id.ID) ([]
 			rawUser                     string
 			kind, limited               sql.NullString
 			resetsAt, tokensMonth, push sql.NullInt64
+			budgetSpent                 sql.NullInt64
 			tokens                      int64
 			connected                   db.Flag
 		)
 		if err := rows.Scan(&rawUser, &kind, &limited, &resetsAt, &tokensMonth, &tokens, &connected,
-			&push); err != nil {
+			&push, &budgetSpent); err != nil {
 			return nil, err
 		}
 		userID, err := id.Parse(rawUser)
@@ -159,7 +167,7 @@ func agentsOf(ctx context.Context, database *db.Database, workspaceID id.ID) ([]
 		}
 		f := facts{external: kind.Valid && kind.String == "external", usageLimited: limited.Valid,
 			tokensSpent: tokensMonth.Valid && tokens >= tokensMonth.Int64, connected: bool(connected),
-			pushFailed: push.Valid && push.Int64 == 1}
+			pushFailed: push.Valid && push.Int64 == 1, budgetSpent: budgetSpent.Valid && budgetSpent.Int64 == 1}
 		if resetsAt.Valid {
 			f.resetsAt = &resetsAt.Int64
 		}

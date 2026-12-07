@@ -52,6 +52,11 @@ func (l Limits) bodyLimit(r *http.Request, path string) int64 {
 	if pageFileSave || supportEmail {
 		return l.MaxBodyBytes
 	}
+	// Fork: a workspace agent's model call (agent/model_access.go) sends the whole conversation, up to Anthropic's
+	// 32 MB; only the sidecar (shared secret) may call it.
+	if r.Method == http.MethodPost && path == "/api/internal/agent/anthropic/v1/messages" {
+		return 32 << 20
+	}
 	if !multipart {
 		return min(l.MaxOtherBodyBytes, l.MaxBodyBytes)
 	}
@@ -76,7 +81,9 @@ func (l Limits) requestTimeout(r *http.Request, path string) time.Duration {
 		// installing an agent skill downloads up to 101 files from GitHub, one after the other.
 		strings.HasSuffix(path, "/agent-tools/call") ||
 		(strings.Contains(path, "/agent-integrations/") && strings.HasSuffix(path, "/test")) ||
-		strings.HasSuffix(path, "/agent-skills/install")
+		strings.HasSuffix(path, "/agent-skills/install") ||
+		// Fork: a workspace agent's model answer streams for minutes.
+		path == "/api/internal/agent/anthropic/v1/messages"
 	if long {
 		return 0
 	}

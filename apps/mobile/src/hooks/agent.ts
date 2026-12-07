@@ -21,6 +21,11 @@ import {
   type AgentMemoryScope,
   type AgentProfile,
   type DefaultAgentInput,
+  readWorkspaceModelAccess,
+  removeWorkspaceModelAccess,
+  saveWorkspaceModelAccess,
+  testWorkspaceModelAccess,
+  type WorkspaceModelAccessInput,
 } from '@orbit/api/agent'
 import { deleteRoutine, deleteScript, listRoutineRuns, listRoutines, listScripts, testRoutine, updateRoutine, updateScript, type RoutineChange, type ScriptChange } from '@orbit/api/scheduled'
 
@@ -266,4 +271,30 @@ export function useDeleteScript() {
       void queryClient.invalidateQueries({ queryKey: routinesKey(workspaceId), exact: true })
     },
   })
+}
+
+const modelAccessKey = (workspaceId: string) => ['agent', 'model-access', workspaceId] as const
+
+/** Agentic → Workspace: the workspace's Anthropic key, budget and this month's use (owners and admins). */
+export function useWorkspaceModelAccess(enabled = true) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: modelAccessKey(workspaceId), queryFn: () => readWorkspaceModelAccess(client, workspaceId), enabled })
+}
+
+/** `null` removes the key. The agent cards show the key's model, so they reload too. */
+export function useSaveWorkspaceModelAccess() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: WorkspaceModelAccessInput | null) => (input ? saveWorkspaceModelAccess(client, workspaceId, input) : removeWorkspaceModelAccess(client, workspaceId)),
+    onSuccess: (view) => {
+      queryClient.setQueryData(modelAccessKey(workspaceId), view)
+      void queryClient.invalidateQueries({ queryKey: profilesKey(workspaceId) })
+    },
+  })
+}
+
+export function useTestWorkspaceModelAccess() {
+  const { client, workspaceId } = useOrbit()
+  return useMutation({ mutationFn: (apiKey?: string) => testWorkspaceModelAccess(client, workspaceId, apiKey) })
 }

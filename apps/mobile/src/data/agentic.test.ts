@@ -78,6 +78,7 @@ describe('agent form → body', () => {
       model: null,
       thinking: 'high',
       answer_level: 'normal',
+      billing: 'personal',
       integration_ids: ['i1'],
       name: 'Writer',
       tools: ['read_doc', INTEGRATION_TOOL],
@@ -94,6 +95,12 @@ describe('agent form → body', () => {
     expect(agentFormOf(null, undefined, 'me')).toMatchObject({ selectedOnly: false, userIds: ['me'] })
   })
 
+  test('who pays: a workspace card keeps it, and a default card sends it too', () => {
+    expect(customAgentInput(agentFormOf(agent({ billing: 'workspace' }))).billing).toBe('workspace')
+    const main = { user_id: 'bot', name: 'Donna', avatar_url: null, instructions: '', model: null, thinking: null, answer_level: 'normal', billing: 'workspace', integration_ids: [], can_rename: false } as AgentProfiles['default_agent']
+    expect(defaultAgentInput(agentFormOf(null, main), 'Donna').billing).toBe('workspace')
+  })
+
   test('no service: no services tool', () => {
     const form = { ...agentFormOf(agent()), services: [] }
     expect(customAgentInput(form).tools).toEqual(['read_doc'])
@@ -102,7 +109,7 @@ describe('agent form → body', () => {
   test('the default agent sends its name only when it changed', () => {
     const main = { user_id: 'bot', name: 'Donna', avatar_url: null, instructions: '', model: 'gpt-x', thinking: null, answer_level: 'short', integration_ids: [], can_rename: false } as AgentProfiles['default_agent']
     const form = agentFormOf(null, main)
-    expect(defaultAgentInput(form, 'Donna')).toEqual({ instructions: '', model: 'gpt-x', thinking: null, answer_level: 'short', integration_ids: [] })
+    expect(defaultAgentInput(form, 'Donna')).toEqual({ instructions: '', model: 'gpt-x', thinking: null, answer_level: 'short', billing: 'personal', integration_ids: [] })
     expect(defaultAgentInput({ ...form, name: ' Dana ' }, 'Donna').name).toBe('Dana')
   })
 

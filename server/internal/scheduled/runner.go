@@ -252,7 +252,12 @@ func (r *Runner) runDueRoutines(ctx context.Context, now int64, round *Round) er
 	return nil
 }
 
-func connected(ctx context.Context, q db.Querier, userID id.ID) (bool, error) {
+// connected: the routine's agent can run for userID: the person has a ChatGPT connection, or (fork: workspace
+// agents) the workspace pays for the agent.
+func connected(ctx context.Context, q db.Querier, workspaceID, agentID, userID id.ID) (bool, error) {
+	if pays, err := agent.WorkspacePays(ctx, q, workspaceID, agentID); err != nil || pays {
+		return pays, err
+	}
 	var ok db.Flag
 	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_credentials WHERE user_id = $1 AND invalid_at IS NULL)",
 		userID).Scan(&ok)
@@ -311,7 +316,7 @@ func (r *Runner) claim(ctx context.Context, routineID id.ID, now int64, round *R
 			next = &value
 		}
 	}
-	isConnected, err := connected(ctx, tx, creator)
+	isConnected, err := connected(ctx, tx, workspaceID, agentID, creator)
 	if err != nil {
 		return nil, err
 	}
@@ -492,7 +497,7 @@ func (r *Runner) TestRun(ctx context.Context, workspaceID, userID, routineID id.
 		if reason != "" {
 			return invalid(reason)
 		}
-		isConnected, err := connected(ctx, tx, userID)
+		isConnected, err := connected(ctx, tx, workspaceID, agentID, userID)
 		if err != nil {
 			return err
 		}

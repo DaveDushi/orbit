@@ -11,6 +11,7 @@ import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry";
 import { CompactionTask, DEFAULT_COMPACTION_POLICY, hook, ProviderDoc, type CompactionPolicy, type CompactionSettings, type HookApi } from "@earendil-works/pi-durable";
 
+import { ThreadDoc } from "./docs.ts";
 import { PROVIDER } from "./models.ts";
 
 /** How far above the threshold a request waits for the compaction instead of letting it run in the background. */
@@ -110,6 +111,8 @@ export async function summarize(
 	warn: (line: string) => void = console.warn,
 ): Promise<string | undefined> {
 	const skip = (line: string) => (warn(line), undefined);
+	// A workspace agent's key is Anthropic's only: Pi summarizes with the conversation's model.
+	if ((await api.snapshot(ThreadDoc, api.conversationId, context))?.payer?.workspace) return undefined;
 	const models: Models = api.models;
 	const model = models.getModel(PROVIDER, compactWith.model);
 	if (!model) return skip(`agent: compaction model ${compactWith.model} is not available; using the conversation's model`);
