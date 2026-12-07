@@ -235,6 +235,14 @@ type environmentView struct {
 	SignInProviders   []instance.Provider `json:"sign_in_providers"`
 }
 
+// forkSettingsView is the settings record of the Rust fork (AdminSettings): what Admin → Settings reads.
+type forkSettingsView struct {
+	RegistrationOpen bool        `json:"registration_open"`
+	SMTP             *smtpView   `json:"smtp"`
+	Storage          storageView `json:"storage"`
+	Limits           limitsView  `json:"limits"`
+}
+
 type settingsView struct {
 	RegistrationOpen  bool                   `json:"registration_open"`
 	OIDCProvision     bool                   `json:"oidc_provision"`
@@ -331,7 +339,10 @@ func (h *routes) settingsView(c *httpx.Ctx) error {
 		view.SMTP = &smtpView{Host: smtp.Host, Port: smtp.Port, Security: smtp.Security, Username: smtp.Username,
 			PasswordSet: smtp.Password != nil, FromAddress: smtp.FromAddress, FromName: smtp.FromName}
 	}
-	return c.OK(view)
+	// Fork: the Rust fork's settings record has only these four fields (no mail, sign-in providers, OIDC
+	// provision, custom pages or environment layer).
+	return c.OK(forkSettingsView{RegistrationOpen: view.RegistrationOpen, SMTP: view.SMTP, Storage: view.Storage,
+		Limits: view.Limits})
 }
 
 func (h *routes) getSettings(c *httpx.Ctx) error {

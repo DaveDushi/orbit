@@ -381,8 +381,8 @@ func (s *SettingsStore) SaveStorageOptions(ctx context.Context, actorID id.ID, a
 // adjustableJobKinds are the job kinds whose limits the root user can change in Admin: the work that customers
 // start (adjustable_job_kinds). Each has a limit of 2 on the cluster and 1 per workspace.
 func adjustableJobKinds() []jobs.JobKind {
-	names := []string{"notion.scan", "notion.import", "asana.scan", "asana.import", "linear.scan", "linear.import",
-		"trello.scan", "trello.import", "obsidian.scan", "obsidian.import", "workspace.export"}
+	// Fork: the Rust fork's list (no Asana, Linear, Trello or Obsidian importers: they are off).
+	names := []string{"notion.scan", "notion.import", "workspace.export"}
 	kinds := make([]jobs.JobKind, len(names))
 	for i, name := range names {
 		kinds[i] = jobs.NewJobKind(name).WithConcurrencyLimit(2).WithWorkspaceLimit(1)

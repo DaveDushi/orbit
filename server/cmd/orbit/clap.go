@@ -79,6 +79,12 @@ var rootCommand = &command{name: "orbit", about: "Orbit server and operations CL
 			"instance admin", email)),
 	leaf("openapi", "", option{long: "output", value: "OUTPUT", required: true}),
 	group("setup-token", "", leaf("init", "", origin), leaf("rotate", "", origin)),
+	// Fork: listed in the help as the Rust fork lists them; runForkCommand runs them before this model is used.
+	// egress-proxy (S7) is added with its command.
+	leaf("improvements", "Change requests from \"Suggest a change\", for the agent that builds them "+
+		"(docs/improvements.md)"),
+	leaf("drive", "Drive: imports from the old wellrox-cloud Worker"),
+	leaf("pages", "Docs pages"),
 	{name: "version", hidden: true}, // Go only: prints the app version
 }}
 
