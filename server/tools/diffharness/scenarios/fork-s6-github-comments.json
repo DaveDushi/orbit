@@ -1,0 +1,284 @@
+{
+ "version": 1,
+ "name": "fork-s6-github-comments",
+ "description": "Hand-written: GitHub comment sync (github_comments.rs): issue_comment deliveries become notes of the synced task; Orbit's own copies are skipped. Base: Rust dev seed with ORBIT_DEV_DEMO_GITHUB=1 (app 999001, PR acme/orbit#482). Run inside unshare -n: the github.comment job of a release binary calls api.github.com.",
+ "origin": "http://127.0.0.1:8888",
+ "vars": {
+  "email": "test@example.com",
+  "password": "password",
+  "member_email": "member@example.com"
+ },
+ "steps": [
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "ws": "/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/members",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "member": "/items/1/user_id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "task": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/github",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c1",
+    "x-hub-signature-256": "sha256=b4ea11e50a72bdd32fa7cd7e8eb86776b8b567f59ce4e4bb796d886bef6ec301",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"created\",\"comment\":{\"id\":7001,\"body\":\"Looks good, **ship it**\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c1",
+    "x-hub-signature-256": "sha256=b4ea11e50a72bdd32fa7cd7e8eb86776b8b567f59ce4e4bb796d886bef6ec301",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"created\",\"comment\":{\"id\":7001,\"body\":\"Looks good, **ship it**\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c2",
+    "x-hub-signature-256": "sha256=4de1dfc7c5e5196f67e4d10bf70f78dae9763c893edddf2f9e432e91e4ae1937",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"created\",\"comment\":{\"id\":7002,\"body\":\"Orbit's own copy\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"},\"performed_via_github_app\":{\"id\":999001}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c3",
+    "x-hub-signature-256": "sha256=59d29bf1f6e3e9e077c5eb25cda24b7686b698ebb7eaf109c70b47884c3bdf89",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"created\",\"comment\":{\"id\":7003,\"body\":\"bot copy\",\"user\":{\"login\":\"orbit-demo[bot]\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c4",
+    "x-hub-signature-256": "sha256=3f1d65c1140a8f157f4ae8909e31399cbcfdc75155e3144ddefb32fe6dd06596",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"created\",\"comment\":{\"id\":7004,\"body\":\"on another PR\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":9999,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c5",
+    "x-hub-signature-256": "sha256=808cbcf63985a056705f9b2d3ee4400018981d1d1071e97b09a7a14610d353df",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"created\",\"comment\":{\"id\":7005,\"body\":\"   \",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c6",
+    "x-hub-signature-256": "sha256=e793c8896e0e224f084493c6e191c173c5798ee88e05ceb6fd057439893e8dcb",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"edited\",\"comment\":{\"id\":7001,\"body\":\"Looks good, ship it now\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c7",
+    "x-hub-signature-256": "sha256=e793c8896e0e224f084493c6e191c173c5798ee88e05ceb6fd057439893e8dcb",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"edited\",\"comment\":{\"id\":7001,\"body\":\"Looks good, ship it now\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c8",
+    "x-hub-signature-256": "sha256=45a5747427a4d0462b98f83808f5cab40b6a712c6cb9756812b6a4f008ef9216",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"pinned\",\"comment\":{\"id\":7001,\"body\":\"x\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${task}/comments",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/notifications",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/tasks/${task}/comments",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "body_json": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Thanks",
+        "styles": {}
+       }
+      ]
+     }
+    ]
+   },
+   "capture": {
+    "note": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/integrations/github/webhook",
+   "header": {
+    "x-github-event": "issue_comment",
+    "x-github-delivery": "c9",
+    "x-hub-signature-256": "sha256=fce033fbaecf26c988fe0137745005b447a8b612e649059e91f93f25e92abfbb",
+    "x-github-hook-installation-target-type": "integration",
+    "x-github-hook-installation-target-id": "999001",
+    "content-type": "application/json"
+   },
+   "text": "{\"action\":\"deleted\",\"comment\":{\"id\":7001,\"body\":\"\",\"user\":{\"login\":\"octo-cat\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}},\"issue\":{\"number\":482,\"pull_request\":{\"url\":\"x\"}},\"repository\":{\"full_name\":\"acme/orbit\"},\"installation\":{\"id\":999001}}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${task}/comments",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${member_email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/notifications",
+   "header": {
+    "origin": "${origin}"
+   }
+  }
+ ]
+}

@@ -1,0 +1,1153 @@
+{
+ "version": 1,
+ "name": "s5b-files",
+ "origin": "http://127.0.0.1:8888",
+ "vars": {},
+ "steps": [
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "Plan.csv",
+     "content_type": "text/csv",
+     "text": "name;note\r\n\"a;b\";x\r\nplain;\"two\nlines\"\r\n"
+    }
+   ],
+   "capture": {
+    "csv": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "Book.xlsx",
+     "content_type": "application/octet-stream",
+     "binary": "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"
+    }
+   ],
+   "capture": {
+    "xlsx": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "Letter.docx",
+     "content_type": "application/octet-stream",
+     "binary": "UEsDBBQAAAAIAAAAIVwooygrgAAAANIAAAARAAAAd29yZC9kb2N1bWVudC54bWxtj00KAjEMRq9SKsy2K110Ol16AU/Qn8AUpm1IR6u31+ioIG5e4MH3JTFdxxrOGcoqrnkpTfdJdmlN177GG09kEGO1x9RmMbiMowhzwmYUWyY9iT8B7tQNXYBJIkEDuoC0Jwi1RLGFH3BevfqXVOCjPW122B32459V6n2k+n5h71BLAQIUAxQAAAAIAAAAIVwooygrgAAAANIAAAARAAAAAAAAAAAAAACAAQAAAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAQABAD8AAACvAAAAAAA="
+    }
+   ],
+   "capture": {
+    "docx": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "notes.txt",
+     "content_type": "text/plain",
+     "text": "hello w\u00f6rld, a text file"
+    }
+   ],
+   "capture": {
+    "txt": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "clip.mp4",
+     "content_type": "video/mp4",
+     "binary": "AAAAGGZ0eXBtcDQyAAAAAG1wNDJpc29tAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+   ],
+   "capture": {
+    "mp4": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "until": {
+    "pointer": "/status",
+    "not": "pending"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${xlsx}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "until": {
+    "pointer": "/status",
+    "not": "pending"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${docx}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "until": {
+    "pointer": "/status",
+    "not": "pending"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "until": {
+    "pointer": "/status",
+    "not": "pending"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${mp4}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "until": {
+    "pointer": "/status",
+    "not": "pending"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}",
+    "range": "bytes=0-4"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}",
+    "range": "bytes=-5"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}",
+    "range": "bytes=6-"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}",
+    "range": "bytes=99-"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}",
+    "range": "bytes=0-1,3-4"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}?inline=true",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}?inline=maybe",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/conversations/${conv_public}/messages",
+   "json": {
+    "body": "files",
+    "nonce": "s5b-1",
+    "file_ids": [
+     "${csv}",
+     "${xlsx}",
+     "${docx}",
+     "${txt}",
+     "${mp4}"
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "msg": "/result/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/conversations/${conv_public}/files",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/content",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${xlsx}/content",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${docx}/content",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/content?offset=1&limit=1",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/content?offset=9",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${xlsx}/content?sheet=Other",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${xlsx}/content?sheet=None",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${xlsx}/content?limit=1&offset=1",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content?offset=6&limit=3",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content?limit=0",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content?extract=yes",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content?offset=-1",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content?other=1",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${mp4}/content",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content",
+   "header": {
+    "authorization": "Bearer ${tok_guest}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content",
+   "header": {
+    "authorization": "Bearer ${tok_outsider}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/content"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/bad/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${mp4}/preview/play",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${mp4}/preview/poster",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/preview/pdf",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${csv}/preview/other",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/bad/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${txt}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_outsider}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files/drive",
+   "json": {
+    "node_id": "01a23dc1-0000-7000-8000-00000000d5e2"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files/drive",
+   "json": {
+    "node_id": "bad"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files/drive",
+   "json": {
+    "node_id": "01a23dc1-0000-7000-8000-00000000d5e2",
+    "x": 1
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files/drive",
+   "json": {},
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files/drive",
+   "json": {
+    "node_id": "01a23dc1-0000-7000-8000-00000000d5e2"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/messages/${msg}/forward",
+   "json": {
+    "conversation_id": "${conv_private}",
+    "nonce": "s5b-2"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/conversations/${conv_private}/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/01a23dc1-0000-7000-8000-00000000d5e2/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/01a23dc1-0000-7000-8000-00000000d5e2/content",
+   "header": {
+    "authorization": "Bearer ${tok_guest}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/bad/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/drive/nodes/01a23dc1-0000-7000-8000-00000000d5e2/content?offset=x",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/pages",
+   "json": {
+    "title": "Files content"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "capture": {
+    "page": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "list.csv",
+     "content_type": "text/csv",
+     "text": "a,b\n1,2\n"
+    }
+   ],
+   "capture": {
+    "pcsv": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "sheet.xlsx",
+     "content_type": "application/octet-stream",
+     "binary": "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"
+    }
+   ],
+   "capture": {
+    "pxlsx": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "readme.md",
+     "content_type": "text/markdown",
+     "text": "# Title\n\nbody text"
+    }
+   ],
+   "capture": {
+    "pmd": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "letter.docx",
+     "content_type": "application/octet-stream",
+     "binary": "UEsDBBQAAAAIAAAAIVwooygrgAAAANIAAAARAAAAd29yZC9kb2N1bWVudC54bWxtj00KAjEMRq9SKsy2K110Ol16AU/Qn8AUpm1IR6u31+ioIG5e4MH3JTFdxxrOGcoqrnkpTfdJdmlN177GG09kEGO1x9RmMbiMowhzwmYUWyY9iT8B7tQNXYBJIkEDuoC0Jwi1RLGFH3BevfqXVOCjPW122B32459V6n2k+n5h71BLAQIUAxQAAAAIAAAAIVwooygrgAAAANIAAAARAAAAAAAAAAAAAACAAQAAAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAQABAD8AAACvAAAAAAA="
+    }
+   ],
+   "capture": {
+    "pdocx": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pcsv}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pdocx}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "header": {
+    "authorization": "Bearer ${tok_outsider}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}",
+    "range": "bytes=2-6"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 1,
+    "text": "# New\n"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 1,
+    "text": "stale"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 2,
+    "text": "# New\n"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 2,
+    "rows": [
+     [
+      "a"
+     ]
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 2,
+    "text": "nul\u0000"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "text": "no version"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 2,
+    "text": "x",
+    "unknown": 1
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pcsv}/content",
+   "json": {
+    "expected_version": 1,
+    "rows": [
+     [
+      "a",
+      "b;c"
+     ],
+     [
+      "q\"",
+      "line\nend"
+     ],
+     [
+      ""
+     ]
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pcsv}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pcsv}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "json": {
+    "expected_version": 1,
+    "edits": [
+     {
+      "cell": "B1",
+      "value": "Changed"
+     },
+     {
+      "cell": "A3",
+      "value": "2026-11-05"
+     },
+     {
+      "cell": "F2",
+      "value": "42"
+     }
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "json": {
+    "expected_version": 2,
+    "edits": [
+     {
+      "cell": "C3",
+      "value": "1"
+     }
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "json": {
+    "expected_version": 2,
+    "edits": [
+     {
+      "cell": "b1",
+      "value": "1"
+     }
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "json": {
+    "expected_version": 2,
+    "sheet": "None",
+    "edits": [
+     {
+      "cell": "A1",
+      "value": "1"
+     }
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "json": {
+    "expected_version": 2,
+    "sheet": "Other",
+    "edits": [
+     {
+      "cell": "A1",
+      "value": "x"
+     }
+    ]
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content?sheet=Other",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "json": {
+    "expected_version": 9,
+    "edits": []
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pxlsx}/content",
+   "json": {
+    "expected_version": 3,
+    "text": "x"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pdocx}/content",
+   "json": {
+    "expected_version": 1,
+    "text": "x"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 3,
+    "text": "member"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/versions",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/lock",
+   "json": {
+    "locked": true
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/pages/${page}/files/${pmd}/content",
+   "json": {
+    "expected_version": 4,
+    "text": "locked"
+   },
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "real.mp4",
+     "content_type": "video/mp4",
+     "binary": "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"
+    }
+   ],
+   "capture": {
+    "rmp4": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/chat/files",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "multipart": [
+    {
+     "name": "file",
+     "filename": "real.avi",
+     "content_type": "video/x-msvideo",
+     "binary": "UklGRgYmAABBVkkgTElTVDgSAABoZHJsYXZpaDgAAACghgEAqGEAAAAAAAAQCQAACgAAAAAAAAABAAAAAAAQAEAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAExJU1TgEAAAc3RybHN0cmg4AAAAdmlkc0ZNUDQAAAAAAAAAAAAAAAABAAAACgAAAAAAAAAKAAAABgYAAP////8AAAAAAAAAAEAAMABzdHJmKAAAACgAAABAAAAAMAAAAAEAGABGTVA0ACQAAAAAAAAAAAAAAAAAAAAAAABKVU5LGBAAAAQAAAAAAAAAMDBkYwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB2cHJwRAAAAAAAAAAAAAAACgAAAEAAAAAwAAAAAwAEAEAAAAAwAAAAAQAAADAAAABAAAAAMAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAASlVOSwQBAABvZG1sZG1saPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEpVTkv4AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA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"
+    }
+   ],
+   "capture": {
+    "ravi": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${rmp4}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "until": {
+    "pointer": "/status",
+    "not": "pending"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${rmp4}/preview/play",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${rmp4}/preview/poster",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${ravi}/preview",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "until": {
+    "pointer": "/status",
+    "not": "pending"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${ravi}/preview/play",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/chat/files/${ravi}/preview/poster",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  }
+ ]
+}

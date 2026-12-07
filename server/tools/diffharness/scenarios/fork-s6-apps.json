@@ -1,0 +1,665 @@
+{
+ "version": 1,
+ "name": "fork-s6-apps",
+ "description": "Hand-written: workspace apps (apps/mod.rs), Sign in with Orbit (apps/oidc.rs) and the OAuth issuers on the public, MCP, app and hooks hosts. Run with ORBIT_PUBLIC_MCP_URL=http://mcp.orbit.test ORBIT_PUBLIC_APP_URL=http://app.orbit.test ORBIT_PUBLIC_HOOKS_URL=http://hooks.orbit.test. Base: Rust dev seed.",
+ "origin": "http://127.0.0.1:8888",
+ "vars": {
+  "email": "test@example.com",
+  "password": "password",
+  "member_email": "member@example.com"
+ },
+ "steps": [
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/.well-known/openid-configuration",
+   "header": {}
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/.well-known/openid-configuration",
+   "header": {
+    "origin": "${origin}",
+    "host": "app.orbit.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/.well-known/openid-configuration",
+   "header": {
+    "host": "hooks.orbit.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "OPTIONS",
+   "path": "/.well-known/openid-configuration",
+   "header": {}
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/.well-known/oauth-authorization-server",
+   "header": {}
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/.well-known/oauth-authorization-server",
+   "header": {
+    "origin": "${origin}",
+    "host": "mcp.orbit.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/.well-known/oauth-protected-resource/mcp",
+   "header": {
+    "origin": "${origin}",
+    "host": "mcp.orbit.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/.well-known/oauth-protected-resource",
+   "header": {
+    "origin": "${origin}",
+    "host": "app.orbit.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/jwks",
+   "header": {}
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/userinfo",
+   "header": {}
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/userinfo",
+   "header": {
+    "authorization": "Bearer nope"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "ws": "/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "project": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/statuses",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "status": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/members",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "member": "/items/1/user_id",
+    "owner": "/items/0/user_id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/apps",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "url": "https://shop.example.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Shop",
+    "url": "javascript:alert(1)"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Shop",
+    "url": "${origin}/x"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Shop",
+    "url": "https://shop.example.test",
+    "icon": "nope"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Shop",
+    "url": "https://shop.example.test",
+    "redirect_uris": [
+     "https://shop.example.test"
+    ]
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Shop  App!",
+    "url": "HTTPS://Shop.Example.test:443/a?x=\"y",
+    "icon": "shop",
+    "allowed_roles": [
+     "member",
+     "owner"
+    ],
+    "redirect_uris": [
+     "http://app.example.test/cb"
+    ]
+   },
+   "capture": {
+    "app": "/id",
+    "client": "/sign_in/client_id",
+    "secret": "/client_secret"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Docs",
+    "url": "https://docs.example.test",
+    "open_mode": "new_tab",
+    "allowed_roles": [
+     "owner"
+    ]
+   },
+   "capture": {
+    "app2": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Docs",
+    "slug": "shop-app",
+    "url": "https://docs.example.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/apps",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/apps/shop-app/frame",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/apps/docs/frame",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/jwks",
+   "header": {},
+   "capture": {
+    "kid": "/keys/0/kid",
+    "n": "/keys/0/n"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=orbit-app-nope&redirect_uri=x&scope=openid",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fother.test%2Fcb&scope=openid",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=token&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid&state=s",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=email",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid+email+profile+offline&state=s1&nonce=n1&prompt=login",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid+email+profile+offline&state=s1&nonce=n1",
+   "header": {
+    "origin": "${origin}",
+    "sec-fetch-dest": "iframe"
+   },
+   "capture": {
+    "code0": "header:location|after:code=|before:&"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid+email+profile+offline&state=s1&nonce=n1",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "code": "header:location|after:code=|before:&"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/oauth/token",
+   "header": {
+    "content-type": "application/x-www-form-urlencoded"
+   },
+   "text": "grant_type=authorization_code&code=${code}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&client_id=${client}&client_secret=wrong"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/oauth/token",
+   "header": {
+    "content-type": "application/x-www-form-urlencoded"
+   },
+   "text": "grant_type=authorization_code&code=${code}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&client_id=${client}&client_secret=${secret}",
+   "capture": {
+    "access": "/access_token",
+    "id_token": "/id_token"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/userinfo",
+   "header": {
+    "authorization": "Bearer ${access}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/oauth/userinfo",
+   "header": {
+    "authorization": "Bearer ${access}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/oauth/token",
+   "header": {
+    "content-type": "application/x-www-form-urlencoded"
+   },
+   "text": "grant_type=authorization_code&code=${code}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&client_id=${client}&client_secret=${secret}"
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/userinfo",
+   "header": {
+    "authorization": "Bearer ${access}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/oauth/token",
+   "header": {
+    "content-type": "application/x-www-form-urlencoded",
+    "authorization": "Basic nope"
+   },
+   "text": "grant_type=authorization_code&code=${code0}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb"
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid+email+profile+offline&state=s1&nonce=n1",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid+email+profile+offline&state=s1&nonce=n1",
+   "header": {
+    "origin": "${origin}",
+    "host": "app.orbit.test"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid+email+profile+offline&state=s1&nonce=n1&prompt=none",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/authorize?response_type=code&client_id=${client}&redirect_uri=http%3A%2F%2Fapp.example.test%2Fcb&scope=openid+email+profile+offline&state=s1&nonce=n1",
+   "header": {
+    "origin": "${origin}",
+    "host": "app.orbit.test",
+    "sec-fetch-dest": "iframe"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps/${app}/rotate-secret",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "secret2": "/client_secret"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/oauth/userinfo",
+   "header": {
+    "authorization": "Bearer ${access}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps/${app2}/rotate-secret",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps/${app}",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Shop 2",
+    "allowed_roles": [
+     "guest"
+    ]
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps/${app}",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "Shop 2",
+    "redirect_uris": []
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${member_email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/apps",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/apps/docs/frame",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps/${app}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/workspace-apps/${app}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/oauth/grants",
+   "header": {
+    "origin": "${origin}"
+   }
+  }
+ ]
+}

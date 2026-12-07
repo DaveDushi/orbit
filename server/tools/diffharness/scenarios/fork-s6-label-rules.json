@@ -1,0 +1,389 @@
+{
+ "version": 1,
+ "name": "fork-s6-label-rules",
+ "description": "Hand-written: project label rules and the owner switch (label_rule_routes.rs), applied on task create and update. Base: Rust dev seed.",
+ "origin": "http://127.0.0.1:8888",
+ "vars": {
+  "email": "test@example.com",
+  "password": "password",
+  "member_email": "member@example.com"
+ },
+ "steps": [
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "ws": "/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "project": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/statuses",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "status": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/members",
+   "header": {
+    "origin": "${origin}"
+   },
+   "capture": {
+    "member": "/items/1/user_id",
+    "owner": "/items/0/user_id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/labels",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "bug",
+    "color": "#ff0000"
+   },
+   "capture": {
+    "bug": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/labels",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "owner:orbit-member",
+    "color": "#00ff00"
+   },
+   "capture": {
+    "ownerlabel": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/labels",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "name": "owner:nobody",
+    "color": "#0000ff"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "label_id": "x",
+    "user_id": "${member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "label_id": "${bug}",
+    "user_id": "x"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "label_id": "${bug}",
+    "user_id": "${member}",
+    "extra": 1
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "label_id": "${bug}",
+    "user_id": "${member}"
+   },
+   "capture": {
+    "rule": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "label_id": "${bug}",
+    "user_id": "${member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/tasks",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "project_id": "${project}",
+    "status_id": "${status}",
+    "title": "Crash on start",
+    "label_ids": [
+     "${bug}"
+    ]
+   },
+   "capture": {
+    "task": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${task}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rule-settings",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "owner_labels": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/tasks",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "project_id": "${project}",
+    "status_id": "${status}",
+    "title": "Owner label",
+    "label_ids": [
+     "${ownerlabel}"
+    ]
+   },
+   "capture": {
+    "task2": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${task2}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/tasks",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "project_id": "${project}",
+    "status_id": "${status}",
+    "title": "Later"
+   },
+   "capture": {
+    "task3": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/tasks/${task3}",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "label_ids": [
+     "${bug}"
+    ],
+    "expected_version": 0
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/tasks/${task3}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules/${rule}",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "enabled": false
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules/${rule}",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "label_id": "${ownerlabel}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules/${rule}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules/${rule}",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PUT",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rule-settings",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "owner_labels": false
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "header": {
+    "origin": "${origin}"
+   },
+   "json": {
+    "email": "${member_email}",
+    "password": "${password}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/projects/${project}/label-rules",
+   "header": {
+    "origin": "${origin}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/notifications",
+   "header": {
+    "origin": "${origin}"
+   }
+  }
+ ]
+}

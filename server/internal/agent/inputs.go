@@ -1,0 +1,601 @@
+package agent
+
+// Chat messages for the agent (Rust agent/inputs.rs). Record runs in the transaction that sends a message, so a
+// message that is for the agent is never lost; the sidecar reads the queue and acknowledges each row after Pi
+// stored it.
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
+)
+
+// Input kinds: what a message means to the agent.
+const (
+	kindInstruction = "instruction"
+	kindAnswer      = "answer"
+	kindSteer       = "steer"
+	kindAction      = "action"
+)
+
+// Thread states.
+const (
+	threadIdle    = "idle"
+	threadRunning = "running"
+	threadWaiting = "waiting"
+)
+
+// threadState is the agent's state in a thread, as far as a new message needs it.
+type threadState struct {
+	status string
+	driver *id.ID
+}
+
+// classify is whether a message by author is for the agent, and as what ("" when not).
+func classify(addressed bool, thread *threadState, author id.ID) string {
+	if addressed {
+		return kindInstruction
+	}
+	if thread == nil {
+		return ""
+	}
+	switch {
+	case thread.status == threadWaiting:
+		return kindAnswer
+	case thread.status == threadRunning && thread.driver != nil && *thread.driver == author:
+		return kindSteer
+	}
+	return ""
+}
+
+// threadOf is where the agent answers a message: the thread it is in, the main list of a DM with the agent, or a
+// new thread under the message. Returns (thread key, root message id).
+func threadOf(message *chat.MessageRecord, conversationID id.ID, agentDm bool) (id.ID, *id.ID) {
+	switch {
+	case message.ThreadRootID != nil:
+		root := *message.ThreadRootID
+		return root, &root
+	case agentDm:
+		return conversationID, nil
+	}
+	root := message.ID
+	return root, &root
+}
+
+// AgentThreadKey is the thread key of a custom agent's work in a thread: derived from the agent and the thread's own
+// key, so every agent has its own state and transcript in one chat thread. The default agent (nil) keeps the key.
+func AgentThreadKey(agent *id.ID, base id.ID) id.ID {
+	if agent == nil {
+		return base
+	}
+	digest := sha256.Sum256([]byte("orbit-agent-thread:" + agent.String() + ":" + base.String()))
+	var b [16]byte
+	copy(b[:], digest[:16])
+	// Shaped as a version 7 UUID, which ids require.
+	b[6] = b[6]&0x0f | 0x70
+	b[8] = b[8]&0x3f | 0x80
+	text := hex.EncodeToString(b[:])
+	parsed, err := id.Parse(text[0:8] + "-" + text[8:12] + "-" + text[12:16] + "-" + text[16:20] + "-" + text[20:32])
+	if err != nil {
+		return base
+	}
+	return parsed
+}
+
+// month is the month a use counts in (UTC, YYYY-MM): the key of the monthly limits.
+func month(now int64) string { return time.UnixMilli(now).UTC().Format("2006-01") }
+
+// typedAnswer handles a typed yes to the sandbox's internet access card (sandbox port: Rust sandbox::typed_answer).
+// It reports whether it answered the one waiting request, or the hosts when several wait.
+var typedAnswer = func(ctx context.Context, tx *sql.Tx, workspaceID, threadKey, author, messageID id.ID) (answered bool, several []string, err error) {
+	return false, nil, nil
+}
+
+// recordInput queues message for an agent when it is for one: the first agent it mentions, the agent of a DM, or
+// the agent that runs or waits in its thread. The default agent's rows keep a NULL agent_user_id. Never fails for a
+// reason of its own; a database error is returned (on Postgres it ends the transaction anyway).
+func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
+	message := input.Message
+	workspaceID, conversationID := input.WorkspaceID, input.ConversationID
+	donna, err := BotUserID(ctx, tx)
+	if err != nil {
+		return err
+	}
+	custom, err := workspaceAgentUsers(ctx, tx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if donna != nil && *donna == message.AuthorID || slices.Contains(custom, message.AuthorID) {
+		return nil
+	}
+	// Only the agents the author may use.
+	usable, err := usableAgents(ctx, tx, workspaceID, message.AuthorID)
+	if err != nil {
+		return err
+	}
+	var liveAgents []id.ID
+	if donna != nil {
+		liveAgents = append(liveAgents, *donna)
+	}
+	liveAgents = append(liveAgents, usable...)
+	if len(liveAgents) == 0 {
+		return nil
+	}
+	live := func(agent id.ID) bool { return slices.Contains(liveAgents, agent) }
+	var mentioned []id.ID
+	for _, userID := range message.Mentions.UserIDs {
+		if live(userID) {
+			mentioned = append(mentioned, userID)
+		}
+	}
+	if len(mentioned) == 0 && !input.IsDm && message.ThreadRootID == nil {
+		return nil
+	}
+	// The agent never works for a guest.
+	var guest db.Flag
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM memberships WHERE workspace_id = $1 "+
+		"AND user_id = $2 AND role = 'guest')", workspaceID, message.AuthorID).Scan(&guest); err != nil {
+		return err
+	}
+	if guest {
+		return nil
+	}
+	// The live agents in the conversation.
+	query := db.NewSqlBuilder("SELECT user_id FROM chat_members WHERE conversation_id = ")
+	query.PushBind(conversationID)
+	query.Push(" AND user_id IN (")
+	separated := query.Separated(", ")
+	for _, agent := range liveAgents {
+		separated.PushBind(agent)
+	}
+	query.Push(")")
+	members, err := scanIDs(ctx, tx, query.SQL(), query.Args()...)
+	if err != nil {
+		return err
+	}
+	// Which agent: in a DM, one that is in it (a mentioned one first); elsewhere the first one mentioned, else the
+	// one that runs or waits in this thread.
+	var addressedAgent *id.ID
+	if input.IsDm {
+		for _, agent := range mentioned {
+			if slices.Contains(members, agent) {
+				addressedAgent = &agent
+				break
+			}
+		}
+		if addressedAgent == nil && len(members) > 0 {
+			addressedAgent = &members[0]
+		}
+	} else if len(mentioned) > 0 {
+		addressedAgent = &mentioned[0]
+	}
+	var (
+		agent     id.ID
+		addressed bool
+	)
+	switch {
+	case addressedAgent != nil:
+		agent, addressed = *addressedAgent, true
+	case input.IsDm:
+		// A DM keeps the people it was opened with: an agent cannot be added to one.
+		return nil
+	case message.ThreadRootID != nil:
+		root := *message.ThreadRootID
+		var current sql.NullString
+		err := tx.QueryRowContext(ctx, "SELECT agent_user_id FROM agent_threads WHERE conversation_id = $1 "+
+			"AND root_message_id = $2 AND status IN ('running', 'waiting') ORDER BY updated_at DESC LIMIT 1",
+			conversationID, root).Scan(&current)
+		var candidate *id.ID
+		switch {
+		case isNoRows(err):
+			// No agent works in the thread: an external agent that posted in it gets the reply.
+			if candidate, err = externalInThread(ctx, tx, conversationID, root); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case current.Valid:
+			if parsed, err := id.Parse(current.String); err == nil {
+				candidate = &parsed
+			}
+		default:
+			candidate = donna
+		}
+		if candidate == nil || !live(*candidate) {
+			return nil
+		}
+		agent = *candidate
+	default:
+		return nil
+	}
+	var profile *LiveAgent
+	if donna == nil || *donna != agent {
+		if profile, err = liveAgent(ctx, tx, workspaceID, agent); err != nil || profile == nil {
+			return err
+		}
+	}
+	// An external agent: DMs only when its card allows them, and it never joins a channel by a mention.
+	var external *bool
+	if profile != nil {
+		if external, err = externalDmsAllowed(ctx, tx, profile.UserID); err != nil {
+			return err
+		}
+	}
+	if input.IsDm && external != nil && !*external {
+		return nil
+	}
+	var agentColumn *id.ID
+	if profile != nil {
+		agentColumn = &profile.UserID
+	}
+	baseKey, root := threadOf(message, conversationID, input.IsDm)
+	threadKey := AgentThreadKey(agentColumn, baseKey)
+	var thread *threadState
+	var status string
+	var driver sql.NullString
+	switch err := tx.QueryRowContext(ctx, "SELECT status, driver_user_id FROM agent_threads WHERE thread_key = $1",
+		threadKey).Scan(&status, &driver); {
+	case isNoRows(err):
+	case err != nil:
+		return err
+	case status == threadIdle || status == threadRunning || status == threadWaiting:
+		thread = &threadState{status: status}
+		if parsed, err := id.Parse(driver.String); err == nil {
+			thread.driver = &parsed
+		}
+	}
+	// An external agent gets every reply in a thread it was found for, not only its driver's.
+	followUp := !addressed && external != nil && message.ThreadRootID != nil
+	kind := classify(addressed, thread, message.AuthorID)
+	if kind == "" && followUp {
+		kind = kindAnswer
+	}
+	if kind == "" {
+		return nil
+	}
+	// A custom agent works only in its channels: a mention elsewhere gets a refusal in the author's DM.
+	refused := false
+	if profile != nil {
+		allowed, err := allowedIn(ctx, tx, profile, conversationID)
+		if err != nil {
+			return err
+		}
+		refused = !allowed
+	}
+	if refused && kind != kindInstruction {
+		return nil
+	}
+	if !refused && external == nil && !slices.Contains(members, agent) {
+		// Mentioned in a private channel: a member brought the agent in. It joins with everything read.
+		if _, err := tx.ExecContext(ctx, "INSERT INTO chat_members (conversation_id, user_id, workspace_id, notify, "+
+			"last_read_message_id, read_count, joined_at) SELECT c.id, $2, c.workspace_id, 'mentions', $3, "+
+			"c.message_count, $4 FROM chat_conversations c WHERE c.id = $1 AND EXISTS (SELECT 1 FROM memberships m "+
+			"WHERE m.workspace_id = c.workspace_id AND m.user_id = $2) ON CONFLICT (conversation_id, user_id) DO NOTHING",
+			conversationID, agent, message.ID, message.CreatedAt); err != nil {
+			return err
+		}
+	}
+	// The driver's typed "yes" to the sandbox's internet access card answers it.
+	if input.TypedByPerson && !refused && agentColumn != nil && IsTypedYes(message.Body) {
+		answered, several, err := typedAnswer(ctx, tx, workspaceID, threadKey, message.AuthorID, message.ID)
+		if err != nil {
+			return err
+		}
+		if answered {
+			return nil
+		}
+		if len(several) > 0 {
+			action, _ := json.Marshal(map[string]any{"type": "egress_waiting", "hosts": several})
+			_, err := tx.ExecContext(ctx, "INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, "+
+				"thread_key, root_message_id, author_id, kind, created_at, action, agent_user_id) "+
+				"VALUES ($1, $2, $3, $4, $5, $6, 'action', $7, $8, $9) ON CONFLICT (message_id) DO NOTHING",
+				message.ID, workspaceID, conversationID, threadKey, root, message.AuthorID, message.CreatedAt,
+				string(action), agentColumn)
+			return err
+		}
+	}
+	var pageContext *string
+	if input.PageContext != nil {
+		text := string(input.PageContext)
+		pageContext = &text
+	}
+	var refusedColumn *string
+	if refused {
+		channel := "channel"
+		refusedColumn = &channel
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, thread_key, "+
+		"root_message_id, author_id, kind, created_at, page_context, agent_user_id, refused) "+
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (message_id) DO NOTHING",
+		message.ID, workspaceID, conversationID, threadKey, root, message.AuthorID, kind, message.CreatedAt,
+		pageContext, agentColumn, refusedColumn)
+	return err
+}
+
+// externalInThread is the live external agent that last posted in the thread of root (or posted the root).
+func externalInThread(ctx context.Context, q db.Querier, conversationID, root id.ID) (*id.ID, error) {
+	var author id.ID
+	err := q.QueryRowContext(ctx, "SELECT m.author_id FROM chat_messages m JOIN agent_profiles p ON p.user_id = m.author_id "+
+		"AND p.kind = 'external' AND p.deleted_at IS NULL WHERE m.conversation_id = $1 "+
+		"AND (m.thread_root_id = $2 OR m.id = $2) ORDER BY m.id DESC LIMIT 1", conversationID, root).Scan(&author)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &author, nil
+}
+
+// PendingInput is one queued message, with what the sidecar needs to read it.
+type PendingInput struct {
+	MessageID           string          `json:"message_id"`
+	WorkspaceID         string          `json:"workspace_id"`
+	ConversationID      string          `json:"conversation_id"`
+	ConversationKind    string          `json:"conversation_kind"`
+	ConversationName    string          `json:"conversation_name"`
+	ConversationMembers int64           `json:"conversation_members"`
+	ThreadKey           string          `json:"thread_key"`
+	RootMessageID       *string         `json:"root_message_id"`
+	AuthorID            string          `json:"author_id"`
+	AuthorName          string          `json:"author_name"`
+	Kind                string          `json:"kind"`
+	Body                string          `json:"body"`
+	Action              json.RawMessage `json:"action"`
+	PageContext         json.RawMessage `json:"page_context"`
+	Routine             *RoutineRun     `json:"routine"`
+	Task                *TaskInput      `json:"task"`
+	CreatedAt           int64           `json:"created_at"`
+	TeamInstructions    string          `json:"team_instructions"`
+	Files               []InputFile     `json:"files"`
+	Agent               *InputAgent     `json:"agent"`
+	DefaultAgent        *DefaultAgent   `json:"default_agent"`
+	AnswerLevel         string          `json:"answer_level"`
+	// refused: "channel": Orbit answers these itself; the sidecar never gets them.
+	refused *string
+}
+
+// InputAgent is a custom agent, as a run needs it.
+type InputAgent struct {
+	UserID           string   `json:"user_id"`
+	Name             string   `json:"name"`
+	Instructions     string   `json:"instructions"`
+	Tools            []string `json:"tools"`
+	Model            *string  `json:"model"`
+	Thinking         *string  `json:"thinking"`
+	ModelTokensSpent bool     `json:"model_tokens_spent"`
+}
+
+// DefaultAgent is the default agent's card in one workspace.
+type DefaultAgent struct {
+	Instructions string  `json:"instructions"`
+	Model        *string `json:"model"`
+	Thinking     *string `json:"thinking"`
+}
+
+// RoutineRun is the routine behind an input.
+type RoutineRun struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Schedule string          `json:"schedule"`
+	TimeZone string          `json:"time_zone"`
+	Test     bool            `json:"test"`
+	Writes   string          `json:"writes"`
+	Script   *RunScript      `json:"script"`
+	State    json.RawMessage `json:"state"`
+}
+
+// RunScript is a routine run's saved script.
+type RunScript struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Code string `json:"code"`
+	Hash string `json:"hash"`
+}
+
+// InputFile is a file of a queued message.
+type InputFile struct {
+	ID        string `json:"id"`
+	FileName  string `json:"file_name"`
+	MimeType  string `json:"mime_type"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+// rawJSON is a stored JSON text as a value; nil (JSON null) when it is absent or does not parse.
+func rawJSON(text sql.NullString) json.RawMessage {
+	if !text.Valid || !json.Valid([]byte(text.String)) {
+		return nil
+	}
+	return json.RawMessage(text.String)
+}
+
+// pendingInputs is the oldest unacknowledged inputs, in message order.
+func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]PendingInput, error) {
+	rows, err := database.Pool().QueryContext(ctx, "SELECT i.message_id, i.workspace_id, i.conversation_id, i.thread_key, "+
+		"i.root_message_id, i.author_id, i.kind, i.created_at, i.action, i.page_context, u.display_name, "+
+		"COALESCE(m.body, r.prompt, tc.body, '') AS body, r.id AS routine_id, r.name AS routine_name, "+
+		"r.schedule AS routine_schedule, r.time_zone AS routine_time_zone, r.script_state AS routine_state, "+
+		"rr.test AS run_test, rr.writes AS run_writes, rr.script_id AS run_script_id, "+
+		"rr.script_name AS run_script_name, rr.script_code AS run_script_code, rr.script_hash AS run_script_hash, "+
+		"c.kind AS conversation_kind, c.name AS conversation_name, t.body AS team_instructions, "+
+		"(SELECT COUNT(*) FROM chat_members cm WHERE cm.conversation_id = i.conversation_id) AS conversation_members, "+
+		"i.agent_user_id, i.refused, au.display_name AS agent_name, p.instructions AS agent_instructions, "+
+		"p.tools AS agent_tools, p.model AS agent_model, p.thinking AS agent_thinking, "+
+		"COALESCE(p.answer_level, dp.answer_level, 'normal') AS answer_level, dp.workspace_id AS default_set, "+
+		"dp.instructions AS default_instructions, dp.model AS default_model, dp.thinking AS default_thinking, "+
+		"tr.id AS task_run_id, tr.task_id AS task_run_task, tr.cause AS task_run_cause, "+
+		"tr.comment_id AS task_run_comment, tt.title AS task_title, tt.number AS task_number, "+
+		"tp.project_key AS task_project_key, ss.model_tokens_month, COALESCE(su.model_tokens, 0) AS model_tokens "+
+		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
+		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
+		"JOIN chat_conversations c ON c.id = i.conversation_id JOIN users u ON u.id = i.author_id "+
+		"LEFT JOIN agent_team_instructions t ON t.workspace_id = i.workspace_id "+
+		"LEFT JOIN agent_profiles p ON p.user_id = i.agent_user_id "+
+		"LEFT JOIN agent_default_profiles dp ON dp.workspace_id = i.workspace_id AND i.agent_user_id IS NULL "+
+		"LEFT JOIN users au ON au.id = i.agent_user_id LEFT JOIN agent_task_runs tr ON tr.id = i.message_id "+
+		"LEFT JOIN tasks tt ON tt.id = tr.task_id LEFT JOIN projects tp ON tp.id = tt.project_id "+
+		"LEFT JOIN task_comments tc ON tc.id = tr.comment_id "+
+		"LEFT JOIN agent_sandbox_settings ss ON ss.agent_user_id = i.agent_user_id "+
+		"LEFT JOIN agent_sandbox_usage su ON su.agent_user_id = i.agent_user_id AND su.month = $2 "+
+		"WHERE i.acked_at IS NULL AND (p.kind IS NULL OR p.kind <> 'external' OR i.refused IS NOT NULL) "+
+		"ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	inputs := []PendingInput{}
+	for rows.Next() {
+		var (
+			in                                                          PendingInput
+			rootID, action, pageContext, routineID, routineName         sql.NullString
+			routineSchedule, routineTimeZone, routineState, runWrites   sql.NullString
+			scriptID, scriptName, scriptCode, scriptHash, convName      sql.NullString
+			teamInstructions, agentUserID, refused, agentName           sql.NullString
+			agentInstructions, agentTools, agentModel, agentThinking    sql.NullString
+			defaultSet, defaultInstructions, defaultModel, defaultThink sql.NullString
+			taskRunID, taskRunTask, taskRunCause, taskRunComment        sql.NullString
+			taskTitle, taskProjectKey                                   sql.NullString
+			taskNumber, tokensMonth                                     sql.NullInt64
+			runTest                                                     sql.NullInt64
+			modelTokens                                                 int64
+		)
+		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
+			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
+			&routineSchedule, &routineTimeZone, &routineState, &runTest, &runWrites, &scriptID, &scriptName,
+			&scriptCode, &scriptHash, &in.ConversationKind, &convName, &teamInstructions, &in.ConversationMembers,
+			&agentUserID, &refused, &agentName, &agentInstructions, &agentTools, &agentModel, &agentThinking,
+			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &taskRunID,
+			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
+			&modelTokens); err != nil {
+			return nil, err
+		}
+		in.ConversationName = convName.String
+		in.RootMessageID = nullString(rootID)
+		in.Action = rawJSON(action)
+		in.PageContext = rawJSON(pageContext)
+		in.TeamInstructions = teamInstructions.String
+		in.Files = []InputFile{}
+		in.refused = nullString(refused)
+		if routineID.Valid {
+			writes := "normal" // a run from before history existed may write as before
+			if runWrites.Valid {
+				writes = runWrites.String
+			}
+			in.Routine = &RoutineRun{ID: routineID.String, Name: routineName.String, Schedule: routineSchedule.String,
+				TimeZone: routineTimeZone.String, Test: runTest.Int64 != 0, Writes: writes,
+				State: rawJSON(routineState)}
+			if scriptID.Valid {
+				in.Routine.Script = &RunScript{ID: scriptID.String, Name: scriptName.String, Code: scriptCode.String,
+					Hash: scriptHash.String}
+			}
+		}
+		if taskRunID.Valid {
+			in.Task = &TaskInput{RunID: taskRunID.String, TaskID: taskRunTask.String,
+				Identifier: fmt.Sprintf("%s-%d", taskProjectKey.String, taskNumber.Int64), Title: taskTitle.String,
+				Cause: taskRunCause.String, CommentID: nullString(taskRunComment)}
+		}
+		if agentUserID.Valid {
+			tools := decodeTools(agentTools)
+			if tools == nil {
+				tools = []string{}
+			}
+			in.Agent = &InputAgent{UserID: agentUserID.String, Name: agentName.String,
+				Instructions: agentInstructions.String, Tools: tools, Model: nullString(agentModel),
+				Thinking: nullString(agentThinking), ModelTokensSpent: tokensMonth.Valid && modelTokens >= tokensMonth.Int64}
+		}
+		if defaultSet.Valid {
+			in.DefaultAgent = &DefaultAgent{Instructions: defaultInstructions.String, Model: nullString(defaultModel),
+				Thinking: nullString(defaultThink)}
+		}
+		inputs = append(inputs, in)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(inputs) == 0 {
+		return inputs, nil
+	}
+	query := db.NewSqlBuilder("SELECT id, message_id, file_name, mime_type, size_bytes FROM chat_message_files " +
+		"WHERE message_id IN (")
+	separated := query.Separated(", ")
+	for _, in := range inputs {
+		separated.PushBind(in.MessageID)
+	}
+	query.Push(") ORDER BY created_at, id")
+	fileRows, err := database.Pool().QueryContext(ctx, query.SQL(), query.Args()...)
+	if err != nil {
+		return nil, err
+	}
+	defer fileRows.Close()
+	for fileRows.Next() {
+		var (
+			file      InputFile
+			messageID string
+		)
+		if err := fileRows.Scan(&file.ID, &messageID, &file.FileName, &file.MimeType, &file.SizeBytes); err != nil {
+			return nil, err
+		}
+		for i := range inputs {
+			if inputs[i].MessageID == messageID {
+				inputs[i].Files = append(inputs[i].Files, file)
+				break
+			}
+		}
+	}
+	return inputs, fileRows.Err()
+}
+
+// acknowledge marks an input done; false when it was already.
+func acknowledge(ctx context.Context, q db.Querier, messageID id.ID) (bool, error) {
+	result, err := q.ExecContext(ctx, "UPDATE agent_inputs SET acked_at = $1 WHERE message_id = $2 AND acked_at IS NULL",
+		timestamp.Now(), messageID)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
+}
+
+// ThreadUpdate is the sidecar's report of a thread's state.
+type ThreadUpdate struct {
+	WorkspaceID      id.ID  `json:"workspace_id"`
+	ConversationID   id.ID  `json:"conversation_id"`
+	RootMessageID    *id.ID `json:"root_message_id"`
+	Status           string `json:"status"`
+	DriverUserID     *id.ID `json:"driver_user_id"`
+	WaitingForUserID *id.ID `json:"waiting_for_user_id"`
+	AgentUserID      *id.ID `json:"agent_user_id"`
+}
+
+func updateThread(ctx context.Context, database *db.Database, threadKey id.ID, update ThreadUpdate) error {
+	status, err := threadReported(ctx, database, threadKey, update.Status)
+	if err != nil {
+		return err
+	}
+	var waiting *id.ID
+	if status == threadWaiting {
+		waiting = update.WaitingForUserID
+	}
+	_, err = database.Pool().ExecContext(ctx, "INSERT INTO agent_threads (thread_key, workspace_id, conversation_id, "+
+		"root_message_id, status, driver_user_id, waiting_for_user_id, updated_at, agent_user_id) "+
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (thread_key) DO UPDATE SET status = excluded.status, "+
+		"driver_user_id = excluded.driver_user_id, waiting_for_user_id = excluded.waiting_for_user_id, "+
+		"updated_at = excluded.updated_at", threadKey, update.WorkspaceID, update.ConversationID, update.RootMessageID,
+		status, update.DriverUserID, waiting, timestamp.Now(), update.AgentUserID)
+	return err
+}
+
+// RecordInput is recordInput as the chat hook (chat.RecordAgentInput).
+func RecordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
+	return recordInput(ctx, tx, input)
+}
