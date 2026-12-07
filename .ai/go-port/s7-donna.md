@@ -112,3 +112,33 @@ Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/age
   `external`.
 - `external.Hooks`: `app/fork_s7b_external_hooks.go` `externalAgentHooks()`; **S8b/merge adds one line in
   `app/mount_mcp.go`: `agents.Hooks = externalAgentHooks()`** (hooks read the agent service at call time).
+
+### Part 2: integrations, jobs, trash, Drive, Shopify, skills (done)
+
+| Part | Go | Rust source | Tests |
+|---|---|---|---|
+| Outbound client: URL checks (`CheckURL`, `JoinAPIURL`), guarded dialer (every resolved address public, test hosts excepted), no proxy/redirects, size + time limits, HTTP API, token requests, multipart upload, MCP Streamable HTTP (JSON + SSE, sessions) | `agent/outbound.go` | `outbound.rs` | `integrations_test.go` (Rust cases) |
+| OAuth client-credentials token cache, MCP sign-in refresh locks | `agent/oauth.go` | `oauth.rs` | — |
+| GraphQL read check / mutation fields (own executable-document parser with Apollo's limits: 128 depth, 32,768 tokens) | `agent/graphql.go` | `graphql.rs` (apollo-parser) | all Rust cases |
+| MCP server sign-in: discovery (RFC 9728/8414/OIDC), DCR, PKCE, state, code exchange, refresh, reconnect marking | `agent/mcp_oauth.go` | `mcp_oauth.rs` | Rust helper cases |
+| Integrations admin routes (list/create/update/delete/test/connect/callback/disconnect) and agent routes (`agent-tools`, `agent-tools/call`) | `agent/integrations.go` | `integrations.rs` | unit cases |
+| Approvals (`approve`, yes/stop words, canonical JSON = serde's, hash) | `agent/approvals.go` | `integrations.rs` | unit cases |
+| Jobs (plan/start/finish, `ApproveInJob`) | `agent/jobs.go` | `jobs.rs` | unit cases |
+| Trash tool `agent-tools/trash` | `agent/trash.go` | `trash.rs` | — |
+| Drive tools `agent-tools/drive` (S5's `drive.RunTool` + trash/share approvals + media sandbox tools) | `agent/drive_tools.go`, new `drive/fork_s7b_agent.go` (`FailureText`, `IsRefusal`, `NewShareToken`) | `drive.rs` | — (`drive_read` comes with S5b's `RunTool`) |
+| Shopify image `agent-tools/shopify-image` | `agent/shopify.go` | `shopify.rs` | Rust cases |
+| Skills routes + agent skill routes; packages (.zip, GitHub, skills.sh) | `agent/skills.go`, `agent/skill_package.go` | `skills.rs`, `skill_package.rs` | `skills_test.go` (Rust cases) |
+
+### Part 3: sandbox (done), routines (in progress)
+
+| Part | Go | Rust source |
+|---|---|---|
+| Sandbox keys (HMAC seal/sign as the Python broker expects), call tickets, call end, sweep, budget notices (DMs), egress check/done, run usage | `agent/sandbox.go` | `sandbox.rs` first half |
+| Egress cards: answer, typed yes (`typedAnswer` now real), conversation cards, sandbox settings page, rules (PSL: `x/net/publicsuffix`) | `agent/egress.go` | `sandbox.rs` second half |
+| Schedule math (zone-aware 5-field cron, DST rules, `ParseTime`) | new package `scheduled/schedule.go` | `scheduled/schedule.rs` | `schedule_test.go` (Rust cases) |
+
+Known differences (on purpose or small):
+- Bodies that Rust reads with axum's `Json` (not `ApiJson`) answer axum's plain-text rejections (`axum_json.go`): same
+  status (415/400/422), the text after the prefix is Go's, not serde's.
+- `GET …/agents/egress-requests` without `conversation_id`: Go a problem 400, Rust axum's plain-text 400.
+- Outbound network error texts (`the service could not be reached: …`) name Go's error, not reqwest's.
