@@ -4601,6 +4601,16 @@ export type MessageBlock = {
     title: string;
     type: 'ui';
     version: number;
+} | {
+    /**
+     * The tool's title or name.
+     */
+    title: string;
+    type: 'mcp_app';
+    /**
+     * The app's view: `GET /api/v1/workspaces/{id}/mcp-apps/{view_id}`.
+     */
+    view_id: string;
 };
 
 /**

@@ -282,6 +282,8 @@ func (block MessageBlock) MarshalJSON() ([]byte, error) {
 		return withTag("attachment", value)
 	case UiBlock:
 		return value.marshal() // Fork.
+	case McpAppBlock:
+		return value.marshal() // Fork: fork_mcp_app.go.
 	default:
 		return nil, fmt.Errorf("message block %T has no JSON form", block.Value)
 	}
@@ -601,6 +603,8 @@ func checkBlock(block MessageBlock, at string) error {
 		return nil
 	case AttachmentBlock:
 		return checkAttachment(value, at)
+	case McpAppBlock:
+		return checkMcpAppBlock(value, at) // Fork.
 	case MarkdownBlock:
 		return checkText(value.Text, MarkdownMaxChars, at+".text")
 	case RichTextBlock:
@@ -1113,6 +1117,8 @@ func FallbackText(blocks []MessageBlock, max int) string {
 			}
 		case MarkdownBlock:
 			lines = append(lines, value.Text)
+		case McpAppBlock:
+			lines = append(lines, value.Title) // Fork.
 		case AttachmentBlock:
 			for _, text := range []*string{value.Fallback, value.Pretext, value.Title, value.Text} {
 				if text != nil {
@@ -1780,7 +1786,7 @@ func validIPv6(text string) bool {
 func decodeMessageBlock(value any) (MessageBlock, error) {
 	variant, content, err := decodeTag(value, "internally tagged enum MessageBlock",
 		[]string{"header", "section", "actions", "context", "image", "divider", "markdown", "rich_text", "attachment",
-			"ui"}) // Fork: "ui" (fork_ui.go).
+			"ui", "mcp_app"}) // Fork: "ui" (fork_ui.go), "mcp_app" (fork_mcp_app.go).
 	if err != nil {
 		return MessageBlock{}, err
 	}
@@ -1842,6 +1848,8 @@ func decodeMessageBlock(value any) (MessageBlock, error) {
 		return MessageBlock{block}, err
 	case 9:
 		return decodeUiBlock(content) // Fork.
+	case 10:
+		return decodeMcpAppBlock(content) // Fork.
 	default:
 		block, err := decodeAttachment(content)
 		return MessageBlock{block}, err

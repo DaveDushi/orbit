@@ -22,9 +22,10 @@ import (
 	"github.com/coollabsio/orbit/server/internal/session"
 )
 
-// denied is the workspace route segments an agent session never reaches.
+// denied is the workspace route segments an agent session never reaches. mcp-apps: only people use an app in chat
+// (mcp_apps.go).
 var denied = []string{"agent", "agent-integrations", "agent-skills", "agents", "api-tokens", "apps", "audit", "bots",
-	"drive", "exports", "github", "imports", "invitations", "live", "project-grants", "restore", "roles", "storage",
+	"drive", "exports", "github", "imports", "invitations", "live", "mcp-apps", "project-grants", "restore", "roles", "storage",
 	"transfer-ownership", "workspace-apps"}
 
 // Allows: an agent session of workspaceID may make this request.

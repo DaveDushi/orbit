@@ -601,6 +601,25 @@ result goes to the agent, and from there into the thread and the model provider.
 scopes allow, so give it only the scopes you want the agent to read. Orbit checks the query, not the service: if a
 service runs a side effect from a query, Orbit cannot see it.
 
+### MCP Apps
+
+Some MCP servers link a tool to an interactive app ([MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview),
+spec 2026-01-26). When the agent calls such a tool, the app shows in the thread under the agent's run, in a box
+"App from <integration>". People who can read the message can use it in the web and desktop apps; the iPhone app shows
+a note instead.
+
+- In the tool list, **App** marks a tool with an app, and **App only** a tool that only its app may call: the agent
+  never sees it, but it must be turned on like any tool. After an update of Orbit, press **Test** once to read the apps
+  of a server you added before.
+- The app runs in a sandbox: it cannot read Orbit, your session or other messages, and it reaches only the addresses
+  its server declared. Orbit allows no camera, microphone or location; only writing to the clipboard.
+- When the app runs a tool that is not read-only, Orbit asks **you** first ("Allow this action?" with the exact tool
+  and arguments). **Allow once** runs it once, as you; the integration's roles apply to you. Each call is in the audit
+  log as yours.
+- To try it: `node scripts/mcp-apps-demo/server.mjs` (port 4798), add `http://127.0.0.1:4798/mcp` as a remote MCP
+  server (needs `ORBIT_AGENT_INTEGRATION_TEST_HOSTS=127.0.0.1`), turn on its tools, and ask the agent to use
+  `show_counter`.
+
 ## Running it
 
 The agent is a small Node service (`apps/agent`, Node 22.19 or later) next to Orbit. Orbit calls it on loopback, and

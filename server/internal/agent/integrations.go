@@ -339,6 +339,9 @@ type integrationToolView struct {
 	Description string  `json:"description"`
 	ReadOnly    bool    `json:"read_only"`
 	Enabled     bool    `json:"enabled"`
+	// App: the tool shows an MCP App in chat. AppOnly: only its app may call it; the agent never sees it.
+	App     bool `json:"app"`
+	AppOnly bool `json:"app_only"`
 }
 
 type integrationView struct {
@@ -388,7 +391,7 @@ func viewOf(i *Integration) integrationView {
 			}
 			object := tool.(map[string]any)
 			entry := integrationToolView{Name: name, Enabled: slices.Contains(i.enabledTools, name),
-				ReadOnly: readOnlyTool(object)}
+				ReadOnly: readOnlyTool(object), App: resourceURI(object) != "", AppOnly: !visibleTo(object, "model")}
 			if title, ok := object["title"].(string); ok {
 				entry.Title = &title
 			}
@@ -998,6 +1001,9 @@ func keepTool(tool any) (map[string]any, bool) {
 	if annotations, ok := object["annotations"]; ok && len(Canonical(annotations)) <= 1_024 {
 		kept["annotations"] = annotations
 	}
+	if ui := keptUI(object); ui != nil {
+		kept["ui"] = ui
+	}
 	return kept, true
 }
 
@@ -1456,7 +1462,7 @@ func agentToolsOf(i *Integration) []agentTool {
 	tools := []agentTool{}
 	for _, tool := range i.tools {
 		name, ok := toolName(tool)
-		if !ok || !slices.Contains(i.enabledTools, name) {
+		if !ok || !slices.Contains(i.enabledTools, name) || !visibleTo(tool.(map[string]any), "model") {
 			continue
 		}
 		object := tool.(map[string]any)
@@ -1536,11 +1542,19 @@ func (a *toolAction) policy(workspaceID id.ID, integration *Integration) *Policy
 	return IntegrationPolicy(workspaceID, integration, a.method+" "+path, IntegrationRisk(a.method, path, mutation, a.body))
 }
 
-func actionOf(i *Integration, tool string, arguments any) (*toolAction, error) {
+// actionOf is what one call does. by is who calls: "model" (the agent) or "app" (an MCP App in chat, mcp_apps.go);
+// a tool whose _meta.ui.visibility leaves the caller out is not there for it.
+func actionOf(i *Integration, tool string, arguments any, by string) (*toolAction, error) {
 	if i.Kind == "mcp" {
 		found := i.mcpTool(tool)
 		if found == nil || !slices.Contains(i.enabledTools, tool) {
 			return nil, errors.New("This tool is not turned on for the agent.")
+		}
+		if !visibleTo(found, by) {
+			if by == "app" {
+				return nil, errors.New("This tool is not for apps.")
+			}
+			return nil, errors.New("This tool is only for its app.")
 		}
 		if arguments == nil {
 			arguments = map[string]any{}
@@ -1729,7 +1743,7 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 	if len(Canonical(arguments)) > maxArgumentBytes {
 		return invalid("The arguments are larger than 64 KiB.")
 	}
-	action, err := actionOf(integration, tool, arguments)
+	action, err := actionOf(integration, tool, arguments, "model")
 	if err != nil {
 		return c.OK(map[string]any{"status": "refused", "detail": err.Error()})
 	}
@@ -1820,6 +1834,13 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 		c.RequestID(), metadata)
 	if failure != nil {
 		return c.OK(map[string]any{"status": "failed", "detail": Capitalized(failure.Error())})
+	}
+	// A tool with an MCP App: the app shows in the thread, under the run. Not for each call of a job's script; a
+	// failure only costs the app, never the result.
+	if action.mcp && body.Job == nil {
+		s.showApp(context.WithoutCancel(ctx), integration, shownCall{workspaceID: driver.WorkspaceID,
+			driver: driver.UserID, agent: driver.Agent, conversationID: body.ConversationID, root: body.RootMessageID,
+			tool: action.tool, arguments: action.arguments, result: outcome["result"]})
 	}
 	return c.OK(outcome)
 }

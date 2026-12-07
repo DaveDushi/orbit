@@ -350,6 +350,7 @@ function ToolDetails({ integration }: { integration: AgentIntegration }) {
             <View className="flex-row flex-wrap items-center gap-2">
               <Text className="font-mono text-[13px]">{tool.name}</Text>
               <Badge label={tool.read_only ? 'Read-only' : 'Needs approval'} tone={tool.read_only ? 'secondary' : 'outline'} />
+              {tool.app_only || tool.app ? <Badge label={tool.app_only ? 'App only' : 'App'} tone="secondary" /> : null}
             </View>
             {tool.description ? <Text numberOfLines={2} className="text-[12px] text-muted-foreground/85">{tool.description}</Text> : null}
           </View>
