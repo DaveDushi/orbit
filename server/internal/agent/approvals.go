@@ -127,9 +127,11 @@ var ApprovedScriptRun = func(ctx context.Context, q db.Querier, conversationID s
 }
 
 // Approve is the approval of one write. It is granted (and used up, once) only when the driver posted a "yes" in
-// that thread after it was made, and before it expired. Else a new one is made, or the open one is returned.
+// that thread after it was made, and before it expired. Else a new one is made, or the open one is returned. Before
+// that, the driver's approval mode and "Always allow" rules may let a write that is not risky run without a question
+// (policy, approval_policy.go); the question stores the rule it offers.
 func Approve(ctx context.Context, database *db.Database, subject Approves, user id.ID, conversationID string,
-	root *string, tool, argumentsHash string) (Approval, error) {
+	root *string, tool, argumentsHash string, policy *Policy) (Approval, error) {
 	table, column := subject.table()
 	now := int64(timestamp.Now())
 	if subject.Kind != "scheduled" {
@@ -140,6 +142,9 @@ func Approve(ctx context.Context, database *db.Database, subject Approves, user 
 		if run != nil {
 			return Approval{Granted: true, ID: "script-run:" + *run}, nil
 		}
+	}
+	if by, err := autoAllow(ctx, database, policy, user, tool); err != nil || by != "" {
+		return Approval{Granted: by != "", ID: by}, err
 	}
 	tx, err := database.ImmediateTransaction(ctx)
 	if err != nil {
@@ -177,9 +182,14 @@ func Approve(ctx context.Context, database *db.Database, subject Approves, user 
 	}
 	newID := id.New().String()
 	expiresAt = now + ApprovalLifetimeMs
+	var ruleKey, ruleLabel *string
+	if policy != nil {
+		ruleKey, ruleLabel = policy.offered()
+	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO "+table+" (id, "+column+", user_id, conversation_id, root_message_id, "+
-		"tool, arguments_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", newID, subject.ID,
-		user, conversationID, root, tool, argumentsHash, now, expiresAt); err != nil {
+		"tool, arguments_hash, created_at, expires_at, rule_key, rule_label) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, "+
+		"$10, $11)", newID, subject.ID, user, conversationID, root, tool, argumentsHash, now, expiresAt, ruleKey,
+		ruleLabel); err != nil {
 		return Approval{}, err
 	}
 	return Approval{ID: newID, ExpiresAt: expiresAt}, tx.Commit()

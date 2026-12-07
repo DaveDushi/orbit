@@ -1,3 +1,4 @@
+import { approvalQuestion } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { getDriveDownload } from '@orbit/api/generated/sdk.gen'
 import { extractPullRefs } from '@orbit/api/github'
@@ -18,6 +19,7 @@ import { Avatar, Icon, IconButton, Spinner, Text } from '../../ui'
 import { useOpenProfile } from '../ProfileSheet'
 import { ProfilePicture } from '../settings/ProfilePicture'
 import { AgentCard } from './AgentCard'
+import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
 import { LinkCards } from './LinkCards'
 import { MarkdownBlocks } from './Markdown'
@@ -88,6 +90,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
 
   const body = message.deleted ? 'Message deleted.' : handlers.linked(message.body)
   const card = message.deleted ? null : agentCardOf(message.blocks)
+  const question = approvalQuestion(message.nonce, message.body)
   return (
     <Pressable
       onLongPress={() => handlers.onLongPress(message)}
@@ -137,6 +140,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
             <AgentCard card={card} messageId={message.id} />
           ) : null}
           {!message.deleted && isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversation_id} messageId={message.id} /> : null}
+          {!message.deleted && question ? <ApprovalCard message={message} question={question} /> : null}
           {message.deleted || guest ? null : extractPullRefs(message.body).map((ref) => <GithubPullCard key={`${ref.owner}/${ref.repo}#${ref.number}`} pullRef={ref} />)}
           {message.sticker ? <Sticker url={message.sticker.url} name={message.sticker.name} /> : message.sticker_id && !message.deleted ? <Text className="text-[12px] text-muted-foreground">Sticker was deleted</Text> : null}
           {!message.deleted && message.attachments.length > 0 ? <Attachments files={message.attachments} hasText={body !== ''} /> : null}

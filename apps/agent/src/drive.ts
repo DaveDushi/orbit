@@ -10,7 +10,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 
 import { fileReadText, READ_CHARS, untrusted, WHOLE_FILE, WHOLE_OUTPUT_LIMITS, wholeFileResult, type FileContent } from "./files.ts";
-import { askForApproval, type As, type Driver } from "./integrations.ts";
+import { askForApproval, type ApprovalOffer, type As, type Driver } from "./integrations.ts";
 import { jobRef } from "./jobs.ts";
 import { workPath } from "./media.ts";
 import { OrbitError, type OrbitClient } from "./orbit.ts";
@@ -19,7 +19,7 @@ import { type Sandbox, workId } from "./sandbox.ts";
 /** What `/agent-tools/drive` answers. */
 export type DriveAnswer =
 	| { status: "ok"; label: string; result: Record<string, unknown> }
-	| { status: "approval_required"; approval_id: string; action: string; expires_at: number }
+	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
 	| { status: "refused" | "failed"; detail: string };
 
 /** A drive_read result as the chat and page file readers show it; an SVG as its source, an image as where to see it. */

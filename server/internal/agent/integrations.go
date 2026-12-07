@@ -1516,6 +1516,26 @@ type toolAction struct {
 	body      any
 }
 
+// policy is the approval policy of this write: its rule is the MCP tool, or the method and the path without ids; it
+// is risky by IntegrationRisk.
+func (a *toolAction) policy(workspaceID id.ID, integration *Integration) *Policy {
+	if a.mcp {
+		return IntegrationPolicy(workspaceID, integration, a.tool, IntegrationRisk("", a.tool, false, nil))
+	}
+	path := OperationPath(a.path)
+	// Fail closed: a GraphQL body that names a mutation anywhere is one.
+	mutation := false
+	if a.body != nil {
+		mutation = MutationFields(a.body) != nil
+		if object, ok := a.body.(map[string]any); ok {
+			if query, ok := object["query"].(string); ok && strings.Contains(strings.ToLower(query), "mutation") {
+				mutation = true
+			}
+		}
+	}
+	return IntegrationPolicy(workspaceID, integration, a.method+" "+path, IntegrationRisk(a.method, path, mutation, a.body))
+}
+
 func actionOf(i *Integration, tool string, arguments any) (*toolAction, error) {
 	if i.Kind == "mcp" {
 		found := i.mcpTool(tool)
@@ -1728,8 +1748,9 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 		} else {
 			call.Method, call.Path, call.Query, call.Body = &action.method, &action.path, action.url.RawQuery != "", action.body
 		}
+		policy := action.policy(driver.WorkspaceID, integration)
 		approval, refused, err := s.ApproveInJob(ctx, body.Job, approvesIntegration(integration.ID), driver.UserID,
-			body.ConversationID, body.RootMessageID, call, Hash(Canonical(arguments)))
+			body.ConversationID, body.RootMessageID, call, Hash(Canonical(arguments)), policy)
 		if err != nil {
 			return unavailable(err)
 		}
@@ -1737,8 +1758,8 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 			return c.OK(map[string]any{"status": "refused", "detail": refused})
 		}
 		if !approval.Granted {
-			return c.OK(map[string]any{"status": "approval_required", "approval_id": approval.ID, "action": describe,
-				"expires_at": approval.ExpiresAt})
+			return c.OK(policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID,
+				"action": describe, "expires_at": approval.ExpiresAt}))
 		}
 		if job, ok := strings.CutPrefix(approval.ID, "job:"); ok {
 			jobID = &job

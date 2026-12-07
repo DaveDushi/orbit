@@ -1,4 +1,5 @@
 import { Fragment, useContext, useState, type ReactNode } from 'react'
+import { approvalQuestion } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { Attachments } from '@/components/common/Attachments'
 import { Button } from '@/components/ui/button'
@@ -11,6 +12,7 @@ import { useChatHost } from '../../chatHost'
 import { agentCardOf } from '../../lib/agentCard'
 import { decodeMentions } from '../../lib/mentionTokens'
 import { AgentCard } from './AgentCard'
+import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
 import { LinkEmbed } from './LinkEmbed'
 import { MessageBlocks } from './MessageBlocks'
@@ -69,6 +71,7 @@ export function MessageBody({ message }: { message: Message }) {
     )
   }
   const card = agentCardOf(message.blocks)
+  const question = approvalQuestion(message.nonce, message.body)
 
   const text = decodeMentions(message.body, people.members, people.channels)
   const origin = window.location.origin
@@ -150,6 +153,7 @@ export function MessageBody({ message }: { message: Message }) {
         <AgentCard card={card} messageId={message.id} />
       ) : null}
       {isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversationId} messageId={message.id} /> : null}
+      {question ? <ApprovalCard message={message} question={question} /> : null}
       <Attachments attachments={message.attachments} hasTextContent={text !== ''} previews />
       <LinkCards body={linkBody} />
     </div>

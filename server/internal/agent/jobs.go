@@ -221,7 +221,7 @@ func (s *Service) useJob(ctx context.Context, job *JobRef, subject Approves, use
 // ApproveInJob is Approve, except that a write inside an approved job runs without a new "yes". refused: the job
 // it names may not go on.
 func (s *Service) ApproveInJob(ctx context.Context, job *JobRef, subject Approves, user id.ID, conversationID string,
-	root *string, call JobCall, argumentsHash string) (approval Approval, refused string, err error) {
+	root *string, call JobCall, argumentsHash string, policy *Policy) (approval Approval, refused string, err error) {
 	if job != nil {
 		granted, ended, err := s.useJob(ctx, job, subject, user, conversationID, root, call)
 		if err != nil {
@@ -234,7 +234,7 @@ func (s *Service) ApproveInJob(ctx context.Context, job *JobRef, subject Approve
 			return Approval{}, ended, nil
 		}
 	}
-	approval, err = Approve(ctx, s.db, subject, user, conversationID, root, call.Tool, argumentsHash)
+	approval, err = Approve(ctx, s.db, subject, user, conversationID, root, call.Tool, argumentsHash, policy)
 	return approval, "", err
 }
 
@@ -551,7 +551,10 @@ func (s *Service) askJob(ctx context.Context, row *jobRow, requestID string) (ma
 	if err != nil {
 		return nil, sql.ErrNoRows
 	}
-	approval, err := Approve(ctx, s.db, row.subject(), user, row.conversationID, row.rootMessageID, jobTool, row.planHash)
+	// One yes for many writes is a bulk change: it always asks.
+	policy := OrbitPolicy(workspaceID, jobTool, "Jobs", RiskBulk)
+	approval, err := Approve(ctx, s.db, row.subject(), user, row.conversationID, row.rootMessageID, jobTool, row.planHash,
+		policy)
 	if err != nil {
 		return nil, err
 	}
@@ -568,9 +571,9 @@ func (s *Service) askJob(ctx context.Context, row *jobRow, requestID string) (ma
 	}
 	if !approval.Granted {
 		question, _ := row.plan["question"].(string)
-		return map[string]any{"status": "approval_required", "approval_id": approval.ID, "job_id": row.id,
-			"max_calls": row.maxCalls, "action": question, "details": jobDetails(row, service),
-			"expires_at": approval.ExpiresAt}, nil
+		return policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID,
+			"job_id": row.id, "max_calls": row.maxCalls, "action": question, "details": jobDetails(row, service),
+			"expires_at": approval.ExpiresAt}), nil
 	}
 	now := int64(timestamp.Now())
 	if _, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_jobs SET approved_at = $1, expires_at = $2 "+

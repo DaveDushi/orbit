@@ -256,14 +256,20 @@ func (s *Service) shopifyCall(c *httpx.Ctx) error {
 	if scope := agentctx.Of(ctx); scope != nil && scope.DryRun {
 		return c.OK(map[string]any{"status": "dry_run", "action": action})
 	}
+	// An upload alone is not risky; changing an article publishes to the store's readers.
+	risky := ""
+	if plan.article != "" {
+		risky = RiskSends
+	}
+	policy := IntegrationPolicy(driver.WorkspaceID, integration, ShopifyTool, risky)
 	approval, err := Approve(ctx, s.db, approvesIntegration(integration.ID), driver.UserID, call.ConversationID,
-		call.RootMessageID, ShopifyTool, Hash(Canonical(raw)))
+		call.RootMessageID, ShopifyTool, Hash(Canonical(raw)), policy)
 	if err != nil {
 		return unavailable(err)
 	}
 	if !approval.Granted {
-		return c.OK(map[string]any{"status": "approval_required", "approval_id": approval.ID, "action": action,
-			"expires_at": approval.ExpiresAt})
+		return c.OK(policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID,
+			"action": action, "expires_at": approval.ExpiresAt}))
 	}
 	shop := &shopify{s: s, integration: integration, url: graphql}
 	result, failure := shop.upload(ctx, uploadName(node.Name, extension), mime, data, plan)

@@ -64,10 +64,24 @@ export function mcpText(result: { content?: McpContent[]; structuredContent?: un
  * The question that asks the driver to allow one write. With `details` (the exact request, under "Details" in its card),
  * `action` is only its one-line summary.
  */
-export function approvalQuestion(driverId: string, action: string, what = "to run this outside Orbit", details = false): string {
+export function approvalQuestion(driverId: string, action: string, what = "to run this outside Orbit", details = false, offer: ApprovalOffer = {}): string {
 	const shown = action.length > 3_000 ? `${action.slice(0, 3_000)}…` : action;
 	const asked = details ? `**${shown.replaceAll("*", "\\*")}**\n(The exact request is under Details.)` : `\`\`\`\n${shown.replaceAll("```", "'''")}\n\`\`\``;
-	return `<@${driverId}> I need your approval ${what}:\n${asked}\nReply **yes** in this thread within 30 minutes to allow it once. Any other answer does not allow it.`;
+	return `<@${driverId}> I need your approval ${what}:\n${asked}\nReply **yes** in this thread within 30 minutes to allow it once. Any other answer does not allow it.${offerText(offer)}`;
+}
+
+/** What Orbit's question offers beyond "yes" (`agent::approval_policy`): a rule to always allow it, or why it always asks. */
+export type ApprovalOffer = { always_allow?: string | null; risky?: string | null };
+
+function offerText({ always_allow, risky }: ApprovalOffer): string {
+	if (always_allow) return `\nTo stop asking for “${always_allow}”, use **Always allow** on this question (you can remove it in Settings → Agentic).`;
+	if (risky) return `\nThis is a risky action (${risky.charAt(0).toLowerCase()}${risky.slice(1)}): it asks every time.`;
+	return "";
+}
+
+/** The question message's nonce: the apps show its Allow / Always allow / Deny card by it (`@orbit/api/agentApprovals`). */
+export function approvalNonce(approvalId: string, offer: ApprovalOffer = {}): string {
+	return `approve:${approvalId}${offer.always_allow ? ":always" : ""}`.slice(0, 64);
 }
 
 /** The card under a question: the raw request in "Details", closed, in code blocks that fit the card's limits. */
@@ -102,20 +116,20 @@ export async function askForApproval(
 	context: Context,
 	orbit: OrbitClient,
 	state: ThreadState,
-	approval: { approval_id: string; action: string; details?: string },
+	approval: { approval_id: string; action: string; details?: string } & ApprovalOffer,
 	what: string,
 	again: string,
 	question?: string,
 ): Promise<ToolExecutionResult> {
 	// `asDriver` refuses a run without a driver.
 	const driverId = state.driverId as string;
-	const body = question ?? approvalQuestion(driverId, approval.action, what, approval.details !== undefined);
+	const body = question ?? approvalQuestion(driverId, approval.action, what, approval.details !== undefined, approval);
 	const messageId = await orbit.postMessage({
 		workspaceId: state.workspaceId,
 		conversationId: state.conversationId,
 		rootMessageId: state.rootMessageId,
 		body,
-		nonce: `approve:${approval.approval_id}`.slice(0, 64),
+		nonce: approvalNonce(approval.approval_id, approval),
 		agentUserId: state.agentUserId ?? null,
 	});
 	if (approval.details) {
@@ -135,7 +149,7 @@ export async function askForApproval(
 
 type Answer =
 	| { status: "ok"; result?: { content?: McpContent[]; structuredContent?: unknown; isError?: boolean }; response?: { status: number; body: unknown; truncated: boolean; content_type?: string | null } }
-	| { status: "approval_required"; approval_id: string; action: string; expires_at: number }
+	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
 	| { status: "refused" | "failed"; detail: string };
 
 /** The one tool for every integration; `asDriver` and the client come from the Orbit tools. */
@@ -170,7 +184,7 @@ export function integrationTool(asDriver: Driver, orbit: () => OrbitClient, untr
 						return { output: [{ type: "text", text: untrusted(label, mcpText(answer.result)) }], isError: answer.result?.isError === true };
 					}
 					case "approval_required":
-						return askForApproval(api, context, orbit(), state, { approval_id: answer.approval_id, action: splitAction(answer.action).summary, details: splitAction(answer.action).details }, "to run this outside Orbit", "call use_integration again with exactly the same tool and arguments");
+						return askForApproval(api, context, orbit(), state, { ...answer, action: splitAction(answer.action).summary, details: splitAction(answer.action).details }, "to run this outside Orbit", "call use_integration again with exactly the same tool and arguments");
 					default:
 						return { output: [{ type: "text", text: `${answer.status === "refused" ? "Refused" : "Failed"}: ${answer.detail}` }], isError: true };
 				}
@@ -180,7 +194,7 @@ export function integrationTool(asDriver: Driver, orbit: () => OrbitClient, untr
 
 type ShopifyImageAnswer =
 	| { status: "ok"; label: string; result: { url: string; shopify_file_id: string; article?: { id: string; placed: string } } }
-	| { status: "approval_required"; approval_id: string; action: string; expires_at: number }
+	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
 	| { status: "refused" | "failed"; detail: string };
 
 /**

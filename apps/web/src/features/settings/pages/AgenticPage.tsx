@@ -2,6 +2,7 @@ import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AgentPage } from '@/features/agent/AgentPage'
 import { AgentsPage } from '@/features/agent/AgentsPage'
+import { ApprovalsPage } from '@/features/agent/ApprovalsPage'
 import { DefaultModelCard } from '@/features/agent/DefaultModelCard'
 import { InternetAccessPage } from '@/features/agent/InternetAccessPage'
 import { MemoryPage } from '@/features/agent/MemoryPage'
@@ -34,14 +35,18 @@ export function AgenticTabs() {
   )
 }
 
-/** The You tab: the person's ChatGPT sign-in and memory. With the agent off it redirects to API & MCP (`agenticTabsView`). */
+/**
+ * The You tab: the person's ChatGPT sign-in, how often the agent asks them (approvals) and memory. With the agent off it
+ * redirects to API & MCP (`agenticTabsView`).
+ */
 export function AgenticYou() {
-  // AgentPage says when the status fails to load; MemoryPage needs the agent.
+  // AgentPage says when the status fails to load; ApprovalsPage and MemoryPage need the agent.
   const agent = useAgentStatus().data?.enabled ?? null
   if (agent === false) return null
   return (
     <>
       <AgentPage />
+      {agent ? <ApprovalsPage /> : null}
       {agent ? <MemoryPage /> : null}
     </>
   )

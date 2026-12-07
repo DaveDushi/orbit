@@ -8,12 +8,12 @@ import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 
 import { untrusted } from "./files.ts";
-import { askForApproval, type Driver } from "./integrations.ts";
+import { askForApproval, type ApprovalOffer, type Driver } from "./integrations.ts";
 import type { OrbitClient } from "./orbit.ts";
 
 type Answer =
 	| { status: "ok"; label: string; result: Record<string, unknown> }
-	| { status: "approval_required"; approval_id: string; action: string; expires_at: number }
+	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
 	| { status: "refused" | "failed"; detail: string };
 
 /** `move_to_trash`; `asDriver` and the client come from the Orbit tools. */

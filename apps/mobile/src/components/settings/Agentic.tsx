@@ -1,6 +1,7 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router'
 
 import { AgentConnection } from '../agentic/AgentConnection'
+import { Approvals } from '../agentic/Approvals'
 import { AgentToolsCard } from '../agentic/AgentTools'
 import { AgentMemory } from '../agentic/AgentMemory'
 import { AgentsCard } from '../agentic/Agents'
@@ -36,6 +37,7 @@ export function AgenticScreen() {
       {section === 'you' ? (
         <>
           <AgentConnection />
+          {agent ? <Approvals /> : null}
           <AgentMemory />
         </>
       ) : null}

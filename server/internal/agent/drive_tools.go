@@ -179,8 +179,10 @@ func (s *Service) driveCall(c *httpx.Ctx) error {
 	if s.appKey == nil {
 		return refusedJSON(c, "Public links are off on this server (it has no app key).")
 	}
+	// A public link shares outside Orbit: it always asks.
+	policy := OrbitPolicy(driver.WorkspaceID, tool, "Drive: public link", RiskSends)
 	approval, refused, err := s.ApproveInJob(ctx, body.Job, ApprovesDrive(driver.WorkspaceID.String()), driver.UserID,
-		body.ConversationID, body.RootMessageID, JobCall{Tool: tool}, Hash(Canonical(arguments)))
+		body.ConversationID, body.RootMessageID, JobCall{Tool: tool}, Hash(Canonical(arguments)), policy)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -188,8 +190,8 @@ func (s *Service) driveCall(c *httpx.Ctx) error {
 		return refusedJSON(c, refused)
 	}
 	if !approval.Granted {
-		return c.OK(map[string]any{"status": "approval_required", "approval_id": approval.ID,
-			"action": describeShare(detail, args.ExpiresInDays), "expires_at": approval.ExpiresAt})
+		return c.OK(policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID,
+			"action": describeShare(detail, args.ExpiresInDays), "expires_at": approval.ExpiresAt}))
 	}
 	request := c.RequestID()
 	if request == "" {
@@ -290,8 +292,9 @@ func (s *Service) driveTrash(c *httpx.Ctx, driver *Driver, body *driveCallBody, 
 		return c.OK(map[string]any{"status": "failed", "detail": "Not found, or the driver cannot see it: " +
 			strings.Join(missing, ", ") + ". Nothing was moved and nobody was asked."})
 	}
+	policy := OrbitPolicy(driver.WorkspaceID, "drive_trash", "Drive: move to the trash", RiskDeletes)
 	approval, refused, err := s.ApproveInJob(ctx, body.Job, ApprovesDrive(driver.WorkspaceID.String()), driver.UserID,
-		body.ConversationID, body.RootMessageID, JobCall{Tool: "drive_trash"}, Hash(Canonical(arguments)))
+		body.ConversationID, body.RootMessageID, JobCall{Tool: "drive_trash"}, Hash(Canonical(arguments)), policy)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -307,9 +310,9 @@ func (s *Service) driveTrash(c *httpx.Ctx, driver *Driver, body *driveCallBody, 
 		if len(items) != 1 {
 			what = fmt.Sprintf("these %d items", len(items))
 		}
-		return c.OK(map[string]any{"status": "approval_required", "approval_id": approval.ID,
+		return c.OK(policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID,
 			"action": "Orbit Drive: move " + what + " to the trash:\n" + strings.Join(lines, "\n") +
-				"\nMembers can restore them from the Drive trash for 30 days.", "expires_at": approval.ExpiresAt})
+				"\nMembers can restore them from the Drive trash for 30 days.", "expires_at": approval.ExpiresAt}))
 	}
 	request := c.RequestID()
 	if request == "" {

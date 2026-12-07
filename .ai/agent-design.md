@@ -561,13 +561,37 @@ to the outside. Answers:
   `immediate_transaction`).
 - Orbit grants it only when the driver posted a message in that thread **after** the approval was made whose first
   word (after mentions) is `yes`, `approve` or `approved`. Orbit reads this from `chat_messages` itself: the model
-  and the sidecar cannot write a message as the driver (the bot posts as the bot).
+  and the sidecar cannot write a message as the driver (the bot posts as the bot, and `scope` refuses an agent
+  session, also a sandbox call's token, every chat message post, edit and forward; before 2026-12-07 it could post a
+  "yes" as the driver).
 - Other members' replies never count, changed arguments make a new approval, a used or expired one makes a new one.
 - Flow: the call answers `approval_required` with the exact action; the sidecar posts the question to the driver and
   ends the run waiting for them (the `ask_teammate` path). The driver's reply starts the next run; the model calls
   the same tool with the same arguments, and Orbit finds the yes. No approval state lives in the sidecar.
 - In a shared thread, a teammate can still answer the question with words that make the model try again; Orbit then
   answers `approval_required` again.
+
+#### I4a. Approval modes and "Always allow" (2026-12-07)
+
+- Every write approval (integrations, Drive image to Shopify, Drive, Trash, routines and send later, jobs) goes through
+  `Approve` (`server/internal/agent/approvals.go`), and each caller gives it a `*Policy` (`agent/approval_policy.go`; Rust before the Go cutover: `agent::approval_policy`): the workspace, the rule
+  that would allow the action (`integration:<id>:<MCP tool or METHOD /path with ids as *>` or `orbit:<tool>`) and
+  why it is risky. `Approve` asks `autoAllow` first: never for a risky action; else the driver's
+  rule (`agent_approval_rules`) or their mode `risky_only` (`agent_approval_modes`, default `ask_all`) grants it, with
+  an `agent_approval.auto_allowed` audit row. There is no "never ask" mode.
+- Risky (built-in list `RISKY`): deleting or trashing, sending outside Orbit (MCP tool or path words such as send,
+  email, message, post, publish, webhook, share; every GraphQL mutation; a public Drive link; a Shopify image placed in
+  an article), money, orders, prices and stock, permissions, roles, members and credentials, bulk (a job, a path with
+  bulk/batch/import, a list of more than 20 items), approving a routine script, and installing skills (people only).
+  The sandbox's egress keeps its own cards: a host nobody allowed always asks. A false match only asks.
+- A question stores the rule it offers (`rule_key`, `rule_label` on both approval tables; `NULL` when risky), and the
+  answer carries `always_allow` and `risky`. The sidecar's question says so and its nonce is `approve:<id>:always`
+  when it offers the rule; the apps' card (`ApprovalCard`) gives the driver Allow / Always allow / Deny. Allow and
+  Deny post "yes"/"no" as the driver; Always allow first calls `POST …/agent/approvals/rules` with the approval id
+  (the server takes the stored rule, never one from the client), then posts "yes".
+- The routes are under `/agent`, which `Allows` (`agent/scope.go`) refuses to agent sessions: the agent cannot change its own mode or rules.
+  Settings → Agentic → You shows the mode, the risky list and the rules; owners and admins also see and remove every
+  member's rules.
 
 #### I5. Injection from tool output and descriptions
 
