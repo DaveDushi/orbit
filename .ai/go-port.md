@@ -62,14 +62,14 @@ git diff 2de83b163 upstream/main -- server go.mod go.sum apps/web/embed.go apps/
 |---|---|---|---|
 | S0 | Schema bridge in the Rust fork (branch `go-schema-bridge`): upstream's missing tables/columns, `users.pronouns`, `member_project_grants.workspace_id` fill rule, `notifications.github_actor_login` | 2 | **done** 2026-12-06 (`50980a4aa`, merged into go-port and into `main` as `b1933fe80`; its deploy image was building on 2026-12-06 20:30 UTC); notes below "S0 schema bridge" |
 | S1 | Go server on the branch, our migrations, fork `ORBIT_*` settings, web dist + `orbit-build.json` revision, start on fresh DB and prod copy | 2 | **done 2026-12-06** (S1 + S1b, see "S1b results") |
-| S2 | Platform deltas (F11): S3/tiered storage parity on our settings, log path redaction, rate limits, security/frame headers, update check off | 2 | S2b merged (round 2); S2c open (storage.checking, image, runbook) |
+| S2 | Platform deltas (F11): S3/tiered storage parity on our settings, log path redaction, rate limits, security/frame headers, update check off | 2 | **done** (S2c merged, round 3: image built, runbook) |
 | S3 | Push (F8): `push_devices`, `/push/devices`, `/push/badge`, APNs sandbox (`APNSConfig.Sandbox` is parsed) | 2 | **done** (round 1) |
-| S4 | Shared-code deltas (F12, F10) and the fork edits of ported features | 4–5 | S4b merged (round 2); S4c open (export flake, d1/w5/d2a, Postgres replays) |
-| S5 | Drive family (F5) | 5–6 | S5b merged (round 2, all routes); S5c open (s5b-files id cascade, real converters) |
+| S4 | Shared-code deltas (F12, F10) and the fork edits of ported features | 4–5 | **done** (S4c merged, round 3) |
+| S5 | Drive family (F5) | 5–6 | **done** (S5c merged, round 3) |
 | S6 | Support desk (F6), Apps + OIDC + app host sign-in (F7), GitHub sync + label rules (F9) | 4–5 | **done** (round 2) |
-| S7 | Donna core (F1), sandbox/egress (F2), routines (F4) | 9–12 | S7b merged (round 2); S7c (egress-proxy, sidecar scenario) open |
-| S8 | External agents (F3) + fork MCP `tools.json` (switched to the fork's list) | 2 | S8b merged (round 2); S8c open (MCP tools/call sweep) |
-| S9 | Tests: harness Rust fork vs Go fork, `routes`, MCP sweep, `apps/agent` tests against Go, web e2e, iPhone on a test instance, Jean bridge live check | 4–5 | open |
+| S7 | Donna core (F1), sandbox/egress (F2), routines (F4) | 9–12 | **done** (S7c merged 2026-12-07) |
+| S8 | External agents (F3) + fork MCP `tools.json` (switched to the fork's list) | 2 | **done** (S8c merged, round 3) |
+| S9 | Tests: harness Rust fork vs Go fork, `routes`, MCP sweep, `apps/agent` tests against Go, web e2e, iPhone on a test instance, Jean bridge live check | 4–5 | **done** 2026-12-07 (see "Merge of S7c and S9 end-to-end") |
 | S10 | Soak 1 week on nightly prod copies, then cutover (`Dockerfile.go` → `Dockerfile`, remove Rust) | 1 week + 2 | open |
 
 ## Fork-only features (study §2) and target Go packages
@@ -666,6 +666,64 @@ After S7c is merged: a test instance on Go (web build, `orbit-build`), the real 
 model) against it, `apps/agent` tests, the web e2e (`apps/web/e2e`), the iPhone app (Expo web preview, see memory
 "iPhone web preview screenshots") for push registration, app host sign-in and Drive; the Jean bridge live. Report by
 owner.
+
+## Merge of S7c and S9 end-to-end (2026-12-07)
+
+S7c merged as `38e1cfb99` (no conflict; check: 82 packages ok, routes 606 / 3 / 0). On the merged head:
+`fork-s7c-sidecar.json` **203 steps, 0 differ, 0 tables**; `fork-s7c-integrations.json` **43 steps, 0 differ,
+0 tables** (kit `/root/ops/go-port/s7c-scripts/`; stand-in on 4788 with `ORBIT_AGENT_INTEGRATION_TEST_HOSTS=127.0.0.1`
+and `ORBIT_AGENT_SKILLS_GITHUB_API/_RAW=http://127.0.0.1:4788/gh-api|gh-raw`).
+
+S9 ran on `38e1cfb99` (Go = this head, Rust = `orbit:b1933fe`). Scripts: `/root/ops/go-port/s9-scripts/` (e2e.sh, live-agent.sh, outcome.sh, ip/ proxy + start + check, bridge dm.py).
+
+| Owner | Check | Result |
+|---|---|---|
+| S7 | **Real sidecar live** (`apps/agent`, Node 24, `AGENT_MOCK=1`) on a server, driven by `fork-s7c-sidecar-drive.py` (DM task, team and private memory, skill, channel mention, card click + form, task run, routine test run), once with Rust and once with Go, on copies of S7c's base | **same outcome**: 13 agent messages (equal text except new ids and wall times), 1 `ui` card, tasks, the run's page, 13 agent inputs all acknowledged, task run `done` |
+| S7 | `apps/agent` checks (`npm run typecheck && npm test`, Node 24) | typecheck clean; 171 tests, 131 pass, 0 fail (the rest skipped). They use a fake Orbit in Node, not Go. At the cutover `test/profiles.test.ts` must read `server/internal/agent/profiles_core.go` instead of `apps/server/src/agent/profiles.rs` |
+| web | `apps/web/e2e` (the `just e2e` recipe: fresh DB, setup URL, server on 18080, Vite on 8888), once with Go and once with Rust | Go 14 passed / 26 failed / 8 skipped; Rust 13 / 27 / 8. **Every Go failure also fails on Rust** (1 label test failed only on Rust: flaky). So Go adds no failure; the suite itself is red on our current web code (task rows, sub-issues, dropdown clipping, sidebar profile, danger zone, invitations, …: web owner, not the port). `real-server.config.ts` specs (`file-panel`, `improvements`) not run: they need a prepared page with four sample files / Postgres + CLI (their routes are covered by S4/S5 scenarios) |
+| S3/S5/S6 | **iPhone app** (Expo web export, 390×844, through a Bun proxy that strips Origin/Referer/Cookie and sends `Host` = the app host `ORBIT_PUBLIC_APP_URL`), S5's Drive base on RustFS, Go and Rust each | **same on both**: sign-in on the app host, Home, Chat, Drive, Tasks screens; push register 200, badge 200 `{"count":0}`, bad token 422, unregister 204; Drive folder 201 and listed; no console errors, no 5xx. Screenshots `/root/.local/share/com.jean.desktop/pasted-images/go-port-s9/` |
+| S8 | **Jean bridge smoke on a Go test instance**: a copy of `/root/jean-bridge-test` (its 2026-12-02 DB; Go migrated it 20261123132531 → 20261206185312), `bridge.ts` unchanged with a test `JEAN_BRIDGE_HOME`, a throwaway Jean session (deleted after); the live bridge was not touched | **passed**: the allowed user's DM delivered (Jean queue), the other user's DM dropped by the filter, the session answered with `orbit-jean-reply`, the reply is the agent's message in the DM, both inputs acknowledged. (S8c ran the same smoke with a file both ways: passed.) |
+
+## Merge round 3 (2026-12-07)
+
+| Merge | Commit | Fixed at the merge | Tests (SQLite) | Routes |
+|---|---|---|---|---|
+| S5c Drive | `fcc431a04` | harness `scenario.go` conflict (S7c's `NoCookies` + S5c's `Until`, both kept) | 82 ok | 606 / 3 / 0 |
+| S2c platform | `3ada6a50b` | none (runbook below came with it) | 82 ok | 606 / 3 / 0 |
+| S8c MCP sweep | `cf6f7510a` + `053f36ccf` | S8c's needs: **Drive tools lost their repository errors** (each case shadowed `err`: a name conflict, a move into itself, an unknown node answered `null`; also for Donna's Drive tools) — S8c's patch + regression test `drive/fork_merge_tool_errors_test.go` (fails without the patch); plan manage refusal text = Rust's | 82 ok | 606 / 3 / 0 |
+| S4c shared | `22d3ef3b6` + `0d4386c47` | S4c's need for S2: workspace storage "largest files" lists old page file versions, the logo and project icons (Rust `LARGEST_FILE_USES`; `d2a-storage` 58 steps clean after it) | 82 ok | 606 / 3 / 0 |
+
+Final run on `0d4386c47`: SQLite **82 packages ok, 0 failed** (check), Postgres **82 packages ok, 0 failed** (`ORBIT_TEST_POSTGRES_URL`, dev Postgres 15432); `gofmt` empty; `go vet` clean.
+
+Round-3 results (details in the area notes, "Round 3"):
+- S5c: the `s5b-files` chain was a **harness** bug (a request id inside a text body took an id number); fixed in
+  `normalize.go`. Real converters (ffmpeg, LibreOffice) both sides: previews equal (PDF bytes differ only in date/id,
+  as Rust vs Rust); `s5-drive-e2e.py` same.
+- S2c: `storage.checking` = timing of an unreachable S3 (same logic); S3 error text now Rust's. `Dockerfile.go` built
+  (191 MB, 232 s cold, ≤ 3.3 GiB) and run on a fresh volume and a production copy (`--network none`): same as the Rust
+  image. Runbook below.
+- S4c: **the unexplained Go stop was the weekly integrity check**: SQLite 3.54.1 (modernc) reports a false
+  `fts5: checksum mismatch` on a pooled connection with an old FTS5 cache, and Go stopped the server; it would have
+  stopped production on the first weekly check. Fixed (confirmed with FTS5's own check). Postgres replays of
+  d2/d3/d4/d6/d8a clean; d1-auth, d2a, w5 suites clean except accepted cases.
+- S8c: MCP `tools/call` sweep, 2,871 steps (135 tools × 15 credentials + Drive + agent cards): every `docs:manage`
+  tool was refused for every token (fixed in S8c). S8c measured 1 step left with its Drive patch (the plan refusal
+  text); both are fixed at the merge (`053f36ccf`). The sweep was not re-run after that (its prep:
+  `/root/ops/go-port/s8c-scripts/`).
+- Merge session: CLI errors list the hidden `parse-file` / `patch-xlsx` as Rust's clap does; `d10-cli-compare` 62 of
+  65 same (the 3 left: Go-only `attachments forget-bucket`, `version`).
+
+### What blocks a cutover (after round 3)
+
+1. **A 1-week soak** on nightly production copies (S10; `unshare -n`), with the image from `main`.
+2. Merge `go-port` into `main` and the runbook's step 0 decisions (Dockerfile swap, egress-proxy copy, env file).
+3. Not run, low risk: the MCP sweep after the merge fixes (re-run once: S8c's kit); the two real-server web specs; the
+   MCP sweep on Postgres; Shopify/GraphQL agent tools against
+   stand-ins (unit tests only); a real iPhone build against a Go test instance (the Expo web export was used).
+4. Known, accepted differences: Rust's plain-text extractor bodies (3 routes + some parse errors), patched xlsx bytes,
+   Go-only CLI `attachments forget-bucket` / `version`, LibreOffice PDF bytes.
+5. Web e2e is red on our current code on both servers (26–27 failures): a web task, not a port blocker.
+6. The user's yes (checkpoint 2026-12-20).
 
 ## Cutover runbook (S10; written by S2c, 2026-12-07)
 
