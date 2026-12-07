@@ -125,3 +125,44 @@ Not changed, on purpose:
   refuses the raw `<`/`>` with an empty 400 before any Rust code, Go answers `invalid_cursor`. It shows on every
   "next page" step when the base has no next page (d3-tasks-read 54–129, d8a-planning-projects 82). Not a server
   difference; a base with more rows, or `capture` that skips null, avoids it.
+
+### Results (2026-12-07)
+
+Harness: A = Rust `orbit:b1933fe` (`/orbit` from the image), B = Go of this branch (API only), base = `rust-orbit seed`
+(development) + the upstream `dX-prep.sh sqlite` scripts, run with `--env-port 0` and an own `ORBIT_APP_KEY`.
+"Clean" = only the CSP script hash (no web build in B) and the S5/S7 job and schedule rows differ. Scratch scripts
+(not committed): `/root/ops/go-port/s4b-scripts/` (`prep.sh` runs a prep script with its own `/tmp` paths, `pair.sh`
+one replay, `filt.py` the filter).
+
+| Scenario | Rust vs Go |
+|---|---|
+| `fork-s4b-chat-search.json` (new, 35 steps, base `d6-prep.sh`; Rust vs Rust clean) | clean |
+| `fork-s4-workspaces`, `fork-s4-tasks`, `fork-s4-chat` | clean |
+| d2 workspaces, members, roles, invitations, audit, guest-join | clean |
+| d3 tasks, comments-notifications, projects, relations, subissues, statuses-labels, views, cycles-milestones, fields, filter, time-entries, recurrence | clean |
+| d3 tasks-read | 1 step: `instance` of an escaped path (S2b note); 18 steps: harness `<nil>` cursor (note above) |
+| d6 chat conversations, messages, state, live, realtime; extras hooks (was 12 steps: click `values`), images, safety (was 4: reports text) | clean |
+| d6 extras files; d4 files; d8a content files | only the download headers of `.txt` files (S2b `download_metadata`) |
+| d4 pages, comments, export-errors, collab-socket, collab-recorded (449) | clean |
+| d8a core, content docs, content db, planning setup / social / fields-views | clean |
+| d8a planning projects | clean except the harness `<nil>` cursor step 82 (was: bulk audit row without `api_token_id`) |
+| S6's `fork-s6-label-rules` | clean (was: audit `changes`, members fields, creator follows) |
+| S6's `fork-s6-support` (SMTP stand-in on 4772) | clean (`task_status_changed` on the reply path equal) |
+| d2a attachments, icons, storage | not run: `d2a-base.sh` calls the upstream project API (and its exit trap `kill 0`s the caller when the server did not start); attachments/icons/storage are mostly S2's |
+
+Tests: `go test -count=1 -p 2` of tasks, chat, workspaces, workspaceexport, tokenapi, publicapi, collab/..., databases,
+export, pageexport, app, cmd/orbit: **SQLite ok, Postgres ok**; `go build ./server/...`, `go vet` of those packages,
+`gofmt -l server` clean. New Go tests: `publicapi/fork_agent_card_test.go`
+(`TestAnAgentCardHidesRelatedRowsAndDriveNames`), `collab/doc/fork_drive_file_test.go`,
+`tasks/fork_s4b_agents_test.go`, `tasks/fork_s4b_followers_test.go` (the 5 Rust follower tests),
+`tasks/fork_s4b_doc_links_test.go`, `workspaces/fork_s4b_test.go` (suspension rules, logo rules),
+`chat/fork_s4b_test.go` (search filters, agent DMs), `workspaceexport` (one export per workspace).
+
+### Left (S4)
+
+- Invitation email with the logo: waits for S6b's `mailer` part (needs above).
+- Workspace export archive: Go writes upstream's archive layout (`manifest.json` with `mode`, …); the Rust fork's
+  archive differs (`workspace_export/archive.rs`). Not compared entry by entry yet (`d4-export-compare.py` covers
+  page exports only).
+- The agent rules (card, hooks) have Go tests only; a harness scenario needs agent profiles and cards (S7b/S8b).
+- d2a scenarios (see table); a fork-shaped `d2a-base.sh`.
