@@ -19,6 +19,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/identity"
+	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -680,6 +681,17 @@ func forkRemoveMemberInTx(ctx context.Context, tx *sql.Tx, workspaceID, userID i
 // invitationLogo is the logo of an invitation's workspace as a data: URL. A logo that cannot be read is left out:
 // the invitation works without it.
 func (h *Routes) invitationLogo(ctx context.Context, workspaceID id.ID) *string {
+	logo := h.invitationLogoImage(ctx, workspaceID)
+	if logo == nil {
+		return nil
+	}
+	url := "data:" + logo.MimeType + ";base64," + base64.StdEncoding.EncodeToString(logo.Bytes)
+	return &url
+}
+
+// invitationLogoImage is the workspace's logo for the invitation page and email (Rust invitation_logo); nil without
+// one or when it cannot be read.
+func (h *Routes) invitationLogoImage(ctx context.Context, workspaceID id.ID) *mailer.EmailImage {
 	if h.Uploads == nil {
 		return nil
 	}
@@ -693,6 +705,5 @@ func (h *Routes) invitationLogo(ctx context.Context, workspaceID id.ID) *string 
 	if err != nil {
 		return nil
 	}
-	url := "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(image)
-	return &url
+	return &mailer.EmailImage{MimeType: mimeType, Bytes: image}
 }

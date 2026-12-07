@@ -352,7 +352,9 @@ func (h *routes) authorize(c *httpx.Ctx) error {
 	values, problem := stringFields(parsePairs(c.R.URL.RawQuery), fields, map[string]bool{"response_type": true,
 		"client_id": true, "redirect_uri": true, "code_challenge": true, "code_challenge_method": true})
 	if problem != "" {
-		return &rejection{http.StatusBadRequest, "Failed to deserialize query string: " + problem}
+		// Fork (merge round 2, S2b's note): the fork maps a query that does not parse to OAuth's
+		// invalid_request (oauth.rs try_from_uri → OAuthError::invalid), not the extractor's text.
+		return invalid("invalid_request")
 	}
 	opt := func(name string) *string {
 		if v, ok := values[name]; ok {

@@ -24,6 +24,10 @@ func init() {
 			m.Config.HTTP.PublicOrigin, version)
 		// Fork (S8): external agents: orb_agent_ tokens, their tools and /mcp/files, and their push loop.
 		agents := external.New(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads))
+		// Merge round 2: get_message_file reads PDF, Word, workbooks and CSV with S5's parser (Rust file_content),
+		// and the agent core calls of the external tools come from S7 (fork_s7b_external_hooks.go).
+		agents.Reader = external.ParserReader{}
+		agents.Hooks = externalAgentHooks()
 		// Fork (merge round 1): the live socket's hello frame shows the online external agents.
 		chat.SetOnlineAgents(func(ctx context.Context, workspaceID id.ID) ([]id.ID, error) {
 			return external.OnlineAgents(ctx, m.DB, workspaceID)

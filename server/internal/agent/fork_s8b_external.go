@@ -7,6 +7,8 @@ package agent
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/coollabsio/orbit/server/internal/agent/external"
@@ -83,7 +85,7 @@ func (s *Service) checkExternal(body externalBody) (externalChecks, error) {
 func (s *Service) saveCardRest(ctx context.Context, tx *sql.Tx, workspaceID, actor id.ID, agent *LiveAgent,
 	body externalBody, checks externalChecks, users *[]id.ID, now timestamp.Millis) error {
 	if body.ChannelIDs != nil {
-		if err := setChannels(ctx, tx, workspaceID, actor, agent, *body.ChannelIDs, now); err != nil {
+		if err := SetChannels(ctx, tx, workspaceID, actor, agent, *body.ChannelIDs, now); err != nil {
 			return err
 		}
 	}
@@ -104,14 +106,7 @@ func (s *Service) saveCardRest(ctx context.Context, tx *sql.Tx, workspaceID, act
 	if users != nil {
 		list = *users
 	}
-	return setAccess(ctx, tx, workspaceID, agent.ProfileID, body.SelectedUsersOnly, list, users != nil)
-}
-
-func lenOf[T any](list *[]T) any {
-	if list == nil {
-		return nil
-	}
-	return len(*list)
+	return SetAccess(ctx, tx, workspaceID, agent.ProfileID, body.SelectedUsersOnly, list, users != nil)
 }
 
 func (s *Service) createExternal(c *httpx.Ctx) error {
@@ -178,7 +173,7 @@ func (s *Service) createExternal(c *httpx.Ctx) error {
 		if count >= MaxAgents {
 			return errAgentLimit
 		}
-		if taken, err := nameTaken(ctx, tx, nil, name); err != nil || taken {
+		if taken, err := NameTaken(ctx, tx, nil, name); err != nil || taken {
 			if err != nil {
 				return err
 			}
@@ -186,7 +181,7 @@ func (s *Service) createExternal(c *httpx.Ctx) error {
 		}
 		now := timestamp.Now()
 		userID := id.New()
-		email, err := handleEmail(ctx, tx, workspaceID, userID, name)
+		email, err := HandleEmail(ctx, tx, workspaceID, userID, name)
 		if err != nil {
 			return err
 		}
@@ -221,14 +216,14 @@ func (s *Service) createExternal(c *httpx.Ctx) error {
 		return tx.Commit()
 	}()
 	if err != nil {
-		return saveFailure(err)
+		return externalSaveFailure(err)
 	}
-	return s.one(c, workspaceID, actor.UserID, profileID)
+	return s.oneAgent(c, workspaceID, actor.UserID, profileID)
 }
 
 // loadExternal is load_external: the live external agent agentID of the workspace, in a write transaction.
 func loadExternal(ctx context.Context, q db.Querier, workspaceID, agentID id.ID) (*LiveAgent, error) {
-	agent, err := loadLive(ctx, q, workspaceID, agentID)
+	agent, err := LoadLive(ctx, q, workspaceID, agentID)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +278,7 @@ func (s *Service) updateExternal(c *httpx.Ctx) error {
 		}
 		now := timestamp.Now()
 		if name != nil {
-			if taken, err := nameTaken(ctx, tx, &agent.UserID, *name); err != nil || taken {
+			if taken, err := NameTaken(ctx, tx, &agent.UserID, *name); err != nil || taken {
 				if err != nil {
 					return err
 				}
@@ -293,7 +288,7 @@ func (s *Service) updateExternal(c *httpx.Ctx) error {
 				"WHERE id = $3", *name, now, agent.UserID); err != nil {
 				return err
 			}
-			if err := handleSync(ctx, tx, workspaceID, agent.UserID, *name, now); err != nil {
+			if err := SyncHandle(ctx, tx, workspaceID, agent.UserID, *name, now); err != nil {
 				return err
 			}
 		}
@@ -325,9 +320,9 @@ func (s *Service) updateExternal(c *httpx.Ctx) error {
 		return tx.Commit()
 	}()
 	if err != nil {
-		return saveFailure(err)
+		return externalSaveFailure(err)
 	}
-	return s.one(c, workspaceID, actor.UserID, agentID)
+	return s.oneAgent(c, workspaceID, actor.UserID, agentID)
 }
 
 type tokenBody struct {
@@ -384,7 +379,7 @@ func (s *Service) createAgentToken(c *httpx.Ctx) error {
 		return tx.Commit()
 	}()
 	if err != nil {
-		return saveFailure(err)
+		return externalSaveFailure(err)
 	}
 	external.AnnounceProfile(ctx, s.db, agentID)
 	return c.OK(map[string]any{"id": tokenID.String(), "token": token, "prefix": prefix, "created_at": now,
@@ -447,7 +442,7 @@ func (s *Service) revokeOne(c *httpx.Ctx, param string, token bool) error {
 		return tx.Commit()
 	}()
 	if err != nil {
-		return saveFailure(err)
+		return externalSaveFailure(err)
 	}
 	external.AnnounceProfile(ctx, s.db, agentID)
 	return c.NoContent()
@@ -519,7 +514,48 @@ func (s *Service) signingSecret(c *httpx.Ctx, rotate bool) error {
 		return tx.Commit()
 	}()
 	if err != nil {
-		return saveFailure(err)
+		return externalSaveFailure(err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"signing_secret": secret})
+}
+
+// externalSaveFailure is save_failure for the card routes: S7b's SaveFailure, plus the card's own errors
+// (external.Invalid, external.ErrNotFound). Merge round 2 kept S7b's profile helpers (profiles.go, handle.go) and
+// removed S8b's copies (fork_s8b_profiles.go).
+func externalSaveFailure(err error) error {
+	var invalidCard external.Invalid
+	switch {
+	case errors.As(err, &invalidCard):
+		return invalid(string(invalidCard))
+	case errors.Is(err, external.ErrNotFound):
+		return notFound()
+	}
+	return SaveFailure(err)
+}
+
+// boolInt is a 0/1 flag to bind.
+func boolInt(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+// The external part of every card in the agents list and in one card (Rust external::view; S7b's hook).
+func init() {
+	ExternalCardView = func(ctx context.Context, q db.Querier, profileID string) (*ExternalCard, error) {
+		view, err := external.View(ctx, q, profileID)
+		if err != nil || view == nil {
+			return nil, err
+		}
+		encoded, err := json.Marshal(view)
+		if err != nil {
+			return nil, err
+		}
+		var card ExternalCard
+		if err := json.Unmarshal(encoded, &card); err != nil {
+			return nil, err
+		}
+		return &card, nil
+	}
 }

@@ -25,6 +25,5 @@ func init() {
 	} {
 		settable[key] = get
 	}
-	// Fork (S7b): S8b sets it from agent/external (the external part of an agent card).
-	inProgress["agent.ExternalCardView"] = "S8b: external card view"
+	// agent.ExternalCardView is set in agent/fork_s8b_external.go (merge round 2).
 }
