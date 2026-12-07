@@ -25,6 +25,9 @@ type command struct {
 	positional  string   // a required positional argument (backup verify/restore <ID>)
 	subcommands []*command
 	hidden      bool
+	// errorListed (fork): a hidden command that clap still names in the "[subcommands: …]" list of an error
+	// (Rust's hidden parse-file and patch-xlsx); the Go-only hidden `version` is not named there.
+	errorListed bool
 }
 
 var globalOptions = []option{
@@ -78,6 +81,9 @@ var rootCommand = &command{name: "orbit", about: "Orbit server and operations CL
 		leaf("set", "Makes this account the root user and reinstates it if suspended. The previous root stays an "+
 			"instance admin", email)),
 	leaf("openapi", "", option{long: "output", value: "OUTPUT", required: true}),
+	// Fork: the file parser's child commands (fileparse/child.go; run before this model is used).
+	{name: "parse-file", hidden: true, errorListed: true},
+	{name: "patch-xlsx", hidden: true, errorListed: true},
 	group("setup-token", "", leaf("init", "", origin), leaf("rotate", "", origin)),
 	// Fork: listed in the help as the Rust fork lists them; runForkCommand runs them before this model is used.
 	// egress-proxy (S7) is added with its command.
@@ -189,7 +195,7 @@ func checkArgs(args []string) *clapExit {
 		}
 		names := []string{}
 		for _, s := range cmd.subcommands {
-			if !s.hidden {
+			if !s.hidden || s.errorListed {
 				names = append(names, s.name)
 			}
 		}
