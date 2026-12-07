@@ -344,6 +344,27 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 iPhone build 26: MCP Apps in the iPhone app (TestFlight internal; server Go 358e574, unchanged)
+
+Built from `main` at `4951e7cf` (= production `358e574` + its record + the merge of `mobile-mcp-apps`, `1eae78b9`; the
+user said yes on 2026-12-07; coordinator Jean a249c63d). An `mcp_app` block now runs its app in the iPhone app:
+`react-native-webview` 14.0.1 (new native module, Expo SDK 58 version, no config plugin) loads the server's
+`…/mcp-apps/{view}/frame` with the bearer token in the request header only, a private data store (`incognito`, no cache),
+the frame's own CSP (`sandbox allow-scripts`, opaque origin); the bridge moved to `packages/api/src/mcpAppBridge.ts`
+(shared with web, now sends `platform: mobile`). The page loads once and never navigates; messages count only from the
+app's document; writes ask in a native dialog ("Allow once" after 0.6 s). Android and load errors keep the note with
+"Open in browser". Design: `.ai/agent-design.md`, I9 "iPhone". No server change (one Go comment path only: same binary,
+no deploy). Checks at `1eae78b9`: mobile `tsc` clean, `bun test src` 426 pass / 0 fail (8 new), `packages/api` 96 pass
+(bridge 10 + platform check), web `tsc -b` clean, iOS bundle export OK; the demo's plain and official-SDK (ext-apps 2.0.4)
+apps ran through the page script and the shared bridge as a top page with the frame CSP in headless Chromium (WebKit
+needs system libraries the VM lacks; no device check yet). EAS usage before: Free plan, 3 of 15 iOS; after: 4 of 15, 0 cost.
+
+EAS build `153d83ce-8a0e-4eb9-b6d8-efbc7a52023a`, build number 26 (version 1.0.0, commit `4951e7cf`, ~7 min).
+Submission `395acffb-7d71-4397-97c5-417c13ed3379` with the App Manager ASC key (~36 min in the submission queue; eas.json
+changed only for the run and restored; the temporary `AuthKey.p8` deleted). ASC build
+`c4043ff4-07e6-4e53-b385-2695e2b1b819`: `VALID` ~3 min after the submission, internal state `IN_BETA_TESTING`, external
+`READY_FOR_BETA_SUBMISSION` (not submitted). Scripts and logs: `/root/ops/iphone-build26/`.
+
 ### December 7, 2026 fast deploy: 358e574, Merge branch 'notifications-after-go': push sent/skipped log lines (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261207T143455Z-254216`, log `/root/ops/deploy/runs/20261207T143455Z-358e574/deploy.log`. `main` c7b6503 → 358e574 (5 files; areas: docs ops server).
