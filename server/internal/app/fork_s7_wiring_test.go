@@ -19,6 +19,7 @@ func init() {
 		"hooks.AgentProjectDeleted": func() any { return hooks.AgentProjectDeleted },
 		"hooks.AgentMayUse":         func() any { return hooks.AgentMayUse },
 		"hooks.AgentUnusableSQL":    func() any { return hooks.AgentUnusableSQL },
+		"hooks.AgentViewer":         func() any { return hooks.AgentViewer },
 		"agent.ExternalCardView":    func() any { return agent.ExternalCardView },
 		"agent.AnnouncePresence":    func() any { return agent.AnnouncePresence },
 		"agent.ApprovedScriptRun":   func() any { return agent.ApprovedScriptRun },

@@ -120,6 +120,8 @@ test("the mock model maps instructions to tool calls, and 'it' to the newest id"
 	const created = [{ role: "toolResult", toolName: "create_task", content: [{ type: "text", text: '{"id": "0199c3a0-0000-7000-8000-0000000000aa"}' }] }];
 	assert.deepEqual(plan('rename task it to "Shipped"', created), { name: "update_task", args: { task_id: "0199c3a0-0000-7000-8000-0000000000aa", title: "Shipped" } });
 	assert.deepEqual(plan('ask @Ann Lee "Which project?"', []), { name: "ask_teammate", args: { person: "Ann Lee", question: "Which project?" } });
+	assert.deepEqual(plan('message @Cody "Is the deploy done?"', []), { name: "send_direct_message", args: { to: "Cody", text: "Is the deploy done?", wait_for_reply: true } });
+	assert.deepEqual(plan('tell @Ann "Standup moves to 10:00"', []), { name: "send_direct_message", args: { to: "Ann", text: "Standup moves to 10:00", wait_for_reply: false } });
 	assert.equal(plan("hello", []), undefined);
 });
 

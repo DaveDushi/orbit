@@ -155,6 +155,7 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 	if _, err := JoinWorkspaces(ctx, s.db, bot); err != nil {
 		slog.Warn("agent bot workspaces", "error", err.Error())
 	}
+	s.closeExpiredRelays(ctx)
 	deadline := time.Now().Add(time.Duration(min(query.Wait, 25)) * time.Second)
 	for {
 		// Never fatal: a busy database starts them on the next poll.
@@ -175,9 +176,12 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 		}
 		pending := []PendingInput{}
 		for _, input := range all {
-			if input.refused != nil {
+			switch {
+			case input.refused != nil && *input.refused == refusedRelay:
+				s.relayReply(ctx, input)
+			case input.refused != nil:
 				s.refuse(ctx, input)
-			} else {
+			default:
 				pending = append(pending, input)
 			}
 		}

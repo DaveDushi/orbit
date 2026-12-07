@@ -98,4 +98,5 @@ func setAgentHooks() {
 		return agent.MayUse(ctx, q, agentID, userID)
 	}
 	hooks.AgentUnusableSQL = agent.UnusableAgentSQL
+	hooks.AgentViewer = agent.Viewer
 }

@@ -197,6 +197,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	read_messages: () => "Reading messages",
 	search_messages: (args) => (args.query ? `Searching messages for “${args.query}”` : "Searching messages"),
 	ask_teammate: (args) => `Asking ${args.person}`,
+	send_direct_message: (args) => `Messaging ${args.to}`,
 	schedule_routine: (args) => `Scheduling the routine “${args.name}”`,
 	list_routines: () => "Reading routines",
 	remind_me: () => "Setting a reminder",

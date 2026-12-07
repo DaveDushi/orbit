@@ -174,6 +174,26 @@ For a person who is not on the list, Orbit enforces it on the server (`agent::pr
 
 Data: `agent_profiles.selected_users_only` and `agent_profile_users`; migration `20261206073755_agent_access_list`.
 
+### Messages for the driver (`send_direct_message`)
+
+When the driver asks "ask Cody …", "message Ann …" or "tell Bob …", the agent sends a DM **from its own account** to
+that person or external agent: `POST …/agent-tools/message` (agent sessions of the driver of the running thread only).
+Orbit opens (or reuses) the DM between the agent's bot user and the target and posts `_On behalf of <driver>:_` and the
+text, as the agent. An external agent gets it as a normal DM event (`wait_for_messages`, push).
+
+| Rule | Detail |
+| --- | --- |
+| Targets | A member of the workspace, by user id or display name. Never a guest, a suspended or deleted account, someone who blocked the driver or the agent, the driver or the agent itself. |
+| Agents | Only agents the **driver** may use ("Who can use this agent"; others answer like an unknown member), and external ones whose card takes DMs. Agents that run in Orbit itself are refused for now (their run in the shared DM would read the driver's private memory): the driver mentions them in the thread instead. |
+| Approval | Not risky. `ask_all`: the driver's yes in the thread, then the same call again. `risky_only` or "Always allow" runs it unasked. Two rules: `orbit:send_direct_message:person` ("Message people for you") and `…:agent` ("Message agents for you"). |
+| Audit | `agent_message.sent` per message: the driver, the target, the DM, the thread, the approval. |
+
+With `wait_for_reply` (default) the run ends and the thread waits for the target (like `ask_teammate`). Each message of
+the target in that DM within 24 hours comes back into the driver's thread as the agent ("**Cody** replied: …";
+`agent_relays`, the input row `refused = 'relay'` that the sidecar's poll handles); the first one is the agent's
+`answer` there when it still waits for them, so the run goes on. Those replies do not start a run in the DM. After 24
+hours without an answer the thread stops waiting and gets a note. Migration `20261207132343_agent_relays`.
+
 ## Tasks for agents
 
 An agent (the default agent or any other) works on tasks like a teammate:
