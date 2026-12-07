@@ -223,6 +223,8 @@ fn restore_tokens(text: &str, tokens: &[String]) -> String {
         out.push_str(&rest[..start]);
         let after = &rest[start + TOKEN_START.len_utf8()..];
         let Some(end) = after.find(TOKEN_END) else {
+            // A start mark without an end mark (the sender's own text) stays as it is.
+            rest = &rest[start..];
             break;
         };
         if let Some(token) = after[..end]
@@ -431,4 +433,27 @@ pub fn attachment_blocks(value: &Value) -> Result<Vec<MessageBlock>, BlocksError
         blocks.extend(inner);
     }
     Ok(blocks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lone_token_mark_keeps_the_text_once() {
+        for format in [true, false] {
+            assert_eq!(
+                mrkdwn_to_markdown("before \u{E000}after", format),
+                "before \u{E000}after"
+            );
+        }
+        assert_eq!(
+            mrkdwn_to_markdown("<https://x.com> a\u{E000}b", true),
+            "<https://x.com> a\u{E000}b"
+        );
+        assert_eq!(
+            mrkdwn_to_markdown("a\u{E000}+0\u{E001} b \u{E000}x <https://x.com>", true),
+            "a<https://x.com> b "
+        );
+    }
 }
