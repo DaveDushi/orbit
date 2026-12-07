@@ -99,3 +99,16 @@ func itoa(value int) string { return strconv.Itoa(value) }
 func invalidBodyErr() error {
 	return httpx.NewError(http.StatusBadRequest, "invalid_request", "Invalid request", "The request body is not valid.")
 }
+
+// DecodeAxum is axumJSON for other packages (routines): false when the rejection is written.
+func DecodeAxum(c *httpx.Ctx, dst any) bool { return axumJSON(c, dst) }
+
+// DecodeAxumLoose is axumJSONLoose for other packages.
+func DecodeAxumLoose(c *httpx.Ctx, dst any) bool { return axumJSONLoose(c, dst) }
+
+// RejectShape writes axum's 422 for a body of the wrong shape; the handler returns nil.
+func RejectShape(c *httpx.Ctx, detail string) error {
+	writeRejection(c, &axumRejection{http.StatusUnprocessableEntity,
+		"Failed to deserialize the JSON body into the target type: " + detail})
+	return nil
+}

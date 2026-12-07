@@ -241,15 +241,15 @@ type NewRoutine struct {
 
 // RoutineChange is a change of a routine; absent fields stay.
 type RoutineChange struct {
-	Name              *string `json:"name,omitempty"`
-	Prompt            *string `json:"prompt,omitempty"`
-	Schedule          *string `json:"schedule,omitempty"`
-	TimeZone          *string `json:"time_zone,omitempty"`
-	ConversationID    *id.ID  `json:"conversation_id,omitempty"`
-	AgentUserID       *id.ID  `json:"agent_user_id,omitempty"`
-	Status            *string `json:"status,omitempty"`
-	ScriptID          *string `json:"script_id,omitempty"`
-	ApproveScriptHash *string `json:"approve_script_hash,omitempty"`
+	Name              *string `json:"name"`
+	Prompt            *string `json:"prompt"`
+	Schedule          *string `json:"schedule"`
+	TimeZone          *string `json:"time_zone"`
+	ConversationID    *id.ID  `json:"conversation_id"`
+	AgentUserID       *id.ID  `json:"agent_user_id"`
+	Status            *string `json:"status"`
+	ScriptID          *string `json:"script_id"`
+	ApproveScriptHash *string `json:"approve_script_hash"`
 }
 
 const routineSelect = "SELECT r.id, r.workspace_id, r.agent_user_id, ag.display_name AS agent_name, r.creator_id, " +

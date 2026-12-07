@@ -1,0 +1,21 @@
+package app
+
+// Fork (S7b): routines, reminders and scheduled messages (package scheduled): their routes, the agent's scheduling
+// tool, the sidecar's run report, and the loop that runs what is due on every server (Rust scheduled::run_service).
+
+import (
+	"github.com/coollabsio/orbit/server/internal/agent"
+	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/scheduled"
+)
+
+func init() {
+	register(func(m *Mount) error {
+		store := scheduled.NewStore(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads))
+		runner := scheduled.NewRunner(store, agentService)
+		scheduled.Register(m.Router, m.Auth, store, runner, agentService)
+		agent.ApprovedScriptRun = scheduled.ApprovedScriptRun
+		m.Service("routines and scheduled messages", runner.Run)
+		return nil
+	})
+}

@@ -208,3 +208,6 @@ func (s *Service) callSidecar(ctx context.Context, method, path string, timeout 
 	}
 	return value
 }
+
+// SidecarOnly checks the sidecar's shared secret (for the routines' run report).
+func (s *Service) SidecarOnly(c *httpx.Ctx) error { return s.sidecarOnly(c) }
