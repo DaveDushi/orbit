@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { type ReactElement, useMemo, useRef, useState } from 'react'
 import { FlatList, Platform, Pressable, Share, View } from 'react-native'
 
-import { authorName, decodeMentions, hasReaction, type MessageAction, messageActions, type MessageRow, type Person, quickReactions, type ThreadPages, toggleReaction, upsertThreadMessage } from '../../data/chat'
+import { authorName, decodeMentions, hasReaction, isImage, type MessageAction, messageActions, type MessageRow, type Person, quickReactions, type ThreadPages, toggleReaction, upsertThreadMessage } from '../../data/chat'
 import * as chat from '../../data/chat-api'
 import { dayLabel } from '../../data/format'
 import { markdownToText } from '../../data/markdown'
@@ -20,7 +20,7 @@ import { NewTaskDialog, type NewTaskDefaults } from '../NewTaskDialog'
 import type { ComposerState, PendingMessage } from './Composer'
 import { Emoji, EmojiPicker } from './EmojiPicker'
 import { ForwardSheet } from './ForwardSheet'
-import { type MessageHandlers, MessageItem } from './Message'
+import { ImageGallery, type MessageHandlers, MessageItem } from './Message'
 import { ReportSheet } from './Safety'
 import { ActionSheet, type SheetItem } from './Sheet'
 
@@ -266,33 +266,43 @@ export function MessageList({
 }) {
   const list = useRef<FlatList<ListRow>>(null)
   const highlightIndex = highlightedId ? rows.findIndex((row) => row.type === 'message' && row.message.id === highlightedId) : -1
+  // The images the viewer swipes through: those of the loaded messages, oldest first (`rows` come newest first).
+  const images = [...rows]
+    .reverse()
+    .flatMap((row) =>
+      row.type === 'message' && !row.message.deleted && (row.message.bot || !handlers.isBlocked(row.message.author_id))
+        ? row.message.attachments.filter((file) => isImage(file) && !file.deleted)
+        : [],
+    )
   return (
-    <FlatList
-      ref={list}
-      inverted
-      data={rows}
-      keyExtractor={(row) => row.key}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-      // the list is flipped: `flex-end` is the top of the screen
-      contentContainerClassName={`pt-3 ${fromTop ? 'grow justify-end' : ''}`}
-      initialScrollIndex={highlightIndex > 0 ? highlightIndex : undefined}
-      onScrollToIndexFailed={({ index, averageItemLength }) => {
-        list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
-        setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }), 100)
-      }}
-      onEndReached={onOlder}
-      onEndReachedThreshold={0.5}
-      onStartReached={onNewer}
-      onStartReachedThreshold={0.5}
-      ListHeaderComponent={loadingNewer ? <View className="p-4"><Spinner /></View> : end}
-      ListFooterComponent={loadingOlder ? <View className="p-4"><Spinner /></View> : start}
-      renderItem={({ item }) => {
-        if (item.type === 'day') return <DayChip label={dayLabel(item.at)} />
-        if (item.type === 'pending') return <PendingRow pending={item.pending} text={handlers.text} />
-        return <MessageItem message={item.message} groupStart={item.groupStart} highlighted={item.message.id === highlightedId} handlers={handlers} />
-      }}
-    />
+    <ImageGallery images={images}>
+      <FlatList
+        ref={list}
+        inverted
+        data={rows}
+        keyExtractor={(row) => row.key}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        // the list is flipped: `flex-end` is the top of the screen
+        contentContainerClassName={`pt-3 ${fromTop ? 'grow justify-end' : ''}`}
+        initialScrollIndex={highlightIndex > 0 ? highlightIndex : undefined}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+          setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }), 100)
+        }}
+        onEndReached={onOlder}
+        onEndReachedThreshold={0.5}
+        onStartReached={onNewer}
+        onStartReachedThreshold={0.5}
+        ListHeaderComponent={loadingNewer ? <View className="p-4"><Spinner /></View> : end}
+        ListFooterComponent={loadingOlder ? <View className="p-4"><Spinner /></View> : start}
+        renderItem={({ item }) => {
+          if (item.type === 'day') return <DayChip label={dayLabel(item.at)} />
+          if (item.type === 'pending') return <PendingRow pending={item.pending} text={handlers.text} />
+          return <MessageItem message={item.message} groupStart={item.groupStart} highlighted={item.message.id === highlightedId} handlers={handlers} />
+        }}
+      />
+    </ImageGallery>
   )
 }
 
