@@ -499,6 +499,23 @@ integration that the driver's role may use **and** that the run's agent may use 
 - Migration `0093_agent_settings`: every live custom agent that had the `use_integration` tool got all integrations of
   its workspace; the default agent keeps all.
 
+### Sign-in card in the thread
+
+An MCP server's sign-in is one shared sign-in per integration (Connect in Agentic → Workspace). When a call finds it
+missing or ended, Orbit first renews the token with the refresh token; only when that is refused (or a server without a
+credential answers 401) the call answers `sign_in_required` (`server/internal/agent/signin.go`). The agent then posts a
+card for the driver (nonce `signin:<integration_id>:…`) and stops; it does not retry.
+
+- Owners and admins get a **Sign in to <service>** button (web: a popup; iPhone: the in-app browser). It opens
+  `/agent-sign-in`, which starts the same Connect with `POST …/agent-integrations/{id}/oauth {"message_id"}`. Orbit
+  checks that the card is an agent's message the caller can read, names this integration, and mentions the caller;
+  the card's thread is sealed into the single-use state (bound to the session and user, 10 minutes).
+- After the sign-in, the callback sends the browser to `/agent-sign-in?outcome=…` (the page closes itself) and
+  queues the driver's run in the card's thread (an `action` input of type `sign_in`): the agent calls the tool again.
+  The card shows "Signed in" (its action in `GET …/messages/{id}/actions`). Audit: `agent_integration.connect` with
+  `from: chat`.
+- Members cannot connect the shared sign-in: the card tells them to ask an owner or admin, without a button.
+
 ## Name, model and instructions
 
 | Setting | Where | Who | Notes |

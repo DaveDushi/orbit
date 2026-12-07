@@ -9,7 +9,7 @@
 import { applySpecStreamPatch, parseSpecStreamLine } from "@json-render/core";
 
 import { untrusted } from "./files.ts";
-import type { EgressAnswer, EgressWaiting, PendingInput } from "./orbit.ts";
+import type { EgressAnswer, EgressWaiting, PendingInput, SignedIn } from "./orbit.ts";
 import { checkUiSpec, UI_VERSION, type UiSpec } from "./ui-catalog.ts";
 
 const FENCE_OPEN = "```spec";
@@ -109,12 +109,18 @@ export function actionText(input: PendingInput): string {
 	if (!action) return input.body;
 	if (action.type === "egress") return egressAnswerText(action, input.author_name);
 	if (action.type === "egress_waiting") return egressWaitingText(action, input.author_name);
+	if (action.type === "sign_in") return signedInText(action, input.author_name);
 	const card = `your card “${action.card?.title ?? "card"}”`;
 	if (action.type === "form") {
 		return `Action from ${input.author_name} (the driver of this run): they sent the form “${action.label}” on ${card}. The values are what they typed:\n${untrusted("form values", action.values ?? {})}`;
 	}
 	const params = action.params && Object.keys(action.params).length ? ` with params ${JSON.stringify(action.params)}` : "";
 	return `Action from ${input.author_name} (the driver of this run): they clicked “${action.label}” on ${card}${params}. Do what that button offered.`;
+}
+
+/** The driver signed in from the sign-in card: the run goes on where it stopped. */
+function signedInText(action: SignedIn, driverName: string): string {
+	return `${driverName} (the driver of this run) signed in to ${action.integration}. Call the ${action.slug}__ tool that needed the sign-in again with exactly the same arguments, and go on with ${driverName}'s task.`;
 }
 
 const EGRESS_ANSWERS = {

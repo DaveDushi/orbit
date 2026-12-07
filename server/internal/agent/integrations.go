@@ -1207,8 +1207,17 @@ func (s *Service) mcp(ctx context.Context, i *Integration, target *url.URL, cred
 }
 
 // connectStart starts the sign-in of an MCP server: the browser opens authorize_url and comes back to
-// connectCallback. A failure is ok: false with a detail for the admin.
+// connectCallback. A failure is ok: false with a detail for the admin. Fork: with a JSON body {"message_id"}, it
+// starts from the agent's sign-in card in a thread (signin.go): the card must ask the caller to sign in to this
+// integration, and the driver's run there goes on after it.
 func (s *Service) connectStart(c *httpx.Ctx) error {
+	var body struct {
+		MessageID *string `json:"message_id"`
+	}
+	// Settings sends no body (the generated client may still name a JSON type).
+	if c.R.ContentLength > 0 && !axumJSON(c, &body) {
+		return nil
+	}
 	current, workspaceID, err := s.integrationManager(c)
 	if err != nil {
 		return err
@@ -1224,7 +1233,16 @@ func (s *Service) connectStart(c *httpx.Ctx) error {
 	if integration.Kind != "mcp" {
 		return invalid("Only MCP servers have a sign-in.")
 	}
-	authorize, err := s.startConnect(ctx, integration.ID, integration.URL, current.ID, current.User.ID)
+	var thread *signInThread
+	if body.MessageID != nil {
+		if thread, err = s.signInCard(ctx, workspaceID, current.User.ID, integration.ID, *body.MessageID); err != nil {
+			return unavailable(err)
+		}
+		if thread == nil {
+			return notFound()
+		}
+	}
+	authorize, err := s.startConnect(ctx, integration.ID, integration.URL, current.ID, current.User.ID, thread)
 	if err != nil {
 		s.recordIntegration(ctx, workspaceID, current.User.ID, "agent_integration.connect", audit.Failure, integration.ID,
 			c.RequestID(), map[string]any{"slug": integration.Slug, "step": "start"})
@@ -1237,9 +1255,10 @@ func (s *Service) connectStart(c *httpx.Ctx) error {
 // whatever happens next; it must belong to this browser's session, whose user must still manage the workspace.
 // The browser goes back to the admin page with one fixed outcome word, never a detail.
 func (s *Service) connectCallback(c *httpx.Ctx) error {
+	page := "/settings/agentic/workspace?agent_tool_connect="
 	back := func(outcome string) error {
 		// A 303 without a body, as Rust's Redirect::to (http.Redirect adds an HTML link).
-		c.W.Header().Set("Location", "/settings/agentic/workspace?agent_tool_connect="+outcome)
+		c.W.Header().Set("Location", page+outcome)
 		return c.Status(http.StatusSeeOther)
 	}
 	query := c.R.URL.Query()
@@ -1255,6 +1274,11 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 	}
 	if started == nil {
 		return back("expired")
+	}
+	// Fork: a sign-in from the agent's card ends on a page that closes itself (signin.go).
+	thread := started.pending.Thread
+	if thread != nil {
+		page = signInPage + "?outcome="
 	}
 	current, err := s.auth.Require(c)
 	if err != nil || current.ID.String() != started.sessionID || current.User.ID.String() != started.userID {
@@ -1318,14 +1342,26 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 		failure("url_changed")
 		return back("changed")
 	}
+	connected := map[string]any{"slug": integration.Slug, "issuer": conn.Issuer}
+	if thread != nil {
+		connected["from"] = "chat"
+		connected["message_id"] = thread.MessageID
+	}
 	s.recordIntegration(ctx, workspaceID, user, "agent_integration.connect", audit.Success, integration.ID,
-		c.RequestID(), map[string]any{"slug": integration.Slug, "issuer": conn.Issuer})
+		c.RequestID(), connected)
 	// The tools, with the new token. A failure here leaves the connection; Test tries again.
 	if reloaded, err := LoadIntegration(ctx, s.db.Pool(), workspaceID, "id", integration.ID); err == nil && reloaded != nil {
 		if target, err := parseURL(reloaded.URL); err == nil {
 			if _, err := s.readTools(ctx, workspaceID, user, reloaded, target, nil); err != nil {
 				slog.Info("agent integration connect: the tools could not be read", "error", err.Error())
 			}
+		}
+	}
+	// Fork: the driver's run in the card's thread goes on, with the tools just read. A failure costs only that: the
+	// sign-in is saved.
+	if thread != nil {
+		if err := s.queueSignedIn(ctx, workspaceID, user, integration, thread); err != nil {
+			slog.Warn("agent integration connect: the run could not go on", "error", err.Error())
 		}
 	}
 	return back("connected")
@@ -1754,6 +1790,12 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 	if scope := agentctx.Of(ctx); needsApproval && scope != nil && scope.DryRun {
 		return c.OK(map[string]any{"status": "dry_run", "action": describe})
 	}
+	// Fork: a sign-in that ended asks the driver to sign in (a refresh is tried first), before any approval.
+	if action.mcp && integration.connection != nil {
+		if _, err := s.connectionAccess(ctx, integration.ID, nil); needsSignIn(integration, err) {
+			return s.signInRequired(c, driver, integration)
+		}
+	}
 	var jobID *string
 	if needsApproval {
 		call := JobCall{Tool: tool}
@@ -1833,6 +1875,9 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 	s.recordIntegration(ctx, driver.WorkspaceID, driver.UserID, "agent_integration.call", result, integration.ID,
 		c.RequestID(), metadata)
 	if failure != nil {
+		if needsSignIn(integration, failure) {
+			return s.signInRequired(c, driver, integration)
+		}
 		return c.OK(map[string]any{"status": "failed", "detail": Capitalized(failure.Error())})
 	}
 	// A tool with an MCP App: the app shows in the thread, under the run. Not for each call of a job's script; a
