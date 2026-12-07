@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/access"
+	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/identity"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -433,4 +434,20 @@ func chatManagers(ctx context.Context, q db.Querier, workspaceID id.ID) ([]id.ID
 		}
 	}
 	return managers, rows.Err()
+}
+
+// requireDmAgentsUsable refuses a message in a DM with an agent that actorID may no longer use (its card lists only
+// selected people): the DM stays readable, as history, but takes no new message (Fork, Rust
+// safety.rs require_dm_agents_usable).
+func requireDmAgentsUsable(ctx context.Context, q db.Querier, conversationID, actorID id.ID) error {
+	var refused db.Flag
+	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM chat_members m WHERE m.conversation_id = $1 "+
+		"AND m.user_id <> $2 AND "+hooks.AgentUnusableSQL("m.user_id", actorID)+")", conversationID,
+		actorID).Scan(&refused); err != nil {
+		return err
+	}
+	if refused {
+		return forbidden("Only the people on this agent's list can use it.")
+	}
+	return nil
 }

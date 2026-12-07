@@ -142,6 +142,10 @@ func (s *Store) trashInTx(ctx context.Context, tx *sql.Tx, workspaceID, actorID 
 		}
 	}
 	for _, trashed := range append([]id.ID{taskID}, descendants...) {
+		// Fork (S7 hook): the agent runs on the task stop ("the task was deleted").
+		if err := hooks.AgentTaskDeleted(ctx, tx, trashed, now); err != nil {
+			return err
+		}
 		if err := s.recordWrite(ctx, tx, workspaceID, actorID, "task.deleted", "task", trashed, requestID, nil, now); err != nil {
 			return err
 		}

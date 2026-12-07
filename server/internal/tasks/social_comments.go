@@ -10,6 +10,7 @@ import (
 
 	"github.com/coollabsio/orbit/server/internal/access"
 	"github.com/coollabsio/orbit/server/internal/collab/doc"
+	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -230,6 +231,11 @@ func (s *Store) insertCommentInTx(ctx context.Context, tx *sql.Tx, workspaceID, 
 		if err := followInTx(ctx, tx, taskID, append([]id.ID{actorID}, mentioned...), now); err != nil {
 			return CommentRecord{}, err
 		}
+	}
+	// Fork (S7 hook): a note to an assigned or mentioned agent reaches its run.
+	if err := hooks.AgentTaskCommented(ctx, tx, workspaceID, taskID, actorID, commentID, mentioned,
+		!s.startsAgentRuns(ctx), now); err != nil {
+		return CommentRecord{}, err
 	}
 	// Fork (S6): a note on a synced task goes to GitHub too.
 	if err := QueueGithubCommentInTx(ctx, tx, workspaceID, taskID, commentID, now); err != nil {

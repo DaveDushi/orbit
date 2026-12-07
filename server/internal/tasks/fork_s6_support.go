@@ -531,7 +531,7 @@ func (s *Store) moveTicket(ctx context.Context, tx *sql.Tx, workspaceID, taskID,
 	}
 	update := TaskUpdate{ID: taskID, ExpectedVersion: current.Version, Changes: TaskChanges{StatusID: &statusID}}
 	if _, err := updateTaskInTx(ctx, tx, s.db.Backend(), access.ScopeAll, workspaceID, actorID, &update, requestID, now,
-		serviceAccount == nil); err != nil {
+		serviceAccount == nil, false); err != nil {
 		return err
 	}
 	metadata := map[string]any{"changes": map[string]any{"status": map[string]any{"from": current.StatusID, "to": statusID}}}

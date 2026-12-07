@@ -23,7 +23,7 @@ func (s *Store) unmarkDuplicateInTx(ctx context.Context, tx *sql.Tx, scope acces
 	update := TaskUpdate{ID: duplicateID, ExpectedVersion: duplicate.Version,
 		Changes: TaskChanges{DuplicateOfID: httpx.Patch[id.ID]{Set: true}}}
 	if _, err := updateTaskInTx(ctx, tx, s.db.Backend(), scope, workspaceID, actorID, &update, requestID, now,
-		true); err != nil {
+		true, false); err != nil {
 		return err
 	}
 	return s.recordWrite(ctx, tx, workspaceID, actorID, "task.updated", "task", duplicateID, requestID, nil, now)
