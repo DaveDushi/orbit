@@ -8,6 +8,9 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 
 ## 2026-12-07
 - Pictures in chat: open one and use the arrow keys (or Previous/Next, or a swipe) to go through all pictures of the conversation; the bar shows "3 / 12". The iPhone app gets this with its next update.
+- Settings → Agentic → You → Approvals: choose "Ask for everything" or "Ask only for risky actions" for what agents do for you. When an agent asks for a "yes", the question can offer "Always allow" for that kind of action; remove such rules on the same card. The risky actions listed there always ask.
+- Apps in chat: an agent tool from an MCP server that has an app can show it in the chat as a small app (for example a form or a chart). Its writes ask you first, like the agent's own.
+- Settings → Apps: an app's card shows the "Auth URL" to give the app for "Sign in with Orbit".
 
 ## 2026-12-06
 - iPhone: "Sign in with Orbit" for workspace apps now works from the phone (sign in with password and 2FA; passkeys only on the computer).
