@@ -240,6 +240,51 @@ sudo systemctl start orbit
 
 ## Deploy steps
 
+**Default: the fixed script** (`deploy/fast-deploy.sh`, installed as `/root/ops/deploy/fast-deploy.sh` with
+`fast-deploy-lib.sh` and `fast-deploy-secrets.py`; copy all three again after a change). It deploys `main` HEAD in about
+6-8 minutes. The full Postgres tests and the e2e stay in the feature sessions before the merge.
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --dry-run          # steps 1-5 only; production untouched (~3.5 min)
+sudo /root/ops/deploy/fast-deploy.sh                    # the deploy; add --allow-migrations when main has new ones
+sudo /root/ops/deploy/fast-deploy.sh --no-push          # the same, without the git push
+sudo /root/ops/deploy/fast-deploy.sh --rollback <old7>  # back to /usr/local/bin/orbit-<old7> (+ rollback SQL, sidecar)
+bash deploy/fast-deploy-test.sh                         # unit tests of the change and migration detection
+```
+
+1. Preconditions: `main` checked out, no tracked changes, `main` = HEAD, ≥ 8 GB free, `orbit-deploy begin` (the whole
+   script is one `orbit-deploy run` step, which renews the lease). Diff against the running revision
+   (`/orbit-build.json`): areas, Go packages, new migrations. It refuses new migrations without `--allow-migrations`, an
+   edited migration always, and a new migration without `scripts/rollback/<migration>.sqlite.sql`.
+2. Checks (in parallel with 3, in `orbit-builds.slice` without the `orbit-build` flock): `go build ./server/...`;
+   `go vet` + `go test` (SQLite) only for the changed Go packages and their direct importers (all on go.mod/go.sum; only
+   the changed ones above 40); gofmt of the changed files; web/mobile `tsc` and `apps/agent` typecheck + tests only when
+   those changed.
+3. `orbit-deploy image <id> main`, label = full commit, `deploy/smoke.sh`, `/orbit` copied out; a new sidecar dir
+   `/opt/orbit-agent.new-<sha>` (`npm ci --omit=dev`) only when `apps/agent` src or package files differ from
+   `/opt/orbit-agent`.
+4. Online copy of the database (quick_check).
+5. Dry run on that copy in `unshare -n` with the new binary: `config check`, `migrate run` (count must equal the new
+   migrations, time), schema unchanged with 0; with migrations the rollback files run newest first and the schema must
+   equal the source again.
+6. Switch: keep `/usr/local/bin/orbit-<old>`; stop; snapshot with the old binary + verify; plain copy
+   `/var/backups/orbit/pre-migration/orbit-before-<sha>.sqlite`; `backup-rehearsal.sh` only with migrations; sidecar swap
+   (old dir `/opt/orbit-agent.before-<sha>`); install; migrate; start; readiness; sandbox proxy copy; `vm-health.conf`.
+7. Smoke: web host and app host `/health/ready`, revision = main, schema = the repo's migrations, 0 `"level":"ERROR"`
+   journal lines, sidecar `/health`, no new `jean-bridge` failures, OIDC discovery on the app host (issuer), orbit-hooks
+   `/.well-known/oauth-authorization-server` 200 (orbit-hooks OIDC discovery is a 404 of the gateway allow list by
+   design), `/api/v1/push/badge` 401 (app host and local), services active, 0 restarts. On a failure with no migration
+   run: **automatic rollback** (binary, proxy copy, sidecar dir, vm-health.conf). With migrations: it stops and prints
+   `--rollback <old7>`. `--browser-smoke <script>` runs a signed-in check script after this (no automatic rollback).
+8. Record on top of "Verification performed" (with the rollback lines), commit, secret scan of the outgoing diff (real
+   secret values + gitleaks), `git push origin main` (not with `--no-push`), lock released.
+
+Exit codes: 0 ok; 10 failed before any production change (lock released); 20 failed after the switch began (lock kept:
+check production, then `orbit-deploy end <id>`); 30 live and verified, the record or push failed. Logs:
+`/root/ops/deploy/runs/<time>-<sha>/` (`deploy.log`, `checks-*.log`, `image.log`, `record.md`).
+
+The manual steps below stay for deploys the script does not cover (env changes, unusual migrations, host changes).
+
 Only one deploy can run on this VM. `orbit-deploy` (`scripts/deploy-guard.sh`, setup in `deploy/README.md`) holds the
 lock from the merge to `main` through the verified switch. It is separate from the `orbit-build` lock. Run every step
 below through `orbit-deploy run`. A step that runs outside it is not protected.
