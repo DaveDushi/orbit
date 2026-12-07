@@ -299,6 +299,25 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 iPhone build 25: who can use each agent, image viewer swipe and "3 / 12" (TestFlight internal; server Go 6cddef7)
+
+Built from `main` at `b02329d0` (= production `6cddef70`, the Go server, plus its record commit, docs only) after the Go
+cutover was recorded (the user said yes to build 25 on 2026-12-07; coordinator Jean a249c63d). Mobile changes since build 24
+(`git log 91a9a8089..HEAD -- apps/mobile`, 2 commits): `5bb398f0` "Who can use this agent" access list on internal and external
+agent cards (agents not open to you are kept for names but left out of pickers; a DM with such an agent stays readable and
+takes no new message), and `7349c51d` swipe through a conversation's images in the image viewer with a "3 / 12" counter. The
+freeze, upload and agent card table fixes were already in build 24. The Go server has the access fields
+(`agent_unavailable` in the members list, the agent profile access list). Checks at `b02329d0`: mobile `tsc` clean, `bun test
+src` 416 pass / 0 fail. No new native module; `app.json`/`eas.json`/`package.json`/entitlements unchanged since build 24, so
+`eas build --non-interactive --no-wait` from the main checkout. EAS usage before the build: Free plan, 2 of 15 iOS builds this
+month, no overage; after: 3 of 15, 0 cost.
+
+EAS build `0ef3fec2-aef4-4707-b8c9-08f47284ff7b`, build number 25 (version 1.0.0, commit `b02329d0`, ~6 min).
+Submission `aeb28084-aef0-4faa-9902-218bfa40bae3` with the App Manager ASC key (~3 min in the submission queue; eas.json
+changed only for the run and restored; the temporary `AuthKey.p8` deleted). ASC build
+`e2f8cd85-92ab-4b48-a38a-dcec25936ca0`: `VALID` ~3 min after the submission, internal state `IN_BETA_TESTING`, external
+`READY_FOR_BETA_SUBMISSION` (not submitted, not in the external group). Scripts and logs: `/root/ops/iphone-build25/`.
+
 ### December 7, 2026 upgrade: Go cutover: production runs the Go server (go-port S10), plus picture viewer arrow keys (no migration, no env change)
 
 `main` from `78132b56` (production `b171c16f` + its record; tag `pre-go-cutover`) to `6cddef70`. User decision 2026-12-07 in
