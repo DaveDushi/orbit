@@ -188,3 +188,64 @@ Known differences (on purpose or small):
 - **S2**: `httpx` request timeout: none for `/agent-tools/call`, `/agent-integrations/*/test`, `/agent-skills/install`
   (round 1 note, still open: check it on the merged head). `/agent-skills/upload` needs a 4 MiB + 64 KiB body limit
   (Rust `DefaultBodyLimit`).
+
+## Round 3 (S7c, branch `go-port-s7c-donna`, from S7b head 1bb2879c0, 2026-12-07)
+
+### Done
+
+| Part | Where | Notes |
+|---|---|---|
+| Recorder keeps `Authorization` | `server/tools/diffharness` (`record.go`, `main.go`, `side.go`, `scenario.go`, README) | `record --secret name=value` (repeatable) saves that value as `${name}` in request headers; replay needs `--var name=…`. Steps of a bearer client without cookies get `"no_cookies": true` and replay sends them without the side's cookie jar (one jar per side: the sidecar's calls otherwise carried the person's cookie, and Orbit reads the cookie before the bearer; two cookie sign-ins also overwrite each other). |
+| Recorded sidecar scenario | `scenarios/fork-s7c-sidecar.json` (203 steps), driver `fork-s7c-sidecar-drive.py`, config `fork-s7c-config.json` (S7b's + `chat_search_data`, FTS5 segments, as d10; + `agent_integrations.oauth_sealed_client`) | Recorded through the proxy with `apps/agent` (`AGENT_MOCK=1`, Node 24, `npm ci`) against `orbit:b1933fe`: DM (create task), team + private memory (remember, recall), a skill on the default card, a mention in a channel by the member, a card (button click + form send), a task assigned to the agent (task run, task comment), a routine test run (run report). People sign in as native clients (bearer). A real routine tick cannot replay (a routine runs at most every 15 min; replay starts on another day). |
+| `orbit egress-proxy` | `cmd/orbit/fork_s7_egress_proxy.go`, `agent/egress/proxy.go` (+ tests) | Rust `cli.rs` + `agent/egress_proxy.rs`. Needs no database, so it does not use `forkCommands` (they open one): the file adds the command to clap's list (`--help`, usage errors as Rust) and runs it from an `init()` before `run()`. CLI vs Rust: 8 of 8 cases same (help, missing token file flag, unreadable/short token file, invalid values, unknown flag). |
+| Integrations scenario with stand-ins | `scenarios/fork-s7c-integrations.json`, stand-in `fork-s7c-standin.py`, driver `fork-s7c-integrations-drive.py` | MCP (JSON and event stream), HTTP API with OAuth client credentials, MCP behind OAuth (RFC 9728/8414 discovery, DCR, PKCE, callback in a cookie session), tests, agent tool calls (read; write → approval; HTTP GET/POST), skill installs from the GitHub stand-in (`ORBIT_AGENT_SKILLS_GITHUB_API/_RAW`), disconnect, delete. Env at record and replay: `ORBIT_AGENT_INTEGRATION_TEST_HOSTS=127.0.0.1`, the two GitHub vars; stand-in on 4788. |
+| Egress + broker live check | `scenarios/fork-s7c-egress-live.py` | Plays the broker against a running Orbit with `ORBIT_AGENT_SANDBOX_KEY_FILE`: custom agent with `sandbox_shell`, rules (allow example.com, deny example.org), running thread, a call (ticket unsealed), call file; client through the proxy; with `deploy/agent-sandbox/broker.py` as the broker stand-in it verifies the ticket and reports the call end. |
+| Fix: MCP sign-in callback | `agent/integrations.go` `connectCallback` | 303 without a body, as Rust (`http.Redirect` wrote an HTML link). |
+
+Scratch kit (not committed; test keys of a throwaway dev seed): `/root/ops/go-port/s7c-scripts/` (base DB of both
+recorded scenarios: ids are baked in, so this exact file is needed; app key, agent secret, sandbox key; run scripts;
+README with the commands).
+
+### Results (2026-12-07)
+
+Base of both recorded scenarios: Rust dev seed + mock ChatGPT sign-in of owner and member (kit above). Env:
+`ORBIT_ENV=development`, `ORBIT_APP_KEY_FILE`, `ORBIT_AGENT_URL=http://127.0.0.1:4786` (nothing listens at replay),
+`ORBIT_AGENT_SECRET`, `--var secret=…`, `--env-port 0`; the integrations scenario also needs the stand-in on 4788
+and the three test env vars above. "Go" = a trial merge of this branch into `go-port` `03a9a3482` (after S7b's merge),
+built in a throwaway clone; it merged without conflicts.
+
+| Scenario | Rust vs Rust | Rust vs Go |
+|---|---|---|
+| `fork-s7c-sidecar.json` (203 steps) | 0 differ, no drift (only `chat_search_data`, now ignored) | **0 differ, 0 tables** on `go-port` + S7c. On the S7b head alone: 19 steps, all cross-area and already on `go-port`: card click without `values` 400 (`chat/routes_interactions.go` `default:""`), no task run on assign (S4b's `hooks.AgentTaskAssigned` calls), `POST /api/internal/agent/health` (S8b) |
+| `fork-s7c-integrations.json` (43 steps) | 0 differ | **0 differ, 0 tables** (after the callback fix; on the S7c branch alone the `file.preview.backfill` job row, S5b) |
+
+Egress proxy, live (`fork-s7c-egress-live.py`, 10 cases: denied, asked (egress card), IP, `CONNECT orbit.internal`,
+wrong password, plain HTTP, allowed with a real HTTPS GET of example.com, `orbit.internal` with the call token,
+without it, after the call end): Go proxy = Rust proxy (answers and `agent_egress_log` rows) against Rust Orbit; Go
+Orbit + Go proxy = Rust Orbit + Go proxy. Broker stand-in (`deploy/agent-sandbox/broker.py` imported): verifies Go's
+ticket (call, token, proxy password, limits; service token equal), `report_end` answers the same on Rust and Go
+(`egress_denied`, `egress_pending`; only ids and times differ), a second end the same, a CONNECT after the end is
+`egress_denied` "the call ended". Unit tests `agent/egress` (the Rust cases + an in-process proxy with a fake Orbit
+and dialer: limits, call end closes tunnels, SNI, orbit.internal cleanup) pass with `-race`.
+
+### Checks
+
+- `go vet` of `agent/...`, `cmd/orbit`, `diffharness` clean; `gofmt -l server` empty.
+- `go test` of `agent/...`, `scheduled`, `cmd/orbit`, `diffharness`, `app`: green on SQLite and on Postgres.
+
+### Left
+
+- Shopify image live check: the tool reads the image from Drive, and Drive uploads need an S3 bucket (RustFS
+  stand-in, see memory "iPhone web preview screenshots"); with that, add a GraphQL stand-in (`stagedUploadsCreate`,
+  the staged POST, `fileCreate`, `node`, `article`, `articleUpdate`) to `fork-s7c-standin.py`. Unit tests only so far.
+- A real routine tick (runner clock) is not in a scenario: covered by the `scheduled` flow test.
+- `apps/agent` tests (`npm test`, Node 24) at the cutover check; `apps/agent/test/profiles.test.ts` reads
+  `profiles.rs` (point it at `server/internal/agent/profiles_core.go` then).
+- Root `orbit --help` in Go lists no `improvements`, `drive`, `pages` (S2's clap list; `egress-proxy` is listed).
+
+### Needs from other areas
+
+- **S2 (optional)**: a `noDatabase` flag on `forkSpec` would let `egress-proxy` use `forkCommands`; then delete the
+  `init()` in `cmd/orbit/fork_s7_egress_proxy.go`.
+- **Merge**: `server/tools/diffharness` changes (Authorization kept with `--secret`, `no_cookies`) are S7c's, allowed
+  for this item by the brief.
