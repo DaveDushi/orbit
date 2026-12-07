@@ -240,6 +240,30 @@ func TestDocsNeedExplicitScopes(t *testing.T) {
 	})
 }
 
+// Fork (S8c): the docs:manage tools run the token API's docs:write calls (doc locks, moves, deletes); a token with
+// docs:write and docs:manage may use them, a token with docs:write only may not.
+func TestDocsManageTools(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *fixture) {
+		manager := f.mustToken(apitokens.Projects{}, apitokens.DocsRead, apitokens.DocsWrite, apitokens.DocsManage).Token
+		writer := f.mustToken(apitokens.Projects{}, apitokens.DocsRead, apitokens.DocsWrite).Token
+		doc := f.ok(manager, "create_doc", map[string]any{"title": "Locked soon"})
+		if got := f.call(writer, "set_doc_lock", map[string]any{"page_id": doc["id"], "locked": true}); got.error != "Connection lacks the required permission" {
+			t.Errorf("docs:write locks: %+v", got)
+		}
+		locked := f.ok(manager, "set_doc_lock", map[string]any{"page_id": doc["id"], "locked": true})
+		if locked["locked_at"] == nil {
+			t.Errorf("set_doc_lock: %v", locked)
+		}
+		if got := f.call(writer, "update_doc", map[string]any{"page_id": doc["id"], "expected_version": locked["version"], "title": "x"}); got.refusal != "Document is locked" {
+			t.Errorf("update of a locked doc: %+v", got)
+		}
+		unlocked := f.ok(manager, "set_doc_lock", map[string]any{"page_id": doc["id"], "locked": false})
+		if got := f.ok(manager, "delete_doc", map[string]any{"page_id": doc["id"], "expected_version": unlocked["version"]}); got["deleted"] != true {
+			t.Errorf("delete_doc: %v", got)
+		}
+	})
+}
+
 func TestTokenProjects(t *testing.T) {
 	eachBackend(t, func(t *testing.T, f *fixture) {
 		if _, err := f.token(apitokens.Projects{}, false, apitokens.TasksRead); err == nil {

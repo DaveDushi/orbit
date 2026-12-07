@@ -122,3 +122,55 @@ app), `gofmt -l server` clean.
 - OAuth consent "as agent" (S6b) uses `external.Service.Principal`; the card's `connections` and `DELETE
   …/connections/{grant_id}` already read/revoke `oauth_grants.agent_profile_id`.
 - After S7b merges: one copy of the profile helpers; the `/agents` list shows `external` from `agentViews`.
+
+## Round 3 (S8c, branch `go-port-s8c-external`, 2026-12-07)
+
+### MCP `tools/call` sweep (`d8b-mcp-tools.json`, 2,871 steps)
+Base: `fork-s8c-mcp-prep.sh RUST_BIN DIR` = `fork-s8-prep.sh` (Rust seed, agent cards probe/reader/chatter, one
+`orb_s8_*` token per scope) + `d8b-mcp-prep.sh fork DB` (d8b users, other workspace, sessions, `orb_d8b_*` tokens
+with our scopes: full = all 10, write = no manage, drive = drive:read, …) + the Drive bucket on a local RustFS
+(127.0.0.1:4793, see the script head). Replay with `ORBIT_RATE_LIMIT_GENERAL_PER_MINUTE=100000` (else 2,275 steps get
+429), `$(cat DIR/vars)` and `--config fork-s8c-mcp-config.json` (= fork-s8b config without the CSP header). Helpers:
+`/root/ops/go-port/s8c-scripts/` (`replay.sh`, `up.sh`, `run1.py` = one-side run that saves every answer, `show.py`).
+
+Coverage: the upstream cases of our tools (65 upstream-only mail/import cases skipped by `call()`), plus Drive (all 9
+tools, valid and invalid), manage scopes (write token refused), agent cards (probe in and out of its project/channels,
+DM, private channel, no-manage tools, reader/chatter card refusals, agent tools with an API token), one call with an
+unknown argument to each of the 135 tools, and the **scope matrix: all 135 tools × 15 credentials** (10 scope tokens,
+all, tasks:write+manage, 3 agent cards). Rust vs Rust: 0 differ.
+
+| Run (Rust `b1933fe` = A) | Steps differ |
+|---|---|
+| Go of `go-port` c7806f7ec | 184 (+ 6 blocked, 21 tables) |
+| Go with the S8c fixes (committed) | **17**: 16 Drive error steps (S5, below) + 1 text (S4, below); 0 tables |
+| same + the Drive patch below (local build, not committed) | **1** (the S4 text) |
+
+Fixed in S8c (`mcp`): (1) **every `docs:manage` tool was refused** ("Connection lacks the required permission") for any
+token: MCP authorized it with `docs:manage`, the token API's doc move/delete/lock/database deletes need `docs:write`.
+A manage tool of a token with manage + write is now authorized with the write scope (as `publicapi` does;
+`manageOnWrite` passes the manage checks; the write handle also gets Rust's read-only check). This also caused the id
+cascade (Go uploaded into a doc that should have been locked). Test `TestDocsManageTools`. (2) Comments had an extra
+`external_id` (the fork's `CommentOut` has none). (3) Relation conflict text "remove it first".
+`tools/list` + `initialize`: 34/34 byte-equal again (17 credentials).
+
+### Needs from others
+- **S5 (Drive, real bug):** in `drive/mcptools.go` `RunTool`, each `case` declares `x, err := toolID(…)` /
+  `toolOptionalID` / `toolPaging`, which shadows the outer `err`; the repository error is lost and the tool answers
+  `<orbit-data>null</orbit-data>` (isError false) instead of "The name is already used…", "Drive item is not
+  available", "A folder cannot move into itself…" (16 steps; also for Donna's Drive tools). Patch (declare with `var`,
+  assign with `=`, 11 places): `/root/ops/go-port/s8c-scripts/drive-err-shadow.patch`; with it the sweep is clean.
+- **S4 (`tokenapi/plan.go` `planManageForbidden`):** text must be Rust's "This needs a member who may manage the
+  project" (Go: "Deleting statuses and labels needs …"); MCP `delete_label` as a member and the public API.
+- Known, not MCP: chat file `mime_type` of a `.txt` upload is `application/octet-stream` on Go (S2 detection, round 2).
+
+### Jean bridge smoke on Go
+Go (this head) on 127.0.0.1:4790 with the S8c base, the bridge's own `bridge.ts` (unchanged) with a test
+`JEAN_BRIDGE_HOME` (probe token, owner in `allowed-users`) and a throwaway Jean session (Haiku, deleted after); the
+live bridge was not touched. Result: 2 channel mentions dropped by the filter, the owner's DM delivered → the session
+answered with `orbit-jean-reply` → reply in the Orbit DM; second DM with `smoke.txt` → downloaded to
+`files/<event>/1-smoke.txt`, the session read it and replied with its first line and an uploaded `pong.txt` (5 bytes,
+attached to the bot's message). **Passed.**
+
+### Left (S8c)
+- The sweep on Postgres: the base is made through the Rust server on SQLite (agent cards via REST); a Postgres base
+  needs the same prep with `ORBIT_DATABASE_URL` (not done).
