@@ -1,6 +1,7 @@
 /**
  * The host side of an MCP App (`io.modelcontextprotocol/ui`, spec 2026-01-26) in chat: JSON-RPC 2.0 over `postMessage`
- * with the app's frame. The frame is sandboxed without `allow-same-origin`, so its origin is opaque (`"null"`) and the
+ * with the app's frame. Shared by the web card (an iframe) and the iPhone card (a WebView, whose page messages reach
+ * this through `mcpAppWebView` in apps/mobile). The frame is sandboxed without `allow-same-origin`, so its origin is opaque (`"null"`) and the
  * origin of a message proves nothing: only a message whose `source` is the frame's own window counts, and every other
  * message is dropped unread. The frame's window is the same object after a navigation, so the card also stops the
  * bridge when the frame loads a second document (`detach`).
@@ -11,7 +12,7 @@
  * (spec), then the tool's input and result once.
  */
 
-import type { McpAppView } from '@orbit/api/mcpApps'
+import type { McpAppView } from './mcpApps'
 
 export const PROTOCOL_VERSION = '2026-01-26'
 /** The app's height in chat: between these, whatever it asks for. */
@@ -37,6 +38,8 @@ export interface HostContext {
   timeZone?: string
   touch?: boolean
   hover?: boolean
+  /** The spec's `platform`: the web and desktop apps say `web`, the iPhone app `mobile`. */
+  platform?: 'web' | 'mobile'
 }
 
 export interface BridgeHost {
@@ -108,7 +111,7 @@ function hostContext(view: McpAppView, context: HostContext) {
     locale: context.locale,
     timeZone: context.timeZone,
     userAgent: 'Orbit',
-    platform: 'web',
+    platform: context.platform ?? 'web',
     deviceCapabilities: { touch: context.touch ?? false, hover: context.hover ?? true },
   }
 }

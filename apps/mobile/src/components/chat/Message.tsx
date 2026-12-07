@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { agentCardOf } from '../../data/agent-card'
 import { authorName, fileNote, fileToOpen, hasReaction, isImage, mentionsYou } from '../../data/chat'
 import type { ChatFileRecord } from '../../data/chat-api'
+import { messageLink } from '../../data/forward'
 import { relativeAgo, timeOfDay } from '../../data/format'
 import type { MessageRecord } from '../../data/orbit'
 import { showError, useServerImage } from '../../hooks/chat'
@@ -22,6 +23,7 @@ import { AgentCard } from './AgentCard'
 import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
 import { LinkCards } from './LinkCards'
+import { McpAppCard } from './McpAppCard'
 import { MarkdownBlocks } from './Markdown'
 import { BotAvatar, BotBadge } from './BotAvatar'
 import { GithubPullCard } from '../pulls/GithubPullCard'
@@ -53,7 +55,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
   const { colors } = useTheme()
   // a guest has no pull request viewer: no GitHub cards
   const guest = useIsGuest()
-  const { user } = useOrbit()
+  const { user, session } = useOrbit()
   const openProfile = useOpenProfile()
   // An integration's message shows the integration, not the member who set it up (its `author_id`).
   const author = authorName(message, handlers.nameOf)
@@ -139,10 +141,9 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           ) : card ? (
             <AgentCard card={card} messageId={message.id} />
           ) : null}
-          {!message.deleted && message.blocks?.some((block) => block.type === 'mcp_app') ? (
-            // An MCP App runs in a sandboxed frame of the web app; this app has none yet.
-            <Text className="text-[12px] leading-[16px] italic text-muted-foreground">This app opens in Orbit on the web or the desktop app.</Text>
-          ) : null}
+          {message.deleted
+            ? null
+            : message.blocks?.map((block) => (block.type === 'mcp_app' ? <McpAppCard key={block.view_id} viewId={block.view_id} title={block.title} link={messageLink(session.server, message)} /> : null))}
           {!message.deleted && isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversation_id} messageId={message.id} /> : null}
           {!message.deleted && question ? <ApprovalCard message={message} question={question} /> : null}
           {message.deleted || guest ? null : extractPullRefs(message.body).map((ref) => <GithubPullCard key={`${ref.owner}/${ref.repo}#${ref.number}`} pullRef={ref} />)}

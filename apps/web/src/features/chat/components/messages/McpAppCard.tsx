@@ -1,4 +1,5 @@
 import { callMcpAppTool, readMcpApp, type McpAppView } from '@orbit/api/mcpApps'
+import { BridgeError, createBridge, type Bridge } from '@orbit/api/mcpAppBridge'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { apiClient } from '@/api/client'
@@ -6,7 +7,6 @@ import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFoo
 import { Button } from '@/components/ui/button'
 import { useTheme } from '@/lib/themeContext'
 import { useChatContext } from '../../api/chatContext'
-import { BridgeError, createBridge, type Bridge } from '../../lib/mcpAppBridge'
 
 /** How long "Allow once" stays off after the question opens: a click the app timed cannot land on it. */
 const ALLOW_DELAY_MS = 600

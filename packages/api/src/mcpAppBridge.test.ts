@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { McpAppView } from '@orbit/api/mcpApps'
+import type { McpAppView } from './mcpApps'
 import { BridgeError, clampHeight, createBridge, MAX_HEIGHT, openableUrl, PROTOCOL_VERSION, readMessage, type BridgeHost } from './mcpAppBridge'
 
 const view: McpAppView = {
@@ -78,6 +78,11 @@ describe('the bridge', () => {
       },
     })
     expect(messages()).toHaveLength(1)
+    // the iPhone app says so
+    const phone = setup({ context: () => ({ theme: 'light', platform: 'mobile', touch: true, hover: false }) })
+    phone.fromApp({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: {} })
+    await phone.settle()
+    expect(phone.messages()[0]).toMatchObject({ result: { hostContext: { platform: 'mobile', deviceCapabilities: { touch: true, hover: false } } } })
     fromApp({ jsonrpc: '2.0', method: 'ui/notifications/initialized' })
     fromApp({ jsonrpc: '2.0', method: 'ui/notifications/initialized' })
     expect(messages().slice(1)).toEqual([
