@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 fast deploy: c7b6503, agent: Donna's DMs post only the text (no "On behalf of"); rollback SQL for 3 migrations; what's new (3 migration(s): 20261207115438_agent_workspace_model_access 20261207122823_agent_ask_choice 20261207132343_agent_relays)
+
+`deploy/fast-deploy.sh`, deploy id `20261207T135305Z-241997`, log `/root/ops/deploy/runs/20261207T135305Z-c7b6503/deploy.log`. `main` f21acbb → c7b6503 (78 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 8 changed (the 49 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:c7b6503` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 3 migration(s) in 101 ms (expected 3), schema now 20261207132343|154
+Switch: snapshot `01a250cb-33bf-7820-b3f2-9460b3e55e59` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-c7b6503.sqlite`; schema 20261207082007|151 → 20261207132343|154; sidecar code swapped (old: `/opt/orbit-agent.before-c7b6503`); down **26s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261207132343|154, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 117s; 3 image+smoke+sidecar dir 235s; 2+3 wall time (parallel) 235s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 28s; 7 smoke 6s; total 272s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback f21acbb
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261207132343_agent_relays.sqlite.sql scripts/rollback/20261207122823_agent_ask_choice.sqlite.sql scripts/rollback/20261207115438_agent_workspace_model_access.sqlite.sql newest first; install the f21acbb binary and its proxy copy; /opt/orbit-agent.before-c7b6503 back; start; vm-health.conf.before-c7b6503 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-f21acbb /usr/local/bin/orbit
+# Only for a data problem (work after 13:57 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-c7b6503.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 7, 2026 upgrade: batch-1207: Donna approval modes and "Always allow", MCP Apps in chat, Auth URL on the app host (2 migrations; Go)
 
 `main` from `8df0c6e0` (production Go `6cddef70` + docs; tag `pre-batch-1207`) to `f21acbbb` (standing approval; the user
