@@ -1,6 +1,9 @@
-# syntax=docker/dockerfile:1.7
+# Fork: the Go server image (first built in S2c, 2026-12-07; Dockerfile since the Go cutover, S10). Build:
+# orbit-deploy image <id> <commit> (git archive of the commit, --build-arg ORBIT_BUILD_REVISION=<full sha>, tag orbit:<sha>).
 ARG ORBIT_BUILD_REVISION=container
-FROM oven/bun:1.4.4-alpine AS web
+# The Orbit server image.
+# The web and Go stages run on the build machine; Go cross-compiles for TARGETARCH, so an arm64 image needs no arm host.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-alpine AS web
 WORKDIR /src
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/web/package.json apps/web/
@@ -13,56 +16,46 @@ COPY packages/api/ packages/api/
 COPY packages/editor/ packages/editor/
 COPY packages/database/ packages/database/
 COPY apps/web/ apps/web/
-# The catalog of the team agent's cards, shared with the sidecar (apps/agent).
+# Fork: the catalog of the team agent's cards, shared with the sidecar (apps/agent).
 COPY apps/agent/src/ui-catalog.ts apps/agent/src/
 WORKDIR /src/apps/web
 ARG ORBIT_BUILD_REVISION
 RUN ORBIT_BUILD_REVISION=${ORBIT_BUILD_REVISION} bun run build
 
-# cargo-chef builds the Rust dependencies in their own layer. That layer changes only when
-# Cargo.toml or Cargo.lock change, so the layer cache (BuildKit on the VM, GitHub Actions) keeps it between builds.
-FROM lukemathwalker/cargo-chef:0.1.78-rust-1.97.1-alpine3.23 AS chef
-# Four jobs also give rustc four LLVM threads for the big orbit-server crate. Without the cross-unit (thin local)
-# LTO the image build is about 20% faster. Peak memory on the 8 GiB build VM stays at about 6.3 GiB (2026-12-04).
-ENV CARGO_BUILD_JOBS=4 \
-    CARGO_PROFILE_RELEASE_LTO=off
-RUN apk add --no-cache musl-dev
+# The Go version of go.mod. The module download is its own layer: it changes only with go.mod and go.sum.
+FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine3.23 AS server
 WORKDIR /src
-
-FROM chef AS planner
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-COPY crates/ crates/
-COPY apps/server/ apps/server/
-RUN cargo chef prepare --recipe-path recipe.json
-
-FROM chef AS server
-COPY --from=planner /src/recipe.json recipe.json
-RUN cargo chef cook --locked --release -p orbit-server --recipe-path recipe.json
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-COPY crates/ crates/
-COPY apps/server/ apps/server/
+COPY go.mod go.sum ./
+COPY server/third_party/ server/third_party/
+RUN go mod download
+COPY server/ server/
+# The files that the Go packages outside server/ embed.
+COPY apps/server/migrations/ apps/server/migrations/
+COPY packages/api/embed.go packages/api/
+COPY packages/api/src/generated/openapi.json packages/api/src/generated/
+COPY apps/web/embed.go apps/web/embed_none.go apps/web/
 COPY --from=web /src/apps/web/dist/ apps/web/dist/
-ARG ORBIT_BUILD_REVISION
-RUN ORBIT_BUILD_REVISION=${ORBIT_BUILD_REVISION} \
-    cargo build --locked --release -p orbit-server \
-    && cp target/release/orbit /orbit
+# Fork: the version is main.version (0.1.0, as Cargo.toml); the revision must match the web build's orbit-build.json.
+ARG ORBIT_BUILD_REVISION TARGETOS TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webdist \
+      -ldflags "-s -w -X main.revision=$ORBIT_BUILD_REVISION" -o /orbit ./server/cmd/orbit
 
 FROM alpine:3.23
 RUN apk add --no-cache bash ca-certificates tzdata postgresql-client sqlite \
     && mkdir -p /var/lib/orbit /var/backups/orbit \
     && chown -R 65532:65532 /var/lib/orbit /var/backups/orbit
 COPY --from=server /orbit /orbit
-# The image trusts forwarding headers from every address: it expects to run behind a proxy that is the only
-# way in. Publish port 8080 directly, or share the network with untrusted containers, and clients can fake
-# their IP address and https. Then set ORBIT_TRUSTED_PROXIES to the proxy network.
+# No ORBIT_TRUSTED_PROXIES default: production refuses to start until it lists the reverse proxy addresses.
+# The HEALTHCHECK works without it: the health probes answer over plain HTTP.
 ENV ORBIT_ENV=production \
     ORBIT_BIND=0.0.0.0 \
-    ORBIT_TRUSTED_PROXIES=0.0.0.0/0,::/0 \
     ORBIT_DATABASE_PATH=/var/lib/orbit/orbit.sqlite \
     ORBIT_ATTACHMENTS_PATH=/var/lib/orbit/attachments \
     ORBIT_BACKUPS_PATH=/var/backups/orbit
 USER 65532:65532
 VOLUME ["/var/lib/orbit", "/var/backups/orbit"]
+# Fork: no 2525, the fork's server has no mail (SMTP listener off).
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=10 CMD ["/orbit", "healthcheck"]
 ENTRYPOINT ["/orbit"]

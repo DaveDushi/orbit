@@ -6,6 +6,9 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-07
+- Pictures in chat: open one and use the arrow keys (or Previous/Next, or a swipe) to go through all pictures of the conversation; the bar shows "3 / 12". The iPhone app gets this with its next update.
+
 ## 2026-12-06
 - iPhone: "Sign in with Orbit" for workspace apps now works from the phone (sign in with password and 2FA; passkeys only on the computer).
 - Support email can send replies through Cloudflare Email Service: in a support project's settings, the Support email card has a "Cloudflare Email Service" button that fills in the reply server.
@@ -45,7 +48,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 
 ## 2026-11-22
 - Projects can have their own icon: in Project settings → General, use **Upload icon** to pick a picture (PNG, JPEG or WebP, cropped to a square). It shows in place of the color dot in the sidebar, on tasks, in pickers, filters and the docs sidebar. **Remove** brings the color back. In the iPhone app, icons come with its next update.
-
-## 2026-11-21
-- On a phone, dialogs (for example New channel or Report) now open at the bottom of the screen and move up above the keyboard while you type, so the fields and buttons stay in view. A long dialog scrolls, and its buttons stay at the bottom.
-- Fix: a click on the small (i) icon beside a field name shows its tip and no longer jumps into the field.
