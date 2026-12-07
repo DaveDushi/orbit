@@ -141,7 +141,7 @@ func (s *Side) headers(recorded map[string]string) (http.Header, error) {
 func (s *Side) do(step Step) *Observation {
 	switch step.Kind {
 	case KindHTTP:
-		return s.doHTTP(step)
+		return s.doHTTPUntil(step)
 	case KindWSOpen:
 		return s.openWS(step)
 	case KindWSSend:

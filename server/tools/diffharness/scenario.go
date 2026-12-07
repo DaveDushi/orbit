@@ -50,6 +50,8 @@ type Step struct {
 	// Want is what the recording saw: the response of an `http` step, the frame of a `ws_recv` step, the
 	// handshake status of a `ws_open` step. Replay learns changed values from it; it is not an assertion.
 	Want *Recorded `json:"want,omitempty"`
+	// Until repeats an `http` step while a value of its JSON answer is still a passing state (S5, zz_s5.go).
+	Until *Until `json:"until,omitempty"`
 }
 
 // Payload is a body or a frame: JSON, other text, or binary (base64 in the file).
