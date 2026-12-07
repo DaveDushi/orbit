@@ -606,6 +606,101 @@ to the outside. Answers:
 - A role change of a member applies at the next call. A changed app key makes the credential unreadable: the test
   and the calls say so, and an admin enters it again.
 
+#### I9. MCP Apps (`io.modelcontextprotocol/ui`)
+
+Status: built on branch `mcp-apps-host` (Rust, 2026-12-07), ported to the Go server on `mcp-apps-host-go`. Spec:
+MCP Apps **2026-01-26** (stable;
+[SEP-1865](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp),
+[ext-apps](https://github.com/modelcontextprotocol/ext-apps)). Code: `server/internal/agent/mcp_apps.go` (+ hooks in
+`integrations.go`, `outbound.go`, `scope.go`), `server/internal/chat/fork_mcp_app.go` (block, `CanReadMessage`),
+`apps/web/src/features/chat/lib/mcpAppBridge.ts`, `apps/web/src/features/chat/components/messages/McpAppCard.tsx`,
+migration `20261207082007_agent_mcp_apps`, demo `scripts/mcp-apps-demo/`.
+
+```
+Donna ──/agent-tools/call──► Orbit ──tools/call──► MCP server        (as before)
+                              └─ tool has _meta.ui.resourceUri: resources/read ──► check, store, post `mcp_app` block
+browser: McpAppCard ── GET …/mcp-apps/{view} (details) + <iframe sandbox="allow-scripts" src=…/frame>
+app ⇄ host: JSON-RPC over postMessage (mcpAppBridge) ── tools/call ──► POST …/mcp-apps/{view}/call ──► Orbit ──► server
+```
+
+- **Negotiation.** Every MCP `initialize` offers `capabilities.extensions["io.modelcontextprotocol/ui"] =
+  { mimeTypes: ["text/html;profile=mcp-app"] }` (what the SDK's `getUiCapability` reads). A server that does not know
+  it ignores it. The tool snapshot keeps `_meta.ui.resourceUri` (and the deprecated flat `ui/resourceUri`) and
+  `visibility`; admins see "App" / "App only" on such tools and press **Test** again to read them for old snapshots.
+- **Visibility.** A tool without `model` is not in the agent's tools and its calls are refused; a tool without `app`
+  is refused to apps. Apps call only tools of their own integration, and only tools an admin turned on.
+- **Showing.** After a successful agent call (not inside a job's script) of a tool with an app, Orbit reads the
+  resource with the same credential, checks it (the content item of that `ui://` URI, the MCP App MIME type, text or
+  base64, UTF-8, at most 2 MiB) and keeps it once per workspace and hash (`agent_mcp_app_resources`), with one view
+  per call (`agent_mcp_app_views`: tool, input, result up to 256 KiB, checked metadata). Then it posts a message as the
+  run's agent in the run's thread: body `**<tool title>** · <integration>` (server text without `<>*_\`[]~|#`, so it
+  cannot mention or link), block `{"type":"mcp_app","view_id":…,"title":…}`. At most 5 apps per thread in 10 minutes.
+  Any failure is logged and costs only the app, never the result.
+- **Block.** `mcp_app` is a `MessageBlock`; webhooks and the sidecar cannot post it (`POSTABLE_TYPES`,
+  `parse_agent_blocks`). Web shows it under the text; mobile shows "This app opens in Orbit on the web or the desktop
+  app" (the frame needs the cookie; a WebView with a bearer token is open work).
+- **Who.** Every route needs a person's session (agent sessions: `scope::DENIED` has `mcp-apps`, and the handler
+  refuses them), a membership that is not a guest, and `Store.CanReadMessage` on the view's message (not
+  deleted, a conversation the caller reads). Anything else is the same 404 as an unknown view.
+
+**Origin isolation (deviation from the spec's letter, stricter).** The spec wants a frame with `allow-scripts
+allow-same-origin` on an origin other than the host's (2026-01-26: through a double-iframe sandbox proxy; the draft of
+2026-11-04 makes the proxy optional and allows one frame whose document "MUST be served by a server the Host
+controls" with the CSP as HTTP headers). Orbit has one public origin and production sits behind a login gateway, so a
+second origin is not free. Orbit therefore serves the document itself (the draft's "single sandboxed iframe" with
+HTTP headers) and gives it an **opaque origin**: the frame has `sandbox="allow-scripts"` without `allow-same-origin`,
+and the document's own CSP ends in `sandbox allow-scripts`, which holds even when the frame URL is opened as a page.
+So the app cannot read Orbit's cookies (HttpOnly anyway), storage, DOM or API answers. Cost: apps that need
+`localStorage`, cookies or `allow-same-origin` fail their feature checks (the spec tells apps to feature-detect). A
+separate cookieless app origin (`ORBIT_MCP_APPS_ORIGIN`) with `allow-same-origin` is the follow-up if such apps matter.
+
+**Grilling.**
+
+- *XSS on Orbit.* App HTML is never put into an Orbit page (no `srcdoc`, no `innerHTML`): the frame loads
+  `…/frame`, whose answer is `text/html` with its own CSP. Titles are plain text in React.
+- *CSP.* `default-src 'none'`; `script-src`/`style-src 'unsafe-inline'` + `resourceDomains`; `img-src`/`media-src
+  data: blob:` + them; `font-src data:` + them; `connect-src` = `connectDomains` (https, wss) or `'none'`; `frame-src`
+  = `frameDomains` or `'none'`; `base-uri` = `baseUriDomains` or `'none'`; `object-src 'none'`; `form-action 'none'`;
+  `frame-ancestors <ORBIT_PUBLIC_ORIGIN>`; `sandbox allow-scripts`. No `'self'` anywhere (it would be Orbit's origin).
+  A declared source must be `scheme://host[:port]` (host letters, digits, `-`, `.`, at least one dot, maybe `*.`):
+  keywords, `*`, `data:`, paths, quotes and `;` are dropped, so a server cannot add a directive. A source that names
+  Orbit's host or a host below it (the app and MCP hosts often are), or a wildcard at, above or below it, is dropped
+  when the policy is built (the Go test found `*.<orbit host>` kept by the first rule).
+- *Clickjacking.* Only Orbit may frame the app (`frame-ancestors`). The approval dialog is Orbit's own DOM outside the
+  frame; its **Allow once** button is off for 0.6 s after it opens, so a click the app timed cannot land on it, and
+  only one question is open at a time.
+- *postMessage.* The app's origin is `"null"`, so the origin of a message proves nothing: the bridge reads only
+  messages whose `source` is the frame's window, checks JSON-RPC 2.0 shape (id string/number, method ≤ 100 chars,
+  params object) and drops the rest unread. The frame's window stays the same object after a navigation, so the card
+  counts the frame's `load` events and stops the bridge (and hides the frame) at the second one: a document the app
+  navigated to never gets Orbit's messages. Orbit sends nothing before `ui/notifications/initialized` (spec), then the
+  input and result once. Messages to the frame use target `*` (an opaque origin has no other name); they carry only
+  that view's input and results.
+- *What the app can ask.* `ui/initialize`, `tools/call`, `ui/open-link` (http/https only, `noopener,noreferrer`),
+  `ui/request-display-mode` (stays `inline`), `ping`, notifications `size-changed` (height 48–720 px), `initialized`,
+  `notifications/message` (ignored). Not offered, answered "method not found": `ui/message`,
+  `ui/update-model-context`, `resources/read`, sampling.
+- *Tool calls and approvals.* `POST …/call` has the rules of the agent's call: the caller's role is in the
+  integration's roles, the integration is still ticked for the agent that showed the app, the tool is turned on and
+  visible to apps, arguments ≤ 64 KiB. A write (no `readOnlyHint`) goes through `integrations::approve` with the
+  **caller** as the one who approves, bound to the view's thread, the integration, the tool and the hash of the
+  arguments, so the approval rules (a yes in the thread, and later modes on `agent-approval-modes-go`) apply to
+  apps unchanged. Orbit's dialog is the other way to say yes: the second call carries `approval_id`, and one `UPDATE …
+  WHERE` (same user, thread, integration, tool, hash, unused, not expired) uses it up, so it runs once. It runs in an
+  `ImmediateTransaction`, the lock `Approve` takes, so a click and a thread "yes" cannot both use one approval. The app never
+  holds an approval id: the web app adds it only after its dialog. The cookie route refuses writes from the frame
+  anyway (its `Origin` is `null`, the origin policy refuses it) and the frame's CSP has no Orbit in `connect-src`.
+- *Audit.* `agent_integration.call` with the caller as actor and `source: "mcp_app"`, `view_id`, the tool, whether it
+  was approved and the approval id; never arguments.
+- *SSRF.* Orbit fetches nothing new: `resources/read` goes to the integration's own URL through the same outbound
+  client (public https only, `ORBIT_AGENT_INTEGRATION_TEST_HOSTS` for local tests). The `ui://` URI is only a name
+  sent to that server. URLs inside the HTML are loaded by the browser, under the CSP.
+- *Size.* HTML 2 MiB (4 MiB answer with base64), result 256 KiB, arguments 64 KiB, 20 domains per list, 5 apps per
+  thread in 10 minutes. App HTML is stored once per hash.
+- *Data left behind.* Views go with their integration, conversation, message or workspace (FK cascades). Resources stay
+  until the workspace goes (no clean-up of unused hashes yet).
+
+
 ## Jobs
 
 Production, 2026-11-17: an import of 2,262 customers into Shopify asked for a "yes" for each GraphQL request of 100

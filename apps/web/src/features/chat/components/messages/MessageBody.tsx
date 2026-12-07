@@ -13,6 +13,7 @@ import { decodeMentions } from '../../lib/mentionTokens'
 import { AgentCard } from './AgentCard'
 import { EgressCard } from './EgressCard'
 import { LinkEmbed } from './LinkEmbed'
+import { McpAppCard } from './McpAppCard'
 import { MessageBlocks } from './MessageBlocks'
 import { extractLinkUrls, isJumboEmoji, isLongMessage, standaloneLinkUrls } from './messageText'
 import { useChatPeople } from './people'
@@ -59,8 +60,8 @@ export function MessageBody({ message }: { message: Message }) {
   }
 
   // An integration's layout blocks replace its text; the text is their plain form for previews and search. The team
-  // agent's card comes under its text instead.
-  const layout = message.blocks?.filter((block) => block.type !== 'ui') ?? []
+  // agent's card and an MCP App come under its text instead.
+  const layout = message.blocks?.filter((block) => block.type !== 'ui' && block.type !== 'mcp_app') ?? []
   if (layout.length > 0) {
     return (
       <div data-slot="message-body" className="min-w-0">
@@ -69,8 +70,10 @@ export function MessageBody({ message }: { message: Message }) {
     )
   }
   const card = agentCardOf(message.blocks)
+  const apps = message.blocks?.flatMap((block) => (block.type === 'mcp_app' ? [block] : [])) ?? []
 
-  const text = decodeMentions(message.body, people.members, people.channels)
+  // An MCP App's card names its app and integration itself: its text is for previews, search and the iPhone app.
+  const text = apps.length > 0 ? '' : decodeMentions(message.body, people.members, people.channels)
   const origin = window.location.origin
   const linkBody = linkTaskIds(message.body, taskKeys, origin)
   const standalone = standaloneLinkUrls(linkBody)
@@ -149,9 +152,12 @@ export function MessageBody({ message }: { message: Message }) {
       ) : card ? (
         <AgentCard card={card} messageId={message.id} />
       ) : null}
+      {apps.map((app) => (
+        <McpAppCard key={app.view_id} viewId={app.view_id} title={app.title} />
+      ))}
       {isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversationId} messageId={message.id} /> : null}
       <Attachments attachments={message.attachments} hasTextContent={text !== ''} previews />
-      <LinkCards body={linkBody} />
+      {apps.length > 0 ? null : <LinkCards body={linkBody} />}
     </div>
   )
 }

@@ -99012,6 +99012,31 @@
                 "minimum": 0
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "An MCP App that an integration's tool showed in a team agent's run (`agent::mcp_apps`): the\nweb app loads it in a sandboxed frame. Only Orbit posts it; a payload or the agent cannot.",
+            "required": [
+              "view_id",
+              "title",
+              "type"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The tool's title or name."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "mcp_app"
+                ]
+              },
+              "view_id": {
+                "type": "string",
+                "description": "The app's view: `GET /api/v1/workspaces/{id}/mcp-apps/{view_id}`."
+              }
+            }
           }
         ]
       },

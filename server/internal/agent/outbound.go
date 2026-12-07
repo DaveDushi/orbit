@@ -38,8 +38,10 @@ const (
 	// maxMCPListBytes: an MCP server's tools/list (many tools with large schemas).
 	maxMCPListBytes = 16 * 1024 * 1024
 	// maxMCPCallBytes: an MCP tools/call (a generated image or video can come back as base64).
-	maxMCPCallBytes    = 32 * 1024 * 1024
-	mcpProtocolVersion = "2025-06-18"
+	maxMCPCallBytes = 32 * 1024 * 1024
+	// maxMCPResourceBytes: an MCP resources/read of an app's HTML (mcp_apps.go): its limit, base64 and JSON around it.
+	maxMCPResourceBytes = 4 * 1024 * 1024
+	mcpProtocolVersion  = "2025-06-18"
 	// cargoVersion is the Rust fork's CARGO_PKG_VERSION, in the user agent and the MCP client info.
 	cargoVersion = "0.1.0"
 )
@@ -649,7 +651,8 @@ func (o *Outbound) GetBytes(ctx context.Context, target *url.URL, max int) (int,
 
 func mcpInitialize() map[string]any {
 	return map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
-		"protocolVersion": mcpProtocolVersion, "capabilities": map[string]any{},
+		// MCP Apps: a server may link its tools to ui:// apps, which chat shows (mcp_apps.go).
+		"protocolVersion": mcpProtocolVersion, "capabilities": mcpClientCapabilities(),
 		"clientInfo": map[string]any{"name": "orbit-agent", "version": cargoVersion}}}
 }
 
@@ -726,6 +729,16 @@ func (o *Outbound) MCPCall(ctx context.Context, target *url.URL, credential *Cre
 	}
 	defer session.close(ctx)
 	return session.request(ctx, 2, "tools/call", map[string]any{"name": tool, "arguments": arguments}, maxMCPCallBytes)
+}
+
+// MCPReadResource is one resources/read on an MCP server (an app's ui:// HTML); the result as the server sent it.
+func (o *Outbound) MCPReadResource(ctx context.Context, target *url.URL, credential *Credential, uri string) (any, error) {
+	session, err := o.mcpOpen(ctx, target, credential)
+	if err != nil {
+		return nil, err
+	}
+	defer session.close(ctx)
+	return session.request(ctx, 2, "resources/read", map[string]any{"uri": uri}, maxMCPResourceBytes)
 }
 
 type mcpSession struct {

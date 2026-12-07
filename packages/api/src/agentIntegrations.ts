@@ -18,6 +18,10 @@ export interface AgentIntegrationTool {
   read_only: boolean
   /** The agent may use it. */
   enabled: boolean
+  /** It shows an MCP App in chat (`_meta.ui.resourceUri`). */
+  app?: boolean
+  /** Only its app may call it (`_meta.ui.visibility`): the agent never sees it. */
+  app_only?: boolean
 }
 
 export interface AgentIntegration {

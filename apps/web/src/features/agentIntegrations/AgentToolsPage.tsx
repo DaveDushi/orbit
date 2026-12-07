@@ -418,7 +418,7 @@ function IntegrationDetails({ integration }: { integration: AgentIntegration }) 
     {filtering && shown.length === 0 ? <SettingsRow className="text-muted-foreground">No tools match “{filter.trim()}”.</SettingsRow> : null}
     {shown.map((tool) => <SettingsRow className="flex-nowrap" key={tool.name}>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-medium text-foreground"><code>{tool.name}</code>{tool.read_only ? <Badge variant="secondary">Read-only</Badge> : <Badge variant="outline">Needs approval</Badge>}</span>
+        <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-medium text-foreground"><code>{tool.name}</code>{tool.read_only ? <Badge variant="secondary">Read-only</Badge> : <Badge variant="outline">Needs approval</Badge>}{tool.app_only ? <Badge variant="secondary">App only</Badge> : tool.app ? <Badge variant="secondary">App</Badge> : null}</span>
         {tool.description ? <span className="line-clamp-2 text-xs text-muted-foreground/70">{tool.description}</span> : null}
       </div>
       <Switch aria-label={`Allow ${tool.name}`} checked={tool.enabled} disabled={update.isPending} onCheckedChange={(on) => save({ enabled_tools: toggled(enabled, tool.name, on) })} />

@@ -136,6 +136,10 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           ) : card ? (
             <AgentCard card={card} messageId={message.id} />
           ) : null}
+          {!message.deleted && message.blocks?.some((block) => block.type === 'mcp_app') ? (
+            // An MCP App runs in a sandboxed frame of the web app; this app has none yet.
+            <Text className="text-[12px] leading-[16px] italic text-muted-foreground">This app opens in Orbit on the web or the desktop app.</Text>
+          ) : null}
           {!message.deleted && isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversation_id} messageId={message.id} /> : null}
           {message.deleted || guest ? null : extractPullRefs(message.body).map((ref) => <GithubPullCard key={`${ref.owner}/${ref.repo}#${ref.number}`} pullRef={ref} />)}
           {message.sticker ? <Sticker url={message.sticker.url} name={message.sticker.name} /> : message.sticker_id && !message.deleted ? <Text className="text-[12px] text-muted-foreground">Sticker was deleted</Text> : null}
