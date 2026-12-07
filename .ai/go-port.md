@@ -188,6 +188,7 @@ Run Rust against Rust first (`--b-bin` = Rust) so a scenario is known clean.
 | Rust commit on `main` | Go side |
 |---|---|
 | `50980a4aa` S0 schema bridge (Rust: GitHub notices write `github_actor_login`, blob reconcile counts `mail_*`) | merged into go-port; Go already writes `github_actor_login` and counts `mail_*`; fork blob tables added in S1b. Ledger: done. |
+| `779ea755a` chat: a lone token mark in Slack-style webhook text no longer repeats the text before it (a port of upstream's Go fix) | Go already has it (`chat/blocks.go` `restoreTokens`, from upstream); `main` merged into go-port 2026-12-07. Ledger: done. |
 
 ## S1b results (2026-12-06)
 
@@ -724,6 +725,31 @@ Round-3 results (details in the area notes, "Round 3"):
    Go-only CLI `attachments forget-bucket` / `version`, LibreOffice PDF bytes.
 5. Web e2e is red on our current code on both servers (26–27 failures): a web task, not a port blocker.
 6. The user's yes (checkpoint 2026-12-20).
+
+## Soak (S10, from 2026-12-07)
+
+**Decision (user, 2026-12-07):** start the soak now; switch only when BOTH (a) the soak is clean and (b) upstream has
+released Go (a tag after v0.5.1 that holds the Go server) or has shown no Go trouble by 2026-12-20. The switch itself
+follows the "Cutover runbook" below and needs the user's yes.
+
+- **Nightly run:** `/root/ops/go-port/soak/nightly.sh` (root), cron `/etc/cron.d/go-port-soak` `30 2 * * *`, log
+  `/var/log/go-port-soak.log`. Scripts in `/root/ops/go-port/soak/`: `nightly.sh`, `sweep.py` (signed-in GET sweep
+  Rust vs Go), `add_session.py`, `README.md` (what one run does). Results `/root/ops/go-port/soak/results/<date>.md`
+  (+ `<date>-logs/`), kept 14 days; one paragraph per night into the Jean inbox, marked CLEAN, PROBLEM or SKIPPED.
+- **One run:** skip if a deploy holds `orbit-deploy` or < 12 GB free; build web + Go (web embedded, revision = go-port
+  head) from a `git archive` of `go-port`; fresh production copy (mode 600, `/var/tmp/go-soak/<date>/`); Go
+  `config check` with `/etc/orbit/orbit.env`; inside `unshare -n`: Go in production mode (ready), Rust (production's
+  `/usr/local/bin/orbit`) vs Go: `diffh routes`, the sweep (every GET whose ids can be filled from the copy: workspace,
+  project, task, page, database, conversation), the weekly integrity job on Go, 0 migrations; shred the copy.
+- No existing fork scenario runs on a production copy (each needs its own seeded base with fixed ids): the sweep is
+  the replay part. The scenario suites stay a merge-time check (see "Merge round 2/3").
+- **Keep go-port in step with main:** every Rust server commit on `main` must be ported to go-port (rule 3); the
+  nightly run reports PROBLEM with the commit list while `scripts/go-port-ledger` shows open commits. After porting
+  one: `scripts/go-port-ledger done <sha>` and a row in "Ported twice".
+
+| Date | Result | Notes |
+|---|---|---|
+| 2026-12-07 | (first run pending: a deploy held the lock) | |
 
 ## Cutover runbook (S10; written by S2c, 2026-12-07)
 
