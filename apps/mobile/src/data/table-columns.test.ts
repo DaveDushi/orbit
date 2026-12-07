@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { columnWidths, isToken, textWidth } from './table-columns'
+import { columnWidths, isToken, sideScroll, textWidth } from './table-columns'
 
 const sizes = { header: 12, cell: 14, padding: 20 }
 
@@ -62,4 +62,13 @@ test('capitals measure wider than lower case, and only one-word cells are tokens
   expect(isToken(12.5)).toBe(true)
   expect(isToken('two words')).toBe(false)
   expect(isToken('x'.repeat(33))).toBe(false)
+})
+
+test('a table is wide and shows the fade only while columns are off screen', () => {
+  expect(sideScroll(600, 300, 0)).toEqual({ wide: true, more: true })
+  // scrolled to the end (iOS can report a fraction short of it)
+  expect(sideScroll(600, 300, 299.5)).toEqual({ wide: true, more: false })
+  // a table that fits, also after rounding, or before the view is measured
+  expect(sideScroll(300.5, 300, 0)).toEqual({ wide: false, more: false })
+  expect(sideScroll(600, 0, 0)).toEqual({ wide: false, more: false })
 })

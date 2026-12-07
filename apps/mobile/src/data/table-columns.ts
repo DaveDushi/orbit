@@ -58,3 +58,11 @@ export function columnWidths(headers: readonly string[], rows: readonly (readonl
   const round = available > 0 ? Math.floor : Math.ceil
   return columns.map((column) => round(column.width - (column.width - column.least) * cut))
 }
+
+/**
+ * A sideways-scrolling table: `wide` when its content (`content` px) does not fit the `view`, `more` while columns
+ * are still off screen to the right at scroll `offset`. A 1px rounding difference is not "wide".
+ */
+export function sideScroll(content: number, view: number, offset: number): { wide: boolean; more: boolean } {
+  return { wide: view > 0 && content - view > 1, more: view > 0 && content - view - offset > 1 }
+}
