@@ -254,8 +254,12 @@ func updatedFields(update *TaskUpdate, before, after *TaskRecord) map[string]any
 	if before.Priority != after.Priority {
 		changes["priority"] = fromTo(before.Priority, after.Priority)
 	}
-	if !slices.Equal(before.AssigneeIDs, after.AssigneeIDs) {
-		changes["assignees"] = moved(before.AssigneeIDs, after.AssigneeIDs)
+	// Fork: the assignees the person set: a label rule's own event names the ones it added.
+	if requested := update.Changes.AssigneeIDs; requested != nil {
+		if diff := moved(before.AssigneeIDs, *requested); len(diff["added"].([]id.ID)) > 0 ||
+			len(diff["removed"].([]id.ID)) > 0 {
+			changes["assignees"] = diff
+		}
 	}
 	if !slices.Equal(before.LabelIDs, after.LabelIDs) {
 		changes["labels"] = moved(before.LabelIDs, after.LabelIDs)
