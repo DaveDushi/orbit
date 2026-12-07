@@ -299,6 +299,85 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 upgrade: batch-1207: Donna approval modes and "Always allow", MCP Apps in chat, Auth URL on the app host (2 migrations; Go)
+
+`main` from `8df0c6e0` (production Go `6cddef70` + docs; tag `pre-batch-1207`) to `f21acbbb` (standing approval; the user
+also said yes on 2026-12-07 that these migrations end the quick Rust rollback; coordinator Jean a249c63d). Merges `--no-ff`:
+`iphone-app-signin-loop` (`27a73fd0`; Apps settings and OIDC discovery give the Auth URL on `ORBIT_PUBLIC_APP_URL`) as
+`895812f9`; `agent-approval-modes-go` (`5d05c682`; modes "Ask for everything" / "Ask only for risky actions", "Always allow"
+rules, `GET/PUT …/agent/approvals`, rules routes, audit `agent_approval.*`, agent sessions may not post/edit/forward chat
+messages; web, iPhone, sidecar text; migration `20261207081621`) as `785a6667`; `mcp-apps-host-go` (`c1c167b2`; MCP Apps
+`ui://` in chat, frame route with its own CSP, app call route; migration `20261207082007`) as `b2bbf8d6`, 2 conflicts
+resolved: `integrations.go` (keep `toolAction.policy` + `actionOf(…, by)`), web `MessageBody.tsx` (approval card and app
+cards both); and the overlap: an app's write now goes through `Approve` with the action's policy (the caller's mode and
+rules; the `approval_required` answer carries `always_allow`/`risky`), with a new step in `mcp_apps_flow_test.go` (the rule
+lets the next app call run; another member is still asked). What's new 2026-12-07: 3 lines (approvals, apps in chat, Auth
+URL) as `f21acbbb`. Sidecar: `src` only (package files unchanged).
+
+Checks on the merged main: `go build ./server/...`, `go vet` clean, `gofmt -l server` empty; `go test ./server/...` SQLite
+82 packages ok / 0 failed; Postgres 79 ok + 3 failed only on lost connections (the `orbit-dev-pg` container restarted at
+12:45, "recovery mode"), the 3 (`chat`, `databases`, `importpeople`) rerun alone: ok, so 82/82 (3 `orbit_test_*` of the run
+dropped). Web `tsc -b` clean, web build ok, web tests 1870 pass / 4 fail under load (`PullOverlay`, `PullListPage`,
+`TaskTextFields`; alone 60/60 pass). Mobile `tsc` clean, 416 pass / 0 fail. `packages/api` tsc + 85 pass / 0 fail.
+`apps/agent` typecheck clean, 171 tests: 130 pass / 1 fail / 40 skipped (the prompt test timed out at 27.9 s under load;
+alone pass in 24.9 s). Browser on a test instance of the merged binary (`orbit:f21acbb`'s `/orbit`, development mode, mock
+model): `scripts/mcp-apps-demo/e2e.mjs` 26/26 checks in 2 runs (3 earlier runs during the test load hung the page before
+the app card came live; not seen at normal load, see note); approval scripts (`/tmp/aam/shots-go{1,2}.mjs` copies): Always
+allow → `agent_approval.rule_created` + `auto_allowed`, mode `risky_only` runs a routine without a question and still asks
+for a delete (no Always allow offered). Logs: `/root/ops/batch-1207/`, e2e `/root/ops/batch-1207/e2e/`.
+
+Deploy id `20261207T122934Z-174284` (keep-alive loop). `orbit:f21acbb` (image id
+`sha256:12fc44a9fcfa1fee46951a0bfe6abeeb103004ed1f068d7eeece8c4a7cdbf084`, label = the full commit, ~3 min, 191 MB).
+`deploy/smoke.sh` PASS. Hot dry run on a production copy inside `unshare -n` (`dryrun.sh`): 2 migrations applied, binary
+start + both 0.15 s (sqlite3 CLI alone: 0.053 s + 0.023 s), other tables' counts and old checksums unchanged, integrity ok,
+0 FK rows, the new binary serves; rollback rehearsal with a row in each new table and column: `orbit-6cddef7` refuses the
+migrated copy (exit 1), `rollback-schema.sql` (`.bail on`) 0.25 s, schema = source, counts unchanged, `6cddef7` migrates 0
+and serves; a second rollback run fails at once and changes nothing; the new binary migrates again to the same schema.
+
+Switch (`/root/ops/batch-1207/switch.sh f21acbb`): stop 13:10:03 UTC; snapshot `01a250a0-2c5c-713f-9620-b7112688d4f1` with
+`orbit-6cddef7`, verified, `backup-rehearsal.sh` passed; plain copy `/var/backups/orbit/pre-migration/orbit-before-f21acbb.sqlite`
+(quick_check ok); stopped dry run on it as above (DRY RUN COMPLETE); config check; sidecar data
+`/var/backups/orbit-agent/orbit-agent-before-f21acbb.tgz`, old code `/opt/orbit-agent.before-f21acbb`, new code dir
+(`npm ci --omit=dev`, prepared before the window) in; `migrate run` 13:10:57: applied 2, schema 20261207082007 (151); ready
+13:10:58 (**55 s down**). Egress proxy: new copy, active. `vm-health.conf`: `PROD_TAG=f21acbb`, `ROLLBACK_TAG=6cddef7`,
+`ROLLBACK_BACKUP=01a250a0-…`.
+
+Verified: `orbit`, `orbit-agent`, sandbox egress, `jean-bridge` active, 0 restarts; `/orbit-build.json` revision `f21acbbb…` =
+`main`; installed binary = proxy copy = the image's `/orbit`; journal `iPhone push (APNs) is on`, `orbit listening`, 0
+WARN/ERROR lines after the start. Sidecar `/health` `{"ok":true,"mock":false,"sandbox":true}`, 0 error lines. `jean-bridge`:
+4 `orbit wait failed` lines only inside the down window (13:10:04–13:10:49). **Signed in as David Dusi** (temporary session
+rows live, socat TLS hop, read-only `ui-check.ts`, every API write aborted (1 blocked: a `tasks/query` read)): home,
+`auth/me` 200; Settings → Agentic → You: Approvals card with both modes ("Ask for everything" on), "Always asks" (8),
+"Your Always allow rules" (none), `GET …/agent/approvals` 200; Settings → Apps → Product Development: Auth URL row =
+`https://orbit-app.easytomanage.com/oauth/authorize`; a channel renders; 0 API 5xx; logout 204 (both sessions revoked; the
+first run's selector was wrong, rerun with a new session); token, pem and socat removed. Screenshots:
+`/root/.local/share/com.jean.desktop/pasted-images/batch-1207/`. `vm-health`: disk FAIL (88 %, 9.7 GiB free), known
+`r2-backup` FAIL, `script-login` = temporary deploy sessions (revoked), nginx WARN 25 lines / 0 5xx, `git-owner` (chowned).
+
+Note: MCP Apps e2e: under heavy VM load (Go + web tests at once) the thread page hung (main thread busy, no iframe yet) in 3
+runs when it was open before the app message came live; 3 runs at lower load passed 26/26. No MCP App integration exists on
+production. Watch for it if people report a frozen thread with an app card.
+
+Rollback, Go to Go (back to `6cddef7`; rehearsed on a production copy): the schema step drops the 2 migrations' tables and
+columns (approval modes, Always allow rules, the rule offers on open questions, MCP App views) and their `schema_migrations`
+rows; messages with an `mcp_app` block stay.
+
+```sh
+sudo bash /root/ops/batch-1207/rollback.sh f21acbb
+# = stop orbit-agent orbit; copy the DB to /var/backups/orbit/pre-migration/orbit-at-rollback-f21acbb.sqlite;
+#   cat /root/ops/batch-1207/rollback-schema.sql | sudo -u orbit sqlite3 /var/lib/orbit/orbit.sqlite (.bail on; schema back
+#   to 20261206185312, 149); install the 6cddef7 binary and its proxy copy; sidecar code from /opt/orbit-agent.before-f21acbb;
+#   start orbit, orbit-agent; restart orbit-sandbox-egress; vm-health.conf.before-f21acbb back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-6cddef7 /usr/local/bin/orbit
+# Only for a data problem (work after 13:10 UTC is lost), Orbit stopped: copy
+#   /var/backups/orbit/pre-migration/orbit-before-f21acbb.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode as before;
+#   remove -wal and -shm), then install orbit-6cddef7 as above.
+```
+
+Rollback to Rust (`b171c16`) is no longer quick: Rust does not know these 2 migrations. It needs the manual database step
+first (the Go-to-Go rollback above, or at least `rollback-schema.sql` with Orbit stopped, so the schema is 20261206185312
+again), and then `/root/ops/go-cutover/rollback.sh 6cddef7` (Rust binary, job-kind guard). The user accepted this on 2026-12-07.
+
 ### December 7, 2026 iPhone build 25: who can use each agent, image viewer swipe and "3 / 12" (TestFlight internal; server Go 6cddef7)
 
 Built from `main` at `b02329d0` (= production `6cddef70`, the Go server, plus its record commit, docs only) after the Go
@@ -381,7 +460,9 @@ listed the R2 bucket and made no snapshot (daily schedule, last snapshot 11:25 =
 (second temporary session, logout 204) 200, 16 snapshots, all `location: s3`. notion.cleanup succeeded. Not seen yet: the
 first snapshot Go writes (due ~2026-12-08 11:25) and the weekly integrity check on production (14:08 today; the S4c FTS fix).
 
-Rollback to Rust `b171c16` (no schema step: Go applied no migration; data written by Go stays valid):
+Rollback to Rust `b171c16` (no schema step: Go applied no migration; data written by Go stays valid). **Since batch-1207
+(2026-12-07 13:10 UTC, 2 migrations) this needs the manual database step of batch-1207 first (its `rollback-schema.sql`, see
+there).**
 
 ```sh
 sudo bash /root/ops/go-cutover/rollback.sh 6cddef7
