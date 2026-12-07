@@ -94,7 +94,9 @@ type Approves struct {
 	ID string
 }
 
-func approvesIntegration(integrationID string) Approves { return Approves{"integration", integrationID} }
+func approvesIntegration(integrationID string) Approves {
+	return Approves{"integration", integrationID}
+}
 
 // ApprovesDrive, ApprovesScheduled and ApprovesTrash belong to a workspace.
 func ApprovesDrive(workspaceID string) Approves     { return Approves{"drive", workspaceID} }

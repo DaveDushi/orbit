@@ -406,7 +406,9 @@ func jobDetails(row *jobRow, service string) string {
 // jobTarget is what the agent plans a job for: the integration (nil: Orbit Drive), its tool, and the service's name.
 func (s *Service) jobTarget(ctx context.Context, driver *Driver, body *planBody) (*string, string, string, error, error) {
 	scope := agentctx.Of(ctx)
-	has := func(tool string) bool { return scope == nil || scope.Tools == nil || slices.Contains(scope.Tools, tool) }
+	has := func(tool string) bool {
+		return scope == nil || scope.Tools == nil || slices.Contains(scope.Tools, tool)
+	}
 	if slices.Contains(driveJobTools, body.Tool) {
 		if !has(body.Tool) {
 			return nil, "", "", errors.New("This agent's tools do not include this Drive action."), nil
