@@ -198,7 +198,7 @@ func TestWritesNeedScopesAndStayInTheGrant(t *testing.T) {
 		}
 
 		task := f.ok(limited, "create_task", map[string]any{"project_id": mine, "status_id": mineStatus, "title": "Mine"})
-		if got := f.call(limited, "update_task", map[string]any{"task_id": task["id"], "expected_version": 1, "title": "Stale"}); got.refusal != "The version changed; read it again before retrying" {
+		if got := f.call(limited, "update_task", map[string]any{"task_id": task["id"], "expected_version": 1, "title": "Stale"}); got.refusal != "Task version changed; read the task again before retrying" {
 			t.Errorf("stale update: %+v", got)
 		}
 		updated := f.ok(limited, "update_task", map[string]any{"task_id": task["id"], "expected_version": task["version"], "title": "Renamed"})

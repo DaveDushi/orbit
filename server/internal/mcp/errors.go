@@ -44,8 +44,10 @@ func toolError(err error) (json.RawMessage, *RPCError) {
 		return toolRefusal("Resource is not available"), nil
 	case errors.Is(err, tokenapi.ErrAllProjectsRequired):
 		return toolRefusal("Creating a project needs a connection approved for all projects. Reconnect and choose all projects."), nil
-	case errors.Is(err, tokenapi.ErrPurgeForbidden):
-		return toolRefusal("Only workspace owners and administrators may delete tasks forever"), nil
+	case errors.Is(err, tokenapi.ErrPurgeNeedsManage): // Fork (S8b): Rust's text.
+		return toolRefusal("Deleting a task forever needs a connection with the Manage level for tasks (tasks:manage). Reconnect and choose Manage, or leave out permanent to move the task to the trash."), nil
+	case errors.Is(err, tokenapi.ErrPurgeForbidden): // Fork (S8b): the fork's text (custom roles).
+		return toolRefusal("Only workspace owners and administrators, or members whose custom role allows it, may delete tasks forever"), nil
 	case errors.Is(err, tokenapi.ErrImportForbidden):
 		return toolRefusal("Import writes need a token of a workspace owner or administrator"), nil
 	case errors.As(err, &conflict):
@@ -97,7 +99,7 @@ func taskText(err error) string {
 	case errors.As(err, new(*tasks.InvalidFilterError)):
 		return "Invalid task query"
 	case errors.As(err, new(*tasks.VersionConflictError)):
-		return "The version changed; read it again before retrying"
+		return "Task version changed; read the task again before retrying" // Fork (S8b): Rust's text.
 	case errors.Is(err, tasks.ErrParentCycle):
 		return "A task cannot be its own parent or a sub-issue of its own sub-issues"
 	case errors.Is(err, tasks.ErrParentInvalid):
@@ -130,6 +132,8 @@ func pageText(err error) string {
 		return "Document is busy; try again in a moment"
 	case errors.Is(err, pages.ErrTooLarge):
 		return tokenapi.DocTooLargeDetail
+	case errors.Is(err, pages.ErrMoveToPrivateForbidden): // Fork (S8b): Rust's text.
+		return "Only workspace owners and administrators may move teamspace docs that others created into a private space"
 	case errors.Is(err, pages.ErrInvalidCursor):
 		return "Invalid pagination cursor"
 	case errors.Is(err, pages.ErrDatabaseTrashed):
