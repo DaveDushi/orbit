@@ -2,6 +2,9 @@ package files
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -66,5 +69,61 @@ func TestForkBucketOriginsForTheCSP(t *testing.T) {
 	if len(origins) != 2 || origins[0] != "https://files.ACCOUNT.r2.cloudflarestorage.com" && origins[0] != "https://files.account.r2.cloudflarestorage.com" ||
 		origins[1] != "https://s3.example.com:8443" {
 		t.Fatal(origins)
+	}
+}
+
+// Admin and workspace storage show checking (status not known) while the first pass waits for S3, and once it failed
+// the error in Rust's (reqwest's) words: on a production copy without network Rust took ~5 s per failed request
+// and showed checking=true where Go had already failed (round 3, S2c).
+func TestForkMoveStatusWhileS3HangsThenFails(t *testing.T) {
+	ctx := context.Background()
+	release := make(chan struct{})
+	hanging := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		panic(http.ErrAbortHandler) // no answer: the connection closes
+	}))
+	defer hanging.Close()
+	bucket, err := NewS3Bucket(S3Config{Endpoint: hanging.URL, Bucket: "b", AccessKeyID: "key", SecretAccessKey: "s",
+		PathStyle: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := NewS3Bucket(S3Config{Endpoint: hanging.URL, Bucket: "own", AccessKeyID: "key", SecretAccessKey: "s",
+		PathStyle: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := NewObjectStorage()
+	store := NewTieredBlobStore(NewLocalBlobStore(t.TempDir()), storage, NewAttachmentMutationCoordinator())
+	storage.Configure(ObjectStorageState{Bucket: bucket, KeepReleasedMillis: 1,
+		WorkspaceBuckets: map[string]WorkspaceBucket{"w": {Bucket: own, Active: false}}})
+	if _, known := store.Status(); known {
+		t.Fatal("known before a pass")
+	}
+	done := make(chan error)
+	go func() { _, err := store.MoveBlobs(ctx); done <- err }()
+	for range 20 {
+		if _, known := store.Status(); known {
+			t.Fatal("known while the pass waits for S3")
+		}
+		if _, known := store.WorkspaceStatus("w"); known {
+			t.Fatal("workspace known while the pass waits for S3")
+		}
+	}
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("the pass did not fail")
+	}
+	status, known := store.Status()
+	if !known || status.Error == nil {
+		t.Fatal(status, known)
+	}
+	want := "object storage request failed: error sending request for url (" + hanging.URL + "/b?list-type=2"
+	if !strings.HasPrefix(*status.Error, want) {
+		t.Fatalf("error %q, want prefix %q", *status.Error, want)
+	}
+	if status, known := store.WorkspaceStatus("w"); !known || status.Error == nil ||
+		!strings.Contains(*status.Error, "error sending request for url (") {
+		t.Fatal(status, known)
 	}
 }

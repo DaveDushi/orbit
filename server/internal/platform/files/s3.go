@@ -184,6 +184,12 @@ func (e *S3Error) Error() string {
 	case S3ErrorConfig:
 		return "invalid object storage settings: " + e.Detail
 	case S3ErrorRequest:
+		// Fork: reqwest's text for a request without an answer (Admin and workspace storage show it as
+		// move_error), without Go's dial and DNS details.
+		var urlErr *url.Error
+		if errors.As(e.Err, &urlErr) {
+			return "object storage request failed: error sending request for url (" + urlErr.URL + ")"
+		}
 		return fmt.Sprintf("object storage request failed: %v", e.Err)
 	case S3ErrorStatus:
 		return fmt.Sprintf("object storage answered %d: %s %s", e.Status, e.Code, e.Message)
