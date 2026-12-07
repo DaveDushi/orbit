@@ -68,6 +68,9 @@ const (
 	UseChannel StorageFileUseKind = "channel"
 	UseEmoji   StorageFileUseKind = "emoji"
 	UseSticker StorageFileUseKind = "sticker"
+	// Fork: the workspace logo, and a project icon (its title is the project's name).
+	UseLogo        StorageFileUseKind = "logo"
+	UseProjectIcon StorageFileUseKind = "project_icon"
 	// A personal page, a private channel, a direct message or an unsent chat upload. Its names stay hidden.
 	UsePrivate StorageFileUseKind = "private"
 )
@@ -81,12 +84,20 @@ const largestFileUses = "SELECT b.id AS blob_id, b.byte_size, u.kind, u.file_nam
 	"UNION ALL SELECT f.blob_id, CASE WHEN p.owner_id IS NULL THEN 'page' ELSE 'private' END, " +
 	"CASE WHEN p.owner_id IS NULL THEN f.file_name END, CASE WHEN p.owner_id IS NULL THEN p.title END " +
 	"FROM page_files f JOIN pages p ON p.id = f.page_id WHERE f.workspace_id = $1 " +
+	// Fork: old page file versions, the workspace logo and project icons (Rust LARGEST_FILE_USES).
+	"UNION SELECT v.blob_id, CASE WHEN p.owner_id IS NULL THEN 'page' ELSE 'private' END, " +
+	"CASE WHEN p.owner_id IS NULL THEN v.file_name END, CASE WHEN p.owner_id IS NULL THEN p.title END " +
+	"FROM page_file_versions v JOIN page_files f ON f.id = v.page_file_id " +
+	"JOIN pages p ON p.id = f.page_id WHERE v.workspace_id = $1 " +
 	"UNION ALL SELECT f.blob_id, CASE WHEN c.kind = 'public' THEN 'channel' ELSE 'private' END, " +
 	"CASE WHEN c.kind = 'public' THEN f.file_name END, CASE WHEN c.kind = 'public' THEN c.name END " +
 	"FROM chat_message_files f LEFT JOIN chat_conversations c ON c.id = f.conversation_id " +
 	"WHERE f.workspace_id = $1 " +
 	"UNION ALL SELECT blob_id, 'emoji', name, NULL FROM custom_emoji WHERE workspace_id = $1 AND blob_id IS NOT NULL " +
 	"UNION ALL SELECT blob_id, 'sticker', name, NULL FROM custom_stickers WHERE workspace_id = $1 AND blob_id IS NOT NULL " +
+	"UNION ALL SELECT blob_id, 'logo', NULL, NULL FROM workspace_logos WHERE workspace_id = $1 " +
+	"UNION ALL SELECT i.blob_id, 'project_icon', NULL, p.name FROM project_icons i " +
+	"JOIN projects p ON p.id = i.project_id WHERE i.workspace_id = $1 " +
 	") u ON u.blob_id = b.id " +
 	"WHERE b.id IN (SELECT id FROM attachment_blobs WHERE workspace_id = $1 AND deleted_at IS NULL " +
 	"ORDER BY byte_size DESC, id LIMIT $2 OFFSET $3) " +
@@ -176,7 +187,7 @@ func (s *Store) largestFiles(ctx context.Context, workspaceID id.ID, limit, offs
 		file := &blobs[len(blobs)-1].file
 		use := StorageFileUse{Kind: UsePrivate, Title: title}
 		switch StorageFileUseKind(*kind) {
-		case UseTask, UsePage, UseChannel, UseEmoji, UseSticker:
+		case UseTask, UsePage, UseChannel, UseEmoji, UseSticker, UseLogo, UseProjectIcon: // Fork: logo, project icon.
 			use.Kind = StorageFileUseKind(*kind)
 		}
 		if file.Name == nil {
