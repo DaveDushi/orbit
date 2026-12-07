@@ -344,6 +344,22 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 iPhone build 27: chat tables scroll sideways on iOS, "Open full table" (TestFlight internal; server unchanged)
+
+Built from `main` at `ced8c81a` (merge of `mobile-card-table-scroll`, `d4475a0f`; coordinator Jean a249c63d). Bug (user,
+build 25/26 on an iPhone): agent card tables and Markdown tables were cut and did not scroll sideways. Root cause: on iOS
+`RCTScrollViewComponentView` refuses to scroll (`touchesShouldCancelInContentView` → `_shouldDisableScrollInteraction`)
+while an ancestor view is the JS responder, and the message row's long-press `Pressable` takes the responder on every
+touch. Yoga (yoga-layout 3, legacy errata) gave the real 9-column table a 600 px content in a 300 px frame, so the layout
+was right. Fix in `SideScroll`: the table content claims the touch inside the ScrollView; the fade is a `more` state that
+no longer re-renders the rows on each scroll event; wide tables get "Open full table" (page sheet, both directions).
+Mobile only: no web or server change, no deploy. Checks: mobile `tsc` clean, `bun test src` 427 pass / 0 fail, iOS
+bundle export OK; no device check on the VM. EAS usage before: 4 of 15 iOS; after: 5 of 15, 0 cost.
+
+EAS build `a475859d-9521-481e-a892-d9a74fad0365`, build number 27 (version 1.0.0, ~7 min). Submission
+`85784c87-ec74-4c47-9688-72abd5ad92b8` (~47 min in the queue; eas.json restored, temporary `AuthKey.p8` deleted). ASC
+build `261121f0-77c5-4962-beef-4adb29c3140e`: `VALID`, internal state `IN_BETA_TESTING`. Scripts: `/root/ops/iphone-build27/`.
+
 ### December 7, 2026 iPhone build 26: MCP Apps in the iPhone app (TestFlight internal; server Go 358e574, unchanged)
 
 Built from `main` at `4951e7cf` (= production `358e574` + its record + the merge of `mobile-mcp-apps`, `1eae78b9`; the
