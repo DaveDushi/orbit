@@ -399,7 +399,7 @@ func requireChatManager(ctx context.Context, q db.Querier, workspaceID, actorID 
 	if err != nil {
 		return err
 	}
-	return requireChatManage(actor, "Only workspace owners and admins can see reports.")
+	return requireChatManage(actor, "You cannot see reports in this workspace.") // Fork: the fork's text (custom roles).
 }
 
 // chatManagers is the members who can act on a report: those whose role (or custom role) can manage chat.
