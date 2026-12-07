@@ -30,6 +30,8 @@ func TestExternalAgentCards(t *testing.T) {
 		service := agent.New(database, agent.Options{Config: &agent.Config{URL: "http://127.0.0.1:1", Secret: secret},
 			Auth: auth, Chat: store, AppKey: &appKey, PublicOrigin: "https://orbit.test"})
 		agent.Register(router, service)
+		// Merge round 2: the external part of a card comes from the hook that app/mount_mcp.go sets.
+		agent.ExternalCardView = agent.ExternalCardOf
 		server := httptest.NewServer(router)
 		t.Cleanup(server.Close)
 		c := client{t, server}

@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 
+	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/agent/external"
 	"github.com/coollabsio/orbit/server/internal/apitokens"
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/mcp"
 	"github.com/coollabsio/orbit/server/internal/oauth"
 	"github.com/coollabsio/orbit/server/internal/platform/config"
+	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/tokenapi"
 )
@@ -28,6 +30,11 @@ func init() {
 		// and the agent core calls of the external tools come from S7 (fork_s7b_external_hooks.go).
 		agents.Reader = external.ParserReader{}
 		agents.Hooks = externalAgentHooks()
+		// A closure here, so the wiring test sees the hook set by a mount (a function of package agent counts as
+		// its default).
+		agent.ExternalCardView = func(ctx context.Context, q db.Querier, profileID string) (*agent.ExternalCard, error) {
+			return agent.ExternalCardOf(ctx, q, profileID)
+		}
 		// Fork (merge round 1): the live socket's hello frame shows the online external agents.
 		chat.SetOnlineAgents(func(ctx context.Context, workspaceID id.ID) ([]id.ID, error) {
 			return external.OnlineAgents(ctx, m.DB, workspaceID)

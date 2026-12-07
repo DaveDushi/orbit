@@ -541,21 +541,20 @@ func boolInt(value bool) int64 {
 	return 0
 }
 
-// The external part of every card in the agents list and in one card (Rust external::view; S7b's hook).
-func init() {
-	ExternalCardView = func(ctx context.Context, q db.Querier, profileID string) (*ExternalCard, error) {
-		view, err := external.View(ctx, q, profileID)
-		if err != nil || view == nil {
-			return nil, err
-		}
-		encoded, err := json.Marshal(view)
-		if err != nil {
-			return nil, err
-		}
-		var card ExternalCard
-		if err := json.Unmarshal(encoded, &card); err != nil {
-			return nil, err
-		}
-		return &card, nil
+// ExternalCardOf is the external part of a card in the agents list and in one card (Rust external::view): the
+// value of S7b's hook ExternalCardView, which app/mount_mcp.go sets.
+func ExternalCardOf(ctx context.Context, q db.Querier, profileID string) (*ExternalCard, error) {
+	view, err := external.View(ctx, q, profileID)
+	if err != nil || view == nil {
+		return nil, err
 	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		return nil, err
+	}
+	var card ExternalCard
+	if err := json.Unmarshal(encoded, &card); err != nil {
+		return nil, err
+	}
+	return &card, nil
 }

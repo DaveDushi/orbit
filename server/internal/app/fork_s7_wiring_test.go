@@ -25,5 +25,5 @@ func init() {
 	} {
 		settable[key] = get
 	}
-	// agent.ExternalCardView is set in agent/fork_s8b_external.go (merge round 2).
+	// agent.ExternalCardView is set in app/mount_mcp.go (merge round 2).
 }
