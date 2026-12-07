@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""fork-s7c-egress-live.py ORBIT_URL PROXY_ADDR SANDBOX_KEY_FILE AGENT_SECRET_FILE CALLS_DIR: a live check of
+"""fork-s7c-egress-live.py ORBIT_URL PROXY_ADDR SANDBOX_KEY_FILE AGENT_SECRET_FILE CALLS_DIR [BROKER_PY]: a live check of
 `orbit egress-proxy` against a running Orbit (dev seed, ORBIT_AGENT_SANDBOX_KEY_FILE set; Rust or Go). It plays the
 broker: a custom agent with the sandbox tool and two egress rules (example.com allowed, example.org denied), a
 running thread in the owner's DM with it, one sandbox call (its ticket unsealed for the proxy password, its call file
 in CALLS_DIR), then a client through the proxy: allowed (a real HTTPS GET of https://example.com), denied, asked
 (an egress request card), a non-host, orbit.internal with the call token, a wrong password and plain HTTP. Prints
-the answers and the call's agent_egress_log rows as JSON (normalized: no ids or times), for a diff between two runs.
-Needs outbound HTTPS to example.com."""
+the answers as JSON (no ids or times), for a diff between two runs. With BROKER_PY (deploy/agent-sandbox/broker.py)
+the real broker code is the stand-in: it verifies the ticket and reports the call end; then the proxy must refuse the
+ended call. Needs outbound HTTPS to example.com."""
 import base64, hashlib, hmac, json, os, socket, ssl, sys, urllib.error, urllib.request, uuid
 
 orbit, proxy, key_file, secret_file, calls_dir = sys.argv[1:6]
@@ -117,4 +118,17 @@ s = raw(f"GET http://orbit.internal/api/v1/workspaces/{ws}/agent-tools HTTP/1.1\
 status, body = answer(s)
 results["orbit_internal"] = (status, "tools" in body)
 results["orbit_internal_no_token"] = answer(raw("GET http://orbit.internal/api/v1/me HTTP/1.1\r\nAUTH\r\n\r\n"))
+if len(sys.argv) > 6:
+    os.environ.update({"SBX_KEY_FILE": key_file, "SBX_ORBIT_URL": orbit})
+    sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[6])))
+    import broker  # noqa: E402 (the real broker's ticket and report code)
+    verified = broker.verify_ticket(issued["ticket"])
+    results["broker_ticket"] = {"call": verified["call"] == call_id, "token": verified["token"] == call_token,
+                                "password": verified["proxy_password"] == password, "limits": verified["limits"],
+                                "service_token": broker.service_token() == hmac.new(
+                                    key, b"orbit-sandbox/service", hashlib.sha256).hexdigest()}
+    end = {"exit": 0, "signal": None, "timed_out": False, "interrupted": None, "cpu_ms": 1234}
+    results["broker_end"] = broker.report_end(call_id, end)
+    results["broker_end_again"] = broker.report_end(call_id, end)
+    results["after_end"] = answer(raw("CONNECT example.com:443 HTTP/1.1\r\nAUTH\r\n\r\n"))
 print(json.dumps({"call_id": call_id, "results": results}, indent=1))

@@ -1,0 +1,1735 @@
+{
+  "version": 1,
+  "name": "fork-s7c-integrations",
+  "origin": "http://127.0.0.1:4787",
+  "vars": {
+    "password": "password"
+  },
+  "steps": [
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "header": {
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "email": "test@example.com",
+        "password": "${password}"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "user": {
+            "id": "01a24e11-0726-745c-b1c7-8da98178ab2c",
+            "email": "test@example.com",
+            "display_name": "Orbit Developer",
+            "installation_admin": true,
+            "root": true,
+            "avatar_url": null,
+            "status": {
+              "presence": "online",
+              "emoji": null,
+              "text": null,
+              "expires_at": null
+            },
+            "title": null,
+            "timezone": null,
+            "bio": null,
+            "phone": null
+          },
+          "session_id": "01a24e2e-2e78-7792-8a9c-9f096d2f833c",
+          "session_token": "uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg"
+        }
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": [
+          {
+            "id": "01a24e11-0726-745c-b1c7-8daa1cd1f02d",
+            "name": "Orbit Development",
+            "role": "owner",
+            "permissions": [
+              "workspace.update",
+              "workspace.delete",
+              "workspace.transfer",
+              "members.manage",
+              "audit.view",
+              "api_tokens.manage",
+              "integrations.manage",
+              "teamspaces.delete",
+              "pages.purge",
+              "views.manage_shared",
+              "comments.moderate",
+              "chat.manage",
+              "billing.manage",
+              "storage.manage",
+              "agent_memory.manage",
+              "apps.manage",
+              "workspace.export",
+              "drive.purge",
+              "drive.shares.manage",
+              "routines.manage",
+              "label_rules.manage",
+              "roles.manage",
+              "projects.view_private",
+              "tasks.purge",
+              "projects.manage",
+              "agents.manage",
+              "time.manage"
+            ],
+            "project_permissions": [],
+            "version": 0,
+            "deleted_at": null,
+            "logo_url": null
+          }
+        ]
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/agent",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "bot_user_id": "01a24e11-1aa7-728b-980a-8ea31b88aeec",
+          "can_connect": true,
+          "chatgpt": {
+            "account_id": "mock-chatgpt-account",
+            "connected": true,
+            "connected_at": 1796606094679,
+            "invalid": false
+          },
+          "enabled": true,
+          "login": null,
+          "name": "Orbit Agent",
+          "online": false
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "name": "Weather",
+        "kind": "mcp",
+        "url": "http://127.0.0.1:4788/mcp"
+      },
+      "want": {
+        "status": 201,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "id": "01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+          "slug": "weather",
+          "name": "Weather",
+          "kind": "mcp",
+          "url": "http://127.0.0.1:4788/mcp",
+          "auth_header": null,
+          "auth_type": "none",
+          "connection": null,
+          "oauth_token_url": null,
+          "test_path": null,
+          "graphql_read_path": null,
+          "graphql_reads_enabled": false,
+          "secret_set": false,
+          "allowed_roles": [
+            "owner",
+            "admin",
+            "member"
+          ],
+          "allowed_methods": [
+            "GET"
+          ],
+          "tools": null,
+          "tools_checked_at": null,
+          "created_at": 1796607979140,
+          "updated_at": 1796607979140
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "name": "Weather Stream",
+        "kind": "mcp",
+        "url": "http://127.0.0.1:4788/mcp-sse"
+      },
+      "want": {
+        "status": 201,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "id": "01a24e2e-2e8c-7582-a1d1-3fe5c3cb56ec",
+          "slug": "weather_stream",
+          "name": "Weather Stream",
+          "kind": "mcp",
+          "url": "http://127.0.0.1:4788/mcp-sse",
+          "auth_header": null,
+          "auth_type": "none",
+          "connection": null,
+          "oauth_token_url": null,
+          "test_path": null,
+          "graphql_read_path": null,
+          "graphql_reads_enabled": false,
+          "secret_set": false,
+          "allowed_roles": [
+            "owner",
+            "admin",
+            "member"
+          ],
+          "allowed_methods": [
+            "GET"
+          ],
+          "tools": null,
+          "tools_checked_at": null,
+          "created_at": 1796607979148,
+          "updated_at": 1796607979148
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "name": "Shop API",
+        "kind": "http",
+        "url": "http://127.0.0.1:4788/api",
+        "test_path": "/ping",
+        "oauth_token_url": "http://127.0.0.1:4788/token",
+        "oauth_client_id": "cid",
+        "oauth_client_secret": "csecret",
+        "allowed_methods": [
+          "GET",
+          "POST"
+        ]
+      },
+      "want": {
+        "status": 201,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "id": "01a24e2e-2e91-75a7-86b7-fd6b3217315e",
+          "slug": "shop_api",
+          "name": "Shop API",
+          "kind": "http",
+          "url": "http://127.0.0.1:4788/api",
+          "auth_header": "Authorization",
+          "auth_type": "oauth",
+          "connection": null,
+          "oauth_token_url": "http://127.0.0.1:4788/token",
+          "test_path": "ping",
+          "graphql_read_path": null,
+          "graphql_reads_enabled": false,
+          "secret_set": true,
+          "allowed_roles": [
+            "owner",
+            "admin",
+            "member"
+          ],
+          "allowed_methods": [
+            "GET",
+            "POST"
+          ],
+          "tools": null,
+          "tools_checked_at": null,
+          "created_at": 1796607979153,
+          "updated_at": 1796607979153
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "name": "Weather Login",
+        "kind": "mcp",
+        "url": "http://127.0.0.1:4788/mcp-oauth"
+      },
+      "want": {
+        "status": 201,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "id": "01a24e2e-2e96-70e1-b905-2dfc80151287",
+          "slug": "weather_login",
+          "name": "Weather Login",
+          "kind": "mcp",
+          "url": "http://127.0.0.1:4788/mcp-oauth",
+          "auth_header": null,
+          "auth_type": "none",
+          "connection": null,
+          "oauth_token_url": null,
+          "test_path": null,
+          "graphql_read_path": null,
+          "graphql_reads_enabled": false,
+          "secret_set": false,
+          "allowed_roles": [
+            "owner",
+            "admin",
+            "member"
+          ],
+          "allowed_methods": [
+            "GET"
+          ],
+          "tools": null,
+          "tools_checked_at": null,
+          "created_at": 1796607979158,
+          "updated_at": 1796607979158
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "name": "Bad",
+        "kind": "ftp",
+        "url": "http://127.0.0.1:4788/x"
+      },
+      "want": {
+        "status": 422,
+        "header": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "https://docs.orbit.dev/problems/validation_failed",
+          "title": "Unprocessable Entity",
+          "status": 422,
+          "code": "validation_failed",
+          "detail": "Choose the kind: mcp or http.",
+          "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+          "request_id": "01a24e2e-2e9a-76e6-a3c4-5f994d2a76e1"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "name": "Weather",
+        "kind": "mcp",
+        "url": "http://127.0.0.1:4788/mcp"
+      },
+      "want": {
+        "status": 409,
+        "header": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "https://docs.orbit.dev/problems/agent_integration_conflict",
+          "title": "Conflict",
+          "status": 409,
+          "code": "agent_integration_conflict",
+          "detail": "Another integration uses this tool prefix, or the workspace has 50 integrations.",
+          "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+          "request_id": "01a24e2e-2e9c-720d-87ff-07bb69135290"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e84-72a9-899b-b7e32f5e4cb3/test",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {},
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Connected. The server has 2 tools.",
+          "integration": {
+            "allowed_methods": [
+              "GET"
+            ],
+            "allowed_roles": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "auth_header": null,
+            "auth_type": "none",
+            "connection": null,
+            "created_at": 1796607979140,
+            "graphql_read_path": null,
+            "graphql_reads_enabled": false,
+            "id": "01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+            "kind": "mcp",
+            "name": "Weather",
+            "oauth_token_url": null,
+            "secret_set": false,
+            "slug": "weather",
+            "test_path": null,
+            "tools": [
+              {
+                "description": "The weather in a city.",
+                "enabled": true,
+                "name": "get_weather",
+                "read_only": true,
+                "title": null
+              },
+              {
+                "description": "Opens a support ticket.",
+                "enabled": false,
+                "name": "create_ticket",
+                "read_only": false,
+                "title": null
+              }
+            ],
+            "tools_checked_at": 1796607979211,
+            "updated_at": 1796607979140,
+            "url": "http://127.0.0.1:4788/mcp"
+          },
+          "ok": true
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e8c-7582-a1d1-3fe5c3cb56ec/test",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {},
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Connected. The server has 2 tools.",
+          "integration": {
+            "allowed_methods": [
+              "GET"
+            ],
+            "allowed_roles": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "auth_header": null,
+            "auth_type": "none",
+            "connection": null,
+            "created_at": 1796607979148,
+            "graphql_read_path": null,
+            "graphql_reads_enabled": false,
+            "id": "01a24e2e-2e8c-7582-a1d1-3fe5c3cb56ec",
+            "kind": "mcp",
+            "name": "Weather Stream",
+            "oauth_token_url": null,
+            "secret_set": false,
+            "slug": "weather_stream",
+            "test_path": null,
+            "tools": [
+              {
+                "description": "The weather in a city.",
+                "enabled": true,
+                "name": "get_weather",
+                "read_only": true,
+                "title": null
+              },
+              {
+                "description": "Opens a support ticket.",
+                "enabled": false,
+                "name": "create_ticket",
+                "read_only": false,
+                "title": null
+              }
+            ],
+            "tools_checked_at": 1796607979311,
+            "updated_at": 1796607979148,
+            "url": "http://127.0.0.1:4788/mcp-sse"
+          },
+          "ok": true
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e91-75a7-86b7-fd6b3217315e/test",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {},
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "The token request worked. GET of ping answered HTTP 200.",
+          "integration": {
+            "allowed_methods": [
+              "GET",
+              "POST"
+            ],
+            "allowed_roles": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "auth_header": "Authorization",
+            "auth_type": "oauth",
+            "connection": null,
+            "created_at": 1796607979153,
+            "graphql_read_path": null,
+            "graphql_reads_enabled": false,
+            "id": "01a24e2e-2e91-75a7-86b7-fd6b3217315e",
+            "kind": "http",
+            "name": "Shop API",
+            "oauth_token_url": "http://127.0.0.1:4788/token",
+            "secret_set": true,
+            "slug": "shop_api",
+            "test_path": "ping",
+            "tools": null,
+            "tools_checked_at": null,
+            "updated_at": 1796607979153,
+            "url": "http://127.0.0.1:4788/api"
+          },
+          "ok": true
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e96-70e1-b905-2dfc80151287/test",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {},
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "The server needs a sign-in: click Connect.",
+          "integration": {
+            "allowed_methods": [
+              "GET"
+            ],
+            "allowed_roles": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "auth_header": null,
+            "auth_type": "none",
+            "connection": null,
+            "created_at": 1796607979158,
+            "graphql_read_path": null,
+            "graphql_reads_enabled": false,
+            "id": "01a24e2e-2e96-70e1-b905-2dfc80151287",
+            "kind": "mcp",
+            "name": "Weather Login",
+            "oauth_token_url": null,
+            "secret_set": false,
+            "slug": "weather_login",
+            "test_path": null,
+            "tools": null,
+            "tools_checked_at": null,
+            "updated_at": 1796607979158,
+            "url": "http://127.0.0.1:4788/mcp-oauth"
+          },
+          "ok": false
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "header": {
+        "content-type": "application/json",
+        "origin": "http://127.0.0.1:4787",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "email": "test@example.com",
+        "password": "${password}"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "user": {
+            "id": "01a24e11-0726-745c-b1c7-8da98178ab2c",
+            "email": "test@example.com",
+            "display_name": "Orbit Developer",
+            "installation_admin": true,
+            "root": true,
+            "avatar_url": null,
+            "status": {
+              "presence": "online",
+              "emoji": null,
+              "text": null,
+              "expires_at": null
+            },
+            "title": null,
+            "timezone": null,
+            "bio": null,
+            "phone": null
+          },
+          "session_id": "01a24e2e-2fe9-719e-a92d-4ec7e0db1266"
+        }
+      }
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e96-70e1-b905-2dfc80151287/oauth",
+      "header": {
+        "content-type": "application/json",
+        "origin": "http://127.0.0.1:4787",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {},
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "authorize_url": "http://127.0.0.1:4788/authorize?response_type=code\u0026client_id=client-1\u0026redirect_uri=http%3A%2F%2F127.0.0.1%3A4787%2Fapi%2Fv1%2Fagent-integrations%2Foauth%2Fcallback\u0026state=2m9wSwtWE6gA4BtWjqn2_S6VnJuqnvA9XUf1eA3Unv4\u0026code_challenge=0zt08S_CVgnjzNzzVuSuzhV7XPKezYE8znBXJf7pM48\u0026code_challenge_method=S256\u0026resource=http%3A%2F%2F127.0.0.1%3A4788%2Fmcp-oauth",
+          "ok": true
+        }
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/agent-integrations/oauth/callback?code=code-1\u0026state=2m9wSwtWE6gA4BtWjqn2_S6VnJuqnvA9XUf1eA3Unv4",
+      "header": {
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 303,
+        "header": {
+          "location": "/settings/agentic/workspace?agent_tool_connect=connected"
+        }
+      }
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e96-70e1-b905-2dfc80151287/test",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {},
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Connected. The server has 2 tools.",
+          "integration": {
+            "allowed_methods": [
+              "GET"
+            ],
+            "allowed_roles": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "auth_header": null,
+            "auth_type": "connect",
+            "connection": {
+              "account": null,
+              "connected_at": 1796607979714,
+              "grant_expires_at": null,
+              "needs_reconnect": false
+            },
+            "created_at": 1796607979158,
+            "graphql_read_path": null,
+            "graphql_reads_enabled": false,
+            "id": "01a24e2e-2e96-70e1-b905-2dfc80151287",
+            "kind": "mcp",
+            "name": "Weather Login",
+            "oauth_token_url": null,
+            "secret_set": false,
+            "slug": "weather_login",
+            "test_path": null,
+            "tools": [
+              {
+                "description": "The weather in a city.",
+                "enabled": true,
+                "name": "get_weather",
+                "read_only": true,
+                "title": null
+              },
+              {
+                "description": "Opens a support ticket.",
+                "enabled": false,
+                "name": "create_ticket",
+                "read_only": false,
+                "title": null
+              }
+            ],
+            "tools_checked_at": 1796607979907,
+            "updated_at": 1796607979714,
+            "url": "http://127.0.0.1:4788/mcp-oauth"
+          },
+          "ok": true
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "can_keep_secrets": true,
+          "items": [
+            {
+              "allowed_methods": [
+                "GET",
+                "POST"
+              ],
+              "allowed_roles": [
+                "owner",
+                "admin",
+                "member"
+              ],
+              "auth_header": "Authorization",
+              "auth_type": "oauth",
+              "connection": null,
+              "created_at": 1796607979153,
+              "graphql_read_path": null,
+              "graphql_reads_enabled": false,
+              "id": "01a24e2e-2e91-75a7-86b7-fd6b3217315e",
+              "kind": "http",
+              "name": "Shop API",
+              "oauth_token_url": "http://127.0.0.1:4788/token",
+              "secret_set": true,
+              "slug": "shop_api",
+              "test_path": "ping",
+              "tools": null,
+              "tools_checked_at": null,
+              "updated_at": 1796607979153,
+              "url": "http://127.0.0.1:4788/api"
+            },
+            {
+              "allowed_methods": [
+                "GET"
+              ],
+              "allowed_roles": [
+                "owner",
+                "admin",
+                "member"
+              ],
+              "auth_header": null,
+              "auth_type": "none",
+              "connection": null,
+              "created_at": 1796607979140,
+              "graphql_read_path": null,
+              "graphql_reads_enabled": false,
+              "id": "01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+              "kind": "mcp",
+              "name": "Weather",
+              "oauth_token_url": null,
+              "secret_set": false,
+              "slug": "weather",
+              "test_path": null,
+              "tools": [
+                {
+                  "description": "The weather in a city.",
+                  "enabled": true,
+                  "name": "get_weather",
+                  "read_only": true,
+                  "title": null
+                },
+                {
+                  "description": "Opens a support ticket.",
+                  "enabled": false,
+                  "name": "create_ticket",
+                  "read_only": false,
+                  "title": null
+                }
+              ],
+              "tools_checked_at": 1796607979211,
+              "updated_at": 1796607979140,
+              "url": "http://127.0.0.1:4788/mcp"
+            },
+            {
+              "allowed_methods": [
+                "GET"
+              ],
+              "allowed_roles": [
+                "owner",
+                "admin",
+                "member"
+              ],
+              "auth_header": null,
+              "auth_type": "connect",
+              "connection": {
+                "account": null,
+                "connected_at": 1796607979714,
+                "grant_expires_at": null,
+                "needs_reconnect": false
+              },
+              "created_at": 1796607979158,
+              "graphql_read_path": null,
+              "graphql_reads_enabled": false,
+              "id": "01a24e2e-2e96-70e1-b905-2dfc80151287",
+              "kind": "mcp",
+              "name": "Weather Login",
+              "oauth_token_url": null,
+              "secret_set": false,
+              "slug": "weather_login",
+              "test_path": null,
+              "tools": [
+                {
+                  "description": "The weather in a city.",
+                  "enabled": true,
+                  "name": "get_weather",
+                  "read_only": true,
+                  "title": null
+                },
+                {
+                  "description": "Opens a support ticket.",
+                  "enabled": false,
+                  "name": "create_ticket",
+                  "read_only": false,
+                  "title": null
+                }
+              ],
+              "tools_checked_at": 1796607979907,
+              "updated_at": 1796607979714,
+              "url": "http://127.0.0.1:4788/mcp-oauth"
+            },
+            {
+              "allowed_methods": [
+                "GET"
+              ],
+              "allowed_roles": [
+                "owner",
+                "admin",
+                "member"
+              ],
+              "auth_header": null,
+              "auth_type": "none",
+              "connection": null,
+              "created_at": 1796607979148,
+              "graphql_read_path": null,
+              "graphql_reads_enabled": false,
+              "id": "01a24e2e-2e8c-7582-a1d1-3fe5c3cb56ec",
+              "kind": "mcp",
+              "name": "Weather Stream",
+              "oauth_token_url": null,
+              "secret_set": false,
+              "slug": "weather_stream",
+              "test_path": null,
+              "tools": [
+                {
+                  "description": "The weather in a city.",
+                  "enabled": true,
+                  "name": "get_weather",
+                  "read_only": true,
+                  "title": null
+                },
+                {
+                  "description": "Opens a support ticket.",
+                  "enabled": false,
+                  "name": "create_ticket",
+                  "read_only": false,
+                  "title": null
+                }
+              ],
+              "tools_checked_at": 1796607979311,
+              "updated_at": 1796607979148,
+              "url": "http://127.0.0.1:4788/mcp-sse"
+            }
+          ]
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agents/default",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "integration_ids": [
+          "01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+          "01a24e2e-2e8c-7582-a1d1-3fe5c3cb56ec",
+          "01a24e2e-2e91-75a7-86b7-fd6b3217315e",
+          "01a24e2e-2e96-70e1-b905-2dfc80151287"
+        ]
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answer_level": "normal",
+          "avatar_url": null,
+          "can_rename": true,
+          "instructions": "",
+          "integration_ids": [
+            "01a24e2e-2e91-75a7-86b7-fd6b3217315e",
+            "01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+            "01a24e2e-2e96-70e1-b905-2dfc80151287",
+            "01a24e2e-2e8c-7582-a1d1-3fe5c3cb56ec"
+          ],
+          "model": null,
+          "name": "Orbit Agent",
+          "thinking": null,
+          "user_id": "01a24e11-1aa7-728b-980a-8ea31b88aeec"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "enabled_tools": [
+          "get_weather",
+          "create_ticket"
+        ]
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "id": "01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+          "slug": "weather",
+          "name": "Weather",
+          "kind": "mcp",
+          "url": "http://127.0.0.1:4788/mcp",
+          "auth_header": null,
+          "auth_type": "none",
+          "connection": null,
+          "oauth_token_url": null,
+          "test_path": null,
+          "graphql_read_path": null,
+          "graphql_reads_enabled": false,
+          "secret_set": false,
+          "allowed_roles": [
+            "owner",
+            "admin",
+            "member"
+          ],
+          "allowed_methods": [
+            "GET"
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "title": null,
+              "description": "The weather in a city.",
+              "read_only": true,
+              "enabled": true
+            },
+            {
+              "name": "create_ticket",
+              "title": null,
+              "description": "Opens a support ticket.",
+              "read_only": false,
+              "enabled": true
+            }
+          ],
+          "tools_checked_at": 1796607979211,
+          "created_at": 1796607979140,
+          "updated_at": 1796607979919
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/chat/dms",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "user_ids": [
+          "01a24e11-1aa7-728b-980a-8ea31b88aeec"
+        ]
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "result": {
+            "id": "01a24e11-8843-76ec-a54d-ae0e01b43887",
+            "kind": "dm",
+            "name": "",
+            "topic": "",
+            "category_id": null,
+            "position": 0,
+            "member_ids": [
+              "01a24e11-0726-745c-b1c7-8da98178ab2c",
+              "01a24e11-1aa7-728b-980a-8ea31b88aeec"
+            ],
+            "is_default": false,
+            "self_dm": false,
+            "archived": false,
+            "created_by": "01a24e11-0726-745c-b1c7-8da98178ab2c",
+            "created_at": "2026-12-07T01:15:01.568Z",
+            "last_message_at": "2026-12-07T01:15:01.725Z"
+          },
+          "events": [],
+          "seq": 8
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "PUT",
+      "path": "/api/internal/agent/threads/01a24e11-8843-76ec-a54d-ae0e01b43887",
+      "header": {
+        "authorization": "Bearer ${secret}",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "workspace_id": "01a24e11-0726-745c-b1c7-8daa1cd1f02d",
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887",
+        "root_message_id": null,
+        "status": "running",
+        "driver_user_id": "01a24e11-0726-745c-b1c7-8da98178ab2c",
+        "waiting_for_user_id": null,
+        "agent_user_id": null
+      },
+      "want": {
+        "status": 204
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/internal/agent/sessions",
+      "header": {
+        "authorization": "Bearer ${secret}",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "user_id": "01a24e11-0726-745c-b1c7-8da98178ab2c",
+        "workspace_id": "01a24e11-0726-745c-b1c7-8daa1cd1f02d",
+        "thread_key": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "token": "orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+          "expires_at": 1796608879931,
+          "dry_run": false
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "tools": [
+            {
+              "approval": "writes",
+              "description": "Send one request to the Shop API HTTP API. The path is below its base URL http://127.0.0.1:4788/api.",
+              "input_schema": {
+                "properties": {
+                  "body": {
+                    "description": "JSON body"
+                  },
+                  "method": {
+                    "enum": [
+                      "GET",
+                      "POST"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Starts with /, below the base URL",
+                    "type": "string"
+                  },
+                  "query": {
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "method",
+                  "path"
+                ],
+                "type": "object"
+              },
+              "integration": "Shop API",
+              "name": "shop_api__api_request"
+            },
+            {
+              "approval": "never",
+              "description": "The weather in a city.",
+              "input_schema": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              },
+              "integration": "Weather",
+              "name": "weather__get_weather"
+            },
+            {
+              "approval": "always",
+              "description": "Opens a support ticket.",
+              "input_schema": {
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "type": "object"
+              },
+              "integration": "Weather",
+              "name": "weather__create_ticket"
+            },
+            {
+              "approval": "never",
+              "description": "The weather in a city.",
+              "input_schema": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              },
+              "integration": "Weather Login",
+              "name": "weather_login__get_weather"
+            },
+            {
+              "approval": "never",
+              "description": "The weather in a city.",
+              "input_schema": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              },
+              "integration": "Weather Stream",
+              "name": "weather_stream__get_weather"
+            }
+          ]
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "shop_api__api_request",
+        "arguments": {
+          "method": "GET",
+          "path": "/items"
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "response": {
+            "body": {
+              "items": [
+                {
+                  "id": 1,
+                  "name": "Kettle"
+                },
+                {
+                  "id": 2,
+                  "name": "Mug"
+                }
+              ]
+            },
+            "content_type": "application/json",
+            "status": 200,
+            "truncated": false
+          },
+          "status": "ok"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "shop_api__api_request",
+        "arguments": {
+          "method": "POST",
+          "path": "/items",
+          "body": {
+            "name": "Pot"
+          }
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "action": "Shop API: POST http://127.0.0.1:4788/api/items with body\n{\n  \"name\": \"Pot\"\n}",
+          "approval_id": "01a24e2e-31d0-72a2-adfa-2cc2f14d6f77",
+          "expires_at": 1796609779983,
+          "status": "approval_required"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "weather__get_weather",
+        "arguments": {
+          "city": "Bern"
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "result": {
+            "content": [
+              {
+                "text": "Sunny in Bern",
+                "type": "text"
+              }
+            ],
+            "isError": false
+          },
+          "status": "ok"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "weather__create_ticket",
+        "arguments": {
+          "title": "Printer"
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "action": "Weather → create_ticket with arguments\n{\n  \"title\": \"Printer\"\n}",
+          "approval_id": "01a24e2e-3230-7672-a2ae-149a8bcaf67c",
+          "expires_at": 1796609780080,
+          "status": "approval_required"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "weather_login__get_weather",
+        "arguments": {
+          "city": "Bern"
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "result": {
+            "content": [
+              {
+                "text": "Sunny in Bern",
+                "type": "text"
+              }
+            ],
+            "isError": false
+          },
+          "status": "ok"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "weather_stream__get_weather",
+        "arguments": {
+          "city": "Bern"
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "result": {
+            "content": [
+              {
+                "text": "Sunny in Bern",
+                "type": "text"
+              }
+            ],
+            "isError": false
+          },
+          "status": "ok"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.dA4A2ulqeGBhqpXCKcO2VAPc3IGa2HPfWDpFxueWJuk",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "nope__tool",
+        "arguments": {},
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 404,
+        "header": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "https://docs.orbit.dev/problems/not_found",
+          "title": "Not Found",
+          "status": 404,
+          "code": "not_found",
+          "detail": "Not found.",
+          "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+          "request_id": "01a24e2e-3300-76f8-b6c8-d497b020ec53"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e96-70e1-b905-2dfc80151287/oauth",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "id": "01a24e2e-2e96-70e1-b905-2dfc80151287",
+          "slug": "weather_login",
+          "name": "Weather Login",
+          "kind": "mcp",
+          "url": "http://127.0.0.1:4788/mcp-oauth",
+          "auth_header": null,
+          "auth_type": "none",
+          "connection": null,
+          "oauth_token_url": null,
+          "test_path": null,
+          "graphql_read_path": null,
+          "graphql_reads_enabled": false,
+          "secret_set": false,
+          "allowed_roles": [
+            "owner",
+            "admin",
+            "member"
+          ],
+          "allowed_methods": [
+            "GET"
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "title": null,
+              "description": "The weather in a city.",
+              "read_only": true,
+              "enabled": true
+            },
+            {
+              "name": "create_ticket",
+              "title": null,
+              "description": "Opens a support ticket.",
+              "read_only": false,
+              "enabled": false
+            }
+          ],
+          "tools_checked_at": 1796607979907,
+          "created_at": 1796607979158,
+          "updated_at": 1796607979714
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e2e-2e8c-7582-a1d1-3fe5c3cb56ec",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 204
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
+      "header": {
+        "authorization": "Bearer uyXi41H0HPLIyoCW7XwE3-j3uYG4ofEtiKi_R07noHg",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "can_keep_secrets": true,
+          "items": [
+            {
+              "allowed_methods": [
+                "GET",
+                "POST"
+              ],
+              "allowed_roles": [
+                "owner",
+                "admin",
+                "member"
+              ],
+              "auth_header": "Authorization",
+              "auth_type": "oauth",
+              "connection": null,
+              "created_at": 1796607979153,
+              "graphql_read_path": null,
+              "graphql_reads_enabled": false,
+              "id": "01a24e2e-2e91-75a7-86b7-fd6b3217315e",
+              "kind": "http",
+              "name": "Shop API",
+              "oauth_token_url": "http://127.0.0.1:4788/token",
+              "secret_set": true,
+              "slug": "shop_api",
+              "test_path": "ping",
+              "tools": null,
+              "tools_checked_at": null,
+              "updated_at": 1796607979153,
+              "url": "http://127.0.0.1:4788/api"
+            },
+            {
+              "allowed_methods": [
+                "GET"
+              ],
+              "allowed_roles": [
+                "owner",
+                "admin",
+                "member"
+              ],
+              "auth_header": null,
+              "auth_type": "none",
+              "connection": null,
+              "created_at": 1796607979140,
+              "graphql_read_path": null,
+              "graphql_reads_enabled": false,
+              "id": "01a24e2e-2e84-72a9-899b-b7e32f5e4cb3",
+              "kind": "mcp",
+              "name": "Weather",
+              "oauth_token_url": null,
+              "secret_set": false,
+              "slug": "weather",
+              "test_path": null,
+              "tools": [
+                {
+                  "description": "The weather in a city.",
+                  "enabled": true,
+                  "name": "get_weather",
+                  "read_only": true,
+                  "title": null
+                },
+                {
+                  "description": "Opens a support ticket.",
+                  "enabled": true,
+                  "name": "create_ticket",
+                  "read_only": false,
+                  "title": null
+                }
+              ],
+              "tools_checked_at": 1796607979211,
+              "updated_at": 1796607979919,
+              "url": "http://127.0.0.1:4788/mcp"
+            },
+            {
+              "allowed_methods": [
+                "GET"
+              ],
+              "allowed_roles": [
+                "owner",
+                "admin",
+                "member"
+              ],
+              "auth_header": null,
+              "auth_type": "none",
+              "connection": null,
+              "created_at": 1796607979158,
+              "graphql_read_path": null,
+              "graphql_reads_enabled": false,
+              "id": "01a24e2e-2e96-70e1-b905-2dfc80151287",
+              "kind": "mcp",
+              "name": "Weather Login",
+              "oauth_token_url": null,
+              "secret_set": false,
+              "slug": "weather_login",
+              "test_path": null,
+              "tools": [
+                {
+                  "description": "The weather in a city.",
+                  "enabled": true,
+                  "name": "get_weather",
+                  "read_only": true,
+                  "title": null
+                },
+                {
+                  "description": "Opens a support ticket.",
+                  "enabled": false,
+                  "name": "create_ticket",
+                  "read_only": false,
+                  "title": null
+                }
+              ],
+              "tools_checked_at": 1796607979907,
+              "updated_at": 1796607979714,
+              "url": "http://127.0.0.1:4788/mcp-oauth"
+            }
+          ]
+        }
+      },
+      "no_cookies": true
+    }
+  ]
+}
