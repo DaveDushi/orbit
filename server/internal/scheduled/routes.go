@@ -406,16 +406,36 @@ func (h *Routes) approvalQuestion(c *httpx.Ctx, workspaceID, userID id.ID, conve
 	if err := jsonx.Decode(data, &value); err != nil {
 		return nil, err
 	}
+	// A script's approval lets it write later without asking, and deleting a routine deletes: both always ask. The
+	// other tools make or change routines and messages inside Orbit.
+	label, risky := tool, ""
+	deletes := false
+	if object, ok := value.(map[string]any); ok {
+		deletes = object["delete"] == true
+	}
+	switch {
+	case tool == "approve_routine_script" || tool == "set_routine_script":
+		label, risky = "Routine scripts", agent.RiskScript
+	case tool == "update_routine" && deletes:
+		label, risky = "Delete routines", agent.RiskDeletes
+	case tool == "update_routine":
+		label = "Change, pause and resume routines"
+	case tool == "send_later":
+		label = "Send messages later"
+	case tool == "schedule_routine":
+		label = "Make routines"
+	}
+	policy := agent.OrbitPolicy(workspaceID, tool, label, risky)
 	approval, err := agent.Approve(c.Context(), h.store.db, agent.ApprovesScheduled(workspaceID.String()), userID,
-		conversation, root, tool, agent.Hash(agent.Canonical(value)))
+		conversation, root, tool, agent.Hash(agent.Canonical(value)), policy)
 	if err != nil {
 		return nil, failure(err)
 	}
 	if approval.Granted {
 		return nil, nil
 	}
-	return map[string]any{"status": "approval_required", "approval_id": approval.ID, "action": action,
-		"expires_at": approval.ExpiresAt}, nil
+	return policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID, "action": action,
+		"expires_at": approval.ExpiresAt}), nil
 }
 
 type agentCallBody struct {

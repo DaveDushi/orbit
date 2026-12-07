@@ -15,7 +15,7 @@ import type { Context } from "@earendil-works/chord/context";
 
 import { MAX_SCRIPT_REPAIRS, REPAIR_SCRIPT_TOOL, RUN_SCRIPT_TOOL } from "./codemode.ts";
 import { untrusted } from "./files.ts";
-import { askForApproval, type Driver } from "./integrations.ts";
+import { askForApproval, type ApprovalOffer, type Driver } from "./integrations.ts";
 import { ThreadDoc, type ScriptRepair, type ThreadState } from "./docs.ts";
 import type { OrbitClient } from "./orbit.ts";
 
@@ -105,7 +105,7 @@ function iso(value: unknown): string | null {
 /** What `/agent-tools/scheduled` answers. */
 type Answer =
 	| { status: "ok"; label: string; result: Json }
-	| { status: "approval_required"; approval_id: string; action: string; expires_at: number }
+	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
 	| { status: "refused" | "failed"; detail: string };
 
 /** What the driver's yes is for, in the approval question. */

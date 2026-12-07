@@ -74,6 +74,13 @@ func Allows(workspaceID, method, path string) bool {
 	if (method == http.MethodPut || method == http.MethodDelete) && n == 3 && segment == "projects" && parts[2] == "icon" {
 		return false
 	}
+	// The agent posts as itself (the internal route), never as its driver: a chat message, an edit or a forward by an
+	// agent session (or code in its sandbox) would be a "yes" that approves its own write (Approve).
+	if segment == "chat" && (method == http.MethodPost && n == 4 && parts[1] == "conversations" && parts[3] == "messages" ||
+		method == http.MethodPost && n == 4 && parts[1] == "messages" && parts[3] == "forward" ||
+		(method == http.MethodPatch || method == http.MethodPut) && n == 3 && parts[1] == "messages") {
+		return false
+	}
 	// The agent notes and reads memory; only people delete it.
 	if segment == "agent-memory" {
 		return method != http.MethodDelete

@@ -223,8 +223,9 @@ func (s *Service) trashCall(c *httpx.Ctx) error {
 		return c.OK(map[string]any{"status": "failed", "detail": "Not found, or the driver cannot see it: " +
 			strings.Join(missing, ", ") + ". Nothing was moved and nobody was asked."})
 	}
+	policy := OrbitPolicy(driver.WorkspaceID, TrashTool, "Move to the Trash", RiskDeletes)
 	approval, err := Approve(ctx, s.db, ApprovesTrash(driver.WorkspaceID.String()), driver.UserID, body.ConversationID,
-		body.RootMessageID, TrashTool, Hash(Canonical(raw)))
+		body.RootMessageID, TrashTool, Hash(Canonical(raw)), policy)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -237,9 +238,9 @@ func (s *Service) trashCall(c *httpx.Ctx) error {
 		if len(items) != 1 {
 			what = fmt.Sprintf("these %d items", len(items))
 		}
-		return c.OK(map[string]any{"status": "approval_required", "approval_id": approval.ID,
+		return c.OK(policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID,
 			"action": "Orbit: move " + what + " to the Trash:\n" + strings.Join(lines, "\n") +
-				"\nMembers can restore them from the Trash for 30 days.", "expires_at": approval.ExpiresAt})
+				"\nMembers can restore them from the Trash for 30 days.", "expires_at": approval.ExpiresAt}))
 	}
 	request := c.RequestID()
 	if request == "" {
