@@ -28,6 +28,9 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 		h.downloadVersion)
 	r.Handle("POST /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/versions/{version}/restore",
 		h.restore)
+	// Fork (S5b): the content of a file in parts, and saving it (content.go).
+	r.Handle("GET /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/content", h.content)
+	r.Handle("PUT /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/content", h.save)
 }
 
 func (h *routes) upload(c *httpx.Ctx) error {
@@ -84,11 +87,12 @@ func (h *routes) download(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	download, err := h.store.Download(c.Context(), workspaceID, pageID, fileID, s.User.ID)
+	download, size, err := h.store.DownloadSized(c.Context(), workspaceID, pageID, fileID, s.User.ID)
 	if err != nil {
 		return problem(err)
 	}
-	return attachments.WriteDownload(c, download)
+	// A page shows audio and video files in a player, which seeks with Range.
+	return attachments.WriteRangedDownload(c, download, size)
 }
 
 func notFound() *httpx.Error {
@@ -137,6 +141,9 @@ func problem(err error) error {
 	case errors.Is(err, ErrNotEditable):
 		return httpx.NewError(http.StatusUnprocessableEntity, "file_not_editable", "File cannot be edited",
 			"Only csv, tsv, text and xlsx files can change. PDF, xls and other files are read-only.")
+	case errors.Is(err, ErrTooLargeToEdit):
+		return httpx.NewError(http.StatusRequestEntityTooLarge, "file_too_large_to_edit", "File too large to edit",
+			"This file is too large to edit here (2 MB for text and csv, 25 MB for xlsx).")
 	case errors.Is(err, ErrDeleted):
 		return httpx.NewError(http.StatusGone, "file_deleted", "File deleted", "An admin deleted this stored file.")
 	}

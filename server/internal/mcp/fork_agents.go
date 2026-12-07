@@ -100,10 +100,7 @@ func isDriveTool(name string) bool {
 // pendingTools are listed tools whose handler another port area still owes (S5 Drive). Until then they answer
 // as Rust without a Drive service: "Resource is not available". An area that registers a handler deletes its
 // names here (register panics on a name that is both).
-var pendingTools = map[string]bool{
-	// S5 registers the other 8 drive_* tools (fork_s5_drive_tools.go); drive_read waits for the file parser.
-	"drive_read": true,
-}
+var pendingTools = map[string]bool{}
 
 func init() {
 	for name := range pendingTools {

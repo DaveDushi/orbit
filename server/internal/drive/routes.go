@@ -36,6 +36,7 @@ func Register(r *httpx.Router, auth *session.Authenticator, drive *Service) {
 	r.Handle("POST "+base+"/nodes/{node_id}/restore", h.restore)
 	r.Handle("GET "+base+"/nodes/{node_id}/files", h.folderFiles)
 	r.Handle("GET "+base+"/nodes/{node_id}/download", h.download)
+	r.Handle("GET "+base+"/nodes/{node_id}/content", h.content)
 	r.Handle("POST "+base+"/nodes/{node_id}/preview", h.requestPreview)
 	r.Handle("GET "+base+"/nodes/{node_id}/preview/{role}", h.previewFile)
 	r.Handle("POST "+base+"/nodes/{node_id}/media", h.beginMedia)

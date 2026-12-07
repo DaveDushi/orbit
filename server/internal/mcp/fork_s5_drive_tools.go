@@ -9,6 +9,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,9 +29,6 @@ func (r driveToolResult) MarshalJSON() ([]byte, error) { return r, nil }
 
 func init() {
 	for name := range drive.ToolScopes {
-		if name == "drive_read" {
-			continue // Phase 3: needs the file parser.
-		}
 		register(name, driveTool(name))
 	}
 }
@@ -58,6 +56,16 @@ func driveTool(name string) handler {
 		text, err := jsonx.Marshal(drive.UntrustedText(outcome.Label, outcome.Value))
 		if err != nil {
 			return nil, err
+		}
+		if outcome.Image != nil {
+			// drive_read of an image: the facts, then the image itself.
+			image, err := jsonx.Marshal(map[string]string{"type": "image",
+				"data": base64.StdEncoding.EncodeToString(outcome.Image), "mimeType": outcome.ImageMime})
+			if err != nil {
+				return nil, err
+			}
+			return driveToolResult(fmt.Sprintf(`{"content":[{"type":"text","text":%s},%s],"isError":false}`, text,
+				image)), nil
 		}
 		return driveToolResult(fmt.Sprintf(`{"content":[{"type":"text","text":%s}],"isError":false}`, text)), nil
 	}

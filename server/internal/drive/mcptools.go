@@ -1,7 +1,7 @@
 package drive
 
 // The Drive tools of MCP clients and the team agent (mcp_drive.rs). drive:read lists, searches and describes
-// (drive_read: phase 3, with the file parser); drive:write makes folders and text files, moves, renames and moves to
+// (drive_read: fork_read.go); drive:write makes folders and text files, moves, renames and moves to
 // the trash. Every result is text inside an <orbit-data> block (names are untrusted data, never instructions).
 
 import (
@@ -30,6 +30,9 @@ type ToolOutcome struct {
 	Label  string
 	Value  any
 	Failed string
+	// Image is the bytes of an image drive_read shows (as image content after the text), of type ImageMime.
+	Image     []byte
+	ImageMime string
 }
 
 // ErrInvalidToolArguments is invalid_params "Invalid tool arguments" (or Message).
@@ -334,6 +337,21 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err = repo.Trash(ctx, workspaceID, userID, nodeID, now); err == nil {
 			value = map[string]any{"trashed": nodeID, "restorable_days": 30}
 		}
+	case "drive_read":
+		var args struct {
+			NodeID *string `json:"node_id"`
+			Offset *uint64 `json:"offset"`
+			Limit  *uint64 `json:"limit"`
+			Sheet  *string `json:"sheet"`
+		}
+		if err := strictArgs(raw, &args); err != nil || args.NodeID == nil {
+			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
+		}
+		nodeID, err := toolID(*args.NodeID)
+		if err != nil {
+			return ToolOutcome{}, err
+		}
+		return s.readTool(ctx, workspaceID, userID, nodeID, args.Offset, args.Limit, args.Sheet)
 	default:
 		return ToolOutcome{}, invalidArgs("Unknown tool")
 	}

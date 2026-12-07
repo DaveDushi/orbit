@@ -5,6 +5,7 @@ package chat
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -18,6 +19,9 @@ type DriveHooks interface {
 	// ChatFolder is the Drive folder of a conversation (made when first needed), as the JSON to send; its error is
 	// already a problem.
 	ChatFolder(ctx context.Context, workspaceID, actorID, conversationID id.ID) (any, error)
+	// ObjectURL is a 5-minute URL of an object of the workspace's Drive bucket; a downloadName makes the browser
+	// save it. Its error is already a problem.
+	ObjectURL(workspaceID id.ID, key, downloadName string) (string, error)
 }
 
 // Drive is nil on a server without Drive.
@@ -54,12 +58,29 @@ func (h *routes) driveFolder(c *httpx.Ctx) error {
 		return err
 	}
 	if Drive == nil {
-		return httpx.NewError(409, "drive_storage_not_configured", "No storage",
-			"Drive needs an S3 bucket: connect one in Settings → File storage or Admin → Storage.")
+		return noDriveStorage()
 	}
 	folder, err := Drive.ChatFolder(c.Context(), k.workspaceID, k.actorID, conversationID)
 	if err != nil {
 		return err
 	}
 	return c.OK(folder)
+}
+
+func noDriveStorage() *httpx.Error {
+	return httpx.NewError(409, "drive_storage_not_configured", "No storage",
+		"Drive needs an S3 bucket: connect one in Settings → File storage or Admin → Storage.")
+}
+
+// driveRedirect sends to an object of the workspace's Drive bucket; downloadName makes the browser save it.
+func driveRedirect(c *httpx.Ctx, workspaceID id.ID, key, downloadName string) error {
+	if Drive == nil {
+		return noDriveStorage()
+	}
+	url, err := Drive.ObjectURL(workspaceID, key, downloadName)
+	if err != nil {
+		return err
+	}
+	c.W.Header().Set("Location", url)
+	return c.Status(http.StatusTemporaryRedirect)
 }

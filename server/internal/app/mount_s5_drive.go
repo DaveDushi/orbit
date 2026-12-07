@@ -79,3 +79,11 @@ func (d chatDrive) ChatFolder(ctx context.Context, workspaceID, actorID, convers
 	}
 	return folder, nil
 }
+
+func (d chatDrive) ObjectURL(workspaceID id.ID, key, downloadName string) (string, error) {
+	url, err := d.service.ObjectURL(workspaceID, key, downloadName)
+	if err != nil {
+		return "", drive.Problem(err)
+	}
+	return url, nil
+}

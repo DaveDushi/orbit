@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/coollabsio/orbit/server/internal/apitokens"
 	"strings"
 	"unicode/utf8"
 
@@ -1142,20 +1143,12 @@ func Chain(ctx context.Context, q db.Querier, workspaceID, nodeID id.ID, viewer 
 	return links, nil
 }
 
-// driveConversationSQL is agent_scope::drive_conversation_sql: an external agent's bot user reads only the
-// conversations on its card (and DMs when allowed). The id is a parsed UUID, so it is safe as a literal.
-func driveConversationSQL(alias string, userID id.ID) string {
-	return fmt.Sprintf("NOT EXISTS (SELECT 1 FROM agent_profiles dap WHERE dap.user_id = '%s' AND dap.kind = 'external' "+
-		"AND NOT ((%s.kind = 'dm' AND dap.allow_dms = 1) OR %s.id IN (SELECT dac.conversation_id "+
-		"FROM agent_profile_channels dac WHERE dac.agent_id = dap.id)))", userID, alias, alias)
-}
-
 // conversationReadable: userID (a member of the conversation's workspace, not a guest) reads the conversation.
 func conversationReadable(ctx context.Context, q db.Querier, conversationID string, userID id.ID) (bool, error) {
 	var readable int64
 	err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM chat_conversations c WHERE c.id = $1 AND (c.kind = 'public' "+
 		"OR EXISTS (SELECT 1 FROM chat_members m WHERE m.conversation_id = c.id AND m.user_id = $2)) AND "+
-		driveConversationSQL("c", userID), conversationID, userID).Scan(&readable)
+		apitokens.DriveConversationSQL("c", userID), conversationID, userID).Scan(&readable)
 	return readable > 0, err
 }
 
@@ -1166,7 +1159,7 @@ func pushVisible(b *db.SqlBuilder, alias string, userID id.ID) {
 		"WHERE vc.id = " + alias + ".chat_conversation_id AND (vc.kind = 'public' OR EXISTS (SELECT 1 FROM chat_members vm " +
 		"WHERE vm.conversation_id = vc.id AND vm.user_id = ")
 	b.PushBind(userID)
-	b.Push(")) AND " + driveConversationSQL("vc", userID) + "))")
+	b.Push(")) AND " + apitokens.DriveConversationSQL("vc", userID) + "))")
 }
 
 // LiveChain is Chain for a live node only.

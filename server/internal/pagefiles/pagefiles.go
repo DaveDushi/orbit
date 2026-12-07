@@ -169,10 +169,20 @@ func (s *Store) Finalize(ctx context.Context, workspaceID, pageID, actorID id.ID
 
 // Download opens a page file for actorID with the shared download safety metadata.
 func (s *Store) Download(ctx context.Context, workspaceID, pageID, fileID, actorID id.ID) (*files.BlobDownload, error) {
+	download, _, err := s.DownloadSized(ctx, workspaceID, pageID, fileID, actorID)
+	return download, err
+}
+
+// DownloadSized is Download and the file's size in bytes, read with the blob it opens (a save at the same time
+// cannot mix the two). For Range answers.
+func (s *Store) DownloadSized(ctx context.Context, workspaceID, pageID, fileID, actorID id.ID) (*files.BlobDownload,
+	uint64, error) {
+	var size int64
 	download, err := s.uploads.Download(ctx, func(ctx context.Context) (files.AuthorizedAttachment, error) {
-		attachment, err := s.authorizedFile(ctx, workspaceID, pageID, fileID, actorID)
+		attachment, bytes, err := s.authorizedFile(ctx, workspaceID, pageID, fileID, actorID)
 		switch {
 		case err == nil:
+			size = bytes
 			return attachment, nil
 		case errors.Is(err, ErrNotFound):
 			return attachment, files.ErrUnauthorized
@@ -180,9 +190,9 @@ func (s *Store) Download(ctx context.Context, workspaceID, pageID, fileID, actor
 		return attachment, &files.DatabaseError{Err: err}
 	})
 	if errors.Is(err, files.ErrUnauthorized) {
-		return nil, ErrNotFound
+		return nil, 0, ErrNotFound
 	}
-	return download, err
+	return download, uint64(max(size, 0)), err
 }
 
 func requireLivePage(ctx context.Context, q db.Querier, workspaceID, pageID, actorID id.ID) error {
@@ -204,11 +214,13 @@ func requireLivePage(ctx context.Context, q db.Querier, workspaceID, pageID, act
 	return nil
 }
 
-func (s *Store) authorizedFile(ctx context.Context, workspaceID, pageID, fileID, actorID id.ID) (files.AuthorizedAttachment, error) {
+func (s *Store) authorizedFile(ctx context.Context, workspaceID, pageID, fileID, actorID id.ID) (files.AuthorizedAttachment,
+	int64, error) {
 	var attachment files.AuthorizedAttachment
 	var deletedAt sql.NullInt64
+	var size int64
 	err := s.db.Pool().QueryRowContext(ctx, "SELECT attachment_blobs.storage_key, attachment_blobs.deleted_at, "+
-		"page_files.mime_type, page_files.file_name FROM page_files "+
+		"page_files.mime_type, page_files.file_name, page_files.size_bytes FROM page_files "+
 		"JOIN attachment_blobs ON attachment_blobs.id = page_files.blob_id "+
 		"AND attachment_blobs.workspace_id = page_files.workspace_id "+
 		"JOIN pages ON pages.id = page_files.page_id AND pages.workspace_id = page_files.workspace_id "+
@@ -218,12 +230,12 @@ func (s *Store) authorizedFile(ctx context.Context, workspaceID, pageID, fileID,
 		"WHERE page_files.id = $2 AND page_files.page_id = $3 AND page_files.workspace_id = $4 "+
 		"AND pages.deleted_at IS NULL AND workspaces.deleted_at IS NULL AND "+visible(5),
 		actorID, fileID, pageID, workspaceID, actorID).
-		Scan(&attachment.StorageKey, &deletedAt, &attachment.MediaType, &attachment.DisplayName)
+		Scan(&attachment.StorageKey, &deletedAt, &attachment.MediaType, &attachment.DisplayName, &size)
 	if errors.Is(err, sql.ErrNoRows) {
-		return attachment, ErrNotFound
+		return attachment, 0, ErrNotFound
 	}
 	attachment.Deleted = deletedAt.Valid
-	return attachment, err
+	return attachment, size, err
 }
 
 // databaseNow is the database clock, so every server agrees on quarantines.

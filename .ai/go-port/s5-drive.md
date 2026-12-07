@@ -81,3 +81,79 @@ to the top level under a free name, purge needs trashed + `drive.purge`, deletio
   inline (`INLINE_IMAGE_TYPES`), upstream Go also text/plain, video, audio.
 - Small differences left on purpose (edge cases): a non-numeric `{version}` path and a bad restore body give Go
   problem JSON; Rust's axum `Path`/`Json` extractors answer plain text.
+
+## Round 2 (S5b, branch `go-port-s5b-drive`, 2026-12-07)
+
+Every S5 row of the Round 2 table is ported. `openapi_pending_s5_drive.txt` is empty (8 → 0).
+
+| Part | Go | Rust source |
+|---|---|---|
+| Chat Drive files: `POST chat/files/drive`, `GET/POST chat/files/{id}/preview`, `GET …/preview/{role}` (Drive output → 307 to the bucket, stored output → ranged download `<stem>.mp4/jpg/pdf`), `chat_drive_files` in every listing (`loadFiles` reads both tables), Drive-backed download (307, `?inline=true` drops the download name, 410 `file_deleted` when the node is trashed or gone), forward copies (`chat_drive_files` rows too), `drive_node_id` + `preview` on every chat file record, preview queued on upload (`previews.QueueIn`) | `chat/files.go`, `chat/routes_files.go`, `chat/fork_s5_drive.go` (`DriveHooks.ObjectURL`), `app/mount_s5_drive.go` | `chat_routes/files.rs`, `repositories/chat/files.rs` |
+| Agent session download of a chat file: images only (403 `chat_forbidden`), `agentctx.Of` | `chat/routes_files.go` | `chat_routes/files.rs` (the S4b row "chat file download by an agent session") |
+| Ranged downloads (one `Range`, 206, `Accept-Ranges`, `Content-Length`; 410 without ranges) for chat files, preview outputs and page files (`DownloadSized`) | new `attachments/fork_s5_range.go`, `pagefiles/routes.go` | `attachment_routes.rs ranged_download_response` |
+| File parser: csv/tsv (own reader = the csv crate's rules, delimiter/CRLF/BOM style, writer with `QuoteStyle::Necessary`), text (characters, `valid_utf8`), xlsx (own streaming reader: shared strings, inline strings, date styles built-in 14–22/45–47 and custom codes, formulas, booleans, `#ERROR`, Rust float text), xls (`github.com/extrame/xls`), docx (`word/document.xml`), PDF (`github.com/ledongthuc/pdf`), zip-bomb limit, cell limit, 8 MiB per read | new `fileparse/parse.go`, `xlsx.go` | `file_parse.rs` |
+| Parse in a child process `orbit parse-file` / `orbit patch-xlsx` (empty environment, 20 s, CPU 30 s, no core, 64 MiB answer), 2 parses per server, 10 s queue (`file_busy`) | `fileparse/child.go`, `limit_*.go`, `reader.go`; dispatch in new `cmd/orbit/fork_drive.go` (`init`, before any option is read) | `file_parse.rs run_child`, `file_content.rs` |
+| xlsx patch (only the edited `<c>`, `fullCalcOnLoad`, other entries copied raw, formulas/table headers/protection refused, dates as serials, read back) | `fileparse/patch.go` | `xlsx_patch.rs` |
+| Content routes: `GET drive/nodes/{id}/content`, `GET chat/files/{id}/content`, `GET/PUT pages/{page}/files/{file}/content` (text / rows / xlsx `edits`, a save = a new version, `page.file_saved`, same bytes = no version) | `drive/fork_read.go`, `chat/routes_files.go`, new `pagefiles/content.go` | `drive_content_routes.rs`, `chat_routes/files.rs`, `page_file_routes.rs`, `repositories/page_files.rs save` |
+| MCP `drive_read` (text/rows/PDF/Word, SVG as text, images as image content, larger JPEG/PNG/WebP made smaller with `files.ShrinkImage`); deleted from `pendingTools` | `drive/fork_read.go`, `mcp/fork_s5_drive_tools.go`, `mcp/fork_agents.go` | `mcp_drive.rs read` |
+| `external.FileReader` for S8's `get_message_file`: `external.ParserReader{}` | new `agent/external/fork_s5_reader.go` | `file_content.rs` |
+| Previews: `file.preview` (ffprobe/ffmpeg remux or H.264 encode + poster, LibreOffice PDF in `unshare --net` + `prlimit --as`, outputs as blobs for chat files or bucket objects for Drive files, last try marks `failed`), `file.preview.backfill` (fix octet-stream chat files by their bytes, queue missing chat video previews) + queued at every start, `ORBIT_MEDIA_*` (unknown key or bad value stops the server, as Rust) | new `previews/settings.go`, `convert.go`, `service.go`; new `app/mount_s5_previews.go` | `previews/mod.rs`, `convert.rs`, `settings.rs`, `app.rs` |
+| wellrox-cloud import + `orbit drive import-wellrox-cloud --workspace --d1-export [--dry-run]` (exclusive database; backup first) | new `drive/fork_import.go`, `cmd/orbit/fork_drive.go` (`forkCommands["drive"]`) | `drive_import.rs`, `cli.rs drive` |
+| `apitokens.DriveConversationSQL` in Drive reads (one copy; run 1 had a local one) | `drive/repo.go` | `agent_scope.rs` |
+
+### Choices and differences left on purpose
+
+- **Child memory limit:** Rust sets `RLIMIT_AS` 1.5 GiB. The Go runtime reserves address space at start and fails at
+  random under that limit (28 of 40 runs: "runtime: cannot allocate memory"). Go sets `RLIMIT_DATA` 1.5 GiB (+
+  `debug.SetMemoryLimit`): 0 of 60 failed, and a never-ending input still stops at the limit.
+- **PDF text** comes from another library (pdf_extract → ledongthuc/pdf): line breaks and spaces can differ.
+  **xls** cell text comes from extrame/xls (calamine formats numbers and dates itself): can differ for dates and
+  floats. xlsx, csv, text and docx answers were equal Rust vs Go in the scenario.
+- **Patched xlsx bytes:** Go's `archive/zip`/deflate write other bytes than the Rust zip crate (2303 vs 2221 bytes
+  for the same edits); the cells read back the same. Size and hash of the new version differ.
+- Invalid query strings and JSON bodies: Rust's axum extractors answer plain text (`Failed to deserialize …`), Go a
+  problem JSON with the same status (as run 1).
+- Lossy UTF-8: Go replaces each invalid byte with one U+FFFD; Rust one per maximal invalid sequence (only for
+  truncated multi-byte sequences).
+
+### Harness
+
+- New `scenarios/s5b-files-scenarios.py` → `s5b-files.json` (95 steps): chat uploads (csv, xlsx, docx, txt, mp4),
+  preview rows, Range downloads, content in parts with every query error, preview routes, Drive attach refusals,
+  forward copies, Drive node content, page file content and saves (text, rows, xlsx edits, conflicts, refusals,
+  lock). Base: `s5-drive-prep.sh` (RustFS `s5-rustfs` on 4779). Replay with the converters off on both sides:
+  `ORBIT_MEDIA_SOFFICE=/nonexistent ORBIT_MEDIA_FFMPEG=/nonexistent ORBIT_MEDIA_FFPROBE=/nonexistent`.
+
+| Run | Result |
+|---|---|
+| s5b-files Rust vs Rust | 95 steps, 0 differ, 0 tables differ |
+| s5b-files Rust vs Go | every status equal except none; parse bodies (csv, xlsx, docx, text) equal. Differences: `content-security-policy` (S2); upload media type `text/csv`/xlsx/`application/zip`/`video/mp4` vs `application/octet-stream` and download `text/plain` inline vs attachment (S2b row 1: one name-based detection for uploads, `download_metadata`) — this makes Go queue a document preview for the docx (`application/zip` in Rust gets none) and not join the mp4's video preview, so later ids shift by one; plain-text extractor bodies (4 steps); patched xlsx size (above) |
+| s5-drive-core / shares / pages Rust vs Go (new build) | only `content-security-policy` (S2) and one page file version download `text/plain` inline (S2b) |
+
+### Tests
+
+`fileparse/fileparse_test.go` (the Rust tests of `file_parse.rs` and `xlsx_patch.rs`), `previews/previews_test.go`
+(kinds, extensions, ffmpeg/LibreOffice commands, probe, settings), `drive/fork_import_test.go` (SQL words, names,
+keys, a full import: dry run, run, second run), `chat/fork_s5b_files_test.go` (preview row + job, Range, content,
+skipped preview job, refusals).
+
+Package tests: `chat`, `drive`, `previews`, `fileparse`, `mcp`, `agent/external`, `attachments`, `app`,
+`cmd/orbit` green on SQLite and on Postgres (`ORBIT_TEST_POSTGRES_URL`, dev Postgres 15432); `publicapi`,
+`tokenapi`, `notion`, `agent` green on SQLite. `go build ./server/...`, `go vet` of these packages, `gofmt -l
+server` clean. `diffh routes` (Rust `orbit:b1933fe` vs Go, seeded base): 609 probed, 606 same, **0 not ported** (was
+7), 3 differ: only Rust's plain-text extractor bodies (same status): the 2 page file version routes (run 1) and
+`PUT …/files/{file_id}/content` (axum `Json`, 422).
+
+### Left
+
+Nothing of the S5 rows. Open only through other areas: S8's one line for `get_message_file` and S2b's upload media
+types (below). Not checked with real converters in the harness (the scenario turns them off on both sides, so
+both answer `skipped`); the preview job is covered by the Go test and a manual run.
+
+### Needs from other areas
+
+- **S8** (`app/mount_mcp.go`): `agents.Reader = external.ParserReader{}` after `external.New(…)`, so
+  `get_message_file` reads PDF, Word, workbooks and CSV (today only plain text).
+- **S2b** (row 1): with the fork's name-based upload detection, chat files get Rust's media types and previews; then
+  re-run `s5b-files.json` (the shifted ids go away).
+- **S4b**: nothing left from S5 (the chat file agent rule is done in `chat/routes_files.go`).
