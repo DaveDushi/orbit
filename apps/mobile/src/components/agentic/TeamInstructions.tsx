@@ -60,6 +60,7 @@ function TeamCard({ team, agentName }: { team: TeamInstructions; agentName: stri
         <Input
           accessibilityLabel="Team instructions"
           multiline
+          fullHeight
           placeholder="For example: Answer in German. Our sprints start on Mondays."
           value={text}
           onChangeText={(value) => {

@@ -3,6 +3,7 @@ import { Add, ArrowUp } from 'reicon-react'
 import { Tip } from '@/components/common/Tip'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { MicButton, VoiceStatus } from '@/features/chat/components/composer/MicButton'
 import { useFieldVoice, voicePlaceholder } from '@/features/chat/components/composer/useVoiceInput'
@@ -13,7 +14,7 @@ const MAX_LENGTH = 4000
 
 /**
  * The small "Ask Donna…" box at the bottom center of every page but Chat. Enter sends the text to the person's DM with
- * the agent and opens the panel; Enter on an empty box opens the panel again. `+` takes files to the panel's composer.
+ * the agent and opens the panel; Enter on an empty box opens the panel again. Shift+Enter starts a new line, and the box grows. `+` takes files to the panel's composer.
  * The mic is the chat composer's voice input: the words go into the box, and nothing sends by itself.
  */
 export function AskDonnaBar({ ask }: { ask: AskDonna }) {
@@ -30,7 +31,7 @@ export function AskDonnaBar({ ask }: { ask: AskDonna }) {
     <form
       data-slot="ask-bar"
       aria-label={`Ask ${ask.name}`}
-      className="absolute inset-x-0 bottom-4 z-20 mx-auto flex w-[min(440px,calc(100%-2rem))] items-center gap-1 rounded-full border bg-popover p-1 text-popover-foreground shadow-lg transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+      className="absolute inset-x-0 bottom-4 z-20 mx-auto flex w-[min(440px,calc(100%-2rem))] items-end gap-1 rounded-[1.25rem] border bg-popover p-1 text-popover-foreground shadow-lg transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
       onSubmit={(event) => {
         event.preventDefault()
         void submit()
@@ -53,18 +54,19 @@ export function AskDonnaBar({ ask }: { ask: AskDonna }) {
           if (files.length) void submit(files)
         }}
       />
-      <input
+      <Textarea
         aria-label={`Ask ${ask.name}`}
         placeholder={voicePlaceholder(voice) ?? `Ask ${ask.name}…`}
         value={text}
         maxLength={MAX_LENGTH}
         autoComplete="off"
-        className="h-8 min-w-0 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
+        rows={1}
+        className="min-h-8 min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') event.currentTarget.blur()
-          // also on an empty box, where the disabled Send button stops the form's own Enter
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          // Shift+Enter starts a new line; Enter sends, also on an empty box, where the disabled Send button stops the form's own Enter
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault()
             void submit()
           }

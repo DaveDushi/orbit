@@ -55,7 +55,7 @@ function TeamCard({ workspaceId, team, agentName }: { workspaceId: string; team:
       <SettingsCard title="Team instructions" description={description}>
         <Field>
           <FieldLabel className="sr-only" htmlFor="team-instructions">Team instructions</FieldLabel>
-          <Textarea id="team-instructions" className="min-h-40" aria-invalid={tooLong || undefined} placeholder="For example: Answer in German. Our sprints start on Mondays." value={text} onChange={(event) => { save.reset(); setText(event.target.value) }} />
+          <Textarea id="team-instructions" className="max-h-[70dvh] min-h-40" aria-invalid={tooLong || undefined} placeholder="For example: Answer in German. Our sprints start on Mondays." value={text} onChange={(event) => { save.reset(); setText(event.target.value) }} />
           <FieldDescription>
             <span className={tooLong ? 'text-destructive' : undefined}>{count.toLocaleString()} / {team.max_chars.toLocaleString()} characters</span>
             {team.updated_at ? ` · Last changed by ${team.updated_by_name ?? 'a former member'} on ${new Date(team.updated_at).toLocaleDateString()}` : null}

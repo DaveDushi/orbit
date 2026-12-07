@@ -14,7 +14,7 @@ import { pullKeys } from '../../data/pulls-api'
 import { useAddComment, useDeleteComment, useDeleteBranch, useDiscardReview, useMerge, useReply, useResolveThread, useSubmitReview } from '../../hooks/pulls'
 import { useOrbit } from '../../orbit-context'
 import { useTheme } from '../../theme'
-import { Button, IconButton, KeyboardSheetRoot, KeyboardView, PaneHeader, SafeAreaView, Text } from '../../ui'
+import { Button, IconButton, KeyboardSheetRoot, KeyboardView, PaneHeader, SafeAreaView, Text, useAutoGrowMaxHeight } from '../../ui'
 import { TextInput } from '../../ui/scaled'
 import { GithubAvatar } from './PullBits'
 
@@ -40,6 +40,8 @@ function PageSheet({ title, visible, onClose, children }: { title: string; visib
 
 function Field({ label, value, onChangeText, minHeight = 96, autoFocus = false }: { label: string; value: string; onChangeText: (value: string) => void; minHeight?: number; autoFocus?: boolean }) {
   const { colors } = useTheme()
+  // 15px text at 1.45 line height, py-2 and the border
+  const maxHeight = useAutoGrowMaxHeight(22, 18)
   return (
     <TextInput
       accessibilityLabel={label}
@@ -50,7 +52,7 @@ function Field({ label, value, onChangeText, minHeight = 96, autoFocus = false }
       autoFocus={autoFocus}
       multiline
       textAlignVertical="top"
-      style={{ minHeight }}
+      style={{ minHeight, maxHeight }}
       className="rounded-lg border border-input px-3 py-2 font-noto text-[15px] leading-[1.45] text-foreground"
     />
   )

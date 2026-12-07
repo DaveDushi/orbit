@@ -11,7 +11,7 @@ import { useChatWrite, useIsBlocked, useSetBlocked } from '../hooks/chat'
 import { useOrbit } from '../orbit-context'
 import { useMembers } from '../queries'
 import { useTheme } from '../theme'
-import { Button, Icon, type IconName, Text } from '../ui'
+import { Button, Icon, type IconName, Text, useAutoGrowMaxHeight } from '../ui'
 import { TextInput } from '../ui/scaled'
 import { ProfilePicture } from './settings/ProfilePicture'
 import { Sheet } from './tasks/Sheet'
@@ -144,6 +144,8 @@ function Detail({ icon, label, onPress, children }: { icon: IconName; label?: st
 function Note({ userId, name, saved }: { userId: string; name: string; saved: string }) {
   const { client, workspaceId } = useOrbit()
   const { colors } = useTheme()
+  // 20px lines, py-2 and the border; 6 lines, as the note sits in the profile sheet
+  const maxHeight = useAutoGrowMaxHeight(20, 18, 6)
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState(saved)
   const [error, setError] = useState<string | null>(null)
@@ -170,7 +172,8 @@ function Note({ userId, name, saved }: { userId: string; name: string; saved: st
         placeholderTextColor={colors.mutedForeground}
         multiline
         maxLength={1000}
-        className="font-noto text-[14px] leading-[20px] min-h-16 max-h-32 px-2.5 py-2 rounded-md border border-input text-foreground"
+        style={{ maxHeight }}
+        className="font-noto text-[14px] leading-[20px] min-h-16 px-2.5 py-2 rounded-md border border-input text-foreground"
       />
       {error ? <Text className="text-[12px] text-destructive">{error}</Text> : null}
     </View>

@@ -354,6 +354,7 @@ function TextView({ target, first, onDirty }: { target: FileTarget; first: PageF
       />
       <Textarea
         aria-label="File text"
+        autoGrow={false}
         className="min-h-0 flex-1 resize-none rounded-none border-0 font-mono text-[0.8125rem] shadow-none focus-visible:ring-0"
         value={draft.text}
         onChange={(event) => {

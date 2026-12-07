@@ -6,7 +6,6 @@ import { useMessageMaxLength } from '../../api/queries'
 import type { Message } from '../../api/types'
 import { replaceEmoticons } from '../../lib/emoticons'
 import { decodeMentions, encodeMentions } from '../../lib/mentionTokens'
-import { useAutosize } from '../composer/useAutosize'
 import { isTouchOnly } from './environment'
 import { useMessageList } from './messageListContext'
 
@@ -15,7 +14,6 @@ export function MessageEditor({ message }: { message: Message }) {
   const { people, saveEdit, endEdit } = useMessageList()
   const [text, setText] = useState(() => decodeMentions(message.body, people.members, people.channels))
   const input = useRef<HTMLTextAreaElement>(null)
-  useAutosize(input, text)
 
   useEffect(() => {
     const element = input.current

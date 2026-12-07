@@ -131,7 +131,7 @@ export function TaskCommentComposer({
             uploadFile={uploadFile}
             mentions={mentions}
             sideMenu={false}
-            className="[&_.bn-editor]:min-h-6 [&_.bn-editor]:text-[0.8125rem]! [&_.bn-trailing-block]:hidden!"
+            className="[&_.bn-editor]:max-h-[min(40dvh,16rem)] [&_.bn-editor]:min-h-6 [&_.bn-editor]:overflow-y-auto [&_.bn-editor]:text-[0.8125rem]! [&_.bn-trailing-block]:hidden!"
           />
         </Suspense>
       </div>

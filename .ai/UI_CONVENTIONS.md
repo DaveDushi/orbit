@@ -11,6 +11,7 @@
 - Navigation rows are compact (32px) with restrained 6–10px spacing.
 - Nav colours come from the sidebar tokens (`sidebar-foreground/N` for hover and fills, `sidebar-accent` for the selected row, `sidebar-nav*` for text), never `neutral-*`, `white`, `black` or literal colours, so the light, dark and custom themes all follow. Section labels are the same small Title Case in every theme. Every nav link shows a focus outline.
 - Inputs inside composite controls must suppress their own ring; the outer container receives `:focus-within`.
+- Multi-line text boxes grow with the text and scroll inside past a cap. Web: use `Textarea` (`field-sizing: content`, a JS fallback for older WebKit, default `max-h-[min(40dvh,16rem)]`; a larger `max-h-*` for page editors, `autoGrow={false}` for fixed-size editors). Mobile: a `multiline` `TextInput` grows by itself; give it `maxHeight` from `useAutoGrowMaxHeight` (`Input` does it; `fullHeight` for page editors). Single-line fields stay `Input`.
 
 ## Sidebars
 

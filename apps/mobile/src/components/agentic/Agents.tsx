@@ -214,6 +214,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
         <Input
           label="Instructions"
           multiline
+          fullHeight
           value={form.instructions}
           maxLength={profiles.max_instructions_chars}
           onChangeText={(instructions) => set({ instructions })}

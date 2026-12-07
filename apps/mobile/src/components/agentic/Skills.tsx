@@ -216,7 +216,7 @@ function SkillFields({ draft, onChange }: { draft: Pick<SkillDraft, 'name' | 'de
     <>
       <Input label="Name" autoCapitalize="none" autoCorrect={false} maxLength={64} placeholder="weekly-report" value={draft.name} onChangeText={(name) => onChange({ name })} description="Lowercase letters, digits and single hyphens, at most 64 characters." />
       <Input label="Description" multiline maxLength={1024} value={draft.description} onChangeText={(description) => onChange({ description })} description="What the skill does and when to use it. The agent decides from this text when to read the skill." />
-      <Input label="Instructions" multiline value={draft.body} onChangeText={(body) => onChange({ body })} description="Markdown: the steps, examples and rules. Orbit's own rules stay: the agent acts with the person's permissions and asks before changes." />
+      <Input label="Instructions" multiline fullHeight value={draft.body} onChangeText={(body) => onChange({ body })} description="Markdown: the steps, examples and rules. Orbit's own rules stay: the agent acts with the person's permissions and asks before changes." />
     </>
   )
 }

@@ -313,7 +313,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
         </Field>
         <Field>
           <FieldLabel htmlFor="agent-profile-instructions">Instructions</FieldLabel>
-          <Textarea id="agent-profile-instructions" className="min-h-32" maxLength={profiles.max_instructions_chars} value={instructions} onChange={(event) => setInstructions(event.target.value)} />
+          <Textarea id="agent-profile-instructions" className="max-h-[50dvh] min-h-32" maxLength={profiles.max_instructions_chars} value={instructions} onChange={(event) => setInstructions(event.target.value)} />
           <FieldDescription>
             Its role, tone and how it works{isDefault ? ' in this workspace, besides the team instructions (Agentic → Workspace) that every agent follows' : ''}. Orbit's own rules stay: it acts with the person's permissions and asks before changes.
           </FieldDescription>
