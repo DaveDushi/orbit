@@ -5,7 +5,7 @@ fork-s7c-standin.py on STANDIN_URL. An owner (native sign-in) adds an MCP server
 stream, an HTTP API with OAuth client credentials and an MCP server behind OAuth (sign-in: discovery, client
 registration, PKCE, the callback); tests them; puts them on the default agent; then an agent session (the sidecar's
 internal API) lists the tools and calls them: a read, a write (approval card), HTTP GET and POST, the OAuth one.
-Ends with a disconnect and a delete."""
+Then skill installs from the GitHub stand-in. Ends with a disconnect and a delete."""
 import http.cookiejar, json, sys, urllib.error, urllib.request
 
 base, standin, secret = sys.argv[1], sys.argv[2], open(sys.argv[3]).read().strip()
@@ -94,6 +94,12 @@ for name in names:
         call("POST", tools_path, {"tool": name, "arguments": {"method": "POST", "path": "/items", "body": {"name": "Pot"}},
                                   "conversation_id": dm}, agent, ok=False)
 call("POST", tools_path, {"tool": "nope__tool", "arguments": {}, "conversation_id": dm}, agent, ok=False)
+# Skill installs from the GitHub stand-in: a folder link, owner/repo@name, a symbolic link, a missing repository.
+skills = f"/api/v1/workspaces/{ws}/agent-skills"
+for source in ("https://github.com/acme/skills/tree/main/skills/notes-pro", "acme/skills@notes-pro",
+               "https://github.com/acme/skills/tree/main/skills/linked", "https://github.com/acme/missing"):
+    call("POST", f"{skills}/install", {"source": source}, token, ok=False)
+call("GET", skills, token=token)
 call("DELETE", f"{admin}/{oauth['id']}/oauth", token=token, ok=False)
 call("DELETE", f"{admin}/{sse['id']}", token=token, ok=False)
 call("GET", admin, token=token)

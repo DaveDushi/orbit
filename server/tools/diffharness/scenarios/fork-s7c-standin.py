@@ -7,12 +7,22 @@ fixed (no random ids, codes or tokens), so a replay sends the recorded values ag
 - POST /mcp-oauth: the same server behind OAuth (401 + resource_metadata until Bearer at-1), with RFC 9728 and RFC 8414
   metadata, dynamic client registration (/register), /authorize (redirects with code-1) and /token (code, refresh and
   client credentials all give at-1).
-- /api/*: an HTTP API behind client credentials (Bearer at-1): GET /api/ping, GET/POST /api/items."""
+- /api/*: an HTTP API behind client credentials (Bearer at-1): GET /api/ping, GET/POST /api/items.
+- /gh-api, /gh-raw: GitHub for skill installs (ORBIT_AGENT_SKILLS_GITHUB_API/_RAW): repository acme/skills with the
+  skills notes-pro (SKILL.md and a template) and linked (a symbolic link); other repositories are 404."""
 import json, sys, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port = int(sys.argv[1])
 base = f"http://127.0.0.1:{port}"
+SKILL_MD = b"---\nname: notes-pro\ndescription: Writes meeting notes from a call. Use for notes.\n---\n# Notes pro\n\nUse templates/notes.md.\n"
+FILES = {"skills/notes-pro/SKILL.md": SKILL_MD, "skills/notes-pro/templates/notes.md": b"# Notes\n\n- Who\n- What\n",
+         "skills/linked/SKILL.md": b"---\nname: linked\ndescription: d\n---\nx\n", "README.md": b"# Skills\n"}
+TREE = [{"path": "skills", "type": "tree", "mode": "040000"}, {"path": "skills/notes-pro", "type": "tree", "mode": "040000"},
+        {"path": "skills/notes-pro/templates", "type": "tree", "mode": "040000"},
+        {"path": "skills/linked", "type": "tree", "mode": "040000"},
+        {"path": "skills/linked/data", "type": "blob", "mode": "120000", "size": 9}] + [
+    {"path": path, "type": "blob", "mode": "100644", "size": len(content)} for path, content in FILES.items()]
 TOOLS = [
     {"name": "get_weather", "description": "The weather in a city.", "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}},
@@ -60,6 +70,12 @@ class Handler(BaseHTTPRequestHandler):
             target = params["redirect_uri"][0] + "?" + urllib.parse.urlencode(
                 {"code": "code-1", "state": params["state"][0]})
             return self.send(302, headers={"Location": target})
+        if path.startswith("/gh-api/repos/acme/skills/git/trees/"):
+            return self.send(200, {"sha": "t1", "tree": TREE, "truncated": False})
+        if path.startswith("/gh-raw/acme/skills/"):
+            relative = path.split("/", 5)[5] if path.count("/") >= 5 else ""
+            if relative in FILES:
+                return self.send(200, FILES[relative], ctype="text/plain")
         if path.startswith("/api/"):
             if not self.authorized():
                 return self.send(401, {"error": "unauthorized"})
