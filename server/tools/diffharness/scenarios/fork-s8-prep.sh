@@ -12,7 +12,7 @@ export ORBIT_ENV=development ORBIT_APP_KEY_FILE=$dir/../appkey ORBIT_DATABASE_PA
 "$bin" seed >/dev/null
 "$bin" serve --listen 127.0.0.1:4792 --origin http://127.0.0.1:4792 > "$dir/seed-server.log" 2>&1 &
 pid=$!
-trap "kill $pid 2>/dev/null" EXIT
+trap "kill $pid 2>/dev/null || true" EXIT
 for i in $(seq 100); do curl -sf http://127.0.0.1:4792/health/ready >/dev/null && break; sleep 0.2; done
 python3 -I "$here/fork-s8-seed.py" http://127.0.0.1:4792 "$dir/vars" >/dev/null
 kill $pid; wait $pid 2>/dev/null || true

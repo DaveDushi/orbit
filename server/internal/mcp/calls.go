@@ -71,7 +71,16 @@ func (c *calls) execute(ctx context.Context, principals []*apitokens.Principal, 
 		me, err := c.api.Me(ctx, principal, principals)
 		return result(me, err)
 	}
-	api, err := c.api.Authorize(ctx, principal, *scope, "mcp")
+	// Fork (S8c): a manage tool of a token with the manage and the write scope is authorized with the write scope,
+	// as the public API does (publicapi forkManage): the token API's doc moves, deletes, locks and database deletes
+	// need docs:write and accept tasks:manage/docs:manage on a write handle (manageOnWrite), and a write handle gets
+	// Rust's read-only check (`scope.writes()` covers the manage scopes). The fork refuses new tokens with a manage
+	// scope but no write scope (manages_without_write).
+	authScope := *scope
+	if write, ok := manageWrite[authScope]; ok && principal.Allows(authScope) && principal.Allows(write) {
+		authScope = write
+	}
+	api, err := c.api.Authorize(ctx, principal, authScope, "mcp")
 	if err != nil {
 		return toolError(err)
 	}
@@ -182,4 +191,10 @@ func rawOrNull(raw *json.RawMessage) json.RawMessage {
 		return json.RawMessage("null")
 	}
 	return *raw
+}
+
+// manageWrite is the write scope a manage scope is authorized with (Fork, S8c).
+var manageWrite = map[apitokens.Scope]apitokens.Scope{
+	apitokens.TasksManage: apitokens.TasksWrite,
+	apitokens.DocsManage:  apitokens.DocsWrite,
 }

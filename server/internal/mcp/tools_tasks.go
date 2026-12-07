@@ -111,7 +111,7 @@ type commentOut struct {
 	AuthorServiceAccount *tokenapi.Named  `json:"author_service_account"`
 	Body                 string           `json:"body"`
 	ParentID             *id.ID           `json:"parent_id"`
-	ExternalID           *string          `json:"external_id"`
+	ExternalID           *string          `json:"-"` // Fork (S8c): the fork's CommentOut has no external_id.
 	Version              uint64           `json:"version"`
 	CreatedAt            timestamp.Millis `json:"created_at"`
 	UpdatedAt            timestamp.Millis `json:"updated_at"`

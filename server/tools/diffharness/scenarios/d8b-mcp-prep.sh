@@ -4,6 +4,8 @@
 #
 #   d8b-mcp-prep.sh sqlite   # /tmp/d8b-mcp/base.sqlite from data/orbit.sqlite (dev seed)
 #   d8b-mcp-prep.sh pg       # Postgres template go_d8b_mcp_tpl (Rust migrate + seed)
+#   d8b-mcp-prep.sh fork DB  # Fork (S8c): adds the rows to DB in place (the fork-s8-prep.sh base), with the fork's
+#                            # scopes (full = all 10, write = no manage, no mail/import tokens)
 #
 # Both print the --var flags to pass to replay, and the folder with the dev seed's raw mail to pass as --attachments.
 # D8B_MCP_DIR (default /tmp/d8b-mcp) and D8B_MCP_TPL (default go_d8b_mcp_tpl) change the output places. Users: owner (test@example.com), admin (mcpadmin@example.com),
@@ -44,6 +46,22 @@ declare -A api=(
   [mailsvc]="mail:read mail:write|1|Mail Bot|owner"
   [seedmember]="tasks:read mail:read mail:write|1||seedmember"
 )
+api_order="full read docs svc import memberfull expired mailread mailsvc seedmember"
+if [ "${1:-}" = fork ]; then
+  api_order="full read docs svc write memberfull expired drive seedmember"
+  fork_all="tasks:read tasks:write tasks:manage docs:read docs:write docs:manage chat:read drive:read drive:write webhooks:manage"
+  api=(
+    [full]="$fork_all|1||owner"
+    [read]="tasks:read|0||owner"
+    [docs]="docs:read|0||owner"
+    [svc]="tasks:read tasks:write|1|MCP Bot|owner"
+    [write]="tasks:read tasks:write docs:read docs:write chat:read drive:read drive:write|1||owner"
+    [memberfull]="$fork_all|1||member"
+    [expired]="tasks:read|1||owner"
+    [drive]="drive:read|1||owner"
+    [seedmember]="tasks:read docs:read chat:read|1||seedmember"
+  )
+fi
 
 # sql_rows DIALECT WORKSPACE: the users, memberships, sessions and the outsider's workspace to add.
 sql_rows() {
@@ -81,7 +99,7 @@ api_rows() {
   local dialect=$1 ws=$2 now=1764800000000 n=0
   local project
   project=$3
-  for key in full read docs svc import memberfull expired mailread mailsvc seedmember; do
+  for key in $api_order; do
     IFS='|' read -r scopes all svc creator <<<"${api[$key]}"
     local token="orb_d8b_$key" hash blob tid account=NULL expires=NULL creator_email
     tid="01a23dc1-0000-7000-8000-0000000d8cd$n"
@@ -155,8 +173,15 @@ pg)
   echo "attachments: $dir/pg-attachments" >&2
   print_vars "$ws"
   ;;
+fork)
+  db=$2
+  ws=$(sqlite3 "$db" "SELECT id FROM workspaces ORDER BY created_at LIMIT 1")
+  project=$(sqlite3 "$db" "SELECT id FROM projects WHERE workspace_id = '$ws' ORDER BY created_at, id LIMIT 1")
+  { echo "PRAGMA foreign_keys = OFF;"; sql_rows sqlite "$ws"; api_rows sqlite "$ws" "$project"; version_rows "$ws"; } | sqlite3 "$db"
+  print_vars "$ws"
+  ;;
 *)
-  echo "usage: $0 sqlite|pg" >&2
+  echo "usage: $0 sqlite|pg|fork DB" >&2
   exit 2
   ;;
 esac

@@ -176,7 +176,7 @@ func init() {
 		relation, err := api.AddRelation(ctx, a.TaskID, a.Kind, a.OtherTaskID)
 		var taskErr *tokenapi.TaskError
 		if errors.As(err, &taskErr) && errors.Is(taskErr.Err, tasks.ErrConflict) {
-			return nil, refusal("The tasks have a duplicate relation or a blocks relation in the other direction; delete it first")
+			return nil, refusal("The tasks have a duplicate relation or a blocks relation in the other direction; remove it first") // Fork (S8c): the fork's text.
 		}
 		if err != nil {
 			return nil, err
