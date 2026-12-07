@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 fast deploy: 358e574, Merge branch 'notifications-after-go': push sent/skipped log lines (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261207T143455Z-254216`, log `/root/ops/deploy/runs/20261207T143455Z-358e574/deploy.log`. `main` c7b6503 → 358e574 (5 files; areas: docs ops server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 1 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:358e574` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 30 ms (expected 0), schema now 20261207132343|154
+Switch: snapshot `01a250f0-67b4-78d1-92f9-7f79c2403dc4` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-358e574.sqlite`; schema 20261207132343|154 → 20261207132343|154; sidecar code unchanged; down **23s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261207132343|154, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 20s; 3 image+smoke+sidecar dir 164s; 2+3 wall time (parallel) 164s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 26s; 7 smoke 6s; total 198s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback c7b6503
+# = stop orbit-agent orbit; install the c7b6503 binary and its proxy copy; start; vm-health.conf.before-358e574 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-c7b6503 /usr/local/bin/orbit
+# Only for a data problem (work after 14:37 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-358e574.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 7, 2026 fast deploy: c7b6503, agent: Donna's DMs post only the text (no "On behalf of"); rollback SQL for 3 migrations; what's new (3 migration(s): 20261207115438_agent_workspace_model_access 20261207122823_agent_ask_choice 20261207132343_agent_relays)
 
 `deploy/fast-deploy.sh`, deploy id `20261207T135305Z-241997`, log `/root/ops/deploy/runs/20261207T135305Z-c7b6503/deploy.log`. `main` f21acbb → c7b6503 (78 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
