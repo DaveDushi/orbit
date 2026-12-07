@@ -1232,8 +1232,9 @@ func (s *Service) connectStart(c *httpx.Ctx) error {
 // The browser goes back to the admin page with one fixed outcome word, never a detail.
 func (s *Service) connectCallback(c *httpx.Ctx) error {
 	back := func(outcome string) error {
-		http.Redirect(c.W, c.R, "/settings/agentic/workspace?agent_tool_connect="+outcome, http.StatusSeeOther)
-		return nil
+		// A 303 without a body, as Rust's Redirect::to (http.Redirect adds an HTML link).
+		c.W.Header().Set("Location", "/settings/agentic/workspace?agent_tool_connect="+outcome)
+		return c.Status(http.StatusSeeOther)
 	}
 	query := c.R.URL.Query()
 	stateValue := query.Get("state")

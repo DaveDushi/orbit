@@ -112,7 +112,7 @@ func goBinary(root, bin string) (string, error) {
 func recordCommand(args []string) error {
 	root := repoRoot()
 	flags := flag.NewFlagSet("record", flag.ExitOnError)
-	opts := RecordOptions{}
+	opts := RecordOptions{Secrets: map[string]string{}}
 	prefixes := listFlag{}
 	flags.StringVar(&opts.Out, "out", "", "scenario file to write")
 	flags.StringVar(&opts.Listen, "listen", "127.0.0.1:24099", "address of the recording proxy")
@@ -124,6 +124,7 @@ func recordCommand(args []string) error {
 	flags.StringVar(&opts.Name, "name", "", "scenario name (default: file name)")
 	flags.BoolVar(&opts.Fresh, "fresh", false, "start on a fresh database made by `setup-token init` (like just e2e)")
 	flags.StringVar(&opts.SetupURLFile, "setup-url-file", "", "with --fresh: write the setup URL here")
+	flags.Var(mapFlag(opts.Secrets), "secret", "name=value: save this value of a request header as ${name} (pass --var name=… at replay); repeatable")
 	flags.Var(&prefixes, "record-prefix", "paths to record (default /api/,/oauth/,/mcp,/mail/f/)")
 	_ = flags.Parse(args)
 	if opts.Out == "" || opts.Origin == "" {

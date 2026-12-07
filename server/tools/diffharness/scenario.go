@@ -50,6 +50,9 @@ type Step struct {
 	// Want is what the recording saw: the response of an `http` step, the frame of a `ws_recv` step, the
 	// handshake status of a `ws_open` step. Replay learns changed values from it; it is not an assertion.
 	Want *Recorded `json:"want,omitempty"`
+	// NoCookies (fork, S7c): the recorded request was a bearer client without cookies (the agent sidecar, a
+	// native sign-in); replay sends it without the side's cookie jar, which a browser of the same run fills.
+	NoCookies bool `json:"no_cookies,omitempty"`
 }
 
 // Payload is a body or a frame: JSON, other text, or binary (base64 in the file).

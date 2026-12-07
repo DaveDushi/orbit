@@ -33,6 +33,9 @@ type RecordOptions struct {
 	Fresh        bool
 	SetupURLFile string
 	Prefixes     []string // recorded paths; others pass through unrecorded
+	// Fork (S7c): Secrets are values (the sidecar's shared secret, API tokens) that the recording keeps out of the
+	// file: a request header that holds one is saved with ${name} instead, and replay takes it from --var.
+	Secrets map[string]string
 }
 
 // Recorder is the recording reverse proxy. Steps are appended in the order the proxy saw them complete:
@@ -198,20 +201,29 @@ func (r *Recorder) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	r.append(Step{Kind: KindHTTP, Method: request.Method, Path: request.URL.RequestURI(),
-		Header: recordHeader(request.Header), Payload: r.redact(payloadOf(body, request.Header.Get("Content-Type"))),
+		Header:    r.recordHeader(request.Header),
+		NoCookies: request.Header.Get("Authorization") != "" && request.Header.Get("Cookie") == "", Payload: r.redact(payloadOf(body, request.Header.Get("Content-Type"))),
 		Want: &Recorded{Status: response.StatusCode, Header: responseHeader(response.Header),
 			Payload: payloadOf(copied.Bytes(), response.Header.Get("Content-Type"))}})
 }
 
 // recordHeader keeps the request headers that replay sends; cookies come from replay's own jar.
-func recordHeader(header http.Header) map[string]string {
+// Fork (S7c): Authorization is kept (the agent sidecar's internal calls and its session tokens need it, and replay
+// swaps a session token it learned from a response); every --secret value in a header becomes ${name}.
+func (r *Recorder) recordHeader(header http.Header) map[string]string {
 	out := map[string]string{}
 	for name, values := range header {
 		lower := strings.ToLower(name)
-		if requestHeaderSkip[lower] || lower == "authorization" || strings.HasPrefix(lower, "x-forwarded-") {
+		if requestHeaderSkip[lower] || strings.HasPrefix(lower, "x-forwarded-") {
 			continue
 		}
-		out[lower] = strings.Join(values, ", ")
+		value := strings.Join(values, ", ")
+		for name, secret := range r.opts.Secrets {
+			if secret != "" {
+				value = strings.ReplaceAll(value, secret, "${"+name+"}")
+			}
+		}
+		out[lower] = value
 	}
 	return out
 }
@@ -292,7 +304,7 @@ func (r *Recorder) proxyWS(w http.ResponseWriter, request *http.Request) {
 	conn := fmt.Sprintf("ws%d", r.conns)
 	r.mu.Unlock()
 	record := r.recorded(request.URL.Path)
-	open := Step{Kind: KindWSOpen, Conn: conn, Path: request.URL.RequestURI(), Header: recordHeader(request.Header),
+	open := Step{Kind: KindWSOpen, Conn: conn, Path: request.URL.RequestURI(), Header: r.recordHeader(request.Header),
 		Want: &Recorded{Status: http.StatusSwitchingProtocols}}
 	if protocols := websocket.Subprotocols(request); len(protocols) > 0 {
 		open.Header["sec-websocket-protocol"] = strings.Join(protocols, ", ")
