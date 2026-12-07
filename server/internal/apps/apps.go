@@ -69,6 +69,15 @@ func (s *State) WithAppOrigin(origin string) *State {
 	return s
 }
 
+// authorizationURL is the Auth URL an app enters: on the phone app's public host when there is one, because
+// ORBIT_PUBLIC_ORIGIN can be behind a login that a phone cannot pass. iss stays ORBIT_PUBLIC_ORIGIN.
+func (s *State) authorizationURL() string {
+	if s.appOrigin != "" {
+		return s.appOrigin + "/oauth/authorize"
+	}
+	return s.origin + "/oauth/authorize"
+}
+
 // onAppHost is the phone app's public origin, when r came in on its host.
 func (s *State) onAppHost(r *http.Request) string {
 	if s.appAuthority != "" && strings.EqualFold(r.Host, s.appAuthority) {
@@ -336,6 +345,8 @@ type signIn struct {
 	RedirectURIs []string `json:"redirect_uris"`
 	Issuer       string   `json:"issuer"`
 	DiscoveryURL string   `json:"discovery_url"`
+	// AuthorizationURL is the Auth URL to enter in the app (authorization_endpoint).
+	AuthorizationURL string `json:"authorization_url"`
 }
 
 type managedApp struct {
@@ -359,7 +370,7 @@ func (s *State) managed(app workspaceApp, secret *string) managedApp {
 		ClientSecret: secret}
 	if app.clientID != nil {
 		m.SignIn = &signIn{ClientID: *app.clientID, RedirectURIs: app.redirectURIs, Issuer: s.origin,
-			DiscoveryURL: s.origin + "/.well-known/openid-configuration"}
+			DiscoveryURL: s.origin + "/.well-known/openid-configuration", AuthorizationURL: s.authorizationURL()}
 	}
 	return m
 }

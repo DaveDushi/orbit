@@ -21,6 +21,8 @@ export interface AppSignIn {
   redirect_uris: string[]
   issuer: string
   discovery_url: string
+  /** The Auth URL to enter in the app: on the iPhone app's host when the server has one, since a login can guard the issuer. */
+  authorization_url: string
 }
 
 export interface ManagedApp extends WorkspaceApp {

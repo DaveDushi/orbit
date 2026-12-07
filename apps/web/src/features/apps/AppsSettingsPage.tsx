@@ -272,6 +272,7 @@ function SignInSection({ app, canSignIn, onSecret }: { app: ManagedApp; canSignI
       {app.sign_in ? (
         <div className="-mx-4 -mb-4 flex flex-col divide-y border-t">
           <Copyable label="Client ID" value={app.sign_in.client_id} />
+          <Copyable label="Auth URL" value={app.sign_in.authorization_url} />
           <Copyable label="Issuer" value={app.sign_in.issuer} />
           <Copyable label="Discovery URL" value={app.sign_in.discovery_url} />
           <SettingsRow className="justify-between">

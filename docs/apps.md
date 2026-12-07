@@ -47,6 +47,7 @@ Turn on **Sign in with Orbit**, enter the app's redirect URI, then copy the valu
 | --- | --- |
 | Discovery URL | `https://orbit.example.com/.well-known/openid-configuration` |
 | Issuer | `https://orbit.example.com` |
+| Auth URL | `https://orbit.example.com/oauth/authorize`, or on the iPhone app's host when `ORBIT_PUBLIC_APP_URL` is set (see [Sign in from a phone behind a login gateway](#sign-in-from-a-phone-behind-a-login-gateway)) |
 | Flow | Authorization code. PKCE (`S256`) is optional and recommended. |
 | Client authentication | `client_secret_basic` or `client_secret_post` |
 | Scopes | `openid profile email` |
@@ -112,7 +113,7 @@ Copy the client ID and the secret from the app's settings.
 | --- | --- |
 | App ID | The client ID from Orbit |
 | Client secret | The secret from Orbit |
-| Auth URL | `<Orbit address>/oauth/authorize`: the browser goes here |
+| Auth URL | The **Auth URL** from Orbit's settings: the browser goes here |
 | Token URL | `https://orbit-oidc.wellrox.com/oauth/token`: Cloudflare's servers call this, through the tunnel below |
 | Certificate URL | `https://orbit-oidc.wellrox.com/oauth/jwks`: Cloudflare's servers call this, through the tunnel below |
 | Proof Key for Code Exchange (PKCE) | On |
@@ -139,6 +140,8 @@ A phone, or a person without access to the login in front of Orbit, cannot pass 
 ```
 https://orbit-app.example.com/oauth/authorize
 ```
+
+With `ORBIT_PUBLIC_APP_URL` set, the app's settings show this address as **Auth URL**, and the discovery document gives it as `authorization_endpoint`. If the Auth URL stays on the guarded origin, a phone gets the gateway's login, not Orbit's, and the sign-in does not finish.
 
 The Token URL and Certificate URL stay on the OIDC gateway. The flow:
 

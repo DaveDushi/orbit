@@ -47,10 +47,15 @@ type answer struct {
 type client struct{ id, secret, appID string }
 
 func newAppsFixture(t *testing.T, database *db.Database) *appsFixture {
+	return newAppsFixtureOn(t, database, "")
+}
+
+// newAppsFixtureOn: appOrigin is ORBIT_PUBLIC_APP_URL, "" for none.
+func newAppsFixtureOn(t *testing.T, database *db.Database, appOrigin string) *appsFixture {
 	t.Helper()
 	auth := session.NewAuthenticator(database, session.SecureCookies())
 	state := oauth.New(database, origin)
-	appsState := apps.New(database, auth, origin, &[32]byte{3}, false)
+	appsState := apps.New(database, auth, origin, &[32]byte{3}, false).WithAppOrigin(appOrigin)
 	state.WithApps(appsState)
 	router := httpx.NewRouter()
 	apps.Register(router, appsState)
@@ -90,6 +95,18 @@ func (f *appsFixture) addApp(name string, roles ...string) client {
 	}
 	signIn := created.body["sign_in"].(map[string]any)
 	return client{signIn["client_id"].(string), created.body["client_secret"].(string), created.body["id"].(string)}
+}
+
+// authorizeOn is authorize on host, with the session token as cookie when token is not "".
+func (f *appsFixture) authorizeOn(host, token string, c client) answer {
+	query := url.Values{"client_id": {c.id}, "response_type": {"code"}, "redirect_uri": {callback},
+		"scope": {"openid email"}, "state": {"the-state"}}
+	request := httptest.NewRequest("GET", "/oauth/authorize?"+query.Encode(), nil)
+	request.Host = host
+	if token != "" {
+		request.Header.Set("Cookie", session.SecureCookies().CookieName()+"="+token)
+	}
+	return f.send(request)
 }
 
 // authorize is the usual request of a signed-in person, with PKCE and a nonce; the code, or "".
@@ -154,6 +171,63 @@ func (f *appsFixture) count(table, appID string) int64 {
 		f.t.Fatal(err)
 	}
 	return n
+}
+
+// Fork: the Auth URL an app gets is on the phone app's host (ORBIT_PUBLIC_APP_URL). A Cloudflare Access app with
+// Auth URL ORBIT_PUBLIC_ORIGIN/oauth/authorize sent an iPhone to the exe.dev login in front of that origin, and the
+// sign-in looped there (2026-12-07). On the app host, Orbit's own login comes first, then the code.
+func TestTheAuthURLIsOnThePhoneAppHostAndItsLoginEndsInACode(t *testing.T) {
+	const appHost = "https://orbit-app.test"
+	testdb.EachBackendNamed(t, "go_s6b_apps_auth_url_", func(t *testing.T, database *db.Database) {
+		discovery := func(router *httpx.Router) map[string]any {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest("GET", "/.well-known/openid-configuration", nil))
+			var body map[string]any
+			_ = json.Unmarshal(response.Body.Bytes(), &body)
+			return body
+		}
+		plain := httpx.NewRouter()
+		apps.Register(plain, apps.New(database, session.NewAuthenticator(database, session.SecureCookies()), origin, &[32]byte{3}, false))
+		if got := discovery(plain)["authorization_endpoint"]; got != origin+"/oauth/authorize" {
+			t.Fatalf("without an app host: %v", got)
+		}
+
+		f := newAppsFixtureOn(t, database, appHost)
+		c := f.addApp("Product Development", "owner")
+		apps := f.api("GET", "/workspace-apps", f.owner, nil).body["items"].([]any)
+		var signIn map[string]any
+		for _, item := range apps {
+			if app := item.(map[string]any); app["id"] == c.appID {
+				signIn = app["sign_in"].(map[string]any)
+			}
+		}
+		if signIn["authorization_url"] != appHost+"/oauth/authorize" || signIn["issuer"] != origin {
+			t.Fatalf("sign-in info: %v", signIn)
+		}
+		if d := discovery(f.router); d["authorization_endpoint"] != appHost+"/oauth/authorize" || d["issuer"] != origin ||
+			d["token_endpoint"] != origin+"/oauth/token" {
+			t.Fatalf("discovery: %v", d)
+		}
+
+		// No session on the app host: Orbit's login on that host, back to the same request.
+		a := f.authorizeOn("orbit-app.test", "", c)
+		login, _ := url.Parse(a.header.Get("Location"))
+		if a.status != http.StatusSeeOther || login == nil || login.Scheme+"://"+login.Host != appHost || login.Path != "/login" ||
+			!strings.HasPrefix(login.Query().Get("return_to"), "/oauth/authorize?client_id="+c.id) {
+			t.Fatalf("signed out: %d %s", a.status, a.header.Get("Location"))
+		}
+		// After that login, the session cookie of the app host gives the code for the callback.
+		a = f.authorizeOn("orbit-app.test", f.owner, c)
+		back, _ := url.Parse(a.header.Get("Location"))
+		if a.status != http.StatusSeeOther || back == nil || !strings.HasPrefix(back.String(), callback+"?") ||
+			back.Query().Get("code") == "" || back.Query().Get("state") != "the-state" || back.Query().Get("iss") != origin {
+			t.Fatalf("signed in: %d %s", a.status, a.header.Get("Location"))
+		}
+		if tokens := f.token(grant(back.Query().Get("code"), c.secret, "", callback, c.id)); tokens.status != http.StatusOK ||
+			tokens.body["id_token"] == nil {
+			t.Fatalf("token: %d %v", tokens.status, tokens.body)
+		}
+	})
 }
 
 func TestACodeWorksOnceWithItsVerifierSecretAndRedirect(t *testing.T) {
