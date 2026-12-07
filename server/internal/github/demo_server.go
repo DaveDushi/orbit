@@ -862,6 +862,10 @@ func (demo *demoState) handle(r *http.Request) demoAnswer {
 	if !ok {
 		return demoNotFound()
 	}
+	// Fork (S6b): a disconnect revokes the member's token with the app's client (Basic authentication).
+	if r.Method == http.MethodDelete && strings.HasPrefix(path, "applications/") && strings.HasSuffix(path, "/token") {
+		return demoAnswer{status: http.StatusNoContent}
+	}
 	account, ok := demo.tokens[auth]
 	if !ok {
 		return demoReply(401, map[string]any{"message": "Bad credentials"})

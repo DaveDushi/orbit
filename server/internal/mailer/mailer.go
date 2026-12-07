@@ -39,6 +39,9 @@ type OutgoingEmail struct {
 	To      string
 	Subject string
 	Body    string
+	// Fork (S6b): an HTML version of Body; it can show Logo as cid:logo.
+	HTML *string
+	Logo *EmailImage
 }
 
 // Errors of Send. Their texts are stored and matched by clients, so they stay as they are.
@@ -158,6 +161,9 @@ func (m *Mailer) Send(ctx context.Context, email OutgoingEmail) error {
 		fromName = *settings.fromName
 	}
 	message := buildMessage(fromName, settings.fromAddress, email.To, email.Subject, email.Body, time.Now())
+	if email.HTML != nil { // Fork (S6b)
+		message = buildRelatedMessage(fromName, settings.fromAddress, email, time.Now())
+	}
 	if err := deliver(ctx, settings, password, email.To, message); err != nil {
 		return &SMTPError{Text: err.Error()}
 	}

@@ -138,7 +138,10 @@ func replaceAssignees(ctx context.Context, tx *sql.Tx, taskID id.ID, ids []id.ID
 			return err
 		}
 	}
-	return nil
+	// Fork (S6b): a person removed by hand is no longer a rule's: set again by hand, they stay.
+	_, err := tx.ExecContext(ctx, "DELETE FROM task_rule_assignees WHERE task_id = $1 "+
+		"AND user_id NOT IN (SELECT user_id FROM task_assignees WHERE task_id = $1)", taskID)
+	return err
 }
 
 func replaceLabels(ctx context.Context, tx *sql.Tx, taskID id.ID, ids []id.ID) error {

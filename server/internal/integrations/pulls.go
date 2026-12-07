@@ -12,9 +12,11 @@ import (
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/access"
+	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/github"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
 // pullAccess is who reads which pull request, with which token.
@@ -499,6 +501,11 @@ func (h *routes) mergeGithubPull(c *httpx.Ctx) error {
 	var githubErr *github.Error
 	switch {
 	case err == nil:
+		// Fork (S6b): audited after GitHub answered.
+		if err := h.auditPull(c, a, "github.pull.merged", map[string]any{"repository": a.pull.Repository(),
+			"number": a.pull.Number, "method": body.Method, "head_sha": body.ExpectedHeadSHA, "merge_sha": result.SHA}); err != nil {
+			return err
+		}
 		return c.OK(result)
 	case github.IsKind(err, github.Conflict):
 		return problem(http.StatusConflict, "pull_head_changed", "New commits",
@@ -526,7 +533,36 @@ func (h *routes) deleteGithubPullBranch(c *httpx.Ctx) error {
 		return unprocessable("branch_not_deletable", "Branch stays",
 			"Only the branch of a merged pull request in this repository can be deleted here.")
 	}
+	// Fork (S6b): audited after GitHub answered.
+	if err := h.auditPull(c, a, "github.pull.branch_deleted", map[string]any{"repository": a.pull.Repository(),
+		"number": a.pull.Number}); err != nil {
+		return err
+	}
 	return c.NoContent()
+}
+
+// auditPull is audit_pull (Fork S6b): an audit entry for a write the member did on GitHub through Orbit, written
+// after GitHub answered (no network call inside a write transaction).
+func (h *routes) auditPull(c *httpx.Ctx, a *pullAccess, action string, details map[string]any) error {
+	tx, err := h.db.WorkspaceTransaction(c.Context(), a.workspace.String())
+	if err != nil {
+		return internal(err)
+	}
+	defer tx.Rollback()
+	requestID := c.RequestID()
+	if requestID == "" {
+		requestID = "github-pull"
+	}
+	actor := a.user
+	if err := audit.Record(c.Context(), tx, a.workspace, audit.Entry{ActorID: &actor, Action: action,
+		Outcome: audit.Success, ResourceType: "github_pull_request", RequestID: requestID, Metadata: details,
+		Now: timestamp.Now()}); err != nil {
+		return internal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return internal(err)
+	}
+	return nil
 }
 
 // parseU32 is str::parse::<u32>: digits with an optional leading +.

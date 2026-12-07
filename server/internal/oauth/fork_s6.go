@@ -5,7 +5,6 @@ package oauth
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 	"strings"
 
@@ -116,34 +115,30 @@ func allKnown(list []string) bool {
 	return true
 }
 
-// AgentPrincipalFunc is the principal of a connection "as agent" (agent_profile_id) from the agent's card; nil
-// when the card gives nothing.
-type AgentPrincipalFunc func(ctx context.Context, database *db.Database, agentProfileID string, grantID id.ID) (*apitokens.Principal, error)
-
-// ConsentAgentsFunc is the external agents an owner or admin may connect a client as, for the consent page.
-type ConsentAgentsFunc func(ctx context.Context, tx *sql.Tx, userID id.ID) ([]any, error)
-
-var (
-	agentPrincipalHook AgentPrincipalFunc
-	consentAgentsHook  ConsentAgentsFunc
-)
-
-// SetAgentHooks is how S8 (agent/external) plugs in connections "as agent". Without it such grants authenticate
-// nobody and the consent page lists no agents.
-func SetAgentHooks(principal AgentPrincipalFunc, consent ConsentAgentsFunc) {
-	agentPrincipalHook, consentAgentsHook = principal, consent
+// AgentHooks are the calls of connections "as agent" into agent/external (S8), which imports this package.
+type AgentHooks struct {
+	// Principal is external::principal: the principal of the agent's card for a credential (here the grant id);
+	// nil when the agent is not live.
+	Principal func(ctx context.Context, database *db.Database, profileID, grantID id.ID) (*apitokens.Principal, error)
+	// Announce is presence::announce_profile, after a new connection.
+	Announce func(ctx context.Context, database *db.Database, profileID id.ID)
 }
+
+var agentHooks AgentHooks
+
+// SetAgentHooks plugs in connections "as agent". Without Principal such grants authenticate nobody.
+func SetAgentHooks(hooks AgentHooks) { agentHooks = hooks }
 
 func agentPrincipal(ctx context.Context, database *db.Database, agent string, grant id.ID) (*apitokens.Principal, error) {
-	if agentPrincipalHook == nil {
+	profileID, err := id.Parse(agent)
+	if err != nil || agentHooks.Principal == nil {
 		return nil, nil
 	}
-	return agentPrincipalHook(ctx, database, agent, grant)
+	return agentHooks.Principal(ctx, database, profileID, grant)
 }
 
-func consentAgents(ctx context.Context, tx *sql.Tx, user id.ID) ([]any, error) {
-	if consentAgentsHook == nil {
-		return []any{}, nil
+func announceAgent(ctx context.Context, database *db.Database, profileID id.ID) {
+	if agentHooks.Announce != nil {
+		agentHooks.Announce(ctx, database, profileID)
 	}
-	return consentAgentsHook(ctx, tx, user)
 }

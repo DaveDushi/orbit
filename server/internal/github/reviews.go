@@ -7,6 +7,7 @@ package github
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -393,10 +394,13 @@ func DeleteBranch(ctx context.Context, github *Client, token string, pull PullRe
 	base, baseOK := asStr(at(reply, "base", "repo", "full_name"))
 	sameRepo := headOK == baseOK && strings.ToLower(head) == strings.ToLower(base)
 	branch := text(at(reply, "head", "ref"))
-	if !isTrue(at(reply, "merged")) || !sameRepo || branch == "" {
+	segments := strings.Split(branch, "/")
+	// Fork (S6b): a git ref name has no `.` or `..` part, but the name comes over the network: never let it leave
+	// refs/heads.
+	odd := slices.ContainsFunc(segments, func(part string) bool { return part == "" || part == "." || part == ".." })
+	if !isTrue(at(reply, "merged")) || !sameRepo || branch == "" || odd {
 		return false, nil
 	}
-	segments := strings.Split(branch, "/")
 	for i, segment := range segments {
 		segments[i] = pathSegment(segment)
 	}

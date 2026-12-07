@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "name": "fork-s6b-github",
+  "description": "Hand-written: GitHub round 2 deltas (audit github.pull.merged/branch_deleted, member token revocation at disconnect, github-links fields). Base: Rust dev seed with ORBIT_DEV_DEMO_GITHUB=1; both servers need ORBIT_DEV_DEMO_GITHUB=1 (wrappers). Run inside unshare -n.",
+  "origin": "http://127.0.0.1:8888",
+  "vars": {
+    "email": "test@example.com",
+    "password": "password",
+    "member_email": "member@example.com",
+    "linked": "01a24ddb-b7ad-7306-9f72-672d27c7ab84"
+  },
+  "steps": [
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "header": {
+        "origin": "${origin}"
+      },
+      "json": {
+        "email": "${email}",
+        "password": "${password}"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces",
+      "header": {
+        "origin": "${origin}"
+      },
+      "capture": {
+        "ws": "/0/id"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/${ws}/github/pulls/acme/orbit/482",
+      "header": {
+        "origin": "${origin}"
+      },
+      "capture": {
+        "head": "/head_sha"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/${ws}/tasks/${linked}/github-links",
+      "header": {
+        "origin": "${origin}"
+      },
+      "name": "links name their source"
+    },
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/v1/workspaces/${ws}/github/pulls/acme/orbit/482/branch",
+      "header": {
+        "origin": "${origin}"
+      },
+      "name": "an open pull's branch stays"
+    },
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/v1/workspaces/${ws}/github/pulls/acme/orbit/470/branch",
+      "header": {
+        "origin": "${origin}"
+      },
+      "name": "a merged pull's branch goes (audited)"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/${ws}/github/pulls/acme/orbit/482/merge",
+      "header": {
+        "origin": "${origin}"
+      },
+      "name": "merge (audited)",
+      "json": {
+        "method": "squash",
+        "expected_head_sha": "${head}"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/${ws}/github/me",
+      "header": {
+        "origin": "${origin}"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/v1/workspaces/${ws}/github/me",
+      "header": {
+        "origin": "${origin}"
+      },
+      "name": "disconnect revokes the token"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/${ws}/github/me",
+      "header": {
+        "origin": "${origin}"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/workspaces/${ws}/github/pulls/acme/orbit/482",
+      "header": {
+        "origin": "${origin}"
+      },
+      "name": "no token after the disconnect"
+    }
+  ]
+}
