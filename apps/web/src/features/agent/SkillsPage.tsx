@@ -200,7 +200,7 @@ function SkillFields(props: { name: string; description: string; body: string; o
       </Field>
       <Field>
         <FieldLabel htmlFor="agent-skill-body">Instructions</FieldLabel>
-        <Textarea id="agent-skill-body" className="min-h-48 font-mono text-xs" value={props.body} onChange={(event) => props.onBody(event.target.value)} />
+        <Textarea id="agent-skill-body" className="max-h-[50dvh] min-h-48 font-mono text-xs" value={props.body} onChange={(event) => props.onBody(event.target.value)} />
         <FieldDescription>Markdown: the steps, examples and rules. Orbit's own rules stay: the agent acts with the person's permissions and asks before changes.</FieldDescription>
       </Field>
     </>

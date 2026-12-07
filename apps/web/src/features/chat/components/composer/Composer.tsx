@@ -47,7 +47,6 @@ import { MicButton, VoiceStatus } from './MicButton'
 import { useFieldVoice, voicePlaceholder } from './useVoiceInput'
 import { ScheduledBar, ScheduledMessagesDialog, SendLaterDialog, SendLaterMenu } from './SendLater'
 import { StickerPicker } from './StickerPicker'
-import { useAutosize } from './useAutosize'
 import { useEmojiAutocomplete } from './useEmojiAutocomplete'
 import { useUploads } from './useUploads'
 import type { PageContext } from '@/features/askDonna/pageContext'
@@ -113,7 +112,6 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
   const schedule = useScheduleMessage(workspaceId)
   const input = useRef<HTMLTextAreaElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
-  useAutosize(input, text)
 
   function setText(next: string) {
     setTextState(next)

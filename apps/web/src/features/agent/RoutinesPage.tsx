@@ -354,7 +354,8 @@ function ScriptDialog({ script, onClose }: { script: Script; onClose: () => void
             readOnly={readOnly}
             spellCheck={false}
             wrap="off"
-            className="h-[55vh] min-h-48 resize-y overflow-auto field-sizing-fixed font-mono text-xs md:text-xs"
+            autoGrow={false}
+            className="h-[55vh] min-h-48 resize-y overflow-auto font-mono text-xs md:text-xs"
             onChange={(event) => setCode(event.target.value)}
           />
         </label>

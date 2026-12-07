@@ -10,7 +10,7 @@ import { useOrbit } from '../../orbit-context'
 import { useMentionPeople, usePeople } from '../../queries'
 import { errorMessage } from '../../session-context'
 import { alpha, useTheme } from '../../theme'
-import { Avatar, Button, IconButton, KeyboardSheetRoot, KeyboardView, LoadingView, PaneHeader, SafeAreaView, Text } from '../../ui'
+import { Avatar, Button, IconButton, KeyboardSheetRoot, KeyboardView, LoadingView, PaneHeader, SafeAreaView, Text, useAutoGrowMaxHeight } from '../../ui'
 import { MentionSuggestions, useMentionField } from '../MentionSuggestions'
 import { ActionSheet, PromptDialog, type PromptRequest, type SheetAction } from '../settings/Dialog'
 
@@ -22,6 +22,8 @@ import { ActionSheet, PromptDialog, type PromptRequest, type SheetAction } from 
  */
 export function CommentsSheet({ pageId, visible, onClose }: { pageId: string; visible: boolean; onClose: () => void }) {
   const { colors } = useTheme()
+  // 15px text at 1.45 line height, py-[7px] and the border
+  const maxHeight = useAutoGrowMaxHeight(22, 16)
   const threads = usePageThreads(pageId)
   const add = useAddComment(pageId)
   const [text, setText] = useState('')
@@ -67,7 +69,8 @@ export function CommentsSheet({ pageId, visible, onClose }: { pageId: string; vi
                 placeholderTextColor={colors.mutedForeground}
                 value={text}
                 multiline
-                className="font-noto text-[15px] leading-[1.45] flex-1 max-h-30 min-h-9 px-2.5 py-[7px] rounded-lg border border-input text-foreground"
+                style={{ maxHeight }}
+                className="font-noto text-[15px] leading-[1.45] flex-1 min-h-9 px-2.5 py-[7px] rounded-lg border border-input text-foreground"
               />
               <Button label="Comment" loading={add.isPending} disabled={!text.trim()} onPress={submit} />
             </View>

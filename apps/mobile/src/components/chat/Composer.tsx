@@ -22,7 +22,7 @@ import { useScheduleMessage } from '../../hooks/scheduled'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useConversations, useMembers } from '../../queries'
 import { useTheme } from '../../theme'
-import { Icon, IconButton, Spinner, Text } from '../../ui'
+import { Icon, IconButton, Spinner, Text, useAutoGrowMaxHeight } from '../../ui'
 import { uploadPart } from '../../upload-part'
 import { MentionSuggestions, useMentionField } from '../MentionSuggestions'
 import { EmojiPicker } from './EmojiPicker'
@@ -255,6 +255,8 @@ export type ComposerState = ReturnType<typeof useComposer>
  */
 export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: ComposerState; placeholder: string; nameOf: (userId: string) => string; alsoSendTo?: string }) {
   const { colors, scheme } = useTheme()
+  // 8 lines (24px, py-2) at most, so the newest messages stay in view above the keyboard
+  const maxHeight = useAutoGrowMaxHeight(24, 16, 8)
   const [attachOpen, setAttachOpen] = useState(false)
   const [sendMenu, setSendMenu] = useState(false)
   const [stickerOpen, setStickerOpen] = useState(false)
@@ -356,7 +358,8 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
             multiline
             numberOfLines={1}
             accessibilityLabel={placeholder}
-            className="min-h-10 max-h-40 px-3 py-2 text-[16px] leading-[24px] font-noto text-foreground"
+            style={{ maxHeight }}
+            className="min-h-10 px-3 py-2 text-[16px] leading-[24px] font-noto text-foreground"
           />
         </PasteField>
         <View className="flex-row items-center gap-1 p-1.5">

@@ -31,7 +31,7 @@ import { useOrbit } from '../orbit-context'
 import { useCycles, useLabels, useMilestones, usePeople, useProjects, useStatuses } from '../queries'
 import { errorMessage } from '../session-context'
 import { alpha, cssColors, useTheme } from '../theme'
-import { Avatar, Button, Icon, type IconName, IconButton, Input, KeyboardView, PriorityIcon, StatusIcon, Text } from '../ui'
+import { Avatar, Button, Icon, type IconName, IconButton, Input, KeyboardView, PriorityIcon, StatusIcon, Text, useAutoGrowMaxHeight } from '../ui'
 import { type FileSource, pickFiles } from './tasks/files'
 import { CycleChoices, Dot, DueDateChoices, EstimateChoices, LabelChoices, MenuChoices, MilestoneChoices, PeopleChoices, PriorityChoices, StatusChoices, TaskChoices } from './tasks/pickers'
 import { Sheet, SheetList, SheetRow, useSheet } from './tasks/Sheet'
@@ -97,6 +97,7 @@ export function NewTaskDialog({ defaults, onClose }: { defaults: NewTaskDefaults
   const { client, workspace, workspaceId } = useOrbit()
   const queryClient = useQueryClient()
   const { colors, scheme } = useTheme()
+  const descriptionMaxHeight = useAutoGrowMaxHeight(24, 2)
   const { height } = useWindowDimensions()
   const projects = useProjects()
   const statuses = useStatuses()
@@ -234,7 +235,7 @@ export function NewTaskDialog({ defaults, onClose }: { defaults: NewTaskDefaults
                 multiline
                 value={description}
                 onChangeText={setDescription}
-                className="font-noto text-[16px] leading-[24px] min-h-20 p-0 pt-0.5 text-foreground" style={{ textAlignVertical: 'top' }}
+                className="font-noto text-[16px] leading-[24px] min-h-20 p-0 pt-0.5 text-foreground" style={{ textAlignVertical: 'top', maxHeight: descriptionMaxHeight }}
               />
               {files.length > 0 || relations.length > 0 ? (
                 <View className="flex-row flex-wrap gap-1.5">

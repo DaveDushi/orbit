@@ -78,7 +78,7 @@ import { useCycles, useLabels, useMentionPeople, useMilestones, usePeople, usePr
 import { usePublishPageItem } from '../../../components/AskDonna'
 import { errorMessage } from '../../../session-context'
 import { alpha, useTheme } from '../../../theme'
-import { Avatar, Button, ErrorView, Icon, type IconName, IconButton, KeyboardView, LoadingView, PaneHeader, PriorityIcon, SafeAreaView, StatusIcon, Text } from '../../../ui'
+import { Avatar, Button, ErrorView, Icon, type IconName, IconButton, KeyboardView, LoadingView, PaneHeader, PriorityIcon, SafeAreaView, StatusIcon, Text, useAutoGrowMaxHeight } from '../../../ui'
 import { ProjectMark } from '../../../ui/ProjectMark'
 
 /** The one sheet of the page and what it shows. */
@@ -1219,6 +1219,8 @@ function CommentComposer({
   onAttach: () => void
 }) {
   const { colors, scheme } = useTheme()
+  // 24px lines, pt-2.5
+  const maxHeight = useAutoGrowMaxHeight(24, 10)
   const mention = useMentionField({ text: value, setText: onChangeText, people: useMentionPeople() })
   return (
     <View className={`mt-3 rounded-lg border bg-card/50 ${mention.focused ? 'border-ring/50' : 'border-border'}`}>
@@ -1233,7 +1235,8 @@ function CommentComposer({
         multiline
         numberOfLines={1}
         accessibilityLabel="Comment"
-        className="min-h-10 max-h-40 px-3 pt-2.5 pb-0 font-noto text-[16px] leading-[24px] text-foreground"
+        style={{ maxHeight }}
+        className="min-h-10 px-3 pt-2.5 pb-0 font-noto text-[16px] leading-[24px] text-foreground"
       />
       {files.length > 0 ? (
         <View className="px-3">

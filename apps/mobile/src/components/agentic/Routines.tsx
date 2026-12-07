@@ -366,7 +366,7 @@ function ScriptSheet({ script, onClose }: { script: Script; onClose: () => void 
       {readOnly ? (
         <CodeBlock code={code} />
       ) : (
-        <Input label="Code (JavaScript; calls tools as await tools.name(args))" multiline value={code} maxLength={20000} autoCapitalize="none" autoCorrect={false} spellCheck={false} onChangeText={setCode} />
+        <Input label="Code (JavaScript; calls tools as await tools.name(args))" multiline fullHeight value={code} maxLength={20000} autoCapitalize="none" autoCorrect={false} spellCheck={false} onChangeText={setCode} />
       )}
       {changedCode && script.routines.length > 0 ? <Note error>New code: {script.routines.map((routine) => routine.name).join(', ')} will make no writes until you approve the new version on each routine.</Note> : null}
       {update.isError ? <Note error>{problemDetail(update.error, 'The script could not be saved.')}</Note> : null}

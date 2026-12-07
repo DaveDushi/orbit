@@ -93,7 +93,7 @@ function RolesField({ value, onChange }: { value: AppRole[]; onChange: (roles: A
 function RedirectsField({ id, value, onChange }: { id: string; value: string; onChange: (text: string) => void }) {
   return <Field>
     <FieldLabel htmlFor={id}>Redirect URIs</FieldLabel>
-    <Textarea className="field-sizing-fixed" id={id} value={value} rows={2} onChange={(event) => onChange(event.target.value)} placeholder="https://reports.example.com/auth/callback" />
+    <Textarea id={id} value={value} rows={2} onChange={(event) => onChange(event.target.value)} placeholder="https://reports.example.com/auth/callback" />
     <FieldDescription>Where Orbit sends people back after they sign in. One per line, exactly as the app sends them.</FieldDescription>
   </Field>
 }
