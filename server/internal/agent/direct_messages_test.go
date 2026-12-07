@@ -179,7 +179,7 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 			t.Fatal(err)
 		}
 		bot, _ := agent.BotUserID(ctx, database.Pool())
-		if author != bot.String() || body != "_On behalf of David:_\nWhich project is late?" {
+		if author != bot.String() || body != "Which project is late?" {
 			t.Fatalf("the DM: %q by %s", body, author)
 		}
 		if n := count("SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1 AND user_id IN ($2, $3)", annDm,

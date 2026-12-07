@@ -2,7 +2,7 @@ package agent
 
 // The agent messages a person or an external agent for its driver (send_direct_message): POST
 // …/agent-tools/message, for agent sessions of the driver of a running thread only. The agent opens (or reuses) the
-// DM between its own bot user and the target and posts there as itself, with "On behalf of <driver>". A reply of the
+// DM between its own bot user and the target and posts only the text there as itself. A reply of the
 // target in that DM goes back into the thread where the driver asked ("Cody replied: …"), and the first one answers
 // the agent there when it waits (agent_relays; recordInput, relayReply). After relayLifetimeMs the relay closes with
 // a note.
@@ -290,10 +290,6 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 			"action": fmt.Sprintf("Orbit: send a direct message as %s to %s (%s), on your behalf:\n%s", senderName,
 				target.name, what, quoted(text)), "expires_at": approval.ExpiresAt}))
 	}
-	driverName, err := displayName(ctx, pool, driver.UserID)
-	if err != nil {
-		return unavailable(err)
-	}
 	dm, err := s.chat.OpenDm(forRequester(ctx, sender, driver.UserID), driver.WorkspaceID, sender, []id.ID{target.userID})
 	if err != nil {
 		if chat.IsUnavailable(err) {
@@ -307,7 +303,7 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 		nonce = "dm:" + body.CallID
 	}
 	message, err := s.chat.Send(forRequester(ctx, sender, driver.UserID), driver.WorkspaceID, sender, chat.SendInput{ConversationID: dm,
-		Body: "_On behalf of " + driverName + ":_\n" + text, Nonce: truncate(nonce, 64)}, true)
+		Body: text, Nonce: truncate(nonce, 64)}, true)
 	if err != nil {
 		if chat.IsUnavailable(err) {
 			return unavailable(err)

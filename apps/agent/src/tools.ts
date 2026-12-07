@@ -1024,7 +1024,7 @@ const sendDirectMessage = defineTool({
 	// It can end the run (waiting for the reply, or an approval question): not from a script.
 	callers: ["model"],
 	description:
-		'Send a direct message from you (your own account) to a person or an external agent of this workspace, on the driver\'s behalf, when the driver asks you to ask, message or tell them something (for example "ask Cody …", "tell Ann …"). Orbit opens your DM with them and adds "On behalf of <driver>". With wait_for_reply (the default) the run ends: their reply comes back into this thread and you go on with it. Orbit refuses guests, people outside the workspace, and agents the driver may not use. It may need the driver\'s approval: then stop, and after their yes call it again with exactly the same arguments.',
+		'Send a direct message from you (your own account) to a person or an external agent of this workspace, on the driver\'s behalf, when the driver asks you to ask, message or tell them something (for example "ask Cody …", "tell Ann …"). Orbit opens your DM with them and posts your text. With wait_for_reply (the default) the run ends: their reply comes back into this thread and you go on with it. Orbit refuses guests, people outside the workspace, and agents the driver may not use. It may need the driver\'s approval: then stop, and after their yes call it again with exactly the same arguments.',
 	parameters: Type.Object({
 		to: Type.String({ description: "Member or agent name, @name or user id" }),
 		text: Type.String({ minLength: 1, description: "The message, written to them (not to the driver)" }),

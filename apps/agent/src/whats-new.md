@@ -11,6 +11,10 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Settings → Agentic → You → Approvals: choose "Ask for everything" or "Ask only for risky actions" for what agents do for you. When an agent asks for a "yes", the question can offer "Always allow" for that kind of action; remove such rules on the same card. The risky actions listed there always ask.
 - Apps in chat: an agent tool from an MCP server that has an app can show it in the chat as a small app (for example a form or a chart). Its writes ask you first, like the agent's own.
 - Settings → Apps: an app's card shows the "Auth URL" to give the app for "Sign in with Orbit".
+- Workspace agents: an owner or admin can set an Anthropic key with a monthly budget (Settings → Agentic → Workspace), and mark an agent "Workspace pays". Everyone who may use it can then use it without their own ChatGPT account.
+- Ask bar: choose which agent answers you, in the bar's picker or in Settings → Agentic → You → Ask bar agent.
+- Donna can message people and agents for you ("ask Cody …"). Their reply comes back into your chat with Donna.
+- App panels from MCP servers now show up by themselves, also for servers that were added before apps in chat.
 
 ## 2026-12-06
 - iPhone: "Sign in with Orbit" for workspace apps now works from the phone (sign in with password and 2FA; passkeys only on the computer).
