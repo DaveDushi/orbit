@@ -4,7 +4,7 @@ through the recording proxy against Orbit with ORBIT_AGENT_INTEGRATION_TEST_HOST
 fork-s7c-standin.py on STANDIN_URL. An owner (native sign-in) adds an MCP server (JSON), one that answers as an event
 stream, an HTTP API with OAuth client credentials and an MCP server behind OAuth (sign-in: discovery, client
 registration, PKCE, the callback); tests them; puts them on the default agent; then an agent session (the sidecar's
-internal API) lists the tools and calls them: a read, a write (approval card), HTTP GET and POST, the OAuth one.
+internal API) lists the tools and calls them: a read, a write (approval card), HTTP GET and POST, the OAuth one; the driver's "yes", then the writes again.
 Then skill installs from the GitHub stand-in. Ends with a disconnect and a delete."""
 import http.cookiejar, json, sys, urllib.error, urllib.request
 
@@ -94,6 +94,17 @@ for name in names:
         call("POST", tools_path, {"tool": name, "arguments": {"method": "POST", "path": "/items", "body": {"name": "Pot"}},
                                   "conversation_id": dm}, agent, ok=False)
 call("POST", tools_path, {"tool": "nope__tool", "arguments": {}, "conversation_id": dm}, agent, ok=False)
+# The driver's "yes" in the thread: the same writes run now (once).
+call("POST", f"/api/v1/workspaces/{ws}/chat/conversations/{dm}/messages", {"body": "yes", "nonce": "s7c-yes",
+     "file_ids": []}, token)
+for name in names:
+    if name.endswith("create_ticket"):
+        for _ in range(2):
+            call("POST", tools_path, {"tool": name, "arguments": {"title": "Printer"}, "conversation_id": dm}, agent,
+                 ok=False)
+    elif name.endswith("api_request"):
+        call("POST", tools_path, {"tool": name, "arguments": {"method": "POST", "path": "/items", "body": {"name": "Pot"}},
+                                  "conversation_id": dm}, agent, ok=False)
 # Skill installs from the GitHub stand-in: a folder link, owner/repo@name, a symbolic link, a missing repository.
 skills = f"/api/v1/workspaces/{ws}/agent-skills"
 for source in ("https://github.com/acme/skills/tree/main/skills/notes-pro", "acme/skills@notes-pro",

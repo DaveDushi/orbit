@@ -42,8 +42,8 @@
             "bio": null,
             "phone": null
           },
-          "session_id": "01a24e38-eea3-7394-b8cd-592a9352155e",
-          "session_token": "bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc"
+          "session_id": "01a24e43-689f-7114-85cf-86040d343325",
+          "session_token": "fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0"
         }
       }
     },
@@ -52,7 +52,7 @@
       "method": "GET",
       "path": "/api/v1/workspaces",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -108,7 +108,7 @@
       "method": "GET",
       "path": "/api/v1/agent",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -138,7 +138,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -153,7 +153,7 @@
           "content-type": "application/json"
         },
         "json": {
-          "id": "01a24e38-eeb7-7634-b87c-8ac3de68f43b",
+          "id": "01a24e43-68a8-7519-b35b-4b9ff224f187",
           "slug": "weather",
           "name": "Weather",
           "kind": "mcp",
@@ -176,8 +176,8 @@
           ],
           "tools": null,
           "tools_checked_at": null,
-          "created_at": 1796608683703,
-          "updated_at": 1796608683703
+          "created_at": 1796609370280,
+          "updated_at": 1796609370280
         }
       },
       "no_cookies": true
@@ -187,7 +187,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -202,7 +202,7 @@
           "content-type": "application/json"
         },
         "json": {
-          "id": "01a24e38-eec3-7050-ba07-b10c4cfd6123",
+          "id": "01a24e43-68ac-7415-82e9-12827154100f",
           "slug": "weather_stream",
           "name": "Weather Stream",
           "kind": "mcp",
@@ -225,8 +225,8 @@
           ],
           "tools": null,
           "tools_checked_at": null,
-          "created_at": 1796608683715,
-          "updated_at": 1796608683715
+          "created_at": 1796609370284,
+          "updated_at": 1796609370284
         }
       },
       "no_cookies": true
@@ -236,7 +236,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -259,7 +259,7 @@
           "content-type": "application/json"
         },
         "json": {
-          "id": "01a24e38-eed7-76db-9742-0bfc1cd0d188",
+          "id": "01a24e43-68b0-71bc-93aa-589c7e2c3a19",
           "slug": "shop_api",
           "name": "Shop API",
           "kind": "http",
@@ -283,8 +283,8 @@
           ],
           "tools": null,
           "tools_checked_at": null,
-          "created_at": 1796608683735,
-          "updated_at": 1796608683735
+          "created_at": 1796609370288,
+          "updated_at": 1796609370288
         }
       },
       "no_cookies": true
@@ -294,7 +294,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -309,7 +309,7 @@
           "content-type": "application/json"
         },
         "json": {
-          "id": "01a24e38-eedf-768a-a8d6-1ac731f7053c",
+          "id": "01a24e43-68b6-74d1-9c85-f1730c23ca5e",
           "slug": "weather_login",
           "name": "Weather Login",
           "kind": "mcp",
@@ -332,8 +332,8 @@
           ],
           "tools": null,
           "tools_checked_at": null,
-          "created_at": 1796608683743,
-          "updated_at": 1796608683743
+          "created_at": 1796609370294,
+          "updated_at": 1796609370294
         }
       },
       "no_cookies": true
@@ -343,7 +343,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -364,7 +364,7 @@
           "code": "validation_failed",
           "detail": "Choose the kind: mcp or http.",
           "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
-          "request_id": "01a24e38-eee6-76cf-979b-23ec73f2fd44"
+          "request_id": "01a24e43-68b9-77fa-8c4e-df1eb1f50051"
         }
       },
       "no_cookies": true
@@ -374,7 +374,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -395,7 +395,7 @@
           "code": "agent_integration_conflict",
           "detail": "Another integration uses this tool prefix, or the workspace has 50 integrations.",
           "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
-          "request_id": "01a24e38-eeeb-75db-8e4d-f7b1d1202019"
+          "request_id": "01a24e43-68bb-7183-99d7-868b0e79e253"
         }
       },
       "no_cookies": true
@@ -403,9 +403,9 @@
     {
       "kind": "http",
       "method": "POST",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eeb7-7634-b87c-8ac3de68f43b/test",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68a8-7519-b35b-4b9ff224f187/test",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -429,10 +429,10 @@
             "auth_header": null,
             "auth_type": "none",
             "connection": null,
-            "created_at": 1796608683703,
+            "created_at": 1796609370280,
             "graphql_read_path": null,
             "graphql_reads_enabled": false,
-            "id": "01a24e38-eeb7-7634-b87c-8ac3de68f43b",
+            "id": "01a24e43-68a8-7519-b35b-4b9ff224f187",
             "kind": "mcp",
             "name": "Weather",
             "oauth_token_url": null,
@@ -455,8 +455,8 @@
                 "title": null
               }
             ],
-            "tools_checked_at": 1796608683803,
-            "updated_at": 1796608683703,
+            "tools_checked_at": 1796609370351,
+            "updated_at": 1796609370280,
             "url": "http://127.0.0.1:4788/mcp"
           },
           "ok": true
@@ -467,9 +467,9 @@
     {
       "kind": "http",
       "method": "POST",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eec3-7050-ba07-b10c4cfd6123/test",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68ac-7415-82e9-12827154100f/test",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -493,10 +493,10 @@
             "auth_header": null,
             "auth_type": "none",
             "connection": null,
-            "created_at": 1796608683715,
+            "created_at": 1796609370284,
             "graphql_read_path": null,
             "graphql_reads_enabled": false,
-            "id": "01a24e38-eec3-7050-ba07-b10c4cfd6123",
+            "id": "01a24e43-68ac-7415-82e9-12827154100f",
             "kind": "mcp",
             "name": "Weather Stream",
             "oauth_token_url": null,
@@ -519,8 +519,8 @@
                 "title": null
               }
             ],
-            "tools_checked_at": 1796608683899,
-            "updated_at": 1796608683715,
+            "tools_checked_at": 1796609370447,
+            "updated_at": 1796609370284,
             "url": "http://127.0.0.1:4788/mcp-sse"
           },
           "ok": true
@@ -531,9 +531,9 @@
     {
       "kind": "http",
       "method": "POST",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eed7-76db-9742-0bfc1cd0d188/test",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68b0-71bc-93aa-589c7e2c3a19/test",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -558,10 +558,10 @@
             "auth_header": "Authorization",
             "auth_type": "oauth",
             "connection": null,
-            "created_at": 1796608683735,
+            "created_at": 1796609370288,
             "graphql_read_path": null,
             "graphql_reads_enabled": false,
-            "id": "01a24e38-eed7-76db-9742-0bfc1cd0d188",
+            "id": "01a24e43-68b0-71bc-93aa-589c7e2c3a19",
             "kind": "http",
             "name": "Shop API",
             "oauth_token_url": "http://127.0.0.1:4788/token",
@@ -570,7 +570,7 @@
             "test_path": "ping",
             "tools": null,
             "tools_checked_at": null,
-            "updated_at": 1796608683735,
+            "updated_at": 1796609370288,
             "url": "http://127.0.0.1:4788/api"
           },
           "ok": true
@@ -581,9 +581,9 @@
     {
       "kind": "http",
       "method": "POST",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eedf-768a-a8d6-1ac731f7053c/test",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68b6-74d1-9c85-f1730c23ca5e/test",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -607,10 +607,10 @@
             "auth_header": null,
             "auth_type": "none",
             "connection": null,
-            "created_at": 1796608683743,
+            "created_at": 1796609370294,
             "graphql_read_path": null,
             "graphql_reads_enabled": false,
-            "id": "01a24e38-eedf-768a-a8d6-1ac731f7053c",
+            "id": "01a24e43-68b6-74d1-9c85-f1730c23ca5e",
             "kind": "mcp",
             "name": "Weather Login",
             "oauth_token_url": null,
@@ -619,7 +619,7 @@
             "test_path": null,
             "tools": null,
             "tools_checked_at": null,
-            "updated_at": 1796608683743,
+            "updated_at": 1796609370294,
             "url": "http://127.0.0.1:4788/mcp-oauth"
           },
           "ok": false
@@ -664,14 +664,14 @@
             "bio": null,
             "phone": null
           },
-          "session_id": "01a24e38-f02f-71d4-b206-12254f2f34f7"
+          "session_id": "01a24e43-69ec-76a7-abfc-28a7cf317539"
         }
       }
     },
     {
       "kind": "http",
       "method": "POST",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eedf-768a-a8d6-1ac731f7053c/oauth",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68b6-74d1-9c85-f1730c23ca5e/oauth",
       "header": {
         "content-type": "application/json",
         "origin": "http://127.0.0.1:4787",
@@ -684,7 +684,7 @@
           "content-type": "application/json"
         },
         "json": {
-          "authorize_url": "http://127.0.0.1:4788/authorize?response_type=code\u0026client_id=client-1\u0026redirect_uri=http%3A%2F%2F127.0.0.1%3A4787%2Fapi%2Fv1%2Fagent-integrations%2Foauth%2Fcallback\u0026state=CZFX3mIlpp8npOo1xdZ83tc7gvBWmmxvRjRTXcfCVho\u0026code_challenge=vRF_REaqK_fes5NRk2-5FpAXHrYFyre6pnVeDp9-A9k\u0026code_challenge_method=S256\u0026resource=http%3A%2F%2F127.0.0.1%3A4788%2Fmcp-oauth",
+          "authorize_url": "http://127.0.0.1:4788/authorize?response_type=code\u0026client_id=client-1\u0026redirect_uri=http%3A%2F%2F127.0.0.1%3A4787%2Fapi%2Fv1%2Fagent-integrations%2Foauth%2Fcallback\u0026state=NlFK1e7inzm4CRTuMp-bmV3nuivk6x3j4PB5WkXvOWo\u0026code_challenge=ZTrWt0tG-r7LRQVd_ESwBEMsTkH7yjNQ4UkQ4anFb9Y\u0026code_challenge_method=S256\u0026resource=http%3A%2F%2F127.0.0.1%3A4788%2Fmcp-oauth",
           "ok": true
         }
       }
@@ -692,7 +692,7 @@
     {
       "kind": "http",
       "method": "GET",
-      "path": "/api/v1/agent-integrations/oauth/callback?code=code-1\u0026state=CZFX3mIlpp8npOo1xdZ83tc7gvBWmmxvRjRTXcfCVho",
+      "path": "/api/v1/agent-integrations/oauth/callback?code=code-1\u0026state=NlFK1e7inzm4CRTuMp-bmV3nuivk6x3j4PB5WkXvOWo",
       "header": {
         "user-agent": "Python-urllib/3.12"
       },
@@ -706,9 +706,9 @@
     {
       "kind": "http",
       "method": "POST",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eedf-768a-a8d6-1ac731f7053c/test",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68b6-74d1-9c85-f1730c23ca5e/test",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -733,14 +733,14 @@
             "auth_type": "connect",
             "connection": {
               "account": null,
-              "connected_at": 1796608684202,
+              "connected_at": 1796609370826,
               "grant_expires_at": null,
               "needs_reconnect": false
             },
-            "created_at": 1796608683743,
+            "created_at": 1796609370294,
             "graphql_read_path": null,
             "graphql_reads_enabled": false,
-            "id": "01a24e38-eedf-768a-a8d6-1ac731f7053c",
+            "id": "01a24e43-68b6-74d1-9c85-f1730c23ca5e",
             "kind": "mcp",
             "name": "Weather Login",
             "oauth_token_url": null,
@@ -763,8 +763,8 @@
                 "title": null
               }
             ],
-            "tools_checked_at": 1796608684392,
-            "updated_at": 1796608684202,
+            "tools_checked_at": 1796609371015,
+            "updated_at": 1796609370826,
             "url": "http://127.0.0.1:4788/mcp-oauth"
           },
           "ok": true
@@ -777,7 +777,7 @@
       "method": "GET",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -801,10 +801,10 @@
               "auth_header": "Authorization",
               "auth_type": "oauth",
               "connection": null,
-              "created_at": 1796608683735,
+              "created_at": 1796609370288,
               "graphql_read_path": null,
               "graphql_reads_enabled": false,
-              "id": "01a24e38-eed7-76db-9742-0bfc1cd0d188",
+              "id": "01a24e43-68b0-71bc-93aa-589c7e2c3a19",
               "kind": "http",
               "name": "Shop API",
               "oauth_token_url": "http://127.0.0.1:4788/token",
@@ -813,7 +813,7 @@
               "test_path": "ping",
               "tools": null,
               "tools_checked_at": null,
-              "updated_at": 1796608683735,
+              "updated_at": 1796609370288,
               "url": "http://127.0.0.1:4788/api"
             },
             {
@@ -828,10 +828,10 @@
               "auth_header": null,
               "auth_type": "none",
               "connection": null,
-              "created_at": 1796608683703,
+              "created_at": 1796609370280,
               "graphql_read_path": null,
               "graphql_reads_enabled": false,
-              "id": "01a24e38-eeb7-7634-b87c-8ac3de68f43b",
+              "id": "01a24e43-68a8-7519-b35b-4b9ff224f187",
               "kind": "mcp",
               "name": "Weather",
               "oauth_token_url": null,
@@ -854,8 +854,8 @@
                   "title": null
                 }
               ],
-              "tools_checked_at": 1796608683803,
-              "updated_at": 1796608683703,
+              "tools_checked_at": 1796609370351,
+              "updated_at": 1796609370280,
               "url": "http://127.0.0.1:4788/mcp"
             },
             {
@@ -871,14 +871,14 @@
               "auth_type": "connect",
               "connection": {
                 "account": null,
-                "connected_at": 1796608684202,
+                "connected_at": 1796609370826,
                 "grant_expires_at": null,
                 "needs_reconnect": false
               },
-              "created_at": 1796608683743,
+              "created_at": 1796609370294,
               "graphql_read_path": null,
               "graphql_reads_enabled": false,
-              "id": "01a24e38-eedf-768a-a8d6-1ac731f7053c",
+              "id": "01a24e43-68b6-74d1-9c85-f1730c23ca5e",
               "kind": "mcp",
               "name": "Weather Login",
               "oauth_token_url": null,
@@ -901,8 +901,8 @@
                   "title": null
                 }
               ],
-              "tools_checked_at": 1796608684392,
-              "updated_at": 1796608684202,
+              "tools_checked_at": 1796609371015,
+              "updated_at": 1796609370826,
               "url": "http://127.0.0.1:4788/mcp-oauth"
             },
             {
@@ -917,10 +917,10 @@
               "auth_header": null,
               "auth_type": "none",
               "connection": null,
-              "created_at": 1796608683715,
+              "created_at": 1796609370284,
               "graphql_read_path": null,
               "graphql_reads_enabled": false,
-              "id": "01a24e38-eec3-7050-ba07-b10c4cfd6123",
+              "id": "01a24e43-68ac-7415-82e9-12827154100f",
               "kind": "mcp",
               "name": "Weather Stream",
               "oauth_token_url": null,
@@ -943,8 +943,8 @@
                   "title": null
                 }
               ],
-              "tools_checked_at": 1796608683899,
-              "updated_at": 1796608683715,
+              "tools_checked_at": 1796609370447,
+              "updated_at": 1796609370284,
               "url": "http://127.0.0.1:4788/mcp-sse"
             }
           ]
@@ -957,16 +957,16 @@
       "method": "PATCH",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agents/default",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
       "json": {
         "integration_ids": [
-          "01a24e38-eeb7-7634-b87c-8ac3de68f43b",
-          "01a24e38-eec3-7050-ba07-b10c4cfd6123",
-          "01a24e38-eed7-76db-9742-0bfc1cd0d188",
-          "01a24e38-eedf-768a-a8d6-1ac731f7053c"
+          "01a24e43-68a8-7519-b35b-4b9ff224f187",
+          "01a24e43-68ac-7415-82e9-12827154100f",
+          "01a24e43-68b0-71bc-93aa-589c7e2c3a19",
+          "01a24e43-68b6-74d1-9c85-f1730c23ca5e"
         ]
       },
       "want": {
@@ -980,10 +980,10 @@
           "can_rename": true,
           "instructions": "",
           "integration_ids": [
-            "01a24e38-eed7-76db-9742-0bfc1cd0d188",
-            "01a24e38-eeb7-7634-b87c-8ac3de68f43b",
-            "01a24e38-eedf-768a-a8d6-1ac731f7053c",
-            "01a24e38-eec3-7050-ba07-b10c4cfd6123"
+            "01a24e43-68b0-71bc-93aa-589c7e2c3a19",
+            "01a24e43-68a8-7519-b35b-4b9ff224f187",
+            "01a24e43-68b6-74d1-9c85-f1730c23ca5e",
+            "01a24e43-68ac-7415-82e9-12827154100f"
           ],
           "model": null,
           "name": "Orbit Agent",
@@ -996,9 +996,9 @@
     {
       "kind": "http",
       "method": "PATCH",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eeb7-7634-b87c-8ac3de68f43b",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68a8-7519-b35b-4b9ff224f187",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1014,7 +1014,7 @@
           "content-type": "application/json"
         },
         "json": {
-          "id": "01a24e38-eeb7-7634-b87c-8ac3de68f43b",
+          "id": "01a24e43-68a8-7519-b35b-4b9ff224f187",
           "slug": "weather",
           "name": "Weather",
           "kind": "mcp",
@@ -1051,9 +1051,9 @@
               "enabled": true
             }
           ],
-          "tools_checked_at": 1796608683803,
-          "created_at": 1796608683703,
-          "updated_at": 1796608684414
+          "tools_checked_at": 1796609370351,
+          "created_at": 1796609370280,
+          "updated_at": 1796609371032
         }
       },
       "no_cookies": true
@@ -1063,7 +1063,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/chat/dms",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1145,8 +1145,8 @@
           "content-type": "application/json"
         },
         "json": {
-          "token": "orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
-          "expires_at": 1796609584447,
+          "token": "orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
+          "expires_at": 1796610271060,
           "dry_run": false
         }
       },
@@ -1157,7 +1157,7 @@
       "method": "GET",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -1284,7 +1284,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1329,7 +1329,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1351,8 +1351,8 @@
         },
         "json": {
           "action": "Shop API: POST http://127.0.0.1:4788/api/items with body\n{\n  \"name\": \"Pot\"\n}",
-          "approval_id": "01a24e38-f1e1-73f5-81e9-42fd02425a81",
-          "expires_at": 1796610484513,
+          "approval_id": "01a24e43-6bf6-7216-9313-74368f7122ad",
+          "expires_at": 1796611171126,
           "status": "approval_required"
         }
       },
@@ -1363,7 +1363,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1399,7 +1399,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1417,8 +1417,8 @@
         },
         "json": {
           "action": "Weather → create_ticket with arguments\n{\n  \"title\": \"Printer\"\n}",
-          "approval_id": "01a24e38-f246-771a-ad53-57c13d8bd280",
-          "expires_at": 1796610484613,
+          "approval_id": "01a24e43-6c58-77c6-b827-f80789472bc9",
+          "expires_at": 1796611171224,
           "status": "approval_required"
         }
       },
@@ -1429,7 +1429,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1465,7 +1465,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1501,7 +1501,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
       "header": {
-        "authorization": "Bearer orbit-agent.8uZahcUHAzgRC-37u_WYqOZBs13ZKjtIewzNS5faC_U",
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1522,7 +1522,221 @@
           "code": "not_found",
           "detail": "Not found.",
           "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
-          "request_id": "01a24e38-f317-76a4-9fc0-b41bbe6c372b"
+          "request_id": "01a24e43-6d15-74f1-8229-bfcff63f313a"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/chat/conversations/01a24e11-8843-76ec-a54d-ae0e01b43887/messages",
+      "header": {
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "body": "yes",
+        "nonce": "s7c-yes",
+        "file_ids": []
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "result": {
+            "id": "01a24e43-6d19-7627-9722-f656b055b5fe",
+            "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887",
+            "thread_root_id": null,
+            "kind": "message",
+            "author_id": "01a24e11-0726-745c-b1c7-8da98178ab2c",
+            "body": "yes",
+            "mentions": {
+              "user_ids": [],
+              "channel": false,
+              "here": false
+            },
+            "created_at": "2026-12-07T02:09:31.416Z",
+            "edited_at": null,
+            "deleted": false,
+            "attachments": [],
+            "reactions": [],
+            "pinned": false,
+            "also_in_channel": false,
+            "nonce": "s7c-yes",
+            "reply_count": 0,
+            "last_reply_at": null,
+            "reply_user_ids": [],
+            "last_reply": null,
+            "reply_to_id": null,
+            "reply_to": null,
+            "forwarded": null,
+            "sticker_id": null,
+            "sticker": null,
+            "bot": null,
+            "blocks": null
+          },
+          "events": [
+            {
+              "type": "message.created",
+              "message": {
+                "id": "01a24e43-6d19-7627-9722-f656b055b5fe",
+                "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887",
+                "thread_root_id": null,
+                "kind": "message",
+                "author_id": "01a24e11-0726-745c-b1c7-8da98178ab2c",
+                "body": "yes",
+                "mentions": {
+                  "user_ids": [],
+                  "channel": false,
+                  "here": false
+                },
+                "created_at": "2026-12-07T02:09:31.416Z",
+                "edited_at": null,
+                "deleted": false,
+                "attachments": [],
+                "reactions": [],
+                "pinned": false,
+                "also_in_channel": false,
+                "nonce": "s7c-yes",
+                "reply_count": 0,
+                "last_reply_at": null,
+                "reply_user_ids": [],
+                "last_reply": null,
+                "reply_to_id": null,
+                "reply_to": null,
+                "forwarded": null,
+                "sticker_id": null,
+                "sticker": null,
+                "bot": null,
+                "blocks": null
+              }
+            },
+            {
+              "type": "state.changed",
+              "state": {
+                "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887",
+                "last_read_message_id": "01a24e43-6d19-7627-9722-f656b055b5fe",
+                "unread_count": 0,
+                "mention_count": 0,
+                "notify": "all",
+                "favorite": false,
+                "hidden": false
+              }
+            }
+          ],
+          "seq": 10
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "shop_api__api_request",
+        "arguments": {
+          "method": "POST",
+          "path": "/items",
+          "body": {
+            "name": "Pot"
+          }
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "response": {
+            "body": {
+              "created": {
+                "name": "Pot"
+              },
+              "id": 3
+            },
+            "content_type": "application/json",
+            "status": 201,
+            "truncated": false
+          },
+          "status": "ok"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "weather__create_ticket",
+        "arguments": {
+          "title": "Printer"
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "result": {
+            "content": [
+              {
+                "text": "Ticket opened: Printer",
+                "type": "text"
+              }
+            ],
+            "isError": false
+          },
+          "status": "ok"
+        }
+      },
+      "no_cookies": true
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-tools/call",
+      "header": {
+        "authorization": "Bearer orbit-agent.tVB0ubB-qZjn_A3OXus4F13fyK_cF4L0f7710B-4rB8",
+        "content-type": "application/json",
+        "user-agent": "Python-urllib/3.12"
+      },
+      "json": {
+        "tool": "weather__create_ticket",
+        "arguments": {
+          "title": "Printer"
+        },
+        "conversation_id": "01a24e11-8843-76ec-a54d-ae0e01b43887"
+      },
+      "want": {
+        "status": 200,
+        "header": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "action": "Weather → create_ticket with arguments\n{\n  \"title\": \"Printer\"\n}",
+          "approval_id": "01a24e43-6db9-73b9-9482-fa89ef3685ec",
+          "expires_at": 1796611171577,
+          "status": "approval_required"
         }
       },
       "no_cookies": true
@@ -1532,7 +1746,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills/install",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1547,7 +1761,7 @@
         "json": {
           "agents": [],
           "body": "# Notes pro\n\nUse templates/notes.md.",
-          "created_at": 1796608684959,
+          "created_at": 1796609371715,
           "description": "Writes meeting notes from a call. Use for notes.",
           "files": [
             {
@@ -1556,12 +1770,12 @@
             }
           ],
           "has_scripts": false,
-          "id": "01a24e38-f39f-731d-992d-baf929dcae5c",
+          "id": "01a24e43-6e43-7215-834b-8ea801c8af81",
           "name": "notes-pro",
           "size_bytes": 58,
           "source": "github",
           "source_url": "https://github.com/acme/skills/tree/main/skills/notes-pro",
-          "updated_at": 1796608684959
+          "updated_at": 1796609371715
         }
       },
       "no_cookies": true
@@ -1571,7 +1785,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills/install",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1590,7 +1804,7 @@
           "code": "skill_exists",
           "detail": "A skill named notes-pro exists. Delete it first to add it again.",
           "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills/install",
-          "request_id": "01a24e38-f3ad-7289-bfba-547b4b27f16c"
+          "request_id": "01a24e43-6e47-750f-9cbe-a4ca28766baa"
         }
       },
       "no_cookies": true
@@ -1600,7 +1814,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills/install",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1619,7 +1833,7 @@
           "code": "skill_fetch_failed",
           "detail": "data is a symbolic link; skills may not have links.",
           "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills/install",
-          "request_id": "01a24e38-f43c-74f9-a97e-40374e2a2dde"
+          "request_id": "01a24e43-6ed0-731f-b0ee-bb3694a0746e"
         }
       },
       "no_cookies": true
@@ -1629,7 +1843,7 @@
       "method": "POST",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills/install",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "content-type": "application/json",
         "user-agent": "Python-urllib/3.12"
       },
@@ -1648,7 +1862,7 @@
           "code": "skill_fetch_failed",
           "detail": "acme/missing was not found on GitHub. Only public repositories can be installed.",
           "instance": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills/install",
-          "request_id": "01a24e38-f46f-7676-8dbf-d9f1cd165df6"
+          "request_id": "01a24e43-6f00-7437-a8c3-bb81ba6e7f42"
         }
       },
       "no_cookies": true
@@ -1658,7 +1872,7 @@
       "method": "GET",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-skills",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -1678,7 +1892,7 @@
           "skills": [
             {
               "agents": [],
-              "created_at": 1796608684959,
+              "created_at": 1796609371715,
               "description": "Writes meeting notes from a call. Use for notes.",
               "files": [
                 {
@@ -1687,12 +1901,12 @@
                 }
               ],
               "has_scripts": false,
-              "id": "01a24e38-f39f-731d-992d-baf929dcae5c",
+              "id": "01a24e43-6e43-7215-834b-8ea801c8af81",
               "name": "notes-pro",
               "size_bytes": 58,
               "source": "github",
               "source_url": "https://github.com/acme/skills/tree/main/skills/notes-pro",
-              "updated_at": 1796608684959
+              "updated_at": 1796609371715
             }
           ]
         }
@@ -1702,9 +1916,9 @@
     {
       "kind": "http",
       "method": "DELETE",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eedf-768a-a8d6-1ac731f7053c/oauth",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68b6-74d1-9c85-f1730c23ca5e/oauth",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -1713,7 +1927,7 @@
           "content-type": "application/json"
         },
         "json": {
-          "id": "01a24e38-eedf-768a-a8d6-1ac731f7053c",
+          "id": "01a24e43-68b6-74d1-9c85-f1730c23ca5e",
           "slug": "weather_login",
           "name": "Weather Login",
           "kind": "mcp",
@@ -1750,9 +1964,9 @@
               "enabled": false
             }
           ],
-          "tools_checked_at": 1796608684392,
-          "created_at": 1796608683743,
-          "updated_at": 1796608684202
+          "tools_checked_at": 1796609371015,
+          "created_at": 1796609370294,
+          "updated_at": 1796609370826
         }
       },
       "no_cookies": true
@@ -1760,9 +1974,9 @@
     {
       "kind": "http",
       "method": "DELETE",
-      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e38-eec3-7050-ba07-b10c4cfd6123",
+      "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations/01a24e43-68ac-7415-82e9-12827154100f",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -1775,7 +1989,7 @@
       "method": "GET",
       "path": "/api/v1/workspaces/01a24e11-0726-745c-b1c7-8daa1cd1f02d/agent-integrations",
       "header": {
-        "authorization": "Bearer bFVqn0gbyEpODGhzw99WlZLloVJv1ikFBzWy-IzFPRc",
+        "authorization": "Bearer fb76yZpD-aqeurdYT-ObiHzMp8ad9DDbiIh40uIVet0",
         "user-agent": "Python-urllib/3.12"
       },
       "want": {
@@ -1799,10 +2013,10 @@
               "auth_header": "Authorization",
               "auth_type": "oauth",
               "connection": null,
-              "created_at": 1796608683735,
+              "created_at": 1796609370288,
               "graphql_read_path": null,
               "graphql_reads_enabled": false,
-              "id": "01a24e38-eed7-76db-9742-0bfc1cd0d188",
+              "id": "01a24e43-68b0-71bc-93aa-589c7e2c3a19",
               "kind": "http",
               "name": "Shop API",
               "oauth_token_url": "http://127.0.0.1:4788/token",
@@ -1811,7 +2025,7 @@
               "test_path": "ping",
               "tools": null,
               "tools_checked_at": null,
-              "updated_at": 1796608683735,
+              "updated_at": 1796609370288,
               "url": "http://127.0.0.1:4788/api"
             },
             {
@@ -1826,10 +2040,10 @@
               "auth_header": null,
               "auth_type": "none",
               "connection": null,
-              "created_at": 1796608683703,
+              "created_at": 1796609370280,
               "graphql_read_path": null,
               "graphql_reads_enabled": false,
-              "id": "01a24e38-eeb7-7634-b87c-8ac3de68f43b",
+              "id": "01a24e43-68a8-7519-b35b-4b9ff224f187",
               "kind": "mcp",
               "name": "Weather",
               "oauth_token_url": null,
@@ -1852,8 +2066,8 @@
                   "title": null
                 }
               ],
-              "tools_checked_at": 1796608683803,
-              "updated_at": 1796608684414,
+              "tools_checked_at": 1796609370351,
+              "updated_at": 1796609371032,
               "url": "http://127.0.0.1:4788/mcp"
             },
             {
@@ -1868,10 +2082,10 @@
               "auth_header": null,
               "auth_type": "none",
               "connection": null,
-              "created_at": 1796608683743,
+              "created_at": 1796609370294,
               "graphql_read_path": null,
               "graphql_reads_enabled": false,
-              "id": "01a24e38-eedf-768a-a8d6-1ac731f7053c",
+              "id": "01a24e43-68b6-74d1-9c85-f1730c23ca5e",
               "kind": "mcp",
               "name": "Weather Login",
               "oauth_token_url": null,
@@ -1894,8 +2108,8 @@
                   "title": null
                 }
               ],
-              "tools_checked_at": 1796608684392,
-              "updated_at": 1796608684202,
+              "tools_checked_at": 1796609371015,
+              "updated_at": 1796609370826,
               "url": "http://127.0.0.1:4788/mcp-oauth"
             }
           ]
