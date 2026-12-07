@@ -81,3 +81,43 @@ and Postgres (`ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/or
 - A Go-side `cluster` message for storage changes on several servers (Rust `cluster::Message::StorageChanged`):
   Go uses `hooks.StorageChanged`; one server in production, not checked with two servers.
 - The full `app` routes test still lists the other areas' pending routes (their files).
+
+## Round 2 (S2b, branch `go-port-s2b-platform`, base `go-port` 8066921c7, 2026-12-07)
+
+Work dir `/tmp/s2b` (deleted after), ports 4760–4764 (the S5/S8 preps were run as private copies on these ports and
+an own RustFS `s2b-rustfs` on 4763, so they did not touch the S5b/S8b sessions).
+
+| # | Item | Result | Where |
+|---|---|---|---|
+| 1 | Downloads as Rust `download_metadata`; one name-based detection | **ported**: the stored media type is served as is; only `InlineImageTypes` (jpeg, png, gif, webp, avif) are inline, everything else `attachment` (upstream's player/text type from the extension and inline video/audio/text are gone). `DetectMediaTypeNamed(bytes, name)` (S6's file, renamed `fork_s2_media.go`) is now the only detection: stage, shrink, prepared bytes (`name = ""`, as Rust) and the local store's content check (`local.rs`). Tests: `fork_s2_media_test.go` (Rust's download and detection tests) | `platform/files/upload.go`, `local.go`, `fork_s2_media.go` |
+| 2 | Unreadable `ORBIT_APNS_KEY_FILE` | **ported**: wrong `ORBIT_APNS_*` settings (unreadable key file, missing key id/team id, bad `ORBIT_APNS_SANDBOX`) are no config error; `Config.APNSError` holds the reason, the push mount logs "iPhone push (APNs) is off" and the server starts (Rust `ApnsSender::from_env`). Checked live: both binaries start, ready 200, same log message. Test `TestForkWrongAPNSSettingsTurnPushOff` | `platform/config/config.go`, `app/mount_push.go` |
+| 3 | Headers, S5 shares, S6 apps on the merged head | **re-run**, see table below. Nothing left in S2's packages. One diff left in S6's `oauth` (note below) | — |
+| 4 | Guard: every Rust job kind has a Go handler | **added** `app/fork_s2_jobs_test.go`: 16 Rust kinds (production `jobs`/`schedules` kinds read-only on 2026-12-06 + every `register_job(s)` of `app.rs`); Go handles 14; `jobKindsInProgress` = `file.preview`, `file.preview.backfill` (S5b; delete the lines when the handlers land, the test then fails until you do). Agent jobs (`agent/jobs.rs`, `scheduled/`) use their own tables, not `jobs` | `app/fork_s2_jobs_test.go` |
+| 5 | `reconcile_github_attribution` at startup | **already in Go** (upstream): `mount_integrations.go` startup step `reconcile_github_attribution` → `tasks.ReconcileGithubAttribution`, same SQL, same per-workspace `immediate` transaction, same skip without an owner. The run-1 note "not in Go" was wrong; S6b need not take it | — |
+| 6 | Cluster `StorageChanged` | **already in Go** and now proven: channel `orbit_cluster`, JSON `{"server":…,"kind":"storage_changed"}` as Rust; senders = admin S3 save, workspace storage save, mover forgetting a bucket; receivers reload on the message, after a lost listener and every 5 s tick. Live check on one Postgres DB (two servers, B with another app key so its reload logs "storage settings saved by another server"): B reacted 53 ms (Go→Go), 78 ms (Rust→Go), 183 ms (Go→Rust), 110 ms (Rust→Rust) after A's save, so the message (not the tick) did it, also across Rust and Go | — |
+
+### Scenario results (merged head + S2b, Rust `orbit:b1933fe` = A)
+
+| Scenario | Rust vs Rust | Rust vs Go | Left (owner) |
+|---|---|---|---|
+| `fork-s2-headers.sh` (29, production mode, main/hooks/app hosts) | 29 same | **28 same** (was 25) | app host `/oauth/authorize?client_id=x`: Rust `400 application/json {"error":"invalid_request"}` (fork `try_from_uri` → `OAuthError::invalid`), Go `400 text/plain "Failed to deserialize query string: missing field …"` (upstream extractor text) — same on the main host (**S6b**, `oauth/routes.go` `authorize`: answer `invalid("invalid_request")` when `stringFields` fails) |
+| `fork-s2-cli-ops.sh` (32) | — | **32 same** | — |
+| `s5-drive-shares` (59) / `s5-drive-pages` (65) / `s5-drive-core` (125) | 0 differ | **0 step diffs** each (was: page `.txt` download, share `rate_limit_windows` row, CSP) | table `jobs`/`job_attempts`: Rust's start-up `file.preview.backfill` (S5b) |
+| `fork-s6-apps` (67, full config incl. CSP) | 0 differ | **0 step diffs** (was: `/oauth/userinfo` with `Origin`) | same `file.preview.backfill` row (S5b) |
+| `d8a-content-files` (48) | 0 differ | **0 step diffs** (was: `note.txt` type/disposition) | same (S5b) |
+| `fork-s8-agents` (102, S8 config) | 0 differ (1 table: random preview blob) | 2 step diffs (88, 91: chat attachment `preview` `{"kind":"document","status":"pending"}` vs `null`), `live_events` (same field), `attachment_blobs` (preview output) — all **S5b** previews. The S2-owned rows of run 1 (`/mcp/files` text headers, CSV `mime_type`, CSP) are equal now | S5b |
+
+### Needs from other areas (round 2)
+- **S6b**: `oauth/routes.go` `authorize`: a query that does not parse answers `invalid("invalid_request")` (JSON), not
+  the `Failed to deserialize query string` text (Rust `oauth.rs:594`). Seen on main and app host.
+- **S5b**: delete `file.preview` and `file.preview.backfill` from `jobKindsInProgress` in `app/fork_s2_jobs_test.go`
+  when their handlers land.
+
+### Tests (round 2)
+`go vet ./server/...` clean; `gofmt -l server` empty; `go test -count=1 -p 2 ./server/...`: **SQLite 78 packages ok,
+0 failed; Postgres (`ORBIT_TEST_POSTGRES_URL`, dev Postgres 15432) 78 packages ok, 0 failed** (the full run, because
+the download rule is used by chat, pages, Drive, attachments, token API and agent files).
+
+### Left
+- S2 has no open row. Two items wait on others: the `/oauth/authorize` error body (S6b) and the preview job kinds in
+  the guard test (S5b).
