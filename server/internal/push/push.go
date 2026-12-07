@@ -662,9 +662,9 @@ func flag(on bool) int64 {
 	return 0
 }
 
-// wanted is whether the user wants to be notified of this kind of event now: it is on in their preferences and
-// they did not set "do not disturb".
-func (s *Service) wanted(ctx context.Context, userID id.ID, kind Kind) (bool, error) {
+// heldBack is why the user does not want to be notified of this kind of event now; "" when they do: it is on in
+// their preferences and they did not set "do not disturb".
+func (s *Service) heldBack(ctx context.Context, userID id.ID, kind Kind) (string, error) {
 	var wanted int64
 	var presence string
 	err := s.database.Pool().QueryRowContext(ctx,
@@ -672,26 +672,32 @@ func (s *Service) wanted(ctx context.Context, userID id.ID, kind Kind) (bool, er
 			"FROM users LEFT JOIN notification_prefs AS prefs ON prefs.user_id = users.id "+
 			"LEFT JOIN user_status AS status ON status.user_id = users.id "+
 			"WHERE users.id = $1 AND users.suspended_at IS NULL", userID).Scan(&wanted, &presence)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "the user is suspended", nil
+	case err != nil:
+		return "", err
+	case wanted != 1:
+		return "the user turned this kind off", nil
+	case presence == "dnd":
+		return "do not disturb", nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return wanted == 1 && presence != "dnd", nil
+	return "", nil
 }
 
 // Notify notifies a user. The tabs they are at get a signal and show it themselves, and their browsers get no
 // push. Without such a tab, every browser they subscribed with gets a push.
 //
 // Fork: their iPhones get it in both cases, as a phone app does (the app hides the banner when the conversation of
-// the push is open on it), and a notice the user does not want now still changes the iPhones' badge.
+// the push is open on it), and a notice the user does not want now still changes the iPhones' badge. Each call
+// logs "push sent" or "push skipped" with the reason, as the Rust fork does.
 func (s *Service) Notify(ctx context.Context, userID id.ID, kind Kind, notice Notice) error {
-	wanted, err := s.wanted(ctx, userID, kind)
+	reason, err := s.heldBack(ctx, userID, kind)
 	if err != nil {
 		return err
 	}
-	if !wanted {
+	if reason != "" {
+		slog.Info("push skipped", "user_id", userID.String(), "kind", string(kind), "tag", notice.Tag, "reason", reason)
 		// Not shown, still counted: the iPhones' badge shows it.
 		_, err := s.UpdateBadge(ctx, userID)
 		return err
@@ -702,8 +708,22 @@ func (s *Service) Notify(ctx context.Context, userID id.ID, kind Kind, notice No
 		// Nobody is at an open tab. The open tabs still show it and play the sound.
 		s.hub.SignalUser(userID, false, "notify", notice)
 	}
-	_, err = s.deliverEach(ctx, userID, notice, !atTab)
-	return err
+	browsers, iphones, err := s.deliverEach(ctx, userID, notice, !atTab)
+	if err != nil {
+		return err
+	}
+	switch {
+	case browsers+iphones > 0:
+		slog.Info("push sent", "user_id", userID.String(), "kind", string(kind), "tag", notice.Tag,
+			"at_tab", atTab, "browsers", browsers, "iphones", iphones)
+	case atTab:
+		slog.Info("push skipped", "user_id", userID.String(), "kind", string(kind), "tag", notice.Tag,
+			"reason", "the user is at an open tab, and no iPhone took it")
+	default:
+		slog.Info("push skipped", "user_id", userID.String(), "kind", string(kind), "tag", notice.Tag,
+			"reason", "no browser or iPhone took it (none with a live session, or all failed)")
+	}
+	return nil
 }
 
 // Push pushes to every browser and phone of the user whose session is still good; it returns how many took it.
@@ -715,14 +735,15 @@ func (s *Service) Push(ctx context.Context, userID id.ID, notice Notice) (int, e
 // deliver is Push of a notice that was clamped. The browsers and the phones get it at the same time: a user has
 // MaxSubscriptions of each at most.
 func (s *Service) deliver(ctx context.Context, userID id.ID, notice Notice) (int, error) {
-	return s.deliverEach(ctx, userID, notice, true)
+	browsers, iphones, err := s.deliverEach(ctx, userID, notice, true)
+	return browsers + iphones, err
 }
 
-// deliverEach is deliver; the browsers only with browsers.
+// deliverEach is deliver, with how many browsers and how many phones took it; the browsers only with browsers.
 //
 // Fork: the phones are the iPhone app's push_devices (deliverDevices); upstream's apns_devices and fcm_devices
 // get nothing (their routes are not served).
-func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, browsers bool) (int, error) {
+func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, browsers bool) (int, int, error) {
 	var counts [2]int
 	var errs [2]error
 	var wg sync.WaitGroup
@@ -733,10 +754,10 @@ func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, 
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 	}
-	return counts[0] + counts[1], nil
+	return counts[0], counts[1], nil
 }
 
 // liveDevices is the id and the columns of each row of table of the user whose session is still good.

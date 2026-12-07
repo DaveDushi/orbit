@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -631,3 +632,68 @@ func TestABusyPushServiceGetsThePushAgainAndASubscriptionThatKeepsFailingGoes(t 
 
 // Fork: upstream's TestPhonesRegisterWithApns… and TestAndroidPhonesRegisterWithFcm… are gone with the push/apns and
 // push/fcm routes; the iPhone app's devices are tested in fork_devices_test.go.
+
+// Every notice logs "push sent" or "push skipped" with the reason (as the Rust fork did): the journal is how an
+// operator finds why a user got no notification.
+func TestEachNoticeLogsWhetherItWasSentOrWhyNot(t *testing.T) {
+	var out strings.Builder
+	var outMu sync.Mutex
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(lockedWriter{&out, &outMu}, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	logged := func() []map[string]any {
+		outMu.Lock()
+		defer outMu.Unlock()
+		var lines []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+			var entry map[string]any
+			if json.Unmarshal([]byte(line), &entry) == nil && strings.HasPrefix(entry["msg"].(string), "push ") {
+				lines = append(lines, entry)
+			}
+		}
+		out.Reset()
+		return lines
+	}
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		f := newFixture(t, database)
+		ctx := context.Background()
+		notify := func(kind Kind) map[string]any {
+			t.Helper()
+			logged()
+			if err := f.push.Notify(ctx, f.owner, kind, testNotice()); err != nil {
+				t.Fatal(err)
+			}
+			lines := logged()
+			if len(lines) != 1 {
+				t.Fatalf("logged %v", lines)
+			}
+			return lines[0]
+		}
+
+		if line := notify(DirectMessages); line["msg"] != "push skipped" ||
+			line["reason"] != "no browser or iPhone took it (none with a live session, or all failed)" ||
+			line["user_id"] != f.owner.String() || line["kind"] != "direct_messages" || line["tag"] != "chat:1" {
+			t.Fatalf("no device: %v", line)
+		}
+		f.subscribe(f.ownerTok, "https://fcm.googleapis.com/fcm/send/one")
+		if line := notify(DirectMessages); line["msg"] != "push sent" || line["browsers"] != float64(1) ||
+			line["iphones"] != float64(0) || line["at_tab"] != false {
+			t.Fatalf("sent: %v", line)
+		}
+		f.exec("INSERT INTO user_status (user_id, presence, updated_at) VALUES ($1, 'dnd', 1)", f.owner)
+		if line := notify(ChatMentions); line["msg"] != "push skipped" || line["reason"] != "do not disturb" {
+			t.Fatalf("dnd: %v", line)
+		}
+	})
+}
+
+type lockedWriter struct {
+	out *strings.Builder
+	mu  *sync.Mutex
+}
+
+func (w lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.out.Write(p)
+}
