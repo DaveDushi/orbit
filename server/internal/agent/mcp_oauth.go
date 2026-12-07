@@ -1,0 +1,862 @@
+package agent
+
+// "Connect" for remote MCP servers that use OAuth (Rust agent/mcp_oauth.rs): one shared sign-in per integration,
+// which an owner or admin starts. Discovery (RFC 9728, then RFC 8414 / OIDC metadata with an exact issuer), dynamic
+// client registration (RFC 7591), authorization code with PKCE S256, the resource parameter (RFC 8707) and a state
+// bound to the admin's session that works once and expires after 10 minutes. The tokens are sealed with the app
+// key in agent_integrations.oauth_sealed_connection. No token ever goes to the browser, a log, a URL or an error.
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/jsonx"
+	"github.com/coollabsio/orbit/server/internal/platform/secretbox"
+	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
+)
+
+// MCPCallbackPath is where the authorization server sends the admin back, below the public URL.
+const MCPCallbackPath = "/api/v1/agent-integrations/oauth/callback"
+
+const (
+	stateLifetimeMs = 10 * 60 * 1_000
+	// renewBeforeMs: an access token is renewed this long before it expires.
+	renewBeforeMs = 60 * 1_000
+	// maxLifetimeSeconds: longer lifetimes are not believed (ten years).
+	maxLifetimeSeconds = 10 * 366 * 24 * 60 * 60
+)
+
+// discovery is the authorization server of one MCP server, from its metadata.
+type discovery struct {
+	Resource              string   `json:"resource"`
+	Issuer                string   `json:"issuer"`
+	AuthorizationEndpoint string   `json:"authorization_endpoint"`
+	TokenEndpoint         string   `json:"token_endpoint"`
+	RegistrationEndpoint  *string  `json:"registration_endpoint"`
+	Scope                 *string  `json:"scope"`
+	IssRequired           bool     `json:"iss_required"`
+	AuthMethods           []string `json:"auth_methods"`
+}
+
+// registeredClient is the client Orbit registered.
+type registeredClient struct {
+	ClientID     string  `json:"client_id"`
+	ClientSecret *string `json:"client_secret"`
+	// none, client_secret_post or client_secret_basic.
+	AuthMethod string `json:"auth_method"`
+}
+
+// form adds the client's part of a token request: its ID in the form, the secret as it registered.
+func (c registeredClient) form(form [][2]string) ([][2]string, *[2]string) {
+	switch {
+	case c.AuthMethod == "client_secret_basic" && c.ClientSecret != nil:
+		return form, &[2]string{c.ClientID, *c.ClientSecret}
+	case c.AuthMethod == "client_secret_post" && c.ClientSecret != nil:
+		return append(form, [2]string{"client_id", c.ClientID}, [2]string{"client_secret", *c.ClientSecret}), nil
+	}
+	return append(form, [2]string{"client_id", c.ClientID}), nil
+}
+
+// pending is a started Connect, sealed in agent_integration_oauth_states.
+type pending struct {
+	Verifier    string           `json:"verifier"`
+	Discovery   discovery        `json:"discovery"`
+	Client      registeredClient `json:"client"`
+	MCPURL      string           `json:"mcp_url"`
+	RedirectURI string           `json:"redirect_uri"`
+}
+
+// connection is the sealed connection of an integration.
+type connection struct {
+	Issuer          string           `json:"issuer"`
+	TokenEndpoint   string           `json:"token_endpoint"`
+	Resource        string           `json:"resource"`
+	Client          registeredClient `json:"client"`
+	AccessToken     string           `json:"access_token"`
+	AccessExpiresAt *int64           `json:"access_expires_at"`
+	RefreshToken    *string          `json:"refresh_token"`
+}
+
+func (c connection) fresh(now int64) bool {
+	return c.AccessExpiresAt == nil || *c.AccessExpiresAt-renewBeforeMs > now
+}
+
+// oauthTokens is a token answer, checked.
+type oauthTokens struct {
+	accessToken      string
+	accessExpiresAt  *int64
+	refreshToken     *string
+	refreshExpiresAt *int64
+	account          *string
+}
+
+// grantExpiresAt is when the admin must connect again; nil when the server does not tell.
+func (t oauthTokens) grantExpiresAt() *int64 {
+	if t.refreshExpiresAt != nil {
+		return t.refreshExpiresAt
+	}
+	if t.refreshToken == nil {
+		return t.accessExpiresAt
+	}
+	return nil
+}
+
+func sealJSON(key *[32]byte, value any) ([]byte, error) {
+	data, err := jsonx.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	var canonical any
+	if err := jsonx.Decode(data, &canonical); err != nil {
+		return nil, err
+	}
+	// serde_json::Value keeps keys sorted.
+	return secretbox.EncryptSecret(key, Canonical(canonical))
+}
+
+func openJSON(key *[32]byte, sealed []byte, into any) error {
+	text, err := secretbox.DecryptSecret(key, sealed)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(text), into)
+}
+
+// ChallengeParams is resource_metadata and scope of a `WWW-Authenticate: Bearer …` challenge.
+func ChallengeParams(header string) (resourceMetadata, scope *string) {
+	rest := strings.TrimSpace(header)
+	if len(rest) >= 6 && strings.EqualFold(rest[:6], "bearer") {
+		rest = rest[6:]
+	}
+	for {
+		rest = strings.TrimLeft(rest, " ,\t")
+		equals := strings.IndexByte(rest, '=')
+		if equals < 0 {
+			break
+		}
+		name := strings.ToLower(strings.TrimSpace(rest[:equals]))
+		rest = strings.TrimLeftFunc(rest[equals+1:], unicode.IsSpace)
+		var value string
+		if quoted, ok := strings.CutPrefix(rest, `"`); ok {
+			var text strings.Builder
+			end := len(quoted)
+			runes := []rune(quoted)
+			offset := 0
+			for index := 0; index < len(runes); index++ {
+				character := runes[index]
+				size := len(string(character))
+				if character == '\\' {
+					if index+1 < len(runes) {
+						index++
+						text.WriteRune(runes[index])
+						offset += size + len(string(runes[index]))
+						continue
+					}
+				} else if character == '"' {
+					end = offset + 1
+					break
+				} else {
+					text.WriteRune(character)
+				}
+				offset += size
+			}
+			value = text.String()
+			rest = quoted[min(end, len(quoted)):]
+		} else {
+			end := strings.IndexAny(rest, ", ")
+			if end < 0 {
+				end = len(rest)
+			}
+			value = rest[:end]
+			rest = rest[end:]
+		}
+		switch name {
+		case "resource_metadata":
+			copied := value
+			resourceMetadata = &copied
+		case "scope":
+			if strings.TrimSpace(value) != "" {
+				copied := value
+				scope = &copied
+			} else {
+				scope = nil
+			}
+		}
+	}
+	return resourceMetadata, scope
+}
+
+func withPath(base *url.URL, path string) *url.URL {
+	copied := *base
+	copied.RawQuery, copied.Fragment, copied.RawFragment, copied.RawPath = "", "", "", ""
+	copied.Path = path
+	return &copied
+}
+
+// ProtectedResourceURLs is the protected resource metadata URLs of an MCP server without a challenge:
+// path-inserted, then the root.
+func ProtectedResourceURLs(mcpURL *url.URL) []*url.URL {
+	path := strings.TrimRight(mcpURL.Path, "/")
+	var urls []*url.URL
+	if path != "" {
+		urls = append(urls, withPath(mcpURL, "/.well-known/oauth-protected-resource"+path))
+	}
+	return append(urls, withPath(mcpURL, "/.well-known/oauth-protected-resource"))
+}
+
+// AuthorizationServerURLs is the metadata URLs of an authorization server: the spec's order, with the
+// path-appended RFC 8414 URL second.
+func AuthorizationServerURLs(issuer *url.URL) []*url.URL {
+	path := strings.TrimRight(issuer.Path, "/")
+	if path == "" {
+		return []*url.URL{withPath(issuer, "/.well-known/oauth-authorization-server"),
+			withPath(issuer, "/.well-known/openid-configuration")}
+	}
+	return []*url.URL{withPath(issuer, "/.well-known/oauth-authorization-server"+path),
+		withPath(issuer, path+"/.well-known/oauth-authorization-server"),
+		withPath(issuer, "/.well-known/openid-configuration"+path),
+		withPath(issuer, path+"/.well-known/openid-configuration")}
+}
+
+func defaultPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	}
+	return ""
+}
+
+// ResourceMatches: the metadata's resource names this MCP server: same origin, and its path is the server's path
+// or a parent of it.
+func ResourceMatches(resource string, mcpURL *url.URL) bool {
+	parsed, err := parseURL(resource)
+	if err != nil {
+		return false
+	}
+	path := strings.TrimRight(parsed.Path, "/")
+	mcpPath := strings.TrimRight(mcpURL.Path, "/")
+	return strings.EqualFold(parsed.Scheme, mcpURL.Scheme) && strings.EqualFold(parsed.Hostname(), mcpURL.Hostname()) &&
+		defaultPort(parsed) == defaultPort(mcpURL) && parsed.Fragment == "" && !strings.Contains(resource, "#") &&
+		parsed.RawQuery == "" && !parsed.ForceQuery &&
+		(path == "" || mcpPath == path || strings.HasPrefix(mcpURL.Path, path+"/"))
+}
+
+func jsonStrings(value any) []string {
+	items, _ := value.([]any)
+	list := []string{}
+	for _, item := range items {
+		if text, ok := item.(string); ok {
+			list = append(list, text)
+		}
+	}
+	return list
+}
+
+// CheckedMetadata is the authorization server metadata, checked: the exact issuer, https endpoints (plain HTTP only
+// for test hosts), PKCE with S256, and the code flow.
+func CheckedMetadata(document map[string]any, issuer string, testHosts TestHosts) (*discovery, error) {
+	if given, _ := document["issuer"].(string); given != issuer || document["issuer"] == nil {
+		return nil, errors.New("The authorization server's metadata names another issuer.")
+	}
+	endpoint := func(name string) (*string, error) {
+		raw, ok := document[name].(string)
+		if !ok {
+			return nil, nil
+		}
+		checked, err := CheckURL(raw, testHosts)
+		if err != nil {
+			return nil, errors.New("An endpoint of the authorization server is not an https URL.")
+		}
+		text := urlString(checked)
+		return &text, nil
+	}
+	authorization, err := endpoint("authorization_endpoint")
+	if err != nil {
+		return nil, err
+	}
+	if authorization == nil {
+		return nil, errors.New("The authorization server has no authorization endpoint.")
+	}
+	token, err := endpoint("token_endpoint")
+	if err != nil {
+		return nil, err
+	}
+	if token == nil {
+		return nil, errors.New("The authorization server has no token endpoint.")
+	}
+	if !slices.Contains(jsonStrings(document["code_challenge_methods_supported"]), "S256") {
+		return nil, errors.New("The authorization server does not support PKCE with S256.")
+	}
+	if types := jsonStrings(document["response_types_supported"]); len(types) > 0 && !slices.Contains(types, "code") {
+		return nil, errors.New("The authorization server does not offer the authorization code flow.")
+	}
+	registration, err := endpoint("registration_endpoint")
+	if err != nil {
+		return nil, err
+	}
+	required, _ := document["authorization_response_iss_parameter_supported"].(bool)
+	return &discovery{Issuer: issuer, AuthorizationEndpoint: *authorization, TokenEndpoint: *token,
+		RegistrationEndpoint: registration, IssRequired: required,
+		AuthMethods: jsonStrings(document["token_endpoint_auth_methods_supported"])}, nil
+}
+
+// authMethod: as a public client when the server allows it (no secret to keep), else with the secret it registers.
+func authMethod(supported []string) string {
+	switch {
+	case slices.Contains(supported, "none"):
+		return "none"
+	case slices.Contains(supported, "client_secret_post"):
+		return "client_secret_post"
+	}
+	// RFC 8414: the default when the server names none.
+	return "client_secret_basic"
+}
+
+func randomToken() string {
+	var bytes [32]byte
+	_, _ = rand.Read(bytes[:])
+	return base64.RawURLEncoding.EncodeToString(bytes[:])
+}
+
+// CodeChallenge is RFC 7636 S256.
+func CodeChallenge(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// authorizeURL is the URL the admin's browser opens.
+func authorizeURL(p *pending, state string) (string, error) {
+	endpoint, err := parseURL(p.Discovery.AuthorizationEndpoint)
+	if err != nil {
+		return "", errors.New("The authorization endpoint is not valid.")
+	}
+	pairs := [][2]string{{"response_type", "code"}, {"client_id", p.Client.ClientID},
+		{"redirect_uri", p.RedirectURI}, {"state", state}, {"code_challenge", CodeChallenge(p.Verifier)},
+		{"code_challenge_method", "S256"}, {"resource", p.Discovery.Resource}}
+	if p.Discovery.Scope != nil {
+		pairs = append(pairs, [2]string{"scope", *p.Discovery.Scope})
+	}
+	query := formBody(pairs)
+	if endpoint.RawQuery != "" {
+		query = endpoint.RawQuery + "&" + query
+	}
+	endpoint.RawQuery = query
+	return urlString(endpoint), nil
+}
+
+// IssOK is RFC 9207: a present iss must be the issuer, exactly; a missing one only when not promised.
+func IssOK(given *string, issuer string, required bool) bool {
+	if given != nil {
+		return *given == issuer
+	}
+	return !required
+}
+
+// lifetimeSeconds is seconds as a whole number or a numeric string, within reason.
+func lifetimeSeconds(value any) *int64 {
+	var seconds int64
+	switch typed := value.(type) {
+	case json.Number:
+		parsed, err := strconv.ParseInt(typed.String(), 10, 64)
+		if err != nil {
+			return nil
+		}
+		seconds = parsed
+	case string:
+		parsed, err := strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
+		if err != nil {
+			return nil
+		}
+		seconds = parsed
+	default:
+		return nil
+	}
+	if seconds < 1 || seconds > maxLifetimeSeconds {
+		return nil
+	}
+	return &seconds
+}
+
+// shown is a name to show: one line, no control characters, at most 100 characters.
+func shown(text string) *string {
+	var clean []rune
+	for _, r := range text {
+		if !unicode.IsControl(r) {
+			clean = append(clean, r)
+			if len(clean) == 100 {
+				break
+			}
+		}
+	}
+	trimmed := strings.TrimSpace(string(clean))
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+// accountOf is who signed in: the ID token's name claims (only shown, so not verified), else the answer's own
+// username, name or email.
+func accountOf(answer map[string]any) *string {
+	var claims map[string]any
+	if token, ok := answer["id_token"].(string); ok {
+		if parts := strings.Split(token, "."); len(parts) > 1 {
+			if payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "=")); err == nil {
+				_ = json.Unmarshal(payload, &claims)
+			}
+		}
+	}
+	for _, claim := range []string{"preferred_username", "name", "email"} {
+		if text, ok := claims[claim].(string); ok {
+			if name := shown(text); name != nil {
+				return name
+			}
+		}
+	}
+	for _, field := range []string{"username", "display_name", "name", "email"} {
+		if text, ok := answer[field].(string); ok {
+			if name := shown(text); name != nil {
+				return name
+			}
+		}
+	}
+	return nil
+}
+
+// parseTokens is a token answer: a bearer access token Orbit can send, and the lifetimes it gives.
+func parseTokens(answer any, now int64) (*oauthTokens, error) {
+	object, _ := answer.(map[string]any)
+	if kind, ok := object["token_type"].(string); ok && !strings.EqualFold(kind, "bearer") {
+		return nil, errors.New("the token is not a bearer token")
+	}
+	access, _ := object["access_token"].(string)
+	if !usableToken(access) {
+		return nil, errors.New("the answer has no usable access_token")
+	}
+	tokens := &oauthTokens{accessToken: access, account: accountOf(object)}
+	if refresh, ok := object["refresh_token"].(string); ok && refresh != "" && len(refresh) <= 8_192 {
+		tokens.refreshToken = &refresh
+	}
+	if seconds := lifetimeSeconds(object["expires_in"]); seconds != nil {
+		at := now + *seconds*1_000
+		tokens.accessExpiresAt = &at
+	}
+	if seconds := lifetimeSeconds(object["refresh_expires_in"]); seconds != nil && tokens.refreshToken != nil {
+		at := now + *seconds*1_000
+		tokens.refreshExpiresAt = &at
+	}
+	return tokens, nil
+}
+
+func said(err error) string { return Capitalized(err.Error()) }
+
+// discover reads the server's protected resource metadata and its authorization server's metadata.
+func (s *Service) discover(ctx context.Context, mcpURL *url.URL) (*discovery, error) {
+	testHosts := s.outbound.testHosts
+	challenge, err := s.outbound.MCPChallenge(ctx, mcpURL)
+	if err != nil {
+		return nil, errors.New(said(err))
+	}
+	var metadataURL, challengeScope *string
+	if challenge != "" {
+		metadataURL, challengeScope = ChallengeParams(challenge)
+	}
+	var candidates []*url.URL
+	if metadataURL != nil {
+		checked, err := CheckURL(*metadataURL, testHosts)
+		if err != nil {
+			return nil, errors.New(said(err))
+		}
+		candidates = []*url.URL{checked}
+	} else {
+		candidates = ProtectedResourceURLs(mcpURL)
+	}
+	var resourceMetadata map[string]any
+	for _, candidate := range candidates {
+		if status, document, err := s.outbound.GetJSON(ctx, candidate); err == nil && status == 200 {
+			if object, ok := document.(map[string]any); ok {
+				resourceMetadata = object
+				break
+			}
+		}
+	}
+	if resourceMetadata == nil {
+		return nil, errors.New("The server publishes no OAuth metadata, so it does not use a sign-in Orbit knows. " +
+			"Use a fixed header credential.")
+	}
+	resource, ok := resourceMetadata["resource"].(string)
+	if !ok || !ResourceMatches(resource, mcpURL) {
+		return nil, errors.New("The server's OAuth metadata names another resource.")
+	}
+	servers, _ := resourceMetadata["authorization_servers"].([]any)
+	var issuer string
+	if len(servers) > 0 {
+		issuer, _ = servers[0].(string)
+	}
+	if issuer == "" {
+		if len(servers) == 0 || servers[0] == nil {
+			return nil, errors.New("The server's OAuth metadata names no authorization server.")
+		}
+		if _, isString := servers[0].(string); !isString {
+			return nil, errors.New("The server's OAuth metadata names no authorization server.")
+		}
+	}
+	issuerURL, err := CheckURL(issuer, testHosts)
+	if err != nil {
+		return nil, errors.New(said(err))
+	}
+	var found *discovery
+	for _, candidate := range AuthorizationServerURLs(issuerURL) {
+		if status, document, err := s.outbound.GetJSON(ctx, candidate); err == nil && status == 200 {
+			if object, ok := document.(map[string]any); ok {
+				if found, err = CheckedMetadata(object, issuer, testHosts); err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
+	}
+	if found == nil {
+		return nil, errors.New("The authorization server publishes no metadata Orbit can read.")
+	}
+	found.Resource = resource
+	found.Scope = challengeScope
+	if found.Scope == nil {
+		if supported := jsonStrings(resourceMetadata["scopes_supported"]); len(supported) > 0 {
+			joined := strings.Join(supported, " ")
+			found.Scope = &joined
+		}
+	}
+	return found, nil
+}
+
+// register is dynamic client registration (RFC 7591).
+func (s *Service) register(ctx context.Context, d *discovery, redirectURI string) (*registeredClient, error) {
+	if d.RegistrationEndpoint == nil {
+		return nil, errors.New("The authorization server offers no dynamic client registration, which Orbit needs to connect.")
+	}
+	endpoint, err := parseURL(*d.RegistrationEndpoint)
+	if err != nil {
+		return nil, errors.New("The registration endpoint is not valid.")
+	}
+	method := authMethod(d.AuthMethods)
+	body := map[string]any{"client_name": "Orbit", "redirect_uris": []string{redirectURI},
+		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
+		"token_endpoint_auth_method": method, "application_type": "web"}
+	if d.Scope != nil {
+		body["scope"] = *d.Scope
+	}
+	status, answer, err := s.outbound.PostJSON(ctx, endpoint, body)
+	if err != nil {
+		return nil, errors.New(said(err))
+	}
+	if status < 200 || status > 299 {
+		return nil, errors.New("The client registration failed: " + tokenFailure(status, answer) + ".")
+	}
+	object, _ := answer.(map[string]any)
+	clientID, _ := object["client_id"].(string)
+	if clientID == "" || len(clientID) > 1_024 {
+		return nil, errors.New("The client registration answered without a client ID.")
+	}
+	client := &registeredClient{ClientID: clientID, AuthMethod: "none"}
+	if secret, ok := object["client_secret"].(string); ok && secret != "" && len(secret) <= 4_096 {
+		client.ClientSecret = &secret
+		client.AuthMethod = method
+		if answered, ok := object["token_endpoint_auth_method"].(string); ok &&
+			slices.Contains([]string{"none", "client_secret_post", "client_secret_basic"}, answered) {
+			client.AuthMethod = answered
+		}
+	}
+	return client, nil
+}
+
+// startConnect starts a Connect for the session: discovery, registration, and a single-use state. Returns the
+// authorization URL for the admin's browser, or what went wrong (no secrets in it).
+func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string, sessionID, userID id.ID) (string, error) {
+	if s.appKey == nil {
+		return "", errors.New("The server has no ORBIT_APP_KEY, so it cannot keep a sign-in.")
+	}
+	if s.publicOrigin == "" {
+		return "", errors.New("The server has no public URL to come back to.")
+	}
+	parsed, err := parseURL(mcpURL)
+	if err != nil {
+		return "", errors.New("The URL is not valid.")
+	}
+	found, err := s.discover(ctx, parsed)
+	if err != nil {
+		return "", err
+	}
+	redirectURI := s.publicOrigin + MCPCallbackPath
+	client, err := s.register(ctx, found, redirectURI)
+	if err != nil {
+		return "", err
+	}
+	p := &pending{Verifier: randomToken(), Discovery: *found, Client: *client, MCPURL: mcpURL, RedirectURI: redirectURI}
+	stateValue := randomToken()
+	authorize, err := authorizeURL(p, stateValue)
+	if err != nil {
+		return "", err
+	}
+	sealed, err := sealJSON(s.appKey, p)
+	if err != nil {
+		return "", errors.New("The sign-in cannot be sealed.")
+	}
+	now := int64(timestamp.Now())
+	pool := s.db.Pool()
+	if _, err := pool.ExecContext(ctx, "DELETE FROM agent_integration_oauth_states WHERE expires_at <= $1", now); err == nil {
+		_, err = pool.ExecContext(ctx, "INSERT INTO agent_integration_oauth_states (state_hash, integration_id, session_id, "+
+			"user_id, sealed, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)", Hash(stateValue), integrationID,
+			sessionID, userID, sealed, now, now+stateLifetimeMs)
+		if err != nil {
+			slog.Warn("agent integration connect", "error", err.Error())
+			return "", errors.New("Try again in a moment.")
+		}
+	} else {
+		slog.Warn("agent integration connect", "error", err.Error())
+		return "", errors.New("Try again in a moment.")
+	}
+	return authorize, nil
+}
+
+// startedConnect is a Connect that the callback took (and so used up).
+type startedConnect struct {
+	integrationID, sessionID, userID string
+	pending                          pending
+}
+
+// takeConnect takes the Connect of state out of the database: it works once. nil when it is unknown, expired or
+// cannot be opened.
+func (s *Service) takeConnect(ctx context.Context, state string) (*startedConnect, error) {
+	var (
+		started   startedConnect
+		sealed    []byte
+		expiresAt int64
+	)
+	err := s.db.Pool().QueryRowContext(ctx, "DELETE FROM agent_integration_oauth_states WHERE state_hash = $1 "+
+		"RETURNING integration_id, session_id, user_id, sealed, expires_at", Hash(state)).
+		Scan(&started.integrationID, &started.sessionID, &started.userID, &sealed, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if expiresAt <= int64(timestamp.Now()) {
+		return nil, nil
+	}
+	if openJSON(s.appKey, sealed, &started.pending) != nil {
+		return nil, nil
+	}
+	return &started, nil
+}
+
+// finishConnect exchanges the code for tokens. The error is fixed text, without anything from the answer.
+func (s *Service) finishConnect(ctx context.Context, started *startedConnect, code string, iss *string) (*connection,
+	*oauthTokens, error) {
+	p := &started.pending
+	d := &p.Discovery
+	if !IssOK(iss, d.Issuer, d.IssRequired) {
+		return nil, nil, errors.New("The answer came from another authorization server.")
+	}
+	tokenURL, err := parseURL(d.TokenEndpoint)
+	if err != nil {
+		return nil, nil, errors.New("The token endpoint is not valid.")
+	}
+	form, basic := p.Client.form([][2]string{{"grant_type", "authorization_code"}, {"code", code},
+		{"redirect_uri", p.RedirectURI}, {"code_verifier", p.Verifier}, {"resource", d.Resource}})
+	status, answer, err := s.outbound.TokenRequest(ctx, tokenURL, form, basic)
+	if err != nil {
+		return nil, nil, errors.New(said(err))
+	}
+	if status < 200 || status > 299 {
+		return nil, nil, errors.New("The token request failed: " + tokenFailure(status, answer) + ".")
+	}
+	tokens, err := parseTokens(answer, int64(timestamp.Now()))
+	if err != nil {
+		return nil, nil, errors.New(Capitalized("the token request failed: " + err.Error()))
+	}
+	return &connection{Issuer: d.Issuer, TokenEndpoint: d.TokenEndpoint, Resource: d.Resource, Client: p.Client,
+		AccessToken: tokens.accessToken, AccessExpiresAt: tokens.accessExpiresAt, RefreshToken: tokens.refreshToken}, tokens, nil
+}
+
+// saveConnection saves a new connection, unless the integration's URL changed since the start. The header
+// credential goes: the token is the credential now.
+func (s *Service) saveConnection(ctx context.Context, started *startedConnect, conn *connection, tokens *oauthTokens) (bool, error) {
+	sealed, err := sealJSON(s.appKey, conn)
+	if err != nil {
+		return false, nil
+	}
+	now := int64(timestamp.Now())
+	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_sealed_connection = $1, "+
+		"oauth_account = $2, oauth_connected_at = $3, oauth_grant_expires_at = $4, oauth_invalid_at = NULL, "+
+		"oauth_expiry_notice_at = NULL, sealed_secret = NULL, auth_header = NULL, "+
+		"updated_at = CASE WHEN updated_at >= $3 THEN updated_at + 1 ELSE $3 END "+
+		"WHERE id = $5 AND url = $6 AND kind = 'mcp'", sealed, tokens.account, now, tokens.grantExpiresAt(),
+		started.integrationID, started.pending.MCPURL)
+	if err != nil {
+		return false, err
+	}
+	n, _ := result.RowsAffected()
+	return n == 1, nil
+}
+
+func loadConnection(ctx context.Context, q db.Querier, integrationID string) ([]byte, bool, bool, error) {
+	var (
+		sealed    []byte
+		invalidAt sql.NullInt64
+	)
+	err := q.QueryRowContext(ctx, "SELECT oauth_sealed_connection, oauth_invalid_at FROM agent_integrations WHERE id = $1",
+		integrationID).Scan(&sealed, &invalidAt)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && sealed == nil) {
+		return nil, false, false, nil
+	}
+	if err != nil {
+		return nil, false, false, err
+	}
+	return sealed, invalidAt.Valid, true, nil
+}
+
+func connectionUnavailable(err error) error {
+	slog.Warn("agent integration connection", "error", err.Error())
+	return refusedOut("Try again in a moment.")
+}
+
+func (s *Service) openedConnection(sealed []byte) (*connection, error) {
+	var conn connection
+	if openJSON(s.appKey, sealed, &conn) != nil {
+		return nil, refusedOut("The saved sign-in cannot be opened. Click Reconnect.")
+	}
+	return &conn, nil
+}
+
+// connectionAccess is the access token of an integration's connection: the saved one while it is fresh and not
+// failed (a token the server refused), else a renewed one.
+func (s *Service) connectionAccess(ctx context.Context, integrationID string, failed *string) (string, error) {
+	if s.appKey == nil {
+		return "", refusedOut("The server has no ORBIT_APP_KEY to open the credential.")
+	}
+	usable := func(sealed []byte) (string, bool, error) {
+		conn, err := s.openedConnection(sealed)
+		if err != nil {
+			return "", false, err
+		}
+		ok := conn.fresh(int64(timestamp.Now())) && (failed == nil || *failed != conn.AccessToken)
+		return conn.AccessToken, ok, nil
+	}
+	check := func() ([]byte, string, bool, error) {
+		sealed, invalid, found, err := loadConnection(ctx, s.db.Pool(), integrationID)
+		if err != nil {
+			return nil, "", false, connectionUnavailable(err)
+		}
+		if !found || invalid {
+			return nil, "", false, &OutboundError{kind: outReconnect}
+		}
+		token, ok, err := usable(sealed)
+		return sealed, token, ok, err
+	}
+	if _, token, ok, err := check(); err != nil || ok {
+		return token, err
+	}
+	lock := s.connectLocks.of(integrationID)
+	lock.Lock()
+	defer lock.Unlock()
+	// Another call may have renewed it while this one waited.
+	sealed, token, ok, err := check()
+	if err != nil || ok {
+		return token, err
+	}
+	return s.refreshConnection(ctx, integrationID, sealed)
+}
+
+// refreshConnection renews the access token with the refresh token and saves it over sealed only. A refusal by the
+// server marks the connection "needs reconnect", unless another server saved a new one.
+func (s *Service) refreshConnection(ctx context.Context, integrationID string, sealed []byte) (string, error) {
+	conn, err := s.openedConnection(sealed)
+	if err != nil {
+		return "", err
+	}
+	if conn.RefreshToken == nil {
+		return s.markInvalid(ctx, integrationID, sealed)
+	}
+	tokenURL, err := parseURL(conn.TokenEndpoint)
+	if err != nil {
+		return "", refusedOut("The token endpoint is not valid.")
+	}
+	form, basic := conn.Client.form([][2]string{{"grant_type", "refresh_token"}, {"refresh_token", *conn.RefreshToken},
+		{"resource", conn.Resource}})
+	status, answer, err := s.outbound.TokenRequest(ctx, tokenURL, form, basic)
+	if err != nil {
+		return "", err
+	}
+	if status == 400 || status == 401 {
+		return s.markInvalid(ctx, integrationID, sealed)
+	}
+	if status < 200 || status > 299 {
+		return "", tokenOut(tokenFailure(status, answer))
+	}
+	tokens, err := parseTokens(answer, int64(timestamp.Now()))
+	if err != nil {
+		return "", tokenOut(err.Error())
+	}
+	renewed := *conn
+	renewed.AccessToken, renewed.AccessExpiresAt = tokens.accessToken, tokens.accessExpiresAt
+	// Without a new refresh token (no rotation), the old one stays.
+	if tokens.refreshToken != nil {
+		renewed.RefreshToken = tokens.refreshToken
+	}
+	sealedNew, err := sealJSON(s.appKey, &renewed)
+	if err != nil {
+		return "", refusedOut("The sign-in cannot be sealed.")
+	}
+	if _, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_sealed_connection = $1, "+
+		"oauth_grant_expires_at = COALESCE($2, oauth_grant_expires_at) WHERE id = $3 AND oauth_sealed_connection = $4",
+		sealedNew, tokens.refreshExpiresAt, integrationID, sealed); err != nil {
+		return "", connectionUnavailable(err)
+	}
+	return renewed.AccessToken, nil
+}
+
+// markInvalid marks the connection "needs reconnect" when it is still sealed. When another server saved a new one
+// meanwhile, its token is used instead.
+func (s *Service) markInvalid(ctx context.Context, integrationID string, sealed []byte) (string, error) {
+	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_invalid_at = $1 "+
+		"WHERE id = $2 AND oauth_sealed_connection = $3 AND oauth_invalid_at IS NULL", timestamp.Now(), integrationID, sealed)
+	if err != nil {
+		return "", connectionUnavailable(err)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		current, invalid, found, err := loadConnection(ctx, s.db.Pool(), integrationID)
+		if err != nil {
+			return "", connectionUnavailable(err)
+		}
+		if found && !invalid && !bytes.Equal(current, sealed) {
+			conn, err := s.openedConnection(current)
+			if err != nil {
+				return "", err
+			}
+			return conn.AccessToken, nil
+		}
+	}
+	slog.Info("agent integration sign-in needs a reconnect", "integration_id", integrationID)
+	return "", &OutboundError{kind: outReconnect}
+}

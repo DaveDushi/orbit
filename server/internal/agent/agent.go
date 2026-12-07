@@ -82,6 +82,10 @@ type Service struct {
 	sandbox bool
 	// uploads stores avatars of agent bot users; nil: they cannot be changed.
 	uploads *files.UploadService
+	// outbound makes the calls of the integrations; tokens and connectLocks are this server's OAuth state.
+	outbound     *Outbound
+	tokens       *TokenCache
+	connectLocks *refreshLocks
 }
 
 // Options are the parts of a Service.
@@ -109,6 +113,9 @@ func New(database *db.Database, options Options) *Service {
 		publicOrigin: strings.TrimRight(options.PublicOrigin, "/"),
 		sandbox:      options.Sandbox,
 		uploads:      options.Uploads,
+		outbound:     NewOutbound(TestHostsFromEnv()),
+		tokens:       &TokenCache{},
+		connectLocks: &refreshLocks{},
 	}
 }
 
