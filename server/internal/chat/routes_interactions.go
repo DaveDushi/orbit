@@ -175,7 +175,7 @@ type actionBody struct {
 	ActionID string `json:"action_id"`
 	// Fork (S7): a form's values, by field name (text, or a checkbox's true/false); only for a form on a card of
 	// the team agent.
-	Values map[string]any `json:"values"`
+	Values map[string]any `json:"values" default:""`
 }
 
 type actionResult struct {

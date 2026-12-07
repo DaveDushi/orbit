@@ -12,6 +12,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/identity"
 	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/password"
 	"github.com/coollabsio/orbit/server/internal/session"
@@ -115,6 +116,9 @@ func newEnv(t *testing.T, database *db.Database) *env {
 		Passwords:    passwords,
 		Registration: identity.NewThrottler("registration", database),
 		Identity:     identity.NewStore(database),
+		// Fork (S4b): the logo routes store their image.
+		Uploads: files.NewUploadService(database, files.NewLocalBlobStore(t.TempDir()),
+			files.NewAttachmentMutationCoordinator(), files.DefaultUploadLimits()),
 	})
 	e := &env{t: t, database: database, router: router, store: store, outbox: outbox,
 		anonymous: client{t: t, router: router}}
