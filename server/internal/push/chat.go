@@ -139,6 +139,9 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 			following:  bool(m.following),
 		})
 		if !ok {
+			slog.Info("push skipped", "user_id", m.userID, "tag", "chat:"+message.ConversationID.String(),
+				"notify", m.notify, "thread_only", threadOnly,
+				"reason", "the member's notify level, or a thread they do not follow")
 			continue
 		}
 		notice := Notice{Title: title, Body: body, URL: url, Tag: "chat:" + message.ConversationID.String(),
