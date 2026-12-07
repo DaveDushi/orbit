@@ -131,6 +131,7 @@ function SignInSection({ app, canSignIn }: { app: ManagedApp; canSignIn: boolean
       {app.sign_in ? (
         <>
           <Copyable label="Client ID" value={app.sign_in.client_id} />
+          <Copyable label="Auth URL" value={app.sign_in.authorization_url} />
           <Copyable label="Issuer" value={app.sign_in.issuer} />
           <Copyable label="Discovery URL" value={app.sign_in.discovery_url} />
           <View className="gap-2 border-t border-border p-4">

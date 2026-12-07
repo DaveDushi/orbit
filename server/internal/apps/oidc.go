@@ -56,7 +56,7 @@ func (s *State) discovery(c *httpx.Ctx) error {
 	o := s.origin
 	return c.OK(map[string]any{
 		"issuer":                                o,
-		"authorization_endpoint":                o + "/oauth/authorize",
+		"authorization_endpoint":                s.authorizationURL(),
 		"token_endpoint":                        o + "/oauth/token",
 		"userinfo_endpoint":                     o + "/oauth/userinfo",
 		"jwks_uri":                              o + "/oauth/jwks",
