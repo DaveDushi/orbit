@@ -9,7 +9,9 @@ import (
 	"log/slog"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
+	"github.com/coollabsio/orbit/server/internal/agent/external"
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
@@ -31,8 +33,15 @@ func init() {
 		if m.Config.AppKey != nil {
 			options.AppKey = (*[32]byte)(m.Config.AppKey)
 		}
+		if options.SandboxKeys, err = agent.SandboxKeysFromEnv(); err != nil {
+			return err
+		}
+		if m.ObjectStorage != nil {
+			options.Drive = drive.NewService(m.DB, m.ObjectStorage.Storage())
+		}
 		service := agent.New(m.DB, options)
 		agentService = service
+		agent.AnnouncePresence = external.Announce
 		agent.Register(m.Router, service)
 		m.Wrap(agent.ScopeLayer(m.DB))
 		setAgentHooks()

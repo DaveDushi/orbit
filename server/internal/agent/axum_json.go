@@ -27,7 +27,12 @@ type axumRejection struct {
 // axumJSON reads the body into dst as axum's Json<T> with #[serde(deny_unknown_fields)]: a pointer field or one
 // tagged `default:""` may be absent, every other field must be there. false: the rejection is written, and the
 // handler returns nil.
-func axumJSON(c *httpx.Ctx, dst any) bool {
+func axumJSON(c *httpx.Ctx, dst any) bool { return axumDecode(c, dst, true) }
+
+// axumJSONLoose is axumJSON for a body type without #[serde(deny_unknown_fields)]: unknown fields are ignored.
+func axumJSONLoose(c *httpx.Ctx, dst any) bool { return axumDecode(c, dst, false) }
+
+func axumDecode(c *httpx.Ctx, dst any, strict bool) bool {
 	mediaType, _, err := mime.ParseMediaType(c.R.Header.Get("Content-Type"))
 	if err != nil || !(mediaType == "application/json" ||
 		strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json")) {
@@ -73,7 +78,9 @@ func axumJSON(c *httpx.Ctx, dst any) bool {
 		}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
+	if strict {
+		decoder.DisallowUnknownFields()
+	}
 	if err := decoder.Decode(dst); err != nil {
 		return shape(err.Error())
 	}

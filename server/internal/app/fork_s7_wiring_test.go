@@ -20,9 +20,13 @@ func init() {
 		"hooks.AgentMayUse":         func() any { return hooks.AgentMayUse },
 		"hooks.AgentUnusableSQL":    func() any { return hooks.AgentUnusableSQL },
 		"agent.ExternalCardView":    func() any { return agent.ExternalCardView },
+		"agent.AnnouncePresence":    func() any { return agent.AnnouncePresence },
+		"agent.ApprovedScriptRun":   func() any { return agent.ApprovedScriptRun },
 	} {
 		settable[key] = get
 	}
 	// Fork (S7b): S8b sets it from agent/external (the external part of an agent card).
 	inProgress["agent.ExternalCardView"] = "S8b: external card view"
+	// Fork (S7b): set by the routines port (scheduled runs' approved_script_run).
+	inProgress["agent.ApprovedScriptRun"] = "S7b: routines and scheduled messages"
 }

@@ -122,7 +122,9 @@ type Approval struct {
 
 // ApprovedScriptRun is scheduled runs' approved_script_run: a run of a routine's saved script that its creator
 // approved needs no new yes. Set by the routines port; nil: none.
-var ApprovedScriptRun func(ctx context.Context, q db.Querier, conversationID string, root *string, user id.ID) (*string, error)
+var ApprovedScriptRun = func(ctx context.Context, q db.Querier, conversationID string, root *string, user id.ID) (*string, error) {
+	return nil, nil
+}
 
 // Approve is the approval of one write. It is granted (and used up, once) only when the driver posted a "yes" in
 // that thread after it was made, and before it expired. Else a new one is made, or the open one is returned.
@@ -130,7 +132,7 @@ func Approve(ctx context.Context, database *db.Database, subject Approves, user 
 	root *string, tool, argumentsHash string) (Approval, error) {
 	table, column := subject.table()
 	now := int64(timestamp.Now())
-	if subject.Kind != "scheduled" && ApprovedScriptRun != nil {
+	if subject.Kind != "scheduled" {
 		run, err := ApprovedScriptRun(ctx, database.Pool(), conversationID, root, user)
 		if err != nil {
 			return Approval{}, err

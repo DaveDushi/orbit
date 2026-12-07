@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/identity"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
@@ -86,6 +87,12 @@ type Service struct {
 	outbound     *Outbound
 	tokens       *TokenCache
 	connectLocks *refreshLocks
+	// drive is the server's Drive (the agent Drive tools); nil: Drive is not available.
+	drive *drive.Service
+	// skillSources are the GitHub hosts skills install from.
+	skillSources SkillSources
+	// sandboxKeysValue is the broker key's derived keys; nil: agent sandboxes are off.
+	sandboxKeysValue *SandboxKeys
 }
 
 // Options are the parts of a Service.
@@ -97,25 +104,30 @@ type Options struct {
 	PublicOrigin string
 	Sandbox      bool
 	Uploads      *files.UploadService
+	Drive        *drive.Service
+	SandboxKeys  *SandboxKeys
 }
 
 // New is the agent service on database.
 func New(database *db.Database, options Options) *Service {
 	return &Service{
-		db:           database,
-		config:       options.Config,
-		auth:         options.Auth,
-		chat:         chat.NewAgentChat(options.Chat),
-		tasks:        tasks.NewStore(database),
-		identity:     identity.NewStore(database),
-		appKey:       options.AppKey,
-		http:         &http.Client{Timeout: 20 * time.Second},
-		publicOrigin: strings.TrimRight(options.PublicOrigin, "/"),
-		sandbox:      options.Sandbox,
-		uploads:      options.Uploads,
-		outbound:     NewOutbound(TestHostsFromEnv()),
-		tokens:       &TokenCache{},
-		connectLocks: &refreshLocks{},
+		db:               database,
+		config:           options.Config,
+		auth:             options.Auth,
+		chat:             chat.NewAgentChat(options.Chat),
+		tasks:            tasks.NewStore(database),
+		identity:         identity.NewStore(database),
+		appKey:           options.AppKey,
+		http:             &http.Client{Timeout: 20 * time.Second},
+		publicOrigin:     strings.TrimRight(options.PublicOrigin, "/"),
+		sandbox:          options.Sandbox || options.SandboxKeys != nil,
+		uploads:          options.Uploads,
+		outbound:         NewOutbound(TestHostsFromEnv()),
+		tokens:           &TokenCache{},
+		connectLocks:     &refreshLocks{},
+		drive:            options.Drive,
+		skillSources:     SkillSourcesFromEnv(),
+		sandboxKeysValue: options.SandboxKeys,
 	}
 }
 
