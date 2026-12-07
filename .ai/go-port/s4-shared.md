@@ -83,3 +83,86 @@ CLI: `orbit improvements list|update`, `orbit pages repair-markdown --dry-run` p
   prep needs upstream mail data), MCP docs/setup/time tools (`mcp/fork_s4_*.go`, S8 does `tools.json`).
 - Rust tests of business rules not ported as Go tests yet (followers, linked docs, suspension, logo are covered by the
   fork scenarios only).
+
+## Round 2 (S4b, branch `go-port-s4b-shared`, 2026-12-07)
+
+### Ported
+
+| Item | Go | Rust source |
+|---|---|---|
+| **Security**: agent card rules on database rows: relation writes only to databases on the card (`relation_targets_allowed`, create + update row), related pages outside the card hidden on every row read (query, created/updated row, doc `values`): relation emptied + `hidden_links`, its rollups and all formulas `null`, other `{id, title}` pages dropped | `tokenapi/fork_agent_databases.go`, `databases.go`, `docs.go` (`rowValues`); helper `databases/fork_s4b_related.go` (`RelatedPageID`) | `token_api/databases.rs` |
+| **Security**: Drive files in doc Markdown: names only for a reader with Drive access; an agent without `drive:read` sees every file locked (`*Locked Drive file*`); trashed/deleted `*File not available*`; the Markdown merge of a doc update keeps a `driveFile` block whose line is unchanged and replaces it when the line changes | `collab/doc` (`DriveFileResolver`, `DriveFileLink`, `driveFile` in export + merge), `tokenapi/fork_drive_links.go`, `docs.go` (read and update) | `token_api.rs` `doc_links`, `export/markdown.rs`, `collab/markdown_merge.rs` |
+| Drive file names in page and workspace exports (Markdown) | `export/fork_s4b_drive.go`, `export/plan.go` (`Source.DriveFiles`), `pageexport/fork_s4b_drive.go`, `load.go` | `repositories/page_export.rs` `load_drive_files`, `export/mod.rs` |
+| S7's agent hooks: `AgentTaskAssigned` (create + assignee change; `automated` = agent session or service account), `AgentTaskCommented`, `AgentTaskDeleted` (task + sub-issues), `AgentProjectDeleted`, `AgentMayUse` (assign: like an unknown assignee; DM open: 404), `require_dm_agents_usable` on DM sends (403 "Only the people on this agent's list can use it.") | `tasks/fork_s4b_agents.go`, `core_write.go`, `social_comments.go`, `core_trash.go`, `meta_projects.go`; `chat/conversations.go`, `messages.go`, `safety.go` | `repositories/tasks.rs` 2293, 4422, 3742, 3190, 1161, 4990; `conversations.rs` 500; `safety.rs` 386 |
+| Chat search filters of the web app: `mentions_me`, `has_link`, `threads_only`, `sort=newest|oldest` (other value: 400 invalid query); web route only (public API and MCP do not take them in Rust either) | `chat/search.go`, `routes_messages.go` | `repositories/chat/search.rs`, `chat_routes/messages.rs` |
+| Task update audit `changes.assignees` from the request (a label rule's assignees are not listed) | `tasks/core_write_validate.go` | `tasks.rs` `updated_fields` |
+| Bulk task update audit row through `recordWrite` (`api_token_id` of a token write) | `tasks/core_write.go` | `tasks.rs` `update_many_tasks` |
+| Workspace export as Rust: one active export per workspace (whoever started it), Rust's 409 text, no `mode` in the record JSON, audit metadata `{}` | `workspaceexport/export.go`, `routes.go` | `workspace_export/mod.rs`, `workspace_export_routes.rs` |
+| Chat button click body: `values` optional again (merge round 1 made it required: every click without `values` was 400) | `chat/routes_interactions.go` | `chat_routes/interactions.rs` |
+
+Not changed, on purpose:
+- `task_status_changed` on the support reply path (S6's note): Go's `updateTaskInTx` already writes it with Rust's rule
+  since the S4 merge (S6 wrote the note before it).
+- Member list `agent_unavailable` and the private-memory drop at member removal: `workspaces` keeps its own SQL (same
+  text as `agent.UnusableAgentSQL` / `agent.DropPrivateMemory`), so it works without the agent mount.
+  **S7b**: `hooks.AgentDropPrivateMemory` has no caller; delete it or keep it unused.
+
+### Needs from other areas (Round 2)
+
+- **S6b** (`mailer`): the invitation email with the workspace logo (Rust `mail.rs` `templates::invitation(…, logo)`:
+  `multipart/alternative` = plain text + `multipart/related` (HTML with `<img src="cid:logo" width="48" height="48"
+  style="border-radius:10px">` + the inline logo part `Content-ID: <logo>`), only when the workspace has a logo). Give
+  `mailer.Invitation` an optional `*EmailImage{MimeType, Bytes}` (or a `InvitationWithLogo`); S4 then passes the logo
+  that `workspaces/fork.go invitationLogo` already reads for the preview.
+- **S5b** (`chat/files.go`): a chat file download by an agent session (`agentctx.Of(ctx) != nil`) serves only
+  `image/*`; others 403 "The agent downloads only images from chat; it reads other files with their content." (Rust
+  `chat_routes/files.rs` download, `SessionAgent`).
+- **S7b**: `hooks.AgentDropPrivateMemory` has no caller (S4 deletes `agent_memory_scopes` in `workspaces/fork.go`).
+- **S2b** (`httpx`): a problem's `instance` is the raw path in Go; Rust task routes format it from decoded path
+  parameters (`GET …/tasks/%20rd-2%20` → Rust `…/tasks/ rd-2 `, d3-tasks-read step 5). Only paths with escaped
+  characters differ.
+- **Harness**: a capture of a JSON `null` becomes the text `<nil>` in the next path (`fmt.Sprint(nil)`); hyper
+  refuses the raw `<`/`>` with an empty 400 before any Rust code, Go answers `invalid_cursor`. It shows on every
+  "next page" step when the base has no next page (d3-tasks-read 54–129, d8a-planning-projects 82). Not a server
+  difference; a base with more rows, or `capture` that skips null, avoids it.
+
+### Results (2026-12-07)
+
+Harness: A = Rust `orbit:b1933fe` (`/orbit` from the image), B = Go of this branch (API only), base = `rust-orbit seed`
+(development) + the upstream `dX-prep.sh sqlite` scripts, run with `--env-port 0` and an own `ORBIT_APP_KEY`.
+"Clean" = only the CSP script hash (no web build in B) and the S5/S7 job and schedule rows differ. Scratch scripts
+(not committed): `/root/ops/go-port/s4b-scripts/` (`prep.sh` runs a prep script with its own `/tmp` paths, `pair.sh`
+one replay, `filt.py` the filter).
+
+| Scenario | Rust vs Go |
+|---|---|
+| `fork-s4b-chat-search.json` (new, 35 steps, base `d6-prep.sh`; Rust vs Rust clean) | clean |
+| `fork-s4-workspaces`, `fork-s4-tasks`, `fork-s4-chat` | clean |
+| d2 workspaces, members, roles, invitations, audit, guest-join | clean |
+| d3 tasks, comments-notifications, projects, relations, subissues, statuses-labels, views, cycles-milestones, fields, filter, time-entries, recurrence | clean |
+| d3 tasks-read | 1 step: `instance` of an escaped path (S2b note); 18 steps: harness `<nil>` cursor (note above) |
+| d6 chat conversations, messages, state, live, realtime; extras hooks (was 12 steps: click `values`), images, safety (was 4: reports text) | clean |
+| d6 extras files; d4 files; d8a content files | only the download headers of `.txt` files (S2b `download_metadata`) |
+| d4 pages, comments, export-errors, collab-socket, collab-recorded (449) | clean |
+| d8a core, content docs, content db, planning setup / social / fields-views | clean |
+| d8a planning projects | clean except the harness `<nil>` cursor step 82 (was: bulk audit row without `api_token_id`) |
+| S6's `fork-s6-label-rules` | clean (was: audit `changes`, members fields, creator follows) |
+| S6's `fork-s6-support` (SMTP stand-in on 4772) | clean (`task_status_changed` on the reply path equal) |
+| d2a attachments, icons, storage | not run: `d2a-base.sh` calls the upstream project API (and its exit trap `kill 0`s the caller when the server did not start); attachments/icons/storage are mostly S2's |
+
+Tests: `go test -count=1 -p 2` of tasks, chat, workspaces, workspaceexport, tokenapi, publicapi, collab/..., databases,
+export, pageexport, app, cmd/orbit: **SQLite ok, Postgres ok**; `go build ./server/...`, `go vet` of those packages,
+`gofmt -l server` clean. New Go tests: `publicapi/fork_agent_card_test.go`
+(`TestAnAgentCardHidesRelatedRowsAndDriveNames`), `collab/doc/fork_drive_file_test.go`,
+`tasks/fork_s4b_agents_test.go`, `tasks/fork_s4b_followers_test.go` (the 5 Rust follower tests),
+`tasks/fork_s4b_doc_links_test.go`, `workspaces/fork_s4b_test.go` (suspension rules, logo rules),
+`chat/fork_s4b_test.go` (search filters, agent DMs), `workspaceexport` (one export per workspace).
+
+### Left (S4)
+
+- Invitation email with the logo: waits for S6b's `mailer` part (needs above).
+- Workspace export archive: Go writes upstream's archive layout (`manifest.json` with `mode`, …); the Rust fork's
+  archive differs (`workspace_export/archive.rs`). Not compared entry by entry yet (`d4-export-compare.py` covers
+  page exports only).
+- The agent rules (card, hooks) have Go tests only; a harness scenario needs agent profiles and cards (S7b/S8b).
+- d2a scenarios (see table); a fork-shaped `d2a-base.sh`.

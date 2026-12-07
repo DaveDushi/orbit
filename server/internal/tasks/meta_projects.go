@@ -297,6 +297,9 @@ func (s *Store) DeleteProject(ctx context.Context, workspaceID, projectID, actor
 		"__deleted__"+projectID.String(), now, now, projectID, workspaceID, int64(expectedVersion)); err != nil {
 		return err
 	}
+	if err := hooks.AgentProjectDeleted(ctx, tx, projectID, now); err != nil { // Fork (S7 hook): its runs stop.
+		return err
+	}
 	if err := s.recordWrite(ctx, tx, workspaceID, actorID, "project.deleted", "project", projectID, requestID, nil, now); err != nil {
 		return err
 	}

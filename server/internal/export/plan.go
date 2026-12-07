@@ -79,6 +79,8 @@ type Source struct {
 	RootDirs map[id.ID][]string
 	// The exported database pages and the databases of exported database blocks.
 	Databases map[id.ID]Database
+	// Fork: the Drive files of the exported pages as the exporter may see them (fork_s4b_drive.go).
+	DriveFiles map[DriveKey]DriveFile
 }
 
 var (

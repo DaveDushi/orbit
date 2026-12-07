@@ -84,6 +84,9 @@ func (s *Store) insertTask(ctx context.Context, taskID, workspaceID, actorID id.
 	if err := validateAssigneesSeeProject(ctx, tx, input.ProjectID, input.AssigneeIDs); err != nil {
 		return TaskUpdateOutcome{}, err
 	}
+	if err := validateAgentsUsable(ctx, tx, actorID, input.AssigneeIDs); err != nil { // Fork (S7 hook).
+		return TaskUpdateOutcome{}, err
+	}
 	if err := validateLabels(ctx, tx, workspaceID, input.ProjectID, input.LabelIDs); err != nil {
 		return TaskUpdateOutcome{}, err
 	}
@@ -143,6 +146,13 @@ func (s *Store) insertTask(ctx context.Context, taskID, workspaceID, actorID id.
 	if notifies {
 		if err := notifyUsers(ctx, tx, workspaceID, actorID, NotificationRequest{Kind: "task_assigned", TaskID: taskID,
 			Recipients: input.AssigneeIDs}, now); err != nil {
+			return TaskUpdateOutcome{}, err
+		}
+	}
+	// Fork (S7 hook): an assigned agent starts a run for the actor.
+	if interactive {
+		if err := hooks.AgentTaskAssigned(ctx, tx, workspaceID, taskID, actorID, input.AssigneeIDs, nil,
+			!s.startsAgentRuns(ctx), now); err != nil {
 			return TaskUpdateOutcome{}, err
 		}
 	}
@@ -309,7 +319,8 @@ func (s *Store) UpdateTask(ctx context.Context, workspaceID, actorID id.ID, upda
 	if update.ExpectedVersion, err = s.expectedVersion(update.ExpectedVersion, taskBefore); err != nil {
 		return TaskUpdateOutcome{}, err
 	}
-	blocks, err := updateTaskInTx(ctx, tx, s.db.Backend(), scope, workspaceID, actorID, &update, requestID, now, s.notifies())
+	blocks, err := updateTaskInTx(ctx, tx, s.db.Backend(), scope, workspaceID, actorID, &update, requestID, now, s.notifies(),
+		s.startsAgentRuns(ctx))
 	if err != nil {
 		return TaskUpdateOutcome{}, err
 	}
@@ -404,7 +415,7 @@ func (s *Store) SwapAssigneeInTx(ctx context.Context, tx *sql.Tx, workspaceID, a
 		update := TaskUpdate{ID: taskID, ExpectedVersion: before.Version, Changes: TaskChanges{AssigneeIDs: &assignees}}
 		// Validation fails before any write, so the transaction stays usable.
 		if _, err := updateTaskInTx(ctx, tx, s.db.Backend(), scope, workspaceID, actorID, &update, requestID, now,
-			false); err != nil {
+			false, false); err != nil {
 			if invalid := (*InvalidError)(nil); errors.As(err, &invalid) && invalid.Field == "assignee_ids" {
 				continue
 			}
@@ -507,7 +518,8 @@ func (s *Store) updateManyTasks(ctx context.Context, workspaceID, actorID id.ID,
 		if update.ExpectedVersion, err = s.expectedVersion(update.ExpectedVersion, taskBefore); err != nil {
 			return BulkUpdateOutcome{}, err
 		}
-		blocks, err := updateTaskInTx(ctx, tx, backend, scope, workspaceID, actorID, &update, requestID, now, s.notifies())
+		blocks, err := updateTaskInTx(ctx, tx, backend, scope, workspaceID, actorID, &update, requestID, now, s.notifies(),
+			s.startsAgentRuns(ctx))
 		if err != nil {
 			return BulkUpdateOutcome{}, err
 		}
@@ -533,7 +545,8 @@ func (s *Store) updateManyTasks(ctx context.Context, workspaceID, actorID id.ID,
 			}
 		}
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, action, "workspace", workspaceID, requestID, now); err != nil {
+	// Fork: through recordWrite, as Rust's record_write (a token's write names the token).
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, action, "workspace", workspaceID, requestID, nil, now); err != nil {
 		return BulkUpdateOutcome{}, err
 	}
 	// Every item is written before the automation runs, so closing a parent together with its children never
@@ -576,7 +589,7 @@ func compareIDs(a, b id.ID) int { return strings.Compare(string(a[:]), string(b[
 // update.ExpectedVersion against the stored version. It returns the new description's blocks (non-nil, also when
 // empty) when the update writes the description, else nil.
 func updateTaskInTx(ctx context.Context, tx *sql.Tx, backend db.Backend, scope access.Scope, workspaceID, actorID id.ID,
-	update *TaskUpdate, requestID string, now timestamp.Millis, notify bool) ([]any, error) {
+	update *TaskUpdate, requestID string, now timestamp.Millis, notify, agentRuns bool) ([]any, error) {
 	changes := &update.Changes
 	current, err := taskInTx(ctx, tx, backend, scope, workspaceID, update.ID, false)
 	if err != nil {
@@ -640,6 +653,9 @@ func updateTaskInTx(ctx context.Context, tx *sql.Tx, backend db.Backend, scope a
 			}
 		}
 		if err := validateAssigneesSeeProject(ctx, tx, projectID, added); err != nil {
+			return nil, err
+		}
+		if err := validateAgentsUsable(ctx, tx, actorID, added); err != nil { // Fork (S7 hook).
 			return nil, err
 		}
 	}
@@ -811,6 +827,17 @@ func updateTaskInTx(ctx context.Context, tx *sql.Tx, backend db.Backend, scope a
 			return nil, err
 		}
 		if err := followInTx(ctx, tx, update.ID, added, now); err != nil { // Fork: new assignees follow.
+			return nil, err
+		}
+		// Fork (S7 hook): an agent added starts a run for the actor; one removed stops its run here.
+		removed := []id.ID{}
+		for _, assignee := range current.AssigneeIDs {
+			if !slices.Contains(*changes.AssigneeIDs, assignee) {
+				removed = append(removed, assignee)
+			}
+		}
+		if err := hooks.AgentTaskAssigned(ctx, tx, workspaceID, update.ID, actorID, added, removed, !agentRuns,
+			now); err != nil {
 			return nil, err
 		}
 		if notify {

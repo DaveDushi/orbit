@@ -126,7 +126,7 @@ func parseLocation(value *string) (location, bool) {
 type WorkspaceExport struct {
 	ID     id.ID                 `json:"id"`
 	Status WorkspaceExportStatus `json:"status"`
-	Mode   ExportMode            `json:"mode"`
+	Mode   ExportMode            `json:"-"` // Fork: the fork's record has no mode (only full exports).
 	// The member who started it; null when the account is gone.
 	RequestedByName *string `json:"requested_by_name"`
 	// Size of the ZIP archive once it is ready.
@@ -296,6 +296,17 @@ func (s *Service) queue(ctx context.Context, workspaceID, actorID id.ID, mode Ex
 	if err := requireExporter(ctx, tx, workspaceID, actorID, mode); err != nil {
 		return WorkspaceExport{}, err
 	}
+	// Fork: one full export of the workspace at a time, whoever started it (Rust create).
+	if mode == ModeFull && !reuse {
+		var running int64
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM workspace_exports WHERE workspace_id = $1 "+
+			"AND status IN "+active, workspaceID).Scan(&running); err != nil {
+			return WorkspaceExport{}, dbErr(err)
+		}
+		if running > 0 {
+			return WorkspaceExport{}, ErrInProgress
+		}
+	}
 	existing, err := scanExport(tx.QueryRowContext(ctx, selectExport+" WHERE workspace_exports.workspace_id = $1 "+
 		"AND workspace_exports.requested_by = $2 AND workspace_exports.mode = $3 "+
 		"AND workspace_exports.expires_at > $4 AND workspace_exports.status IN "+active+" "+
@@ -320,7 +331,7 @@ func (s *Service) queue(ctx context.Context, workspaceID, actorID id.ID, mode Ex
 	}
 	if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID, Action: "workspace.export_created",
 		Outcome: audit.Success, ResourceType: "workspace_export", ResourceID: &exportID, RequestID: requestID,
-		Metadata: map[string]any{"mode": string(mode)}, Now: now}); err != nil {
+		Metadata: auditMetadata(mode), Now: now}); err != nil {
 		return WorkspaceExport{}, dbErr(err)
 	}
 	created, err := scanExport(tx.QueryRowContext(ctx, selectExport+" WHERE workspace_exports.id = $1", exportID))
@@ -452,7 +463,7 @@ func (s *Service) audit(ctx context.Context, workspaceID, actorID, exportID id.I
 	defer tx.Rollback()
 	if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID, Action: "workspace.export_downloaded",
 		Outcome: audit.Success, ResourceType: "workspace_export", ResourceID: &exportID, RequestID: requestID,
-		Metadata: map[string]any{"mode": string(mode)}, Now: now}); err != nil {
+		Metadata: auditMetadata(mode), Now: now}); err != nil {
 		return dbErr(err)
 	}
 	return dbErr(tx.Commit())
@@ -773,4 +784,12 @@ func (s *Service) JobHandler() jobs.Handler {
 		}
 		return jobs.Retryable(err.Error())
 	}
+}
+
+// auditMetadata: a full export's audit rows carry {} as Rust's; a personal one names its mode (Fork).
+func auditMetadata(mode ExportMode) any {
+	if mode == ModeFull {
+		return nil
+	}
+	return map[string]any{"mode": string(mode)}
 }

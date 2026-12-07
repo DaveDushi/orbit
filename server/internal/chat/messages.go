@@ -324,6 +324,9 @@ func (s *Store) SendMessage(ctx context.Context, workspaceID, actorID id.ID, inp
 		if err := requireDmNotBlocked(ctx, tx, conversationID, actorID); err != nil {
 			return nil, err
 		}
+		if err := requireDmAgentsUsable(ctx, tx, conversationID, actorID); err != nil { // Fork (S7 hook).
+			return nil, err
+		}
 	}
 	e := &events{}
 	earlier, err := s.sentBefore(ctx, tx, conversationID, actorID, input.Nonce)

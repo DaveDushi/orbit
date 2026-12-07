@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -574,6 +575,16 @@ func (s *Store) OpenDm(ctx context.Context, workspaceID, actorID id.ID, userIDs 
 	}
 	if err := requireNotBlockedBy(ctx, s, tx, actorID, others); err != nil {
 		return nil, err
+	}
+	// Fork (S7 hook): an agent whose card does not list the caller is like an unknown person: no DM.
+	for _, other := range others {
+		ok, err := hooks.AgentMayUse(ctx, tx, other, actorID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrNotFound
+		}
 	}
 	var existing id.ID
 	err = tx.QueryRowContext(ctx, "SELECT id FROM chat_conversations WHERE workspace_id = $1 AND dm_key = $2",

@@ -322,7 +322,7 @@ func mergeClass(block any) string {
 		return "code"
 	case "divider", "table", "image":
 		return kind
-	case "file", "video", "audio", "page", "database":
+	case "file", "video", "audio", "page", "database", "driveFile": // Fork: driveFile.
 		return "link"
 	case "paragraph":
 		if _, ok := onlyLink(block); ok {
@@ -771,6 +771,9 @@ func (c *mergeContext) paired(unit *mergeUnit, newBlock any, newSpan *Span, capt
 		return setKey(Clone(newBlock), "id", Clone(get(old, "id")))
 	}
 	switch kind {
+	case "driveFile":
+		// Fork: its line changed (an unchanged one keeps the block): it is what the new line says.
+		return replaced()
 	case "page", "database":
 		// Kept as is while Markdown keeps its link; Markdown cannot create a database block.
 		target := "pageId"
