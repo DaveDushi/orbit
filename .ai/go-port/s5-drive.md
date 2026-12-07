@@ -157,3 +157,47 @@ both answer `skipped`); the preview job is covered by the Go test and a manual r
 - **S2b** (row 1): with the fork's name-based upload detection, chat files get Rust's media types and previews; then
   re-run `s5b-files.json` (the shifted ids go away).
 - **S4b**: nothing left from S5 (the chat file agent rule is done in `chat/routes_files.go`).
+
+## Round 3 (S5c, branch `go-port-s5c-drive`, 2026-12-07)
+
+### The `s5b-files` id cascade: a harness artifact, not a server row
+
+- Step 16 (`GET chat/files/{id}?inline=maybe`): Rust's axum extractor answers plain text, Go a problem JSON with
+  `"request_id": "<uuid v7>"`. When the two bodies have other types, `comparePayloads` normalizes the whole JSON as
+  one text (`payloadText` → `String`), and there the in-text UUID regex gave the request id the next `<id:N>` before
+  the request-id replacement at the end. So Go's side used one id number more, and every later id (message,
+  attachments, pages, DB rows) was shifted by one. Fix: `normalize.go` gives a known request id `<request-id>` in
+  text too (test `TestRequestIDInTextTakesNoIDNumber`). Go writes no extra row.
+- The brief's guess (Rust stores `skipped` at upload) is wrong: both servers queue a `pending` row + `file.preview`
+  job in the upload transaction (`queue_in` = `QueueIn`), and both mark `skipped` in the job when the tool is missing
+  (`Outcome::of(ToolError::Missing)`). The `pending` (Rust) vs `skipped` (Go) in steps 6/7/19/20 was a race: Go's
+  runner starts the job sooner than Rust's 100 ms poll; the scenario read the status right after the uploads.
+  Fix: new optional `until` on an `http` step (`{"pointer": "/status", "not": "pending", "timeout_ms": …}`, default
+  120 s): the step is sent again until the value changes, only the last answer is compared (`zz_s5.go`; one field in
+  `scenario.go`, one call in `side.go`). The preview steps of `s5b-files` wait so (and the docx preview is read too).
+- Converter noise masked in the harness (`zz_s5.go`, hooks in `normalize.go` and `yjs.go` `Binary`): a LibreOffice
+  PDF's `/CreationDate`, `/ID` and `/DocChecksum` (new on every run; test `TestPDFVolatilePartsAreMasked`), and
+  ffmpeg's `@ 0x…]` pointers in a failed preview's `detail`.
+- Shared harness files edited (merge note): `normalize.go` (request id in text; `presignedQuery` → `s5Text`),
+  `scenario.go` (`Until` field), `side.go` (`do` → `doHTTPUntil`), `yjs.go` (`pdfVolatile` line), `harness_test.go`.
+
+### Real converters (ffmpeg 6.1.1, LibreOffice 24.2.7.2 on both sides)
+
+- `s5b-files` now has 104 steps: 8 new steps at the end (old step numbers kept) upload a real H.264 mp4 (remux path)
+  and an MPEG-4 Part 2 avi (H.264 encode path), wait for the preview, and fetch `play` and `poster`. The generator
+  needs ffmpeg (bit-exact flags).
+- `s5-drive-e2e.py`: after the old flow, a real mp4 and a real docx go to Drive; it waits for the job and notes each
+  output object (status, size, sha256; PDF date/id/checksum masked).
+
+| Run (A = Rust `orbit:b1933fe`) | Result |
+|---|---|
+| s5b-files, converters off, Rust vs Rust | 104 steps, 0 differ, 0 tables |
+| s5b-files, converters off, Rust vs Go | only the accepted ones: steps 17, 33, 34, 59, 77 (Rust's plain-text extractor bodies, same status), 82, 83, 87–89 + 4 tables (patched xlsx bytes) |
+| s5b-files, converters on, Rust vs Rust | 0 steps differ; 2 tables: the preview PDF blob's sha256 (`attachment_blobs`, `pending_uploads`; LibreOffice's date/id are in the stored bytes) |
+| s5b-files, converters on, Rust vs Go | same accepted steps; csv/xlsx previews `ready`, PDF (step 45) equal after the mask, broken mp4 `failed` with the same detail, real mp4/avi `play` + `poster` byte-equal; tables: the xlsx bytes + the PDF blob sha256 (as Rust vs Rust) |
+| s5-drive-core, converters on | Rust vs Rust 0; Rust vs Go only `content-security-policy` (S2), 0 tables |
+| s5-drive-shares, s5-drive-pages, converters on, Rust vs Go | only `content-security-policy`, 0 tables |
+| s5-drive-e2e.py, converters on | Rust vs Rust same; Rust vs Go **same** (993 lines: Drive mp4 play/poster and docx PDF in the bucket equal) |
+
+No Go server change was needed. Left (accepted, unchanged): Rust's plain-text extractor bodies, patched xlsx bytes;
+LibreOffice PDF bytes differ in date/id between any two runs (also Rust vs Rust).

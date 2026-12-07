@@ -2,20 +2,25 @@
 """S5 Drive bytes check: runs one flow against server A and server B (each on its own copy of the s5-drive-prep.sh
 base, sharing the RustFS bucket) and compares the normalized answers. The flow puts real bytes through presigned
 URLs: a single-PUT upload, a 3-part multipart upload, downloads, a thumbnail, a video (preview queued), a share
-download, purge.
+download, purge. Then a real video and a real Word file: with ffmpeg and LibreOffice on both sides, their previews
+(bucket objects) must be equal (size and sha256; a PDF's creation date, id and checksum masked).
 
   ORBIT_APP_KEY=$(cat /tmp/s5/appkey) ORBIT_ENV=development \
     python3 -I s5-drive-e2e.py /tmp/s5/rust-orbit /tmp/s5/go-orbit $(cat /tmp/s5/vars)
 """
+import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+import zipfile
 
 
 def parse_vars(args):
@@ -89,6 +94,63 @@ class Side:
     def stop(self):
         self.proc.terminate()
         self.proc.wait()
+
+
+def real_files():
+    """A 1-second H.264 mp4 (ffmpeg, bit-exact) and a small valid docx, for the preview converters."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "real.mp4")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=10", "-t",
+                        "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-map_metadata", "-1", "-fflags", "+bitexact",
+                        "-flags:v", "+bitexact", path], check=True)
+        video = open(path, "rb").read()
+    out = io.BytesIO()
+    w = "http://schemas.openxmlformats.org"
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in [
+            ("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/'
+             'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.'
+             'relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/'
+             'document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.'
+             'main+xml"/></Types>'),
+            ("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="%s/package/2006/relationships"><Relationship '
+             'Id="r1" Type="%s/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+             '</Relationships>' % (w, w)),
+            ("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="%s/wordprocessingml/2006/main"><w:body>'
+             '<w:p><w:r><w:t>Preview of a Word file</w:t></w:r></w:p></w:body></w:document>' % w)]:
+            z.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), text)
+    return [("real.mp4", video, "video/mp4"), ("real.docx", out.getvalue(),
+             "application/vnd.openxmlformats-officedocument.wordprocessingml.document")]
+
+
+PDF_VOLATILE = [(re.compile(rb"(/(?:CreationDate|ModDate)\()[^)]*\)"), rb"\1<date>)"),
+                (re.compile(rb"/DocChecksum /[0-9A-Fa-f]+"), b"/DocChecksum /<checksum>"),
+                (re.compile(rb"/ID\s*\[\s*<[0-9A-Fa-f]*>\s*<[0-9A-Fa-f]*>\s*\]"), b"/ID [ <id> <id> ]")]
+
+
+def previews(side, files):
+    """Uploads each real file to Drive, waits until its preview job has ended, and notes every output object."""
+    D = "/api/v1/workspaces/${ws}/drive"
+    for name, data, mime in files:
+        _, up, _ = side.api("POST", D + "/uploads", body={"name": name, "size": len(data), "mime": mime})
+        request("PUT", up["url"], raw=data)
+        _, node, _ = side.api("POST", D + f"/uploads/{up['upload']['id']}/complete")
+        url = side.url + D.replace("${ws}", side.v["ws"]) + f"/nodes/{node['id']}"
+        for _ in range(600):
+            _, _, body = request("GET", url, side.v["tok_owner"])
+            preview = json.loads(body)["node"].get("preview")
+            if not preview or preview["status"] != "pending":
+                break
+            time.sleep(0.2)
+        side.note(name + " preview", preview)
+        for role in ("play", "poster", "pdf"):
+            status, _, headers = side.api("GET", D + f"/nodes/{node['id']}/preview/{role}")
+            if status != 307:
+                continue
+            status, _, out = request("GET", headers["location"])
+            for pattern, repl in PDF_VOLATILE if out.startswith(b"%PDF-") else []:
+                out = pattern.sub(repl, out)
+            side.note(name + " " + role, [status, len(out), hashlib.sha256(out).hexdigest()])
 
 
 def flow(side):
@@ -202,10 +264,12 @@ def main():
     v = parse_vars(sys.argv[3:])
     keep = {v["ws"]}
     results = []
+    files = real_files()
     for name, binary, port in (("a", a_bin, 4776), ("b", b_bin, 4777)):
         side = Side(name, binary, port, "/tmp/s5/base.sqlite", v)
         try:
             flow(side)
+            previews(side, files)
         finally:
             side.stop()
         results.append(normalize(side.out, keep))

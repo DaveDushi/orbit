@@ -53,6 +53,8 @@ type Step struct {
 	// NoCookies (fork, S7c): the recorded request was a bearer client without cookies (the agent sidecar, a
 	// native sign-in); replay sends it without the side's cookie jar, which a browser of the same run fills.
 	NoCookies bool `json:"no_cookies,omitempty"`
+	// Until repeats an `http` step while a value of its JSON answer is still a passing state (S5, zz_s5.go).
+	Until *Until `json:"until,omitempty"`
 }
 
 // Payload is a body or a frame: JSON, other text, or binary (base64 in the file).

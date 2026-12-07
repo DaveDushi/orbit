@@ -2,9 +2,10 @@
 """Writes the S5b scenario s5b-files.json (hand-written, base from s5-drive-prep.sh): chat files (upload, preview
 rows, Range downloads, content of csv/xlsx/docx/text, preview routes, Drive attach refusals, forward copies, file
 list), page file content (read in parts, save text / rows / xlsx cell edits, conflicts, refusals) and Drive node
-content.
+content; at the end, two real videos (needs ffmpeg to write the file).
 
-Replay with the converters off on both sides (both answer `skipped`):
+Replay with the converters off on both sides (both answer `skipped`), or with ffmpeg and LibreOffice installed on
+both (the preview steps wait for the jobs, `until`):
   ORBIT_MEDIA_SOFFICE=/nonexistent ORBIT_MEDIA_FFMPEG=/nonexistent ORBIT_MEDIA_FFPROBE=/nonexistent \
   ORBIT_APP_KEY=$(cat /tmp/s5/appkey) ORBIT_ENV=development /tmp/s5/diffh replay -v --snapshot /tmp/s5/base.sqlite \
   --a-bin /tmp/s5/rust-orbit --b-bin <go> $(cat /tmp/s5/vars.txt) s5b-files.json
@@ -13,6 +14,8 @@ import base64
 import io
 import json
 import os
+import subprocess
+import tempfile
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +88,32 @@ def document():
                     '<w:p><w:r><w:t xml:space="preserve">Second </w:t><w:tab/><w:t>line</w:t><w:br/><w:t>&#65;</w:t></w:r></w:p></w:body></w:document>')])
 
 
+def ffmpeg_clip(name, codec_args):
+    """A 1-second 64×48 test video made by ffmpeg (bit-exact flags, no metadata), for the real-converter steps."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, name)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=10", "-t",
+                        "1", *codec_args, "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", path],
+                       check=True)
+        return open(path, "rb").read()
+
+
+def real_videos():
+    """Chat videos that a real ffmpeg converts: an H.264 mp4 (remuxed) and an MPEG-4 Part 2 avi (encoded to H.264).
+    With the converters off both previews are `skipped`; with ffmpeg on both sides, play and poster must be equal."""
+    s = []
+    files = W + "/chat/files"
+    s.append(upload(files, "real.mp4", "video/mp4",
+                    ffmpeg_clip("real.mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]),
+                    {"rmp4": "/id"}))
+    s.append(upload(files, "real.avi", "video/x-msvideo", ffmpeg_clip("real.avi", ["-c:v", "mpeg4"]), {"ravi": "/id"}))
+    for name in ["rmp4", "ravi"]:
+        s.append(dict(step("GET", files + "/${%s}/preview" % name), until={"pointer": "/status", "not": "pending"}))
+        s.append(step("GET", files + "/${%s}/preview/play" % name))
+        s.append(step("GET", files + "/${%s}/preview/poster" % name))
+    return s
+
+
 def chat():
     s = []
     files = W + "/chat/files"
@@ -94,8 +123,10 @@ def chat():
     s.append(upload(files, "notes.txt", "text/plain", "hello wörld, a text file", {"txt": "/id"}))
     s.append(upload(files, "clip.mp4", "video/mp4", b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 64,
                     {"mp4": "/id"}))
-    for name in ["csv", "xlsx", "txt", "mp4"]:
-        s.append(step("GET", files + "/${%s}/preview" % name))
+    # The preview jobs run in the background: wait until each one has ended (ready, failed or skipped), so the two
+    # servers compare the result, not how soon their job runners started.
+    for name in ["csv", "xlsx", "docx", "txt", "mp4"]:
+        s.append(dict(step("GET", files + "/${%s}/preview" % name), until={"pointer": "/status", "not": "pending"}))
     # Ranges.
     s.append(step("GET", files + "/${txt}", header={"range": "bytes=0-4"}))
     s.append(step("GET", files + "/${txt}", header={"range": "bytes=-5"}))
@@ -202,7 +233,7 @@ def pages():
 
 
 scenario = {"version": 1, "name": "s5b-files", "origin": "http://127.0.0.1:8888", "vars": {},
-            "steps": chat() + pages()}
+            "steps": chat() + pages() + real_videos()}
 with open(os.path.join(HERE, "s5b-files.json"), "w") as out:
     json.dump(scenario, out, indent=1)
     out.write("\n")

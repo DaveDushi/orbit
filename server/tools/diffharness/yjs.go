@@ -96,6 +96,7 @@ func (n *Normalizer) learnClient(client uint64) {
 // replaced. A sync frame loses its length prefix (it changes with the size of the client id); an awareness
 // frame shows its JSON states normalized.
 func (n *Normalizer) Binary(data []byte) string {
+	data = pdfVolatile(data) // S5: a LibreOffice PDF's creation date and random file id (zz_s5.go).
 	n.learnYjs(data)
 	if text, ok := n.awareness(data); ok {
 		return text
