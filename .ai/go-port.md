@@ -630,9 +630,8 @@ sidecar/integrations scenarios on the merged head, previews with real converters
 3. **`s5b-files` id cascade** not explained (an extra id in Go before step 19) — could be an extra row Go writes.
 4. MCP `tools/call` sweep (d8b) and the Postgres replays not run; previews with real converters not compared.
 5. One unexplained exit of Go in `d4-export-errors` (1 of 3 runs).
-6. S10 not started: `Dockerfile.go` build with the limited builder, a deploy runbook (env file without
-   `ORBIT_UPDATE_CHECK`; `ORBIT_MEDIA_*` checked; same `/var/lib/orbit`), 1 week on nightly production copies,
-   rollback = previous Rust image (S0 = no Go-only migration so far).
+6. S10 not started: 1 week on nightly production copies. (Image build, smoke test and runbook: done in S2c, see
+   "Cutover runbook" below.)
 7. The user's yes (memory: cutover needs it; checkpoint 2026-12-20).
 
 ### Final round briefs (round 3)
@@ -667,6 +666,90 @@ After S7c is merged: a test instance on Go (web build, `orbit-build`), the real 
 model) against it, `apps/agent` tests, the web e2e (`apps/web/e2e`), the iPhone app (Expo web preview, see memory
 "iPhone web preview screenshots") for push registration, app host sign-in and Drive; the Jean bridge live. Report by
 owner.
+
+## Cutover runbook (S10; written by S2c, 2026-12-07)
+
+Do this only after every item of "What blocks a cutover" is closed and the user said yes. Production runs the
+**binary** from the image on the host (systemd `orbit.service`, `/usr/local/bin/orbit serve`, `EnvironmentFile=
+/etc/orbit/orbit.env`), not a container. `orbit-deploy` and `DEPLOYMENT.local.md` "Deploy steps" stay as they are; this
+list adds only what is new for Go. Facts measured in S2c are in `.ai/go-port/s2-platform.md` "Round 3".
+
+**0. Before the deploy day**
+- `go-port` merged into `main` (deploy-only-from-main rule). The cutover commit on `main`: `git mv -f Dockerfile.go
+  Dockerfile` (the Rust `Dockerfile` goes away in the same commit). Keep the Rust sources (`apps/server/src`,
+  `crates/`) until one week after the switch, so a Rust rebuild stays possible; remove them in a later commit.
+- `orbit-deploy image <id> main` needs no change: it builds `Dockerfile` of a `git archive` of the commit with
+  `--build-arg ORBIT_BUILD_REVISION=<full sha>`, the label and the tag `orbit:<sha>`. `Dockerfile.go` reads the same
+  build arg for the web build (`orbit-build.json`) and the binary (`-X main.revision`); Go refuses to start on a
+  mismatch. The binary is still `/orbit` in the image. Cold build 232 s (web 146 s, Go 68 s), no 8 GiB BuildKit need
+  (the Rust compile needed 8 GiB, 20–90 min); image 191 MB (Rust 298 MB).
+- `deploy/smoke.sh orbit:<sha>` (its HTTPS-boundary check uses `/api/v1/setup/status`: Go answers `/health/*` over
+  plain HTTP; passes on Go and Rust).
+- Hot dry run on a production copy as for a Rust deploy, but **only inside `unshare -n`** (rule 7: the movers): Go must
+  apply 0 migrations (`schema_migrations` count and max version the same before and after; S2c: 149 rows,
+  `20261206185312`). If a migration was added on `main` since, it must be in both servers (rule 6).
+- `orbit egress-proxy`: the sandbox egress proxy runs a copy of the binary (`/usr/local/lib/orbit-sandbox/orbit
+  egress-proxy …`, `orbit-sandbox-egress.service`). Go has it only after S7c. Before the switch run
+  `/orbit egress-proxy --help` from the new image; if it fails, keep the Rust copy there (it talks to Orbit over HTTP
+  only) and say so in the record.
+
+**1. Env file (`/etc/orbit/orbit.env`): no change.** Checked 2026-12-07: Go `config check` passes with the production
+file as it is, and `config show` is line for line the same as Rust's (secrets masked). Rules:
+- Never add `ORBIT_UPDATE_CHECK` (Go-only; off unless `true`): Rust refuses an unknown key, so the rollback would not
+  start. The same for every other Go-only key (`ORBIT_MAIL_*`, `ORBIT_SMTP_*`, `ORBIT_S3_*`, `ORBIT_GOOGLE_*`,
+  `ORBIT_GITHUB_*`, `ORBIT_OIDC_*`, `ORBIT_FCM_*`, `ORBIT_FRAME_ORIGINS`, `ORBIT_STRIPE_*`, `ORBIT_TRIAL_*`).
+- `ORBIT_MEDIA_*`: production sets none; Go reads the same keys and defaults (`previews/settings.go`), and an unknown
+  `ORBIT_MEDIA_*` key stops the server in both. ffmpeg and LibreOffice stay on the host.
+- Removed keys: none. `ORBIT_TRUSTED_PROXIES` must stay set: the Go image has no default (the Rust image had
+  `0.0.0.0/0,::/0`); production sets it in the env file.
+- `/etc/orbit/orbit.toml` (legacy, base unit `--config`) stays unused: the drop-in runs `orbit serve`.
+
+**2. Sidecar and other services: unchanged.** `/opt/orbit-agent` (no copy unless `apps/agent` changed),
+`/etc/orbit/agent.env`, `jean-bridge`, nginx, the hooks and OIDC gateways, the Donna media sandbox. Donna reads the
+revision from `/orbit-build.json`.
+
+**3. Backup first** (Rust still installed), all through `orbit-deploy run <id> --`: stop `orbit-agent orbit`;
+`orbit backup create` with the Rust binary, `backup verify`, `deploy/backup-rehearsal.sh`; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-<go sha>.sqlite`; sidecar data tar as usual. Write
+`schema_migrations` count + max version down.
+
+**4. Switch**: keep `/usr/local/bin/orbit-<rust sha>`; `install -m 755` the image's `/orbit` as `/usr/local/bin/orbit`
+and `orbit-<go sha>`; `systemctl start orbit`; readiness `curl -fsS -H 'X-Forwarded-Proto: https'
+http://127.0.0.1:8000/health/ready`; `systemctl start orbit-agent`; egress proxy copy (step 0), restart
+`orbit-sandbox-egress`. Healthcheck: `orbit healthcheck` (Go) answers over plain HTTP; nginx and `vm-health` keep their
+`X-Forwarded-Proto` checks. `vm-health.conf`: `PROD_TAG=<go sha>`, `ROLLBACK_TAG=<rust sha>`.
+
+**5. Checks right after the switch**
+- `/orbit-build.json` revision = `git rev-parse main`; installed binary = the image's `/orbit`; schema unchanged.
+- Journal: expected once without network only — with network, no `could not reach S3` and no
+  `recording the bucket of the attachment files failed`. Go does not print Rust's `rmcp` warning "allowed origin
+  without a port".
+- Admin → Storage: `checking` turns false within seconds, `move_error` empty, `files_to_move` 0; the same in the
+  workspace with its own bucket (`wellrox-files`).
+- **Jean bridge**: no new error lines in `journalctl -u jean-bridge`, and
+  `ss -tnp | grep "pid=$(systemctl show -p MainPID --value jean-bridge),"` shows a NEW connection to `:8080`; then one DM
+  to the agent "Jean" in Orbit arrives at the coordinator session.
+- **iPhone** (owner, TestFlight build of the day): sign in on `orbit-app.easytomanage.com` (password + two-factor),
+  open a chat, get a push (journal: no `iPhone push not sent`, `iPhone push (APNs) is on` at start), open Drive.
+- Signed-in web check as in "Signed-in check on production" (temporary session row, logout after).
+
+**6. First hour — watch**
+- `journalctl -u orbit -p warning --since <switch>`: count and new messages; `slow write transaction` lines.
+- Memory: `systemctl show -p MemoryCurrent orbit` (Rust ~100 MB idle; Go 96 MB RSS on a production copy).
+- nginx 5xx (`/var/log/nginx/error.log`), `vm-health`.
+- Jobs: `select kind, state, count(*) from jobs where updated_at > <switch ms> group by 1,2` — no new `failed` or `dead`;
+  schedules keep the 7 production kinds (no `mail.*`).
+- Donna runs (`journalctl -u orbit-agent`), chat sockets and collab editing (live updates in two browsers), the next
+  scheduled backup to R2.
+
+**7. Rollback** (any 5xx pattern, a failed check above, or the owner asks): no schema step — Go applies no migration.
+Before: `select distinct kind from jobs where state in ('queued','running')` must list only Rust's 16 kinds
+(`app/fork_s2_jobs_test.go`); delete other rows. Then: stop `orbit-agent orbit`; `install -m 755
+/usr/local/bin/orbit-<rust sha> /usr/local/bin/orbit` (and the egress proxy copy if it changed); start `orbit`,
+`orbit-agent`; restart `orbit-sandbox-egress`; `vm-health.conf` back. Data written by Go stays valid (same schema; Go
+also keeps the `files_s3_*` bucket record, which Rust ignores). Only for a data problem, the plain copy of step 3.
+Keep the Rust binary and `orbit:<rust sha>` for one week (`orbit-deploy cleanup` keeps the rollback copy named in the
+first `install -m 755 …` line of `DEPLOYMENT.local.md`).
 
 ## S0 schema bridge (from branch `go-schema-bridge`, 50980a4aa)
 

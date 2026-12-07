@@ -121,3 +121,17 @@ the download rule is used by chat, pages, Drive, attachments, token API and agen
 ### Left
 - S2 has no open row. Two items wait on others: the `/oauth/authorize` error body (S6b) and the preview job kinds in
   the guard test (S5b).
+
+## Round 3 (S2c, branch `go-port-s2c-platform`, base `go-port` c7806f7ec, 2026-12-07)
+
+Work dirs `/tmp/s2c`, `/tmp/gp/s2c` (deleted after); scripts `/root/ops/go-port/s2c-scripts/` (`checking.sh`: a
+binary on a production copy in `unshare -n`, polls `storage.checking`; `image-prodcopy.sh`: an image on a production
+copy with `--network none`, bearer session, probes from inside the container). Rust A = `orbit:b1933fe`.
+
+| # | Item | Result |
+|---|---|---|
+| 1 | `storage.checking` (`admin/settings`, `workspaces/{id}/storage/bucket`) | **Same logic, no code gap.** Go's `Status`/`WorkspaceStatus` and the two views are line for line Rust's (`installation_counted_for`, a failed pass also counts). The round-2 diff is timing: without network Rust's resolver waits ~5 s per S3 request, so `checking` stays `true` ~8–10 s after start, then `false` with `move_error`; Go fails the lookup at once ("network unreachable") and is `false` after <1 s. With network both wait for the same first pass. Fixed on the way: `move_error` text: Go printed `Get "<url>": dial tcp: lookup … on 169.254.169.254:53 …`, now Rust's (reqwest's) `object storage request failed: error sending request for url (<url>)` (`files/s3.go` `S3Error.Error`, as `mailsend.reqwestText`). Test `TestForkMoveStatusWhileS3HangsThenFails` (status unknown while S3 hangs, known with Rust's text after). Production copy (both images, `--network none`): same text in both now |
+| 2 | `Dockerfile.go` image | **built** `orbit-go:test-5195573b5` (limited builder, `git archive` of `5195573b5`, `ORBIT_BUILD_REVISION` = full sha; no clean label). Cold build **232 s** (web 146 s, `go build` 68 s, `go mod download` 5 s); BuildKit scope memory 2.8 → **3.3 GiB** at most during the build (Rust image: 8 GiB budget, 20–90 min). Image **191 MB** (Rust 298 MB). `deploy/smoke.sh`: **PASS** on Go and on Rust after one change (the HTTPS-boundary check now uses `/api/v1/setup/status`; the old `/health/ready` check gave 200 on Go: Go answers health over plain HTTP on purpose). `Dockerfile.go`: no `EXPOSE 2525` (no mail). Fresh volume (`--network none`): Go ready 2.8 s, Rust 6.7 s; 149 migrations both; RSS 20 s later Go 93 MB, Rust 94 MB; setup incomplete both; Go 0 warnings, Rust 1 (`rmcp`: "allowed origin without a port", library). Production copy (`--network none`, production env without APNs/agent, real app key, temp session): ready Go 1.3 s, Rust 5.9 s; healthy; `/orbit-build.json` revision = the build sha; 3 workspaces; RSS ~25 s: Go 95 MB, Rust 95 MB; schema 149 rows `20261206185312` before = after (0 migrations); schedules = the 7 production kinds on both; warnings the same set (S3 unreachable: startup reconcile, mover, workspace mover, reconciliation) + Go's known `recording the bucket of the attachment files failed` + Rust's `rmcp` line. Go config: `config check` passes with `/etc/orbit/orbit.env` as is; `config show` = Rust's line for line |
+| 3 | Cutover runbook | `.ai/go-port.md` "Cutover runbook (S10; written by S2c)" |
+
+Left: `orbit egress-proxy` in Go (S7c); the one-week soak; the runbook's step 0 decisions at cutover time.
