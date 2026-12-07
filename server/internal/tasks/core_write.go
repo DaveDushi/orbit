@@ -545,7 +545,8 @@ func (s *Store) updateManyTasks(ctx context.Context, workspaceID, actorID id.ID,
 			}
 		}
 	}
-	if err := audit.RecordMutation(ctx, tx, workspaceID, actorID, action, "workspace", workspaceID, requestID, now); err != nil {
+	// Fork: through recordWrite, as Rust's record_write (a token's write names the token).
+	if err := s.recordWrite(ctx, tx, workspaceID, actorID, action, "workspace", workspaceID, requestID, nil, now); err != nil {
 		return BulkUpdateOutcome{}, err
 	}
 	// Every item is written before the automation runs, so closing a parent together with its children never
