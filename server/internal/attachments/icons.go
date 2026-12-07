@@ -112,6 +112,7 @@ func (h *iconRoutes) put(c *httpx.Ctx) error {
 		return invalidMultipart
 	}
 	var image []byte
+	found := false
 	for {
 		part, err := reader.NextRawPart()
 		if err == io.EOF {
@@ -124,9 +125,12 @@ func (h *iconRoutes) put(c *httpx.Ctx) error {
 			if image, err = io.ReadAll(part); err != nil {
 				return readError(err)
 			}
+			found = true
 		}
 	}
-	if len(image) == 0 {
+	// Fork: only a missing "file" field is invalid_multipart; an empty one is invalid_icon (422), as Rust's
+	// read_image_upload (d2a-icons step 13).
+	if !found {
 		return invalidMultipart
 	}
 	if len(image) > maxIconBytes {

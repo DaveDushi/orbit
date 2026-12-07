@@ -166,3 +166,73 @@ export, pageexport, app, cmd/orbit: **SQLite ok, Postgres ok**; `go build ./serv
   page exports only).
 - The agent rules (card, hooks) have Go tests only; a harness scenario needs agent profiles and cards (S7b/S8b).
 - d2a scenarios (see table); a fork-shaped `d2a-base.sh`.
+
+## Round 3 (S4c, branch `go-port-s4c-shared`, 2026-12-07)
+
+Harness: A = Rust `orbit:b1933fe`, B = Go of this branch (API only), base = `rust-orbit seed` (development) + the
+prep scripts, `--env-port 0`, own `ORBIT_APP_KEY`. "Clean" = only the CSP script hash (no web build in B) and the
+S5/S7 job and schedule rows differ (filter `/root/ops/go-port/s4b-scripts/filt.py`). Scratch scripts (not
+committed): `/root/ops/go-port/s4c-scripts/` (`prep.sh` converts every prep script to S4c's paths, key, Rust binary
+and `s4c_*` template names; `pair.sh` one replay, `pg:<template>` for Postgres; `loop-export.sh`, `run-d2a.sh`,
+`run-w5.sh`, `prep-pg.sh`, `run-pg.sh`). No `psql` on the VM: a wrapper runs it in the `orbit-dev-pg` container.
+
+### Fixed
+
+| Item | Cause | Go |
+|---|---|---|
+| **Go stopped answering in `d4-export-errors`** (1 of 3 runs in merge round 2; here 2 of 20 before, **0 of 20 after**) | Not the export: the weekly integrity job (`integrity.weekly`, due at start) ran `PRAGMA integrity_check`, and modernc's SQLite **3.54.1** returns the row `fts5: checksum mismatch for table "page_search"` on a pooled connection whose FTS5 cache is older than another connection's write (a fresh connection says `ok`; FTS5's own `integrity-check` passes; the file is fine). Rust's bundled 3.46 does not report this. Go took it as damage and stopped the server (`background service failed: weekly full database integrity check failed`), as it should on real damage. On production (many page writes) this would have stopped Go on the first weekly check. | `platform/integrity/integrity.go` `fts5Table` also takes this line, so it is confirmed with FTS5's own `integrity-check` command under the write lock, as the "malformed inverted index" lines already were. Regression test `fork_s4c_fts5_test.go` (reader with an old FTS5 cache + writer, then `Full` on the reader: failed before with the exact production error). **Edit in S2's package** (brief gave it to S4c; S2c: do not touch this function). |
+| d2a-attachments 52, d2a-storage 3: comment record of `POST …/comments/attachments` | no `github_author_login`, `github_author_avatar_url` | `attachments/store.go` `CommentRecord` has both (null) |
+| d2a-icons 13: empty `file` field on `PUT …/projects/{id}/icon` | Go 400 `invalid_multipart`; Rust 422 `invalid_icon` (only a missing field is `invalid_multipart`, `read_image_upload`) | `attachments/icons.go` |
+| w5-w5c-auth step 21: deleted account | Go wrote upstream's `!` into `password_hash`; Rust writes its `NO_PASSWORD` (an argon2id hash no password matches) | `identity/account.go` |
+
+New committed prep scripts: `scenarios/fork-s4c-d2a-base.sh` (the d2a base for the fork: runs a given Rust binary
+with the shell's env, takes the seed as an argument, its exit trap stops only its own server; the upstream one read
+the dev server's env and `kill 0`ed the caller), `scenarios/fork-s4c-w5c-prep.sh` (w5c without the upstream mail and
+importer rows; the authenticator secret sealed with the shell's `ORBIT_APP_KEY`).
+
+### Results
+
+SQLite (Rust vs Rust clean for every scenario below first):
+
+| Scenario | Steps | Rust vs Go |
+|---|---|---|
+| `d4-export-errors` ×20 (`--keep -v`) | 15 | **20 of 20 clean** (before the fix: 2 of 20 B gone at step 14, integrity job `dead`) |
+| `d1-auth` | 52 | clean (1 table: the random registration token, as Rust vs Rust) |
+| `d2a-attachments`, `d2a-icons`, `d2a-limits` (fork base; limits with `ORBIT_UPLOAD_MAX_*` and 2000 bytes headroom) | 79, 33, 9 | **clean** (after the fixes) |
+| `d2a-storage` | 58 | 3 steps: `largest_files[].uses` of the project icon → **S2** (below) |
+| `w5-w5a-account` | 74 | 1 step accepted: TOTP setup for a user with no usable password (planted `!` hash): Rust **500** (its argon2 parser fails on `!`; the fork cannot make such a user except by hand), Go 401 `reauthentication_required` |
+| `w5-w5a-pubhooks`, `w5-w5a-teamspaces` | 105, 90 | clean |
+| `w5-w5c-auth`, `-chat`, `-docs`, `-export` (fork prep, with their configs) | 22, 12, 5, 9 | clean (auth after the fix) |
+| `w5-w5c-admin` | 3 | `admin/settings` `storage.checking` (Rust `true`, Go `false`) → **S2c** (known) |
+| `w5-w5c-mail`, `w5-w5c-imports` | — | not run: mail and importers are off in the fork |
+| `w5-w5d-ws` (websockets, dev seed) | 331 | clean |
+| `w5-w5e-oauth` | 155 | clean; 5 "not ported" are non-API paths (`/oauth/`, `/oauth/authorize/`, `/.well-known/…/mcp`, `…/oauth-protected-resource/`, `…/other`) where Rust answers the SPA `index.html` (200) and the API-only Go 404: build artifact |
+| `w5-w5e-oauth-limits`, `w5-w5e-scopes` | 31, 2,791 | clean |
+| `w5-w5e-mcp` | 192 | 1 step: `create_comment` result has `external_id: null` in Go → **S8** (below) |
+
+Postgres (`--pg-template`, templates `s4c_*` made by the preps' `pg` mode with Rust `migrate run` + `seed`), Rust vs Go:
+
+| Scenarios | Steps | Result |
+|---|---|---|
+| d2 workspaces, members, roles, guest-join, audit, invitations; `fork-s4-workspaces` | 478 | **clean** |
+| d3 tasks, comments-notifications, projects, relations, subissues, statuses-labels, views, cycles-milestones, fields, filter, time-entries, recurrence, tasks-read; `fork-s4-tasks` | 2,045 | **clean** |
+| d4 pages, comments, files, export-errors, collab-socket, collab-recorded | 680 | **clean** |
+| d6 conversations, messages, state, live, realtime, extras hooks/files/images/safety; `fork-s4-chat`, `fork-s4b-chat-search` | 1,533 | **clean** |
+| d8a core, content docs/db/files, planning setup/projects/social/fields-views | 1,109 | **clean** except d8a-planning-projects step 82 (harness `<nil>` cursor, as on SQLite) |
+
+Tests: `go test -count=1` of `identity`, `attachments`, `platform/integrity`: SQLite ok, Postgres ok; `go vet` of
+those packages and `gofmt -l server` clean.
+
+### Needs from other areas (Round 3)
+
+- **S2** (`workspacestorage/store.go` `largestFileUses`): Rust's `LARGEST_FILE_USES`
+  (`apps/server/src/repositories/workspaces.rs` 329) also lists `page_file_versions` (`UNION`, kind `page`/`private`
+  as `page_files`), `workspace_logos` (kind `logo`, no names) and `project_icons` (kind `project_icon`, title = the
+  project's name); Go has none of the three, nor the `logo` / `project_icon` kinds (d2a-storage 10, 13, 28).
+- **S2**: the integrity fix above is in your package (`platform/integrity`); keep it at the merge.
+- **S8** (`mcp/tools_tasks.go` `commentOut`): no `external_id` (Rust's MCP comment output has none; w5-w5e-mcp 129).
+
+### Left (S4)
+
+- Invitation email with the logo and the workspace export archive layout (Round 2 "Left") unchanged.
+- `w5-w5c-mail`, `w5-w5c-imports`, `d8a-import`, `d6-push*`: upstream-only features, off.
