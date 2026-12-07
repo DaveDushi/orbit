@@ -75,3 +75,50 @@ body limits), `apitokens` (scope order, manage/service-account rules, allows): g
 - **S7:** `agent_inputs` recording on chat sends (`inputs::record`) — without it Go makes no new events for
   `wait_for_messages`; hooks `external.Hooks` (`StartQueuedTaskRuns`, `ThreadReported`, `RefuseMention`); the
   sidecar health route uses `external.UsageLimit` + `Announce`; unify `agent_profiles` reads with your profiles code.
+
+## Round 2 (S8b, branch `go-port-s8b-external`, 2026-12-07)
+
+### Ported
+
+| Item | Go | Rust source |
+|---|---|---|
+| MCP error texts | `mcp/errors.go`: `ErrPurgeNeedsManage` (Rust text), `ErrPurgeForbidden` = the fork's text (custom roles), task version conflict "Task version changed; read the task again before retrying", page `ErrMoveToPrivateForbidden`. Workspace views' `ForbiddenError` was already mapped (`forbidden.Message`) | `mcp.rs` `tool_error` |
+| Upstream-only scope (d8a-core step 12) | nothing to change: `ParseScopeList` drops unknown names, an empty list is 401, as Rust `parse_list`. Proven in `fork-s8b-cards` (public API `/me` and `/mcp`, token with only `workspace:export`: 401 on both) | `repositories/api_tokens.rs` |
+| `POST /api/internal/agent/health` | `agent/fork_s8b_health.go` (via S7's `extraRoutes`): usage limit set/clear, reset timer ≤ 7 days, `Announce`; 204 without a bot | `agent/presence.rs` `report` |
+| `get_message_file` PDF/Docx/sheets | stub = Rust's text ("This file cannot be read here (damaged, protected or too large): download it") until S5b sets `external.Service.Reader`; Rust reads them through a parser subprocess (`file_content.rs` + `file_parse.rs`), S5b's work | `agent/external_files.rs` |
+| Card routes | `agent/fork_s8b_external.go`: `POST …/agents/external`, `PATCH …/agents/{id}/external`, `POST …/{id}/tokens`, `DELETE …/{id}/tokens/{token_id}`, `DELETE …/{id}/connections/{grant_id}`, `GET …/{id}/push-secret`, `POST …/{id}/push-secret/rotate` (all undocumented, as Rust) | `agent/external.rs`, `external_push.rs` routers |
+| Card data rules | `agent/external/card.go`: `CheckedScopes`, `SetProjects`, `CheckedPushURL`/`CheckedPushSigning`, `SetPushURL`/`SetPushSigning`, `NewToken`, `View` (ExternalView, sorted keys), `RevokeAll`, `IsExternal` | same |
+| Shared profile code | `agent/fork_s8b_profiles.go`: `manager`, `stillManager`, save errors + `saveFailure`, `loadLive`, `nameTaken`, `setChannels`, `setAccess`, `handleSlug`/`handleEmail`/`handleSync`, `agentViews` + `one` (AgentView incl. `external`) | `profiles.rs`, `handle.rs` |
+
+### Agreed with S7b (by note)
+S7b had not started its profiles routes when S8b ran (no changes in its worktree), so S8b ported the profile helpers
+the card routes need, in `agent/fork_s8b_profiles.go`, with Rust's names. **S7b: build `/agents` (list, create,
+update, delete, default card, avatars) on these and do not port them again**; move them into your profiles file if you
+like (keep one copy). `agentViews` is Rust `agent_views` (list_agents must clear `external.tokens`/`connections`/push
+for non-managers, as Rust). The delete route calls `external.RevokeAll(ctx, tx, profileID, now)` in its transaction.
+`profiles_core.go` `externalDmsAllowed` can stay (same SQL as `external::dms_allowed`).
+
+### Scenarios
+Base: `fork-s8-prep.sh /tmp/s8b/rust-orbit /tmp/s8b/s8base`, then `fork-s8b-sessions.py` (owner/member session tokens,
+an export-only API token; prints the extra `--var` flags). Replay as round 1 with `--config scenarios/fork-s8b-config.json`
+(adds volatile `token`, `prefix`, `signing_secret`; ignores `agent_profiles.push_secret`, `agent_tokens.token_hash`).
+
+| Run | Result |
+|---|---|
+| `fork-s8b-cards.json` (54 steps: create/update checks and refusals, tokens, revoke, connections, push secret, health, upstream-only scope, MCP purge/version texts) Rust vs Rust | 0 steps differ; DB equal |
+| same, Rust vs Go | only the CSP header differs (Go built without `webdist`: no script hash, S2); 0 tables differ |
+| `fork-s8-agents.json` (round 1, 102 steps) Rust vs Go on this head | the 11 round-1 steps owned by others: S4's (`list_tasks` fields, live `hidden`) are **equal now**; left, all in the Round 2 table: GET `/mcp/files` text file `content-type`/`content-disposition` (6 steps, S2b `download_metadata`), CSV `mime_type` (step 56 + 2 MCP reads + `chat_message_files`, S2b detection), chat file `preview` `{"kind":"document",…,"status":"pending"}` (2 MCP reads + `live_events`, S5b previews) |
+| Jean bridge (`fork-s8b-bridge-smoke.ts`: the bridge's own `lib.ts`, unchanged, `JEAN_BRIDGE_HOME` copy, no Jean socket) | Rust and Go give the same: wait (3 events), set_status, download, upload (201), send_message (`conversation_id`, `message_id`, `thread_ts`), ack → 0 events. Both answer 403 "Host header is not allowed" without `--origin` |
+
+### Tests
+`agent/fork_s8b_test.go` (card create/update/tokens/revoke/push secret/health over HTTP), `agent/external/card_test.go`
+(scopes, push URL/secret checks, token form); `mcp` test text updated. Green on SQLite and Postgres: `agent/...`, `mcp`,
+`apitokens`; `app`, `publicapi`, `tokenapi` green (SQLite). `go build ./server/...`, `go vet` (agent, mcp, apitokens,
+app), `gofmt -l server` clean.
+
+### Left (S8b)
+- `get_message_file` for PDF/Docx/sheets: set `external.Service.Reader` from S5b's file reader in `app/mount_mcp.go`
+  once `fileparse` reads them (S5b: export a `FileReader` with `external.FileReader`'s method).
+- OAuth consent "as agent" (S6b) uses `external.Service.Principal`; the card's `connections` and `DELETE
+  …/connections/{grant_id}` already read/revoke `oauth_grants.agent_profile_id`.
+- After S7b merges: one copy of the profile helpers; the `/agents` list shows `external` from `agentViews`.

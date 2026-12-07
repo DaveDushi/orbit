@@ -1,0 +1,891 @@
+{
+ "version": 1,
+ "name": "fork-s8b-cards",
+ "origin": "http://127.0.0.1:8888",
+ "vars": {},
+ "steps": [
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {},
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": " x",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Bad  Name",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "tasks:read",
+     "webhooks:manage"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "ftp://example.com/x",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true,
+    "push_format": "slack"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true,
+    "push_format": "logicpair"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true,
+    "push_secret": "short"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true,
+    "surprise": 1
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${other}",
+     "01a23dc1-0000-7000-8000-00000000dead"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "01a23dc1-0000-7000-8000-00000000dead"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${probe_user}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Probe",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/01a23dc1-0000-7000-8000-00000000dead/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b",
+    "scopes": [
+     "chat:read",
+     "docs:read"
+    ],
+    "channel_ids": [
+     "${chan}"
+    ],
+    "project_ids": [
+     "${project}"
+    ],
+    "push_url": "http://127.0.0.1:4793/s8b",
+    "user_ids": [
+     "${member}"
+    ],
+    "selected_users_only": true
+   },
+   "capture": {
+    "card": "/id",
+    "card_user": "/user_id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Minimal S8b"
+   },
+   "capture": {
+    "minimal": "/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Lp S8b",
+    "push_url": "http://127.0.0.1:4793/lp",
+    "push_format": "logicpair",
+    "push_secret": "lp-secret-abcdefghijklmnop"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Card S8b Two",
+    "scopes": [
+     "tasks:write",
+     "chat:write"
+    ],
+    "allow_dms": false,
+    "channel_ids": [],
+    "push_url": ""
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "selected_users_only": false,
+    "push_format": "orbit"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "name": "Reader"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/external",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   },
+   "json": {
+    "allow_dms": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/agents/01a23dc1-0000-7000-8000-00000000dead/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "allow_dms": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/agents/not-an-id/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "allow_dms": true
+   }
+  },
+  {
+   "kind": "http",
+   "method": "PATCH",
+   "path": "/api/v1/workspaces/${ws}/agents/${minimal}/external",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "project_ids": [
+     "${project}"
+    ],
+    "channel_ids": [
+     "${chan}",
+     "${private}"
+    ]
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/tokens",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "expires_in_days": 7
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/tokens",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {}
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/tokens",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   },
+   "json": {
+    "expires_in_days": 30
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/01a23dc1-0000-7000-8000-00000000dead/tokens",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "expires_in_days": 30
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/tokens",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   },
+   "json": {
+    "expires_in_days": 90
+   },
+   "capture": {
+    "card_token_id": "/id",
+    "card_token": "/token"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/mcp",
+   "header": {
+    "authorization": "Bearer ${card_token}",
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json"
+   },
+   "json": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/list"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/tokens/${card_token_id}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/tokens/${card_token_id}",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/mcp",
+   "header": {
+    "authorization": "Bearer ${card_token}",
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json"
+   },
+   "json": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/list"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/connections/01a23dc1-0000-7000-8000-00000000dead",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "DELETE",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/tokens/nope",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/push-secret",
+   "header": {
+    "authorization": "Bearer ${tok_member}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/push-secret",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/push-secret/rotate",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/agents/${card}/push-secret",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/v1/workspaces/${ws}/agents/01a23dc1-0000-7000-8000-00000000dead/push-secret",
+   "header": {
+    "authorization": "Bearer ${tok_owner}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/internal/agent/health",
+   "header": {},
+   "json": {
+    "error": null
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/internal/agent/health",
+   "header": {
+    "authorization": "Bearer s8-test-secret-0123456789abcdef0123456789"
+   },
+   "json": {
+    "agent_user_id": "${probe_user}",
+    "error": "You have hit your ChatGPT usage limit. Try again in ~42 min."
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/internal/agent/health",
+   "header": {
+    "authorization": "Bearer s8-test-secret-0123456789abcdef0123456789"
+   },
+   "json": {
+    "agent_user_id": "${probe_user}",
+    "error": "fetch failed"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/internal/agent/health",
+   "header": {
+    "authorization": "Bearer s8-test-secret-0123456789abcdef0123456789"
+   },
+   "json": {
+    "agent_user_id": "${probe_user}",
+    "error": null
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/internal/agent/health",
+   "header": {
+    "authorization": "Bearer s8-test-secret-0123456789abcdef0123456789"
+   },
+   "json": {
+    "error": "insufficient_quota"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/internal/agent/health",
+   "header": {
+    "authorization": "Bearer s8-test-secret-0123456789abcdef0123456789"
+   },
+   "json": {
+    "error": null
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/api/internal/agent/health",
+   "header": {
+    "authorization": "Bearer s8-test-secret-0123456789abcdef0123456789"
+   },
+   "json": {
+    "error": null
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/public/v1/me",
+   "header": {
+    "authorization": "Bearer ${tok_export}"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/mcp",
+   "header": {
+    "authorization": "Bearer ${tok_export}",
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json"
+   },
+   "json": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "tools/list"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "GET",
+   "path": "/api/public/v1/workspaces/${ws}/tasks?limit=1",
+   "header": {
+    "authorization": "Bearer orb_s8_all"
+   },
+   "capture": {
+    "task": "/items/0/id"
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/mcp",
+   "header": {
+    "authorization": "Bearer orb_s8_tasks_write",
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json"
+   },
+   "json": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_task",
+     "arguments": {
+      "task_id": "${task}",
+      "expected_version": 1,
+      "permanent": true
+     }
+    }
+   }
+  },
+  {
+   "kind": "http",
+   "method": "POST",
+   "path": "/mcp",
+   "header": {
+    "authorization": "Bearer orb_s8_tasks_write",
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json"
+   },
+   "json": {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "method": "tools/call",
+    "params": {
+     "name": "update_task",
+     "arguments": {
+      "task_id": "${task}",
+      "expected_version": 999,
+      "title": "Stale"
+     }
+    }
+   }
+  }
+ ]
+}
