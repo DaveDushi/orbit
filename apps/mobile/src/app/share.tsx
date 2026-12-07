@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Alert, Pressable, ScrollView, View } from 'react-native'
 
 import { Segmented } from '../components/settings/Shell'
-import { askDonnaAgent } from '../data/ask-donna'
+import { useAskDonnaAgent } from '../components/AskDonna'
 import { conversationTitle, newNonce } from '../data/chat'
 import * as chat from '../data/chat-api'
 import { driveChildren, uploadToDrive } from '../data/drive'
@@ -13,7 +13,6 @@ import { shareConversations, sharedContent, type SharedFile, shareTargets, type 
 import * as taskApi from '../data/task-api'
 import { defaultStatusOf, fileSize } from '../data/tasks'
 import { driveFileOf } from '../drive-file'
-import { useAgentStatus } from '../hooks/agent'
 import { useIsGuest, useOrbit } from '../orbit-context'
 import { useConversations, usePeople, useProjects, useStatuses } from '../queries'
 import { errorMessage } from '../session-context'
@@ -48,7 +47,7 @@ export default function ShareScreen() {
 
   const conversations = useConversations()
   const people = usePeople()
-  const agent = askDonnaAgent(useAgentStatus(!guest).data, guest)
+  const agent = useAskDonnaAgent()
   const projects = useProjects()
   const statuses = useStatuses()
   const folder = folderPath.at(-1) ?? null
@@ -59,9 +58,9 @@ export default function ShareScreen() {
     enabled: target === 'drive',
     select: (items) => items.filter((item) => item.kind === 'folder'),
   })
-  const chats = useMemo(() => shareConversations(conversations.data ?? [], user.id, agent?.botId ?? null), [agent?.botId, conversations.data, user.id])
+  const chats = useMemo(() => shareConversations(conversations.data ?? [], user.id, agent?.userId ?? null), [agent?.userId, conversations.data, user.id])
   // the agent's DM is made on send when it does not exist yet
-  const agentDm = agent ? chats.find((item) => item.kind === 'dm' && item.member_ids.length === 2 && item.member_ids.includes(agent.botId)) : undefined
+  const agentDm = agent ? chats.find((item) => item.kind === 'dm' && item.member_ids.length === 2 && item.member_ids.includes(agent.userId)) : undefined
   const AGENT_KEY = 'agent'
   const taskTitle = title ?? taskTitleOf(content)
   const project = (projects.data ?? []).find((item) => item.id === projectId) ?? projects.data?.[0]
@@ -92,7 +91,7 @@ export default function ShareScreen() {
   const sendToChat = () =>
     run(async () => {
       let id = conversationId === AGENT_KEY ? (agentDm?.id ?? null) : conversationId
-      if (conversationId === AGENT_KEY && !id && agent) id = (await chat.openDm(client, workspaceId, [agent.botId])).result.id
+      if (conversationId === AGENT_KEY && !id && agent) id = (await chat.openDm(client, workspaceId, [agent.userId])).result.id
       if (!id) throw new Error('Choose a conversation.')
       const fileIds: string[] = []
       for (const [index, file] of content.files.entries()) {

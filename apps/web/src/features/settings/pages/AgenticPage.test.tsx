@@ -31,6 +31,7 @@ function show(role: Role, instanceAdmin: boolean, enabled: boolean, path: string
     if (url.endsWith('/agent-integrations')) return Response.json({ items: [], can_keep_secrets: true })
     if (url.endsWith('/agents')) return Response.json({ default_agent: { user_id: 'bot', name: 'Ada', avatar_url: null, instructions: '', model: null, thinking: null, answer_level: 'normal', integration_ids: [], can_rename: instanceAdmin }, agents: [], integrations: [], can_manage: role !== 'member', tools: [], models: null, thinking_levels: [], max_instructions_chars: 4000, max_agents: 20 })
     if (url.endsWith('/agent/approvals')) return Response.json({ mode: 'ask_all', modes: ['ask_all', 'risky_only'], risky: ['Deleting anything'], rules: [], others: role === 'member' ? null : [] })
+    if (url.endsWith('/agent/ask')) return Response.json({ agents: [{ user_id: 'bot', name: 'Ada', avatar_url: null, default: true, billing: 'personal', ready: false, reason: 'Connect your ChatGPT account first.' }], choice: null, agent: null })
     if (url.endsWith('/agent')) return Response.json({ instructions: '', can_edit: role !== 'member', max_chars: 4000, updated_at: null, updated_by_name: null })
     if (url === '/api/v1/oauth/grants') return Response.json({ items: [] })
     return Response.json({ items: [], next_cursor: null, lines: [], can_delete: false })

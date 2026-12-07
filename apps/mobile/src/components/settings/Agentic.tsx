@@ -2,6 +2,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router'
 
 import { AgentConnection } from '../agentic/AgentConnection'
 import { Approvals } from '../agentic/Approvals'
+import { AskAgentCard } from '../agentic/AskAgent'
 import { AgentToolsCard } from '../agentic/AgentTools'
 import { AgentMemory } from '../agentic/AgentMemory'
 import { AgentsCard } from '../agentic/Agents'
@@ -10,6 +11,7 @@ import { DefaultModelCard } from '../agentic/DefaultModel'
 import { RoutinesSection } from '../agentic/Routines'
 import { SkillsCard } from '../agentic/Skills'
 import { TeamInstructions } from '../agentic/TeamInstructions'
+import { WorkspaceModelCard } from '../agentic/WorkspaceModel'
 import { LineTabs } from './Fields'
 import { SettingsShell, WORKSPACE_NAV } from './Shell'
 import { agenticTabs, pickedTab } from '../../data/agentic'
@@ -38,12 +40,14 @@ export function AgenticScreen() {
         <>
           <AgentConnection />
           {agent ? <Approvals /> : null}
+          {agent ? <AskAgentCard /> : null}
           <AgentMemory />
         </>
       ) : null}
       {section === 'workspace' ? (
         <>
           <TeamInstructions />
+          <WorkspaceModelCard />
           <AgentToolsCard />
         </>
       ) : null}

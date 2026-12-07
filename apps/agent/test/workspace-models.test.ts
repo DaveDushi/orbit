@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test } from "node:test";
+
+import { createModels } from "@earendil-works/pi-ai";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
+
+import { blockedRun, workspaceRunModel } from "../src/agent.ts";
+import { routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "../src/models.ts";
+import type { OrbitClient, PendingInput } from "../src/orbit.ts";
+
+/** An Anthropic Messages stream with one text block, as Orbit's proxy passes it on. */
+export function anthropicStream(text: string, model: string): string {
+	const events: [string, unknown][] = [
+		["message_start", { type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 12, output_tokens: 1 } } }],
+		["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
+		["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }],
+		["content_block_stop", { type: "content_block_stop", index: 0 }],
+		["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 7 } }],
+		["message_stop", { type: "message_stop" }],
+	];
+	return events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+}
+
+const input = (fields: Partial<PendingInput>): PendingInput =>
+	({ message_id: "m1", workspace_id: "w1", conversation_id: "c1", conversation_kind: "dm", conversation_name: "", conversation_members: 2, thread_key: "t1", root_message_id: null, author_id: "ann", author_name: "Ann", kind: "instruction", body: "hi", created_at: 0, team_instructions: "", ...fields }) as PendingInput;
+
+const agent = { user_id: "bot2", name: "Writer", instructions: "", tools: [], model: null, thinking: null };
+
+test("a workspace agent runs without the driver's ChatGPT, and only with the workspace's key and budget", () => {
+	const workspaceAgent = { ...agent, billing: "workspace" as const };
+	const key = { provider: "anthropic" as const, model: "claude-opus-5-5", budget_spent: false };
+	assert.equal(blockedRun(input({ agent: workspaceAgent, workspace_model: key }), "ann", "instruction", false, "https://o"), null);
+	assert.match(blockedRun(input({ agent: workspaceAgent, workspace_model: null }), "ann", "instruction", false, "https://o")?.error ?? "", /no model key/);
+	assert.match(blockedRun(input({ agent: workspaceAgent, workspace_model: { ...key, budget_spent: true } }), "ann", "instruction", false, "https://o")?.error ?? "", /model budget/);
+	// The default agent's card decides too.
+	assert.equal(blockedRun(input({ default_agent: { instructions: "", model: null, thinking: null, billing: "workspace" }, workspace_model: key }), "ann", "instruction", false, "https://o"), null);
+	// A personal agent still needs the driver's ChatGPT, even when the workspace has a key.
+	assert.match(blockedRun(input({ agent: { ...agent, billing: "personal" }, workspace_model: key }), "ann", "instruction", false, "https://o")?.error ?? "", /ChatGPT/);
+	assert.equal(blockedRun(input({ agent: { ...agent, billing: "personal" } }), "ann", "instruction", true, "https://o"), null);
+	// The agent's own token limit stops both.
+	assert.match(blockedRun(input({ agent: { ...workspaceAgent, model_tokens_spent: true }, workspace_model: key }), "ann", "instruction", true, "https://o")?.error ?? "", /model tokens/);
+});
+
+test("a workspace run takes the key's model on Anthropic", () => {
+	const chosen = workspaceRunModel({ provider: "anthropic", model: "claude-sonnet-5-5", budget_spent: false }, { thinking: "high" }, "normal");
+	assert.deepEqual(chosen.model, { provider: WORKSPACE_PROVIDER, modelId: "claude-sonnet-5-5" });
+	assert.equal(chosen.thinkingLevel, "high");
+});
+
+test("a workspace payer's requests go to Orbit's proxy with the secret and the driver's agent session, never a key", async () => {
+	const seen: { url: string; authorization?: string; apiKey?: string; model: string }[] = [];
+	const server = createServer(async (request: IncomingMessage, response) => {
+		let body = "";
+		for await (const chunk of request) body += chunk;
+		seen.push({ url: request.url ?? "", authorization: request.headers.authorization, apiKey: request.headers["x-api-key"] as string | undefined, model: JSON.parse(body).model });
+		response.writeHead(200, { "content-type": "text/event-stream" });
+		response.end(anthropicStream("Hello from the stand-in", "claude-opus-5-5"));
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const port = (server.address() as AddressInfo).port;
+	const sessions: string[] = [];
+	const orbit = {
+		secret: "s".repeat(32),
+		anthropicProxyUrl: `http://127.0.0.1:${port}/api/internal/agent/anthropic`,
+		sessionToken: async (userId: string, workspaceId: string, agentUserId: string | null, threadKey: string | null) => {
+			sessions.push(`${userId}/${workspaceId}/${agentUserId}/${threadKey}`);
+			return "orbit-agent.session-of-ann";
+		},
+	} as unknown as OrbitClient;
+	try {
+		const base = createModels();
+		base.setProvider(anthropicProvider());
+		const payer: Payer = { userId: "ann", workspace: { workspaceId: "w1", agentUserId: "bot2", threadKey: "t1" } };
+		const workspaceModels = new WorkspaceModels(orbit);
+		const models = routedModels(base, (sessionId) => (sessionId === "p1" ? payer : undefined), (who) => workspaceModels.of({ ...who, workspace: who.workspace! }));
+		const model = models.getModel(WORKSPACE_PROVIDER, "claude-opus-5-5");
+		assert.ok(model);
+		const answer = await models.completeSimple(model, { messages: [{ role: "user", content: [{ type: "text", text: "Hi" }], timestamp: Date.now() }] }, { sessionId: "p1", maxTokens: 100 });
+		assert.equal(answer.stopReason, "stop", JSON.stringify(answer));
+		assert.equal(answer.content.find((part) => part.type === "text")?.text, "Hello from the stand-in");
+		assert.equal(seen.length, 1);
+		assert.equal(new URL(seen[0].url, "http://x").pathname, "/api/internal/agent/anthropic/v1/messages");
+		assert.equal(seen[0].authorization, `Bearer ${"s".repeat(32)}`);
+		assert.equal(seen[0].apiKey, "orbit-agent.session-of-ann");
+		assert.equal(seen[0].model, "claude-opus-5-5");
+		assert.deepEqual(sessions, ["ann/w1/bot2/t1"]);
+	} finally {
+		server.close();
+	}
+});

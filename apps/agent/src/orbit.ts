@@ -52,6 +52,8 @@ export type PendingInput = {
 	readonly default_agent?: DefaultAgent | null;
 	/** The driver's answer level: `short`, `normal` or `thorough`; absent from an older Orbit. */
 	readonly answer_level?: string;
+	/** The workspace's model key; `null` or absent: none is set (or an older Orbit). */
+	readonly workspace_model?: WorkspaceModel | null;
 };
 
 /**
@@ -88,6 +90,18 @@ export type InputAgent = {
 	readonly thinking: string | null;
 	/** The agent used its model tokens for this month (Orbit's sandbox limits): tell the driver, do not run. */
 	readonly model_tokens_spent?: boolean;
+	/** Who pays for its runs: the driver's ChatGPT (`personal`) or the workspace's model key. Absent from an older Orbit. */
+	readonly billing?: Billing;
+};
+
+export type Billing = "personal" | "workspace";
+
+/** The workspace's model key (never the key itself; Orbit's proxy adds it). */
+export type WorkspaceModel = {
+	readonly provider: "anthropic";
+	readonly model: string;
+	/** The monthly budget is used: new runs do not start. */
+	readonly budget_spent: boolean;
 };
 
 /** The default agent's own instructions and model in one workspace (Settings → Agentic → Agents). */
@@ -96,6 +110,7 @@ export type DefaultAgent = {
 	/** `null`: the installation's choice. */
 	readonly model: string | null;
 	readonly thinking: string | null;
+	readonly billing?: Billing;
 };
 
 /** The routine behind a scheduled run (Settings → Agentic → Routines). */
@@ -345,6 +360,21 @@ export class OrbitClient {
 	/** Records the end of a routine run; a second report of the same run changes nothing. */
 	async finishRoutineRun(runId: string, report: RunReport): Promise<void> {
 		await this.internal("PUT", `/routine-runs/${runId}`, report);
+	}
+
+	/** The secret of Orbit's internal API (the bearer of its model proxy). */
+	get secret(): string {
+		return this.#config.secret;
+	}
+
+	/** Orbit's Anthropic proxy as an Anthropic base URL (pi-ai adds `/v1/messages`). */
+	get anthropicProxyUrl(): string {
+		return `${this.#config.orbitUrl}/api/internal/agent/anthropic`;
+	}
+
+	/** An agent session of the driver for one thread: the proof Orbit's model proxy checks. */
+	sessionToken(userId: string, workspaceId: string, agentUserId: string | null, threadKey: string | null): Promise<string> {
+		return this.#session(userId, workspaceId, agentUserId, threadKey, false);
 	}
 
 	async #session(userId: string, workspaceId: string, agentUserId: string | null, threadKey: string | null, fresh: boolean): Promise<string> {

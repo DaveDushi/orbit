@@ -1,7 +1,7 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { Image, View } from 'react-native'
-import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessLabel, type AgentProfile, type AgentProfiles, type AnswerLevel } from '@orbit/api/agent'
+import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessLabel, type AgentBilling, type AgentProfile, type AgentProfiles, type AnswerLevel } from '@orbit/api/agent'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 
@@ -51,11 +51,11 @@ export function AgentsCard() {
       ) : null}
       {data && main ? (
         <>
-          <AgentRow first id={main.user_id} name={main.name} avatarUrl={main.avatar_url} badges={[{ label: 'Default' }, ...(main.model ? [{ label: main.model, outline: true }] : []), { label: `${answerLevelLabel(main.answer_level)} answers`, outline: true }]} line={`Every channel and direct messages · ${servicesLabel(data, main.integration_ids)}`} instructions={main.instructions}>
+          <AgentRow first id={main.user_id} name={main.name} avatarUrl={main.avatar_url} badges={[{ label: 'Default' }, ...(main.billing === 'workspace' ? [{ label: 'Workspace pays', secondary: true }] : main.model ? [{ label: main.model, outline: true }] : []), { label: `${answerLevelLabel(main.answer_level)} answers`, outline: true }]} line={`Every channel and direct messages · ${servicesLabel(data, main.integration_ids)}`} instructions={main.instructions}>
             {data.can_manage ? <Button label="Edit" variant="ghost" size="sm" onPress={() => setEditing({ kind: 'default' })} /> : null}
           </AgentRow>
           {agents.map((agent) => (
-            <AgentRow key={agent.id} id={agent.user_id} name={agent.name} avatarUrl={agent.avatar_url} badges={[...(agent.kind === 'external' ? [{ label: 'External', secondary: true }, ...(agent.external?.push_state === 'failing' ? [{ label: 'Push failing', outline: true }] : [])] : [{ label: `${agent.tools.length} tools`, secondary: true }, ...(agent.model ? [{ label: agent.model, outline: true }] : []), { label: `${answerLevelLabel(agent.answer_level)} answers`, outline: true }]), ...(agent.selected_users_only ? [{ label: 'Private', outline: true }] : [])]} line={`${agent.kind === 'external' ? `${channelsLabel(agent)}${agent.external?.allow_dms ? ' and direct messages' : ''} · run outside Orbit` : `${channelsLabel(agent)} · ${servicesLabel(data, agent.integration_ids)}`}${data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}`} instructions={agent.instructions}>
+            <AgentRow key={agent.id} id={agent.user_id} name={agent.name} avatarUrl={agent.avatar_url} badges={[...(agent.kind === 'external' ? [{ label: 'External', secondary: true }, ...(agent.external?.push_state === 'failing' ? [{ label: 'Push failing', outline: true }] : [])] : [{ label: `${agent.tools.length} tools`, secondary: true }, ...(agent.billing === 'workspace' ? [{ label: 'Workspace pays', secondary: true }] : agent.model ? [{ label: agent.model, outline: true }] : []), { label: `${answerLevelLabel(agent.answer_level)} answers`, outline: true }]), ...(agent.selected_users_only ? [{ label: 'Private', outline: true }] : [])]} line={`${agent.kind === 'external' ? `${channelsLabel(agent)}${agent.external?.allow_dms ? ' and direct messages' : ''} · run outside Orbit` : `${channelsLabel(agent)} · ${servicesLabel(data, agent.integration_ids)}`}${data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}`} instructions={agent.instructions}>
               {data.can_manage ? (
                 <View className="flex-row flex-wrap justify-end">
                   {agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
@@ -275,7 +275,15 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
             </>
           )}
         </View>
-        <SelectField label="Model" value={form.model} options={models} onChange={(model) => set({ model })} description={profiles.models ? undefined : 'The agent service is offline, so only the default model can be chosen now.'} />
+        <View className="gap-2">
+          <LabelTip
+            label="Who pays"
+            text={`${AGENT_BILLINGS.map((option) => `${option.label}: ${option.help}`).join(' ')} Either way the agent acts only with the access of the person who asks, and that person approves its changes.`}
+          />
+          <Segmented<AgentBilling> label="Who pays" value={form.billing} options={AGENT_BILLINGS} onChange={(billing) => set({ billing })} />
+          {form.billing === 'workspace' ? <OptionHint>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agentic → Workspace first.'}</OptionHint> : null}
+        </View>
+        {form.billing === 'workspace' ? null : <SelectField label="Model" value={form.model} options={models} onChange={(model) => set({ model })} description={profiles.models ? undefined : 'The agent service is offline, so only the default model can be chosen now.'} />}
         <SelectField label="Thinking level" value={form.thinking} options={levels} onChange={(thinking) => set({ thinking })} />
         <View className="gap-2">
           <FieldLabel>Answer level</FieldLabel>

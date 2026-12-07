@@ -178,7 +178,7 @@ Data: `agent_profiles.selected_users_only` and `agent_profile_users`; migration 
 
 When the driver asks "ask Cody …", "message Ann …" or "tell Bob …", the agent sends a DM **from its own account** to
 that person or external agent: `POST …/agent-tools/message` (agent sessions of the driver of the running thread only).
-Orbit opens (or reuses) the DM between the agent's bot user and the target and posts `_On behalf of <driver>:_` and the
+Orbit opens (or reuses) the DM between the agent's bot user and the target and posts only the
 text, as the agent. An external agent gets it as a normal DM event (`wait_for_messages`, push).
 
 | Rule | Detail |
@@ -193,6 +193,48 @@ the target in that DM within 24 hours comes back into the driver's thread as the
 `agent_relays`, the input row `refused = 'relay'` that the sidecar's poll handles); the first one is the agent's
 `answer` there when it still waits for them, so the run goes on. Those replies do not start a run in the DM. After 24
 hours without an answer the thread stops waiting and gets a note. Migration `20261207132343_agent_relays`.
+
+### Who pays: personal or workspace agents
+
+Every internal agent card (the default agent's too) has **Who pays**:
+
+- **Personal** (the default, as before): the person who asks pays with their own ChatGPT sign-in (Account settings →
+  Agentic). Without it the agent asks them to connect.
+- **Workspace**: the workspace's model key pays, so everyone who may use the agent (its access list) can use it
+  without their own account. Owners and admins set the key in **Settings → Agentic → Workspace → Workspace model
+  key**: an Anthropic API key (stored sealed with the app key; only its last 4 characters are shown; never in a log
+  or an audit row), the model (Claude Opus 5.5 by default; Sonnet 5.5, Haiku 5.5, Fable 5.1), and an optional monthly
+  budget in US dollars. **Test key** lists Anthropic's models with the key, which costs nothing.
+
+Either way the agent acts as the person who asked (the run's driver): their projects, docs, Drive and chats, and they
+approve its changes. Who pays changes only the model credential.
+
+How a workspace run reaches the model: the key never leaves Orbit. The sidecar sends the run's Anthropic calls to
+Orbit's proxy (`POST /api/internal/agent/anthropic/v1/messages`) with the shared secret, and as the API key the
+driver's agent session (15 minutes, only for an active member who is not a guest and drives a running thread of that
+agent; a sandbox call's token is refused). Orbit checks the card and the budget, adds the key, streams Anthropic's
+answer back and counts each call's tokens and cost for that person and agent (`agent_model_usage`; prices are
+Anthropic's list prices in `server/internal/agent/model_access.go`). The budget is a hard stop on the server: at 100 %
+the proxy refuses calls (`402 billing_error`), new runs do not start (the driver gets a message), and the agents show
+as offline until the 1st of the next month (UTC) or a higher budget. Owners and admins get a direct message from the
+default agent at 80 % and 100 %. Calls that are already running can pass the budget by their own cost.
+
+Usage per person and agent for the month is on the same card. Setting for tests only: `ORBIT_AGENT_ANTHROPIC_URL`
+(default `https://api.anthropic.com`) points the proxy at a stand-in.
+
+Data: `agent_profiles.billing`, `agent_default_profiles.billing`, `agent_model_keys`, `agent_model_usage`,
+`agent_model_budget_notices`; migration `20261207115438_agent_workspace_model_access`.
+
+### The Ask bar's agent
+
+The Ask bar (web: every page but Chat; iPhone: above the dock) is the person's DM with one agent. Orbit picks it per
+person and workspace (`GET /api/v1/workspaces/{id}/agent/ask`, `agent::PickAskAgent`) from the agents the person may
+use (access list; no external agents) that can run for them now (personal: their ChatGPT sign-in; workspace: the key
+is set and the budget is not used): their own choice, else the default agent, else the first agent the workspace pays
+for, else any that can run. So a person without ChatGPT gets a workspace agent with no setup, and a person with
+ChatGPT keeps the default agent. They choose in the bar's picker (web) or in Agentic → You → Ask bar agent (web and
+iPhone); `PUT …/agent/ask` with `agent_user_id` (`null`: automatic). A choice that cannot run now stays stored and the
+bar falls back. Data: `agent_ask_choices`; migration `20261207122823_agent_ask_choice`.
 
 ## Tasks for agents
 

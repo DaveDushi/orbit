@@ -3,12 +3,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AgentPage } from '@/features/agent/AgentPage'
 import { AgentsPage } from '@/features/agent/AgentsPage'
 import { ApprovalsPage } from '@/features/agent/ApprovalsPage'
+import { AskAgentCard } from '@/features/askDonna/AskAgentCard'
 import { DefaultModelCard } from '@/features/agent/DefaultModelCard'
 import { InternetAccessPage } from '@/features/agent/InternetAccessPage'
 import { MemoryPage } from '@/features/agent/MemoryPage'
 import { RoutinesPage } from '@/features/agent/RoutinesPage'
 import { SkillsPage } from '@/features/agent/SkillsPage'
 import { TeamInstructionsPage } from '@/features/agent/TeamInstructionsPage'
+import { WorkspaceModelCard } from '@/features/agent/WorkspaceModelCard'
 import { useAgentStatus } from '@/features/agent/api'
 import { AgentToolsPage } from '@/features/agentIntegrations/AgentToolsPage'
 import { OAuthConnections } from '@/features/auth/components/OAuthConnections'
@@ -36,8 +38,8 @@ export function AgenticTabs() {
 }
 
 /**
- * The You tab: the person's ChatGPT sign-in, how often the agent asks them (approvals) and memory. With the agent off it
- * redirects to API & MCP (`agenticTabsView`).
+ * The You tab: the person's ChatGPT sign-in, how often the agent asks them (approvals), the Ask bar's agent and
+ * memory. With the agent off it redirects to API & MCP (`agenticTabsView`).
  */
 export function AgenticYou() {
   // AgentPage says when the status fails to load; ApprovalsPage and MemoryPage need the agent.
@@ -47,6 +49,7 @@ export function AgenticYou() {
     <>
       <AgentPage />
       {agent ? <ApprovalsPage /> : null}
+      {agent ? <AskAgentCard /> : null}
       {agent ? <MemoryPage /> : null}
     </>
   )
@@ -71,11 +74,15 @@ export function AgenticAccount() {
   )
 }
 
-/** The team's instructions, which every member reads, and the tools, which only `integrations.manage` sees. */
+/**
+ * The team's instructions, which every member reads, the workspace model key (owners and admins), and the tools,
+ * which only `integrations.manage` sees.
+ */
 export function AgenticWorkspace() {
   return (
     <>
       <TeamInstructionsPage />
+      {useAgentStatus().data?.enabled === true ? <WorkspaceModelCard /> : null}
       <AgentToolsPage />
     </>
   )

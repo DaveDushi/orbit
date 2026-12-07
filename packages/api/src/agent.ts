@@ -210,6 +210,8 @@ export interface AgentProfile {
   model: string | null
   thinking: string | null
   answer_level: AnswerLevel
+  /** Who pays for its model calls; absent on older servers (personal). */
+  billing?: AgentBilling
   /** Every channel; else only `channels`. Direct messages always work. */
   all_channels: boolean
   channels: { id: string; name: string; kind: 'public' | 'private' }[]
@@ -308,6 +310,7 @@ export interface DefaultAgent {
   model: string | null
   thinking: string | null
   answer_level: AnswerLevel
+  billing?: AgentBilling
   /** The connected services it may use; new ones are on until unticked. */
   integration_ids: string[]
   /** Installation admins change the name and avatar. */
@@ -341,6 +344,8 @@ export interface AgentProfiles {
   thinking_levels: string[]
   max_instructions_chars: number
   max_agents: number
+  /** The workspace key's model, for workspace agents; `null` (or absent on older servers): no key is set. */
+  workspace_model?: WorkspaceModelPrice | null
 }
 
 export interface AgentProfileInput extends AgentAccessInput {
@@ -350,6 +355,7 @@ export interface AgentProfileInput extends AgentAccessInput {
   model?: string | null
   thinking?: string | null
   answer_level?: AnswerLevel
+  billing?: AgentBilling
   all_channels?: boolean
   channel_ids?: string[]
   integration_ids?: string[]
@@ -362,6 +368,7 @@ export interface DefaultAgentInput {
   model?: string | null
   thinking?: string | null
   answer_level?: AnswerLevel
+  billing?: AgentBilling
   integration_ids?: string[]
 }
 
@@ -463,3 +470,145 @@ export function agentAccessDraft(agent: Pick<AgentProfile, 'selected_users_only'
 export function agentAccessInput(selectedOnly: boolean, userIds: string[]): AgentAccessInput {
   return selectedOnly ? { selected_users_only: true, user_ids: userIds } : { selected_users_only: false }
 }
+
+/**
+ * Who pays for an agent's model calls. `personal`: the person who asks, with their own ChatGPT sign-in. `workspace`:
+ * the workspace's model key (Agentic → Workspace), so anyone who may use the agent can use it. Either way the agent
+ * acts with the asking person's access, and that person approves its changes.
+ */
+export type AgentBilling = 'personal' | 'workspace'
+
+export const AGENT_BILLINGS: { value: AgentBilling; label: string; help: string }[] = [
+  { value: 'personal', label: 'Personal', help: 'Each person signs in with their own ChatGPT account and pays for their own use.' },
+  { value: 'workspace', label: 'Workspace', help: "The workspace's Anthropic API key pays (Agentic → Workspace), so everyone who may use the agent can use it without their own account. Use counts for each person." },
+]
+
+/** A model a workspace key can use, with Anthropic's list prices in US dollars per million tokens. */
+export interface WorkspaceModelPrice {
+  id: string
+  name: string
+  input_usd_per_mtok: number
+  output_usd_per_mtok: number
+  cache_read_usd_per_mtok: number
+  cache_write_usd_per_mtok: number
+}
+
+/** One person's use of one agent this month, on the workspace key. */
+export interface WorkspaceModelUsage {
+  user_id: string
+  user_name: string
+  agent_user_id: string
+  agent_name: string
+  model: string
+  requests: number
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+  cost_usd: number
+}
+
+/** Settings → Agentic → Workspace: the workspace's Anthropic key (owners and admins). The key itself is never sent back. */
+export interface WorkspaceModelAccess {
+  provider: 'anthropic'
+  configured: boolean
+  /** The key's last 4 characters. */
+  key_last4: string | null
+  model: string
+  /** The monthly limit in US dollars; `null`: none. */
+  budget_usd: number | null
+  /** This month (UTC), `YYYY-MM`. */
+  month: string
+  spent_usd: number
+  updated_at: number | null
+  updated_by_name: string | null
+  models: WorkspaceModelPrice[]
+  usage: WorkspaceModelUsage[]
+  /** The names of the agents the workspace pays for. */
+  agents: string[]
+}
+
+export interface WorkspaceModelAccessInput {
+  /** A new key; absent keeps the stored one. */
+  api_key?: string
+  model?: string
+  /** `null` removes the budget; absent keeps it. */
+  budget_usd?: number | null
+}
+
+const modelAccessUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent/model-access`
+
+/** 403 for members who are not owners or admins. */
+export async function readWorkspaceModelAccess(client: Client, workspaceId: string): Promise<WorkspaceModelAccess> {
+  const { data } = await client.get({ url: modelAccessUrl(workspaceId), throwOnError: true })
+  return data as WorkspaceModelAccess
+}
+
+/** 422 when the key does not look like an Anthropic key, or when no key is stored yet and none is given. */
+export async function saveWorkspaceModelAccess(client: Client, workspaceId: string, input: WorkspaceModelAccessInput): Promise<WorkspaceModelAccess> {
+  const { data } = await client.put({ url: modelAccessUrl(workspaceId), body: input, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
+  return data as WorkspaceModelAccess
+}
+
+export async function removeWorkspaceModelAccess(client: Client, workspaceId: string): Promise<WorkspaceModelAccess> {
+  const { data } = await client.delete({ url: modelAccessUrl(workspaceId), throwOnError: true })
+  return data as WorkspaceModelAccess
+}
+
+/** Lists Anthropic's models with the key (free): a pasted key, or the stored one when `apiKey` is absent. */
+export async function testWorkspaceModelAccess(client: Client, workspaceId: string, apiKey?: string): Promise<{ ok: boolean; detail: string }> {
+  const { data } = await client.post({ url: `${modelAccessUrl(workspaceId)}/test`, body: apiKey ? { api_key: apiKey } : {}, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
+  return data as { ok: boolean; detail: string }
+}
+
+/** The month's cost per person, all agents together, most first. */
+export function usageByPerson(usage: readonly WorkspaceModelUsage[]): { user_id: string; user_name: string; cost_usd: number; requests: number }[] {
+  const people = new Map<string, { user_id: string; user_name: string; cost_usd: number; requests: number }>()
+  for (const row of usage) {
+    const person = people.get(row.user_id) ?? { user_id: row.user_id, user_name: row.user_name, cost_usd: 0, requests: 0 }
+    person.cost_usd = Math.round((person.cost_usd + row.cost_usd) * 100) / 100
+    person.requests += row.requests
+    people.set(row.user_id, person)
+  }
+  return [...people.values()].sort((a, b) => b.cost_usd - a.cost_usd || a.user_name.localeCompare(b.user_name))
+}
+
+/** One agent the Ask bar can use, for the signed-in person. */
+export interface AskAgent {
+  user_id: string
+  name: string
+  avatar_url: string | null
+  /** The workspace's default agent. */
+  default: boolean
+  billing: AgentBilling
+  /** It can run for this person now; else `reason` says why not (no ChatGPT sign-in, no key, budget used). */
+  ready: boolean
+  reason: string | null
+}
+
+/**
+ * The Ask bar's agents: the ones the person may use, the default first. `choice`: the person's own choice in this
+ * workspace (`null`: automatic). `agent`: the one the bar uses now (the server picks it: the choice when it can run,
+ * else the default agent when it can, else a workspace-paid agent); `null`: none can run, so the bar does not show.
+ */
+export interface AskAgents {
+  agents: AskAgent[]
+  choice: string | null
+  agent: string | null
+}
+
+const askUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent/ask`
+
+export async function readAskAgents(client: Client, workspaceId: string): Promise<AskAgents> {
+  const { data } = await client.get({ url: askUrl(workspaceId), throwOnError: true })
+  return data as AskAgents
+}
+
+/** `null`: automatic again. 422 for an agent the person may not use. */
+export async function chooseAskAgent(client: Client, workspaceId: string, agentUserId: string | null): Promise<AskAgents> {
+  const { data } = await client.put({ url: askUrl(workspaceId), body: { agent_user_id: agentUserId }, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
+  return data as AskAgents
+}
+
+/** The agent the bar uses now, or `null`. */
+export const askAgentOf = (view: AskAgents | undefined): AskAgent | null => view?.agents.find((agent) => agent.user_id === view.agent) ?? null

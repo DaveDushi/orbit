@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { AgentStatus } from '@orbit/api/agent'
+import type { AgentStatus, AskAgents } from '@orbit/api/agent'
 
 import { askDonnaAgent, clearPageItem, currentPageItem, pageAreaOf, pageContextFor, setPageItem } from './ask-donna'
 
@@ -15,21 +15,28 @@ const status = (overrides: Partial<Extract<AgentStatus, { enabled: true }>> = {}
   ...overrides,
 })
 
+const donna = { user_id: 'bot-1', name: 'Donna', avatar_url: null, default: true, billing: 'personal' as const, ready: true, reason: null }
+const writer = { user_id: 'writer', name: 'Writer', avatar_url: null, default: false, billing: 'workspace' as const, ready: true, reason: null }
+const ask = (agent: string | null, agents = [donna, writer]): AskAgents => ({ agents, choice: null, agent })
+
 describe('askDonnaAgent', () => {
-  test('a member whose ChatGPT is connected can ask the agent', () => {
-    expect(askDonnaAgent(status(), false)).toEqual({ name: 'Donna', botId: 'bot-1' })
+  test('the bar asks the agent the server picked: Donna with ChatGPT', () => {
+    expect(askDonnaAgent(status(), ask('bot-1'), false)).toEqual({ name: 'Donna', userId: 'bot-1' })
   })
 
-  test('a guest never sees it, also with a connection', () => {
-    expect(askDonnaAgent(status(), true)).toBeNull()
+  test('without ChatGPT, the workspace agent, with no setup', () => {
+    expect(askDonnaAgent(status({ chatgpt: connection(false) }), ask('writer'), false)).toEqual({ name: 'Writer', userId: 'writer' })
   })
 
-  test('without the connection, the agent or its user it is hidden', () => {
-    expect(askDonnaAgent(status({ chatgpt: connection(false) }), false)).toBeNull()
-    expect(askDonnaAgent(status({ bot_user_id: null }), false)).toBeNull()
-    expect(askDonnaAgent({ enabled: false }, false)).toBeNull()
-    // the status is not loaded yet
-    expect(askDonnaAgent(undefined, false)).toBeNull()
+  test('a guest never sees it', () => {
+    expect(askDonnaAgent(status(), ask('bot-1'), true)).toBeNull()
+  })
+
+  test('no agent can run, the agent is off, or nothing loaded yet: hidden', () => {
+    expect(askDonnaAgent(status({ chatgpt: connection(false) }), ask(null), false)).toBeNull()
+    expect(askDonnaAgent({ enabled: false }, ask('bot-1'), false)).toBeNull()
+    expect(askDonnaAgent(status(), undefined, false)).toBeNull()
+    expect(askDonnaAgent(undefined, undefined, false)).toBeNull()
   })
 })
 

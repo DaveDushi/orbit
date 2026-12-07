@@ -90,7 +90,7 @@ function routed(answer: () => AssistantMessage, window = 272_000): { models: Mod
 	const base = modelsOf("nobody");
 	const people = new Map<string, Models>();
 	const forPayer = (userId: string) => people.get(userId) ?? people.set(userId, modelsOf(userId)).get(userId)!;
-	return { models: routedModels(base, (sessionId) => (sessionId === SESSION ? ANN : undefined), forPayer), seen };
+	return { models: routedModels(base, (sessionId) => (sessionId === SESSION ? { userId: ANN } : undefined), (payer) => forPayer(payer.userId)), seen };
 }
 
 /** The part of a hook's API the compaction hook uses, with an in-memory memo like Pi's (first value wins). */

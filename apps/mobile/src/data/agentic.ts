@@ -2,7 +2,7 @@
  * The Agentic settings' rules without React, so Bun tests check them: which tabs and web links a person sees, and how
  * the agent and routine forms become the API's bodies (the web's `AgentsPage` and `RoutinesPage`).
  */
-import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, type AgentProfile, type AgentProfileInput, type AgentProfiles, type AnswerLevel, type DefaultAgentInput, type ExternalAgentInput } from '@orbit/api/agent'
+import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, type AgentBilling, type AgentProfile, type AgentProfileInput, type AgentProfiles, type AnswerLevel, type DefaultAgentInput, type ExternalAgentInput } from '@orbit/api/agent'
 import type { AgentSkill } from '@orbit/api/agentSkills'
 import { ApiProblem } from '@orbit/api/problem'
 import type { Routine, RoutineChange, Script } from '@orbit/api/scheduled'
@@ -72,6 +72,8 @@ export interface AgentForm {
   model: string
   thinking: string
   answerLevel: AnswerLevel
+  /** Who pays for its model calls (the web's "Who pays"). */
+  billing: AgentBilling
   allChannels: boolean
   channelIds: string[]
   /** An external agent's "Allow direct messages". */
@@ -92,6 +94,7 @@ export function agentFormOf(agent: AgentProfile | null, defaultAgent?: AgentProf
     model: source?.model ?? DEFAULT,
     thinking: source?.thinking ?? DEFAULT,
     answerLevel: source?.answer_level ?? 'normal',
+    billing: source?.billing ?? 'personal',
     allChannels: agent?.all_channels ?? false,
     channelIds: agent?.channels.map((channel) => channel.id) ?? [],
     allowDms: agent?.external?.allow_dms ?? true,
@@ -104,6 +107,7 @@ const shared = (form: AgentForm) => ({
   model: form.model === DEFAULT ? null : form.model,
   thinking: form.thinking === DEFAULT ? null : form.thinking,
   answer_level: form.answerLevel,
+  billing: form.billing,
   integration_ids: form.services,
 })
 
