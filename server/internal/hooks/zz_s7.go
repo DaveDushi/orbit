@@ -45,6 +45,5 @@ var AgentMayUse = func(ctx context.Context, q db.Querier, agentID, userID id.ID)
 // agent::profiles::unusable_agent_sql); "FALSE" without the agent.
 var AgentUnusableSQL = func(userColumn string, viewer id.ID) string { return "FALSE" }
 
-// AgentDropPrivateMemory deletes a removed member's private agent memory (Rust agent::memory::drop_private), in
-// the removal's transaction.
-var AgentDropPrivateMemory = func(ctx context.Context, tx *sql.Tx, workspaceID, userID id.ID) error { return nil }
+// A removed member's private agent memory (Rust agent::memory::drop_private) is deleted by workspaces/fork.go
+// forkRemoveMemberInTx (one copy, same SQL), not by a hook.

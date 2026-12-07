@@ -88,3 +88,27 @@ Area brief: `.ai/go-port.md` "#### S7 Donna". Rust sources: `apps/server/src/age
 5. Routines and scheduled messages (`scheduled/*`): routes, store, runner service, scripts, runs, `finish_run`.
 6. Harness: record sidecar traffic against Rust (mock model), replay Rust vs Rust, then Rust vs Go; `apps/agent`
    tests against Go.
+
+## Round 2 (S7b, branch `go-port-s7b-donna`, from 2026-12-06)
+
+### Part 1: profiles (done)
+
+| Part | Go | Rust source | Tests |
+|---|---|---|---|
+| Agent cards: `GET/POST /agents`, `PATCH /agents/default`, `PUT/DELETE /agents/default/avatar`, `PATCH/DELETE /agents/{id}`, `PUT/DELETE /agents/{id}/avatar` | `agent/profiles.go` | `profiles.rs` (second half) | `profiles_test.go` (both DBs) |
+| @handle of agent bot users (email, sync on rename, start-up backfill) | `agent/handle.go`, startup step in `app/mount_s7_agent.go` | `handle.rs` | slug test |
+| Sandbox switch-off (tool removed, agent deleted) | `agent/sandbox_stops.go` `SwitchOffSandbox` | `sandbox.rs` `switch_off` | profiles test |
+| Avatars of bot users | new `identity/fork_s7b_avatar.go` (`SetUserAvatar`, `RemoveUserAvatar`: same blob + audit rows) | identity `set_avatar_audited` | — |
+| Private-memory drop: one copy | S4's inline `DELETE` in `workspaces/fork.go forkRemoveMemberInTx` stays; `hooks.AgentDropPrivateMemory` and `agent.DropPrivateMemory` removed | `memory::drop_private` | — |
+| `chat.PushChatMessage` | agent writers already push (`AgentChat.Send/EditAgentMessage` `notify`); sandbox and routine writers push when ported | — | — |
+
+### Agreed with S8b (by note)
+- `agent/external` may import `agent` (agent never imports external). Exported for the card routes:
+  `agent.HandleEmail`, `SyncHandle`, `SetChannels`, `SetAccess`, `NameTaken`, `LoadLive`, `IsExternal`,
+  `RevokeExternal`, `SaveFailure` (Rust `save_failure`), `CheckedName`, `CheckedInstructions`, `CheckedTools`,
+  `IntegrationAccessOf`, `SwitchOffSandbox`.
+- `agent.ExternalCardView` (hook, `inProgress` in the wiring test): S8b sets it to Rust `external::view` (`ExternalCard`
+  JSON shape; the list clears tokens/connections/deliveries/push fields for non-managers). Until then no card shows
+  `external`.
+- `external.Hooks`: `app/fork_s7b_external_hooks.go` `externalAgentHooks()`; **S8b/merge adds one line in
+  `app/mount_mcp.go`: `agents.Hooks = externalAgentHooks()`** (hooks read the agent service at call time).

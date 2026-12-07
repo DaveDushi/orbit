@@ -654,3 +654,17 @@ func isTaskRefusal(err error) bool {
 		errors.Is(err, tasks.ErrGithubContentReadOnly) || errors.Is(err, tasks.ErrBusy) ||
 		errors.As(err, &invalid) || errors.As(err, &refused) || errors.As(err, &conflict) || errors.As(err, &restore)
 }
+
+// StartQueuedTaskRuns is task_runs::start_queued_for: the agent's queued task runs become inputs (an external
+// agent's own poll, external.Hooks).
+func (s *Service) StartQueuedTaskRuns(ctx context.Context, agent id.ID) error {
+	_, err := s.startQueuedRuns(ctx, &agent)
+	return err
+}
+
+// ThreadReportedIdle is task_runs::thread_reported(key, Idle): an acknowledged task input ends its run
+// (external.Hooks).
+func (s *Service) ThreadReportedIdle(ctx context.Context, threadKey id.ID) error {
+	_, err := threadReported(ctx, s.db, threadKey, threadIdle)
+	return err
+}

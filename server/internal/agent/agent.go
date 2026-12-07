@@ -26,6 +26,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/identity"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/session"
 	"github.com/coollabsio/orbit/server/internal/tasks"
@@ -79,6 +80,8 @@ type Service struct {
 	publicOrigin string
 	// sandbox: agent sandboxes are on (the broker key is set).
 	sandbox bool
+	// uploads stores avatars of agent bot users; nil: they cannot be changed.
+	uploads *files.UploadService
 }
 
 // Options are the parts of a Service.
@@ -89,6 +92,7 @@ type Options struct {
 	AppKey       *[32]byte
 	PublicOrigin string
 	Sandbox      bool
+	Uploads      *files.UploadService
 }
 
 // New is the agent service on database.
@@ -104,6 +108,7 @@ func New(database *db.Database, options Options) *Service {
 		http:         &http.Client{Timeout: 20 * time.Second},
 		publicOrigin: strings.TrimRight(options.PublicOrigin, "/"),
 		sandbox:      options.Sandbox,
+		uploads:      options.Uploads,
 	}
 }
 
