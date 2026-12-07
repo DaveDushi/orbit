@@ -12,9 +12,11 @@ import { offeredTools } from "../src/find-tools.ts";
 import { allRegistrations, blockedCall, MEDIA_TOOLS, MODEL_REGISTRATIONS, ORBIT_TOOLS, SANDBOX_TOOLS, toolRegistrations } from "../src/tools.ts";
 
 test("Orbit's tool catalog for agent profiles names exactly the sidecar's tools", () => {
-	const rust = readFileSync(new URL("../../server/src/agent/profiles.rs", import.meta.url), "utf8");
-	const catalog = rust.slice(rust.indexOf("pub const TOOL_CATALOG"), rust.indexOf("];", rust.indexOf("pub const TOOL_CATALOG")));
-	const server = [...catalog.matchAll(/\("([a-z_]+)", "/g)].map((match) => match[1]).sort();
+	// The Go server's ToolCatalog (the Rust server is retired).
+	const go = readFileSync(new URL("../../../server/internal/agent/profiles_core.go", import.meta.url), "utf8");
+	const start = go.indexOf("var ToolCatalog");
+	const catalog = go.slice(start, go.indexOf("\n}\n", start));
+	const server = [...catalog.matchAll(/\{"([a-z_]+)", "/g)].map((match) => match[1]).sort();
 	const sidecar = [...ORBIT_TOOLS, ...MEDIA_TOOLS, ...SANDBOX_TOOLS].map((tool) => tool.name).sort();
 	assert.deepEqual(server, sidecar);
 });
@@ -39,8 +41,8 @@ test("a custom agent has only its own tools, the skill tools, code mode and jobs
 
 test("the model is offered only find_tools, codemode, the jobs and the tools a script cannot stand in for", () => {
 	const always = ["load_skill", "read_skill_file", "codemode", "plan_job", "run_job", "find_tools"];
-	assert.deepEqual(offeredTools(allRegistrations(false)).map((tool) => tool.name), ["ask_teammate", ...always]);
-	assert.deepEqual(offeredTools(allRegistrations(true)).map((tool) => tool.name), ["ask_teammate", "view_image", ...always]);
+	assert.deepEqual(offeredTools(allRegistrations(false)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", ...always]);
+	assert.deepEqual(offeredTools(allRegistrations(true)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", "view_image", ...always]);
 	// A custom agent: only what it has.
 	assert.deepEqual(offeredTools(toolRegistrations(["search_tasks", "use_integration"], true)).map((tool) => tool.name), always);
 	// An allow list: any other tool, also one another extension adds (a shell like sandbox_shell), and the services'

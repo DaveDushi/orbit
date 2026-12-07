@@ -52,6 +52,7 @@ var ToolCatalog = []ToolEntry{
 	{"list_milestones_cycles", "Tasks", false},
 	{"list_members", "People", false},
 	{"ask_teammate", "People", true},
+	{"send_direct_message", "People", true},
 	{"list_pages", "Docs", false},
 	{"search_pages", "Docs", false},
 	{"read_page", "Docs", false},
@@ -194,6 +195,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return driveRouteTools, true
 	case n == 2 && is(0, "agent-tools") && is(1, "trash") && method == http.MethodPost:
 		return []string{"move_to_trash"}, true
+	case n == 2 && is(0, "agent-tools") && is(1, "message") && method == http.MethodPost:
+		return []string{"send_direct_message"}, true
 	case n >= 2 && is(0, "agent-tools") && is(1, "jobs") && method == http.MethodPost:
 		return nil, true
 	case n == 2 && is(0, "agent-tools") && is(1, "shopify-image") && method == http.MethodPost:
@@ -334,6 +337,8 @@ func usableAgents(ctx context.Context, q db.Querier, workspaceID, userID id.ID) 
 // MayUse: userID may use the agent with the bot user agent (DM it, mention it, assign it a task, start it).
 // Everyone may, unless its card lists only selected people. True for the default agent and for a person.
 func MayUse(ctx context.Context, q db.Querier, agent, userID id.ID) (bool, error) {
+	// A bot user that opens a DM for its driver (send_direct_message) may what the driver may.
+	userID = Viewer(ctx, userID)
 	var refused db.Flag
 	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_profiles p WHERE p.user_id = $1 "+
 		"AND p.selected_users_only = 1 AND NOT EXISTS (SELECT 1 FROM agent_profile_users a "+

@@ -9,6 +9,7 @@
  *   create page "Title" with "Text"   append "Text" to page <id|it>       read page <id|it>
  *   link page <id|it> to task <id|it>     unlink page <id|it> from task <id|it>
  *   search tasks "words"            list projects                         read messages
+ *   message @Name "Text" / tell @Name "Text"   send_direct_message (message waits for the reply)
  *   ask @Name "Question"           show prompt (answers with the system prompt, to check names and team instructions)
  *   show model (answers with the run's model and thinking level)
  *   hit usage limit (the model call fails with ChatGPT's usage limit error: the agent shows as offline until a run succeeds)
@@ -385,6 +386,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		const [next] = unreadFiles(instruction, messages);
 		return next ? { name: "read_chat_file", args: { file_id: next } } : undefined;
 	}
+	if ((match = /(message|tell) @([\w .-]+?) "([^"]+)"/i.exec(instruction))) return { name: "send_direct_message", args: { to: match[2], text: match[3], wait_for_reply: match[1].toLowerCase() === "message" } };
 	if ((match = /ask @([\w .-]+?) "([^"]+)"/i.exec(instruction))) return { name: "ask_teammate", args: { person: match[1], question: match[2] } };
 	if ((match = /remember (privately )?"([^"]+)"/i.exec(instruction))) return { name: "memory_note", args: { scope: match[1] ? "private" : "team", text: match[2] } };
 	if ((match = /recall (privately )?"([^"]+)"/i.exec(instruction))) return { name: "memory_recall", args: { scope: match[1] ? "private" : "team", query: match[2] } };
@@ -407,7 +409,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		const asked = messages.findLast((message) => message.role === "toolResult" && textOf(message.content).startsWith("I asked the driver to approve this."));
 		const job = /call run_job with job_id ([\w-]+)/.exec(textOf(asked?.content))?.[1];
 		if (job) return { name: "run_job", args: { job_id: job } };
-		const again = lastCall(messages, ["use_integration", "drive_image_to_shopify", "drive_trash", "drive_share", "move_to_trash", "schedule_routine", "update_routine", "send_later", "approve_routine_script"]);
+		const again = lastCall(messages, ["use_integration", "drive_image_to_shopify", "drive_trash", "drive_share", "move_to_trash", "schedule_routine", "update_routine", "send_later", "approve_routine_script", "send_direct_message"]);
 		if (again) return again;
 	}
 	return undefined;

@@ -442,7 +442,7 @@ func chatManagers(ctx context.Context, q db.Querier, workspaceID id.ID) ([]id.ID
 func requireDmAgentsUsable(ctx context.Context, q db.Querier, conversationID, actorID id.ID) error {
 	var refused db.Flag
 	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM chat_members m WHERE m.conversation_id = $1 "+
-		"AND m.user_id <> $2 AND "+hooks.AgentUnusableSQL("m.user_id", actorID)+")", conversationID,
+		"AND m.user_id <> $2 AND "+hooks.AgentUnusableSQL("m.user_id", hooks.AgentViewer(ctx, actorID))+")", conversationID,
 		actorID).Scan(&refused); err != nil {
 		return err
 	}

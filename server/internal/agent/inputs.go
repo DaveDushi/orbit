@@ -107,6 +107,10 @@ var typedAnswer = func(ctx context.Context, tx *sql.Tx, workspaceID, threadKey, 
 func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 	message := input.Message
 	workspaceID, conversationID := input.WorkspaceID, input.ConversationID
+	// A reply to a direct message the agent sent for a driver goes back to that driver's thread (direct_messages.go).
+	if relayed, err := queueRelay(ctx, tx, input); err != nil || relayed {
+		return err
+	}
 	donna, err := BotUserID(ctx, tx)
 	if err != nil {
 		return err

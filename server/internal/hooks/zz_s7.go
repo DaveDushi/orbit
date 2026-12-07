@@ -45,5 +45,9 @@ var AgentMayUse = func(ctx context.Context, q db.Querier, agentID, userID id.ID)
 // agent::profiles::unusable_agent_sql); "FALSE" without the agent.
 var AgentUnusableSQL = func(userColumn string, viewer id.ID) string { return "FALSE" }
 
+// AgentViewer is whose agent access a DM rule checks for actorID: the driver when an agent's bot user sends a direct
+// message for its driver (agent send_direct_message), else actorID.
+var AgentViewer = func(ctx context.Context, actorID id.ID) id.ID { return actorID }
+
 // A removed member's private agent memory (Rust agent::memory::drop_private) is deleted by workspaces/fork.go
 // forkRemoveMemberInTx (one copy, same SQL), not by a hook.

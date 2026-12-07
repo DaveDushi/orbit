@@ -31,7 +31,7 @@ export const INTEGRATION_TOOL = "use_integration";
  * ./jobs.ts); and those a script cannot stand in for: `view_image` (a script gets only the text of a result, so images
  * would never reach the model), `ask_teammate` (it ends the run with a question), and the skill tools.
  */
-export const MODEL_TOOLS = [FIND_TOOLS_TOOL, CODEMODE_TOOL, "plan_job", "run_job", "view_image", "ask_teammate", "load_skill", "read_skill_file"];
+export const MODEL_TOOLS = [FIND_TOOLS_TOOL, CODEMODE_TOOL, "plan_job", "run_job", "view_image", "ask_teammate", "send_direct_message", "load_skill", "read_skill_file"];
 
 /** The tools a run offers the model among its enabled `tools`, in their order. */
 export function offeredTools<T extends { name: string }>(tools: readonly T[]): T[] {
