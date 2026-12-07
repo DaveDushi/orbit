@@ -749,7 +749,7 @@ follows the "Cutover runbook" below and needs the user's yes.
 
 | Date | Result | Notes |
 |---|---|---|
-| 2026-12-07 | (first run pending: a deploy held the lock) | |
+| 2026-12-07 (by hand, 09:38) | **CLEAN** | go-port `f35c098d5` vs production Rust (after the `b171c16` deploy); config check OK; Go production mode ready; 0 migrations; routes 606 / 3 accepted / 0; sweep 276 GETs all same (2 × "both 500": backups list and workspace logo need S3); integrity job on Go succeeded; upstream newest tag v0.5.1 (no Go release yet). Set-up runs before it: a deploy held the lock (SKIPPED), then fixes for git's ownership check, `bun` on cron's PATH, the disk guard (11 GB once) |
 
 ## Cutover runbook (S10; written by S2c, 2026-12-07)
 
