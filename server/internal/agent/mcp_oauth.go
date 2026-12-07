@@ -78,6 +78,8 @@ type pending struct {
 	Client      registeredClient `json:"client"`
 	MCPURL      string           `json:"mcp_url"`
 	RedirectURI string           `json:"redirect_uri"`
+	// Thread is the agent's sign-in card it started from (signin.go); nil from Settings.
+	Thread *signInThread `json:"thread,omitempty"`
 }
 
 // connection is the sealed connection of an integration.
@@ -591,7 +593,8 @@ func (s *Service) register(ctx context.Context, d *discovery, redirectURI string
 
 // startConnect starts a Connect for the session: discovery, registration, and a single-use state. Returns the
 // authorization URL for the admin's browser, or what went wrong (no secrets in it).
-func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string, sessionID, userID id.ID) (string, error) {
+func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string, sessionID, userID id.ID,
+	thread *signInThread) (string, error) {
 	if s.appKey == nil {
 		return "", errors.New("The server has no ORBIT_APP_KEY, so it cannot keep a sign-in.")
 	}
@@ -611,7 +614,8 @@ func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string
 	if err != nil {
 		return "", err
 	}
-	p := &pending{Verifier: randomToken(), Discovery: *found, Client: *client, MCPURL: mcpURL, RedirectURI: redirectURI}
+	p := &pending{Verifier: randomToken(), Discovery: *found, Client: *client, MCPURL: mcpURL, RedirectURI: redirectURI,
+		Thread: thread}
 	stateValue := randomToken()
 	authorize, err := authorizeURL(p, stateValue)
 	if err != nil {

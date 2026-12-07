@@ -10,6 +10,7 @@ import { chatEnabled } from '@/app/shell/productNavigation'
 import { AuthGate, GuestGate } from '@/features/auth/AuthGate'
 import { AcceptInvitationPage } from '@/features/auth/pages/AcceptInvitationPage'
 import { OAuthConsentPage } from '@/features/auth/pages/OAuthConsentPage'
+import { AgentSignInPage } from '@/features/agentIntegrations/AgentSignInPage'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
 import { RecoveryPage } from '@/features/auth/pages/RecoveryPage'
 import { ConfirmEmailPage } from '@/features/auth/pages/ConfirmEmailPage'
@@ -146,6 +147,8 @@ export default function App() {
         <Route path="privacy" element={<LegalPage page="privacy" />} />
         <Route element={<AuthGate />}>
           <Route path="onboarding" element={<OnboardingPage />} />
+          {/* The agent's sign-in card: a popup (iPhone: the in-app browser) without the app shell. */}
+          <Route path="agent-sign-in" element={<AgentSignInPage />} />
           <Route element={<WorkspaceProvider><Outlet /></WorkspaceProvider>}>
             <Route element={<AppShell />}>
               <Route element={<GuestWorkspaceGate />}>

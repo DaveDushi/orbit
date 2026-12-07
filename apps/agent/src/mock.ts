@@ -318,6 +318,12 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		const again = lastCall(messages, ["sandbox_shell"], (args) => String(args.command).includes(allowedHost));
 		if (again) return again;
 	}
+	// A sign-in from the card: the same call of that service again.
+	const signedIn = /signed in to .*\. Call the ([\w-]+)__ tool/.exec(instruction)?.[1];
+	if (signedIn) {
+		const again = lastCall(messages, ["use_integration"], (args) => String(args.tool).startsWith(`${signedIn}__`));
+		if (again) return again;
+	}
 	if ((code = /\bsandbox(?: for ([\w.,-]+))?:\s*([\s\S]+?)(?:\s+then send ([^\s]+))?$/i.exec(instruction)))
 		return { name: "sandbox_shell", args: { command: code[2].trim(), purpose: "the driver's command", ...(code[1] ? { hosts: code[1].split(",") } : {}), ...(code[3] ? { send_files: [code[3]] } : {}) } };
 	const target = (value: string, kind: "task" | "page" | "drive"): string => (/^(it|that|this)$/i.test(value) ? (lastId(messages, kind) ?? fromPage(kind)) : value) ?? value;

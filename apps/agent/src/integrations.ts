@@ -147,9 +147,55 @@ export async function askForApproval(
 	};
 }
 
+/** Orbit's answer when the service's sign-in is missing or ended (a refresh was tried first). */
+export type SignInRequired = { status: "sign_in_required"; integration_id: string; integration: string; can_sign_in: boolean; detail: string };
+
+/** The sign-in card's nonce: the apps show its Sign in button by it (`@orbit/api/agentSignIn`), for the run's input. */
+export function signInNonce(integrationId: string, runId: string | null | undefined): string {
+	return `signin:${integrationId}:${(runId ?? "run").slice(-12)}`.slice(0, 64);
+}
+
+/** The card's text: it starts with the driver's mention, which the apps and Orbit read as the one who may sign in. */
+export function signInQuestion(driverId: string, answer: SignInRequired): string {
+	const name = answer.integration.replaceAll("*", "\\*");
+	return answer.can_sign_in
+		? `<@${driverId}> To go on, sign in to **${name}**. Use **Sign in** below; I go on by myself after that.`
+		: `<@${driverId}> **${name}** needs a sign-in, and only a workspace owner or admin can connect it (Settings → Agentic → Workspace). Ask one of them, then ask me again.`;
+}
+
+/**
+ * The service needs a sign-in: post the card for the driver and end the run. An owner or admin gets the Sign in button,
+ * and Orbit starts their run again after it; a member is told to ask one. Never call the service again in this run.
+ */
+export async function askForSignIn(api: ToolExecutionApi, context: Context, orbit: OrbitClient, state: ThreadState, answer: SignInRequired): Promise<ToolExecutionResult> {
+	const driverId = state.driverId as string;
+	await orbit.postMessage({
+		workspaceId: state.workspaceId,
+		conversationId: state.conversationId,
+		rootMessageId: state.rootMessageId,
+		body: signInQuestion(driverId, answer),
+		nonce: signInNonce(answer.integration_id, state.run?.inputId),
+		agentUserId: state.agentUserId ?? null,
+	});
+	if (answer.can_sign_in) {
+		await api.commit(async (tx) => {
+			(await tx.doc(ThreadDoc, api.conversationId)).waitingFor = driverId;
+		}, context);
+	}
+	const text = answer.can_sign_in
+		? `${answer.detail} I posted a Sign in button for the driver. Stop now and wait: do not call this or any other ${answer.integration} tool again in this run, and do not retry. When they signed in, Orbit tells you, and you call it again.`
+		: `${answer.detail} Only a workspace owner or admin can sign in, and I told the driver. Stop now: do not call ${answer.integration} tools again in this run, and do not retry.`;
+	return {
+		output: [{ type: "text", text }],
+		control: { terminate: true },
+		...(inJob(api.conversationId) ? { isError: true } : {}),
+	};
+}
+
 type Answer =
 	| { status: "ok"; result?: { content?: McpContent[]; structuredContent?: unknown; isError?: boolean }; response?: { status: number; body: unknown; truncated: boolean; content_type?: string | null } }
 	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
+	| SignInRequired
 	| { status: "refused" | "failed"; detail: string };
 
 /** The one tool for every integration; `asDriver` and the client come from the Orbit tools. */
@@ -185,6 +231,8 @@ export function integrationTool(asDriver: Driver, orbit: () => OrbitClient, untr
 					}
 					case "approval_required":
 						return askForApproval(api, context, orbit(), state, { ...answer, action: splitAction(answer.action).summary, details: splitAction(answer.action).details }, "to run this outside Orbit", "call use_integration again with exactly the same tool and arguments");
+					case "sign_in_required":
+						return askForSignIn(api, context, orbit(), state, answer);
 					default:
 						return { output: [{ type: "text", text: `${answer.status === "refused" ? "Refused" : "Failed"}: ${answer.detail}` }], isError: true };
 				}

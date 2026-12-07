@@ -745,6 +745,76 @@ test("integrations: a write waits for the driver's yes and then runs the same ca
 	}
 });
 
+/** An MCP service whose sign-in ended: every call asks for a sign-in until `signedIn`. */
+class SignInOrbit extends FakeOrbit {
+	readonly toolCalls: unknown[] = [];
+	signedIn = false;
+	canSignIn = true;
+
+	async route(method: string, url: string, headers: Record<string, unknown>, body: any): Promise<[number, unknown]> {
+		const path = url.split("?")[0];
+		if (path === `/api/v1/workspaces/${WS}/agent-tools`) {
+			return [200, { tools: [{ name: "crm__whoami", integration: "CRM", description: "Who signed in.", input_schema: { type: "object" }, approval: "never" }] }];
+		}
+		if (path === `/api/v1/workspaces/${WS}/agent-tools/call`) {
+			this.toolCalls.push(body.arguments);
+			if (!this.signedIn) return [200, { status: "sign_in_required", integration_id: "int-1", integration: "CRM", can_sign_in: this.canSignIn, detail: "The sign-in to CRM is missing or has ended." }];
+			return [200, { status: "ok", result: { content: [{ type: "text", text: "you are Ann" }] } }];
+		}
+		return super.route(method, url, headers, body);
+	}
+}
+
+test("integrations: a missing sign-in posts the card for the driver, waits, and the same call runs after the sign-in", async () => {
+	const orbit = new SignInOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const thread = id();
+		const ask = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> use crm__whoami with {"who": "me"}` });
+		const card = () => [...orbit.messages.entries()].find(([nonce]) => nonce.startsWith("signin:int-1:"));
+		await until("the sign-in card", () => card() !== undefined);
+		assert.equal(card()![1].body, `<@${ANN}> To go on, sign in to **CRM**. Use **Sign in** below; I go on by myself after that.`);
+		await until("waiting for Ann", () => orbit.threads.get(thread)?.status === "waiting" && orbit.threads.get(thread)?.waiting_for_user_id === ANN);
+		// The model stopped: one call, no retry loop.
+		assert.equal(orbit.toolCalls.length, 1);
+		assert.match(progressOf(orbit, ask), /Waiting for an answer from <@/);
+
+		// Orbit queues the driver's sign-in as an action: the same call runs again.
+		orbit.signedIn = true;
+		const signedIn = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "action", body: "", action: { type: "sign_in", integration: "CRM", slug: "crm" } });
+		await until("the call again", () => progressOf(orbit, signedIn).startsWith("Done (use_integration)"));
+		assert.deepEqual(orbit.toolCalls, [{ who: "me" }, { who: "me" }]);
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
+test("integrations: a member without the right to sign in is told to ask an admin, and the run does not wait", async () => {
+	const orbit = new SignInOrbit();
+	orbit.canSignIn = false;
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const thread = id();
+		orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> use crm__whoami` });
+		await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
+		const card = [...orbit.messages.entries()].find(([nonce]) => nonce.startsWith("signin:int-1:"));
+		assert.match(card![1].body, /only a workspace owner or admin can connect it/);
+		assert.equal(orbit.toolCalls.length, 1);
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
 test("approvals in a script: a write that asks stops the script there, later calls are refused, and the run waits", async () => {
 	const orbit = new IntegrationOrbit();
 	current = orbit;

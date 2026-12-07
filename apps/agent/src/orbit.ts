@@ -149,7 +149,11 @@ export type CardAction =
 			readonly card?: { readonly message_id: string; readonly title: string };
 	  }
 	| EgressAnswer
-	| EgressWaiting;
+	| EgressWaiting
+	| SignedIn;
+
+/** The driver signed in to a connected service from the agent's sign-in card (`askForSignIn`); Orbit queued it. */
+export type SignedIn = { readonly type: "sign_in"; readonly integration: string; readonly slug: string };
 
 /** A person's answer to the sandbox's internet access card (`agent-sandbox.ts`); Orbit queues it for the driver. */
 export type EgressAnswer = {

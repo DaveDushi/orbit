@@ -1,6 +1,7 @@
 import { Fragment, useContext, useState, type ReactNode } from 'react'
 import { approvalQuestion } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
+import { signInCard } from '@orbit/api/agentSignIn'
 import { Attachments } from '@/components/common/Attachments'
 import { Button } from '@/components/ui/button'
 import { CustomEmojiContext } from '@/lib/customEmojiContext'
@@ -16,6 +17,7 @@ import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
 import { LinkEmbed } from './LinkEmbed'
 import { McpAppCard } from './McpAppCard'
+import { SignInCard } from './SignInCard'
 import { MessageBlocks } from './MessageBlocks'
 import { extractLinkUrls, isJumboEmoji, isLongMessage, standaloneLinkUrls } from './messageText'
 import { useChatPeople } from './people'
@@ -73,6 +75,7 @@ export function MessageBody({ message }: { message: Message }) {
   }
   const card = agentCardOf(message.blocks)
   const question = approvalQuestion(message.nonce, message.body)
+  const signIn = signInCard(message.nonce, message.body)
   const apps = message.blocks?.flatMap((block) => (block.type === 'mcp_app' ? [block] : [])) ?? []
 
   // An MCP App's card names its app and integration itself: its text is for previews, search and the iPhone app.
@@ -160,6 +163,7 @@ export function MessageBody({ message }: { message: Message }) {
       ))}
       {isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversationId} messageId={message.id} /> : null}
       {question ? <ApprovalCard message={message} question={question} /> : null}
+      {signIn ? <SignInCard message={message} card={signIn} /> : null}
       <Attachments attachments={message.attachments} hasTextContent={text !== ''} previews />
       {apps.length > 0 ? null : <LinkCards body={linkBody} />}
     </div>
