@@ -23,7 +23,16 @@ type SearchInput struct {
 	AuthorID *id.ID
 	// Only messages with a file.
 	HasFile bool
-	// The cursor of the page before: messages older than it.
+	// Fork: only messages that mention the caller: <@caller>, or @channel/@here in a conversation the caller is a
+	// member of.
+	MentionsMe bool
+	// Fork: only messages with an http:// or https:// link in the text.
+	HasLink bool
+	// Fork: only thread replies.
+	ThreadsOnly bool
+	// Fork: oldest message first instead of newest.
+	OldestFirst bool
+	// The cursor of the page before: messages after it in the chosen order.
 	Cursor *id.ID
 	// Fork: an external agent's card as an SQL condition on the conversation alias c
 	// (apitokens.AgentLimits.ConversationSQL("c"): parsed IDs only); empty for everyone else.
@@ -69,7 +78,8 @@ func (s *Store) SearchMessages(ctx context.Context, workspaceID, actorID id.ID, 
 	} else {
 		expression, searchable = ftsQuery(input.Query)
 	}
-	filtered := input.ConversationID != nil || input.AuthorID != nil || input.HasFile
+	filtered := input.ConversationID != nil || input.AuthorID != nil || input.HasFile || input.MentionsMe ||
+		input.HasLink || input.ThreadsOnly
 	if !searchable && !filtered {
 		return SearchPage{Items: []SearchHitRecord{}}, nil
 	}
@@ -118,18 +128,36 @@ func (s *Store) SearchMessages(ctx context.Context, workspaceID, actorID id.ID, 
 	if input.HasFile {
 		sql.WriteString(" AND EXISTS (SELECT 1 FROM chat_message_files WHERE message_id = m.id)")
 	}
+	if input.MentionsMe { // Fork: the filters of the web app's search.
+		sql.WriteString(" AND (EXISTS (SELECT 1 FROM chat_message_mentions mention " +
+			"WHERE mention.message_id = m.id AND mention.user_id = $2) " +
+			"OR ((m.mention_channel <> 0 OR m.mention_here <> 0) AND EXISTS (SELECT 1 " +
+			"FROM chat_members WHERE chat_members.conversation_id = c.id " +
+			"AND chat_members.user_id = $2)))")
+	}
+	if input.HasLink {
+		// The links the web app turns into anchors (messageText.ts).
+		sql.WriteString(" AND (lower(m.body) LIKE '%http://%' OR lower(m.body) LIKE '%https://%')")
+	}
+	if input.ThreadsOnly {
+		sql.WriteString(" AND m.thread_root_id IS NOT NULL")
+	}
 	if input.AgentSQL != "" {
 		sql.WriteString(" AND " + input.AgentSQL) // Fork: the agent's card (search.rs).
 	}
+	direction, after := "DESC", "<"
+	if input.OldestFirst { // Fork: oldest first.
+		direction, after = "ASC", ">"
+	}
 	if input.Cursor != nil {
-		sql.WriteString(" AND m.id < " + param())
+		sql.WriteString(" AND m.id " + after + " " + param())
 	}
 	// row_id grows with the message id, and the index gives its matches in that order.
 	limit := param()
 	if searchable {
-		sql.WriteString(" ORDER BY chat_search.rowid DESC LIMIT " + limit)
+		sql.WriteString(" ORDER BY chat_search.rowid " + direction + " LIMIT " + limit)
 	} else {
-		sql.WriteString(" ORDER BY m.id DESC LIMIT " + limit)
+		sql.WriteString(" ORDER BY m.id " + direction + " LIMIT " + limit)
 	}
 	args := []any{workspaceID, actorID}
 	if searchable {

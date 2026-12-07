@@ -4,6 +4,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 
 	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/httpx"
@@ -321,8 +322,29 @@ type searchQuery struct {
 	AuthorID *string `json:"author_id"`
 	// Only messages with a file.
 	HasFile bool `json:"has_file" default:""`
+	// Fork: only messages that mention the caller (also @channel and @here where the caller is a member).
+	MentionsMe bool `json:"mentions_me" default:""`
+	// Fork: only messages with an http(s):// link.
+	HasLink bool `json:"has_link" default:""`
+	// Fork: only thread replies.
+	ThreadsOnly bool `json:"threads_only" default:""`
+	// Fork: newest (the default) or oldest first.
+	Sort searchSort `json:"sort" default:""`
 	// The cursor of the page before.
 	Cursor *string `json:"cursor"`
+}
+
+// searchSort is newest or oldest; any other value is an invalid query (Fork, Rust SearchSort). A struct, so the
+// query decoder uses UnmarshalText.
+type searchSort struct{ oldest bool }
+
+func (s *searchSort) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "newest", "oldest":
+		s.oldest = string(text) == "oldest"
+		return nil
+	}
+	return errors.New("sort is newest or oldest")
 }
 
 // search is the messages in the conversations the caller can read, newest first, 20 for each page.
@@ -335,7 +357,8 @@ func (h *routes) search(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	input := SearchInput{Query: query.Query, HasFile: query.HasFile}
+	input := SearchInput{Query: query.Query, HasFile: query.HasFile, MentionsMe: query.MentionsMe,
+		HasLink: query.HasLink, ThreadsOnly: query.ThreadsOnly, OldestFirst: query.Sort.oldest}
 	if input.ConversationID, err = optionalBodyID(query.ConversationID, "conversation_id"); err != nil {
 		return err
 	}
