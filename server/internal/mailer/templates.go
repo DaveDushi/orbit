@@ -12,22 +12,25 @@ import (
 // Invitation: the subject is fixed and the body names only the workspace and, for a guest, its channels,
 // cleaned up: the names come from users, and a name must not make the email say something Orbit does not.
 func Invitation(to, workspace string, channels []string, url string) OutgoingEmail {
-	var invited string
-	if len(channels) == 0 {
-		invited = "to join the workspace " + quotedName(workspace)
-	} else {
-		names := make([]string, len(channels))
-		for i, name := range channels {
-			names[i] = quotedName(name)
-		}
-		invited = fmt.Sprintf("as a guest to the channels %s of the workspace %s", strings.Join(names, ", "), quotedName(workspace))
-	}
+	invited := invitedText(workspace, channels) // Fork (S6b): shared with InvitationWithLogo
 	return OutgoingEmail{
 		To:      to,
 		Subject: "You have been invited to Orbit",
 		Body: fmt.Sprintf("You have been invited %s on Orbit.\n\nAccept the invitation:\n%s\n\n"+
 			"The link expires in 7 days. If you did not expect this invitation, ignore this email.\n", invited, url),
 	}
+}
+
+// invitedText is how the invitation names the workspace and, for a guest, its channels.
+func invitedText(workspace string, channels []string) string {
+	if len(channels) == 0 {
+		return "to join the workspace " + quotedName(workspace)
+	}
+	names := make([]string, len(channels))
+	for i, name := range channels {
+		names[i] = quotedName(name)
+	}
+	return fmt.Sprintf("as a guest to the channels %s of the workspace %s", strings.Join(names, ", "), quotedName(workspace))
 }
 
 func quotedName(name string) string { return quoted(name, 60) }

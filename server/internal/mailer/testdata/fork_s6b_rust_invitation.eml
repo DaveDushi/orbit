@@ -1,0 +1,47 @@
+From: "Orbit Dev" <orbit@example.test>
+To: guest@example.test
+Subject: You have been invited to Orbit
+MIME-Version: 1.0
+Date: Mon, 07 Dec 2026 00:04:14 +0000
+Content-Type: multipart/alternative;
+ boundary="P668klwIUgOqUzhSVo1QBdDXRTXbnOc0icpFFtjI"
+
+--P668klwIUgOqUzhSVo1QBdDXRTXbnOc0icpFFtjI
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+You have been invited to join the workspace "Orbit Development" on Orbit.
+
+Accept the invitation:
+http://127.0.0.1:4780/accept-invitation?token=3DY1-cpG-1ZJTr9O-0kGpHx3kTn4-=
+iYiEnLk8uVnqRJjI
+
+The link expires in 7 days. If you did not expect this invitation, ignore t=
+his email.
+
+--P668klwIUgOqUzhSVo1QBdDXRTXbnOc0icpFFtjI
+Content-Type: multipart/related;
+ boundary="8daXB4XnuHFE6sHC3uJYqSIARigdy0hYzmLVtgmE"
+
+--8daXB4XnuHFE6sHC3uJYqSIARigdy0hYzmLVtgmE
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html><html><body style=3D"font-family:system-ui,sans-serif;font-s=
+ize:15px;line-height:1.5"><p><img src=3D"cid:logo" alt=3D"" width=3D"48" he=
+ight=3D"48" style=3D"border-radius:10px"></p><p>You have been invited to jo=
+in the workspace &quot;Orbit Development&quot; on Orbit.</p><p><a href=3D"h=
+ttp://127.0.0.1:4780/accept-invitation?token=3DY1-cpG-1ZJTr9O-0kGpHx3kTn4-i=
+YiEnLk8uVnqRJjI">Accept the invitation</a></p><p>The link expires in 7 days=
+. If you did not expect this invitation, ignore this email.</p></body></htm=
+l>
+--8daXB4XnuHFE6sHC3uJYqSIARigdy0hYzmLVtgmE
+Content-ID: <logo>
+Content-Disposition: inline
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x
+0F8jngAAAABJRU5ErkJggg==
+--8daXB4XnuHFE6sHC3uJYqSIARigdy0hYzmLVtgmE--
+--P668klwIUgOqUzhSVo1QBdDXRTXbnOc0icpFFtjI--
