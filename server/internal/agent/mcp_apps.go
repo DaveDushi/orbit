@@ -4,7 +4,7 @@ package agent
 // server links a tool to a ui:// HTML resource, and the host shows it with the tool's result. Here the host is chat:
 // when the team agent calls such a tool, Orbit reads the resource, checks and stores it, and posts an `mcp_app` block
 // in the run's thread as the agent. The web app frames it and speaks the spec's JSON-RPC with it over postMessage
-// (apps/web/src/features/chat/lib/mcpAppBridge.ts).
+// (packages/api/src/mcpAppBridge.ts).
 //
 //   - GET /api/v1/workspaces/{id}/mcp-apps/{view}: the view (tool, input, result, permissions).
 //   - GET …/mcp-apps/{view}/frame: the app's HTML with its own CSP. The CSP ends in `sandbox allow-scripts`, so the

@@ -637,7 +637,7 @@ MCP Apps **2026-01-26** (stable;
 [SEP-1865](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp),
 [ext-apps](https://github.com/modelcontextprotocol/ext-apps)). Code: `server/internal/agent/mcp_apps.go` (+ hooks in
 `integrations.go`, `outbound.go`, `scope.go`), `server/internal/chat/fork_mcp_app.go` (block, `CanReadMessage`),
-`apps/web/src/features/chat/lib/mcpAppBridge.ts`, `apps/web/src/features/chat/components/messages/McpAppCard.tsx`,
+`packages/api/src/mcpAppBridge.ts`, `apps/web/src/features/chat/components/messages/McpAppCard.tsx`,
 migration `20261207082007_agent_mcp_apps`, demo `scripts/mcp-apps-demo/`.
 
 ```
@@ -661,8 +661,19 @@ app ⇄ host: JSON-RPC over postMessage (mcpAppBridge) ── tools/call ──�
   cannot mention or link), block `{"type":"mcp_app","view_id":…,"title":…}`. At most 5 apps per thread in 10 minutes.
   Any failure is logged and costs only the app, never the result.
 - **Block.** `mcp_app` is a `MessageBlock`; webhooks and the sidecar cannot post it (`POSTABLE_TYPES`,
-  `parse_agent_blocks`). Web shows it under the text; mobile shows "This app opens in Orbit on the web or the desktop
-  app" (the frame needs the cookie; a WebView with a bearer token is open work).
+  `parse_agent_blocks`). Web shows it under the text; the iPhone app too (below).
+- **iPhone (2026-12-07, build 26).** `apps/mobile/src/components/chat/McpAppCard.tsx` loads the same `…/frame` URL
+  in a `react-native-webview` (native module, added with `expo install`): the bearer token goes only in that request's
+  header (never in the page), the data store is private (`incognito`, no cache), the document is the top page with the
+  same CSP (`sandbox allow-scripts`: opaque origin). The bridge is the shared `packages/api/src/mcpAppBridge.ts`; the
+  rules are in `apps/mobile/src/data/mcp-app-webview.ts`: the page loads the frame URL once and never navigates
+  (reload, links, `window.open` refused; `originWhitelist ['*']`, as the library's default hands other schemes to the
+  system), frames inside the app load https/`about:` only; a page message counts only when WebKit says the app's
+  document sent it (its URL is the frame URL), at most 256 KiB. As the top page, the app's `window.parent` is itself:
+  `PAGE_SCRIPT` (injected before the app's scripts) takes the page's own messages away from its listeners and gives
+  them to the native side, and gives the host's messages back with `source = window`. Writes ask in a native dialog
+  ("Allow once" off for 0.6 s). Android and load errors show the note with **Open in browser**. Checked with the demo's
+  plain and SDK apps as a top page with the frame CSP in Chromium (headless WebKit lacks system libraries here).
 - **Who.** Every route needs a person's session (agent sessions: `scope::DENIED` has `mcp-apps`, and the handler
   refuses them), a membership that is not a guest, and `Store.CanReadMessage` on the view's message (not
   deleted, a conversation the caller reads). Anything else is the same 404 as an unknown view.
