@@ -299,6 +299,82 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 7, 2026 upgrade: Go cutover: production runs the Go server (go-port S10), plus picture viewer arrow keys (no migration, no env change)
+
+`main` from `78132b56` (production `b171c16f` + its record; tag `pre-go-cutover`) to `6cddef70`. User decision 2026-12-07 in
+Orbit ("switch asap and worst case we roll back"); gate: soak run on a production copy CLEAN
+(`/root/ops/go-port/soak/results/2026-12-07.md`); coordinator Jean a249c63d. Merges (no conflicts): `image-viewer-arrow-keys`
+(`7349c51d`, web + mobile only: Left/Right, Previous/Next and swipe go through a conversation's pictures, "3 / 12") `--no-ff`
+as `da21b269`; `go-port` (`bb138140` = `f35c098d` + the first soak result line) `--no-ff` as `34351bab`; cutover commit
+`6cddef70`: `git mv -f Dockerfile.go Dockerfile` (the Rust Dockerfile is gone; the Rust sources stay one week for a Rust
+rebuild) + What's new 2026-12-07 (picture viewer; the 2026-11-21 entry drops out). The server is now the Go binary
+(`server/cmd/orbit`, web embedded); same schema, same env file, same systemd units, same `/orbit` path in the image.
+
+Checks on the merged main: `go build ./server/...`, `go vet` clean, `gofmt -l server` empty; `go test ./server/...`
+SQLite 82 packages ok / 0 failed, Postgres (dev 15432) 82 ok / 0 failed (0 `orbit_t_*` left). Web `tsc -b` clean; web tests
+1863 pass / 1 fail (`TaskTextFields.test.tsx` "GitHub issue title is read-only" timed out under load; alone 6/6 pass; the
+known 2 TaskList failures passed this time). Mobile `tsc` clean, 416 pass / 0 fail. `apps/agent` typecheck clean, 171 tests:
+131 pass / 0 fail / 40 skipped (as S9). Harness `diffh routes`, Rust `orbit-b171c16` vs the image's Go `/orbit`, one fresh
+Rust-made DB, `unshare -n`: 609 probed, 606 same, 3 differ (the accepted plain-text file routes), 0 not ported; Go 149
+migrations = Rust's. Logs: `/root/ops/go-cutover/`.
+
+Deploy id `20261207T105400Z-96721` (keep-alive loop). `orbit:6cddef7` (image id
+`sha256:c49503b6b167bc57d5871ea4435b82eb35cc6e2317400aa973700462353fe907`, label = the full commit): **2 min 34 s** (web
+130 s), **191 MB** (Rust 298 MB). `deploy/smoke.sh` PASS. `/orbit egress-proxy --help` from the image works. Hot dry run on
+a production copy inside `unshare -n` (Go, production env): config valid, applied 0 migrations, schema unchanged
+(20261206185312, 149), quick_check ok.
+
+Switch (`/root/ops/go-cutover/switch.sh 6cddef7`): stop 11:24:34 UTC (the Rust stop waited 30 s: "background services did
+not drain within 30 seconds"); snapshot `01a25040-0bdf-7601-b081-19a7372343a7` with `/usr/local/bin/orbit-b171c16`, verified,
+`backup-rehearsal.sh` passed; plain copy `/var/backups/orbit/pre-migration/orbit-before-go-6cddef7.sqlite` (quick_check ok);
+sidecar data `/var/backups/orbit-agent/orbit-agent-before-6cddef7.tgz`, code `/opt/orbit-agent.before-6cddef7`, new `src`
+(What's new; package files unchanged; the 2026-12-06 app-host line was missing in the installed copy, now there); stopped dry
+run 0 migrations; Go `config check` passed; ready 11:25:38 (**64 s down**). Sandbox egress proxy: the Go binary, restarted,
+active. `/usr/local/bin/orbit-b171c16` (Rust) kept. `vm-health.conf`: `PROD_TAG=6cddef7`, `ROLLBACK_TAG=b171c16`,
+`ROLLBACK_BACKUP=01a25040-…`.
+
+Verified: `orbit`, `orbit-agent`, sandbox egress, `jean-bridge` active, 0 restarts; `/orbit-build.json` revision
+`6cddef70…` = `main`; installed binary = proxy copy = the image's `/orbit`; schema 20261206185312 (149). Journal: `iPhone push
+(APNs) is on`, `orbit listening`, 0 warnings. Admin → Storage (now with network, real R2): `checking` false, `files_to_move` 0,
+`move_error` null; Wellrox's own bucket `wellrox-files` the same; journal has no S3/bucket line. **Signed in as David Dusi**
+(temporary session row live, socat TLS hop, read-only `ui-check.ts`, every API write aborted (1 blocked: page visit)): home,
+`auth/me` 200, a channel with pictures: viewer "19 / 19", ArrowLeft → "18 / 19", picture loaded; a doc, a task (GEN-34), a
+Drive folder, Settings → Agentic, Settings → API & MCP render; their GETs 200; 0 API 5xx; logout 204, session revoked, token,
+pem and socat removed. Screenshots: `/root/.local/share/com.jean.desktop/pasted-images/go-cutover/`. Donna sidecar: `/health`
+200 (`sandbox: true`), its long poll of `/api/internal/agent/inputs` renews (new connection to :8000), 0 error lines.
+`jean-bridge`: 3 `orbit wait failed` lines only inside the down window (11:25:04–11:25:34), none after; new connection to
+:8080. App host `https://orbit-app.easytomanage.com/health/ready` 200; native `POST /api/v1/auth/login` (fake email, wrong
+password) 401 `invalid_credentials`; OIDC discovery on the app host 200, issuer `https://orbit.easytomanage.com`; on
+orbit-hooks 404 from the gateway's allow list (not passed to Orbit, as before; Go itself answers 200 with the same issuer);
+orbit-hooks `/.well-known/oauth-authorization-server` 200, `POST /mcp` without a token 401; `/api/v1/push/badge` without auth
+401 (app host and local). `vm-health`: nginx WARN = 22 "Connection refused" lines in the switch window, 0 5xx; known
+`r2-backup` FAIL; `script-login` = temporary deploy sessions (revoked); `git-owner` (chowned after).
+
+Watch 11:25:38–11:44 UTC (18 min, one sample a minute, `watch.sh` → `watch.log`): 0 restarts, all 4 services active;
+orbit memory (cgroup) 40–65 MiB, RSS 92–117 MiB (Rust before: cgroup 216 MiB after 3 h, RSS 73 MiB); CPU 33 s in 18 min
+(~1.8 s/min incl. start; Rust ~1.3 s/min); 0 new nginx error lines; jobs since the switch: `file.preview.backfill`,
+`drive.maintenance` succeeded, 0 failed/dead; 7 schedule kinds as before. Journal: 0 ERROR; 6 WARN = `GET /api/v1/image`
+502 (external preview picture unavailable; Rust gave 23 of the same in its last 3 h): not a regression. Note: Orbit logs
+JSON, so `journalctl -p warning` shows 0: count `"level":"WARN"` lines instead. APNs pushes sent ("APNs took the iPhone
+push", 5). `jean-bridge` delivered a real DM to the coordinator at 11:41 (status running → idle), no error after the window.
+Sidecar 0 error lines. Result: **no rollback**. After the watch: `backup.scheduled` on Go 12:08:41 succeeded (1 attempt): it
+listed the R2 bucket and made no snapshot (daily schedule, last snapshot 11:25 = the switch's); `GET /api/v1/admin/backups`
+(second temporary session, logout 204) 200, 16 snapshots, all `location: s3`. notion.cleanup succeeded. Not seen yet: the
+first snapshot Go writes (due ~2026-12-08 11:25) and the weekly integrity check on production (14:08 today; the S4c FTS fix).
+
+Rollback to Rust `b171c16` (no schema step: Go applied no migration; data written by Go stays valid):
+
+```sh
+sudo bash /root/ops/go-cutover/rollback.sh 6cddef7
+# = stop orbit-agent orbit; delete queued/running jobs of kinds Rust does not know (Rust's 16 kinds); install the b171c16
+#   binary and its proxy copy; sidecar src from /opt/orbit-agent.before-6cddef7; start orbit, orbit-agent; restart
+#   orbit-sandbox-egress; vm-health.conf.before-6cddef7 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-b171c16 /usr/local/bin/orbit
+# Only for a data problem (work after 11:24 UTC is lost), Orbit stopped: copy
+#   /var/backups/orbit/pre-migration/orbit-before-go-6cddef7.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode as
+#   before; remove -wal and -shm), then the rollback above. Keep orbit-b171c16 and orbit:b171c16 until 2026-12-14.
+```
+
 ### December 7, 2026 upgrade: Slack-style webhook lone-mark fix (upstream ef3cbaad port), code only (no migration, no env change)
 
 `main` from `2b47a781` (production `b1933fe8` + its record commit) to `b171c16f` (standing approval of 2026-12-04; user approved

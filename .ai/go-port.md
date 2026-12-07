@@ -70,7 +70,7 @@ git diff 2de83b163 upstream/main -- server go.mod go.sum apps/web/embed.go apps/
 | S7 | Donna core (F1), sandbox/egress (F2), routines (F4) | 9–12 | **done** (S7c merged 2026-12-07) |
 | S8 | External agents (F3) + fork MCP `tools.json` (switched to the fork's list) | 2 | **done** (S8c merged, round 3) |
 | S9 | Tests: harness Rust fork vs Go fork, `routes`, MCP sweep, `apps/agent` tests against Go, web e2e, iPhone on a test instance, Jean bridge live check | 4–5 | **done** 2026-12-07 (see "Merge of S7c and S9 end-to-end") |
-| S10 | Soak 1 week on nightly prod copies, then cutover (`Dockerfile.go` → `Dockerfile`, remove Rust) | 1 week + 2 | open |
+| S10 | Soak 1 week on nightly prod copies, then cutover (`Dockerfile.go` → `Dockerfile`, remove Rust) | 1 week + 2 | **done 2026-12-07**: user chose to switch at once after the first CLEAN soak; production runs Go `6cddef70` since 11:25:38 UTC (see "Cutover (S10)"); Rust sources removed after 2026-12-14 |
 
 ## Fork-only features (study §2) and target Go packages
 
@@ -818,7 +818,8 @@ http://127.0.0.1:8000/health/ready`; `systemctl start orbit-agent`; egress proxy
 - Signed-in web check as in "Signed-in check on production" (temporary session row, logout after).
 
 **6. First hour — watch**
-- `journalctl -u orbit -p warning --since <switch>`: count and new messages; `slow write transaction` lines.
+- `journalctl -u orbit --since <switch> -o cat | grep -E '"level":"(WARN|ERROR)"'`: count and new messages (Orbit logs
+  JSON without a journald priority: `-p warning` shows nothing); `slow write transaction` lines.
 - Memory: `systemctl show -p MemoryCurrent orbit` (Rust ~100 MB idle; Go 96 MB RSS on a production copy).
 - nginx 5xx (`/var/log/nginx/error.log`), `vm-health`.
 - Jobs: `select kind, state, count(*) from jobs where updated_at > <switch ms> group by 1,2` — no new `failed` or `dead`;
@@ -834,6 +835,27 @@ Before: `select distinct kind from jobs where state in ('queued','running')` mus
 also keeps the `files_s3_*` bucket record, which Rust ignores). Only for a data problem, the plain copy of step 3.
 Keep the Rust binary and `orbit:<rust sha>` for one week (`orbit-deploy cleanup` keeps the rollback copy named in the
 first `install -m 755 …` line of `DEPLOYMENT.local.md`).
+
+## Cutover (S10, done 2026-12-07)
+
+User decision 2026-12-07 in Orbit: "switch asap and worst case we roll back if we see it's not working out" (after the first
+CLEAN soak; the 1-week soak and the 2026-12-20 checkpoint were dropped). `go-port` (`bb1381404`) merged into `main` as
+`34351baba` (no conflicts; `image-viewer-arrow-keys` first as `da21b2697`); cutover commit `6cddef70e` (`Dockerfile.go` →
+`Dockerfile`). Image `orbit:6cddef7` 2 min 34 s, 191 MB. Production switched 11:24:34–11:25:38 UTC (64 s down), 0 migrations,
+env file unchanged, sandbox egress proxy on the Go binary. Checks, 15-minute watch and rollback: `DEPLOYMENT.local.md`
+("Go cutover"), logs and scripts `/root/ops/go-cutover/` (`switch.sh`, `rollback.sh`, `dryrun.sh`, `routes.sh`, `ui-check.ts`).
+
+Rollback = `sudo bash /root/ops/go-cutover/rollback.sh 6cddef7` (Rust `orbit-b171c16`, no schema step). Keep
+`/usr/local/bin/orbit-b171c16` and `orbit:b171c16` until 2026-12-14.
+
+Open after the cutover:
+- From 2026-12-14 (one week, no rollback needed): remove the Rust server (`apps/server/src`, `crates/`, Cargo files) in one
+  commit; keep `apps/server/migrations/` (Go embeds it). Then `apps/agent/test/profiles.test.ts` must read
+  `server/internal/agent/profiles_core.go` instead of `apps/server/src/agent/profiles.rs`; CI jobs that build Rust go too.
+- The nightly soak (`/etc/cron.d/go-port-soak`) now compares Go (`go-port` head) with production's `/usr/local/bin/orbit`,
+  which is Go: it no longer tests anything new. Turn it off (owner: coordinator).
+- `go-port` is done: new server work goes on `main` (Go). `scripts/go-port-ledger` and rule 3 ("port every Rust commit")
+  end with the Rust removal.
 
 ## S0 schema bridge (from branch `go-schema-bridge`, 50980a4aa)
 
