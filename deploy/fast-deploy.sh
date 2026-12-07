@@ -467,11 +467,12 @@ open(path, "w").write(text.replace(marker, marker + rec, 1))
 PY
 git add DEPLOYMENT.local.md
 git commit -q -m "docs: record fast deploy $NEW (production $NEW)"
-find "$R/.git" "$R/DEPLOYMENT.local.md" -user root -exec chown exedev:exedev {} + 2>/dev/null || true
 git diff origin/main..main >"$W/outgoing.diff"
 python3 "$HERE/fast-deploy-secrets.py" "$W/outgoing.diff" || fail "a secret value is in the outgoing diff: not pushed"
 gitleaks git --no-banner --redact --log-opts="origin/main..main" "$R" >"$W/gitleaks.log" 2>&1 || fail "gitleaks found leaks ($W/gitleaks.log): not pushed"
 if ((PUSH)); then git push -q origin main; say "pushed origin main"; else say "push skipped (--no-push)"; fi
+# Last: every git command above can rewrite files under .git as root (vm-health git-owner check).
+find "$R/.git" "$R/DEPLOYMENT.local.md" -user root -exec chown exedev:exedev {} + 2>/dev/null || true
 step_done
 
 say "" "DEPLOYED $NEW: down ${DOWN}s. Rollback: sudo $OPS/fast-deploy.sh --rollback $OLD"
