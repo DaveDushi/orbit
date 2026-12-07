@@ -209,13 +209,17 @@ func TestExportsAreForOwnersAndAdminsAndOnlyTheRequesterSeesThem(t *testing.T) {
 		}
 
 		created := f.json(f.owner, "POST", f.path("/exports"), "", 202)
-		if created["status"] != "queued" || created["mode"] != "full" || created["size_bytes"] != nil ||
+		if created["status"] != "queued" || created["mode"] != nil || created["size_bytes"] != nil ||
 			created["requested_by_name"] == nil {
 			t.Fatalf("created: %v", created)
 		}
 		owners := created["id"].(string)
 		if problem := f.json(f.owner, "POST", f.path("/exports"), "", 409); problem["code"] != "export_in_progress" {
 			t.Fatalf("second: %v", problem)
+		}
+		// Fork: one export of the workspace at a time, whoever started it (Rust create).
+		if problem := f.json(admin, "POST", f.path("/exports"), "", 409); problem["code"] != "export_in_progress" {
+			t.Fatalf("admin while the owner's runs: %v", problem)
 		}
 		if err := f.run(owners, 1); err != nil {
 			t.Fatal(err)

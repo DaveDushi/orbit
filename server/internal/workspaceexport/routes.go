@@ -117,7 +117,7 @@ func problem(err error) error {
 			"Only workspace owners and administrators can export the workspace.")
 	case errors.Is(err, ErrInProgress):
 		return httpx.NewError(http.StatusConflict, "export_in_progress", "Export in progress",
-			"An export that you started is already being prepared. Wait until it is ready.")
+			"An export of this workspace is already being prepared. Wait until it is ready.") // Fork: Rust text.
 	}
 	slog.Error("workspace export request failed", "error", err.Error())
 	return httpx.Internal(err)
