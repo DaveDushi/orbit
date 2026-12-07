@@ -419,6 +419,10 @@ type CommentRecord struct {
 	Version                  uint64           `json:"version"`
 	CreatedAt                timestamp.Millis `json:"created_at"`
 	UpdatedAt                timestamp.Millis `json:"updated_at"`
+	// Fork: the GitHub author of a synced comment, as every comment record of the fork (null for a new
+	// attachment comment).
+	GithubAuthorLogin     *string `json:"github_author_login"`
+	GithubAuthorAvatarURL *string `json:"github_author_avatar_url"`
 }
 
 // taskAccess: the caller is a non-guest member of the live workspace who sees the live task's live project; a
