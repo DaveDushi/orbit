@@ -299,6 +299,72 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 6, 2026 upgrade: Go schema bridge (Go port S0), 2 migrations, Rust server only
+
+`main` from `a319ab14` (tag `pre-go-bridge-merge`; production `e1622cbf` + its record commits) to `b1933fe8` (standing approval of
+2026-12-04; coordinator Jean a249c63d). `go-schema-bridge` (`50980a4a`, 1 commit) merged `--no-ff` as `b1933fe8` (no conflicts).
+Migrations `20261206185311_go_bridge_upstream_tables` (56 upstream tables: mail, importers, sign-in providers, identities,
+APNs/FCM devices, custom pages, alerts, used_trials; 86 indexes, 12 triggers, FTS5 `mail_search` with 4 shadow tables, seed row
+`mail_certificate`) and `20261206185312_go_bridge_shared_columns` (24 columns in shared tables with upstream's fill rules,
+trigger `member_project_grants_fill_workspace`, `workspace_exports_one_active` now per (workspace, requester, mode)). The Rust
+server does not read them; it now also writes `notifications.github_actor_login`, and blob cleanup counts the 3 `mail_*` file
+tables. Nothing visible: no What's new line. No env, nginx, gateway or sidecar change (`ORBIT_PUBLIC_APP_URL` stays set). Go
+is NOT on production. Details: `.ai/go-port.md`.
+
+Checks on the merged main (no web/agent/mobile diff: web tests not run, web build only): platform `database` 56, `backup` 23,
+`files` 25, `integrity` 4 passed on SQLite and on Postgres; server, 22 suites of `it` (notifications_api, github_notifications,
+github_comments, github_connect, github_pulls, github_reviews, export_api, workspace_export_api, workspaces_api,
+workspace_roles_api, attachments_api, page_files_api, push_api, push_devices_api, support_api, account_api, profiles_api,
+storage_api, workspace_storage_api, public_api, openapi_contract, guest_access): SQLite 330 passed / 0 failed; Postgres the same
+(my 74 `orbit_t_*` databases dropped); lib tests platform 74 + server 406 passed / 1 ignored. Clippy `-p orbit-platform -p
+orbit-server --all-targets`: 0 errors, the same 21 warnings as e1622cb, none in the changed files. `target/` deleted. Logs:
+`/root/ops/go-bridge/`.
+
+Deploy id `20261206T200821Z-3684675` (keep-alive loop). `orbit:b1933fe` (image id
+`sha256:fc8e4a5c4a83b2239c04287ffabcdc5aaf7f636afc6a67917cb8f7f8d0c0e971`, label = the full commit): release compile 19 min 7 s.
+`deploy/smoke.sh` passed. Dry run on a full copy of production (`dryrun.sh`, 26 MB, 212 tables, 32857 rows): applied 2 migrations
+in 0.27 s with the binary start (alone with the sqlite3 CLI: part 1 0.037 s, part 2 0.154 s); second run applied 0; schema
+20261206185312 (149 rows); counts of all other tables and old checksums unchanged; 60 new tables, 86 indexes, 12 triggers, 1 seed
+row; 24 new columns, 0 removed; changed objects outside the new tables = exactly the 10 altered tables + 2 new indexes + the
+export index + the grants trigger; fill rules ok (4/4 workspaces `trial_started_at = created_at`, 1 owner with a user trial, 1/1
+`files_s3_*` copied; production has 0 GitHub notices and 0 exports); integrity ok, 0 FK rows; new binary serves (netns).
+**Rollback rehearsal** (`rollback-schema.sql`, `.bail on`, 24 `DROP COLUMN` after their 2 indexes, the export index restored, the
+trigger, 56 `DROP TABLE`, the 2 `schema_migrations` rows): with a value in `users.pronouns`, e1622cb refused the migrated copy
+(exit 1); rollback 0.91 s; schema (every `sqlite_master` row and SQL text) and columns equal to the source; counts unchanged;
+e1622cb applied 0 and served (ready 200, 0 errors); integrity ok, 0 FK rows; migrating again gave the same schema. The
+stopped dry run in the window gave the same (2 migrations 0.235 s, rollback 0.76 s).
+
+Switch (`/root/ops/go-bridge/switch.sh b1933fe`): stop 21:33:11 UTC; snapshot `01a24d46-e45b-710a-9cae-2279278ffea1` with
+`/usr/local/bin/orbit-e1622cb`, verified, `backup-rehearsal.sh` passed; plain copy
+`/var/backups/orbit/pre-migration/orbit-before-b1933fe.sqlite`; stopped dry run + rollback rehearsal passed; ready 21:34:14
+(63 s down; the 2 migrations ran at start). Sidecar not touched. Sandbox egress proxy: new binary, restarted. `vm-health.conf`:
+`PROD_TAG=b1933fe`, `ROLLBACK_TAG=e1622cb`, `ROLLBACK_BACKUP=01a24d46-…`.
+
+Verified: `orbit`, `orbit-agent`, sandbox egress, `jean-bridge` active, 0 restarts; readiness local and
+`https://orbit-app.easytomanage.com/health/ready` 200; `/orbit-build.json` revision `b1933fe8…` = `main`; installed binary =
+proxy copy = the image's `/orbit`; production schema 20261206185312 (149), quick_check ok, 0 FK rows. Journal since 21:34: 0
+errors, 2 start-up warnings ("allowed origin without a port", also at the 16:13 restart: not from this deploy). **Signed in as
+David Dusi** (2 temporary session rows inserted live, socat TLS hop on 127.0.0.1:8443, read-only `ui-check.ts`, every API write
+aborted; `POST tasks/query` allowed = a list read): `/tasks` lists tasks (query 200), `/activity` + notifications GET 200 (43),
+`/settings/export` + exports GET 200, `/profile/github`; in Slate `/settings/github`, the project pulls page (shows "upgrade the
+GitHub App": Slate's app `NeedsRecreate`, as before), notifications 200; 0 API GETs with 5xx; `POST /auth/logout` 204, both
+sessions revoked, token, pem and socat removed. Screenshots: `/root/.local/share/com.jean.desktop/pasted-images/go-bridge-deploy/`.
+`vm-health`: the same as after e1622cb (nginx WARN = switch window, 0 5xx; known `r2-backup` FAIL; `script-login` = temporary
+sessions of today's deploys, revoked; `git-owner` = older root files in `.git`).
+
+Rollback to `e1622cb` (schema step first: e1622cb refuses the bridge versions; lost: only data in the bridge tables/columns,
+which the Rust server does not read):
+
+```sh
+sudo bash /root/ops/go-bridge/rollback.sh b1933fe
+# = stop orbit-agent orbit; plain copy orbit-before-rollback-to-e1622cb.sqlite; rollback-schema.sql piped by root to
+#   sudo -u orbit sqlite3 /var/lib/orbit/orbit.sqlite; install -m 755 /usr/local/bin/orbit-e1622cb /usr/local/bin/orbit;
+#   also the proxy copy; start orbit, orbit-agent; restart orbit-sandbox-egress; vm-health.conf.before-b1933fe back
+# Only for a data problem (work after 21:33 UTC is lost), Orbit stopped: copy the plain copy above over
+#   /var/lib/orbit/orbit.sqlite (owner orbit, mode as before; remove -wal and -shm), then this binary line (no schema step):
+install -m 755 /usr/local/bin/orbit-e1622cb /usr/local/bin/orbit
+```
+
 ### December 6, 2026 upgrade: "Sign in with Orbit" from the phone app host, code only (no migration, no env change)
 
 `main` from `4fb5d0ab` (tag `pre-app-host-merge`; production `5a95843e` + its record commit) to `e1622cbf` (standing approval of
