@@ -34,10 +34,7 @@ var rustJobKinds = map[string]string{
 
 // jobKindsInProgress: Rust kinds that Go does not handle yet, with the owner. Delete a line when its handler
 // lands; the test fails on a line that is no longer needed, so this list only shrinks.
-var jobKindsInProgress = map[string]string{
-	"file.preview":          "S5b: previews",
-	"file.preview.backfill": "S5b: previews",
-}
+var jobKindsInProgress = map[string]string{} // Merge round 2: S5b's preview handlers landed (16 of 16).
 
 // TestForkEveryRustJobKindHasAHandler builds the real server (billing on, as TestEverythingIsWired) and checks
 // that the worker handles every job kind of the Rust fork.
