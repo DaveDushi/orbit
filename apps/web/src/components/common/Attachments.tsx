@@ -1,12 +1,13 @@
 // Port of the chat reference Attachments: image grid (1 / 2 / 3-hero / 4+N) that opens the ImageViewer,
 // plus file cards for non-images (paperclip, name, size, download on hover). Self-contained Tailwind styling.
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Download, Expand, Paperclip2 as Paperclip, Play, Xmark as X } from 'reicon-react'
 import { formatSize, isImage, type Attachment } from '@/lib/attachmentLib'
 import { hasViewer, isSheetFile, isVideoFile, previewView, useFilePreview } from '@/lib/filePreview'
 import { FileViewer, PreviewBody } from './FileViewer'
 import { SheetPreview } from './SheetPreview'
 import { ImageViewer } from './ImageViewer'
+import { ImageGalleryContext } from './imageGalleryContext'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tip } from '@/components/common/Tip'
@@ -50,6 +51,8 @@ export function Attachments({
   previews?: boolean
 }) {
   const [viewerImage, setViewerImage] = useState<Attachment | null>(null)
+  // Inside a message list, an image opens in the list's viewer, which goes through all of the conversation's images.
+  const openInGallery = useContext(ImageGalleryContext)
   const [viewerFile, setViewerFile] = useState<Attachment | null>(null)
   if (attachments.length === 0) return null
 
@@ -79,7 +82,7 @@ export function Attachments({
                 data-single={single || undefined}
                 data-hero={hero ? 'true' : undefined}
               >
-                <Button type="button" variant="ghost" className="block size-full cursor-pointer rounded-none border-0 p-0 hover:bg-transparent dark:hover:bg-transparent active:not-aria-[haspopup]:translate-y-0" aria-label={`Open image ${att.fileName}`} onClick={() => setViewerImage(att)}>
+                <Button type="button" variant="ghost" className="block size-full cursor-pointer rounded-none border-0 p-0 hover:bg-transparent dark:hover:bg-transparent active:not-aria-[haspopup]:translate-y-0" aria-label={`Open image ${att.fileName}`} onClick={() => (openInGallery ?? setViewerImage)(att)}>
                   <img
                     src={att.url}
                     alt={att.fileName}
@@ -148,7 +151,7 @@ export function Attachments({
         </div>
       ) : null}
 
-      {viewerImage ? <ImageViewer attachment={viewerImage} onClose={() => setViewerImage(null)} /> : null}
+      {viewerImage ? <ImageViewer attachment={viewerImage} images={images} onClose={() => setViewerImage(null)} /> : null}
       {viewerFile ? (
         <FileViewer
           files={viewable}

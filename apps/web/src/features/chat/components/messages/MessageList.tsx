@@ -13,9 +13,11 @@ import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/rea
 import { ArrowDown, ArrowUp } from 'reicon-react'
 import { toast } from 'sonner'
 import { EmojiPicker } from '@/components/common/EmojiPicker'
+import { ImageGallery } from '@/components/common/ImageGallery'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
+import { isImage } from '@/lib/attachmentLib'
 import { wordlessPreview } from '@/lib/messagePreview'
 import { useChatContext } from '../../api/chatContext'
 import { useBlockedIds } from '../../api/moderation'
@@ -226,6 +228,10 @@ export function MessageList({
   const show = (message: Message) => setShownIds((current) => new Set(current).add(message.id))
 
   const allMessages = root ? [root, ...messages] : messages
+  // The images the viewer goes through: those of the messages on show, in order (the root shows once no reply is older).
+  const images = (root && !hasOlder ? allMessages : messages)
+    .filter((message) => !message.deleted && !hidden(message))
+    .flatMap((message) => message.attachments.filter((attachment) => isImage(attachment) && !attachment.deleted))
   // The first unread message is older than the loaded window: a "New" line at the top of the window would be wrong.
   const unreadBeforeWindow =
     typeof lastReadMessageId === 'string' && hasOlder && messages.length > 0 && messages[0].id > lastReadMessageId
@@ -579,163 +585,165 @@ export function MessageList({
   }
 
   return (
-    <MessageListContext value={context}>
-      <div data-slot="message-list" className="relative flex min-h-0 flex-1 flex-col">
-        {unreadAbove ? (
-          <Button
-            variant="outline"
-            size="sm"
-            data-slot="jump-to-unread"
-            // Below the sticky day chip.
-            className="absolute top-11 left-1/2 z-20 -translate-x-1/2 rounded-full shadow-sm"
-            onClick={jumpToFirstUnread}
+    <ImageGallery images={images} onLoadOlder={hasOlder ? onLoadOlder : undefined} onLoadNewer={hasNewer ? onLoadNewer : undefined}>
+      <MessageListContext value={context}>
+        <div data-slot="message-list" className="relative flex min-h-0 flex-1 flex-col">
+          {unreadAbove ? (
+            <Button
+              variant="outline"
+              size="sm"
+              data-slot="jump-to-unread"
+              // Below the sticky day chip.
+              className="absolute top-11 left-1/2 z-20 -translate-x-1/2 rounded-full shadow-sm"
+              onClick={jumpToFirstUnread}
+            >
+              <ArrowUp />
+              Jump to first unread
+            </Button>
+          ) : null}
+          {hasNewer || (!atBottom && newCount > 0) ? (
+            <Button
+              size="sm"
+              data-slot="jump-to-latest"
+              className="absolute bottom-2 left-1/2 z-20 -translate-x-1/2 rounded-full shadow-sm"
+              onClick={hasNewer ? onJumpToLatest : () => virtualizer.scrollToEnd()}
+            >
+              <ArrowDown />
+              {hasNewer ? 'Jump to latest' : newCount === 1 ? '1 new message' : `${newCount} new messages`}
+            </Button>
+          ) : null}
+          {dayAbove?.type === 'message' && dayAbove.day !== undefined && (virtualizer.scrollOffset ?? 0) > 0 ? (
+            // the messages fade out under the chip, so it never sits on a half-hidden line of text
+            <div data-slot="day-chip-floating" className="pointer-events-none absolute inset-x-0 top-0 z-[5] flex justify-center bg-linear-to-b from-background from-55% to-transparent pt-4 pb-5">
+              <span className="rounded-full border border-border bg-background px-3 py-0.5 text-xs font-medium text-muted-foreground">{dayChip(dayAbove.day)}</span>
+            </div>
+          ) : null}
+          <div
+            ref={scroller}
+            role="list"
+            aria-label={label}
+            aria-busy={loading || undefined}
+            data-slot="message-scroller"
+            className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]"
+            onScroll={measure}
+            onFocus={onFocus}
+            onKeyDown={onKeyDown}
           >
-            <ArrowUp />
-            Jump to first unread
-          </Button>
-        ) : null}
-        {hasNewer || (!atBottom && newCount > 0) ? (
-          <Button
-            size="sm"
-            data-slot="jump-to-latest"
-            className="absolute bottom-2 left-1/2 z-20 -translate-x-1/2 rounded-full shadow-sm"
-            onClick={hasNewer ? onJumpToLatest : () => virtualizer.scrollToEnd()}
-          >
-            <ArrowDown />
-            {hasNewer ? 'Jump to latest' : newCount === 1 ? '1 new message' : `${newCount} new messages`}
-          </Button>
-        ) : null}
-        {dayAbove?.type === 'message' && dayAbove.day !== undefined && (virtualizer.scrollOffset ?? 0) > 0 ? (
-          // the messages fade out under the chip, so it never sits on a half-hidden line of text
-          <div data-slot="day-chip-floating" className="pointer-events-none absolute inset-x-0 top-0 z-[5] flex justify-center bg-linear-to-b from-background from-55% to-transparent pt-4 pb-5">
-            <span className="rounded-full border border-border bg-background px-3 py-0.5 text-xs font-medium text-muted-foreground">{dayChip(dayAbove.day)}</span>
-          </div>
-        ) : null}
-        <div
-          ref={scroller}
-          role="list"
-          aria-label={label}
-          aria-busy={loading || undefined}
-          data-slot="message-scroller"
-          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]"
-          onScroll={measure}
-          onFocus={onFocus}
-          onKeyDown={onKeyDown}
-        >
-          {loading ? (
-            showSpinner ? (
-              <div className="flex h-full items-center justify-center">
-                <Spinner className="text-muted-foreground" />
-              </div>
-            ) : null
-          ) : (
-            <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-              {hasOlder && loadingOlder ? (
-                // The space is always there, so the spinner does not push the messages down when it shows.
-                <div className="absolute inset-x-0 flex h-10 items-center justify-center" style={{ top: fill }}>
+            {loading ? (
+              showSpinner ? (
+                <div className="flex h-full items-center justify-center">
                   <Spinner className="text-muted-foreground" />
                 </div>
-              ) : null}
-              {virtualizer.getVirtualItems().map((virtual) => {
-                const item = items[virtual.index]
-                return (
-                  // `flow-root` keeps the margins of a row inside its measured box.
-                  <div key={virtual.key} ref={virtualizer.measureElement} data-index={virtual.index} className="absolute left-0 flow-root w-full" style={{ top: virtual.start }}>
-                    {item.type === 'head' ? (
-                      start
-                    ) : item.type === 'root' && root ? (
-                      <>
-                        {hidden(root) ? (
-                          <BlockedMessageRow message={root} active={activeRowId === root.id} onShow={() => show(root)} />
-                        ) : (
-                          <MessageItem
-                            message={root}
-                            groupStart
-                            editing={editingId === root.id}
-                            active={activeRowId === root.id}
-                            tone={highlight?.id === root.id ? highlight.phase : undefined}
-                            menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === root.id}
-                          />
-                        )}
-                        {root.replyCount > 0 || messages.length > 0 ? <RepliesDivider count={Math.max(root.replyCount, messages.length)} /> : null}
-                      </>
-                    ) : item.type === 'tail' ? (
-                      <div className="flex h-10 items-center justify-center">
-                        <Spinner className="text-muted-foreground" />
-                      </div>
-                    ) : item.type === 'message' ? (
-                      <>
-                        {item.day === undefined ? null : <DayChip at={item.day} />}
-                        {item.isNew ? <NewLine /> : null}
-                        {item.message.kind !== 'message' ? (
-                          <SystemRow message={item.message} />
-                        ) : hidden(item.message) ? (
-                          <BlockedMessageRow message={item.message} active={activeRowId === item.message.id} onShow={() => show(item.message)} />
-                        ) : (
-                          <MessageItem
-                            message={item.message}
-                            // A shown message of a blocked person has its name: the row above it was the hidden line.
-                            groupStart={item.groupStart || (!item.message.bot && blockedIds.has(item.message.authorId))}
-                            editing={editingId === item.message.id}
-                            active={activeRowId === item.message.id}
-                            tone={highlight?.id === item.message.id ? highlight.phase : undefined}
-                            menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === item.message.id}
-                          />
-                        )}
-                      </>
-                    ) : null}
+              ) : null
+            ) : (
+              <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+                {hasOlder && loadingOlder ? (
+                  // The space is always there, so the spinner does not push the messages down when it shows.
+                  <div className="absolute inset-x-0 flex h-10 items-center justify-center" style={{ top: fill }}>
+                    <Spinner className="text-muted-foreground" />
                   </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-        {announce ? (
-          <div aria-live="polite" data-slot="message-announcer" className="sr-only">
-            {announcement}
+                ) : null}
+                {virtualizer.getVirtualItems().map((virtual) => {
+                  const item = items[virtual.index]
+                  return (
+                    // `flow-root` keeps the margins of a row inside its measured box.
+                    <div key={virtual.key} ref={virtualizer.measureElement} data-index={virtual.index} className="absolute left-0 flow-root w-full" style={{ top: virtual.start }}>
+                      {item.type === 'head' ? (
+                        start
+                      ) : item.type === 'root' && root ? (
+                        <>
+                          {hidden(root) ? (
+                            <BlockedMessageRow message={root} active={activeRowId === root.id} onShow={() => show(root)} />
+                          ) : (
+                            <MessageItem
+                              message={root}
+                              groupStart
+                              editing={editingId === root.id}
+                              active={activeRowId === root.id}
+                              tone={highlight?.id === root.id ? highlight.phase : undefined}
+                              menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === root.id}
+                            />
+                          )}
+                          {root.replyCount > 0 || messages.length > 0 ? <RepliesDivider count={Math.max(root.replyCount, messages.length)} /> : null}
+                        </>
+                      ) : item.type === 'tail' ? (
+                        <div className="flex h-10 items-center justify-center">
+                          <Spinner className="text-muted-foreground" />
+                        </div>
+                      ) : item.type === 'message' ? (
+                        <>
+                          {item.day === undefined ? null : <DayChip at={item.day} />}
+                          {item.isNew ? <NewLine /> : null}
+                          {item.message.kind !== 'message' ? (
+                            <SystemRow message={item.message} />
+                          ) : hidden(item.message) ? (
+                            <BlockedMessageRow message={item.message} active={activeRowId === item.message.id} onShow={() => show(item.message)} />
+                          ) : (
+                            <MessageItem
+                              message={item.message}
+                              // A shown message of a blocked person has its name: the row above it was the hidden line.
+                              groupStart={item.groupStart || (!item.message.bot && blockedIds.has(item.message.authorId))}
+                              editing={editingId === item.message.id}
+                              active={activeRowId === item.message.id}
+                              tone={highlight?.id === item.message.id ? highlight.phase : undefined}
+                              menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === item.message.id}
+                            />
+                          )}
+                        </>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
-        ) : null}
-      </div>
+          {announce ? (
+            <div aria-live="polite" data-slot="message-announcer" className="sr-only">
+              {announcement}
+            </div>
+          ) : null}
+        </div>
 
-      {overlay?.kind === 'menu' ? (
-        <MessageMenu
-          open={overlayOpen}
+        {overlay?.kind === 'menu' ? (
+          <MessageMenu
+            open={overlayOpen}
+            onOpenChange={onOverlayOpenChange}
+            anchor={overlay.anchor}
+            align={overlay.align}
+            actions={overlayMessage ? actionsFor(overlayMessage) : []}
+          />
+        ) : null}
+        {overlay?.kind === 'picker' ? (
+          <Popover open={overlayOpen} onOpenChange={onOverlayOpenChange} modal={false}>
+            <PopoverContent anchor={overlay.anchor} side="bottom" align={overlay.align} className="w-auto gap-0 p-0">
+              <EmojiPicker
+                custom
+                onPick={(emoji) => {
+                  if (overlayMessage) react(overlayMessage, emoji)
+                  onOverlayOpenChange(false)
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+        ) : null}
+        {forwarding ? (
+          <ForwardDialog
+            message={forwarding}
+            open={forwardOpen}
+            onOpenChange={setForwardOpen}
+            // Focus goes back to the message, not to the menu item or toolbar button that is gone by then.
+            finalFocus={() => rowElement(forwarding.id) ?? true}
+          />
+        ) : null}
+        {reporting ? <ReportDialog message={reporting} onClose={() => setReporting(null)} /> : null}
+        <MessageActionSheet
+          open={overlayOpen && overlay?.kind === 'sheet'}
           onOpenChange={onOverlayOpenChange}
-          anchor={overlay.anchor}
-          align={overlay.align}
-          actions={overlayMessage ? actionsFor(overlayMessage) : []}
+          quickEmojis={quickEmojis}
+          onReact={overlayMessage && !overlayMessage.deleted ? (emoji) => react(overlayMessage, emoji) : undefined}
+          actions={overlay?.kind === 'sheet' && overlayMessage ? actionsFor(overlayMessage) : []}
         />
-      ) : null}
-      {overlay?.kind === 'picker' ? (
-        <Popover open={overlayOpen} onOpenChange={onOverlayOpenChange} modal={false}>
-          <PopoverContent anchor={overlay.anchor} side="bottom" align={overlay.align} className="w-auto gap-0 p-0">
-            <EmojiPicker
-              custom
-              onPick={(emoji) => {
-                if (overlayMessage) react(overlayMessage, emoji)
-                onOverlayOpenChange(false)
-              }}
-            />
-          </PopoverContent>
-        </Popover>
-      ) : null}
-      {forwarding ? (
-        <ForwardDialog
-          message={forwarding}
-          open={forwardOpen}
-          onOpenChange={setForwardOpen}
-          // Focus goes back to the message, not to the menu item or toolbar button that is gone by then.
-          finalFocus={() => rowElement(forwarding.id) ?? true}
-        />
-      ) : null}
-      {reporting ? <ReportDialog message={reporting} onClose={() => setReporting(null)} /> : null}
-      <MessageActionSheet
-        open={overlayOpen && overlay?.kind === 'sheet'}
-        onOpenChange={onOverlayOpenChange}
-        quickEmojis={quickEmojis}
-        onReact={overlayMessage && !overlayMessage.deleted ? (emoji) => react(overlayMessage, emoji) : undefined}
-        actions={overlay?.kind === 'sheet' && overlayMessage ? actionsFor(overlayMessage) : []}
-      />
-    </MessageListContext>
+      </MessageListContext>
+    </ImageGallery>
   )
 }

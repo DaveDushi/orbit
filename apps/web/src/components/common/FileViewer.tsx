@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import type { PreviewView } from '@/lib/filePreview'
+import { arrowStep, stepIndex } from '@/lib/viewerNav'
 
 const PdfPages = lazy(() => import('@/features/docs/components/PdfPages'))
 
@@ -26,10 +27,13 @@ export function FileViewer<T>({ files, startIndex, title, details, renderBody, o
   const [index, setIndex] = useState(() => Math.min(Math.max(0, startIndex), Math.max(0, files.length - 1)))
   const [open, setOpen] = useState(true)
   const file = files[index]
-  const step = (delta: number) => setIndex((current) => Math.min(files.length - 1, Math.max(0, current + delta)))
+  const step = (delta: number) => setIndex((current) => stepIndex(current, delta, files.length))
+  // A video, PDF or sheet with the focus keeps its arrows (seek, scroll); the buttons still step.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'ArrowLeft') step(-1)
-    if (event.key === 'ArrowRight') step(1)
+    const delta = arrowStep(event.nativeEvent)
+    if (delta === 0) return
+    event.preventDefault()
+    step(delta)
   }
   if (file === undefined) return null
   const name = title(file)

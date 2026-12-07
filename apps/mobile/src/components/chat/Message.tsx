@@ -2,8 +2,8 @@ import { isEgressCard } from '@orbit/api/agentSandbox'
 import { getDriveDownload } from '@orbit/api/generated/sdk.gen'
 import { extractPullRefs } from '@orbit/api/github'
 import { File, Paths } from 'expo-file-system'
-import { useState } from 'react'
-import { Image, Modal, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
+import { createContext, type ReactNode, use, useRef, useState } from 'react'
+import { FlatList, Image, Modal, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { agentCardOf } from '../../data/agent-card'
@@ -234,6 +234,8 @@ export function Attachments({ files, hasText }: { files: readonly ChatFileRecord
   const image = useServerImage()
   const { width: screen } = useWindowDimensions()
   const [viewing, setViewing] = useState<ChatFileRecord | null>(null)
+  // Inside a message list, an image opens in the list's viewer, which swipes through all of the conversation's images.
+  const openInGallery = use(ImageGalleryContext)
   const images = files.filter((file) => isImage(file) && !file.deleted)
   const others = files.filter((file) => !isImage(file) || file.deleted)
   const maxWidth = Math.min(screen - 12 - 30 - 8 - 12, 512)
@@ -247,7 +249,7 @@ export function Attachments({ files, hasText }: { files: readonly ChatFileRecord
       {images.length > 0 ? (
         <View className="flex-row flex-wrap gap-1" style={{ maxWidth }}>
           {images.slice(0, 4).map((file, index) => (
-            <Pressable key={file.id} accessibilityRole="imagebutton" accessibilityLabel={`Open image ${file.file_name}`} onPress={() => setViewing(file)}>
+            <Pressable key={file.id} accessibilityRole="imagebutton" accessibilityLabel={`Open image ${file.file_name}`} onPress={() => (openInGallery ?? setViewing)(file)}>
               <Image
                 source={image(file.url)}
                 className="rounded-md bg-muted" style={single ? singleSize : { width: cell, height: cell }}
@@ -265,7 +267,7 @@ export function Attachments({ files, hasText }: { files: readonly ChatFileRecord
       {others.map((file) => (
         <FileCard key={file.id} file={file} />
       ))}
-      <ImageViewer file={viewing} onClose={() => setViewing(null)} />
+      <ImageViewer file={viewing} images={images} onClose={() => setViewing(null)} />
     </View>
   )
 }
@@ -341,24 +343,82 @@ function FileCard({ file }: { file: ChatFileRecord }) {
   )
 }
 
-/** An image of a message over the whole screen, with its name, Close and Open (save or share). */
-function ImageViewer({ file, onClose }: { file: ChatFileRecord | null; onClose: () => void }) {
-  const image = useServerImage()
-  const { open, opening } = useOpenFile()
+const ImageGalleryContext = createContext<((file: ChatFileRecord) => void) | null>(null)
+
+/**
+ * The images of a message list in one viewer, as on the web: an image that `Attachments` opens inside it swipes
+ * through all of `images` (the loaded messages' images, oldest first).
+ */
+export function ImageGallery({ images, children }: { images: readonly ChatFileRecord[]; children: ReactNode }) {
+  const [viewing, setViewing] = useState<ChatFileRecord | null>(null)
+  return (
+    <ImageGalleryContext value={setViewing}>
+      {children}
+      <ImageViewer file={viewing} images={images} onClose={() => setViewing(null)} />
+    </ImageGalleryContext>
+  )
+}
+
+/** Images over the whole screen: a swipe to the side goes to the previous or next one; the bar has Close and Open (save or share). */
+function ImageViewer({ file, images, onClose }: { file: ChatFileRecord | null; images: readonly ChatFileRecord[]; onClose: () => void }) {
   // Read outside the Modal: a SafeAreaView inside a full-screen iOS Modal measures no insets, and the bar sat under the status bar.
   const insets = useSafeAreaInsets()
   return (
     <Modal visible={file !== null} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <View className="flex-1 bg-black" style={{ paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }}>
-        <View className="h-12 flex-row items-center gap-2 px-2">
-          <IconButton icon="x" label="Close" size={36} iconSize={22} color={cssColors.white} onPress={onClose} />
-          <Text numberOfLines={1} className="font-noto-medium text-[14px] flex-1 text-white">
-            {file?.file_name}
-          </Text>
-          {file ? opening ? <Spinner color={cssColors.white} /> : <IconButton icon="download" label="Open or save" size={36} iconSize={22} color={cssColors.white} onPress={() => void open(file)} /> : null}
-        </View>
-        {file ? <Image accessibilityLabel={file.file_name} source={image(file.url)} className="flex-1" resizeMode="contain" /> : null}
+        {file ? <ImagePager key={file.id} file={file} images={images.some((image) => image.id === file.id) ? images : [file]} onClose={onClose} /> : null}
       </View>
     </Modal>
+  )
+}
+
+function ImagePager({ file, images, onClose }: { file: ChatFileRecord; images: readonly ChatFileRecord[]; onClose: () => void }) {
+  const image = useServerImage()
+  const { open, opening } = useOpenFile()
+  const list = useRef<FlatList<ChatFileRecord>>(null)
+  const [index, setIndex] = useState(() => Math.max(0, images.findIndex((candidate) => candidate.id === file.id)))
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const shown = images[Math.min(index, images.length - 1)] ?? file
+  const go = (next: number) => {
+    if (next < 0 || next >= images.length) return
+    setIndex(next)
+    list.current?.scrollToIndex({ index: next, animated: true })
+  }
+  return (
+    <>
+      <View className="h-12 flex-row items-center gap-2 px-2">
+        <IconButton icon="x" label="Close" size={36} iconSize={22} color={cssColors.white} onPress={onClose} />
+        <View className="flex-1 min-w-0">
+          <Text numberOfLines={1} className="font-noto-medium text-[14px] text-white">
+            {shown.file_name}
+          </Text>
+          {images.length > 1 ? <Text className="text-[12px] text-white/60">{index + 1} / {images.length}</Text> : null}
+        </View>
+        {opening ? <Spinner color={cssColors.white} /> : <IconButton icon="download" label="Open or save" size={36} iconSize={22} color={cssColors.white} onPress={() => void open(shown)} />}
+      </View>
+      <View className="flex-1" onLayout={(event) => setSize({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
+        {size.width > 0 ? (
+          <FlatList
+            // a new width (the phone turned) starts the list again at the image on show
+            key={size.width}
+            ref={list}
+            data={images}
+            keyExtractor={(item) => item.id}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            initialScrollIndex={index}
+            getItemLayout={(_, at) => ({ length: size.width, offset: size.width * at, index: at })}
+            onMomentumScrollEnd={(event) => setIndex(Math.round(event.nativeEvent.contentOffset.x / size.width))}
+            accessibilityRole="adjustable"
+            accessibilityLabel={shown.file_name}
+            accessibilityValue={{ text: `${index + 1} of ${images.length}` }}
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={(event) => go(index + (event.nativeEvent.actionName === 'increment' ? 1 : -1))}
+            renderItem={({ item }) => <Image accessibilityIgnoresInvertColors source={image(item.url)} style={size} resizeMode="contain" />}
+          />
+        ) : null}
+      </View>
+    </>
   )
 }

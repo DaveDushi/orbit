@@ -111,7 +111,9 @@ export function FilesPane({ conversationId }: { conversationId: string }) {
           </div>
         )}
       </RightPaneBody>
-      {viewerImage ? <ImageViewer attachment={viewerImage} onClose={() => setViewerImage(null)} /> : null}
+      {viewerImage ? (
+        <ImageViewer attachment={viewerImage} images={images.map((file) => file.attachment)} onClose={() => setViewerImage(null)} />
+      ) : null}
     </RightPane>
   )
 }
