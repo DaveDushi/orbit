@@ -6,6 +6,7 @@
 package integrations
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -664,6 +665,12 @@ func (h *routes) saveGithubAppClient(c *httpx.Ctx) error {
 			"Copy the Client ID and a new client secret from the app's settings on GitHub.")
 	}
 	replace := body.Replace != nil && *body.Replace
+	// Fork (S6b): read before the transaction: the old client and the members' tokens, to revoke them on GitHub
+	// after the commit.
+	var revoke *github.Revocation
+	if replace {
+		revoke, _ = h.Github.WorkspaceTokens(c.Context(), workspaceID)
+	}
 	secret, err := secretbox.EncryptSecret(key, clientSecret)
 	if err != nil {
 		return internal(err)
@@ -718,6 +725,10 @@ func (h *routes) saveGithubAppClient(c *httpx.Ctx) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return internal(err)
+	}
+	// Fork (S6b): revoked in the background, as Rust's tokio::spawn.
+	if revoke != nil && h.Github.Client != nil {
+		go revoke.RevokeAll(context.WithoutCancel(c.Context()), h.Github.Client)
 	}
 	return c.NoContent()
 }

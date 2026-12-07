@@ -150,10 +150,12 @@ func (h *routes) startGithubConnection(c *httpx.Ctx) error {
 
 func (h *routes) deleteGithubConnection(c *httpx.Ctx) error {
 	workspace := c.Path("workspace_id")
-	_, user, _, err := h.workspaceAccess(c, workspace)
+	workspaceID, user, _, err := h.workspaceAccess(c, workspace)
 	if err != nil {
 		return err
 	}
+	// Fork (S6b): read before the delete (the token is revoked on GitHub after it).
+	revoke := h.Github.MemberToken(c.Context(), workspaceID, user)
 	tx, err := h.db.ImmediateTransaction(c.Context())
 	if err != nil {
 		return internal(err)
@@ -166,6 +168,7 @@ func (h *routes) deleteGithubConnection(c *httpx.Ctx) error {
 	if err := tx.Commit(); err != nil {
 		return internal(err)
 	}
+	revoke.RevokeAll(c.Context(), h.Github.Client) // Fork (S6b)
 	return c.NoContent()
 }
 

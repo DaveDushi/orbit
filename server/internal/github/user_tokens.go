@@ -199,6 +199,13 @@ func nullableBytes(value []byte) any {
 
 // UserToken is user_token: the member's GitHub token, renewed when it expires within five minutes.
 func (s *Service) UserToken(ctx context.Context, workspace, user id.ID) (*UserToken, error) {
+	// Fork (S6b): Orbit first: a guest, a suspended member or a bot never uses a GitHub token, also one stored
+	// before.
+	if person, err := s.githubPerson(ctx, workspace, user); err != nil {
+		return nil, err
+	} else if !person {
+		return nil, ErrNotConnected
+	}
 	client, err := s.AppClient(ctx, workspace)
 	if err != nil {
 		return nil, err

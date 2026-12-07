@@ -241,6 +241,11 @@ type GithubLink struct {
 	State string `json:"state"`
 	// true for a synced issue or its pull request; false for a pull request that only names the task.
 	Source bool `json:"source"`
+	// Fork (S6b): owner/name and number of the issue or pull request the task syncs from (source only), and how
+	// many repositories the task's project syncs from, its connected one included (source only).
+	Repository          *string `json:"repository"`
+	Number              *int64  `json:"number"`
+	ProjectRepositories *int64  `json:"project_repositories"`
 }
 
 // Page is one page of a cursor-paged list. Items is never nil (an empty page encodes as []).
