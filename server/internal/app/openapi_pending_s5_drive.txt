@@ -1,4 +1,0 @@
-GET /api/v1/workspaces/{workspace_id}/chat/files/{file_id}/content
-GET /api/v1/workspaces/{workspace_id}/drive/nodes/{node_id}/content
-GET /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/content
-PUT /api/v1/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}/content

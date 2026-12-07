@@ -12,6 +12,7 @@ import (
 
 	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/attachments"
+	"github.com/coollabsio/orbit/server/internal/fileparse"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -26,6 +27,7 @@ func init() {
 		r.Handle("POST "+ws+"/chat/files/{file_id}/preview", h.requestFilePreview)
 		r.Handle("GET "+ws+"/chat/files/{file_id}/preview/{role}", h.filePreviewOutput)
 		r.Handle("POST "+ws+"/chat/files/drive", h.attachDriveFile)
+		r.Handle("GET "+ws+"/chat/files/{file_id}/content", h.fileContent)
 		r.Handle("GET "+ws+"/chat/conversations/{conversation_id}/files", h.listFiles)
 	})
 }
@@ -244,6 +246,60 @@ func (h *routes) attachDriveFile(c *httpx.Ctx) error {
 		return problem(err)
 	}
 	return c.Created(file)
+}
+
+// contentFile is ChatContentFile: a chat file as its content shows it. Chat files have no versions and are
+// read-only.
+type contentFile struct {
+	ID             id.ID          `json:"id"`
+	FileName       string         `json:"file_name"`
+	MimeType       string         `json:"mime_type"`
+	Kind           fileparse.Kind `json:"kind"`
+	SizeBytes      int64          `json:"size_bytes"`
+	MessageID      id.ID          `json:"message_id"`
+	ConversationID id.ID          `json:"conversation_id"`
+}
+
+type fileContent struct {
+	File contentFile `json:"file"`
+	fileparse.Content
+}
+
+// fileContent is one part of a file of a sent message, as rows or text, with the query of a Docs page file's
+// content. Only for a person who can read the message; an upload that waits for its message and a file of a
+// deleted message are not found.
+func (h *routes) fileContent(c *httpx.Ctx) error {
+	query, err := fileparse.ParseQuery(c.R.URL.RawQuery)
+	if err != nil {
+		return err
+	}
+	k, err := h.enter(c)
+	if err != nil {
+		return err
+	}
+	fileID, err := pathID(c, "file_id")
+	if err != nil {
+		return err
+	}
+	sent, err := h.store.SentFile(c.Context(), k.workspaceID, k.actorID, fileID)
+	if err != nil {
+		return problem(err)
+	}
+	if sent.File.Deleted {
+		return httpx.NewError(http.StatusGone, "file_deleted", "File deleted", "An admin deleted this stored file.")
+	}
+	kind := fileparse.Classify(sent.File.FileName, sent.File.MimeType)
+	parsed, err := fileparse.Shared().Read(c.Context(), kind, sent.File.FileName, uint64(max(sent.File.SizeBytes, 0)),
+		query, func(ctx context.Context) ([]byte, error) { return h.store.uploads.ReadBlob(ctx, sent.StorageKey) })
+	if err != nil {
+		if fileparse.IsReadError(err) {
+			return fileparse.Problem(err)
+		}
+		return uploadProblem(err)
+	}
+	return c.OK(fileContent{File: contentFile{ID: sent.File.ID, FileName: sent.File.FileName,
+		MimeType: sent.File.MimeType, Kind: kind, SizeBytes: sent.File.SizeBytes, MessageID: sent.MessageID,
+		ConversationID: sent.ConversationID}, Content: fileparse.ContentOf(parsed)})
 }
 
 // listFiles is the messages of a conversation that have files, newest first (at most 100).
