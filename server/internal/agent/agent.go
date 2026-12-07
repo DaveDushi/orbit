@@ -87,6 +87,8 @@ type Service struct {
 	outbound     *Outbound
 	tokens       *TokenCache
 	connectLocks *refreshLocks
+	// appLinks is when this server last read each MCP server's app links (mcp_apps.go, refreshAppLinks).
+	appLinks *appLinkChecks
 	// drive is the server's Drive (the agent Drive tools); nil: Drive is not available.
 	drive *drive.Service
 	// skillSources are the GitHub hosts skills install from.
@@ -125,6 +127,7 @@ func New(database *db.Database, options Options) *Service {
 		outbound:         NewOutbound(TestHostsFromEnv()),
 		tokens:           &TokenCache{},
 		connectLocks:     &refreshLocks{},
+		appLinks:         &appLinkChecks{},
 		drive:            options.Drive,
 		skillSources:     SkillSourcesFromEnv(),
 		sandboxKeysValue: options.SandboxKeys,
