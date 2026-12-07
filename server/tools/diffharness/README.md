@@ -112,7 +112,10 @@ to `--setup-url-file`. `--target URL` records a server that is already running, 
 the recorder on a fresh database, on ports 25830/25831 instead of the fixed ports of `just e2e`.
 
 The recorder replaces each password in a request body with `${password}`, `${password_2}`, … and keeps the
-values in `vars`. It does not store cookies, `Authorization` or response `set-cookie`. Response bodies are
+values in `vars`. It does not store cookies or response `set-cookie`. It keeps request `Authorization`
+headers (fork: the agent sidecar's internal calls need them); pass `--secret name=value` (repeatable) for each
+secret, such as the sidecar's `ORBIT_AGENT_SECRET` or an API token: the file then holds `${name}`, and replay
+needs `--var name=value`. Response bodies are
 kept: record only dev seed or e2e data. Do not check in `*.base.sqlite`.
 
 ## Write a scenario by hand
@@ -146,7 +149,9 @@ kept: record only dev seed or e2e data. Do not check in `*.base.sqlite`.
   A captured token is replaced by a placeholder in every later output of its side, so a random nonce compares equal.
   `${name}` works in paths, header values and bodies. `${origin}` is the scenario origin. `--var k=v` sets or
   overrides a variable.
-- Cookies are kept per side. A browser-style request needs an `origin` header. A sign-in without one gets
+- Cookies are kept per side (one jar for all clients of a run: two people need bearer sign-ins).
+  `"no_cookies": true` (fork; the recorder sets it for a request with `Authorization` and no cookie) sends a step
+  without the jar. A browser-style request needs an `origin` header. A sign-in without one gets
   its token in the body (the native client mode).
 
 See `scenarios/hand-task-crud.json` for a full example.

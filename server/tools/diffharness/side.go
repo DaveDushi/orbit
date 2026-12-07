@@ -173,6 +173,9 @@ func (s *Side) doHTTP(step Step) *Observation {
 	if request.Header, err = s.headers(step.Header); err != nil {
 		return &Observation{Err: err.Error()}
 	}
+	if step.NoCookies {
+		request.Header.Del("Cookie") // Fork (S7c): see Step.NoCookies
+	}
 	if len(step.Multipart) > 0 && request.Header.Get("Content-Type") == "" {
 		request.Header.Set("Content-Type", "multipart/form-data; boundary="+formBoundary)
 	}
