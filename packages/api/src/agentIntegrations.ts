@@ -158,3 +158,14 @@ export function withToolsSet(tools: readonly AgentIntegrationTool[], names: read
   const changed = new Set(names)
   return tools.filter((tool) => (changed.has(tool.name) ? on : tool.enabled)).map((tool) => tool.name)
 }
+
+/** One line for the closed Connected services card: how many services, how many need a sign-in, how many tools are on. */
+export function servicesSummary(items: readonly Pick<AgentIntegration, 'tools'>[], needsSignIn: number): string {
+  if (items.length === 0) return 'None yet'
+  const tools = items.reduce((sum, item) => sum + (item.tools?.filter((tool) => tool.enabled).length ?? 0), 0)
+  return [
+    `${items.length} ${items.length === 1 ? 'service' : 'services'}`,
+    needsSignIn ? `${needsSignIn} ${needsSignIn === 1 ? 'needs' : 'need'} sign-in` : null,
+    `${tools} ${tools === 1 ? 'tool' : 'tools'} on`,
+  ].filter(Boolean).join(' · ')
+}

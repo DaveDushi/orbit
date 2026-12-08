@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { usageByPerson, type WorkspaceModelAccess } from '@orbit/api/agent'
+import { modelAccessSummary, usageByPerson, type WorkspaceModelAccess } from '@orbit/api/agent'
 import { ApiProblem } from '@orbit/api/problem'
 import { InfoTip } from '@/components/common/InfoTip'
 import { SettingsCard } from '@/components/common/SettingsCard'
@@ -18,6 +18,8 @@ const TITLE = 'Workspace model key'
 const DESCRIPTION =
   "An Anthropic API key that pays for the agents whose card says Workspace pays, so everyone who may use them can, without their own ChatGPT account. The key is stored encrypted and never shown again. Each person's use is counted below; the agent still acts only with that person's access, and that person approves its changes."
 
+const COLLAPSE = { id: 'agentic.workspace-model', defaultOpen: false }
+
 const money = (usd: number) => usd.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
 const tokens = (count: number) => count.toLocaleString()
 
@@ -27,8 +29,8 @@ export function WorkspaceModelCard() {
   const canManage = useAgentProfiles(workspace.id).data?.can_manage === true
   const access = useWorkspaceModelAccess(workspace.id, canManage)
   if (!canManage) return null
-  if (access.isPending) return <SettingsCard title={TITLE}><p role="status">Loading the model key…</p></SettingsCard>
-  if (access.isError) return <SettingsCard title={TITLE}><p role="alert">The model key settings could not be loaded. <Button variant="ghost" onClick={() => void access.refetch()}>Retry</Button></p></SettingsCard>
+  if (access.isPending) return <SettingsCard title={TITLE} collapse={COLLAPSE}><p role="status">Loading the model key…</p></SettingsCard>
+  if (access.isError) return <SettingsCard title={TITLE} collapse={COLLAPSE}><p role="alert">The model key settings could not be loaded. <Button variant="ghost" onClick={() => void access.refetch()}>Retry</Button></p></SettingsCard>
   // Remount on save so the fields show what the server stored.
   return <ModelKeyCard key={`${workspace.id}:${access.data.updated_at}`} workspaceId={workspace.id} access={access.data} />
 }
@@ -63,7 +65,7 @@ function ModelKeyCard({ workspaceId, access }: { workspaceId: string; access: Wo
 
   return (
     <form onSubmit={submit}>
-      <SettingsCard title={TITLE} description={DESCRIPTION}>
+      <SettingsCard title={TITLE} description={DESCRIPTION} collapse={{ ...COLLAPSE, summary: modelAccessSummary(access) }}>
         <div className="flex flex-col gap-4">
           <Field>
             <FieldLabel htmlFor="workspace-model-key">

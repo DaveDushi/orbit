@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 
-import { usageByPerson, type WorkspaceModelAccess } from '@orbit/api/agent'
+import { modelAccessSummary, usageByPerson, type WorkspaceModelAccess } from '@orbit/api/agent'
 import { SelectField } from '../settings/Fields'
 import { Note, SettingsCard } from '../settings/Shell'
 import { problemDetail } from '../../data/agentic'
@@ -13,6 +13,8 @@ const TITLE = 'Workspace model key'
 const DESCRIPTION =
   "An Anthropic API key that pays for the agents whose card says Workspace pays, so everyone who may use them can, without their own ChatGPT account. The key is stored encrypted and never shown again. Each person's use is counted below; the agent still acts only with that person's access, and that person approves its changes."
 
+const COLLAPSE = { id: 'agentic.workspace-model', defaultOpen: false }
+
 const money = (usd: number) => `$${usd.toFixed(2)}`
 
 /** The web's Workspace model key card on Agentic → Workspace, for owners and admins. */
@@ -21,10 +23,10 @@ export function WorkspaceModelCard() {
   const canManage = useAgentProfiles().data?.can_manage === true
   const access = useWorkspaceModelAccess(canManage)
   if (!canManage) return null
-  if (access.isPending) return <SettingsCard title={TITLE}><Note>Loading the model key…</Note></SettingsCard>
+  if (access.isPending) return <SettingsCard title={TITLE} collapse={COLLAPSE}><Note>Loading the model key…</Note></SettingsCard>
   if (access.isError) {
     return (
-      <SettingsCard title={TITLE}>
+      <SettingsCard title={TITLE} collapse={COLLAPSE}>
         <View className="flex-row items-center gap-2">
           <Note error>The model key settings could not be loaded.</Note>
           <Button label="Retry" variant="ghost" onPress={() => void access.refetch()} />
@@ -52,7 +54,7 @@ function KeyCard({ access }: { access: WorkspaceModelAccess }) {
   }
 
   return (
-    <SettingsCard title={TITLE} description={DESCRIPTION}>
+    <SettingsCard title={TITLE} description={DESCRIPTION} collapse={{ ...COLLAPSE, summary: modelAccessSummary(access) }}>
       <View className="gap-4">
         <Input
           label="Anthropic API key"
