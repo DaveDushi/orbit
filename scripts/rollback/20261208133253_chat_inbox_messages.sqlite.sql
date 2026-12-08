@@ -1,13 +1,138 @@
 .bail on
 -- Rollback of migration 20261208133253_chat_inbox_messages on SQLite, for an older binary (it refuses a newer schema).
 -- Run it on a stopped server after a backup: sqlite3 -bail orbit.sqlite < this file.
--- Lost: the inbox items of direct messages and followed threads, and the thread of chat mention items. The table keeps
--- its wider kind CHECK and the unused chat_thread_root_id column (a CHECK names it, so SQLite cannot drop it); the
--- older binary names its columns and kinds, so it does not see them.
+-- Lost: the inbox items of direct messages and followed threads, and the thread of chat mention items. The table is
+-- rebuilt in its exact earlier shape.
 PRAGMA foreign_keys = ON;
 BEGIN;
+PRAGMA defer_foreign_keys = ON;
 DELETE FROM notifications WHERE kind = 'chat_message';
-UPDATE notifications SET chat_thread_root_id = NULL WHERE chat_thread_root_id IS NOT NULL;
-DROP INDEX notifications_chat_thread;
+CREATE TABLE notifications_backup AS SELECT id, workspace_id, recipient_user_id, actor_user_id, kind, task_id, comment_id, page_id, page_thread_id, page_comment_id, page_block_id, chat_conversation_id, chat_message_id, dedupe_key, read_at, created_at, pushed_at, actor_github_login, chat_report_id, github_repository, github_pull_number, github_review_state, github_comment_id, import_source, import_id, import_status, github_actor_login FROM notifications;
+DROP TABLE notifications;
+CREATE TABLE notifications (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    recipient_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_user_id TEXT REFERENCES users(id) ON DELETE RESTRICT,
+    kind TEXT NOT NULL
+        CHECK (kind IN ('task_assigned', 'comment_mentioned', 'description_mentioned',
+                        'page_comment_mentioned', 'page_mentioned', 'chat_mentioned',
+                        'task_commented', 'task_status_changed', 'chat_reported',
+                        'github_review_requested', 'github_review', 'github_merged')),
+    task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    comment_id TEXT REFERENCES task_comments(id) ON DELETE CASCADE,
+    page_id TEXT REFERENCES pages(id) ON DELETE CASCADE,
+    page_thread_id TEXT REFERENCES page_threads(id) ON DELETE CASCADE,
+    page_comment_id TEXT REFERENCES page_comments(id) ON DELETE CASCADE,
+    page_block_id TEXT CHECK (page_block_id IS NULL OR length(page_block_id) BETWEEN 1 AND 64),
+    chat_conversation_id TEXT REFERENCES chat_conversations(id) ON DELETE CASCADE,
+    chat_message_id TEXT REFERENCES chat_messages(id) ON DELETE CASCADE,
+    dedupe_key TEXT NOT NULL UNIQUE,
+    read_at INTEGER,
+    created_at INTEGER NOT NULL,
+    pushed_at INTEGER,
+    actor_github_login TEXT CHECK (actor_github_login IS NULL OR length(actor_github_login) BETWEEN 1 AND 100),
+    chat_report_id TEXT REFERENCES chat_message_reports(id) ON DELETE CASCADE,
+    -- GitHub pull request notices: the repository (`owner/repo`), the number, the review's result and the comment
+    -- to open. Who acted is actor_user_id (a member who connected that GitHub account) or actor_github_login.
+    github_repository TEXT CHECK (github_repository IS NULL OR length(github_repository) BETWEEN 3 AND 200),
+    github_pull_number INTEGER CHECK (github_pull_number IS NULL OR github_pull_number > 0),
+    github_review_state TEXT CHECK (github_review_state IN ('approved', 'changes_requested', 'commented')),
+    github_comment_id INTEGER, import_source TEXT
+    CHECK (import_source IN ('asana', 'linear', 'trello', 'notion', 'obsidian')), import_id TEXT, import_status TEXT CHECK (import_status IN ('completed', 'failed')), github_actor_login TEXT,
+    CHECK ((actor_user_id IS NULL) <> (actor_github_login IS NULL)),
+    CHECK ((kind IN ('github_review_requested', 'github_review', 'github_merged')) = (github_repository IS NOT NULL)),
+    CHECK ((github_repository IS NULL) = (github_pull_number IS NULL)),
+    CHECK ((kind = 'github_review') = (github_review_state IS NOT NULL)),
+    CHECK ((kind = 'chat_reported') = (chat_report_id IS NOT NULL)),
+    CHECK ((kind = 'chat_mentioned') = (chat_conversation_id IS NOT NULL)),
+    CHECK ((chat_conversation_id IS NULL) = (chat_message_id IS NULL)),
+    CHECK (
+        (kind IN ('task_assigned', 'comment_mentioned', 'description_mentioned',
+                  'task_commented', 'task_status_changed')
+            AND task_id IS NOT NULL
+            AND page_id IS NULL AND page_thread_id IS NULL AND page_comment_id IS NULL
+            AND page_block_id IS NULL)
+        OR (kind = 'page_comment_mentioned'
+            AND task_id IS NULL AND comment_id IS NULL
+            AND page_id IS NOT NULL AND page_thread_id IS NOT NULL AND page_comment_id IS NOT NULL
+            AND page_block_id IS NULL)
+        OR (kind = 'page_mentioned'
+            AND task_id IS NULL AND comment_id IS NULL
+            AND page_id IS NOT NULL AND page_thread_id IS NULL AND page_comment_id IS NULL)
+        OR (kind IN ('chat_mentioned', 'chat_reported', 'github_review_requested', 'github_review',
+                     'github_merged')
+            AND task_id IS NULL AND comment_id IS NULL
+            AND page_id IS NULL AND page_thread_id IS NULL AND page_comment_id IS NULL
+            AND page_block_id IS NULL)
+    )
+);
+INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, task_id, comment_id, page_id, page_thread_id, page_comment_id, page_block_id, chat_conversation_id, chat_message_id, dedupe_key, read_at, created_at, pushed_at, actor_github_login, chat_report_id, github_repository, github_pull_number, github_review_state, github_comment_id, import_source, import_id, import_status, github_actor_login) SELECT id, workspace_id, recipient_user_id, actor_user_id, kind, task_id, comment_id, page_id, page_thread_id, page_comment_id, page_block_id, chat_conversation_id, chat_message_id, dedupe_key, read_at, created_at, pushed_at, actor_github_login, chat_report_id, github_repository, github_pull_number, github_review_state, github_comment_id, import_source, import_id, import_status, github_actor_login FROM notifications_backup;
+DROP TABLE notifications_backup;
+CREATE INDEX notifications_actor ON notifications (actor_user_id);
+CREATE INDEX notifications_chat_message ON notifications (chat_message_id);
+CREATE INDEX notifications_chat_report ON notifications (chat_report_id);
+CREATE INDEX notifications_chat_unread ON notifications (chat_conversation_id, recipient_user_id)
+    WHERE read_at IS NULL AND chat_conversation_id IS NOT NULL;
+CREATE INDEX notifications_comment ON notifications (comment_id);
+CREATE INDEX notifications_inbox ON notifications (
+    workspace_id,
+    recipient_user_id,
+    created_at,
+    id
+);
+CREATE INDEX notifications_page ON notifications (page_id);
+CREATE INDEX notifications_page_comment ON notifications (page_comment_id);
+CREATE INDEX notifications_page_mentions ON notifications (page_id, recipient_user_id, created_at)
+    WHERE kind = 'page_mentioned';
+CREATE INDEX notifications_page_thread ON notifications (page_thread_id);
+CREATE INDEX notifications_recipient ON notifications (recipient_user_id);
+CREATE INDEX notifications_task ON notifications (task_id);
+CREATE INDEX notifications_unpushed ON notifications (id) WHERE pushed_at IS NULL;
+CREATE TRIGGER notifications_validate_scope_insert
+BEFORE INSERT ON notifications
+WHEN NOT EXISTS (
+    SELECT 1 FROM memberships
+    WHERE memberships.workspace_id = NEW.workspace_id
+      AND memberships.user_id = NEW.recipient_user_id
+) OR (
+    NEW.task_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM tasks
+        WHERE tasks.id = NEW.task_id AND tasks.workspace_id = NEW.workspace_id
+    )
+) OR (
+    NEW.comment_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM task_comments
+        WHERE task_comments.id = NEW.comment_id
+          AND task_comments.task_id = NEW.task_id
+          AND task_comments.workspace_id = NEW.workspace_id
+    )
+) OR (
+    NEW.page_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM pages
+        WHERE pages.id = NEW.page_id
+          AND pages.workspace_id = NEW.workspace_id
+          AND (pages.owner_id IS NULL OR pages.owner_id = NEW.recipient_user_id)
+    )
+) OR (
+    NEW.chat_message_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM chat_messages
+        JOIN chat_conversations ON chat_conversations.id = chat_messages.conversation_id
+        WHERE chat_messages.id = NEW.chat_message_id
+          AND chat_messages.conversation_id = NEW.chat_conversation_id
+          AND chat_conversations.workspace_id = NEW.workspace_id
+    )
+) OR (
+    NEW.page_comment_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM page_comments
+        WHERE page_comments.id = NEW.page_comment_id
+          AND page_comments.thread_id = NEW.page_thread_id
+          AND page_comments.page_id = NEW.page_id
+          AND page_comments.workspace_id = NEW.workspace_id
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'notification must belong to the workspace task, a page the recipient can see or a chat message');
+END;
 DELETE FROM schema_migrations WHERE version = 20261208133253;
 COMMIT;
