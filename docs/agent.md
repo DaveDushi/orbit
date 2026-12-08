@@ -185,7 +185,7 @@ text, as the agent. An external agent gets it as a normal DM event (`wait_for_me
 | Rule | Detail |
 | --- | --- |
 | Targets | A member of the workspace, by user id or display name. Never a guest, a suspended or deleted account, someone who blocked the driver or the agent, the driver or the agent itself. |
-| Agents | Only agents the **driver** may use ("Who can use this agent"; others answer like an unknown member), and external ones whose card takes DMs. Agents that run in Orbit itself are refused for now (their run in the shared DM would read the driver's private memory): the driver mentions them in the thread instead. |
+| Agents | Only agents the **driver** may use ("Who can use this agent"; others answer like an unknown member), and external ones whose card takes DMs. A message to an agent that runs in Orbit (the default agent, the Team PA, a custom agent) is a **handover** (see "Agents ask each other"), not a DM. |
 | Approval | Not risky. `ask_all`: the driver's yes in the thread, then the same call again. `risky_only` or "Always allow" runs it unasked. Two rules: `orbit:send_direct_message:person` ("Message people for you") and `…:agent` ("Message agents for you"). |
 | Audit | `agent_message.sent` per message: the driver, the target, the DM, the thread, the approval. |
 
@@ -457,12 +457,36 @@ A workspace can have two PAs that do not step on each other (`server/internal/sc
   and Orbit logs them (agent, item, person; a team beat: no person). For 12 hours other agents' context packs leave
   those items out and list them under "Handled lately by another agent"; a follow-up's pack lists them too. Items in
   every pack carry their tag.
-- **Handover.** `handover` (title, note, optional item; `/agent-tools/scheduled`, no approval) from the personal PA to
-  the Team PA or back: the receiver gets a follow-up of its own, due at once, for the same person: the Team PA in the
-  team channel (when the person is in it, else its DM with them), the personal PA in the person's DM. Other agents
-  cannot hand over. Custom agents with `set_followup` got the tool in the migration.
+- **Handover.** `handover` (optional `to`, title, note, optional item; `/agent-tools/scheduled`, no approval): the
+  receiver gets a follow-up of its own, due at once, for the same person: the Team PA in the team channel (when the
+  person is in it, else its DM with them), any other agent in its DM with the person. Without `to`, the other PA (the
+  personal PA ↔ the Team PA). Custom agents with `set_followup` got the tool in the migration.
 - Migration `20261208115224_agent_team_pa` (rollback `scripts/rollback/20261208115224_agent_team_pa.sqlite.sql`): `agent_team_pa`,
   `agent_nudges`, `agent_wake_runs.team`.
+
+### Agents ask each other
+
+Orbit agents (the default agent, the Team PA, custom internal agents) work together like colleagues: "Ask Donna to
+onboard you" in a DM with Nora makes Nora hand the job to Donna.
+
+- **How.** `send_direct_message` to an Orbit agent, or `handover` with `to`, makes a handover (`HandOver` in
+  `server/internal/scheduled/team_pa.go`; the agent package calls it through `Service.SetHandOver`): the receiver
+  runs the text as its own follow-up at once, for the same driver (their permissions), and answers the driver in its
+  own place. It does not answer in the sender's thread; the sender tells the driver in one line who takes it.
+- **Privacy.** The receiver reads only the handed-over text, with its own memory; it never reads the sender's private
+  memory, and the sender never reads the receiver's. Only agents the driver may use ("Who can use this agent"); an
+  agent that cannot run for the driver (no ChatGPT sign-in and not workspace-billed) is refused at once.
+- **Refusals.** The sender itself: "That is you: do it yourself." An agent the driver may not use: like an unknown
+  member. An unknown name for `handover`: "No Orbit agent that works for this person is named …".
+- **No loops.** `agent_followups.handover_depth`: 1 for a handover from a normal run, +1 from a run that works on a
+  handover (its wake run is `started`). A run at depth 2 (`MaxHandoverDepth`) cannot hand on. At most 10 handovers
+  (`MaxHandoversPerHour`) per person and workspace per hour.
+- **Who is who.** `list_members` marks each member as person, Orbit agent or external agent, with the role (personal
+  PA, Team PA) and `can_ask`, and lists the default agent too (`GET …/agent-tools/agents`, agent runs only). Every run's
+  prompt has the roles section: who the default agent and the Team PA are, that other agents are separate agents
+  with their own memory, and when to hand over.
+- Migration `20261208122218_agent_handover_depth` (rollback
+  `scripts/rollback/20261208122218_agent_handover_depth.sqlite.sql`, before the Team PA rollback).
 
 ## Code mode, saved scripts and test runs
 

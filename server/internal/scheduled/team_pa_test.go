@@ -25,7 +25,7 @@ type teamFixture struct {
 func newTeamFixture(t *testing.T, database *db.Database) *teamFixture {
 	f := &teamFixture{proactiveFixture: newProactiveFixture(t, database)}
 	status, card := call(t, f.server, "POST", f.ws+"/agents", f.ownerToken, map[string]any{"name": "Nora", "billing": "workspace",
-		"tools": []string{"set_followup", "handover", "search_tasks"}, "all_channels": true})
+		"tools": []string{"set_followup", "handover", "search_tasks", "send_direct_message"}, "all_channels": true})
 	if status != 200 {
 		t.Fatalf("nora: %d %v", status, card)
 	}

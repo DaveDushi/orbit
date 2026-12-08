@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
@@ -556,19 +557,28 @@ func recordNudges(ctx context.Context, tx *sql.Tx, workspace, agentID string, us
 // ---------------------------------------------------------------------------------------------
 // Handover
 
-// Handover is the agent's handover: a job for the other PA (personal → Team PA, Team PA → personal), which it takes as
-// a follow-up of its own, at once, for the same person.
+const (
+	// MaxHandoverDepth: a run that works on a handover of this depth cannot hand the job on (no loops).
+	MaxHandoverDepth = 2
+	// MaxHandoversPerHour is the handovers for one person in one workspace per hour.
+	MaxHandoversPerHour = 10
+)
+
+// Handover is the agent's handover: a job for another Orbit agent, which it takes as a follow-up of its own, at
+// once, for the same person. To names the receiver (a name or user id); without it, the other PA (personal → Team PA,
+// Team PA → personal).
 type Handover struct {
+	To    *string `json:"to"`
 	Title string  `json:"title"`
 	Note  string  `json:"note"`
 	Item  *string `json:"item"`
 }
 
-// HandOver makes the other PA's follow-up. custom is the session's custom agent (nil: the default agent). The
-// receiver works in its own place: the personal PA in the person's DM with it, the Team PA in the team channel when
-// the person is in it, else in its DM with them.
-func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom *id.ID, input Handover, now int64) (
-	*FollowupRecord, error) {
+// HandOver makes the receiver's follow-up. custom is the session's custom agent (nil: the default agent); conversation
+// and root are the sender's running thread. The receiver works in its own place, with its own memory: the Team PA in
+// the team channel when the person is in it, any other agent in its DM with the person. It reads only the note.
+func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom *id.ID, conversation string, root *string,
+	input Handover, now int64) (*FollowupRecord, error) {
 	pool := s.db.Pool()
 	if _, err := member(ctx, pool, workspaceID, userID); err != nil {
 		return nil, err
@@ -577,33 +587,69 @@ func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom 
 	if err != nil {
 		return nil, err
 	}
-	if team == nil {
-		return nil, invalid("This workspace has no Team PA: there is nobody to hand over to.")
-	}
 	bot, err := agent.BotUserID(ctx, pool)
 	if err != nil {
 		return nil, err
 	}
-	var receiver id.ID
-	var from id.ID
-	switch {
-	case custom == nil && bot != nil:
-		receiver, from = *team, *bot
-	case custom != nil && *custom == *team && bot != nil:
-		receiver, from = *bot, *team
-	default:
-		return nil, forbidden("Only the personal PA and the Team PA hand jobs over to each other.")
+	from := custom
+	if from == nil {
+		from = bot
+	}
+	if from == nil {
+		return nil, ErrAgentOff
 	}
 	usable, err := usableAgents(ctx, pool, workspaceID, userID)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(usable, func(a [2]string) bool { return a[0] == receiver.String() }) {
-		return nil, invalid("The other PA does not work for this person.")
+	var receiver id.ID
+	if input.To != nil && strings.TrimSpace(*input.To) != "" {
+		if receiver, err = agentNamed(usable, *input.To); err != nil {
+			return nil, err
+		}
+		if receiver == *from {
+			return nil, invalid("That is you: do the job yourself.")
+		}
+	} else {
+		switch {
+		case team == nil:
+			return nil, invalid("This workspace has no Team PA: name the agent to hand over to (to).")
+		case custom == nil && bot != nil:
+			receiver = *team
+		case custom != nil && *custom == *team && bot != nil:
+			receiver = *bot
+		default:
+			return nil, invalid("Name the agent to hand over to (to): you are neither PA.")
+		}
+		if !slices.ContainsFunc(usable, func(a [2]string) bool { return a[0] == receiver.String() }) {
+			return nil, invalid("The other PA does not work for this person.")
+		}
 	}
-	var fromName string
-	if err := pool.QueryRowContext(ctx, "SELECT display_name FROM users WHERE id = $1", from).Scan(&fromName); err != nil {
+	var fromName, receiverName string
+	if err := pool.QueryRowContext(ctx, "SELECT display_name FROM users WHERE id = $1", *from).Scan(&fromName); err != nil {
 		return nil, err
+	}
+	if err := pool.QueryRowContext(ctx, "SELECT display_name FROM users WHERE id = $1", receiver).
+		Scan(&receiverName); err != nil {
+		return nil, err
+	}
+	if ok, err := connected(ctx, pool, workspaceID, receiver, userID); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, invalid(receiverName + " cannot run for this person: they have no ChatGPT sign-in and the " +
+			"workspace does not pay for " + receiverName + ".")
+	}
+	// The chain: a run that works on a handover hands on one level deeper, up to the cap.
+	depth := int64(0)
+	if key, err := runningThread(ctx, pool, workspaceID, userID, custom, conversation, root); err != nil {
+		return nil, err
+	} else if err := pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(f.handover_depth), 0) FROM agent_followups f "+
+		"JOIN agent_wake_runs w ON w.followup_id = f.id WHERE f.thread_key = $1 AND f.agent_user_id = $2 "+
+		"AND f.user_id = $3 AND w.status = 'started'", key, *from, userID).Scan(&depth); err != nil {
+		return nil, err
+	}
+	if depth >= MaxHandoverDepth {
+		return nil, limit("This job was already handed over twice: do it yourself, or tell the person what is missing.")
 	}
 	title, err := cleanTitle("Handover from " + fromName + ": " + input.Title)
 	if err != nil {
@@ -628,8 +674,8 @@ func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom 
 	if err != nil {
 		return nil, err
 	}
-	var conversation id.ID
-	if receiver == *team {
+	var place id.ID
+	if team != nil && receiver == *team {
 		var channelText sql.NullString
 		if err := pool.QueryRowContext(ctx, "SELECT conversation_id FROM agent_team_pa WHERE workspace_id = $1",
 			workspaceID).Scan(&channelText); err != nil {
@@ -647,16 +693,16 @@ func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom 
 			if problem, err := targetProblem(ctx, pool, workspaceID, userID, *channel, nil); err != nil {
 				return nil, err
 			} else if problem == "" {
-				conversation = *channel
+				place = *channel
 			}
 		}
 	}
-	if conversation == (id.ID{}) {
-		if conversation, err = s.agentDM(ctx, workspaceID, userID, receiver); err != nil {
+	if place == (id.ID{}) {
+		if place, err = s.agentDM(ctx, workspaceID, userID, receiver); err != nil {
 			return nil, err
 		}
 	}
-	threadKey := agent.AgentThreadKey(receiverCustom, conversation).String()
+	threadKey := agent.AgentThreadKey(receiverCustom, place).String()
 	followupID := id.New()
 	tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
 	if err != nil {
@@ -669,17 +715,72 @@ func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom 
 		return nil, err
 	}
 	if count >= MaxFollowupsPerAgent {
-		return nil, limit("The other PA has too many open follow-ups for this person.")
+		return nil, limit(receiverName + " has too many open follow-ups for this person.")
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_followups WHERE workspace_id = $1 AND user_id = $2 "+
+		"AND handover_depth > 0 AND created_at > $3", workspaceID, userID, now-60*60*1000).Scan(&count); err != nil {
+		return nil, err
+	}
+	if count >= MaxHandoversPerHour {
+		return nil, limit(fmt.Sprintf("Agents already handed over %d jobs for this person in the last hour: do it "+
+			"yourself, or try later.", MaxHandoversPerHour))
 	}
 	// Due now: the receiver takes it on the runner's next round.
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_followups (id, workspace_id, agent_user_id, user_id, "+
 		"conversation_id, root_message_id, thread_key, title, note, schedule, time_zone, status, next_run_at, created_at, "+
-		"updated_at) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, NULL, $9, 'active', $10, $10, $10)", followupID,
-		workspaceID, receiver, userID, conversation, threadKey, title, note, zone, now); err != nil {
+		"updated_at, handover_depth) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, NULL, $9, 'active', $10, $10, $10, $11)",
+		followupID, workspaceID, receiver, userID, place, threadKey, title, note, zone, now, depth+1); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return s.loadFollowup(ctx, workspaceID, userID, followupID)
+}
+
+// agentNamed is the agent of usable (the agents the person may use) named to: a user id, <@id>, or a name with or
+// without @.
+func agentNamed(usable [][2]string, to string) (id.ID, error) {
+	wanted := strings.TrimSpace(to)
+	wanted = strings.TrimSuffix(strings.TrimPrefix(wanted, "<@"), ">")
+	wanted = strings.TrimSpace(strings.TrimPrefix(wanted, "@"))
+	var found []string
+	for _, candidate := range usable {
+		if candidate[0] == wanted || strings.EqualFold(candidate[1], wanted) {
+			found = append(found, candidate[0])
+		}
+	}
+	switch len(found) {
+	case 0:
+		return id.ID{}, invalid(fmt.Sprintf("No Orbit agent that works for this person is named %q (list_members "+
+			"marks the agents).", wanted))
+	case 1:
+		return id.Parse(found[0])
+	}
+	return id.ID{}, invalid(fmt.Sprintf("Several agents are named %q: give the user id (list_members).", wanted))
+}
+
+// HandOverMessage is an agent's send_direct_message to another Orbit agent (agent.HandOverFunc): the text becomes a
+// handover to receiver. refusal is the text the model reads when Orbit refuses it.
+func (s *Store) HandOverMessage(ctx context.Context, workspaceID, driver id.ID, custom *id.ID, receiver id.ID,
+	text, conversation string, root *string) (map[string]any, string, error) {
+	title := oneLine(text)
+	if utf8.RuneCountInString(title) > 60 {
+		title = string([]rune(title)[:59]) + "…"
+	}
+	to := receiver.String()
+	record, err := s.HandOver(ctx, workspaceID, driver, custom, conversation, root,
+		Handover{To: &to, Title: title, Note: text}, now())
+	var refusal *Refusal
+	switch {
+	case errors.As(err, &refusal):
+		return nil, refusal.Text, nil
+	case errors.Is(err, ErrAgentOff):
+		return nil, "The agent is not set up on this server.", nil
+	case err != nil:
+		return nil, "", err
+	}
+	return map[string]any{"handed_over_to": record.AgentName, "followup_id": record.ID, "place": record.Place,
+		"note": record.AgentName + " takes it now as its own job, for the driver, and answers them in " + record.Place +
+			". It does not reply here: do not wait for it; tell the driver in one line."}, "", nil
 }

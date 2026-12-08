@@ -584,12 +584,33 @@ const listMilestonesCycles = defineTool({
 		}),
 });
 
+/** An agent of the workspace (`GET /agent-tools/agents`). */
+type WorkspaceAgent = { user_id: string; name: string; kind: "internal" | "external"; role: "personal_pa" | "team_pa" | null; can_ask: boolean };
+
+/** The members with the agents marked: who is a person, who is an Orbit or external agent, and which is which PA. */
+export function membersView(everyone: readonly Person[], agents: readonly WorkspaceAgent[], self: string): Json[] {
+	const byId = new Map(agents.map((agent) => [agent.user_id, agent]));
+	const view = (id: string, name: string): Json => {
+		const agent = byId.get(id);
+		if (!agent) return { id, name, type: "person" };
+		const role = agent.role === "personal_pa" ? "personal PA (the default agent)" : agent.role === "team_pa" ? "Team PA" : null;
+		return { id, name, type: agent.kind === "internal" ? "Orbit agent" : "external agent", ...(role ? { role } : {}), can_ask: agent.can_ask };
+	};
+	const listed = everyone.filter((person) => person.id !== self).map((person) => view(person.id, person.name));
+	// The default agent may be missing from the members: add it, so it is never taken for "you".
+	for (const agent of agents) if (agent.user_id !== self && !everyone.some((person) => person.id === agent.user_id)) listed.push(view(agent.user_id, agent.name));
+	return listed;
+}
+
 const listMembers = defineTool({
 	name: "list_members",
-	description: "List the workspace's members (names and user ids).",
+	description: "List the workspace's members (names and user ids), people and agents. Each one has a type: person, Orbit agent (runs in Orbit: the default agent, the Team PA, custom agents) or external agent, with its role (personal PA, Team PA) and can_ask (send_direct_message reaches it). You are not in the list.",
 	parameters: Type.Object({}),
 	execute: (_args, api, context) =>
-		asDriver(api, context, async (as, state) => ok("members", (await people(as)).filter((person) => person.id !== deps().botUserId() && person.id !== state.agentUserId))),
+		asDriver(api, context, async (as, state) => {
+			const [everyone, agents] = await Promise.all([people(as), as("GET", "/agent-tools/agents").then((answer) => (answer?.agents ?? []) as WorkspaceAgent[]).catch(() => [] as WorkspaceAgent[])]);
+			return ok("members", membersView(everyone, agents, state.agentUserId ?? deps().botUserId() ?? ""));
+		}),
 });
 
 /** What page Markdown can hold (`blocks.ts`). */
@@ -1015,6 +1036,7 @@ const askTeammate = defineTool({
 
 type MessageAnswer =
 	| { status: "ok"; result: { sent_to: string; target_user_id?: string; relay: boolean; note?: string } }
+	| { status: "ok"; result: { kind: "handover"; handed_over_to: string; place: string; note: string } }
 	| { status: "dry_run"; action: string }
 	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
 	| { status: "refused" | "failed"; detail: string };
@@ -1024,7 +1046,7 @@ const sendDirectMessage = defineTool({
 	// It can end the run (waiting for the reply, or an approval question): not from a script.
 	callers: ["model"],
 	description:
-		'Send a direct message from you (your own account) to a person or an external agent of this workspace, on the driver\'s behalf, when the driver asks you to ask, message or tell them something (for example "ask Cody …", "tell Ann …"). Orbit opens your DM with them and posts your text. With wait_for_reply (the default) the run ends: their reply comes back into this thread and you go on with it. Orbit refuses guests, people outside the workspace, and agents the driver may not use. It may need the driver\'s approval: then stop, and after their yes call it again with exactly the same arguments.',
+		'Send a direct message from you (your own account) to a person or an agent of this workspace, on the driver\'s behalf, when the driver asks you to ask, message or tell them something (for example "ask Cody …", "tell Ann …", "ask Donna to …"). To a person or an external agent: Orbit opens your DM with them and posts your text; with wait_for_reply (the default) the run ends, their reply comes back into this thread and you go on with it. To another Orbit agent (list_members marks them): Orbit hands your text over to it as its own job, for the driver, with its own memory; it answers the driver in its own place, not here, so write the text as a complete job and do not wait. Orbit refuses guests, people outside the workspace, agents the driver may not use, and yourself. It may need the driver\'s approval: then stop, and after their yes call it again with exactly the same arguments.',
 	parameters: Type.Object({
 		to: Type.String({ description: "Member or agent name, @name or user id" }),
 		text: Type.String({ minLength: 1, description: "The message, written to them (not to the driver)" }),
@@ -1044,11 +1066,16 @@ const sendDirectMessage = defineTool({
 			})) as MessageAnswer;
 			switch (answer.status) {
 				case "ok":
-					if (!wait || !answer.result.relay || !answer.result.target_user_id) return text(`Sent to ${answer.result.sent_to}. ${answer.result.note ?? ""}`.trim());
+				{
+					const result = answer.result;
+					// To an Orbit agent: a handover, which answers elsewhere.
+					if ("kind" in result) return text(`Handed over to ${result.handed_over_to}. ${result.note}`);
+					if (!wait || !result.relay || !result.target_user_id) return text(`Sent to ${result.sent_to}. ${result.note ?? ""}`.trim());
 					await api.commit(async (tx) => {
-						(await tx.doc(ThreadDoc, api.conversationId)).waitingFor = answer.result.target_user_id ?? null;
+						(await tx.doc(ThreadDoc, api.conversationId)).waitingFor = result.target_user_id ?? null;
 					}, context);
-					return { output: [{ type: "text", text: `Sent to ${answer.result.sent_to}. Stop now; their reply arrives here as a new message.` }], control: { terminate: true } };
+					return { output: [{ type: "text", text: `Sent to ${result.sent_to}. Stop now; their reply arrives here as a new message.` }], control: { terminate: true } };
+				}
 				case "dry_run":
 					return text(`Test run: would ${answer.action}`);
 				case "approval_required":

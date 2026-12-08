@@ -8,7 +8,7 @@
  *   create task "Title"            rename task <id|it> to "Title"       move task <id|it> to <Status>
  *   create page "Title" with "Text"   append "Text" to page <id|it>       read page <id|it>
  *   link page <id|it> to task <id|it>     unlink page <id|it> from task <id|it>
- *   search tasks "words"            list projects                         read messages
+ *   search tasks "words"            list projects     list members        read messages
  *   message @Name "Text" / tell @Name "Text"   send_direct_message (message waits for the reply)
  *   ask @Name "Question"           show prompt (answers with the system prompt, to check names and team instructions)
  *   show model (answers with the run's model and thinking level)
@@ -39,7 +39,7 @@
  *     routine instruction that ends with "fix it with: <JavaScript>" saves that code with repair_routine_script and
  *     runs the script again)
  *   remind me at <2026-11-11T17:00> "Text"     send later at <2026-11-11T17:00> "Text" [in #channel]
- *   hand over "Title" note "Text" (handover)     follow up at <2026-11-11T17:00> "Title" note "Text" (set_followup)     list follow-ups     check in on me every <n> hours (set_heartbeat)
+ *   hand over [to @Name] "Title" note "Text" (handover)     follow up at <2026-11-11T17:00> "Title" note "Text" (set_followup)     list follow-ups     check in on me every <n> hours (set_heartbeat)
  *   (the heartbeat's check answers act: true when its context lists something, and no JSON for "triage garbage"; a
  *     heartbeat run answers [quiet] unless its context lists something; a follow-up posts "Following up on …" with its
  *     note, or stays quiet when the note says "stay quiet")
@@ -385,11 +385,12 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 	if ((match = /remind me at (\S+) "([^"]+)"/i.exec(instruction))) return { name: "remind_me", args: { at: match[1], text: match[2] } };
 	if ((match = /follow up at (\S+) "([^"]+)" note "([^"]+)"/i.exec(instruction))) return { name: "set_followup", args: { at: match[1], title: match[2], note: match[3] } };
 	if (/list (?:my )?follow-ups/i.test(instruction)) return { name: "list_followups", args: {} };
-	if ((match = /hand over "([^"]+)" note "([^"]+)"/i.exec(instruction))) return { name: "handover", args: { title: match[1], note: match[2] } };
+	if ((match = /hand over (?:to @([\w .-]+?) )?"([^"]+)" note "([^"]+)"/i.exec(instruction))) return { name: "handover", args: { ...(match[1] ? { to: match[1] } : {}), title: match[2], note: match[3] } };
 	if ((match = /check in on me every (\d+) hours?/i.exec(instruction))) return { name: "set_heartbeat", args: { enabled: true, every_hours: Number(match[1]) } };
 	if ((match = /send later at (\S+) "([^"]+)"(?: in (#[\w-]+(?:\([0-9a-f-]+\))?))?/i.exec(instruction)))
 		return { name: "send_later", args: { at: match[1], text: match[2], ...(match[3] ? { post_in: match[3] } : {}) } };
 	if (/list projects/i.test(instruction)) return { name: "list_projects", args: {} };
+	if (/list members/i.test(instruction)) return { name: "list_members", args: {} };
 	if (/read messages/i.test(instruction)) return { name: "read_messages", args: {} };
 	if ((match = /add label rule "([^"]+)" for @([\w .-]+?) in project "([^"]+)"/i.exec(instruction)))
 		return { name: "create_label_rule", args: { project_id: match[3], label: match[1], person: match[2] } };
