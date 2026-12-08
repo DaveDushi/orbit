@@ -28,6 +28,7 @@ import { loadSkills } from "./skills.ts";
 import { loadWake } from "./memory.ts";
 import { namesToTokens, splitBody, tokensToNames, type Person } from "./mentions.ts";
 import { mockModels } from "./mock.ts";
+import { triage, triageModel, type TriageResult } from "./triage.ts";
 import { codexModels, PROVIDER, PeopleModels, routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "./models.ts";
 import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop, type WakeInput } from "./orbit.ts";
 import { withPageContext } from "./page.ts";
@@ -461,6 +462,8 @@ export class Agent {
 	botName = DEFAULT_AGENT_NAME;
 	/** The model and thinking level an installation admin chose for new runs, from Orbit's queue; `null`: default. */
 	choice: { model: string | null; thinking: string | null } = { model: null, thinking: null };
+	/** The installation admin's heartbeat check model (ChatGPT); `null`: the cheapest. */
+	heartbeatModel: string | null = null;
 	/** Pi provider session id → who pays for that conversation's requests. */
 	readonly #payers = new Map<string, Payer>();
 	readonly #workspaceModels: WorkspaceModels;
@@ -481,6 +484,8 @@ export class Agent {
 
 	/** Evals only (evals/donna-prompt): a scripted model instead of the mock or ChatGPT. */
 	readonly #models: Models | undefined;
+	/** The harness's models (routed to each run's payer): the heartbeat's check uses them too. */
+	#runModels!: Models;
 
 	constructor(config: Config, orbit: OrbitClient, now: () => Date = () => new Date(), models?: Models) {
 		this.#models = models;
@@ -526,6 +531,7 @@ export class Agent {
 				(payer) => (payer.workspace ? this.#workspaceModels.of({ ...payer, workspace: payer.workspace }) : this.#people.of(payer.userId)),
 			);
 		}
+		this.#runModels = models;
 		this.#harness = await Harness.open(
 			storage,
 			{
@@ -595,6 +601,7 @@ export class Agent {
 			}
 			this.botUserId = response.bot_user_id;
 			this.choice = { model: response.model ?? null, thinking: response.thinking ?? null };
+			this.heartbeatModel = response.heartbeat_model ?? null;
 			if (response.bot_name && response.bot_name !== this.botName) {
 				// A rename: the cached names would still turn "@Old Name" into a mention of the agent.
 				this.botName = response.bot_name;
@@ -776,8 +783,47 @@ export class Agent {
 			return "done";
 		}
 
-		await this.#startRun(conversation, state, input, driverId, driverName, frame(kind, input.author_name, driverName, text, timeZone, this.#now(), input.answer_level, hasMemory(input.agent?.tools)));
+		// A heartbeat asks a cheap model first; only "act" starts a run on the agent's own model, with the check's plan.
+		let content = frame(kind, input.author_name, driverName, text, timeZone, this.#now(), input.answer_level, hasMemory(input.agent?.tools));
+		let checkTokens = 0;
+		if (input.wake?.kind === "heartbeat") {
+			const check = await this.#triage(conversation, state, input, driverId, body);
+			if (!check) return "done";
+			checkTokens = check.tokens;
+			content += `\n\nYour first check decided to act. Reason: ${check.reason}\nPlan: ${check.plan}\nCheck it against the context, then do it.`;
+		}
+		await this.#startRun(conversation, state, input, driverId, driverName, content, checkTokens);
 		return "done";
+	}
+
+	/**
+	 * A heartbeat's check (./triage.ts), billed to the run's payer like the run: `null` when it does not act (the beat
+	 * ends quietly: nothing is posted, Orbit gets the log and the tokens); else its reason and plan.
+	 */
+	async #triage(conversation: Conversation, state: ThreadState, input: PendingInput, driverId: string, text: string): Promise<{ reason: string; plan: string; tokens: number } | null> {
+		const wake = input.wake!;
+		const workspace = (input.agent ?? input.default_agent)?.billing === "workspace" ? (input.workspace_model ?? null) : null;
+		const payer: Payer = workspace ? { userId: driverId, workspace: { workspaceId: state.workspaceId, agentUserId: state.agentUserId ?? null, threadKey: input.thread_key } } : { userId: driverId };
+		await this.#rememberPayer(conversation.id, payer);
+		// Orbit's model proxy takes only the driver of a running thread.
+		await this.#orbit.updateThread(input.thread_key, this.#threadUpdate(state, "running", driverId, null));
+		const choice = triageModel(workspace !== null, this.heartbeatModel, this.#runModels.getModels().filter((model) => model.provider === PROVIDER), this.#config.model);
+		const sessionId = (await this.#harness.snapshot(ProviderDoc, conversation.id, context))?.sessionId ?? "";
+		let result: TriageResult;
+		try {
+			result = await triage(this.#runModels, choice, text, sessionId);
+		} catch (error) {
+			console.warn("agent: the heartbeat's check failed", error instanceof Error ? error.message : String(error));
+			result = { act: false, reason: "", plan: "", invalid: true, tokens: 0, model: choice.modelId };
+		}
+		await this.#orbit.recordTriage(wake.run_id, { model: result.model, act: result.act, tokens: result.tokens, invalid: result.invalid }).catch((error: unknown) => console.warn("agent: logging the heartbeat's check failed", String(error)));
+		if (result.act) return { reason: result.reason, plan: result.plan, tokens: result.tokens };
+		// A custom agent's check counts toward its monthly tokens; a run that acts counts them with its own.
+		if (input.agent && result.tokens > 0) await this.#orbit.runUsage(input.message_id, input.agent.user_id, result.tokens).catch((error: unknown) => console.warn("agent: reporting the check's tokens failed", String(error)));
+		await this.#orbit.finishWakeRun(wake.run_id, "quiet").catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
+		await this.#orbit.updateThread(input.thread_key, this.#threadUpdate(state, "idle", state.driverId, null));
+		await this.#orbit.acknowledge(input.message_id);
+		return null;
 	}
 
 	#threadUpdate(state: ThreadState, status: "idle" | "running" | "waiting", driverId: string | null, waitingFor: string | null) {
@@ -792,7 +838,7 @@ export class Agent {
 		};
 	}
 
-	async #startRun(conversation: Conversation, state: ThreadState, input: PendingInput, driverId: string, driverName: string, content: string): Promise<void> {
+	async #startRun(conversation: Conversation, state: ThreadState, input: PendingInput, driverId: string, driverName: string, content: string, checkTokens = 0): Promise<void> {
 		// The same nonce gives the same message if this is tried again.
 		const agent = input.agent ?? null;
 		// A wake-up is quiet: its message is posted only with an answer worth sending (`#finishRun`).
@@ -820,7 +866,7 @@ export class Agent {
 			doc.waitingFor = null;
 			doc.toolCalls = 0;
 			doc.readBytes = 0;
-			doc.run = { inputId: input.message_id, submissionId: null, progressMessageId, startedAt: Date.now(), title: input.routine ? routineTitle(input.routine) : null, tokensAtStart: totalTokens(await tx.doc(UsageDoc, conversation.id)) };
+			doc.run = { inputId: input.message_id, submissionId: null, progressMessageId, startedAt: Date.now(), title: input.routine ? routineTitle(input.routine) : null, tokensAtStart: totalTokens(await tx.doc(UsageDoc, conversation.id)) - checkTokens };
 			doc.agentName = agent?.name || this.botName;
 			doc.defaultAgentName = this.botName;
 			doc.agentInstructions = agent?.instructions ?? input.default_agent?.instructions ?? "";

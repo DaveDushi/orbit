@@ -433,3 +433,137 @@ func TestTheHeartbeatSchedule(t *testing.T) {
 		t.Fatalf("hours: %v", hours)
 	}
 }
+
+func TestTheHeartbeatIsOnByDefaultForPeopleWhoUseTheAgent(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_heartbeat_default_", func(t *testing.T, database *db.Database) {
+		f := newProactiveFixture(t, database)
+		ctx := context.Background()
+		now := time.Now().UnixMilli()
+		day := 24 * time.Hour.Milliseconds()
+		member := testdb.User(t, database, "member@example.com")
+		testdb.Member(t, database, f.workspace, member, "member")
+		memberToken := testdb.Session(t, database, member)
+		quiet := testdb.User(t, database, "quiet@example.com")
+		testdb.Member(t, database, f.workspace, quiet, "member")
+		input := func(author id.ID, at int64) id.ID {
+			messageID := id.New()
+			if _, err := database.Pool().ExecContext(ctx, "INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, "+
+				"thread_key, author_id, kind, created_at, acked_at) VALUES ($1, $2, $3, $3, $4, 'instruction', $5, $5)",
+				messageID, f.workspace, f.thread, author, at); err != nil {
+				t.Fatal(err)
+			}
+			return messageID
+		}
+		input(f.owner, now-day)
+		input(member, now-2*day)
+		input(quiet, now-20*day) // inactive: older than 14 days
+		// A wake-up's input is not use: it must not keep the heartbeat on by itself.
+		wakeInput := input(quiet, now-day)
+		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO agent_wake_runs (id, workspace_id, agent_user_id, user_id, "+
+			"kind, context, status, started_at) VALUES ($1, $2, $3, $4, 'heartbeat', 'x', 'quiet', $5)", wakeInput,
+			f.workspace, f.bot, quiet, now-day); err != nil {
+			t.Fatal(err)
+		}
+		state := func(user id.ID) (bool, string, bool) {
+			var enabled int64
+			var source string
+			err := database.Pool().QueryRowContext(ctx, "SELECT enabled, source FROM agent_heartbeats WHERE user_id = $1",
+				user).Scan(&enabled, &source)
+			if err != nil {
+				return false, "", false
+			}
+			return enabled == 1, source, true
+		}
+
+		// Before the runner writes rows, Settings already shows the default rule.
+		_, body := call(t, f.server, "GET", f.ws+"/agent-heartbeats", memberToken, nil)
+		if beat := body["heartbeats"].([]any)[0].(map[string]any); beat["enabled"] != true || beat["source"] != "default" ||
+			beat["default_on"] != true || beat["can_set_default"] != false {
+			t.Fatalf("member's default view: %v", beat)
+		}
+		if _, err := f.runner.SyncDefaultHeartbeats(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+		for user, want := range map[id.ID]bool{f.owner: true, member: true} {
+			if on, source, ok := state(user); !ok || on != want || source != "default" {
+				t.Fatalf("%v: %v %q %v", user, on, source, ok)
+			}
+		}
+		if _, _, ok := state(quiet); ok {
+			t.Fatal("an inactive person got a heartbeat")
+		}
+		var next int64
+		_ = database.Pool().QueryRowContext(ctx, "SELECT next_beat_at FROM agent_heartbeats WHERE user_id = $1", f.owner).Scan(&next)
+		if zone, _ := time.LoadLocation("America/New_York"); time.UnixMilli(next).In(zone).Hour() < 9 {
+			t.Fatalf("not in working hours: %v", time.UnixMilli(next).In(zone))
+		}
+
+		// The person's own "off" wins over the default, also after the next sync.
+		if status, body := call(t, f.server, "PUT", f.ws+"/agent-heartbeats/"+f.bot, f.ownerToken,
+			map[string]any{"enabled": false}); status != 200 || body["source"] != "user" || body["enabled"] != false {
+			t.Fatalf("off: %d %v", status, body)
+		}
+		if _, err := f.runner.SyncDefaultHeartbeats(ctx, now+time.Minute.Milliseconds()); err != nil {
+			t.Fatal(err)
+		}
+		if on, source, _ := state(f.owner); on || source != "user" {
+			t.Fatalf("the person's off was overridden: %v %q", on, source)
+		}
+
+		// Owners and admins switch the agent's default off: default rows go off at once; members may not.
+		if status, _ := call(t, f.server, "PUT", f.ws+"/agent-heartbeat-defaults/"+f.bot, memberToken,
+			map[string]any{"enabled": false}); status != 403 {
+			t.Fatalf("member default switch: %d", status)
+		}
+		if status, _ := call(t, f.server, "PUT", f.ws+"/agent-heartbeat-defaults/"+f.bot, f.ownerToken,
+			map[string]any{"enabled": false}); status != 204 {
+			t.Fatalf("default off: %d", status)
+		}
+		if on, _, _ := state(member); on {
+			t.Fatal("the default stayed on after the admin switched it off")
+		}
+		_, _ = f.runner.SyncDefaultHeartbeats(ctx, now+2*time.Minute.Milliseconds())
+		if on, _, _ := state(member); on {
+			t.Fatal("the sync switched it on again")
+		}
+		if status, _ := call(t, f.server, "PUT", f.ws+"/agent-heartbeat-defaults/"+f.bot, f.ownerToken,
+			map[string]any{"enabled": true}); status != 204 {
+			t.Fatalf("default on: %d", status)
+		}
+		_, _ = f.runner.SyncDefaultHeartbeats(ctx, now+3*time.Minute.Milliseconds())
+		if on, _, _ := state(member); !on {
+			t.Fatal("the default did not come back")
+		}
+		// The member stops using the agent for 14 days: the default goes off.
+		if _, err := f.runner.SyncDefaultHeartbeats(ctx, now+13*day); err != nil {
+			t.Fatal(err)
+		}
+		if on, _, _ := state(member); on {
+			t.Fatal("an inactive person kept the default heartbeat")
+		}
+	})
+}
+
+func TestTheSidecarLogsABeatsTriageWithoutContent(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_heartbeat_triage_", func(t *testing.T, database *db.Database) {
+		f := newProactiveFixture(t, database)
+		runID := id.New()
+		if _, err := database.Pool().ExecContext(context.Background(), "INSERT INTO agent_wake_runs (id, workspace_id, "+
+			"agent_user_id, user_id, kind, context, status, started_at) VALUES ($1, $2, $3, $4, 'heartbeat', 'x', 'started', 1)",
+			runID, f.workspace, f.bot, f.owner); err != nil {
+			t.Fatal(err)
+		}
+		if status, _ := call(t, f.server, "PUT", "/api/internal/agent/wake-runs/"+runID.String()+"/triage", approvalSecret,
+			map[string]any{"model": "claude-haiku-5-5", "act": false, "tokens": 812, "invalid": true}); status != 204 {
+			t.Fatalf("triage: %d", status)
+		}
+		if n := f.count("SELECT COUNT(*) FROM agent_wake_runs WHERE triage_model = 'claude-haiku-5-5' AND triage_act = 0 " +
+			"AND triage_tokens = 812 AND triage_invalid = 1"); n != 1 {
+			t.Fatalf("triage row: %d", n)
+		}
+		if status, _ := call(t, f.server, "PUT", "/api/internal/agent/wake-runs/"+runID.String()+"/triage", f.ownerToken,
+			map[string]any{"model": "x", "act": true, "tokens": 1, "invalid": false}); status != 401 && status != 403 {
+			t.Fatalf("a person logged a triage: %d", status)
+		}
+	})
+}

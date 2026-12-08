@@ -56,7 +56,7 @@ func Allows(workspaceID, method, path string) bool {
 		return false
 	}
 	switch segment {
-	case "members", "routines", "scheduled-messages", "scripts", "agent-followups", "agent-heartbeats":
+	case "members", "routines", "scheduled-messages", "scripts", "agent-followups", "agent-heartbeats", "agent-heartbeat-defaults":
 		return method == http.MethodGet
 	}
 	n := len(parts)

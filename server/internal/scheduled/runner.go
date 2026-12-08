@@ -44,6 +44,8 @@ type Round struct {
 type Runner struct {
 	store *Store
 	agent *agent.Service
+	// syncedAt is when this server last applied the heartbeat's default rule (SyncDefaultHeartbeats).
+	syncedAt int64
 }
 
 // NewRunner is the runner of store's routines and messages; agentService runs the sandbox sweep and tells whether
@@ -95,6 +97,12 @@ func (r *Runner) RunDue(ctx context.Context, now int64) (Round, error) {
 		}
 		if err := r.runDueFollowups(ctx, now, &round); err != nil {
 			return round, err
+		}
+		if now-r.syncedAt >= defaultSyncMs {
+			if _, err := r.SyncDefaultHeartbeats(ctx, now); err != nil {
+				return round, err
+			}
+			r.syncedAt = now
 		}
 		if err := r.runDueHeartbeats(ctx, now, &round); err != nil {
 			return round, err

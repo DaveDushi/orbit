@@ -7,8 +7,9 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-08
+- Heartbeat is now on by default: agents you gave work in the last 14 days check in on you a few times a day in your working hours, with no setup. A cheap model looks first and the agent only acts or writes when something needs you, so most check-ins stay silent. Switch it off or change the hours in Settings → Agentic → You → Heartbeat (or say "stop checking in"); owners and admins can turn the default off per agent.
+- Agents now set follow-ups for themselves whenever they promise to check on something later, and tell you when.
 - Agents now follow up on their own, like a teammate: when something needs a later look ("I'll check back Friday whether Rachel answered"), the agent sets a follow-up for itself and tells you. At that time it looks again and writes to you only if there is something to say. See and cancel them in Settings → Agentic → Routines → Set by the agent.
-- Heartbeat: in Settings → Agentic → You → Heartbeat, switch it on for an agent and it checks in on its own a few times a day in your working hours (your overdue tasks, mentions, threads that wait for you), and writes in your DM only when something is worth it. It is off until you switch it on. Or ask: "check in on me every morning". The iPhone app gets the settings with its next update.
 - Settings → Agentic → Agents for members: each agent you can use shows what it does, whether it can run for you now (Ready, Needs your ChatGPT sign-in with a Connect button, Paid by the workspace, Budget used up) and a Message button that opens your direct message with it. Owners and admins write the one-line description on the agent's card. The iPhone app gets this with its next update.
 - An agent that runs on your own ChatGPT now answers with a "Connect ChatGPT" link when you have not connected it; in a direct message, send your message again after you connect.
 

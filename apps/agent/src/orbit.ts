@@ -196,6 +196,8 @@ export type PendingInputs = {
 	/** Chosen by an installation admin; `null` (or absent from an older Orbit): the sidecar's default. */
 	readonly model?: string | null;
 	readonly thinking?: string | null;
+	/** Chosen by an installation admin for the heartbeat's check (ChatGPT); `null` or absent: the cheapest model. */
+	readonly heartbeat_model?: string | null;
 	readonly inputs: PendingInput[];
 	/** Task runs to stop; absent from an older Orbit. */
 	readonly stops?: readonly TaskRunStop[];
@@ -379,6 +381,11 @@ export class OrbitClient {
 	/** Records the end of a routine run; a second report of the same run changes nothing. */
 	async finishRoutineRun(runId: string, report: RunReport): Promise<void> {
 		await this.internal("PUT", `/routine-runs/${runId}`, report);
+	}
+
+	/** Logs a heartbeat's check: the model, whether it decided to act, its tokens, and an answer that was not valid JSON. */
+	async recordTriage(runId: string, triage: { model: string; act: boolean; tokens: number; invalid: boolean }): Promise<void> {
+		await this.internal("PUT", `/wake-runs/${runId}/triage`, triage);
 	}
 
 	/** Reports the end of a wake-up run: it said nothing (`quiet`), posted a message, or failed. */

@@ -244,6 +244,11 @@ export interface AgentHeartbeat {
   /** Of the last beat: `started`, `quiet` (said nothing), `messaged` or `failed`. */
   last_outcome: 'started' | 'quiet' | 'messaged' | 'failed' | null
   last_error: string | null
+  /** `user`: the person's own choice, which wins; `default`: on while they use the agent (the default rule). */
+  source: 'user' | 'default'
+  /** The workspace's switch (owners and admins): on by default for people who use the agent. */
+  default_on: boolean
+  can_set_default: boolean
 }
 
 export type HeartbeatChange = Partial<Pick<AgentHeartbeat, 'enabled' | 'every_hours' | 'start_hour' | 'end_hour' | 'weekends' | 'time_zone'>>
@@ -268,6 +273,11 @@ export async function listHeartbeats(client: Client, workspaceId: string): Promi
 export async function setHeartbeat(client: Client, workspaceId: string, agentUserId: string, change: HeartbeatChange): Promise<AgentHeartbeat> {
   const { data } = await client.put({ url: `${heartbeatsUrl(workspaceId)}/${agentUserId}`, body: change, headers: json, throwOnError: true })
   return data as AgentHeartbeat
+}
+
+/** Owners and admins: the agent's heartbeat on by default for people who use it in the workspace, or not. */
+export async function setHeartbeatDefault(client: Client, workspaceId: string, agentUserId: string, enabled: boolean): Promise<void> {
+  await client.put({ url: `/api/v1/workspaces/${workspaceId}/agent-heartbeat-defaults/${agentUserId}`, body: { enabled }, headers: json, throwOnError: true })
 }
 
 /** The beats of a heartbeat setting, in words: "Weekdays at 9:00, 12:00 and 15:00". */

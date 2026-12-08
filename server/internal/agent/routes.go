@@ -40,6 +40,7 @@ func Register(r *httpx.Router, s *Service) {
 	r.HandleUndocumented("POST /api/internal/agent/sandbox/stops/{stop_id}/done", s.stopDone)
 	r.HandleUndocumented("GET /api/v1/admin/agent/model", s.readModel)
 	r.HandleUndocumented("PUT /api/v1/admin/agent/model", s.saveModel)
+	r.HandleUndocumented("PUT /api/v1/admin/agent/heartbeat-model", s.saveHeartbeatModel)
 	r.HandleUndocumented("GET /api/v1/workspaces/{workspace_id}/agent", s.readTeam)
 	r.HandleUndocumented("PUT /api/v1/workspaces/{workspace_id}/agent", s.saveTeam)
 	for _, extra := range extraRoutes {
@@ -194,16 +195,22 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 			if err != nil {
 				return unavailable(err)
 			}
+			checkModel, err := heartbeatModel(ctx, s.db.Pool())
+			if err != nil {
+				return unavailable(err)
+			}
 			return c.OK(struct {
-				BotUserID    id.ID          `json:"bot_user_id"`
-				BotName      string         `json:"bot_name"`
-				Model        *string        `json:"model"`
-				Thinking     *string        `json:"thinking"`
-				Inputs       []PendingInput `json:"inputs"`
-				Stops        []TaskRunStop  `json:"stops"`
-				SandboxStops []SandboxStop  `json:"sandbox_stops"`
-				AgentSandbox bool           `json:"agent_sandbox"`
-			}{bot, name, model, thinking, pending, stops, sandboxStops, s.sandbox})
+				BotUserID id.ID   `json:"bot_user_id"`
+				BotName   string  `json:"bot_name"`
+				Model     *string `json:"model"`
+				Thinking  *string `json:"thinking"`
+				// HeartbeatModel is the ChatGPT model of the heartbeat check; nil: the cheapest one.
+				HeartbeatModel *string        `json:"heartbeat_model"`
+				Inputs         []PendingInput `json:"inputs"`
+				Stops          []TaskRunStop  `json:"stops"`
+				SandboxStops   []SandboxStop  `json:"sandbox_stops"`
+				AgentSandbox   bool           `json:"agent_sandbox"`
+			}{bot, name, model, thinking, checkModel, pending, stops, sandboxStops, s.sandbox})
 		}
 		select {
 		case <-ctx.Done():

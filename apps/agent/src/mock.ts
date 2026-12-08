@@ -40,7 +40,8 @@
  *     runs the script again)
  *   remind me at <2026-11-11T17:00> "Text"     send later at <2026-11-11T17:00> "Text" [in #channel]
  *   follow up at <2026-11-11T17:00> "Title" note "Text" (set_followup)     list follow-ups     check in on me every <n> hours (set_heartbeat)
- *   (a heartbeat answers [quiet] unless its context lists something; a follow-up posts "Following up on …" with its
+ *   (the heartbeat's check answers act: true when its context lists something, and no JSON for "triage garbage"; a
+ *     heartbeat run answers [quiet] unless its context lists something; a follow-up posts "Following up on …" with its
  *     note, or stays quiet when the note says "stay quiet")
  *   (a routine's scheduled run carries its saved instruction, which these same rules read)
  *   use skill <name>                read skill file <name> <path>
@@ -436,6 +437,13 @@ export function respond(transcript: readonly Message[], modelId = "mock", thinki
 	if (messages[0]?.role === "system" && textOf(messages[0].content).startsWith("You are a context summarization assistant")) {
 		return fauxAssistantMessage(fauxText(`## Goal\n(mock summary by ${modelId} of ${textOf(messages.at(-1)?.content).length} characters)`));
 	}
+	// The heartbeat's check (./triage.ts): act when the context lists something; "triage garbage" answers no JSON.
+	if (messages[0]?.role === "system" && textOf(messages[0].content).startsWith("You are the first check of an AI teammate's heartbeat")) {
+		const context = textOf(messages.at(-1)?.content);
+		if (/triage garbage/i.test(context)) return fauxAssistantMessage(fauxText("Sure! I think the agent should probably act."));
+		const lists = /\n(?:Messages since|Open tasks of|Their open tasks|Threads where)[^\n]*:\n- ([^\n]+)/.exec(context);
+		return fauxAssistantMessage(fauxText(JSON.stringify(lists ? { act: true, reason: `Something changed (check by ${modelId}).`, plan: `Tell them about: ${lists[1].slice(0, 120)}` } : { act: false, reason: "Nothing new.", plan: "" })));
+	}
 	const last = messages[messages.length - 1];
 	if (last?.role === "toolResult") {
 		const due = /Call memory_summarize with scope "(\w+)" and block "(\d+-\d+)"\.\n<orbit-data[^>]*>\n([\s\S]*?)\n<\/orbit-data>/.exec(textOf(last.content));
@@ -481,7 +489,8 @@ export function respond(transcript: readonly Message[], modelId = "mock", thinki
 	const wake = /^(Heartbeat|Follow-up): nobody wrote to you/m.exec(instruction);
 	if (wake?.[1] === "Heartbeat") {
 		const lists = instruction.match(/\n(?:Messages since|Open tasks of|Their open tasks|Threads where)[^\n]*:\n- [^\n]+/);
-		return fauxAssistantMessage(fauxText(lists ? `Checking in because something changed since my last beat:${lists[0].replace(/^\n/, "\n\n")}` : "[quiet]"));
+		const plan = /\nPlan: ([^\n]+)/.exec(instruction)?.[1];
+		return fauxAssistantMessage(fauxText(lists ? `Checking in because something changed since my last beat:${lists[0].replace(/^\n/, "\n\n")}${plan ? `\n\n_(mock ${modelId}, plan: ${plan})_` : ""}` : "[quiet]"));
 	}
 	if (wake) {
 		const note = /Your note \(why you set it, what to do now\):\n([^\n]+)/.exec(instruction)?.[1] ?? "";

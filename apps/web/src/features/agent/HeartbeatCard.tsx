@@ -3,7 +3,8 @@ import { heartbeatTimes, type AgentHeartbeat, type HeartbeatChange } from '@orbi
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { useHeartbeats, useSetHeartbeat } from '@/features/scheduled/api'
+import { InfoTip } from '@/components/common/InfoTip'
+import { useHeartbeats, useSetHeartbeat, useSetHeartbeatDefault } from '@/features/scheduled/api'
 import { problemDetail } from '@/features/scheduled/problem'
 import { whenLabel } from '@/features/scheduled/times'
 import { useIsGuest } from '@/features/workspaces/permissions'
@@ -15,8 +16,9 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const OUTCOME: Record<string, string> = { started: 'running', quiet: 'nothing to say', messaged: 'wrote to you', failed: 'failed' }
 
 /**
- * Agentic → You → Heartbeat: per agent, one switch that lets it wake up on its own in the person's working hours and
- * write to them when something is worth it. Off until the person switches it on: each beat is a run they pay for.
+ * Agentic → You → Heartbeat: per agent, the switch of its check-ins in the person's working hours. On by default while
+ * the person uses the agent (the server's rule); their own choice wins. Owners and admins also see the agent's
+ * workspace default.
  */
 export function HeartbeatCard() {
   const { workspace } = useWorkspace()
@@ -24,6 +26,7 @@ export function HeartbeatCard() {
   const agent = useAgentStatus(!guest).data?.enabled === true
   const heartbeats = useHeartbeats(workspace.id, agent && !guest)
   const save = useSetHeartbeat(workspace.id)
+  const saveDefault = useSetHeartbeatDefault(workspace.id)
   if (guest || !agent || !heartbeats.data) return null
   const change = (beat: AgentHeartbeat, value: HeartbeatChange) =>
     save.mutate({ agentUserId: beat.agent_user_id, change: value }, { onError: (error) => toast.error(problemDetail(error, 'The heartbeat could not be saved.')) })
@@ -31,7 +34,7 @@ export function HeartbeatCard() {
   return (
     <SettingsCard
       title="Heartbeat"
-      description="An agent with its heartbeat on wakes up on its own a few times a day in your working hours (your time zone). It looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and writes in your DM with it only when something is worth it; most beats end without a message. Each beat is a run with your permissions that counts like a message to it (your ChatGPT or the workspace's budget). Agents also set their own follow-ups: see them in Routines."
+      description="An agent with its heartbeat on checks in on its own a few times a day in your working hours (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for agents you gave work in the last 14 days, and off after 14 days without; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines."
     >
       <ul className="-mx-2 flex flex-col">
         {heartbeats.data.map((beat) => (
@@ -45,6 +48,9 @@ export function HeartbeatCard() {
               {beat.enabled && beat.next_beat_at ? ` · next ${whenLabel(beat.next_beat_at)}` : ''}
               {beat.last_beat_at ? ` · last ${whenLabel(beat.last_beat_at)}${beat.last_outcome ? `: ${OUTCOME[beat.last_outcome] ?? beat.last_outcome}` : ''}` : ''}
             </p>
+            <p className="text-xs text-muted-foreground">
+              {beat.source === 'user' ? 'Your choice.' : beat.enabled ? 'On by default because you use this agent.' : beat.default_on ? 'Off by default: you have not given this agent work in the last 14 days.' : 'Off by default in this workspace.'}
+            </p>
             {beat.last_error ? <p className="text-xs text-destructive">{beat.last_error}</p> : null}
             {beat.enabled ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-foreground">
@@ -56,6 +62,13 @@ export function HeartbeatCard() {
                   Weekends
                 </label>
               </div>
+            ) : null}
+            {beat.can_set_default ? (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch size="sm" aria-label={`Default heartbeat of ${beat.agent_name}`} checked={beat.default_on} disabled={saveDefault.isPending} onCheckedChange={(enabled) => saveDefault.mutate({ agentUserId: beat.agent_user_id, enabled }, { onError: (error) => toast.error(problemDetail(error, 'The default could not be saved.')) })} />
+                On by default for everyone who uses {beat.agent_name}
+                <InfoTip text="Owners and admins: when off, nobody gets this agent's heartbeat by default in this workspace; people can still switch it on for themselves." />
+              </label>
             ) : null}
           </li>
         ))}

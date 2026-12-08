@@ -147,6 +147,8 @@ export interface AgentModelSettings {
   thinking_levels: string[]
   updated_at: number | null
   updated_by_name: string | null
+  /** The ChatGPT model of the heartbeat's check; `null`: the cheapest one. A workspace agent's check uses Claude Haiku. */
+  heartbeat_model?: string | null
 }
 
 /** The value of the "default" choice in a picker; the API stores it as `null`. */
@@ -173,6 +175,12 @@ export async function readAgentModel(client: Client): Promise<AgentModelSettings
 /** 422 for a model the agent does not offer or an unknown thinking level; 502 `agent_offline` for a model while the agent is offline. */
 export async function saveAgentModel(client: Client, choice: { model: string | null; thinking: string | null }): Promise<AgentModelSettings> {
   const { data } = await client.put({ url: '/api/v1/admin/agent/model', body: choice, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
+  return data as AgentModelSettings
+}
+
+/** The heartbeat check's ChatGPT model (`null`: the cheapest); 422 for a model the agent does not offer. */
+export async function saveHeartbeatModel(client: Client, model: string | null): Promise<AgentModelSettings> {
+  const { data } = await client.put({ url: '/api/v1/admin/agent/heartbeat-model', body: { model }, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
   return data as AgentModelSettings
 }
 
