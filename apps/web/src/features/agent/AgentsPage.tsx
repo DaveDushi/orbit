@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, agentAccessDraft, agentAccessInput, agentAccessLabel, type AgentBilling, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
+import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, MAX_AGENT_SUMMARY_CHARS, agentAccessDraft, agentAccessInput, agentAccessLabel, agentRunStatusView, agentSummaryLine, type AgentBilling, type AgentProfile, type AgentProfiles, type AgentRunStatus, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
 import { ApiProblem } from '@orbit/api/problem'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -21,6 +21,10 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useCurrentUser } from '@/features/auth/api'
+import { useChatClient } from '@/features/chat/api/chatContext'
+import { useOpenDm } from '@/features/chat/api/mutations'
+import { dmErrorMessage } from '@/features/chat/components/dialogs/channelLib'
+import { useChatNavigation } from '@/features/chat/useChatNavigation'
 import { useConversations } from '@/features/chat/api/queries'
 import { avatarImage } from '@/features/profile/avatarImage'
 import { FieldGrid } from '@/features/settings/components/SettingsParts'
@@ -51,7 +55,9 @@ export function AgentsPage() {
   return (
     <SettingsCard
       title="Agents"
-      description={`${defaultName} and the workspace's other agents, each with its own name, instructions, tools, connected services, model and channels. People @mention one in its channels or send it a direct message. It works with their permissions only and asks for their yes before changes.`}
+      description={data && !data.can_manage
+        ? `The agents you can use. Send one a direct message (Message), or @mention it in its channels. It works with your permissions only and asks for your yes before changes. An agent that runs on your own ChatGPT account needs your sign-in first (Connect).`
+        : `${defaultName} and the workspace's other agents, each with its own name, instructions, tools, connected services, model and channels. People @mention one in its channels or send it a direct message. It works with their permissions only and asks for their yes before changes.`}
       actions={data?.can_manage ? (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button size="sm" disabled={agents.length >= data.max_agents} />}>New agent</DropdownMenuTrigger>
@@ -72,18 +78,22 @@ export function AgentsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-foreground">{main.name}</span>
                 <Badge>Default</Badge>
-                {main.billing === 'workspace' ? <Badge variant="secondary">Workspace pays</Badge> : main.model ? <Badge variant="outline">{main.model}</Badge> : null}
-                <Badge variant="outline">{answerLevelLabel(main.answer_level)} answers</Badge>
-                {data.can_manage && data.agent_sandbox ? <Badge variant={main.sandbox ? 'secondary' : 'outline'}>{main.sandbox ? 'Sandbox on' : 'Sandbox off'}</Badge> : null}
+                <RunStatusBadge status={main.run_status} />
+                {data.can_manage ? (
+                  <>
+                    {main.billing === 'workspace' ? (main.run_status ? null : <Badge variant="secondary">Workspace pays</Badge>) : main.model ? <Badge variant="outline">{main.model}</Badge> : null}
+                    <Badge variant="outline">{answerLevelLabel(main.answer_level)} answers</Badge>
+                    {data.agent_sandbox ? <Badge variant={main.sandbox ? 'secondary' : 'outline'}>{main.sandbox ? 'Sandbox on' : 'Sandbox off'}</Badge> : null}
+                  </>
+                ) : null}
               </div>
-              <p className="text-xs text-muted-foreground">Every channel and direct messages · {servicesLabel(data, main.integration_ids)}</p>
-              {main.instructions ? <p className="line-clamp-2 text-sm text-muted-foreground">{main.instructions}</p> : null}
+              <SummaryLine text={agentSummaryLine(main)} />
+              <p className="text-xs text-muted-foreground">Every channel and direct messages{data.can_manage ? ` · ${servicesLabel(data, main.integration_ids)}` : ''}</p>
             </div>
-            {data.can_manage ? (
-              <div className="flex shrink-0 gap-1">
-                <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: 'default', agent: main })}>Edit</Button>
-              </div>
-            ) : null}
+            <div className="flex shrink-0 gap-1">
+              <AgentActions userId={main.user_id} name={main.name} status={main.run_status} />
+              {data.can_manage ? <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: 'default', agent: main })}>Edit</Button> : null}
+            </div>
           </li>
           {agents.map((agent) => (
             <li key={agent.id} data-slot="agent-profile" className="flex items-start gap-3 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
@@ -104,24 +114,32 @@ export function AgentsPage() {
                   <>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-foreground">{agent.name}</span>
-                      <Badge variant="secondary">{agent.tools.length} tools</Badge>
-                      {agent.billing === 'workspace' ? <Badge variant="secondary">Workspace pays</Badge> : agent.model ? <Badge variant="outline">{agent.model}</Badge> : null}
-                      <Badge variant="outline">{answerLevelLabel(agent.answer_level)} answers</Badge>
-                      {data?.can_manage && agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
+                      <RunStatusBadge status={agent.run_status} />
+                      {data.can_manage ? (
+                        <>
+                          <Badge variant="secondary">{agent.tools.length} tools</Badge>
+                          {agent.billing === 'workspace' ? (agent.run_status ? null : <Badge variant="secondary">Workspace pays</Badge>) : agent.model ? <Badge variant="outline">{agent.model}</Badge> : null}
+                          <Badge variant="outline">{answerLevelLabel(agent.answer_level)} answers</Badge>
+                          {agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
+                        </>
+                      ) : null}
                       {agent.selected_users_only ? <Badge variant="outline">Private</Badge> : null}
                     </div>
-                    <p className="text-xs text-muted-foreground">{channelsLabel(agent)} · {servicesLabel(data, agent.integration_ids)}{data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}</p>
-                    {agent.instructions ? <p className="line-clamp-2 text-sm text-muted-foreground">{agent.instructions}</p> : null}
+                    <SummaryLine text={agentSummaryLine(agent)} />
+                    <p className="text-xs text-muted-foreground">{channelsLabel(agent)}{data.can_manage ? ` · ${servicesLabel(data, agent.integration_ids)} · ${agentAccessLabel(agent)}` : ''}</p>
                   </>
                 )}
               </div>
-              {data?.can_manage ? (
-                <div className="flex shrink-0 gap-1">
-                  {agent.kind !== 'external' && agent.tools.includes(SANDBOX_TOOL) ? <Button size="sm" variant="ghost" render={<Link to={`/settings/agentic/agents/${agent.id}/internet`} />} nativeButton={false}>Internet access</Button> : null}
-                  <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: agent.kind === 'external' ? 'external' : 'custom', agent })}>Edit</Button>
-                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(agent)}>Delete</Button>
-                </div>
-              ) : null}
+              <div className="flex shrink-0 gap-1">
+                {agent.usable !== false && (agent.kind !== 'external' || agent.external?.allow_dms) ? <AgentActions userId={agent.user_id} name={agent.name} status={agent.run_status} /> : null}
+                {data.can_manage ? (
+                  <>
+                    {agent.kind !== 'external' && agent.tools.includes(SANDBOX_TOOL) ? <Button size="sm" variant="ghost" render={<Link to={`/settings/agentic/agents/${agent.id}/internet`} />} nativeButton={false}>Internet access</Button> : null}
+                    <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: agent.kind === 'external' ? 'external' : 'custom', agent })}>Edit</Button>
+                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(agent)}>Delete</Button>
+                  </>
+                ) : null}
+              </div>
             </li>
           ))}
           {agents.length === 0 && data.can_manage ? <li className="px-2 py-3 text-sm text-muted-foreground">No other agents yet. Create one for a job, for example a blog writer that drafts Docs pages.</li> : null}
@@ -144,6 +162,44 @@ export function AgentsPage() {
         />
       ) : null}
     </SettingsCard>
+  )
+}
+
+/** Whether the agent can run for the current user now (`agentRunStatusView`); nothing for an external agent. */
+function RunStatusBadge({ status }: { status: AgentRunStatus | undefined }) {
+  const view = agentRunStatusView(status)
+  if (!view) return null
+  return <Badge data-slot="agent-run-status" variant={view.blocked ? 'destructive' : 'secondary'}>{view.label}</Badge>
+}
+
+function SummaryLine({ text }: { text: string }) {
+  return text ? <p className="line-clamp-2 text-sm text-muted-foreground">{text}</p> : null
+}
+
+/** Connect (the ChatGPT sign-in on the You tab) when the person must sign in first, and Message: their DM with it. */
+function AgentActions({ userId, name, status }: { userId: string; name: string; status: AgentRunStatus | undefined }) {
+  const client = useChatClient()
+  const openDm = useOpenDm()
+  const { openConversation } = useChatNavigation()
+  return (
+    <>
+      {agentRunStatusView(status)?.connect ? <Button size="sm" variant="outline" render={<Link to="/settings/agentic" />} nativeButton={false}>Connect</Button> : null}
+      {client ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={openDm.isPending}
+          onClick={() =>
+            openDm.mutate([userId], {
+              onSuccess: (dm) => openConversation(dm.id),
+              onError: (error) => toast.error(dmErrorMessage(error, `Could not open the conversation with ${name}. Try again.`)),
+            })
+          }
+        >
+          Message
+        </Button>
+      ) : null}
+    </>
   )
 }
 
@@ -217,6 +273,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   const canRename = editing.kind === 'custom' || editing.agent.can_rename
   const [name, setName] = useState(agent?.name ?? '')
   const [instructions, setInstructions] = useState(agent?.instructions ?? '')
+  const [summary, setSummary] = useState(agent?.summary ?? '')
   const [tools, setTools] = useState<string[]>((custom?.tools ?? []).filter((tool) => tool !== INTEGRATION_TOOL))
   const [services, setServices] = useState<string[]>(agent?.integration_ids ?? [])
   const [model, setModel] = useState(agent?.model ?? DEFAULT)
@@ -256,7 +313,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    const choice = { instructions, model: model === DEFAULT ? null : model, thinking: thinking === DEFAULT ? null : thinking, answer_level: answerLevel, billing, integration_ids: services }
+    const choice = { instructions, summary: summary.trim(), model: model === DEFAULT ? null : model, thinking: thinking === DEFAULT ? null : thinking, answer_level: answerLevel, billing, integration_ids: services }
     const done = { onSuccess: (saved: { name: string }) => { toast(`${saved.name} saved`); onClose() } }
     if (sandboxValues === null) return
     const newAvatar = avatar === undefined ? undefined : (avatar?.blob ?? null)
@@ -313,6 +370,10 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             Its @handle in chat. 2 to 40 characters: letters, digits, single spaces and - _ . ' It cannot be anyone else's name.
             {isDefault ? (canRename ? ' The name and avatar are the same in every workspace; mentions and earlier messages show the new name.' : ' The name and avatar are the same in every workspace, so only an installation administrator changes them.') : ''}
           </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="agent-profile-summary">Short description <InfoTip text="One line that members see in Agentic → Agents: what this agent does, for example “Finds facts in Docs and Drive and cites the page.”" /></FieldLabel>
+          <Input id="agent-profile-summary" maxLength={MAX_AGENT_SUMMARY_CHARS} placeholder="What this agent does, in one line" value={summary} onChange={(event) => setSummary(event.target.value.replace(/[\r\n\t]+/g, ' '))} />
         </Field>
         <Field>
           <FieldLabel htmlFor="agent-profile-instructions">Instructions</FieldLabel>

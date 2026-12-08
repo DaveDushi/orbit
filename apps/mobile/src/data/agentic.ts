@@ -67,6 +67,8 @@ export function servicesLabel(profiles: Pick<AgentProfiles, 'can_manage' | 'inte
 export interface AgentForm {
   name: string
   instructions: string
+  /** The short description (one line) that members see. */
+  summary: string
   tools: string[]
   services: string[]
   model: string
@@ -89,6 +91,7 @@ export function agentFormOf(agent: AgentProfile | null, defaultAgent?: AgentProf
   return {
     name: source?.name ?? '',
     instructions: source?.instructions ?? '',
+    summary: source?.summary ?? '',
     tools: (agent?.tools ?? []).filter((tool) => tool !== INTEGRATION_TOOL),
     services: source?.integration_ids ?? [],
     model: source?.model ?? DEFAULT,
@@ -104,6 +107,7 @@ export function agentFormOf(agent: AgentProfile | null, defaultAgent?: AgentProf
 
 const shared = (form: AgentForm) => ({
   instructions: form.instructions,
+  summary: form.summary.trim(),
   model: form.model === DEFAULT ? null : form.model,
   thinking: form.thinking === DEFAULT ? null : form.thinking,
   answer_level: form.answerLevel,

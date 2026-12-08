@@ -258,6 +258,41 @@ export interface AgentProfile {
   user_ids?: string[]
   /** Whether the current user may use it (DM, mention, tasks). */
   usable?: boolean
+  /** What it does, in one line (owners and admins write it); empty: none. Absent on older servers. */
+  summary?: string
+  /** Whether it can run for the current user now; absent for an external agent and on older servers. */
+  run_status?: AgentRunStatus
+}
+
+/** Whether an agent can run for the current user now (`server/internal/agent/run_status.go`). */
+export type AgentRunStatus = 'ready' | 'needs_signin' | 'workspace' | 'no_workspace_key' | 'budget_spent'
+
+/** The most characters of an agent's short description. */
+export const MAX_AGENT_SUMMARY_CHARS = 140
+
+/** The run status as a badge: its words, whether it stops a run, and whether the person can fix it with Connect. */
+export function agentRunStatusView(status: AgentRunStatus | undefined): { label: string; blocked: boolean; connect: boolean } | null {
+  switch (status) {
+    case 'ready':
+      return { label: 'Ready', blocked: false, connect: false }
+    case 'needs_signin':
+      return { label: 'Needs your ChatGPT sign-in', blocked: true, connect: true }
+    case 'workspace':
+      return { label: 'Paid by the workspace', blocked: false, connect: false }
+    case 'no_workspace_key':
+      return { label: 'Workspace model key not set', blocked: true, connect: false }
+    case 'budget_spent':
+      return { label: 'Budget used up', blocked: true, connect: false }
+    default:
+      return null
+  }
+}
+
+/** The member list's "what this agent does": the summary, else the first line of the instructions. */
+export function agentSummaryLine(agent: { summary?: string; instructions: string }): string {
+  if (agent.summary) return agent.summary
+  const first = agent.instructions.split('\n').find((line) => line.trim() !== '')?.trim() ?? ''
+  return first.length > MAX_AGENT_SUMMARY_CHARS ? `${first.slice(0, MAX_AGENT_SUMMARY_CHARS - 1)}…` : first
 }
 
 /** "Who can use this agent" on an agent's card, internal or external. */
@@ -346,6 +381,8 @@ export interface DefaultAgent {
   can_rename: boolean
   /** The Code sandbox switch in this workspace (`sandbox_shell`); absent from an older server. */
   sandbox?: boolean
+  summary?: string
+  run_status?: AgentRunStatus
 }
 
 /** A connected service of the workspace (Agentic → Workspace), for the ticks on agent cards. */
@@ -384,6 +421,8 @@ export interface AgentProfiles {
 export interface AgentProfileInput extends AgentAccessInput {
   name?: string
   instructions?: string
+  /** One line, at most `MAX_AGENT_SUMMARY_CHARS`; empty clears it. */
+  summary?: string
   tools?: string[]
   model?: string | null
   thinking?: string | null
@@ -398,6 +437,7 @@ export interface AgentProfileInput extends AgentAccessInput {
 export interface DefaultAgentInput {
   name?: string
   instructions?: string
+  summary?: string
   model?: string | null
   thinking?: string | null
   answer_level?: AnswerLevel
