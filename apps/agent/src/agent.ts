@@ -975,8 +975,9 @@ export class Agent {
 		const wake = after.wakeRun ?? null;
 		const quiet = wake !== null && (failed || (isQuiet(answer.body) && !after.waitingFor));
 		if (wake) {
-			await this.#orbit.finishWakeRun(wake.runId, failed ? "failed" : quiet ? "quiet" : "messaged", failed ? answer.body.slice(0, 1_000) : undefined).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
+			// The message first: "messaged" means it is there.
 			if (!quiet) messageId = await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: first, nonce: `agent:${run.inputId}`, agentUserId });
+			await this.#orbit.finishWakeRun(wake.runId, failed ? "failed" : quiet ? "quiet" : "messaged", failed ? answer.body.slice(0, 1_000) : undefined).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
 		}
 		// The answer notifies (its "Working on it" message did not). A run that waits for an answer notified with its
 		// question already, and a wake-up's message with its post.
