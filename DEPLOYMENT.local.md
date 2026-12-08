@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 60373bd, Merge branch 'thread-agent-notifications': exact SQLite rollback of chat_inbox_messages (1 migration(s): 20261208133253_chat_inbox_messages)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T140921Z-696049`, log `/root/ops/deploy/runs/20261208T140921Z-60373bd/deploy.log`. `main` e62afc4 → 60373bd (31 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 7 changed + 18 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:60373bd` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 66 ms (expected 1), schema now 20261208133253|163
+Switch: snapshot `01a25600-3c55-7328-a46c-4abba3bab96e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-60373bd.sqlite`; schema 20261208133038|162 → 20261208133253|163; sidecar code swapped (old: `/opt/orbit-agent.before-60373bd`); down **25s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208133253|163, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 120s; 3 image+smoke+sidecar dir 222s; 2+3 wall time (parallel) 222s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 28s; 7 smoke 5s; total 257s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback e62afc4
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261208133253_chat_inbox_messages.sqlite.sql newest first; install the e62afc4 binary and its proxy copy; /opt/orbit-agent.before-60373bd back; start; vm-health.conf.before-60373bd back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-e62afc4 /usr/local/bin/orbit
+# Only for a data problem (work after 14:13 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-60373bd.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: e62afc4, Merge branch 'agent-drive-media-channel-posts': agents post in channels as themselves (post_in_channel); external agents download and upload whole Drive files (1 migration(s): 20261208133038_agent_post_in_channel)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T134816Z-662312`, log `/root/ops/deploy/runs/20261208T134816Z-e62afc4/deploy.log`. `main` 2b265fd → e62afc4 (24 files; areas: agent docs migrations migrations-postgres ops server).
