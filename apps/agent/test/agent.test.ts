@@ -905,6 +905,53 @@ test("a Drive image goes to Shopify in one call after the driver's yes, and the 
 	}
 });
 
+/** Orbit's channel post route: it asks for a yes, then posts as the agent. */
+class ChannelPostOrbit extends FakeOrbit {
+	readonly posts: { body: any; as: string }[] = [];
+	approved = false;
+
+	async route(method: string, url: string, headers: Record<string, unknown>, body: any): Promise<[number, unknown]> {
+		if (url.split("?")[0] === `/api/v1/workspaces/${WS}/agent-tools/post`) {
+			if (!this.approved) return [200, { status: "approval_required", approval_id: "approval-post", action: "Orbit: post in #news as Donna, on your behalf:\n> Hi", expires_at: Date.now() + 1e6 }];
+			this.posts.push({ body, as: String(headers.authorization ?? "").replace(/^Bearer orbit-agent\./, "") });
+			return [200, { status: "ok", result: { channel: "#news", conversation_id: "c-news", message_id: "m-1" } }];
+		}
+		return super.route(method, url, headers, body);
+	}
+}
+
+test("post_in_channel posts as the agent after the driver's yes, with mentions as tokens", async () => {
+	const orbit = new ChannelPostOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const thread = id();
+		orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> post in #news "Welcome @Bob"` });
+		await until("the approval question", () => orbit.messages.get("approve:approval-post")?.body.includes("#news") === true);
+		await until("waiting for Ann", () => orbit.threads.get(thread)?.status === "waiting");
+		assert.equal(orbit.posts.length, 0);
+
+		orbit.approved = true;
+		const yes = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "answer", body: "yes" });
+		await until("the post", () => progressOf(orbit, yes).startsWith("Done (post_in_channel)"));
+		assert.equal(orbit.posts.length, 1);
+		const [post] = orbit.posts;
+		// Ann's session (the driver's permissions), the agent's tool; @Bob became his mention token.
+		assert.equal(post.as, ANN);
+		assert.equal(post.body.tool, "post_in_channel");
+		assert.equal(post.body.channel, "news");
+		assert.equal(post.body.text, `Welcome <@${BOB}>`);
+		assert.equal(post.body.thread_root_id, null);
+		assert.match(progressOf(orbit, yes), /Posted in #news as you/);
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
 test("cards: the card builds live in the progress edits, a bad card leaves the text, and a click runs as the clicker", async () => {
 	const orbit = new FakeOrbit();
 	current = orbit;

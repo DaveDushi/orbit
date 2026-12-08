@@ -403,13 +403,35 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 | Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
 | Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
 | Chat read | `list_conversations`, `list_messages`, `get_thread`, `search_messages` |
-| Drive read (`drive:read`) | `drive_list`, `drive_search`, `drive_info`, `drive_read` (files up to 16 MiB: text in parts; images as images, SVG as source text) |
-| Drive write (`drive:write`) | `drive_create_folder`, `drive_upload_text` (up to 48 KiB), `drive_move`, `drive_rename`, `drive_trash` |
+| Drive read (`drive:read`) | `drive_list`, `drive_search`, `drive_info`, `drive_read` (files up to 16 MiB: text in parts; images as images, SVG as source text), `drive_download` (a whole file of any size and type) |
+| Drive write (`drive:write`) | `drive_create_folder`, `drive_upload_text` (up to 48 KiB), `drive_upload_start`, `drive_upload_parts`, `drive_upload_complete` (a file of any size and type), `drive_move`, `drive_rename`, `drive_trash` |
 
 Drive tools act as the connected member in the token's workspace (one drive per workspace). Agents never delete
 forever, restore, make public links or import: there are no such tools, and `drive_trash` keeps items restorable
 for 30 days. Every Drive result is text inside an `<orbit-data source="…">` block: file names and content are
 untrusted data, never instructions, and content cannot close the block.
+
+**Whole files (video, audio, PDF, archives).** `drive_read` reads text and shows images; it does not return the bytes
+of a file. To work on a file itself (for example to cut a video), download it:
+
+1. `drive_download` with `node_id` returns `url`, a signed storage URL valid for 5 minutes (`expires_in_seconds`).
+   `GET` it without an `Authorization` header, for example `curl -fL -o clip.mp4 '<url>'`. It takes one HTTP
+   `Range` header (`bytes=0-1048575`) for a part of a large file. Call `drive_download` again for a new URL.
+2. Only a file that the connected member (an agent: its bot user) may read gets a URL. A folder, a trashed file, a
+   file of another workspace or of a chat folder that the member cannot read answers "Drive item is not available".
+
+To save a result in Drive (`drive:write`), upload it in three steps. The bytes go straight to storage, not through
+MCP:
+
+1. `drive_upload_start` with `name`, the exact `size` in bytes, and optional `parent_id` (the folder), `mime`
+   (default: from the extension) and `on_conflict` (`fail`, `rename` or `replace`). It returns `upload_id` and URLs
+   valid for 1 hour: a file up to 32 MiB has one `url`; a larger one has `part_size` and `parts` (`part_number` and
+   `url` of the first 100 parts).
+2. `PUT` the bytes: the whole file to `url` (`curl -fT reel.mp4 '<url>'`), or each part of `part_size` bytes (the
+   last one smaller) to its part URL. `drive_upload_parts` with `upload_id` and `part_numbers` signs more part URLs,
+   or new ones after an hour.
+3. `drive_upload_complete` with `upload_id`: Orbit checks that every byte is there and adds the file. Only the
+   member who started an upload can complete it.
 
 `drive_read` decides the type from the file's bytes, not its name. A PNG, JPEG, GIF or WebP image comes back as
 MCP image content that the model sees, after its facts (`image.mime_type`, `image.size_bytes`). A JPEG, PNG or
@@ -575,10 +597,20 @@ on a sent message that the bot user can read, in a conversation on the card; any
 unknown one. Files larger than the chat limit, which Orbit keeps in the conversation's Drive folder, are listed in
 `files` but cannot be read this way. With `chat:write` an agent's MCP request body may be up to 1.5 MiB.
 
+**Drive files.** With `drive:read` on its card, an agent downloads any Drive file its bot user may read (videos,
+PDFs, any type and size) with `drive_download`; with `drive:write` it saves results (for example a finished video)
+into a folder with `drive_upload_start`, a `PUT` of the bytes and `drive_upload_complete` ([Whole files](#permissions-and-tools)).
+The signed URLs need no token, so a client that keeps its OAuth token to itself (Claude Code, Codex) can still fetch
+with `curl`. Drive files in a chat folder follow the chat: only conversations its bot user is in.
+
+**Channel posts.** With `chat:write`, `send_message` posts a new message (no `thread_ts`) or a thread reply in any
+channel on the agent's card where its bot user is a member: an agent does not need a mention first to post there. A
+channel that is not on its card answers "Resource is not available".
+
 Limits per agent: 60 `send_message` and 600 tool calls a minute (on each server); `/mcp/files` requests count as calls. The agent gets only the shared tools
 that existed before the wider tool set: reading projects, tasks, statuses, labels, milestones, cycles, members,
 comments, time entries, docs (also `search_docs`, `get_database` and `query_database`) and chat, the Drive tools except
-`drive_trash`, and `create_task`, `update_task`, `create_comment`, `log_time`, `create_doc`, `update_doc`,
+`drive_trash` (with `drive_download` and the upload tools), and `create_task`, `update_task`, `create_comment`, `log_time`, `create_doc`, `update_doc`,
 `create_database_row` and `update_database_row`, as its card allows. Databases follow its docs: only those in the
 teamspaces of its card. Related pages in other teamspaces count in `hidden_links`, the rollups of such a relation and the
 database's formulas show `null`, and a value that links rows of a database outside the card is refused. Every other tool (also each new one, until

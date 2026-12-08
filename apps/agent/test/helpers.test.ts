@@ -122,6 +122,7 @@ test("the mock model maps instructions to tool calls, and 'it' to the newest id"
 	assert.deepEqual(plan('ask @Ann Lee "Which project?"', []), { name: "ask_teammate", args: { person: "Ann Lee", question: "Which project?" } });
 	assert.deepEqual(plan('message @Cody "Is the deploy done?"', []), { name: "send_direct_message", args: { to: "Cody", text: "Is the deploy done?", wait_for_reply: true } });
 	assert.deepEqual(plan('tell @Ann "Standup moves to 10:00"', []), { name: "send_direct_message", args: { to: "Ann", text: "Standup moves to 10:00", wait_for_reply: false } });
+	assert.deepEqual(plan('post in #news "Hi all"', []), { name: "post_in_channel", args: { channel: "news", text: "Hi all" } });
 	assert.equal(plan("hello", []), undefined);
 });
 

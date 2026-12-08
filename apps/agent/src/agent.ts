@@ -104,7 +104,7 @@ export function wakeText(wake: WakeInput, author: string, context: string): stri
 		return [
 			`Team heartbeat: nobody wrote to you. You check in on your own for the whole team, as its Team PA; this run acts with the permissions of ${author}, who set you up.`,
 			context.trim(),
-			`What to do now: decide yourself what the team should know or do. Your answer is posted in this team channel: write only when it is worth the team's attention, start with one short line that says why you write now, name the tasks and people it is about, and keep it brief (a short team summary is fine). Do the work with your tools when it is clear (writes ask ${author} as usual). Personal matters of one person are for their personal PA: hand them over (tools.handover) instead of posting them here. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing. Most team beats end with ${QUIET}.`,
+			`What to do now: decide yourself what the team should know or do. Your answer is posted in this team channel: write only when it is worth the team's attention, start with one short line that says why you write now, name the tasks and people it is about, and keep it brief (a short team summary is fine). Do the work with your tools when it is clear (writes ask ${author} as usual). Personal matters of one person are for their personal PA: hand them over (tools.handover) instead of posting them here. An item that belongs in another channel (one where you work) goes there with tools.post_in_channel. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing. Most team beats end with ${QUIET}.`,
 		].join("\n\n");
 	}
 	const first =
@@ -114,7 +114,7 @@ export function wakeText(wake: WakeInput, author: string, context: string): stri
 	return [
 		first,
 		context.trim(),
-		`What to do now: decide yourself what is useful. Do the work with your tools if it is clear (writes ask ${author} as usual). Write to ${author} only when they should know or decide something: start with one short line that says why you write now (for example "Following up on the quote to Rachel: …"), then be brief. To reach someone else, use send_direct_message. Set, change or cancel your follow-ups (tools.set_followup, tools.update_followup) when that helps. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing. Most heartbeats end with ${QUIET}; never post "nothing to report".`,
+		`What to do now: decide yourself what is useful. Do the work with your tools if it is clear (writes ask ${author} as usual). Write to ${author} only when they should know or decide something: start with one short line that says why you write now (for example "Following up on the quote to Rachel: …"), then be brief. To reach someone else, use send_direct_message; to post in a channel, tools.post_in_channel. Set, change or cancel your follow-ups (tools.set_followup, tools.update_followup) when that helps. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing. Most heartbeats end with ${QUIET}; never post "nothing to report".`,
 	].join("\n\n");
 }
 
@@ -261,6 +261,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	search_messages: (args) => (args.query ? `Searching messages for “${args.query}”` : "Searching messages"),
 	ask_teammate: (args) => `Asking ${args.person}`,
 	send_direct_message: (args) => `Messaging ${args.to}`,
+	post_in_channel: (args) => `Posting in ${String(args.channel).startsWith("#") ? args.channel : `#${args.channel}`}`,
 	schedule_routine: (args) => `Scheduling the routine “${args.name}”`,
 	list_routines: () => "Reading routines",
 	set_followup: (args) => `Setting a follow-up “${args.title}”`,

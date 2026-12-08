@@ -9,7 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"mime"
+	"path"
 	"strings"
+	"time"
 
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -23,6 +26,9 @@ var ToolScopes = map[string]string{
 	"drive_list": "drive:read", "drive_search": "drive:read", "drive_info": "drive:read", "drive_read": "drive:read",
 	"drive_create_folder": "drive:write", "drive_upload_text": "drive:write", "drive_move": "drive:write",
 	"drive_rename": "drive:write", "drive_trash": "drive:write",
+	// Fork: whole files of any size and type, through short-lived signed storage URLs (no bytes through MCP).
+	"drive_download": "drive:read", "drive_upload_start": "drive:write", "drive_upload_parts": "drive:write",
+	"drive_upload_complete": "drive:write",
 }
 
 // ToolOutcome is what a Drive tool did: data for the model (Label, Value) or why it failed (Failed).
@@ -60,6 +66,12 @@ func toolFailure(err error) (ToolOutcome, error) {
 		message = "The file is too large here (read: 16 MiB, text upload: 48 KiB)"
 	case errors.Is(err, ErrNoStorage):
 		message = "The workspace has no storage for Drive"
+	case errors.Is(err, ErrForbidden):
+		message = "Your role may not do this in Drive"
+	case errors.Is(err, ErrUploadIncomplete):
+		message = "The upload is not complete: PUT every part (each but the last exactly part_size bytes), then complete it again"
+	case errors.Is(err, ErrInvalidPart):
+		message = "Invalid part numbers: 1 to part_count, at most 100 in one call (a single-PUT upload has no parts)"
 	}
 	return ToolOutcome{Failed: message}, nil
 }
@@ -347,6 +359,79 @@ func (s *Service) RunTool(ctx context.Context, workspaceID, userID id.ID, name s
 		if err = repo.Trash(ctx, workspaceID, userID, nodeID, now); err == nil {
 			value = map[string]any{"trashed": nodeID, "restorable_days": 30}
 		}
+	case "drive_download":
+		var args struct {
+			NodeID *string `json:"node_id"`
+		}
+		if err := strictArgs(raw, &args); err != nil || args.NodeID == nil {
+			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
+		}
+		var nodeID id.ID
+		nodeID, err = toolID(*args.NodeID)
+		if err != nil {
+			return ToolOutcome{}, err
+		}
+		value, err = s.downloadTool(ctx, workspaceID, userID, nodeID)
+	case "drive_upload_start":
+		var args struct {
+			ParentID   *string     `json:"parent_id"`
+			Name       *string     `json:"name"`
+			Size       *int64      `json:"size"`
+			Mime       *string     `json:"mime"`
+			OnConflict *OnConflict `json:"on_conflict"`
+		}
+		if err := strictArgs(raw, &args); err != nil || args.Name == nil || args.Size == nil {
+			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
+		}
+		request := StartUpload{Name: *args.Name, Size: *args.Size, OnConflict: ConflictFail}
+		if args.OnConflict != nil {
+			switch *args.OnConflict {
+			case ConflictFail, ConflictRename, ConflictReplace:
+				request.OnConflict = *args.OnConflict
+			default:
+				return ToolOutcome{}, invalidArgs("Invalid tool arguments")
+			}
+		}
+		request.ParentID, err = toolOptionalID(args.ParentID)
+		if err != nil {
+			return ToolOutcome{}, err
+		}
+		request.Mime = guessMime(*args.Name, args.Mime)
+		value, err = s.uploadStartTool(ctx, workspaceID, userID, request, now)
+	case "drive_upload_parts":
+		var args struct {
+			UploadID    *string  `json:"upload_id"`
+			PartNumbers []uint32 `json:"part_numbers"`
+		}
+		if err := strictArgs(raw, &args); err != nil || args.UploadID == nil {
+			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
+		}
+		var blobID id.ID
+		blobID, err = toolID(*args.UploadID)
+		if err != nil {
+			return ToolOutcome{}, err
+		}
+		var parts []PartURL
+		if parts, err = s.PartURLs(ctx, workspaceID, userID, blobID, args.PartNumbers); err == nil {
+			value = map[string]any{"parts": parts, "method": "PUT",
+				"expires_in_seconds": int64(UploadURLLifetime / time.Second)}
+		}
+	case "drive_upload_complete":
+		var args struct {
+			UploadID *string `json:"upload_id"`
+		}
+		if err := strictArgs(raw, &args); err != nil || args.UploadID == nil {
+			return ToolOutcome{}, invalidArgs("Invalid tool arguments")
+		}
+		var blobID id.ID
+		blobID, err = toolID(*args.UploadID)
+		if err != nil {
+			return ToolOutcome{}, err
+		}
+		var node Node
+		if node, err = s.CompleteUpload(ctx, workspaceID, userID, blobID, now); err == nil {
+			value = map[string]any{"created": itemOf(node, nil)}
+		}
 	case "drive_read":
 		var args struct {
 			NodeID *string `json:"node_id"`
@@ -412,4 +497,76 @@ func escapeClosing(text string) string {
 	}
 	out.WriteString(text[last:])
 	return out.String()
+}
+
+// downloadTool is drive_download: a short-lived signed URL of a whole file the member may read. The bytes come from
+// storage, not through Orbit, so a file of any size and type downloads, and the URL takes an HTTP Range header.
+func (s *Service) downloadTool(ctx context.Context, workspaceID, userID, nodeID id.ID) (any, error) {
+	detail, err := s.repo.Node(ctx, workspaceID, userID, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	if detail.Node.Kind != File {
+		return nil, ErrNotAFolder
+	}
+	urls, err := s.DownloadURLs(ctx, workspaceID, userID, []id.ID{nodeID}, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(urls) == 0 {
+		// Not ready yet (an upload that is not complete), or gone meanwhile.
+		return nil, ErrNotFound
+	}
+	return map[string]any{"item": itemOf(detail.Node, nil), "url": urls[0].URL, "method": "GET",
+		"expires_in_seconds": int64(DownloadURLLifetime / time.Second),
+		"how": "GET the url without an Authorization header before it expires (for example curl -fL -o <name> '<url>'). " +
+			"It takes one HTTP Range header (bytes=start-end) for a part of a large file. Call drive_download again for a new url."}, nil
+}
+
+// uploadStartTool is drive_upload_start: an upload into a folder, with the signed URLs to PUT its bytes to storage
+// directly: one url up to SinglePutMaxBytes, else parts of part_size bytes (the first MaxURLs part URLs here, more
+// with drive_upload_parts). drive_upload_complete adds the file.
+func (s *Service) uploadStartTool(ctx context.Context, workspaceID, userID id.ID, request StartUpload,
+	now timestamp.Millis) (any, error) {
+	started, err := s.StartUpload(ctx, workspaceID, userID, request, now)
+	if err != nil {
+		return nil, err
+	}
+	upload := started.Upload
+	value := map[string]any{"upload_id": upload.ID, "name": upload.Name, "size": upload.Size, "mime": upload.Mime,
+		"part_size": upload.PartSize, "part_count": upload.PartCount(), "method": "PUT",
+		"expires_in_seconds": int64(UploadURLLifetime / time.Second)}
+	if started.URL != nil {
+		value["url"] = *started.URL
+		value["how"] = "PUT the whole file to url (for example curl -fT <file> '<url>'), then call drive_upload_complete."
+		return value, nil
+	}
+	count := upload.PartCount()
+	numbers := make([]uint32, 0, min(count, MaxURLs))
+	for number := int64(1); number <= count && number <= MaxURLs; number++ {
+		numbers = append(numbers, uint32(number))
+	}
+	parts, err := s.PartURLs(ctx, workspaceID, userID, upload.ID, numbers)
+	if err != nil {
+		return nil, err
+	}
+	value["parts"] = parts
+	value["how"] = "Split the file into parts of part_size bytes (the last one smaller) and PUT part n to its url " +
+		"(for example dd or split, then curl -fT <part> '<url>'). Ask drive_upload_parts for the urls of parts after " +
+		"the first 100. Then call drive_upload_complete."
+	return value, nil
+}
+
+// guessMime is the given MIME type, else the one of the name's extension, else application/octet-stream.
+func guessMime(name string, given *string) string {
+	if given != nil && strings.TrimSpace(*given) != "" {
+		return strings.TrimSpace(*given)
+	}
+	if guessed := mime.TypeByExtension(strings.ToLower(path.Ext(name))); guessed != "" {
+		if base, _, err := mime.ParseMediaType(guessed); err == nil {
+			return base
+		}
+		return guessed
+	}
+	return "application/octet-stream"
 }

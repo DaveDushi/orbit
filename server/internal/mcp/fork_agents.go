@@ -70,7 +70,7 @@ func agentAllowed(name string) bool {
 	case "get_me", "list_projects", "list_tasks", "get_task", "list_task_statuses", "list_labels",
 		"list_milestones", "list_cycles", "list_members", "list_comments", "list_time_entries", "list_docs",
 		"get_doc", "search_docs", "get_database", "query_database", "drive_list", "drive_search", "drive_info",
-		"drive_read", "list_conversations", "list_messages", "get_thread", "search_messages":
+		"drive_read", "drive_download", "list_conversations", "list_messages", "get_thread", "search_messages":
 		return true
 	}
 	return false
@@ -81,7 +81,7 @@ func agentWrite(name string) bool {
 	switch name {
 	case "create_task", "update_task", "create_comment", "log_time", "create_doc", "update_doc",
 		"create_database_row", "update_database_row", "drive_create_folder", "drive_upload_text", "drive_move",
-		"drive_rename":
+		"drive_rename", "drive_upload_start", "drive_upload_parts", "drive_upload_complete":
 		return true
 	}
 	return false
@@ -91,7 +91,8 @@ func agentWrite(name string) bool {
 func isDriveTool(name string) bool {
 	switch name {
 	case "drive_list", "drive_search", "drive_info", "drive_read", "drive_create_folder", "drive_upload_text",
-		"drive_move", "drive_rename", "drive_trash":
+		"drive_move", "drive_rename", "drive_trash", "drive_download", "drive_upload_start", "drive_upload_parts",
+		"drive_upload_complete":
 		return true
 	}
 	return false
@@ -115,7 +116,7 @@ func init() {
 func auditDetail(name string, args map[string]json.RawMessage, result json.RawMessage) map[string]any {
 	detail := map[string]any{}
 	if isDriveTool(name) {
-		for _, key := range []string{"node_id", "parent_id", "name"} {
+		for _, key := range []string{"node_id", "parent_id", "name", "upload_id"} {
 			if raw, ok := args[key]; ok {
 				detail[key] = raw
 			}

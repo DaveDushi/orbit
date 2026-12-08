@@ -195,6 +195,26 @@ the target in that DM within 24 hours comes back into the driver's thread as the
 `answer` there when it still waits for them, so the run goes on. Those replies do not start a run in the DM. After 24
 hours without an answer the thread stops waiting and gets a note. Migration `20261207132343_agent_relays`.
 
+### Posts in channels (`post_in_channel`)
+
+When the driver asks "post the summary in #sales" or "introduce yourself in #general", or a heartbeat or the Team PA's
+team beat has an item for a channel, the agent posts a new message (or, with `thread_root_id`, a reply in one of the
+channel's threads) **as itself**: `POST …/agent-tools/post` (agent sessions of the driver of the running thread only;
+`agent/channel_posts.go`). It never posts as the driver: a message from the driver is only `send_later`, when they
+ask for that.
+
+| Rule | Detail |
+| --- | --- |
+| Channel | By `#name`, name or id. Not a DM, not archived, and one the **driver** can see (public, or private with the driver in it); any other answers like an unknown channel. |
+| Agent | The default agent works in every channel. A custom agent only in its card's channels (or every channel with "All channels"); else Orbit names its channels. It joins a public channel it is not in, after the yes; a private channel needs it as a member. |
+| Text | At most 4,000 characters, `@Name` mentions (the sidecar makes them tokens); never `@channel` or `@here`. |
+| Approval | Not risky. `ask_all`: the driver's yes in the thread, then the same call again. `risky_only` or "Always allow" (rule `orbit:post_in_channel`, "Post in channels for you") runs it unasked. A routine's dry run answers `dry_run`. |
+| Audit | `agent_post.sent` per post: the driver, the agent, the channel, the message, the thread, the approval. |
+
+Custom agents that had `send_direct_message` got `post_in_channel` too (migration
+`20261208133038_agent_post_in_channel`); owners and admins tick it on other agents' cards. External agents post with
+`send_message` in the channels on their card (see [External agents](#external-agents)).
+
 ### Who pays: personal or workspace agents
 
 Every internal agent card (the default agent's too) has **Who pays**:
@@ -967,6 +987,10 @@ push).
   answers exactly like an unknown ID. `list_conversations` and `search_messages` filter in SQL. A tool that needs a
   permission the card does not have answers "This agent's card does not allow …". It never gets `delete_task`,
   `create_project` or `drive_trash`, and cannot post `@channel` or `@here`.
+- **Posts and files on its own.** With `chat:write` it posts a new message in any channel on its card with
+  `send_message` (no `thread_ts`), without a mention first. With `drive:read` it downloads any Drive file it may read,
+  of any size and type (`drive_download`: a 5-minute signed URL, Range works); with `drive:write` it saves files into
+  a folder (`drive_upload_start`, `PUT`, `drive_upload_complete`). See [Orbit MCP → Whole files](mcp.md#permissions-and-tools).
 - **Writes need no yes**: the card is the limit. Each write (message, task, comment, doc, Drive) is in the workspace audit log
   as `external_agent.write`, with the tool and the IDs.
 - **No silent join.** A mention in a channel that is not on its card does not reach it and it does not join: Orbit
