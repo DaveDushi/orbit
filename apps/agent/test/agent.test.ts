@@ -1695,7 +1695,8 @@ test("wake-ups are quiet: a heartbeat with nothing new posts nothing, a follow-u
 		assert.deepEqual({ ...orbit.triages.get(beat), tokens: undefined }, { model: "gpt-6-luna", act: false, tokens: undefined, invalid: false, items: [] });
 		assert.deepEqual(orbit.calls, []);
 		assert.equal(orbit.messages.size, 0, JSON.stringify([...orbit.messages.values()]));
-		assert.ok(orbit.queue.find((input) => input.message_id === quiet)?.acked);
+		// The ack can come just after the report.
+		await until("the ack", () => orbit.queue.find((input) => input.message_id === quiet)?.acked === true);
 		await until("the idle thread", () => orbit.threads.get(dm)?.status === "idle");
 
 		// Something changed: one message, which says why it was sent and notifies.
