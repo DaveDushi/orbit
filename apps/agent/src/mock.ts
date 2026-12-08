@@ -39,6 +39,9 @@
  *     routine instruction that ends with "fix it with: <JavaScript>" saves that code with repair_routine_script and
  *     runs the script again)
  *   remind me at <2026-11-11T17:00> "Text"     send later at <2026-11-11T17:00> "Text" [in #channel]
+ *   follow up at <2026-11-11T17:00> "Title" note "Text" (set_followup)     list follow-ups     check in on me every <n> hours (set_heartbeat)
+ *   (a heartbeat answers [quiet] unless its context lists something; a follow-up posts "Following up on …" with its
+ *     note, or stays quiet when the note says "stay quiet")
  *   (a routine's scheduled run carries its saved instruction, which these same rules read)
  *   use skill <name>                read skill file <name> <path>
  *   show a broken card (answers with a card that is not in the catalog)
@@ -379,6 +382,9 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		return { name: "update_routine", args: { routine: match[2], ...(match[1].toLowerCase() === "delete" ? { delete: true } : { status: match[1].toLowerCase() === "pause" ? "paused" : "active" }) } };
 	if ((match = /approve (?:the )?script of (?:my )?routine "([^"]+)"/i.exec(instruction))) return { name: "approve_routine_script", args: { routine: match[1] } };
 	if ((match = /remind me at (\S+) "([^"]+)"/i.exec(instruction))) return { name: "remind_me", args: { at: match[1], text: match[2] } };
+	if ((match = /follow up at (\S+) "([^"]+)" note "([^"]+)"/i.exec(instruction))) return { name: "set_followup", args: { at: match[1], title: match[2], note: match[3] } };
+	if (/list (?:my )?follow-ups/i.test(instruction)) return { name: "list_followups", args: {} };
+	if ((match = /check in on me every (\d+) hours?/i.exec(instruction))) return { name: "set_heartbeat", args: { enabled: true, every_hours: Number(match[1]) } };
 	if ((match = /send later at (\S+) "([^"]+)"(?: in (#[\w-]+(?:\([0-9a-f-]+\))?))?/i.exec(instruction)))
 		return { name: "send_later", args: { at: match[1], text: match[2], ...(match[3] ? { post_in: match[3] } : {}) } };
 	if (/list projects/i.test(instruction)) return { name: "list_projects", args: {} };
@@ -471,6 +477,17 @@ export function respond(transcript: readonly Message[], modelId = "mock", thinki
 		return fauxAssistantMessage(fauxText(last.isError ? `I could not do that. ${short}` : `Done (${last.toolName}).\n\n\`\`\`\n${short}\n\`\`\``));
 	}
 	const instruction = newestInstruction(messages);
+	// A wake-up: nobody wrote. A heartbeat stays quiet unless its context lists something; a follow-up reports its note.
+	const wake = /^(Heartbeat|Follow-up): nobody wrote to you/m.exec(instruction);
+	if (wake?.[1] === "Heartbeat") {
+		const lists = instruction.match(/\n(?:Messages since|Open tasks of|Their open tasks|Threads where)[^\n]*:\n- [^\n]+/);
+		return fauxAssistantMessage(fauxText(lists ? `Checking in because something changed since my last beat:${lists[0].replace(/^\n/, "\n\n")}` : "[quiet]"));
+	}
+	if (wake) {
+		const note = /Your note \(why you set it, what to do now\):\n([^\n]+)/.exec(instruction)?.[1] ?? "";
+		const title = /follow-up “([^”]+)”/.exec(instruction)?.[1] ?? "";
+		return fauxAssistantMessage(fauxText(/stay quiet/i.test(note) ? "[quiet]" : `Following up on “${title}”: ${note}`));
+	}
 	if (/show a broken card/i.test(instruction)) {
 		return fauxAssistantMessage(fauxText(`Here is a card.\n\n\`\`\`spec\n{"op":"add","path":"/root","value":"x"}\n{"op":"add","path":"/elements/x","value":{"type":"Iframe","props":{}}}\n\`\`\``));
 	}

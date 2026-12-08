@@ -5,6 +5,7 @@ import { AgentsPage } from '@/features/agent/AgentsPage'
 import { ApprovalsPage } from '@/features/agent/ApprovalsPage'
 import { AskAgentCard } from '@/features/askDonna/AskAgentCard'
 import { DefaultModelCard } from '@/features/agent/DefaultModelCard'
+import { HeartbeatCard } from '@/features/agent/HeartbeatCard'
 import { InternetAccessPage } from '@/features/agent/InternetAccessPage'
 import { MemoryPage } from '@/features/agent/MemoryPage'
 import { RoutinesPage } from '@/features/agent/RoutinesPage'
@@ -38,8 +39,8 @@ export function AgenticTabs() {
 }
 
 /**
- * The You tab: the person's ChatGPT sign-in, how often the agent asks them (approvals), the Ask bar's agent and
- * memory. With the agent off it redirects to API & MCP (`agenticTabsView`).
+ * The You tab: the person's ChatGPT sign-in, how often the agent asks them (approvals), the Ask bar's agent, the
+ * agents' heartbeat and memory. With the agent off it redirects to API & MCP (`agenticTabsView`).
  */
 export function AgenticYou() {
   // AgentPage says when the status fails to load; ApprovalsPage and MemoryPage need the agent.
@@ -50,6 +51,7 @@ export function AgenticYou() {
       <AgentPage />
       {agent ? <ApprovalsPage /> : null}
       {agent ? <AskAgentCard /> : null}
+      {agent ? <HeartbeatCard /> : null}
       {agent ? <MemoryPage /> : null}
     </>
   )

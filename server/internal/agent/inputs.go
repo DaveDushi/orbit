@@ -359,12 +359,14 @@ type PendingInput struct {
 	PageContext         json.RawMessage `json:"page_context"`
 	Routine             *RoutineRun     `json:"routine"`
 	Task                *TaskInput      `json:"task"`
-	CreatedAt           int64           `json:"created_at"`
-	TeamInstructions    string          `json:"team_instructions"`
-	Files               []InputFile     `json:"files"`
-	Agent               *InputAgent     `json:"agent"`
-	DefaultAgent        *DefaultAgent   `json:"default_agent"`
-	AnswerLevel         string          `json:"answer_level"`
+	// Wake is a follow-up or heartbeat run (scheduled/proactive.go); Body is then what the agent reads on waking up.
+	Wake             *WakeInput    `json:"wake"`
+	CreatedAt        int64         `json:"created_at"`
+	TeamInstructions string        `json:"team_instructions"`
+	Files            []InputFile   `json:"files"`
+	Agent            *InputAgent   `json:"agent"`
+	DefaultAgent     *DefaultAgent `json:"default_agent"`
+	AnswerLevel      string        `json:"answer_level"`
 	// WorkspaceModel is the workspace's model key, as a run of a workspace-paid agent needs it; nil: none is set.
 	WorkspaceModel *WorkspaceModel `json:"workspace_model"`
 	// refused: "channel": Orbit answers these itself; the sidecar never gets them.
@@ -391,6 +393,15 @@ type DefaultAgent struct {
 	Billing      string  `json:"billing"`
 	// Sandbox: the Code sandbox switch is on (the sidecar offers sandbox_shell).
 	Sandbox bool `json:"sandbox"`
+}
+
+// WakeInput is the wake-up behind an input: a follow-up the agent set (kind "followup") or a heartbeat. The run is
+// quiet: the agent posts only when it has something to say.
+type WakeInput struct {
+	RunID      string  `json:"run_id"`
+	Kind       string  `json:"kind"`
+	FollowupID *string `json:"followup_id"`
+	Title      *string `json:"title"`
 }
 
 // RoutineRun is the routine behind an input.
@@ -433,7 +444,7 @@ func rawJSON(text sql.NullString) json.RawMessage {
 func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]PendingInput, error) {
 	rows, err := database.Pool().QueryContext(ctx, "SELECT i.message_id, i.workspace_id, i.conversation_id, i.thread_key, "+
 		"i.root_message_id, i.author_id, i.kind, i.created_at, i.action, i.page_context, u.display_name, "+
-		"COALESCE(m.body, r.prompt, tc.body, '') AS body, r.id AS routine_id, r.name AS routine_name, "+
+		"COALESCE(m.body, r.prompt, tc.body, w.context, '') AS body, r.id AS routine_id, r.name AS routine_name, "+
 		"r.schedule AS routine_schedule, r.time_zone AS routine_time_zone, r.script_state AS routine_state, "+
 		"rr.test AS run_test, rr.writes AS run_writes, rr.script_id AS run_script_id, "+
 		"rr.script_name AS run_script_name, rr.script_code AS run_script_code, rr.script_hash AS run_script_hash, "+
@@ -449,7 +460,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"tp.project_key AS task_project_key, ss.model_tokens_month, COALESCE(su.model_tokens, 0) AS model_tokens, "+
 		"COALESCE(p.billing, dp.billing, 'personal') AS billing, mk.model AS key_model, mk.budget_micros AS key_budget, "+
 		"(SELECT CAST(COALESCE(SUM(mu.cost_micros), 0) AS BIGINT) FROM agent_model_usage mu "+
-		"WHERE mu.workspace_id = i.workspace_id AND mu.month = $2) AS key_spent "+
+		"WHERE mu.workspace_id = i.workspace_id AND mu.month = $2) AS key_spent, w.kind AS wake_kind, "+
+		"w.followup_id AS wake_followup, wf.title AS wake_title "+
 		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
 		"JOIN chat_conversations c ON c.id = i.conversation_id JOIN users u ON u.id = i.author_id "+
@@ -462,6 +474,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"LEFT JOIN agent_sandbox_settings ss ON ss.agent_user_id = i.agent_user_id "+
 		"LEFT JOIN agent_sandbox_usage su ON su.agent_user_id = i.agent_user_id AND su.month = $2 "+
 		"LEFT JOIN agent_model_keys mk ON mk.workspace_id = i.workspace_id AND mk.provider = 'anthropic' "+
+		"LEFT JOIN agent_wake_runs w ON w.id = i.message_id LEFT JOIN agent_followups wf ON wf.id = w.followup_id "+
 		"WHERE i.acked_at IS NULL AND (p.kind IS NULL OR p.kind <> 'external' OR i.refused IS NOT NULL) "+
 		"ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()))
 	if err != nil {
@@ -488,6 +501,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			keyModel                                                    sql.NullString
 			keyBudget                                                   sql.NullInt64
 			keySpent                                                    int64
+			wakeKind, wakeFollowup, wakeTitle                           sql.NullString
 		)
 		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
 			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
@@ -496,7 +510,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			&agentUserID, &refused, &agentName, &agentInstructions, &agentTools, &agentModel, &agentThinking,
 			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &defaultSandbox, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
-			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent); err != nil {
+			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent, &wakeKind, &wakeFollowup, &wakeTitle); err != nil {
 			return nil, err
 		}
 		in.ConversationName = convName.String
@@ -518,6 +532,10 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 				in.Routine.Script = &RunScript{ID: scriptID.String, Name: scriptName.String, Code: scriptCode.String,
 					Hash: scriptHash.String}
 			}
+		}
+		if wakeKind.Valid {
+			in.Wake = &WakeInput{RunID: in.MessageID, Kind: wakeKind.String, FollowupID: nullString(wakeFollowup),
+				Title: nullString(wakeTitle)}
 		}
 		if taskRunID.Valid {
 			in.Task = &TaskInput{RunID: taskRunID.String, TaskID: taskRunTask.String,

@@ -365,6 +365,53 @@ dropped `agent_preferences`.
   later, never posted twice. Scheduled messages and reminders use the nonce `scheduled:<id>`. Without
   `ORBIT_AGENT_URL`, routines wait (each runs once when the agent is back); send later still works.
 
+## Follow-ups and heartbeat (agents that act on their own)
+
+Agents (the default agent and internal custom agents) can start work without a new message, as an employee would.
+
+- **Follow-ups (self-triggers).** In any run the agent may call `set_followup` (title, a note that says why and what to
+  check, and `at` once or `cron` recurring; `in_dm` to wake up in the driver's DM instead of the thread). There is **no
+  approval card**: a follow-up only wakes the agent up, and what it then does asks as usual. The agent says in its
+  answer what it set. `list_followups`, `update_followup` (new time, title or note, or `cancel`) change its own
+  follow-ups for the driver. All four go to `/agent-tools/scheduled` and need a run the caller drives
+  (`agent_threads`). Limits: 50 open follow-ups per agent and person, the first run at least 15 minutes ahead, a
+  recurring one at most every 15 minutes (the routine check), within a year.
+- **Where and as whom.** A follow-up keeps the thread it was set in (`conversation_id`, `root_message_id`,
+  `thread_key`) and its driver (`user_id`). When it is due, the run is a normal agent run of that person: their
+  permissions, their ChatGPT or the workspace key and budget, their approval mode and "Always allow" rules.
+- **Heartbeat.** Per agent and person (Settings → Agentic → You → Heartbeat, `PUT /api/v1/workspaces/{id}/agent-heartbeats/{agent_user_id}`,
+  or the agent's `set_heartbeat` when the person asks "check in on me every morning"): every `every_hours` (1–12) from
+  `start_hour` to `end_hour` in the person's time zone, on weekdays unless `weekends`; at most 12 beats a day. Orbit
+  stores it as a cron (`0 9-15/3 * * 1-5`) and reuses the routines' schedule code. **Off by default**: each beat is a
+  run that the person pays for (ChatGPT or the workspace budget), so they switch it on themselves.
+- **The context pack.** A beat runs in the person's DM with the agent and reads, besides its private and team memory
+  (as in any DM run): its open follow-ups for the person, the person's open tasks (or the agent's, that the person
+  made) that are overdue or changed since the last beat, threads where an agent waits for the person's answer, and
+  messages since the last beat that mention the person or the agent in conversations the person is in (10 lines each;
+  other people's words are marked as information). A follow-up's run reads its own note and the other open
+  follow-ups. Orbit builds the text when it starts the run (`agent_wake_runs.context`, the input's body).
+- **Quiet runs.** Orbit posts nothing for a wake-up. The sidecar posts no "Working on it" message; the agent answers
+  `[quiet]` when nothing needs doing or saying, and then nothing is posted. Otherwise its answer is posted (with a
+  push) and starts with why it writes now. A failed wake-up (no ChatGPT, budget used, model error) posts nothing; the
+  reason shows on the heartbeat or follow-up in Settings. The sidecar reports `quiet`, `messaged` or `failed` on
+  `PUT /api/internal/agent/wake-runs/{run_id}`.
+- **No loops, bounded cost.** The agent's own messages and messages between agents never start runs (as before). A
+  wake-up waits while the driver's run goes in that thread (it never joins it); a beat or follow-up whose last run
+  still goes is skipped; at most 48 follow-up runs per agent and person in 24 hours (more are skipped with the
+  reason); a wake-up with no result after an hour counts as failed. Without a ChatGPT connection (personal agents) a
+  run is skipped. A person who leaves, becomes a guest or loses access to the agent or the conversation stops their
+  follow-ups (cancelled with the reason) and heartbeat (switched off with the reason).
+- **Settings.** Agentic → Routines → **Set by the agent** lists the person's open follow-ups (title, note, next run,
+  where) with **Cancel** (`GET|DELETE /api/v1/workspaces/{id}/agent-followups[/{id}]`). Agent sessions may only read
+  these routes. Custom agents with `remind_me` got the four tools in the migration; others get them on their card
+  (Routines and reminders).
+- **Runner.** The routines loop (`server/internal/scheduled/proactive.go`) claims a due follow-up or beat with a
+  compare-and-set on its next time and queues the agent input in the same workspace transaction, so two servers never
+  start it twice. Data: `agent_followups`, `agent_heartbeats`, `agent_wake_runs`; migration
+  `20261208104419_agent_proactive` (rollback `scripts/rollback/20261208104419_agent_proactive.sqlite.sql`).
+- **Not built yet:** event triggers ("when ENG-12 changes status", "when Rachel replies in this thread"). Today a
+  follow-up looks again at a time; the heartbeat sees changed tasks and new mentions.
+
 ## Code mode, saved scripts and test runs
 
 - **Code mode** (every agent, the default agent and custom ones). The `codemode` tool of Pi Durable

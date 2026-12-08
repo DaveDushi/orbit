@@ -29,7 +29,7 @@ import { loadWake } from "./memory.ts";
 import { namesToTokens, splitBody, tokensToNames, type Person } from "./mentions.ts";
 import { mockModels } from "./mock.ts";
 import { codexModels, PROVIDER, PeopleModels, routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "./models.ts";
-import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop } from "./orbit.ts";
+import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop, type WakeInput } from "./orbit.ts";
 import { withPageContext } from "./page.ts";
 import { DEFAULT_AGENT_NAME, MEMORY_CHECK } from "./prompt.ts";
 import { brokerRequest, Sandbox } from "./sandbox.ts";
@@ -57,6 +57,32 @@ export function clockLine(timeZone: string | null | undefined, now: Date): strin
 	} catch {
 		return format("UTC");
 	}
+}
+
+/** A wake-up run's answer that says nothing: Orbit then posts nothing. */
+export const QUIET = "[quiet]";
+
+/** Whether a wake-up run's answer is the quiet answer (or empty): nothing is posted. */
+export function isQuiet(body: string): boolean {
+	const text = body.trim();
+	return text === "" || text.toLowerCase().startsWith(QUIET);
+}
+
+/**
+ * A wake-up run: a follow-up the agent set for itself, or its heartbeat with the driver. `context` is Orbit's: why it
+ * woke up (its own note) and, for a heartbeat, what changed for the driver. Nobody wrote to the agent, so it posts only
+ * when it has something worth saying, and says why.
+ */
+export function wakeText(wake: WakeInput, author: string, context: string): string {
+	const first =
+		wake.kind === "heartbeat"
+			? `Heartbeat: nobody wrote to you. You check in on your own for ${author} (the driver of this run), as their teammate would.`
+			: `Follow-up: nobody wrote to you. You set this follow-up yourself earlier, in a run of ${author} (the driver of this run).`;
+	return [
+		first,
+		context.trim(),
+		`What to do now: decide yourself what is useful. Do the work with your tools if it is clear (writes ask ${author} as usual). Write to ${author} only when they should know or decide something: start with one short line that says why you write now (for example "Following up on the quote to Rachel: …"), then be brief. To reach someone else, use send_direct_message. Set, change or cancel your follow-ups (tools.set_followup, tools.update_followup) when that helps. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing. Most heartbeats end with ${QUIET}; never post "nothing to report".`,
+	].join("\n\n");
 }
 
 /** The line above a routine run's progress and answer; a test run says so first. */
@@ -155,7 +181,7 @@ export function hasMemory(tools: readonly string[] | null | undefined): boolean 
 	return !tools || tools.includes("memory_note") || tools.includes("memory_recall");
 }
 
-export function frame(kind: "instruction" | "answer" | "steer" | "action" | "routine" | "task", author: string, driver: string, text: string, timeZone: string | null | undefined, now: Date, level: string | null | undefined = "normal", memory = false): string {
+export function frame(kind: "instruction" | "answer" | "steer" | "action" | "routine" | "task" | "wake", author: string, driver: string, text: string, timeZone: string | null | undefined, now: Date, level: string | null | undefined = "normal", memory = false): string {
 	const levelLine = ANSWER_LEVELS[answerLevel(level)].line;
 	const clock = levelLine && kind !== "steer" ? `${clockLine(timeZone, now)}\n${levelLine}` : clockLine(timeZone, now);
 	// Only a message that starts a run: a steer joins a run that already has it, and a routine repeats its job.
@@ -164,6 +190,9 @@ export function frame(kind: "instruction" | "answer" | "steer" | "action" | "rou
 		case "routine":
 			// `text` starts with the routine line (`routineText`).
 			return `${clock}\n${text}`;
+		case "wake":
+			// `text` frames itself (`wakeText`).
+			return `${clock}\n${text}${check}`;
 		case "action":
 		case "task":
 			// `text` frames itself (`actionText`, `taskText`).
@@ -201,6 +230,10 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	send_direct_message: (args) => `Messaging ${args.to}`,
 	schedule_routine: (args) => `Scheduling the routine “${args.name}”`,
 	list_routines: () => "Reading routines",
+	set_followup: (args) => `Setting a follow-up “${args.title}”`,
+	list_followups: () => "Reading my follow-ups",
+	update_followup: (args) => (args.cancel ? "Cancelling a follow-up" : "Changing a follow-up"),
+	set_heartbeat: (args) => (args.enabled === false ? "Switching my heartbeat off" : "Setting my heartbeat"),
 	remind_me: () => "Setting a reminder",
 	send_later: () => "Scheduling a message",
 	save_script: (args) => `Saving the script “${args.name}”`,
@@ -668,7 +701,9 @@ export class Agent {
 		const text =
 			input.kind === "action"
 				? actionText(input)
-				: input.routine
+				: input.wake
+					? wakeText(input.wake, input.author_name, body)
+					: input.routine
 					? routineText(input.routine, input.author_name, body)
 					: input.task
 						? taskText(input.task, input.author_name, body)
@@ -690,7 +725,8 @@ export class Agent {
 		}
 
 		const busy = state.run !== null;
-		if (busy && state.driverId === input.author_id && input.kind !== "answer") {
+		// A wake-up waits for the run that goes: it never joins it.
+		if (busy && state.driverId === input.author_id && input.kind !== "answer" && !input.wake) {
 			// The driver adds to their own run.
 			await conversation.submit({ type: "input", content: frame(input.kind === "action" ? "action" : "steer", input.author_name, input.author_name, text, timeZone, this.#now(), input.answer_level, hasMemory(input.agent?.tools)), requestId: input.message_id, whenBusy: "steer" }, context);
 			await this.#orbit.acknowledge(input.message_id);
@@ -705,7 +741,7 @@ export class Agent {
 
 		let driverId = input.author_id;
 		let driverName = input.author_name;
-		let kind: "instruction" | "answer" | "action" | "routine" | "task" = input.kind === "action" ? "action" : input.routine ? "routine" : input.task ? "task" : "instruction";
+		let kind: "instruction" | "answer" | "action" | "routine" | "task" | "wake" = input.kind === "action" ? "action" : input.wake ? "wake" : input.routine ? "routine" : input.task ? "task" : "instruction";
 		if (input.kind === "answer" && state.driverId) {
 			driverId = state.driverId;
 			driverName = state.driverName ?? "the driver";
@@ -718,6 +754,12 @@ export class Agent {
 		const personal = (input.agent ?? input.default_agent)?.billing !== "workspace";
 		const credential = personal && !input.agent?.model_tokens_spent ? await this.#orbit.readCredential(driverId) : undefined;
 		const blocked = blockedRun(input, driverId, kind, credential !== undefined && credential !== null, this.#config.publicUrl);
+		// A wake-up that cannot run says nothing: Orbit keeps the reason with the run.
+		if (blocked && input.wake) {
+			await this.#orbit.finishWakeRun(input.wake.run_id, "failed", blocked.error).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
+			await this.#orbit.acknowledge(input.message_id);
+			return "done";
+		}
 		if (blocked) {
 			const body = blocked.body;
 			const agentUserId = input.agent?.user_id ?? null;
@@ -753,16 +795,19 @@ export class Agent {
 	async #startRun(conversation: Conversation, state: ThreadState, input: PendingInput, driverId: string, driverName: string, content: string): Promise<void> {
 		// The same nonce gives the same message if this is tried again.
 		const agent = input.agent ?? null;
-		const progressMessageId = await this.#orbit.postMessage({
-			workspaceId: state.workspaceId,
-			conversationId: state.conversationId,
-			rootMessageId: state.rootMessageId,
-			body: "⏳ Working on it…",
-			nonce: `agent:${input.message_id}`,
-			agentUserId: state.agentUserId ?? null,
-			// The push goes with the answer (`#finishRun`), not when the run starts.
-			silent: true,
-		});
+		// A wake-up is quiet: its message is posted only with an answer worth sending (`#finishRun`).
+		const progressMessageId = input.wake
+			? null
+			: await this.#orbit.postMessage({
+					workspaceId: state.workspaceId,
+					conversationId: state.conversationId,
+					rootMessageId: state.rootMessageId,
+					body: "⏳ Working on it…",
+					nonce: `agent:${input.message_id}`,
+					agentUserId: state.agentUserId ?? null,
+					// The push goes with the answer (`#finishRun`), not when the run starts.
+					silent: true,
+				});
 		// A workspace agent's requests go to Orbit's proxy as this driver, in this thread.
 		const workspace = (agent ?? input.default_agent)?.billing === "workspace" ? (input.workspace_model ?? null) : null;
 		const payer: Payer = workspace ? { userId: driverId, workspace: { workspaceId: state.workspaceId, agentUserId: state.agentUserId ?? null, threadKey: input.thread_key } } : { userId: driverId };
@@ -794,6 +839,7 @@ export class Agent {
 					}
 				: null;
 			doc.runCalls = [];
+			doc.wakeRun = input.wake ? { runId: input.wake.run_id, kind: input.wake.kind } : null;
 			// A thread keeps its task run: a later run in it (after an answer or a yes) writes its result to the task too.
 			if (input.task) doc.taskRun = { runId: input.message_id, taskId: input.task.task_id, identifier: input.task.identifier, title: input.task.title, stopped: null };
 			// A script run starts with the routine's `store()` values, kept from its last run.
@@ -885,13 +931,15 @@ export class Agent {
 		const submission = await this.#harness.submission(run.submissionId as SubmissionId, context);
 		if (!submission) return;
 		const agentUserId = state.agentUserId ?? null;
+		// A wake-up's message is posted only with an answer worth sending, below.
+		let messageId = run.progressMessageId;
 		// A task run writes its progress and result into its comment on the task (cards cannot show there).
 		const task = state.taskRun ?? null;
 		const onTask = task?.runId === run.inputId;
 		// Task comments show names: `<@id>` mentions are chat's.
 		const comment = async (body: string) => (task ? this.#taskComment(task.runId, tokensToNames(body, await this.peopleOf(state.workspaceId))) : undefined);
 		const edit = (body: string, blocks?: unknown[], notify = false) =>
-			onTask ? comment(body) : run.progressMessageId ? this.#orbit.editMessage(run.progressMessageId, state.workspaceId, run.title ? `${run.title}\n\n${body}` : body, blocks, agentUserId, notify) : Promise.resolve();
+			onTask ? comment(body) : messageId ? this.#orbit.editMessage(messageId, state.workspaceId, run.title ? `${run.title}\n\n${body}` : body, blocks, agentUserId, notify) : Promise.resolve();
 		const progress = new Progress(edit);
 		const watch = await conversation.watch(context);
 		progress.apply(watch.value);
@@ -922,10 +970,20 @@ export class Agent {
 		const card = answer.card;
 		const [first, ...rest] = splitBody(body);
 		const stopped = after.taskRun?.stopped;
+		// A wake-up posts only an answer worth sending, once and with its push; a failed one says nothing (Orbit keeps
+		// the reason).
+		const wake = after.wakeRun ?? null;
+		const quiet = wake !== null && (failed || (isQuiet(answer.body) && !after.waitingFor));
+		if (wake) {
+			await this.#orbit.finishWakeRun(wake.runId, failed ? "failed" : quiet ? "quiet" : "messaged", failed ? answer.body.slice(0, 1_000) : undefined).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
+			if (!quiet) messageId = await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: first, nonce: `agent:${run.inputId}`, agentUserId });
+		}
 		// The answer notifies (its "Working on it" message did not). A run that waits for an answer notified with its
-		// question already.
-		const notify = !after.waitingFor;
-		if (onTask && task) {
+		// question already, and a wake-up's message with its post.
+		const notify = !after.waitingFor && !wake;
+		if (quiet || (wake && !card)) {
+			// Nothing more to post.
+		} else if (onTask && task) {
 			await comment(stopped ? `⏹ Stopped: ${stopped}.` : body);
 			// The DM header says where the result is; while the run waits for an answer, it stays as it is.
 			if (run.progressMessageId && !after.waitingFor) {
@@ -946,7 +1004,7 @@ export class Agent {
 		}
 		// A later run in a task run's thread (after an answer or a yes): its result goes to the task too.
 		if (task && !onTask && !stopped) await comment(body);
-		for (const [index, chunk] of onTask ? [] : rest.entries()) {
+		for (const [index, chunk] of onTask || quiet ? [] : rest.entries()) {
 			await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: chunk, nonce: `agent:${run.inputId}:${index + 1}`, agentUserId });
 		}
 		// A repaired script: a note in the routine's thread, for its creator (the driver of the run).

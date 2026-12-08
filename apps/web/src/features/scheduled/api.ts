@@ -1,17 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  cancelFollowup,
   deleteRoutine,
   deleteScheduled,
   deleteScript,
+  listFollowups,
+  listHeartbeats,
   listRoutineRuns,
   listRoutines,
   listScheduled,
   listScripts,
   scheduleMessage,
+  setHeartbeat,
   testRoutine,
   updateRoutine,
   updateScheduled,
   updateScript,
+  type HeartbeatChange,
   type RoutineChange,
   type ScriptChange,
 } from '@orbit/api/scheduled'
@@ -21,6 +26,34 @@ const routinesKey = (workspaceId: string) => ['workspace', workspaceId, 'routine
 const runsKey = (workspaceId: string, routineId: string) => ['workspace', workspaceId, 'routines', routineId, 'runs'] as const
 const scriptsKey = (workspaceId: string) => ['workspace', workspaceId, 'scripts'] as const
 const scheduledKey = (workspaceId: string) => ['workspace', workspaceId, 'scheduled-messages'] as const
+const followupsKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-followups'] as const
+const heartbeatsKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-heartbeats'] as const
+
+/** The follow-ups agents set for themselves in the person's runs. A run moves the times, so it refreshes each minute. */
+export function useFollowups(workspaceId: string) {
+  return useQuery({ queryKey: followupsKey(workspaceId), queryFn: () => listFollowups(apiClient, workspaceId), refetchInterval: 60_000 })
+}
+
+export function useCancelFollowup(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => cancelFollowup(apiClient, workspaceId, id),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: followupsKey(workspaceId) }),
+  })
+}
+
+/** The person's heartbeat with each agent that may wake up for them. */
+export function useHeartbeats(workspaceId: string, enabled = true) {
+  return useQuery({ queryKey: heartbeatsKey(workspaceId), queryFn: () => listHeartbeats(apiClient, workspaceId), enabled, refetchInterval: 60_000 })
+}
+
+export function useSetHeartbeat(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ agentUserId, change }: { agentUserId: string; change: HeartbeatChange }) => setHeartbeat(apiClient, workspaceId, agentUserId, change),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) }),
+  })
+}
 
 /** The person's routines; every routine of the workspace for owners and admins. A run moves the times, so it refreshes each minute. */
 export function useRoutines(workspaceId: string) {

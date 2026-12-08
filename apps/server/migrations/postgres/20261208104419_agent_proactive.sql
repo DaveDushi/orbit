@@ -1,0 +1,72 @@
+-- Postgres: the same change as ../20261208104419_agent_proactive.sql.
+-- A follow-up (a self-trigger) that an agent set in a run of `user_id`: at `next_run_at` (once: `schedule` NULL;
+-- recurring: a 5-field cron in `time_zone`) the agent wakes up in the same thread (`thread_key`, `root_message_id`,
+-- NULL in a DM's main list) as that person, with `note` (why it was set and what to do then).
+CREATE TABLE agent_followups (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agent_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+    root_message_id TEXT,
+    thread_key TEXT NOT NULL,
+    title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+    note TEXT NOT NULL CHECK (length(note) BETWEEN 1 AND 4000),
+    schedule TEXT,
+    time_zone TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'done', 'cancelled')),
+    next_run_at BIGINT,
+    last_run_at BIGINT,
+    last_error TEXT,
+    runs BIGINT NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    CHECK (status = 'active' OR next_run_at IS NULL)
+);
+CREATE INDEX agent_followups_due ON agent_followups (next_run_at) WHERE status = 'active';
+CREATE INDEX agent_followups_person ON agent_followups (workspace_id, user_id, agent_user_id);
+
+-- A heartbeat: the agent wakes up for `user_id` every `every_hours` from `start_hour` to `end_hour` (inclusive) in
+-- `time_zone`, on weekdays (and weekends when `weekends` = 1), in their DM with it. `enabled` is 0 or 1.
+CREATE TABLE agent_heartbeats (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agent_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    enabled BIGINT NOT NULL CHECK (enabled IN (0, 1)),
+    every_hours BIGINT NOT NULL CHECK (every_hours BETWEEN 1 AND 12),
+    start_hour BIGINT NOT NULL CHECK (start_hour BETWEEN 0 AND 23),
+    end_hour BIGINT NOT NULL CHECK (end_hour BETWEEN 0 AND 23),
+    weekends BIGINT NOT NULL CHECK (weekends IN (0, 1)),
+    time_zone TEXT NOT NULL,
+    next_beat_at BIGINT,
+    last_beat_at BIGINT,
+    last_outcome TEXT,
+    last_error TEXT,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (workspace_id, agent_user_id, user_id),
+    CHECK (start_hour <= end_hour)
+);
+CREATE INDEX agent_heartbeats_due ON agent_heartbeats (next_beat_at) WHERE enabled = 1;
+
+-- One wake-up run (`id` is the agent input's `message_id`): what the agent read (`context`) and what it did:
+-- `quiet` (no message), `messaged`, `failed`.
+CREATE TABLE agent_wake_runs (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agent_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('followup', 'heartbeat')),
+    followup_id TEXT REFERENCES agent_followups(id) ON DELETE SET NULL,
+    context TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('started', 'quiet', 'messaged', 'failed')),
+    error TEXT,
+    started_at BIGINT NOT NULL,
+    finished_at BIGINT
+);
+CREATE INDEX agent_wake_runs_person ON agent_wake_runs (workspace_id, agent_user_id, user_id, started_at);
+CREATE INDEX agent_wake_runs_started ON agent_wake_runs (started_at) WHERE status = 'started';
+
+-- Custom agents that may set reminders may set follow-ups and their heartbeat too.
+UPDATE agent_profiles SET tools = (tools::jsonb || '["set_followup", "list_followups", "update_followup", "set_heartbeat"]'::jsonb)::text
+WHERE tools::jsonb @> '["remind_me"]'::jsonb AND NOT (tools::jsonb @> '["set_followup"]'::jsonb);

@@ -50,6 +50,7 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store, runner
 	r.HandleUndocumented("DELETE "+base+"/scripts/{script_id}", h.deleteScript)
 	r.HandleUndocumented("POST "+base+"/agent-tools/scheduled", h.agentCall)
 	r.HandleUndocumented("PUT /api/internal/agent/routine-runs/{run_id}", h.finishRun)
+	registerProactive(r, h)
 }
 
 func problem(status int, code, detail string) error {
@@ -499,6 +500,9 @@ func (h *Routes) agentCall(c *httpx.Ctx) error {
 			return true, c.OK(question)
 		}
 		return false, nil
+	}
+	if handled, err := h.proactiveCall(c, driver, body.Tool, raw, body, at); handled {
+		return err
 	}
 	switch body.Tool {
 	case "save_script":

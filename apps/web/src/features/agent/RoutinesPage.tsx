@@ -16,7 +16,7 @@ import { useConversations } from '@/features/chat/api/queries'
 import { conversationPath } from '@/features/chat/chatRoutes'
 import { conversationTitle, useChatPeople } from '@/features/chat/components/messages/people'
 import { TimeZonePicker } from '@/features/profile/components/TimeZonePicker'
-import { useDeleteRoutine, useDeleteScript, useRoutineRuns, useRoutines, useScripts, useTestRoutine, useUpdateRoutine, useUpdateScript } from '@/features/scheduled/api'
+import { useCancelFollowup, useDeleteRoutine, useDeleteScript, useFollowups, useRoutineRuns, useRoutines, useScripts, useTestRoutine, useUpdateRoutine, useUpdateScript } from '@/features/scheduled/api'
 import { problemDetail } from '@/features/scheduled/problem'
 import { whenLabel } from '@/features/scheduled/times'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
@@ -156,6 +156,7 @@ export function RoutinesPage() {
           />
         ) : null}
       </SettingsCard>
+      <FollowupsCard />
       <ScriptsCard name={name} />
     </div>
   )
@@ -169,6 +170,49 @@ const RUN_STATUS: Record<RoutineRun['status'], { label: string; variant: 'second
 }
 
 /** The routine's last 20 runs: time, status, a summary of the result, the error and the tool calls. */
+/** Follow-ups that agents set for themselves in the person's runs: what, why, when and where; the person cancels them. */
+function FollowupsCard() {
+  const { workspace } = useWorkspace()
+  const followups = useFollowups(workspace.id)
+  const cancel = useCancelFollowup(workspace.id)
+  const items = followups.data ?? []
+  return (
+    <SettingsCard
+      title="Set by the agent"
+      description="Follow-ups that agents set for themselves while they worked for you, like a teammate who says “I’ll check back Friday”. At that time the agent wakes up where it set it, as you, reads its note, and does the work, writes to you or stays quiet. Ask it to move or cancel one, or cancel it here."
+    >
+      {followups.isPending ? null : items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No open follow-ups.</p>
+      ) : (
+        <ul className="-mx-2 flex flex-col">
+          {items.map((followup) => (
+            <li key={followup.id} data-slot="followup" className="flex flex-col gap-1.5 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-foreground">{followup.title}</span>
+                <Badge variant="secondary">{followup.schedule ? 'Repeats' : 'Once'}</Badge>
+                <span className="text-xs text-muted-foreground">by {followup.agent_name}</span>
+              </div>
+              <p className="line-clamp-3 text-sm text-muted-foreground">{followup.note}</p>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                <dt>Next run</dt>
+                <dd className="text-foreground">{followup.next_run_at ? whenLabel(followup.next_run_at) : '—'}{followup.schedule ? <> · <code className="font-mono">{followup.schedule}</code> ({followup.time_zone})</> : null}</dd>
+                <dt>Where</dt>
+                <dd className="text-foreground">{followup.place}</dd>
+                {followup.last_error ? <><dt>Last run</dt><dd className="text-destructive">{followup.last_error}</dd></> : null}
+              </dl>
+              <div>
+                <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(followup.id, { onError: (error) => toast.error(problemDetail(error, 'The follow-up could not be cancelled.')) })}>
+                  Cancel follow-up
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingsCard>
+  )
+}
+
 function RunHistory({ routine }: { routine: Routine }) {
   const { workspace } = useWorkspace()
   const runs = useRoutineRuns(workspace.id, routine.id, true)

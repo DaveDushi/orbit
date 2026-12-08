@@ -29,7 +29,7 @@ import {
   chooseAskAgent,
   readAskAgents,
 } from '@orbit/api/agent'
-import { deleteRoutine, deleteScript, listRoutineRuns, listRoutines, listScripts, testRoutine, updateRoutine, updateScript, type RoutineChange, type ScriptChange } from '@orbit/api/scheduled'
+import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, setHeartbeat, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type ScriptChange } from '@orbit/api/scheduled'
 
 import { agentSave, setAgentAvatar, type AgentForm } from '../data/agentic'
 import { keys } from '../data/keys'
@@ -228,6 +228,36 @@ export function useDeleteRoutine() {
   const { client, workspaceId } = useOrbit()
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: (id: string) => deleteRoutine(client, workspaceId, id), onSettled: () => void queryClient.invalidateQueries({ queryKey: routinesKey(workspaceId) }) })
+}
+
+const followupsKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-followups'] as const
+const heartbeatsKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-heartbeats'] as const
+
+/** The follow-ups agents set for themselves in the person's runs (the web's Routines → Set by the agent). */
+export function useFollowups() {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: followupsKey(workspaceId), queryFn: () => listFollowups(client, workspaceId), refetchInterval: 60_000 })
+}
+
+export function useCancelFollowup() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: (id: string) => cancelFollowup(client, workspaceId, id), onSettled: () => void queryClient.invalidateQueries({ queryKey: followupsKey(workspaceId) }) })
+}
+
+/** The person's heartbeat with each agent that may wake up for them (the web's Agentic → You → Heartbeat). */
+export function useHeartbeats(enabled: boolean) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: heartbeatsKey(workspaceId), queryFn: () => listHeartbeats(client, workspaceId), enabled, refetchInterval: 60_000 })
+}
+
+export function useSetHeartbeat() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ agentUserId, change }: { agentUserId: string; change: HeartbeatChange }) => setHeartbeat(client, workspaceId, agentUserId, change),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) }),
+  })
 }
 
 /** A routine's last runs; while one runs the list refreshes every 5 seconds. */
