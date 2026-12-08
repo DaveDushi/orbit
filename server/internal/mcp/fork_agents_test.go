@@ -47,8 +47,10 @@ func TestToolsFollowTheScopeMatrix(t *testing.T) {
 		{[]apitokens.Scope{apitokens.DocsManage}, []string{"delete_doc", "move_doc", "set_doc_lock"}, []string{"list_docs"}},
 		{[]apitokens.Scope{apitokens.ChatRead}, []string{"list_conversations", "search_messages"},
 			[]string{"wait_for_messages", "send_message"}},
-		{[]apitokens.Scope{apitokens.DriveRead}, []string{"drive_list", "drive_read"}, []string{"drive_trash"}},
-		{[]apitokens.Scope{apitokens.DriveWrite}, []string{"drive_create_folder", "drive_trash"}, []string{"drive_list"}},
+		{[]apitokens.Scope{apitokens.DriveRead}, []string{"drive_list", "drive_read", "drive_download"},
+			[]string{"drive_trash", "drive_upload_start", "drive_upload_parts", "drive_upload_complete"}},
+		{[]apitokens.Scope{apitokens.DriveWrite}, []string{"drive_create_folder", "drive_trash", "drive_upload_start",
+			"drive_upload_parts", "drive_upload_complete"}, []string{"drive_list"}},
 		{[]apitokens.Scope{apitokens.WebhooksManage}, []string{"get_me"}, []string{"list_tasks"}},
 	}
 	for _, c := range cases {
@@ -68,8 +70,8 @@ func TestToolsFollowTheScopeMatrix(t *testing.T) {
 		}
 	}
 	all := names(tools.ListTools([]*apitokens.Principal{{Scopes: apitokens.AllScopes[:]}}))
-	if len(all) != 130 {
-		t.Errorf("all scopes list %d tools, want the fork's 130", len(all))
+	if len(all) != 134 {
+		t.Errorf("all scopes list %d tools, want the fork's 134", len(all))
 	}
 }
 
@@ -96,6 +98,17 @@ func TestAnAgentCardListsItsTools(t *testing.T) {
 	if got := full[len(full)-5:]; !slices.Equal(got, []string{"wait_for_messages", "get_message_file", "send_message",
 		"upload_file", "set_status"}) {
 		t.Errorf("agent tools last, in Rust's order: %v", got)
+	}
+	// Drive: a card with drive:read downloads whole files; only drive:write uploads them.
+	for _, name := range []string{"drive_download", "drive_upload_start", "drive_upload_parts", "drive_upload_complete"} {
+		if !slices.Contains(full, name) {
+			t.Errorf("%s is not listed for an agent with Drive", name)
+		}
+	}
+	driveReader := agent([]apitokens.Scope{apitokens.TasksRead, apitokens.DriveRead}, false)
+	if !slices.Contains(driveReader, "drive_download") || slices.Contains(driveReader, "drive_upload_start") ||
+		slices.Contains(driveReader, "drive_upload_complete") {
+		t.Errorf("drive:read card: %v", driveReader)
 	}
 	reader := agent([]apitokens.Scope{apitokens.TasksRead}, false)
 	if !slices.Contains(reader, "wait_for_messages") || slices.Contains(reader, "get_message_file") ||

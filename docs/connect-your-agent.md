@@ -79,6 +79,15 @@ The agent can send images and files (`upload_file`, or `POST /mcp/files` for fil
 `send_message`) and read the files people send it (`files` on each event, `get_message_file`, `GET /mcp/files/{id}`),
 only in conversations on its card: [Orbit MCP → Files](mcp.md#external-agents).
 
+With **Drive** permissions on its card, the agent works with whole Drive files, for example videos to cut:
+`drive_download` gives a signed link (valid 5 minutes, no token needed, `Range` works) to fetch any file it may read,
+for example with `curl -fL -o clip.mp4 '<url>'`. With Drive write, `drive_upload_start` gives a link to `PUT` the
+result to (`curl -fT reel.mp4 '<url>'`; large files in parts), and `drive_upload_complete` adds it to the folder:
+[Orbit MCP → Whole files](mcp.md#permissions-and-tools).
+
+To post in a channel on its own (not as an answer), the agent calls `send_message` with the channel's
+`conversation_id` (from `list_conversations`) and no `thread_ts`. It can post only in the channels on its card.
+
 ## Good to know
 
 - An access token is valid for 15 minutes. The agent renews it automatically for 30 days after its last use. After

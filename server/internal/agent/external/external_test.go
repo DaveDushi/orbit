@@ -332,3 +332,51 @@ func TestUploadFileRefusesLargeAndBadContent(t *testing.T) {
 		}
 	})
 }
+
+// An external agent starts a post (no thread_ts) in a channel of its card without a mention first; a channel off its
+// card answers as an unknown one.
+func TestExternalAgentsPostInTheirChannels(t *testing.T) {
+	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
+		ctx := context.Background()
+		f := newAgent(t, database, "chat:read chat:write")
+		store := chat.NewStore(database)
+		service := New(database, store)
+		channel := func(name string, members ...id.ID) id.ID {
+			written, err := store.CreateChannel(ctx, f.workspace, f.owner, chat.ChannelCreate{Name: name,
+				Kind: chat.KindPublic, MemberIDs: members})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return written.Value.ID
+		}
+		mine, other := channel("reels", f.bot), channel("finance", f.bot)
+		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO agent_profile_channels (agent_id, conversation_id) "+
+			"VALUES ($1, $2)", f.profile, mine); err != nil {
+			t.Fatal(err)
+		}
+		principal, err := service.Authenticate(ctx, f.token)
+		if err != nil || principal == nil {
+			t.Fatal(err)
+		}
+		send := func(conversation id.ID) string {
+			raw, rpcErr := service.Call(ctx, principal, "send_message", map[string]json.RawMessage{
+				"conversation_id": json.RawMessage(`"` + conversation.String() + `"`),
+				"text":            json.RawMessage(`"The new reel is in Drive."`)})
+			if rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			return string(raw)
+		}
+		if answer := send(mine); !strings.Contains(answer, `"message_id"`) || !strings.Contains(answer, `"thread_ts":null`) {
+			t.Fatalf("own channel: %s", answer)
+		}
+		var author string
+		if err := database.Pool().QueryRowContext(ctx, "SELECT author_id FROM chat_messages WHERE conversation_id = $1",
+			mine).Scan(&author); err != nil || author != f.bot.String() {
+			t.Fatalf("author %s %v", author, err)
+		}
+		if answer := send(other); !strings.Contains(answer, "Resource is not available") {
+			t.Fatalf("off the card: %s", answer)
+		}
+	})
+}

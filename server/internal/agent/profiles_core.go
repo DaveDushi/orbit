@@ -53,6 +53,7 @@ var ToolCatalog = []ToolEntry{
 	{"list_members", "People", false},
 	{"ask_teammate", "People", true},
 	{"send_direct_message", "People", true},
+	{"post_in_channel", "People", true},
 	{"list_pages", "Docs", false},
 	{"search_pages", "Docs", false},
 	{"read_page", "Docs", false},
@@ -206,6 +207,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"move_to_trash"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "message") && method == http.MethodPost:
 		return []string{"send_direct_message"}, true
+	case n == 2 && is(0, "agent-tools") && is(1, "post") && method == http.MethodPost:
+		return []string{"post_in_channel"}, true
 	case n >= 2 && is(0, "agent-tools") && is(1, "jobs") && method == http.MethodPost:
 		return nil, true
 	case n == 2 && is(0, "agent-tools") && is(1, "shopify-image") && method == http.MethodPost:
