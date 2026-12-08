@@ -1,5 +1,5 @@
 import { View } from 'react-native'
-import { heartbeatTimes, type AgentHeartbeat, type HeartbeatChange } from '@orbit/api/scheduled'
+import { heartbeatTimes, heartbeatWhy, type AgentHeartbeat, type HeartbeatChange } from '@orbit/api/scheduled'
 
 import { SelectField } from '../settings/Fields'
 import { Note, SettingsCard, SettingsRow, Toggle } from '../settings/Shell'
@@ -13,7 +13,7 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const OUTCOME: Record<string, string> = { started: 'running', quiet: 'nothing to say', messaged: 'wrote to you', failed: 'failed' }
 
 const DESCRIPTION =
-  'An agent with its heartbeat on checks in on its own a few times a day in your working hours (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for agents you gave work in the last 14 days, and off after 14 days without; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines.'
+  'An agent with its heartbeat on checks in on its own a few times a day in your working hours (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for your personal PA (the default agent, or the Team PA when the default agent cannot run for you) while you gave an agent work in the last 14 days; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines.'
 
 /** The web's Agentic → You → Heartbeat: per agent, the switch and its hours (on by default while the person uses it), and the workspace default for owners and admins. */
 export function HeartbeatCard() {
@@ -39,7 +39,7 @@ export function HeartbeatCard() {
               {beat.last_beat_at ? ` · last ${whenLabel(beat.last_beat_at)}${beat.last_outcome ? `: ${OUTCOME[beat.last_outcome] ?? beat.last_outcome}` : ''}` : ''}
             </Text>
             <Text className="text-[12px] leading-[17px] text-muted-foreground">
-              {beat.source === 'user' ? 'Your choice.' : beat.enabled ? 'On by default because you use this agent.' : beat.default_on ? 'Off by default: you have not given this agent work in the last 14 days.' : 'Off by default in this workspace.'}
+              {heartbeatWhy(beat)}
             </Text>
             {beat.last_error ? <Note error>{beat.last_error}</Note> : null}
             {beat.enabled ? (

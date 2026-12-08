@@ -30,7 +30,7 @@ import {
   chooseAskAgent,
   readAskAgents,
 } from '@orbit/api/agent'
-import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type ScriptChange } from '@orbit/api/scheduled'
+import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, saveTeamPA, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
 
 import { agentSave, setAgentAvatar, type AgentForm } from '../data/agentic'
 import { keys } from '../data/keys'
@@ -259,6 +259,24 @@ export function useCancelFollowup() {
 export function useHeartbeats(enabled: boolean) {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: heartbeatsKey(workspaceId), queryFn: () => listHeartbeats(client, workspaceId), enabled, refetchInterval: 60_000 })
+}
+
+const teamPAKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-team-pa'] as const
+
+/** The web's Agentic → Workspace → Team PA. */
+export function useTeamPA(enabled: boolean) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: teamPAKey(workspaceId), queryFn: () => readTeamPA(client, workspaceId), enabled })
+}
+
+export function useSaveTeamPA() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (change: TeamPAChange) => saveTeamPA(client, workspaceId, change),
+    onSuccess: (saved) => queryClient.setQueryData(teamPAKey(workspaceId), saved),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) }),
+  })
 }
 
 export function useSetHeartbeatDefault() {

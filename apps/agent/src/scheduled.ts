@@ -426,5 +426,17 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 		execute: (args, api, context) => create("set_heartbeat", { ...args }, heartbeatView)(api, context),
 	});
 
-	return [scheduleRoutine, listRoutines, remindMe, sendLater, listScripts, saveScript, testRoutine, approveRoutineScript, setRoutineScript, updateRoutine, repairRoutineScript, setFollowup, listFollowups, updateFollowup, setHeartbeat];
+	const handover = defineTool({
+		name: "handover",
+		description:
+			"Hand a job over to the other PA of this workspace (the personal PA ↔ the Team PA, see Roles): it takes it as its own follow-up at once, for the driver, in its own place (the personal PA in the driver's DM, the Team PA in the team channel). Use it when the job belongs to the other's role; then tell the driver in one line who takes it. No approval.",
+		parameters: Type.Object({
+			title: Type.String({ minLength: 1, maxLength: 80, description: "Short, e.g. Deploy checklist" }),
+			note: Type.String({ minLength: 1, maxLength: 3500, description: "What to do and why, complete on its own, with the names, ids and links needed" }),
+			item: Type.Optional(Type.String({ description: "The task or thread it is about: task:<id> or thread:<root message id>" })),
+		}),
+		execute: (args, api, context) => create("handover", { title: args.title, note: args.note, item: args.item }, (followup) => ({ ...followupView(followup), taken_by: followup.agent_name }))(api, context),
+	});
+
+	return [scheduleRoutine, listRoutines, remindMe, sendLater, listScripts, saveScript, testRoutine, approveRoutineScript, setRoutineScript, updateRoutine, repairRoutineScript, setFollowup, listFollowups, updateFollowup, setHeartbeat, handover];
 }

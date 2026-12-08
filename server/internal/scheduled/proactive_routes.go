@@ -18,6 +18,8 @@ func registerProactive(r *httpx.Router, h *Routes) {
 	r.HandleUndocumented("GET "+base+"/agent-heartbeats", h.listHeartbeats)
 	r.HandleUndocumented("PUT "+base+"/agent-heartbeats/{agent_user_id}", h.setHeartbeat)
 	r.HandleUndocumented("PUT "+base+"/agent-heartbeat-defaults/{agent_user_id}", h.setHeartbeatDefault)
+	r.HandleUndocumented("GET "+base+"/agent-team-pa", h.getTeamPA)
+	r.HandleUndocumented("PUT "+base+"/agent-team-pa", h.setTeamPA)
 	r.HandleUndocumented("PUT /api/internal/agent/wake-runs/{run_id}", h.finishWake)
 	r.HandleUndocumented("PUT /api/internal/agent/wake-runs/{run_id}/triage", h.recordTriage)
 }
@@ -123,6 +125,34 @@ func (h *Routes) recordTriage(c *httpx.Ctx) error {
 	return c.NoContent()
 }
 
+func (h *Routes) getTeamPA(c *httpx.Ctx) error {
+	userID, workspaceID, err := h.caller(c)
+	if err != nil {
+		return err
+	}
+	record, err := h.store.GetTeamPA(c.Context(), workspaceID, userID)
+	if err != nil {
+		return failure(err)
+	}
+	return c.OK(record)
+}
+
+func (h *Routes) setTeamPA(c *httpx.Ctx) error {
+	var body TeamPAChange
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	userID, workspaceID, err := h.caller(c)
+	if err != nil {
+		return err
+	}
+	record, err := h.store.SetTeamPA(c.Context(), workspaceID, userID, body, now())
+	if err != nil {
+		return failure(err)
+	}
+	return c.OK(record)
+}
+
 // finishWake: the sidecar reports the end of a wake-up run.
 func (h *Routes) finishWake(c *httpx.Ctx) error {
 	var body WakeReport
@@ -194,6 +224,16 @@ func (h *Routes) proactiveCall(c *httpx.Ctx, driver *agent.Driver, tool string, 
 			label = "follow-up cancelled"
 		}
 		return true, created(c, label, record)
+	case "handover":
+		var input Handover
+		if !args(raw, &input, "title", "note") {
+			return true, refused(c, "Give title, note and item only.")
+		}
+		record, err := h.store.HandOver(ctx, workspaceID, userID, driver.Agent, input, at)
+		if err != nil {
+			return true, refusal(c, err)
+		}
+		return true, created(c, "handed over", record)
 	case "set_heartbeat":
 		var input HeartbeatChange
 		if !args(raw, &input) {

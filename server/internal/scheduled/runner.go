@@ -107,6 +107,9 @@ func (r *Runner) RunDue(ctx context.Context, now int64) (Round, error) {
 		if err := r.runDueHeartbeats(ctx, now, &round); err != nil {
 			return round, err
 		}
+		if err := r.runDueTeamBeats(ctx, now, &round); err != nil {
+			return round, err
+		}
 	}
 	round.SandboxLost, round.SandboxInterrupted, err = r.agent.SandboxSweep(ctx, now)
 	return round, err

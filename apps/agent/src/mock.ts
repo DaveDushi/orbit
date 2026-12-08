@@ -39,7 +39,7 @@
  *     routine instruction that ends with "fix it with: <JavaScript>" saves that code with repair_routine_script and
  *     runs the script again)
  *   remind me at <2026-11-11T17:00> "Text"     send later at <2026-11-11T17:00> "Text" [in #channel]
- *   follow up at <2026-11-11T17:00> "Title" note "Text" (set_followup)     list follow-ups     check in on me every <n> hours (set_heartbeat)
+ *   hand over "Title" note "Text" (handover)     follow up at <2026-11-11T17:00> "Title" note "Text" (set_followup)     list follow-ups     check in on me every <n> hours (set_heartbeat)
  *   (the heartbeat's check answers act: true when its context lists something, and no JSON for "triage garbage"; a
  *     heartbeat run answers [quiet] unless its context lists something; a follow-up posts "Following up on …" with its
  *     note, or stays quiet when the note says "stay quiet")
@@ -385,6 +385,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 	if ((match = /remind me at (\S+) "([^"]+)"/i.exec(instruction))) return { name: "remind_me", args: { at: match[1], text: match[2] } };
 	if ((match = /follow up at (\S+) "([^"]+)" note "([^"]+)"/i.exec(instruction))) return { name: "set_followup", args: { at: match[1], title: match[2], note: match[3] } };
 	if (/list (?:my )?follow-ups/i.test(instruction)) return { name: "list_followups", args: {} };
+	if ((match = /hand over "([^"]+)" note "([^"]+)"/i.exec(instruction))) return { name: "handover", args: { title: match[1], note: match[2] } };
 	if ((match = /check in on me every (\d+) hours?/i.exec(instruction))) return { name: "set_heartbeat", args: { enabled: true, every_hours: Number(match[1]) } };
 	if ((match = /send later at (\S+) "([^"]+)"(?: in (#[\w-]+(?:\([0-9a-f-]+\))?))?/i.exec(instruction)))
 		return { name: "send_later", args: { at: match[1], text: match[2], ...(match[3] ? { post_in: match[3] } : {}) } };
@@ -441,8 +442,9 @@ export function respond(transcript: readonly Message[], modelId = "mock", thinki
 	if (messages[0]?.role === "system" && textOf(messages[0].content).startsWith("You are the first check of an AI teammate's heartbeat")) {
 		const context = textOf(messages.at(-1)?.content);
 		if (/triage garbage/i.test(context)) return fauxAssistantMessage(fauxText("Sure! I think the agent should probably act."));
-		const lists = /\n(?:Messages since|Open tasks of|Their open tasks|Threads where)[^\n]*:\n- ([^\n]+)/.exec(context);
-		return fauxAssistantMessage(fauxText(JSON.stringify(lists ? { act: true, reason: `Something changed (check by ${modelId}).`, plan: `Tell them about: ${lists[1].slice(0, 120)}` } : { act: false, reason: "Nothing new.", plan: "" })));
+		const lists = /\n(?:Messages since|Open tasks of|Their open tasks|Threads where|Blocked team tasks|Open team tasks|Overdue team tasks|Questions in public channels)[^\n]*:\n- ([^\n]+)/.exec(context);
+		const items = lists ? [...lists[1].matchAll(/\[((?:task|thread):[0-9a-f-]{36})\]/g)].map((found) => found[1]) : [];
+		return fauxAssistantMessage(fauxText(JSON.stringify(lists ? { act: true, reason: `Something changed (check by ${modelId}).`, plan: `Tell them about: ${lists[1].slice(0, 160)}`, items } : { act: false, reason: "Nothing new.", plan: "", items: [] })));
 	}
 	const last = messages[messages.length - 1];
 	if (last?.role === "toolResult") {
@@ -486,7 +488,11 @@ export function respond(transcript: readonly Message[], modelId = "mock", thinki
 	}
 	const instruction = newestInstruction(messages);
 	// A wake-up: nobody wrote. A heartbeat stays quiet unless its context lists something; a follow-up reports its note.
-	const wake = /^(Heartbeat|Follow-up): nobody wrote to you/m.exec(instruction);
+	const wake = /^(Team heartbeat|Heartbeat|Follow-up): nobody wrote to you/m.exec(instruction);
+	if (wake?.[1] === "Team heartbeat") {
+		const lists = instruction.match(/\n(?:Blocked team tasks|Open team tasks|Overdue team tasks|Questions in public channels)[^\n]*:\n- [^\n]+/);
+		return fauxAssistantMessage(fauxText(lists ? `Team check-in, because something needs the team:${lists[0].replace(/^\n/, "\n\n")}` : "[quiet]"));
+	}
 	if (wake?.[1] === "Heartbeat") {
 		const lists = instruction.match(/\n(?:Messages since|Open tasks of|Their open tasks|Threads where)[^\n]*:\n- [^\n]+/);
 		const plan = /\nPlan: ([^\n]+)/.exec(instruction)?.[1];

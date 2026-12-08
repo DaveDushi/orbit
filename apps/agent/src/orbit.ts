@@ -48,6 +48,8 @@ export type PendingInput = {
 	readonly task?: TaskRunInput | null;
 	/** A wake-up (a follow-up the agent set, or its heartbeat) as the author; `body` is what it reads on waking up. Absent from an older Orbit. */
 	readonly wake?: WakeInput | null;
+	/** The workspace's Team PA (team items, a team channel); `null` or absent: none, or an older Orbit. */
+	readonly team_pa?: { readonly user_id: string; readonly name: string } | null;
 	/** A custom agent (Settings → Agentic → Agents); `null` or absent: the default agent. */
 	readonly agent?: InputAgent | null;
 	/** The default agent's card in this workspace, for its inputs once set; absent from an older Orbit. */
@@ -123,7 +125,8 @@ export type DefaultAgent = {
  */
 export type WakeInput = {
 	readonly run_id: string;
-	readonly kind: "followup" | "heartbeat";
+	/** `team`: the Team PA's beat for the whole team, in its team channel. */
+	readonly kind: "followup" | "heartbeat" | "team";
 	readonly followup_id: string | null;
 	readonly title: string | null;
 };
@@ -384,7 +387,7 @@ export class OrbitClient {
 	}
 
 	/** Logs a heartbeat's check: the model, whether it decided to act, its tokens, and an answer that was not valid JSON. */
-	async recordTriage(runId: string, triage: { model: string; act: boolean; tokens: number; invalid: boolean }): Promise<void> {
+	async recordTriage(runId: string, triage: { model: string; act: boolean; tokens: number; invalid: boolean; items?: readonly string[] }): Promise<void> {
 		await this.internal("PUT", `/wake-runs/${runId}/triage`, triage);
 	}
 

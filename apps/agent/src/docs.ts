@@ -99,7 +99,9 @@ export type ThreadState = {
 	/** The tool calls of the current routine run (scripts' calls included), oldest first. */
 	runCalls?: RunCall[];
 	/** The wake-up (follow-up or heartbeat) the current run is: quiet until it has something to say; `null` or absent: none. */
-	wakeRun?: { runId: string; kind: "followup" | "heartbeat" } | null;
+	wakeRun?: { runId: string; kind: "followup" | "heartbeat" | "team" } | null;
+	/** The roles section of the current run (personal PA and Team PA), read at its start; absent: no Team PA. */
+	roles?: string | null;
 	/** The task run that made this thread; `null` or absent: a chat thread. */
 	taskRun?: TaskRunState | null;
 };

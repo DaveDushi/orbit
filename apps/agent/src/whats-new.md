@@ -7,6 +7,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-08
+- Personal PA and Team PA: owners and admins can pick a Team PA in Settings → Agentic → Workspace. It checks in on the whole team once or twice a workday in a team channel (unassigned, blocked and overdue team tasks, unanswered questions), while the default agent stays everyone's personal PA. You get your personal check-ins from one of them only, and they skip what the other one already handled.
 - Heartbeat is now on by default: agents you gave work in the last 14 days check in on you a few times a day in your working hours, with no setup. A cheap model looks first and the agent only acts or writes when something needs you, so most check-ins stay silent. Switch it off or change the hours in Settings → Agentic → You → Heartbeat (or say "stop checking in"); owners and admins can turn the default off per agent.
 - Agents now set follow-ups for themselves whenever they promise to check on something later, and tell you when.
 - Agents now follow up on their own, like a teammate: when something needs a later look ("I'll check back Friday whether Rachel answered"), the agent sets a follow-up for itself and tells you. At that time it looks again and writes to you only if there is something to say. See and cancel them in Settings → Agentic → Routines → Set by the agent.
