@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 393f3fd, Merge branch 'upstream-1208-nobrainers': upstream 73c64203, 743fc2ef, b1d05f4f, 48182b10 (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T060259Z-402249`, log `/root/ops/deploy/runs/20261208T060259Z-393f3fd/deploy.log`. `main` b130c05 → 393f3fd (7 files; areas: docs mobile server web).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 6 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:393f3fd` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 31 ms (expected 0), schema now 20261207132343|154
+Switch: snapshot `01a25443-4b5b-7925-b100-cc8eac40e06e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-393f3fd.sqlite`; schema 20261207132343|154 → 20261207132343|154; sidecar code unchanged; down **23s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261207132343|154, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 136s; 3 image+smoke+sidecar dir 243s; 2+3 wall time (parallel) 243s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 25s; 7 smoke 6s; total 277s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback b130c05
+# = stop orbit-agent orbit; install the b130c05 binary and its proxy copy; start; vm-health.conf.before-393f3fd back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-b130c05 /usr/local/bin/orbit
+# Only for a data problem (work after 06:07 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-393f3fd.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 7, 2026 fast deploy: b130c05, style(agent): gofmt the sign-in flow test (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261207T173528Z-301621`, log `/root/ops/deploy/runs/20261207T173528Z-b130c05/deploy.log`. `main` 358e574 → b130c05 (62 files; areas: agent docs js-deps mobile packages server web).
