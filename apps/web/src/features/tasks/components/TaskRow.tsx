@@ -152,7 +152,7 @@ export function TaskRow({ task, statuses, labels, users, assignees, project, mil
         <LabelList labels={task.labels.flatMap((id) => labels.find((label) => label.id === id) ?? [])} max={2} className="max-w-72 justify-end max-[1099px]:hidden" />
       ) : null}
       {customFields.length > 0 ? (
-        <span className="flex shrink-0 items-center gap-2 text-xs max-[1099px]:hidden">
+        <span className="flex shrink-0 items-center gap-2 text-xs max-[640px]:hidden">
           {customFields.map((field) => <CustomFieldChip key={field.id} field={field} value={taskFieldValue(task, field.id)} />)}
         </span>
       ) : null}
