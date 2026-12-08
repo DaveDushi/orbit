@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: ae09be0, Merge branch 'agent-self-triggers-heartbeat': personal PA and Team PA (roles, fallback, team beat, shared handled log, handover) (1 migration(s): 20261208115224_agent_team_pa)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T121821Z-571495`, log `/root/ops/deploy/runs/20261208T121821Z-ae09be0/deploy.log`. `main` e58bc90 → ae09be0 (35 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 2 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:ae09be0` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 44 ms (expected 1), schema now 20261208115224|159
+Switch: snapshot `01a2559b-47e3-79c0-8c5b-e8896096d86e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-ae09be0.sqlite`; schema 20261208112810|158 → 20261208115224|159; sidecar code swapped (old: `/opt/orbit-agent.before-ae09be0`); down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208115224|159, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 143s; 3 image+smoke+sidecar dir 264s; 2+3 wall time (parallel) 264s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 24s; 7 smoke 5s; total 297s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback e58bc90
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261208115224_agent_team_pa.sqlite.sql newest first; install the e58bc90 binary and its proxy copy; /opt/orbit-agent.before-ae09be0 back; start; vm-health.conf.before-ae09be0 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-e58bc90 /usr/local/bin/orbit
+# Only for a data problem (work after 12:22 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-ae09be0.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: e58bc90, Merge branch 'anthropic-proxy-forwarded-proto': Anthropic proxy calls carry x-forwarded-proto, readable model errors (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T120322Z-564789`, log `/root/ops/deploy/runs/20261208T120322Z-e58bc90/deploy.log`. `main` 7521033 → e58bc90 (8 files; areas: agent docs server).
