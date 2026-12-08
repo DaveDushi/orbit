@@ -11,6 +11,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/tasks"
 	"github.com/coollabsio/orbit/server/internal/testdb"
 )
 
@@ -110,6 +111,18 @@ func TestAChatMessageThatNotifiesListsOneInboxItem(t *testing.T) {
 		f.exec("UPDATE chat_members SET notify = 'muted' WHERE user_id = $1 AND conversation_id = $2", ada, dm.conversation)
 		send(dm.message(f.owner, "third"))
 		equal("ada's DM item while muted", items(ada)[:1], fmt.Sprintf("chat_message %s - 0", second.ID))
+
+		// The list has them only for a client that asks (an iPhone app built before them would show an unknown kind);
+		// the thread item names its thread.
+		store := tasks.NewStore(database)
+		older, err := store.Notifications(ctx, f.ws, ada, false, nil, 50)
+		if err != nil || len(older.Items) != 1 || older.Items[0].Kind != "chat_mentioned" {
+			t.Fatalf("the list without chat_messages: %+v %v", older, err)
+		}
+		newer, err := store.NotificationsWith(ctx, f.ws, ada, false, true, nil, 50)
+		if err != nil || len(newer.Items) != 3 || newer.Items[0].ChatThreadRootID == nil || *newer.Items[0].ChatThreadRootID != root.ID {
+			t.Fatalf("the list with chat_messages: %+v %v", newer, err)
+		}
 
 		// The items were pushed with the message: the inbox pass sends nothing more.
 		if _, err := f.push.PushInbox(ctx); err != nil {

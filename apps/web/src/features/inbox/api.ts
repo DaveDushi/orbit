@@ -24,7 +24,7 @@ export function useNotifications(workspaceId: string, unread = false) {
         const { data } = await listNotifications({
           client: apiClient,
           path: { workspace_id: workspaceId },
-          query: { unread, cursor, limit: 100 },
+          query: { unread, chat_messages: true, cursor, limit: 100 },
           throwOnError: true,
         })
         return required(data, 'Notifications response was empty.')
@@ -44,7 +44,7 @@ export function useLatestNotifications(workspaceId: string, { unread = false, li
       const { data } = await listNotifications({
         client: apiClient,
         path: { workspace_id: workspaceId },
-        query: { unread, limit },
+        query: { unread, chat_messages: true, limit },
         throwOnError: true,
       })
       const page = required(data, 'Notifications response was empty.')
@@ -64,7 +64,7 @@ export function useHasUnreadNotifications(workspaceId: string, enabled = true) {
       const { data } = await listNotifications({
         client: apiClient,
         path: { workspace_id: workspaceId },
-        query: { unread: true, limit: 1 },
+        query: { unread: true, chat_messages: true, limit: 1 },
         throwOnError: true,
       })
       return required(data, 'Notifications response was empty.').items.length > 0

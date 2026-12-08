@@ -322,16 +322,16 @@ export async function markConversationRead(client: OrbitClient, workspaceId: str
 // ---- inbox
 
 export async function notifications(client: OrbitClient, workspaceId: string): Promise<NotificationRecord[]> {
-  return (await listNotifications({ ...at(client, workspaceId), query: { limit: 100 } })).data.items
+  return (await listNotifications({ ...at(client, workspaceId), query: { chat_messages: true, limit: 100 } })).data.items
 }
 
 /** The newest `limit` notifications, read or not. */
 export async function latestNotifications(client: OrbitClient, workspaceId: string, limit: number): Promise<NotificationRecord[]> {
-  return (await listNotifications({ ...at(client, workspaceId), query: { limit } })).data.items
+  return (await listNotifications({ ...at(client, workspaceId), query: { chat_messages: true, limit } })).data.items
 }
 
 export function unreadNotifications(client: OrbitClient, workspaceId: string): Promise<NotificationRecord[]> {
-  return allPages(async (cursor) => (await listNotifications({ ...at(client, workspaceId), query: { unread: true, cursor, limit: 100 } })).data)
+  return allPages(async (cursor) => (await listNotifications({ ...at(client, workspaceId), query: { chat_messages: true, unread: true, cursor, limit: 100 } })).data)
 }
 
 export async function markNotificationRead(client: OrbitClient, workspaceId: string, notificationId: string): Promise<NotificationRecord> {
