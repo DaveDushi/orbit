@@ -1,7 +1,7 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { Image, View } from 'react-native'
-import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessLabel, type AgentBilling, type AgentProfile, type AgentProfiles, type AnswerLevel } from '@orbit/api/agent'
+import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, agentAccessLabel, type AgentBilling, type AgentProfile, type AgentProfiles, type AnswerLevel } from '@orbit/api/agent'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 
@@ -51,7 +51,7 @@ export function AgentsCard() {
       ) : null}
       {data && main ? (
         <>
-          <AgentRow first id={main.user_id} name={main.name} avatarUrl={main.avatar_url} badges={[{ label: 'Default' }, ...(main.billing === 'workspace' ? [{ label: 'Workspace pays', secondary: true }] : main.model ? [{ label: main.model, outline: true }] : []), { label: `${answerLevelLabel(main.answer_level)} answers`, outline: true }]} line={`Every channel and direct messages · ${servicesLabel(data, main.integration_ids)}`} instructions={main.instructions}>
+          <AgentRow first id={main.user_id} name={main.name} avatarUrl={main.avatar_url} badges={[{ label: 'Default' }, ...(main.billing === 'workspace' ? [{ label: 'Workspace pays', secondary: true }] : main.model ? [{ label: main.model, outline: true }] : []), { label: `${answerLevelLabel(main.answer_level)} answers`, outline: true }, ...(data.can_manage && data.agent_sandbox ? [main.sandbox ? { label: 'Sandbox on', secondary: true } : { label: 'Sandbox off', outline: true }] : [])]} line={`Every channel and direct messages · ${servicesLabel(data, main.integration_ids)}`} instructions={main.instructions}>
             {data.can_manage ? <Button label="Edit" variant="ghost" size="sm" onPress={() => setEditing({ kind: 'default' })} /> : null}
           </AgentRow>
           {agents.map((agent) => (
@@ -166,6 +166,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
   const sandbox = useAgentSandbox(custom?.id ?? null)
   const saveSandbox = useSaveAgentSandbox(custom?.id ?? '')
   const [sandboxEdit, setSandboxEdit] = useState<SandboxDraft | null>(null)
+  const [defaultSandbox, setDefaultSandbox] = useState(isDefault && main.sandbox === true)
   const sandboxShown = !isDefault && form.tools.includes(SANDBOX_TOOL) && !(sandbox.isError && sandboxOff(sandbox.error))
   const sandboxValues = sandboxEdit && sandboxShown ? sandboxInput(sandboxEdit) : undefined
   const busy = save.isPending || saveSandbox.isPending
@@ -184,7 +185,8 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
 
   const submit = () => {
     const done = { onSuccess: onClose }
-    if (isDefault) saveDefault.mutate({ input: defaultAgentInput(form, main.name), avatar }, done)
+    const sandboxChanged = profiles.agent_sandbox && defaultSandbox !== (main.sandbox === true)
+    if (isDefault) saveDefault.mutate({ input: { ...defaultAgentInput(form, main.name), ...(sandboxChanged ? { sandbox: defaultSandbox } : {}) }, avatar }, done)
     else saveCustom.mutate({ agent: custom, form, avatar }, { onSuccess: () => (sandboxValues ? saveSandbox.mutate(sandboxValues, done) : onClose()) })
   }
 
@@ -239,6 +241,15 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
             ))}
           </View>
         )}
+        {isDefault && profiles.agent_sandbox ? (
+          <View className="gap-2">
+            <FieldLabel>Sandbox</FieldLabel>
+            <View className="flex-row items-center justify-between gap-3">
+              <LabelTip label="Code sandbox" text={DEFAULT_SANDBOX_HELP} className="text-[14px]" />
+              <Toggle label="Code sandbox" value={defaultSandbox} onChange={setDefaultSandbox} />
+            </View>
+          </View>
+        ) : null}
         {sandboxShown ? (
           !custom ? (
             <OptionHint>Sandbox: create the agent first, then turn its sandbox on here.</OptionHint>

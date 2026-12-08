@@ -777,6 +777,7 @@ export class Agent {
 			doc.defaultAgentName = this.botName;
 			doc.agentInstructions = agent?.instructions ?? input.default_agent?.instructions ?? "";
 			doc.allowedTools = agent ? [...agent.tools] : null;
+			doc.sandboxAgentId = agent ? agent.user_id : input.default_agent?.sandbox ? (this.botUserId ?? null) : null;
 			doc.teamInstructions = input.team_instructions ?? "";
 			const routine = input.routine ?? null;
 			doc.routineRun = routine
@@ -801,8 +802,8 @@ export class Agent {
 			// the saved script, whose calls reach the agent's tools.
 			await configure(tx, conversation.id, {
 				...(workspace ? workspaceRunModel(workspace, agent ?? input.default_agent ?? null, input.answer_level) : this.#runModel(agent ?? input.default_agent ?? null, input.answer_level)),
-				// The default agent gets every tool but the agent sandbox's (custom agents only, for now).
-				tools: agent ? toolRegistrations(agent.tools, Boolean(this.#sandbox), Boolean(this.#config.agentSandboxSocket)) : { remove: SANDBOX_TOOLS },
+				// The default agent gets every tool, the agent sandbox's only with its Code sandbox switch on.
+				tools: agent ? toolRegistrations(agent.tools, Boolean(this.#sandbox), Boolean(this.#config.agentSandboxSocket)) : { remove: input.default_agent?.sandbox ? [] : SANDBOX_TOOLS },
 				modelTools: routine?.script ? (routine.test || (agent && !agent.tools.includes(REPAIR_SCRIPT.name)) ? [RUN_SCRIPT] : [RUN_SCRIPT, REPAIR_SCRIPT]) : MODEL_REGISTRATIONS,
 			});
 		}, context);

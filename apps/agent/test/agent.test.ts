@@ -1437,6 +1437,15 @@ test("sandbox_shell: a custom agent's call asks the driver for a host once, an a
 		const donna = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> sandbox: ls` });
 		await until("the default agent's answer", () => progressOf(orbit, donna).startsWith("I could not do that"));
 		assert.equal(orbit.tickets.length, 3);
+
+		// With its Code sandbox switch on, the default agent has sandbox_shell: its ticket names the bot's sandbox.
+		mode = "ok";
+		const donnaThread = id();
+		const on = orbit.add({ thread_key: donnaThread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> sandbox: ls`, default_agent: { instructions: "", model: null, thinking: null, sandbox: true } });
+		await until("the default agent's sandbox call", () => progressOf(orbit, on).startsWith("Done (sandbox_shell)"));
+		assert.equal(orbit.tickets[3].agent_user_id, BOT);
+		assert.equal(orbit.tickets[3].thread_key, donnaThread);
+		assert.equal(runs.length, 4);
 	} finally {
 		await agent.stop();
 		closeBroker();

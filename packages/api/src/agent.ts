@@ -344,6 +344,8 @@ export interface DefaultAgent {
   integration_ids: string[]
   /** Installation admins change the name and avatar. */
   can_rename: boolean
+  /** The Code sandbox switch in this workspace (`sandbox_shell`); absent from an older server. */
+  sandbox?: boolean
 }
 
 /** A connected service of the workspace (Agentic → Workspace), for the ticks on agent cards. */
@@ -373,6 +375,8 @@ export interface AgentProfiles {
   thinking_levels: string[]
   max_instructions_chars: number
   max_agents: number
+  /** This server runs agent sandboxes; absent from an older server. */
+  agent_sandbox?: boolean
   /** The workspace key's model, for workspace agents; `null` (or absent on older servers): no key is set. */
   workspace_model?: WorkspaceModelPrice | null
 }
@@ -399,7 +403,13 @@ export interface DefaultAgentInput {
   answer_level?: AnswerLevel
   billing?: AgentBilling
   integration_ids?: string[]
+  /** The Code sandbox switch; owners and admins. Off stops the default agent's running sandbox commands. */
+  sandbox?: boolean
 }
+
+/** The help of the default agent's Code sandbox switch (web and mobile). */
+export const DEFAULT_SANDBOX_HELP =
+  'Lets this agent run code in its own isolated sandbox, one per chat thread and person (1 CPU, 1 GB memory, 4 GB of files, 15 minutes per command), with the limits of 600 CPU minutes and 2 GB of internet traffic per month in this workspace. Every internet host needs a yes in the thread (Allow once): the default agent has no Internet access rules. Off: no new commands and no internet; running commands stop.'
 
 const agentsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agents`
 

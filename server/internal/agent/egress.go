@@ -65,6 +65,8 @@ var answerRefusals = map[string]struct {
 	"admin_only":      {http.StatusForbidden, "egress_admin_only", "Ask an admin: only workspace owners and admins can make a rule."},
 	"driver_or_admin": {http.StatusForbidden, "egress_driver_or_admin", "Only the person the agent works for, or an admin, can deny."},
 	"risky":           {http.StatusConflict, "egress_risky_host", "This host always asks: it cannot be allowed always."},
+	"default_no_rule": {http.StatusConflict, "egress_default_no_rule",
+		"The default agent has no internet access rules: allow once or deny in this thread."},
 }
 
 // mayAnswer: Allow once only the driver; Allow always and a deny rule only owners and admins, and never for a risky
@@ -221,6 +223,16 @@ func answerIn(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, isAdmin 
 	isDriver := driver == user.String()
 	if refused := mayAnswer(answer, always, isDriver, isAdmin, host); refused != "" {
 		return nil, refused, nil
+	}
+	// The default agent serves every workspace and has no rules page: it gets no rules (a rule is per agent).
+	if answer == answerAlways || (answer == answerDeny && always) {
+		bot, err := BotUserID(ctx, tx)
+		if err != nil {
+			return nil, "", err
+		}
+		if bot != nil && agent == bot.String() {
+			return nil, "default_no_rule", nil
+		}
 	}
 	waiting := func(r cardRequest) bool {
 		return r.status == "pending" && !(r.expiresAt != nil && *r.expiresAt <= now)
@@ -430,7 +442,11 @@ func (s *Service) conversationRequests(c *httpx.Ctx) error {
 		return notFound()
 	}
 	now := int64(timestamp.Now())
-	rows, err := s.db.Pool().QueryContext(ctx, "SELECT r.id, r.host, r.port, r.status, r.driver_user_id, r.expires_at, "+
+	bot, err := BotUserID(ctx, s.db.Pool())
+	if err != nil {
+		return unavailable(err)
+	}
+	rows, err := s.db.Pool().QueryContext(ctx, "SELECT r.id, r.agent_user_id, r.host, r.port, r.status, r.driver_user_id, r.expires_at, "+
 		"r.decided_at, m.id AS message_id, driver.display_name AS driver_name, decider.display_name AS decided_by_name, "+
 		"(SELECT ru.action FROM agent_egress_rules ru WHERE ru.agent_user_id = r.agent_user_id AND ru.host = r.host "+
 		"AND ru.port = r.port) AS rule FROM agent_egress_requests r JOIN agent_egress_request_calls l ON l.request_id = r.id "+
@@ -446,12 +462,12 @@ func (s *Service) conversationRequests(c *httpx.Ctx) error {
 	requests := []any{}
 	for rows.Next() {
 		var (
-			requestID, host, status, driverID, messageID, driverName string
-			port                                                     int64
-			expires, decided                                         sql.NullInt64
-			decidedBy, rule                                          sql.NullString
+			requestID, agent, host, status, driverID, messageID, driverName string
+			port                                                            int64
+			expires, decided                                                sql.NullInt64
+			decidedBy, rule                                                 sql.NullString
 		)
-		if err := rows.Scan(&requestID, &host, &port, &status, &driverID, &expires, &decided, &messageID, &driverName,
+		if err := rows.Scan(&requestID, &agent, &host, &port, &status, &driverID, &expires, &decided, &messageID, &driverName,
 			&decidedBy, &rule); err != nil {
 			return unavailable(err)
 		}
@@ -459,6 +475,7 @@ func (s *Service) conversationRequests(c *httpx.Ctx) error {
 		once, always, deny := false, false, false
 		if shown == "pending" {
 			once, always, deny = viewerMay(driverID == user.String(), isAdmin, host)
+			always = always && (bot == nil || agent != bot.String())
 		}
 		requests = append(requests, map[string]any{"id": requestID, "message_id": messageID, "risky": IsRisky(host),
 			"host": host, "port": port, "status": shown, "expires_at": nullInt(expires), "driver_id": driverID,

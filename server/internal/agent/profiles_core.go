@@ -104,7 +104,8 @@ var ToolCatalog = []ToolEntry{
 	{"work_from_drive", "Media", false},
 	{"view_image", "Media", false},
 	{"work_to_drive", "Media", true},
-	// Custom agents only: runs code in the agent's own gVisor sandbox.
+	// Runs code in the agent's own gVisor sandbox: a custom agent with the tool ticked, the default agent with its
+	// Code sandbox switch on.
 	{"sandbox_shell", "Sandbox", true},
 }
 

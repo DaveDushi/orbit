@@ -197,7 +197,9 @@ type defaultAgentView struct {
 	AnswerLevel    string   `json:"answer_level"`
 	Billing        string   `json:"billing"`
 	IntegrationIDs []string `json:"integration_ids"`
-	CanRename      bool     `json:"can_rename"`
+	// Sandbox: the Code sandbox switch in this workspace (sandbox_shell, off by default).
+	Sandbox   bool `json:"sandbox"`
+	CanRename bool `json:"can_rename"`
 }
 
 type integrationOption struct {
@@ -662,6 +664,7 @@ func (s *Service) listAgents(c *httpx.Ctx) error {
 		"thinking_levels":        ThinkingLevels,
 		"max_instructions_chars": MaxProfileInstructionsChars,
 		"max_agents":             MaxAgents,
+		"agent_sandbox":          s.sandboxKeysValue != nil,
 	})
 }
 
@@ -1197,8 +1200,11 @@ func (s *Service) defaultView(ctx context.Context, workspaceID id.ID, canRename 
 	}
 	view.AvatarURL = identity.AvatarURL(userID, nullInt(avatarAt))
 	var model, thinking sql.NullString
-	err = pool.QueryRowContext(ctx, "SELECT instructions, model, thinking, answer_level, billing FROM agent_default_profiles "+
-		"WHERE workspace_id = $1", workspaceID).Scan(&view.Instructions, &model, &thinking, &view.AnswerLevel, &view.Billing)
+	var sandbox int64
+	err = pool.QueryRowContext(ctx, "SELECT instructions, model, thinking, answer_level, billing, sandbox_shell "+
+		"FROM agent_default_profiles WHERE workspace_id = $1", workspaceID).Scan(&view.Instructions, &model, &thinking,
+		&view.AnswerLevel, &view.Billing, &sandbox)
+	view.Sandbox = sandbox == 1
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -1229,10 +1235,11 @@ type defaultBody struct {
 	AnswerLevel    *string             `json:"answer_level"`
 	Billing        *string             `json:"billing"`
 	IntegrationIDs *[]string           `json:"integration_ids"`
+	Sandbox        *bool               `json:"sandbox"`
 }
 
 // updateDefault changes the default agent: its name (for the whole installation), and in this workspace its
-// instructions, model, thinking level and integrations. Absent fields stay.
+// instructions, model, thinking level, integrations and Code sandbox switch. Absent fields stay.
 func (s *Service) updateDefault(c *httpx.Ctx) error {
 	var body defaultBody
 	if err := c.DecodeJSON(&body); err != nil {
@@ -1311,6 +1318,11 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 			"updated_at = excluded.updated_at", workspaceID, actor.UserID, now); err != nil {
 			return err
 		}
+		var sandboxWas int64
+		if err := tx.QueryRowContext(ctx, "SELECT sandbox_shell FROM agent_default_profiles WHERE workspace_id = $1",
+			workspaceID).Scan(&sandboxWas); err != nil {
+			return err
+		}
 		update := db.NewSqlBuilder("UPDATE agent_default_profiles SET updated_at = ").PushBind(now)
 		if instructions != nil {
 			update.Push(", instructions = ").PushBind(*instructions)
@@ -1327,9 +1339,19 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 		if billing != nil {
 			update.Push(", billing = ").PushBind(*billing)
 		}
+		if body.Sandbox != nil {
+			update.Push(", sandbox_shell = ").PushBind(boolFlag(*body.Sandbox))
+		}
 		update.Push(" WHERE workspace_id = ").PushBind(workspaceID)
 		if _, err := tx.ExecContext(ctx, update.SQL(), update.Args()...); err != nil {
 			return err
+		}
+		// Switched off: the default agent's running sandbox calls end now (the broker stops its thread sandboxes).
+		if body.Sandbox != nil && !*body.Sandbox && sandboxWas == 1 {
+			if err := SwitchOffSandbox(ctx, tx, bot, "the code sandbox was turned off for the default agent",
+				int64(now)); err != nil {
+				return err
+			}
 		}
 		var off any
 		if body.IntegrationIDs != nil {
@@ -1364,8 +1386,9 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 		}
 		if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID, Action: "agent_default.update",
 			Outcome: audit.Success, ResourceType: "workspace", ResourceID: &workspaceID, RequestID: c.RequestID(),
-			Metadata: map[string]any{"name": name, "instructions": chars, "integrations_off": off, "billing": billing},
-			Now:      now}); err != nil {
+			Metadata: map[string]any{"name": name, "instructions": chars, "integrations_off": off, "billing": billing,
+				"sandbox": body.Sandbox},
+			Now: now}); err != nil {
 			return err
 		}
 		return tx.Commit()

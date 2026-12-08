@@ -82,6 +82,8 @@ export type ThreadState = {
 	/** The agent's instructions (a custom agent's, or the default agent's card) and a custom agent's tools, read at the start of the current run; `null` tools: every tool. */
 	agentInstructions?: string;
 	allowedTools?: string[] | null;
+	/** Whose sandbox `sandbox_shell` uses in the current run: the custom agent's, or the bot's when the default agent's Code sandbox switch is on; absent or `null`: none (read at the start of the run). */
+	sandboxAgentId?: string | null;
 	/** The default agent's name, so a custom agent can point people to it. */
 	defaultAgentName?: string;
 	/** The memory section of the current run (the wake view read at its start), as the model sees it. */

@@ -1,5 +1,6 @@
 /**
- * `sandbox_shell`: a custom agent's own sandbox (docs/agent-sandbox-design.md; deploy/agent-sandbox/broker.py). One
+ * `sandbox_shell`: an agent's own sandbox (a custom agent with the tool, the default agent with its Code sandbox switch
+ * on; docs/agent-sandbox-design.md; deploy/agent-sandbox/broker.py). One
  * gVisor sandbox per agent, chat thread and driver, with /work kept between calls. Orbit judges each call: it checks the
  * driver, the agent and its budget, and signs a ticket for the broker with the call token and the proxy password sealed
  * inside, so this process never sees them. Code in the sandbox reaches the internet only through the egress proxy, which
@@ -65,15 +66,17 @@ export function sandboxTools(asDriver: Driver, orbit: () => OrbitClient, socket:
 			asDriver(api, context, async (_as, state) => {
 				const path = socket();
 				if (!path) return fail("The agent sandbox is not set up on this server.");
-				if (!state.agentUserId || !state.threadKey || !state.driverId) return fail("Only custom agents have a sandbox.");
+				const sandboxAgentId = state.sandboxAgentId ?? state.agentUserId;
+				if (!sandboxAgentId || !state.threadKey || !state.driverId) return fail("This agent has no sandbox: owners and admins turn it on on the agent's card.");
 				const driverId = state.driverId;
+				const box: SandboxState = { workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, agentUserId: state.agentUserId ?? null, sandboxAgentId, threadKey: state.threadKey, driverId };
 				const timeout = args.timeout_seconds ?? 120;
 				let ticket;
 				try {
 					ticket = await orbit().sandboxCall({
 						workspace_id: state.workspaceId,
 						user_id: driverId,
-						agent_user_id: state.agentUserId,
+						agent_user_id: sandboxAgentId,
 						thread_key: state.threadKey,
 						timeout_seconds: timeout,
 						script_sha256: createHash("sha256").update(args.command).digest("hex"),
@@ -120,7 +123,7 @@ export function sandboxTools(asDriver: Driver, orbit: () => OrbitClient, socket:
 				const pending = (Array.isArray(end.egress_pending) ? end.egress_pending : []) as EgressPending[];
 				if (!pending.length) {
 					if (!args.send_files?.length || interrupted || result.exit !== 0) return { output: [{ type: "text", text }] };
-					const sent = await sendFiles(state as SandboxState, path, args.send_files, context.abortSignal);
+					const sent = await sendFiles(box, path, args.send_files, context.abortSignal);
 					return { output: [{ type: "text", text }, { type: "text", text: sent.text }], ...(sent.failed ? { isError: true } : {}) };
 				}
 
@@ -148,7 +151,8 @@ export function sandboxTools(asDriver: Driver, orbit: () => OrbitClient, socket:
 				};
 			}),
 	});
-	type SandboxState = { workspaceId: string; conversationId: string; rootMessageId: string | null; agentUserId: string; threadKey: string; driverId: string };
+	/** `agentUserId`: the poster (`null`: the default agent); `sandboxAgentId`: whose sandbox (the bot's for the default agent). */
+	type SandboxState = { workspaceId: string; conversationId: string; rootMessageId: string | null; agentUserId: string | null; sandboxAgentId: string; threadKey: string; driverId: string };
 
 	/** Reads one file of the thread's sandbox: a call of its own (a new ticket, so Orbit checks the driver again). */
 	async function readFile(state: SandboxState, socketPath: string, file: string, signal: AbortSignal | undefined): Promise<Buffer> {
@@ -156,7 +160,7 @@ export function sandboxTools(asDriver: Driver, orbit: () => OrbitClient, socket:
 		const ticket = await orbit().sandboxCall({
 			workspace_id: state.workspaceId,
 			user_id: state.driverId,
-			agent_user_id: state.agentUserId,
+			agent_user_id: state.sandboxAgentId,
 			thread_key: state.threadKey,
 			timeout_seconds: 60,
 			script_sha256: createHash("sha256").update(script).digest("hex"),

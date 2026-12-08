@@ -169,6 +169,33 @@ func (s *Service) serviceOnly(c *httpx.Ctx) error {
 	return nil
 }
 
+// isBot: agent is the default agent's bot user.
+func isBot(ctx context.Context, q db.Querier, agent id.ID) (bool, error) {
+	bot, err := BotUserID(ctx, q)
+	return bot != nil && *bot == agent, err
+}
+
+// defaultSandboxOn: the default agent's Code sandbox switch is on in the workspace.
+func defaultSandboxOn(ctx context.Context, q db.Querier, workspaceID id.ID) (bool, error) {
+	var on db.Flag
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_default_profiles WHERE workspace_id = $1 "+
+		"AND sandbox_shell = 1)", workspaceID).Scan(&on)
+	return bool(on), err
+}
+
+// defaultSandboxUsage is the default agent's sandbox CPU time and internet traffic this month in one workspace: the
+// bot serves every workspace, so its use is counted from the workspace's calls, not from agent_sandbox_usage.
+func defaultSandboxUsage(ctx context.Context, q db.Querier, workspaceID, agent any, now int64) (int64, int64, error) {
+	start := time.UnixMilli(now).UTC()
+	monthStart := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	var cpu, egress int64
+	err := q.QueryRowContext(ctx, "SELECT CAST(COALESCE(SUM(cpu_ms), 0) AS BIGINT) AS cpu_ms, "+
+		"CAST(COALESCE(SUM(egress_bytes), 0) AS BIGINT) AS egress_bytes FROM agent_sandbox_calls "+
+		"WHERE agent_user_id = $1 AND workspace_id = $2 AND started_at >= $3", agent, workspaceID, monthStart).
+		Scan(&cpu, &egress)
+	return cpu, egress, err
+}
+
 // workID is the thread sandbox of one agent, thread and driver: nothing is shared between them.
 func workID(agent id.ID, threadKey string, driver id.ID) string {
 	digest := sha256.Sum256([]byte(agent.String() + ":" + threadKey + ":" + driver.String()))
@@ -473,38 +500,63 @@ func (s *Service) issue(ctx context.Context, keys *SandboxKeys, workspaceID, dri
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, "", 0, 0, err
 	}
-	// The agent: a live custom agent of this workspace with the sandbox tool.
-	var tools sql.NullString
-	err = tx.QueryRowContext(ctx, "SELECT tools FROM agent_profiles WHERE workspace_id = $1 AND user_id = $2 "+
-		"AND deleted_at IS NULL", workspaceID, agent).Scan(&tools)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	// The agent: a live custom agent of this workspace with the sandbox tool, or the default agent (the bot) with
+	// its Code sandbox switch on in this workspace. The default agent's threads and sessions have no agent user.
+	isDefault, err := isBot(ctx, tx, agent)
+	if err != nil {
 		return nil, "", 0, 0, err
 	}
-	ticked := containsString(decodeTools(tools), SandboxTool)
+	var ticked bool
+	var threadAgent *id.ID
+	if isDefault {
+		if ticked, err = defaultSandboxOn(ctx, tx, workspaceID); err != nil {
+			return nil, "", 0, 0, err
+		}
+	} else {
+		threadAgent = &agent
+		var tools sql.NullString
+		err = tx.QueryRowContext(ctx, "SELECT tools FROM agent_profiles WHERE workspace_id = $1 AND user_id = $2 "+
+			"AND deleted_at IS NULL", workspaceID, agent).Scan(&tools)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, "", 0, 0, err
+		}
+		ticked = containsString(decodeTools(tools), SandboxTool)
+	}
 	// The thread: running now, for this agent, driven by this person.
 	var dry db.Flag
 	err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_routine_runs r WHERE r.thread_key = t.thread_key "+
 		"AND r.writes = 'dry') AS dry FROM agent_threads t WHERE t.thread_key = $1 AND t.workspace_id = $2 "+
-		"AND t.driver_user_id = $3 AND t.agent_user_id = $4 AND t.status = 'running'", threadKey, workspaceID, driver,
-		agent).Scan(&dry)
+		"AND t.driver_user_id = $3 AND t.agent_user_id IS NOT DISTINCT FROM $4 AND t.status = 'running'", threadKey,
+		workspaceID, driver, threadAgent).Scan(&dry)
 	running := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, "", 0, 0, err
+	}
+	if isDefault && member && running && !ticked {
+		return nil, "off", 0, 0, nil
 	}
 	if !member || !ticked || !running {
 		return nil, "not_allowed", 0, 0, nil
 	}
 	dryRun := bool(dry)
 	var idle, cpuLimit, used int64
-	err = tx.QueryRowContext(ctx, "SELECT s.idle_minutes, s.cpu_minutes_month, COALESCE(u.cpu_ms, 0) AS cpu_ms "+
-		"FROM agent_sandbox_settings s LEFT JOIN agent_sandbox_usage u ON u.agent_user_id = s.agent_user_id "+
-		"AND u.month = $3 WHERE s.agent_user_id = $1 AND s.workspace_id = $2 AND s.enabled = 1", agent, workspaceID,
-		month(now)).Scan(&idle, &cpuLimit, &used)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, "off", 0, 0, nil
-	}
-	if err != nil {
-		return nil, "", 0, 0, err
+	if isDefault {
+		// The default agent has the default limits in each workspace, against this workspace's use.
+		idle, cpuLimit = defaultIdleMinutes, defaultCPUMinutes
+		if used, _, err = defaultSandboxUsage(ctx, tx, workspaceID, agent, now); err != nil {
+			return nil, "", 0, 0, err
+		}
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT s.idle_minutes, s.cpu_minutes_month, COALESCE(u.cpu_ms, 0) AS cpu_ms "+
+			"FROM agent_sandbox_settings s LEFT JOIN agent_sandbox_usage u ON u.agent_user_id = s.agent_user_id "+
+			"AND u.month = $3 WHERE s.agent_user_id = $1 AND s.workspace_id = $2 AND s.enabled = 1", agent, workspaceID,
+			month(now)).Scan(&idle, &cpuLimit, &used)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, "off", 0, 0, nil
+		}
+		if err != nil {
+			return nil, "", 0, 0, err
+		}
 	}
 	if limit := cpuLimit * 60_000; used >= limit {
 		return nil, "budget", used, limit, nil
@@ -520,9 +572,10 @@ func (s *Service) issue(ctx context.Context, keys *SandboxKeys, workspaceID, dri
 		driver, now, tokenExpires); err != nil {
 		return nil, "", 0, 0, err
 	}
+	// The default agent's call token is a default agent session: its scope is the default agent's.
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_sessions (session_id, user_id, workspace_id, expires_at, "+
 		"agent_user_id, dry_run, sandbox_call_id) VALUES ($1, $2, $3, $4, $5, $6, $7)", sessionID, driver, workspaceID,
-		tokenExpires, agent, boolFlag(dryRun), callID); err != nil {
+		tokenExpires, threadAgent, boolFlag(dryRun), callID); err != nil {
 		return nil, "", 0, 0, err
 	}
 	work := workID(agent, threadKey, driver)
@@ -847,6 +900,29 @@ func (s *Service) decide(ctx context.Context, body *checkBody) (map[string]any, 
 	given := sha256.Sum256([]byte(body.ProxyPassword))
 	if subtle.ConstantTimeCompare(given[:], passwordHash) != 1 {
 		return nil, nil
+	}
+	// The default agent: its switch in the call's workspace, the default limits and this workspace's use.
+	if agentID, err := id.Parse(agent); err == nil {
+		isDefault, err := isBot(ctx, tx, agentID)
+		if err != nil {
+			return nil, err
+		}
+		if isDefault {
+			workspaceID, err := id.Parse(workspace)
+			if err != nil {
+				return nil, err
+			}
+			on, err := defaultSandboxOn(ctx, tx, workspaceID)
+			if err != nil {
+				return nil, err
+			}
+			enabled = sql.NullInt64{Int64: boolFlag(on), Valid: true}
+			cpuLimit = sql.NullInt64{Int64: defaultCPUMinutes, Valid: true}
+			egressLimit = sql.NullInt64{Int64: defaultEgressBytes, Valid: true}
+			if cpu, egress, err = defaultSandboxUsage(ctx, tx, workspace, agent, now); err != nil {
+				return nil, err
+			}
+		}
 	}
 	host, isHost := NormalizeHost(body.Host)
 	port := body.Port
