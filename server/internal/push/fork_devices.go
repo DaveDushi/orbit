@@ -121,12 +121,12 @@ func (d *DeviceClient) Send(ctx context.Context, token string, notice *Notice, b
 	credentials := d.credentials
 	bearer := credentials.currentToken()
 	// Apple: the alert type is for an alert, a sound or a badge. A badge-only push goes at the priority that saves
-	// the phone's power.
-	priority, collapseID := "10", badgeCollapseID
-	if notice != nil {
-		collapseID = notice.Tag
-	} else {
-		priority = "5"
+	// the phone's power, and a newer one replaces it. An alert has no collapse id: one with the tag of a notification
+	// still in the iPhone's list (a conversation's earlier message) replaced it there without a banner or a sound,
+	// so a second answer in a DM went unseen. thread-id still groups a conversation's notifications.
+	priority, collapseID := "10", ""
+	if notice == nil {
+		priority, collapseID = "5", badgeCollapseID
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
@@ -140,7 +140,7 @@ func (d *DeviceClient) Send(ctx context.Context, token string, notice *Notice, b
 	request.Header.Set("apns-priority", priority)
 	request.Header.Set("apns-expiration", strconv.FormatInt(timestamp.Now().Int64()/1000+ttlSeconds, 10))
 	request.Header.Set("content-type", "application/json")
-	if len(collapseID) <= collapseIDBytes {
+	if collapseID != "" {
 		request.Header.Set("apns-collapse-id", collapseID)
 	}
 	response, err := d.client.Do(request)

@@ -193,7 +193,7 @@ func TestTheDeviceClientSendsToTheSandboxHostWithTheForkHeaders(t *testing.T) {
 	alert, badge, longTag := got[0], got[1], got[2]
 	if alert.path != "/3/device/"+token || alert.header.Get("apns-topic") != "com.easytomanage.orbit" ||
 		alert.header.Get("apns-push-type") != "alert" || alert.header.Get("apns-priority") != "10" ||
-		alert.header.Get("apns-collapse-id") != "chat:1" || !strings.HasPrefix(alert.header.Get("authorization"), "bearer ") ||
+		!strings.HasPrefix(alert.header.Get("authorization"), "bearer ") ||
 		alert.body != string(DevicePayload(notice, 2)) {
 		t.Fatalf("alert %+v", alert)
 	}
@@ -201,9 +201,12 @@ func TestTheDeviceClientSendsToTheSandboxHostWithTheForkHeaders(t *testing.T) {
 		badge.header.Get("apns-collapse-id") != "badge" || badge.body != `{"aps":{"badge":5}}` {
 		t.Fatalf("badge %+v", badge)
 	}
-	// A tag over 64 bytes is no collapse id: the header is left out, not cut.
-	if _, set := longTag.header["Apns-Collapse-Id"]; set {
-		t.Fatalf("long tag %+v", longTag.header)
+	// An alert has no collapse id, so it does not replace the conversation's earlier notification in the iPhone's
+	// list (iOS then showed no banner and played no sound: a DM's second answer went unseen).
+	for _, sent := range []request{alert, longTag} {
+		if _, set := sent.header["Apns-Collapse-Id"]; set {
+			t.Fatalf("alert with a collapse id %+v", sent.header)
+		}
 	}
 
 	// An expired provider token: busy, and the next push makes a new one.
