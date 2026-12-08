@@ -10,6 +10,7 @@ import {
   readAgentProfiles,
   readTeamInstructions,
   saveAgentModel,
+  saveHeartbeatModel,
   saveTeamInstructions,
   readAgentStatus,
   startChatgptLogin,
@@ -29,7 +30,7 @@ import {
   chooseAskAgent,
   readAskAgents,
 } from '@orbit/api/agent'
-import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, setHeartbeat, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type ScriptChange } from '@orbit/api/scheduled'
+import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type ScriptChange } from '@orbit/api/scheduled'
 
 import { agentSave, setAgentAvatar, type AgentForm } from '../data/agentic'
 import { keys } from '../data/keys'
@@ -117,6 +118,15 @@ const modelKey = ['agent', 'model'] as const
 export function useAgentModel() {
   const { client } = useOrbit()
   return useQuery({ queryKey: modelKey, queryFn: () => readAgentModel(client) })
+}
+
+export function useSaveHeartbeatModel() {
+  const { client } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (model: string | null) => saveHeartbeatModel(client, model),
+    onSuccess: (saved) => queryClient.setQueryData(modelKey, saved),
+  })
 }
 
 export function useSaveAgentModel() {
@@ -249,6 +259,15 @@ export function useCancelFollowup() {
 export function useHeartbeats(enabled: boolean) {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: heartbeatsKey(workspaceId), queryFn: () => listHeartbeats(client, workspaceId), enabled, refetchInterval: 60_000 })
+}
+
+export function useSetHeartbeatDefault() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ agentUserId, enabled }: { agentUserId: string; enabled: boolean }) => setHeartbeatDefault(client, workspaceId, agentUserId, enabled),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) }),
+  })
 }
 
 export function useSetHeartbeat() {

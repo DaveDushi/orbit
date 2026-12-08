@@ -17,7 +17,9 @@ func registerProactive(r *httpx.Router, h *Routes) {
 	r.HandleUndocumented("DELETE "+base+"/agent-followups/{followup_id}", h.cancelFollowup)
 	r.HandleUndocumented("GET "+base+"/agent-heartbeats", h.listHeartbeats)
 	r.HandleUndocumented("PUT "+base+"/agent-heartbeats/{agent_user_id}", h.setHeartbeat)
+	r.HandleUndocumented("PUT "+base+"/agent-heartbeat-defaults/{agent_user_id}", h.setHeartbeatDefault)
 	r.HandleUndocumented("PUT /api/internal/agent/wake-runs/{run_id}", h.finishWake)
+	r.HandleUndocumented("PUT /api/internal/agent/wake-runs/{run_id}/triage", h.recordTriage)
 }
 
 func (h *Routes) listFollowups(c *httpx.Ctx) error {
@@ -78,6 +80,47 @@ func (h *Routes) setHeartbeat(c *httpx.Ctx) error {
 		return failure(err)
 	}
 	return c.OK(record)
+}
+
+// setHeartbeatDefault: owners and admins turn an agent's default heartbeat on or off in the workspace.
+func (h *Routes) setHeartbeatDefault(c *httpx.Ctx) error {
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	userID, workspaceID, err := h.caller(c)
+	if err != nil {
+		return err
+	}
+	agentID, err := pathID(c, "agent_user_id")
+	if err != nil {
+		return err
+	}
+	if err := h.store.SetHeartbeatDefault(c.Context(), workspaceID, userID, agentID, body.Enabled, now()); err != nil {
+		return failure(err)
+	}
+	return c.NoContent()
+}
+
+// recordTriage: the sidecar logs a beat's check.
+func (h *Routes) recordTriage(c *httpx.Ctx) error {
+	var body TriageReport
+	if !agent.DecodeAxumLoose(c, &body) {
+		return nil
+	}
+	if err := h.agent.SidecarOnly(c); err != nil {
+		return err
+	}
+	runID, err := pathID(c, "run_id")
+	if err != nil {
+		return err
+	}
+	if err := RecordTriage(c.Context(), h.store.db, runID, body); err != nil {
+		return failure(err)
+	}
+	return c.NoContent()
 }
 
 // finishWake: the sidecar reports the end of a wake-up run.

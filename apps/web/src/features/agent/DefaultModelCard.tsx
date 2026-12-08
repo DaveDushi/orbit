@@ -8,7 +8,7 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FieldGrid } from '@/features/settings/components/SettingsParts'
 import { useCurrentUser } from '@/features/auth/api'
-import { useAgentModel, useSaveAgentModel } from './api'
+import { useAgentModel, useSaveAgentModel, useSaveHeartbeatModel } from './api'
 
 /**
  * Agentic → Agents, below the agents: the installation's model, for every agent whose card keeps "Default". Only
@@ -24,7 +24,36 @@ function DefaultModel() {
   if (model.isPending) return <SettingsCard title="Default model"><p role="status">Loading the default model…</p></SettingsCard>
   if (model.isError) return <SettingsCard title="Default model"><p role="alert">The default model could not be loaded. <Button variant="ghost" onClick={() => void model.refetch()}>Retry</Button></p></SettingsCard>
   // Remount on save so the fields show what the server stored.
-  return <ModelCard key={`${model.data.model}/${model.data.thinking}`} settings={model.data} />
+  return (
+    <>
+      <ModelCard key={`${model.data.model}/${model.data.thinking}`} settings={model.data} />
+      <HeartbeatModelCard settings={model.data} />
+    </>
+  )
+}
+
+/** The model of the heartbeat's first check, for agents on ChatGPT. Saved on change. */
+function HeartbeatModelCard({ settings }: { settings: AgentModelSettings }) {
+  const save = useSaveHeartbeatModel()
+  const options = [
+    { value: DEFAULT, label: 'Cheapest (automatic)' },
+    ...(settings.available?.models ?? []).map((option) => ({ value: option.id, label: option.name })),
+  ]
+  if (settings.heartbeat_model && !options.some((option) => option.value === settings.heartbeat_model)) options.push({ value: settings.heartbeat_model, label: settings.heartbeat_model })
+  return (
+    <SettingsCard title="Heartbeat check model" description="Each heartbeat first asks this model, with no tools, whether there is anything to do; only then does the agent run on its own model. For agents on the person's ChatGPT. Agents that the workspace pays for always check with Claude Haiku 5.5. Automatic picks the cheapest ChatGPT model.">
+      <Field>
+        <FieldLabel htmlFor="heartbeat-model">Model</FieldLabel>
+        <Select items={options} value={settings.heartbeat_model ?? DEFAULT} onValueChange={(value) => save.mutate(value === DEFAULT || !value ? null : value, { onSuccess: () => toast('Heartbeat check model saved') })}>
+          <SelectTrigger id="heartbeat-model" className="w-full max-w-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {save.isError ? <FieldDescription className="text-destructive">{save.error instanceof ApiProblem ? save.error.detail : 'The model could not be saved.'}</FieldDescription> : null}
+      </Field>
+    </SettingsCard>
+  )
 }
 
 function ModelCard({ settings }: { settings: AgentModelSettings }) {

@@ -379,11 +379,30 @@ Agents (the default agent and internal custom agents) can start work without a n
 - **Where and as whom.** A follow-up keeps the thread it was set in (`conversation_id`, `root_message_id`,
   `thread_key`) and its driver (`user_id`). When it is due, the run is a normal agent run of that person: their
   permissions, their ChatGPT or the workspace key and budget, their approval mode and "Always allow" rules.
-- **Heartbeat.** Per agent and person (Settings → Agentic → You → Heartbeat, `PUT /api/v1/workspaces/{id}/agent-heartbeats/{agent_user_id}`,
-  or the agent's `set_heartbeat` when the person asks "check in on me every morning"): every `every_hours` (1–12) from
-  `start_hour` to `end_hour` in the person's time zone, on weekdays unless `weekends`; at most 12 beats a day. Orbit
-  stores it as a cron (`0 9-15/3 * * 1-5`) and reuses the routines' schedule code. **Off by default**: each beat is a
-  run that the person pays for (ChatGPT or the workspace budget), so they switch it on themselves.
+- **Heartbeat.** Per agent and person: every `every_hours` (1–12) from `start_hour` to `end_hour` in the person's time
+  zone, on weekdays unless `weekends`; at most 12 beats a day. Orbit stores it as a cron (`0 9-15/3 * * 1-5`) and
+  reuses the routines' schedule code.
+- **On by default (no setup).** The runner applies the default rule every 10 minutes (`SyncDefaultHeartbeats`): a
+  person who gave an agent work in the last **14 days** (an agent input they authored: a message, a mention, a card
+  click, a task; not a routine run, a wake-up, a refusal or a relayed reply), who is an active member and not a guest
+  and may still use the agent (default agent or a live internal custom agent), gets that agent's heartbeat on with the
+  defaults (every 3 hours from 9:00 to 15:00 on weekdays, their zone; `source = 'default'`). After 14 days without, the
+  default row goes off, and on again when they come back. The person's own choice (Agentic → You → Heartbeat,
+  `PUT …/agent-heartbeats/{agent_user_id}`, or the agent's `set_heartbeat` for "stop checking in") is
+  `source = 'user'` and always wins. Owners and admins (`agents.manage`) switch an agent's default per workspace on the
+  same card (`PUT …/agent-heartbeat-defaults/{agent_user_id}`, `agent_heartbeat_defaults`; no row = on): off switches
+  the default rows off at once; people may still switch it on for themselves. A person who cannot run the agent (no
+  ChatGPT sign-in for a personal agent) is skipped silently; a used-up workspace budget ends the beat quietly too.
+- **Two stages.** A beat first asks a cheap model (`apps/agent/src/triage.ts`): one call with the context pack, no
+  tools, that must answer strict JSON `{act, reason, plan}`. `act: false`, an answer that is not that JSON, or a
+  failed call: nothing more happens (no run, no message; the wake run ends `quiet`). `act: true`: a normal run on the
+  agent's own model with the reason, the plan and the context pack, all tools, the person's approval mode. The check
+  model: a workspace-paid agent uses Claude Haiku 5.5 through Orbit's proxy (counted in `agent_model_usage` like any
+  call); a ChatGPT agent uses the installation admin's **Heartbeat check model** (Agentic → Agents, below Default
+  model; `PUT /api/v1/admin/agent/heartbeat-model`), else the cheapest ChatGPT model by catalog price (`gpt-6-luna`
+  today) at minimal thinking. Each check is logged on its wake run (`triage_model`, `triage_act`, `triage_tokens`,
+  `triage_invalid`; no content) through `PUT /api/internal/agent/wake-runs/{run_id}/triage`; a custom agent's check
+  tokens count toward its monthly model tokens (with the run's when it acts).
 - **The context pack.** A beat runs in the person's DM with the agent and reads, besides its private and team memory
   (as in any DM run): its open follow-ups for the person, the person's open tasks (or the agent's, that the person
   made) that are overdue or changed since the last beat, threads where an agent waits for the person's answer, and
@@ -395,6 +414,8 @@ Agents (the default agent and internal custom agents) can start work without a n
   push) and starts with why it writes now. A failed wake-up (no ChatGPT, budget used, model error) posts nothing; the
   reason shows on the heartbeat or follow-up in Settings. The sidecar reports `quiet`, `messaged` or `failed` on
   `PUT /api/internal/agent/wake-runs/{run_id}`.
+- **Follow-ups without being asked.** The prompt tells every agent to set a follow-up in the same run whenever it
+  promises or expects something later, and to say so in one line.
 - **No loops, bounded cost.** The agent's own messages and messages between agents never start runs (as before). A
   wake-up waits while the driver's run goes in that thread (it never joins it); a beat or follow-up whose last run
   still goes is skipped; at most 48 follow-up runs per agent and person in 24 hours (more are skipped with the
@@ -409,6 +430,8 @@ Agents (the default agent and internal custom agents) can start work without a n
   compare-and-set on its next time and queues the agent input in the same workspace transaction, so two servers never
   start it twice. Data: `agent_followups`, `agent_heartbeats`, `agent_wake_runs`; migration
   `20261208104419_agent_proactive` (rollback `scripts/rollback/20261208104419_agent_proactive.sqlite.sql`).
+- Migration `20261208112810_agent_heartbeat_auto` (rollback `scripts/rollback/20261208112810_agent_heartbeat_auto.sqlite.sql`)
+  adds `source`, the triage columns, `heartbeat_model` and `agent_heartbeat_defaults`.
 - **Not built yet:** event triggers ("when ENG-12 changes status", "when Rachel replies in this thread"). Today a
   follow-up looks again at a time; the heartbeat sees changed tasks and new mentions.
 

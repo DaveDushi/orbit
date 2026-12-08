@@ -10,11 +10,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/policy"
 )
 
 const (
@@ -32,6 +35,12 @@ const (
 	dayMs         = 24 * 60 * 60 * 1000
 	// contextItems is the most lines of each list in a wake-up's context.
 	contextItems = 10
+	// ActiveWindowMs: a person who gave an agent work in this window has its heartbeat on by default.
+	ActiveWindowMs = 14 * dayMs
+	// defaultSyncMs is how often the runner applies the default rule.
+	defaultSyncMs = 10 * 60 * 1000
+	// syncWrites is the most heartbeat rows one sync writes.
+	syncWrites = 200
 	// Heartbeat defaults: three beats on weekdays (9:00, 12:00, 15:00 in the person's zone).
 	defaultEveryHours = 3
 	defaultStartHour  = 9
@@ -424,6 +433,13 @@ type HeartbeatRecord struct {
 	LastBeatAt  *int64  `json:"last_beat_at"`
 	LastOutcome *string `json:"last_outcome"`
 	LastError   *string `json:"last_error"`
+	// Source is "user" when the person (or the agent for them) set it, which wins; "default" when the default rule
+	// decides (on while they use the agent).
+	Source string `json:"source"`
+	// DefaultOn is the workspace's switch for this agent (owners and admins): on by default for people who use it.
+	DefaultOn bool `json:"default_on"`
+	// CanSetDefault: the caller may change DefaultOn.
+	CanSetDefault bool `json:"can_set_default"`
 }
 
 // HeartbeatChange is a change of one agent's heartbeat; nil fields keep their value.
@@ -488,7 +504,7 @@ func usableAgents(ctx context.Context, q db.Querier, workspaceID, userID id.ID) 
 }
 
 const heartbeatSelect = "SELECT enabled, every_hours, start_hour, end_hour, weekends, time_zone, next_beat_at, " +
-	"last_beat_at, last_outcome, last_error FROM agent_heartbeats WHERE workspace_id = $1 AND agent_user_id = $2 " +
+	"last_beat_at, last_outcome, last_error, source FROM agent_heartbeats WHERE workspace_id = $1 AND agent_user_id = $2 " +
 	"AND user_id = $3"
 
 func loadHeartbeat(ctx context.Context, q db.Querier, workspaceID, agentID, userID id.ID, name string) (*HeartbeatRecord, bool, error) {
@@ -498,16 +514,29 @@ func loadHeartbeat(ctx context.Context, q db.Querier, workspaceID, agentID, user
 	var next, last sql.NullInt64
 	var outcome, failure sql.NullString
 	err := q.QueryRowContext(ctx, heartbeatSelect, workspaceID, agentID, userID).Scan(&enabled, &r.EveryHours,
-		&r.StartHour, &r.EndHour, &weekends, &r.TimeZone, &next, &last, &outcome, &failure)
+		&r.StartHour, &r.EndHour, &weekends, &r.TimeZone, &next, &last, &outcome, &failure, &r.Source)
 	saved := true
+	defaultOn, errD := workspaceDefault(ctx, q, workspaceID, agentID)
+	if errD != nil {
+		return nil, false, errD
+	}
+	r.DefaultOn = defaultOn
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		saved = false
+		// No row yet: what the default rule gives now (the runner writes it within minutes).
+		saved, r.Source = false, "default"
 		zone, err := profileZone(ctx, q, userID)
 		if err != nil {
 			return nil, false, err
 		}
 		r.TimeZone = zone
+		active, err := activeWith(ctx, q, workspaceID, agentID, userID, timestampNow())
+		if err != nil {
+			return nil, false, err
+		}
+		if defaultOn && active {
+			enabled = 1
+		}
 	case err != nil:
 		return nil, false, err
 	}
@@ -520,7 +549,8 @@ func loadHeartbeat(ctx context.Context, q db.Querier, workspaceID, agentID, user
 // ListHeartbeats is the person's heartbeat for each agent that may wake up for them.
 func (s *Store) ListHeartbeats(ctx context.Context, workspaceID, userID id.ID) ([]*HeartbeatRecord, error) {
 	pool := s.db.Pool()
-	if _, err := member(ctx, pool, workspaceID, userID); err != nil {
+	actor, err := member(ctx, pool, workspaceID, userID)
+	if err != nil {
 		return nil, err
 	}
 	agents, err := usableAgents(ctx, pool, workspaceID, userID)
@@ -537,6 +567,7 @@ func (s *Store) ListHeartbeats(ctx context.Context, workspaceID, userID id.ID) (
 		if err != nil {
 			return nil, err
 		}
+		record.CanSetDefault = actor.Can(policy.AgentsManage)
 		list = append(list, record)
 	}
 	return list, nil
@@ -619,7 +650,7 @@ func (s *Store) SetHeartbeat(ctx context.Context, workspaceID, userID, agentID i
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_heartbeats (workspace_id, agent_user_id, user_id, enabled, "+
 		"every_hours, start_hour, end_hour, weekends, time_zone, next_beat_at, created_at, updated_at) VALUES ($1, $2, $3, "+
 		"$4, $5, $6, $7, $8, $9, $10, $11, $11) ON CONFLICT (workspace_id, agent_user_id, user_id) DO UPDATE SET "+
-		"enabled = excluded.enabled, every_hours = excluded.every_hours, start_hour = excluded.start_hour, "+
+		"source = 'user', enabled = excluded.enabled, every_hours = excluded.every_hours, start_hour = excluded.start_hour, "+
 		"end_hour = excluded.end_hour, weekends = excluded.weekends, time_zone = excluded.time_zone, "+
 		"next_beat_at = excluded.next_beat_at, last_error = NULL, updated_at = excluded.updated_at", workspaceID, agentID,
 		userID, flag(r.Enabled), r.EveryHours, r.StartHour, r.EndHour, flag(r.Weekends), r.TimeZone, next, now); err != nil {
@@ -1215,4 +1246,285 @@ func heartbeatContext(ctx context.Context, q db.Querier, workspaceID, agentID, u
 		}
 	}
 	return b.String(), nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// The default rule: the heartbeat is on for people who use an agent
+
+func timestampNow() int64 { return time.Now().UnixMilli() }
+
+// workspaceDefault is the owners' and admins' switch for the agent in the workspace: true unless they turned it off.
+func workspaceDefault(ctx context.Context, q db.Querier, workspaceID, agentID id.ID) (bool, error) {
+	var enabled int64
+	err := q.QueryRowContext(ctx, "SELECT enabled FROM agent_heartbeat_defaults WHERE workspace_id = $1 "+
+		"AND agent_user_id = $2", workspaceID, agentID).Scan(&enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return enabled == 1, err
+}
+
+// activeInputs is the SQL condition of an agent input that a person gave an agent (a message, a mention, a card
+// click, a task) since $since: not a routine's run, a wake-up, a refusal or a relayed reply. The default agent's
+// inputs have agent_user_id NULL.
+const activeInputs = "i.created_at > $1 AND i.routine_id IS NULL AND i.refused IS NULL " +
+	"AND NOT EXISTS (SELECT 1 FROM agent_wake_runs w WHERE w.id = i.message_id)"
+
+// activeWith: userID gave the agent work in the last ActiveWindowMs (the default rule's "uses it").
+func activeWith(ctx context.Context, q db.Querier, workspaceID, agentID, userID id.ID, now int64) (bool, error) {
+	custom, err := customOf(ctx, q, workspaceID, agentID)
+	if err != nil {
+		return false, err
+	}
+	var found db.Flag
+	err = q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_inputs i WHERE "+activeInputs+
+		" AND i.workspace_id = $2 AND i.author_id = $3 AND i.agent_user_id IS NOT DISTINCT FROM $4)",
+		now-ActiveWindowMs, workspaceID, userID, custom).Scan(&found)
+	return bool(found), err
+}
+
+// SetHeartbeatDefault is the owners' and admins' switch: the agent's heartbeat on by default for the people who use
+// it in this workspace, or not. Off switches the default rows off at once; the people's own choices stay.
+func (s *Store) SetHeartbeatDefault(ctx context.Context, workspaceID, userID, agentID id.ID, enabled bool,
+	now int64) error {
+	pool := s.db.Pool()
+	actor, err := member(ctx, pool, workspaceID, userID)
+	if err != nil {
+		return err
+	}
+	if !actor.Can(policy.AgentsManage) {
+		return forbidden("Only owners and admins change an agent's default.")
+	}
+	bot, err := agent.BotUserID(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if bot == nil || *bot != agentID {
+		profile, err := agent.LiveAgentOf(ctx, pool, workspaceID, agentID)
+		if err != nil {
+			return err
+		}
+		if profile == nil {
+			return ErrNotFound
+		}
+	}
+	flag := int64(0)
+	if enabled {
+		flag = 1
+	}
+	tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_heartbeat_defaults (workspace_id, agent_user_id, enabled, "+
+		"updated_by, updated_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (workspace_id, agent_user_id) DO UPDATE SET "+
+		"enabled = excluded.enabled, updated_by = excluded.updated_by, updated_at = excluded.updated_at", workspaceID,
+		agentID, flag, userID, now); err != nil {
+		return err
+	}
+	if !enabled {
+		if _, err := tx.ExecContext(ctx, "UPDATE agent_heartbeats SET enabled = 0, next_beat_at = NULL, updated_at = $1 "+
+			"WHERE workspace_id = $2 AND agent_user_id = $3 AND source = 'default' AND enabled = 1", now, workspaceID,
+			agentID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+type heartbeatKey struct{ workspace, agent, user string }
+
+// SyncDefaultHeartbeats applies the default rule: a heartbeat row (source 'default', on) for each person who gave
+// an agent work in the last ActiveWindowMs and may still use it, where the workspace's switch is on and the person
+// has no choice of their own; default rows of people who stopped are switched off (and on again when they come
+// back). A person's own choice (source 'user') is never touched. At most syncWrites writes; the rest next time.
+func (r *Runner) SyncDefaultHeartbeats(ctx context.Context, now int64) (int, error) {
+	pool := r.store.db.Pool()
+	bot, err := agent.BotUserID(ctx, pool)
+	if err != nil || bot == nil {
+		return 0, err
+	}
+	rows, err := pool.QueryContext(ctx, "SELECT DISTINCT i.workspace_id, i.agent_user_id, i.author_id FROM agent_inputs i "+
+		"JOIN memberships m ON m.workspace_id = i.workspace_id AND m.user_id = i.author_id AND m.role <> 'guest' "+
+		"JOIN users u ON u.id = i.author_id AND u.suspended_at IS NULL WHERE "+activeInputs, now-ActiveWindowMs)
+	if err != nil {
+		return 0, err
+	}
+	active := map[heartbeatKey]bool{}
+	for rows.Next() {
+		var workspace, user string
+		var custom sql.NullString
+		if err := rows.Scan(&workspace, &custom, &user); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		agentID := bot.String()
+		if custom.Valid {
+			agentID = custom.String
+		}
+		active[heartbeatKey{workspace, agentID, user}] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	type saved struct {
+		enabled bool
+		source  string
+	}
+	existing := map[heartbeatKey]saved{}
+	rows, err = pool.QueryContext(ctx, "SELECT workspace_id, agent_user_id, user_id, enabled, source FROM agent_heartbeats")
+	if err != nil {
+		return 0, err
+	}
+	for rows.Next() {
+		var key heartbeatKey
+		var enabled int64
+		var source string
+		if err := rows.Scan(&key.workspace, &key.agent, &key.user, &enabled, &source); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		existing[key] = saved{enabled == 1, source}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	writes := 0
+	write := func(workspace string, query string, args ...any) error {
+		tx, err := r.store.db.WorkspaceTransaction(ctx, workspace)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+		writes++
+		return tx.Commit()
+	}
+	// Switched off: people who stopped using the agent, and agents whose workspace switch is off.
+	for key, row := range existing {
+		if writes >= syncWrites {
+			return writes, nil
+		}
+		if row.source != "default" || !row.enabled {
+			continue
+		}
+		workspaceID, errW := id.Parse(key.workspace)
+		agentID, errA := id.Parse(key.agent)
+		if errW != nil || errA != nil {
+			continue
+		}
+		on, err := workspaceDefault(ctx, pool, workspaceID, agentID)
+		if err != nil {
+			return writes, err
+		}
+		if active[key] && on {
+			continue
+		}
+		if err := write(key.workspace, "UPDATE agent_heartbeats SET enabled = 0, next_beat_at = NULL, updated_at = $1 "+
+			"WHERE workspace_id = $2 AND agent_user_id = $3 AND user_id = $4 AND source = 'default'", now, key.workspace,
+			key.agent, key.user); err != nil {
+			return writes, err
+		}
+	}
+	// Switched on: people who use an agent and have no choice of their own.
+	for key := range active {
+		if writes >= syncWrites {
+			return writes, nil
+		}
+		row, has := existing[key]
+		if has && (row.source != "default" || row.enabled) {
+			continue
+		}
+		workspaceID, errW := id.Parse(key.workspace)
+		agentID, errA := id.Parse(key.agent)
+		userID, errU := id.Parse(key.user)
+		if errW != nil || errA != nil || errU != nil {
+			continue
+		}
+		on, err := workspaceDefault(ctx, pool, workspaceID, agentID)
+		if err != nil {
+			return writes, err
+		}
+		if !on {
+			continue
+		}
+		// Only an internal agent that the person may still use (a deleted or external one, or one off their list, not).
+		usable, err := usableAgents(ctx, pool, workspaceID, userID)
+		if err != nil {
+			return writes, err
+		}
+		if !slices.ContainsFunc(usable, func(a [2]string) bool { return a[0] == key.agent }) {
+			continue
+		}
+		zone, err := profileZone(ctx, pool, userID)
+		if err != nil {
+			return writes, err
+		}
+		var next *int64
+		if schedule, err := ParseSchedule(HeartbeatSchedule(defaultEveryHours, defaultStartHour, defaultEndHour, false),
+			zone); err == nil {
+			if value, ok := schedule.NextAfter(now); ok {
+				next = &value
+			}
+		}
+		if has {
+			err = write(key.workspace, "UPDATE agent_heartbeats SET enabled = 1, next_beat_at = $1, last_error = NULL, "+
+				"updated_at = $2 WHERE workspace_id = $3 AND agent_user_id = $4 AND user_id = $5 AND source = 'default'",
+				next, now, key.workspace, key.agent, key.user)
+		} else {
+			err = write(key.workspace, "INSERT INTO agent_heartbeats (workspace_id, agent_user_id, user_id, enabled, "+
+				"every_hours, start_hour, end_hour, weekends, time_zone, next_beat_at, created_at, updated_at, source) "+
+				"VALUES ($1, $2, $3, 1, $4, $5, $6, 0, $7, $8, $9, $9, 'default') "+
+				"ON CONFLICT (workspace_id, agent_user_id, user_id) DO NOTHING", key.workspace, key.agent, key.user,
+				defaultEveryHours, defaultStartHour, defaultEndHour, zone, next, now)
+		}
+		if err != nil {
+			return writes, err
+		}
+	}
+	return writes, nil
+}
+
+// TriageReport is the sidecar's log of a beat's check: the model, whether it decided to act, its tokens, and
+// whether its answer was not valid JSON (then it did not act). No content.
+type TriageReport struct {
+	Model   string `json:"model"`
+	Act     bool   `json:"act"`
+	Tokens  int64  `json:"tokens"`
+	Invalid bool   `json:"invalid"`
+}
+
+// RecordTriage keeps the check of a wake-up run that is still going.
+func RecordTriage(ctx context.Context, database *db.Database, runID id.ID, report TriageReport) error {
+	var workspace string
+	err := database.Pool().QueryRowContext(ctx, "SELECT workspace_id FROM agent_wake_runs WHERE id = $1", runID).
+		Scan(&workspace)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	flag := func(b bool) int64 {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	tx, err := database.WorkspaceTransaction(ctx, workspace)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE agent_wake_runs SET triage_model = $1, triage_act = $2, "+
+		"triage_tokens = $3, triage_invalid = $4 WHERE id = $5", cut(&report.Model, 100), flag(report.Act),
+		max(report.Tokens, 0), flag(report.Invalid), runID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

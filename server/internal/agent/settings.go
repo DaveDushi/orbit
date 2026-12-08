@@ -93,6 +93,16 @@ func invalid(detail string) error {
 	return apiError(http.StatusUnprocessableEntity, "validation_failed", detail)
 }
 
+// heartbeatModel is the installation's ChatGPT model of the heartbeat check; nil: the sidecar picks the cheapest.
+func heartbeatModel(ctx context.Context, q db.Querier) (*string, error) {
+	var m sql.NullString
+	err := q.QueryRowContext(ctx, "SELECT heartbeat_model FROM agent_model_settings WHERE id = 1").Scan(&m)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return nullString(m), err
+}
+
 // modelChoice is the saved model and thinking level; nil is the sidecar's default.
 func modelChoice(ctx context.Context, q db.Querier) (model, thinking *string, err error) {
 	var m, t sql.NullString
@@ -159,6 +169,9 @@ type modelView struct {
 	ThinkingLevels []string       `json:"thinking_levels"`
 	UpdatedAt      *int64         `json:"updated_at"`
 	UpdatedByName  *string        `json:"updated_by_name"`
+	// HeartbeatModel is the ChatGPT model of the heartbeat check (a workspace agent's check uses Claude Haiku); nil:
+	// the cheapest ChatGPT model.
+	HeartbeatModel *string `json:"heartbeat_model"`
 }
 
 type modelBody struct {
@@ -188,17 +201,18 @@ func (s *Service) installationAdmin(c *httpx.Ctx) (id.ID, error) {
 
 func (s *Service) modelView(ctx context.Context) (modelView, error) {
 	var (
-		model, thinking, name sql.NullString
-		updatedAt             sql.NullInt64
+		model, thinking, name, heartbeat sql.NullString
+		updatedAt                        sql.NullInt64
 	)
-	err := s.db.Pool().QueryRowContext(ctx, "SELECT s.model, s.thinking, s.updated_at, u.display_name "+
+	err := s.db.Pool().QueryRowContext(ctx, "SELECT s.model, s.thinking, s.updated_at, u.display_name, s.heartbeat_model "+
 		"FROM agent_model_settings s LEFT JOIN users u ON u.id = s.updated_by WHERE s.id = 1").
-		Scan(&model, &thinking, &updatedAt, &name)
+		Scan(&model, &thinking, &updatedAt, &name, &heartbeat)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return modelView{}, err
 	}
 	return modelView{Model: nullString(model), Thinking: nullString(thinking), Available: s.sidecarModels(ctx),
-		ThinkingLevels: ThinkingLevels, UpdatedAt: nullInt(updatedAt), UpdatedByName: nullString(name)}, nil
+		ThinkingLevels: ThinkingLevels, UpdatedAt: nullInt(updatedAt), UpdatedByName: nullString(name),
+		HeartbeatModel: nullString(heartbeat)}, nil
 }
 
 func (s *Service) readModel(c *httpx.Ctx) error {
@@ -263,6 +277,65 @@ func (s *Service) saveModel(c *httpx.Ctx) error {
 		if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: &admin, Action: "agent.model_changed",
 			Outcome: audit.Success, ResourceType: "agent", RequestID: c.RequestID(),
 			Metadata: map[string]any{"model": model, "thinking": thinking}, Now: now}); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}()
+	if err != nil {
+		return unavailable(err)
+	}
+	view, err := s.modelView(ctx)
+	if err != nil {
+		return unavailable(err)
+	}
+	return c.OK(view)
+}
+
+// saveHeartbeatModel sets the ChatGPT model of every heartbeat check from now on; null is the cheapest one. A model
+// must be one the sidecar offers now.
+func (s *Service) saveHeartbeatModel(c *httpx.Ctx) error {
+	var body struct {
+		Model *string `json:"model"`
+	}
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	admin, err := s.installationAdmin(c)
+	if err != nil {
+		return err
+	}
+	var model *string
+	if body.Model != nil {
+		if trimmed := strings.TrimSpace(*body.Model); trimmed != "" {
+			model = &trimmed
+		}
+	}
+	ctx := c.Context()
+	if model != nil {
+		available := s.sidecarModels(ctx)
+		if available == nil {
+			return apiError(http.StatusBadGateway, "agent_offline",
+				"The agent service is offline, so the model cannot be checked. Try again when it runs.")
+		}
+		if !slices.ContainsFunc(available.Models, func(option modelOption) bool { return option.ID == *model }) {
+			return invalid("The agent does not know this model.")
+		}
+	}
+	err = func() error {
+		tx, err := s.db.ImmediateTransaction(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		now := timestamp.Now()
+		if _, err := tx.ExecContext(ctx, "INSERT INTO agent_model_settings (id, heartbeat_model, updated_by, updated_at) "+
+			"VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE SET heartbeat_model = excluded.heartbeat_model, "+
+			"updated_by = excluded.updated_by, updated_at = excluded.updated_at", model, admin, now); err != nil {
+			return err
+		}
+		if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: &admin, Action: "agent.heartbeat_model_changed",
+			Outcome: audit.Success, ResourceType: "agent", RequestID: c.RequestID(),
+			Metadata: map[string]any{"model": model}, Now: now}); err != nil {
 			return err
 		}
 		return tx.Commit()

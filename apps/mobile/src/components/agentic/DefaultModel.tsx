@@ -4,7 +4,7 @@ import { View } from 'react-native'
 import { SelectField } from '../settings/Fields'
 import { Note, SettingsCard } from '../settings/Shell'
 import { AGENT_DEFAULT_CHOICE as DEFAULT, agentModelChoices, type AgentModelSettings } from '@orbit/api/agent'
-import { useAgentModel, useSaveAgentModel } from '../../hooks/agent'
+import { useAgentModel, useSaveAgentModel, useSaveHeartbeatModel } from '../../hooks/agent'
 import { useOrbit } from '../../orbit-context'
 import { errorMessage } from '../../session-context'
 import { Button, Text } from '../../ui'
@@ -31,7 +31,27 @@ function DefaultModel() {
     )
   }
   // Remount on save so the fields show what the server stored.
-  return <ModelCard key={`${model.data.model}/${model.data.thinking}`} settings={model.data} />
+  return (
+    <>
+      <ModelCard key={`${model.data.model}/${model.data.thinking}`} settings={model.data} />
+      <HeartbeatModelCard settings={model.data} />
+    </>
+  )
+}
+
+/** The web's Heartbeat check model: the model of the heartbeat's first check, for agents on ChatGPT. Saved on change. */
+function HeartbeatModelCard({ settings }: { settings: AgentModelSettings }) {
+  const save = useSaveHeartbeatModel()
+  const options = [{ value: DEFAULT, label: 'Cheapest (automatic)' }, ...(settings.available?.models ?? []).map((option) => ({ value: option.id, label: option.name }))]
+  if (settings.heartbeat_model && !options.some((option) => option.value === settings.heartbeat_model)) options.push({ value: settings.heartbeat_model, label: settings.heartbeat_model })
+  return (
+    <SettingsCard title="Heartbeat check model" description="Each heartbeat first asks this model, with no tools, whether there is anything to do; only then does the agent run on its own model. For agents on the person's ChatGPT. Agents that the workspace pays for always check with Claude Haiku 5.5. Automatic picks the cheapest ChatGPT model.">
+      <View className="gap-3">
+        <SelectField label="Model" value={settings.heartbeat_model ?? DEFAULT} options={options} onChange={(value) => save.mutate(value === DEFAULT ? null : value)} />
+        {save.isError ? <Note error>{errorMessage(save.error)}</Note> : null}
+      </View>
+    </SettingsCard>
+  )
 }
 
 function ModelCard({ settings }: { settings: AgentModelSettings }) {

@@ -12,6 +12,7 @@ import {
   listScripts,
   scheduleMessage,
   setHeartbeat,
+  setHeartbeatDefault,
   testRoutine,
   updateRoutine,
   updateScheduled,
@@ -45,6 +46,14 @@ export function useCancelFollowup(workspaceId: string) {
 /** The person's heartbeat with each agent that may wake up for them. */
 export function useHeartbeats(workspaceId: string, enabled = true) {
   return useQuery({ queryKey: heartbeatsKey(workspaceId), queryFn: () => listHeartbeats(apiClient, workspaceId), enabled, refetchInterval: 60_000 })
+}
+
+export function useSetHeartbeatDefault(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ agentUserId, enabled }: { agentUserId: string; enabled: boolean }) => setHeartbeatDefault(apiClient, workspaceId, agentUserId, enabled),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) }),
+  })
 }
 
 export function useSetHeartbeat(workspaceId: string) {

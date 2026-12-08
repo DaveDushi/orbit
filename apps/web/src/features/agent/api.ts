@@ -8,6 +8,7 @@ import {
   readAgentModel,
   readTeamInstructions,
   saveAgentModel,
+  saveHeartbeatModel,
   saveTeamInstructions,
   readAgentStatus,
   startChatgptLogin,
@@ -107,6 +108,14 @@ const modelKey = ['agent', 'model'] as const
 /** Agentic → Agents, the Default model card: the installation's model and thinking level. Installation admins only. */
 export function useAgentModel() {
   return useQuery({ queryKey: modelKey, queryFn: () => readAgentModel(apiClient) })
+}
+
+export function useSaveHeartbeatModel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (model: string | null) => saveHeartbeatModel(apiClient, model),
+    onSuccess: (saved) => queryClient.setQueryData(modelKey, saved),
+  })
 }
 
 export function useSaveAgentModel() {
