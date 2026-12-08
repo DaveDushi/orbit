@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 86da3f2, Merge branch 'donna-code-sandbox': Code sandbox switch for the default agent (1 migration(s): 20261208073515_agent_default_sandbox)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T075508Z-444810`, log `/root/ops/deploy/runs/20261208T075508Z-86da3f2/deploy.log`. `main` f81b3c1 → 86da3f2 (22 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 3 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:86da3f2` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 39 ms (expected 1), schema now 20261208073515|155
+Switch: snapshot `01a254aa-3f98-7b1a-840f-4f51a7021e14` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-86da3f2.sqlite`; schema 20261207132343|154 → 20261208073515|155; sidecar code swapped (old: `/opt/orbit-agent.before-86da3f2`); down **23s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208073515|155, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 144s; 3 image+smoke+sidecar dir 261s; 2+3 wall time (parallel) 261s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 26s; 7 smoke 6s; total 296s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback f81b3c1
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261208073515_agent_default_sandbox.sqlite.sql newest first; install the f81b3c1 binary and its proxy copy; /opt/orbit-agent.before-86da3f2 back; start; vm-health.conf.before-86da3f2 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-f81b3c1 /usr/local/bin/orbit
+# Only for a data problem (work after 07:59 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-86da3f2.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: f81b3c1, Merge branch 'agentic-workspace-layout': collapsible Agentic → Workspace tab, instruction preview and editor (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T073759Z-434868`, log `/root/ops/deploy/runs/20261208T073759Z-f81b3c1/deploy.log`. `main` 63e1134 → f81b3c1 (19 files; areas: docs mobile packages web).
