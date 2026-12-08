@@ -1,0 +1,2 @@
+# Test fixtures, not secrets: the sidecar secret of the scheduled package's tests (0123456789abcdef…-test).
+1a7a2dd3bdf48b467f287f47b92f389a6f098b34:server/internal/scheduled/fork_routine_push_test.go:generic-api-key:38
