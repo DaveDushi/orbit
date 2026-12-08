@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { Agent, isQuiet, rolesText, wakeText } from "../src/agent.ts";
+import { membersView } from "../src/tools.ts";
 import { parseTriage, stripItemTags, triageModel } from "../src/triage.ts";
 import { egressQuestion } from "../src/agent-sandbox.ts";
 import { actionText } from "../src/ui.ts";
@@ -1755,13 +1756,18 @@ test("the heartbeat's check: strict JSON only, and the cheap model for each paye
 
 test("roles: each agent knows whether it is the personal PA or the Team PA, the fallback rule, and when to hand over", () => {
 	const nora = { user_id: "0199c3a0-0000-7000-8000-0000000000aa", name: "Nora" };
-	assert.equal(rolesText(null, null, "Donna"), null);
-	const donna = rolesText(nora, null, "Donna") ?? "";
+	// Without a Team PA: who is the default agent, and that other agents are separate and can be asked.
+	const alone = rolesText(null, nora.user_id, "Donna", "Nora");
+	assert.match(alone, /You are Nora, a custom agent of this workspace\. Donna is the default agent/);
+	assert.match(alone, /Donna and every other agent is a separate agent with its own account and memory, never you/);
+	assert.match(alone, /send_direct_message \(or tools\.handover with to\)/);
+	assert.match(rolesText(null, null, "Donna"), /You are Donna, the default agent/);
+	const donna = rolesText(nora, null, "Donna");
 	assert.match(donna, /Donna is each person's personal PA/);
 	assert.match(donna, /nobody gets two and nobody gets none/);
 	assert.match(donna, /You are Donna, the personal PA\. When a job belongs to the team .* hand it over to Nora with tools\.handover/);
-	assert.match(rolesText(nora, nora.user_id, "Donna") ?? "", /You are Nora, the Team PA\. When a job is one person's own matter .* hand it over to Donna/);
-	assert.match(rolesText(nora, "0199c3a0-0000-7000-8000-0000000000bb", "Donna") ?? "", /You are neither PA/);
+	assert.match(rolesText(nora, nora.user_id, "Donna"), /You are Nora, the Team PA\. When a job is one person's own matter .* hand it over to Donna/);
+	assert.match(rolesText(nora, "0199c3a0-0000-7000-8000-0000000000bb", "Donna", "Muse"), /You are Muse, neither PA/);
 	assert.match(donna, /never nudge twice about the same item/);
 });
 
@@ -1795,4 +1801,27 @@ test("a team beat checks first, then posts once in the team channel and logs the
 test("item tags are for the check only and never reach a posted answer", () => {
 	assert.equal(stripItemTags("- [task:0199c3a0-0000-7000-8000-0000000000c9] OPS-1 Fix [thread:0199c3a0-0000-7000-8000-0000000000c8] it"), "- OPS-1 Fix it");
 	assert.equal(stripItemTags("[task:abc] stays"), "[task:abc] stays");
+});
+
+test("list_members marks the agents: Donna is in the list, kinds and roles are shown, the run's own agent is not", () => {
+	const donna = "0199c3a0-0000-7000-8000-0000000000d0";
+	const nora = "0199c3a0-0000-7000-8000-0000000000aa";
+	const cody = "0199c3a0-0000-7000-8000-0000000000cc";
+	const ann = "0199c3a0-0000-7000-8000-0000000000a1";
+	const everyone = [{ id: ann, name: "Ann" }, { id: nora, name: "Nora" }, { id: cody, name: "Cody" }];
+	const agents = [
+		{ user_id: donna, name: "Donna", kind: "internal" as const, role: "personal_pa" as const, can_ask: true },
+		{ user_id: nora, name: "Nora", kind: "internal" as const, role: "team_pa" as const, can_ask: true },
+		{ user_id: cody, name: "Cody", kind: "external" as const, role: null, can_ask: false },
+	];
+	// Nora's run: Donna is added, Nora is left out.
+	assert.deepEqual(membersView(everyone, agents, nora), [
+		{ id: ann, name: "Ann", type: "person" },
+		{ id: cody, name: "Cody", type: "external agent", can_ask: false },
+		{ id: donna, name: "Donna", type: "Orbit agent", role: "personal PA (the default agent)", can_ask: true },
+	]);
+	// Donna's run: Nora is the Team PA, Donna is not listed.
+	const forDonna = membersView([...everyone, { id: donna, name: "Donna" }], agents, donna);
+	assert.deepEqual(forDonna.map((member) => member.name), ["Ann", "Nora", "Cody"]);
+	assert.equal(forDonna[1].role, "Team PA");
 });

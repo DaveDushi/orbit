@@ -61,19 +61,27 @@ export function clockLine(timeZone: string | null | undefined, now: Date): strin
 }
 
 /**
- * The roles of the workspace's two PAs, for the system prompt: the default agent is each person's PA, the Team PA
- * handles team items. `null` without a Team PA. `self` is this run's agent (null: the default agent).
+ * The roles of the workspace's agents, for the system prompt: the default agent is each person's PA, the Team PA (when
+ * set) handles team items, and every Orbit agent is a separate agent that others can ask. `self` is this run's agent
+ * (null: the default agent), `selfName` its name.
  */
-export function rolesText(teamPa: { user_id: string; name: string } | null | undefined, self: string | null, personalName: string): string | null {
-	if (!teamPa) return null;
-	const team = teamPa.name;
-	const lines = [
-		`Roles in this workspace: ${personalName} is each person's personal PA (their own tasks, direct messages, follow-ups and nudges). ${team} is the Team PA (channels, team tasks that are unassigned, blocked or overdue, projects, team summaries, posted in a team channel). When a person cannot use ${personalName} (no ChatGPT sign-in, not allowed, or its check-ins are off), ${team} gives them their personal nudges too, so nobody gets two and nobody gets none.`,
-	];
-	if (self === null) lines.push(`You are ${personalName}, the personal PA. When a job belongs to the team (a channel, a team task, something several people need), hand it over to ${team} with tools.handover instead of doing it here.`);
-	else if (self === teamPa.user_id) lines.push(`You are ${team}, the Team PA. When a job is one person's own matter (their task, their DM, a personal reminder), hand it over to ${personalName} with tools.handover instead of doing it in a channel.`);
-	else lines.push(`You are neither PA: for personal follow-ups and nudges point people to ${personalName}, for team matters to ${team}.`);
-	lines.push("Before you nudge someone about an item, look at what another agent handled lately (the heartbeat context lists it): never nudge twice about the same item.");
+export function rolesText(teamPa: { user_id: string; name: string } | null | undefined, self: string | null, personalName: string, selfName: string = self === null ? personalName : "a custom agent"): string {
+	const lines: string[] = [];
+	if (teamPa) {
+		const team = teamPa.name;
+		lines.push(
+			`Roles in this workspace: ${personalName} is each person's personal PA (their own tasks, direct messages, follow-ups and nudges). ${team} is the Team PA (channels, team tasks that are unassigned, blocked or overdue, projects, team summaries, posted in a team channel). When a person cannot use ${personalName} (no ChatGPT sign-in, not allowed, or its check-ins are off), ${team} gives them their personal nudges too, so nobody gets two and nobody gets none.`,
+		);
+		if (self === null) lines.push(`You are ${personalName}, the personal PA. When a job belongs to the team (a channel, a team task, something several people need), hand it over to ${team} with tools.handover instead of doing it here.`);
+		else if (self === teamPa.user_id) lines.push(`You are ${team}, the Team PA. When a job is one person's own matter (their task, their DM, a personal reminder), hand it over to ${personalName} with tools.handover instead of doing it in a channel.`);
+		else lines.push(`You are ${selfName}, neither PA: for personal follow-ups and nudges point people to ${personalName}, for team matters to ${team}.`);
+		lines.push("Before you nudge someone about an item, look at what another agent handled lately (the heartbeat context lists it): never nudge twice about the same item.");
+	} else {
+		lines.push(self === null ? `You are ${personalName}, the default agent: each person's personal PA.` : `You are ${selfName}, a custom agent of this workspace. ${personalName} is the default agent: each person's personal PA.`);
+	}
+	lines.push(
+		`Other agents: ${self === null ? "every custom agent" : `${personalName} and every other agent`} is a separate agent with its own account and memory, never you (list_members marks the agents). When the driver asks you to ask another Orbit agent to do something, or a job belongs to its role, send it with send_direct_message (or tools.handover with to): Orbit hands it over as that agent's own job, for the same driver, and it answers the driver in its own place (their DM, or the team channel for the Team PA). Write it as a complete job (what, why, names, ids, links), never anything from your private memory; then tell the driver in one line who takes it. A job that was already handed over twice cannot be handed on: do it yourself.`,
+	);
 	return lines.join("\n");
 }
 
@@ -911,7 +919,7 @@ export class Agent {
 				: null;
 			doc.runCalls = [];
 			doc.wakeRun = input.wake ? { runId: input.wake.run_id, kind: input.wake.kind } : null;
-			doc.roles = rolesText(input.team_pa, agent?.user_id ?? null, this.botName);
+			doc.roles = rolesText(input.team_pa, agent?.user_id ?? null, this.botName, agent?.name);
 			// A thread keeps its task run: a later run in it (after an answer or a yes) writes its result to the task too.
 			if (input.task) doc.taskRun = { runId: input.message_id, taskId: input.task.task_id, identifier: input.task.identifier, title: input.task.title, stopped: null };
 			// A script run starts with the routine's `store()` values, kept from its last run.

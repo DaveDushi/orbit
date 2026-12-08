@@ -227,9 +227,10 @@ func (h *Routes) proactiveCall(c *httpx.Ctx, driver *agent.Driver, tool string, 
 	case "handover":
 		var input Handover
 		if !args(raw, &input, "title", "note") {
-			return true, refused(c, "Give title, note and item only.")
+			return true, refused(c, "Give to, title, note and item only.")
 		}
-		record, err := h.store.HandOver(ctx, workspaceID, userID, driver.Agent, input, at)
+		record, err := h.store.HandOver(ctx, workspaceID, userID, driver.Agent, body.ConversationID, body.RootMessageID,
+			input, at)
 		if err != nil {
 			return true, refusal(c, err)
 		}

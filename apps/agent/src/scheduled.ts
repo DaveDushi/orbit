@@ -429,13 +429,14 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 	const handover = defineTool({
 		name: "handover",
 		description:
-			"Hand a job over to the other PA of this workspace (the personal PA ↔ the Team PA, see Roles): it takes it as its own follow-up at once, for the driver, in its own place (the personal PA in the driver's DM, the Team PA in the team channel). Use it when the job belongs to the other's role; then tell the driver in one line who takes it. No approval.",
+			"Hand a job over to another Orbit agent of this workspace: it takes it as its own follow-up at once, for the driver, with its own memory, in its own place (the driver's DM with it; the Team PA in the team channel). to names the agent (list_members marks the agents); without to, the other PA (the personal PA ↔ the Team PA, see Roles). Use it when the driver asks you to get another agent to do something, or the job belongs to the other's role; then tell the driver in one line who takes it. A job already handed over twice cannot be handed on. No approval.",
 		parameters: Type.Object({
+			to: Type.Optional(Type.String({ description: "The agent: name, @name or user id. Default: the other PA" })),
 			title: Type.String({ minLength: 1, maxLength: 80, description: "Short, e.g. Deploy checklist" }),
 			note: Type.String({ minLength: 1, maxLength: 3500, description: "What to do and why, complete on its own, with the names, ids and links needed" }),
 			item: Type.Optional(Type.String({ description: "The task or thread it is about: task:<id> or thread:<root message id>" })),
 		}),
-		execute: (args, api, context) => create("handover", { title: args.title, note: args.note, item: args.item }, (followup) => ({ ...followupView(followup), taken_by: followup.agent_name }))(api, context),
+		execute: (args, api, context) => create("handover", { to: args.to, title: args.title, note: args.note, item: args.item }, (followup) => ({ ...followupView(followup), taken_by: followup.agent_name }))(api, context),
 	});
 
 	return [scheduleRoutine, listRoutines, remindMe, sendLater, listScripts, saveScript, testRoutine, approveRoutineScript, setRoutineScript, updateRoutine, repairRoutineScript, setFollowup, listFollowups, updateFollowup, setHeartbeat, handover];

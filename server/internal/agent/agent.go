@@ -95,6 +95,8 @@ type Service struct {
 	skillSources SkillSources
 	// sandboxKeysValue is the broker key's derived keys; nil: agent sandboxes are off.
 	sandboxKeysValue *SandboxKeys
+	// handOver turns a message to another Orbit agent into a handover (package scheduled); nil: refused.
+	handOver HandOverFunc
 }
 
 // Options are the parts of a Service.

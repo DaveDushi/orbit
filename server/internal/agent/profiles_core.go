@@ -210,7 +210,7 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return nil, true
 	case n == 2 && is(0, "agent-tools") && is(1, "shopify-image") && method == http.MethodPost:
 		return []string{"drive_image_to_shopify"}, true
-	case n >= 2 && is(0, "agent-tools") && is(1, "skills") && get:
+	case n >= 2 && is(0, "agent-tools") && is(1, "skills") && get, n == 2 && is(0, "agent-tools") && is(1, "agents") && get:
 		return nil, true
 	case n == 2 && is(0, "agent-tools") && is(1, "scheduled") && method == http.MethodPost:
 		return scheduledRouteTools, true

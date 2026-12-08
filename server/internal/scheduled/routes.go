@@ -34,6 +34,8 @@ type Routes struct {
 // Register adds the routes.
 func Register(r *httpx.Router, auth *session.Authenticator, store *Store, runner *Runner, agentService *agent.Service) {
 	h := &Routes{store: store, runner: runner, agent: agentService, auth: auth}
+	// An agent's message to another Orbit agent is a handover (agent/direct_messages.go).
+	agentService.SetHandOver(store.HandOverMessage)
 	base := "/api/v1/workspaces/{workspace_id}"
 	r.HandleUndocumented("GET "+base+"/routines", h.listRoutines)
 	r.HandleUndocumented("POST "+base+"/routines", h.createRoutine)

@@ -135,7 +135,8 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 		}
 
 		// Who David may message: members, and agents he may use that take DMs; never guests, suspended accounts,
-		// people who blocked him, outsiders, himself or an agent that runs in Orbit.
+		// people who blocked him, outsiders or himself. An agent that runs in Orbit gets a handover (package scheduled,
+		// agents_ask_test.go); without that hook it is refused.
 		refused(token, root, "Gus", "guest")
 		refused(token, root, "Sue", "suspended")
 		refused(token, root, "Bea", "does not take messages")
@@ -144,7 +145,7 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 		refused(token, root, "@David", "driver")
 		refused(token, root, guest.String(), "guest")
 		refused(token, root, "Quiet", "does not take direct messages")
-		refused(token, root, "Ivy", "mention @Ivy")
+		refused(token, root, "Ivy", "handovers are off")
 		// Cody's card lists only David: for Bob, Cody does not exist.
 		refused(bobSession, bobRoot, "Cody", "No member")
 		// A session cannot use another driver's thread.

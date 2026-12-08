@@ -9,9 +9,13 @@ package agent
 //
 // Rules: the target is a member of the workspace, never a guest, a suspended or deleted account, or the agent
 // itself; the target has not blocked the driver. An agent target must be one the driver may use (its card's "Who can
-// use this agent"), and an external one that takes DMs. Agents that run in Orbit itself are refused for now: their run
-// in the shared DM would read the driver's private memory. The driver approves each message (ask_all), or an "Always
+// use this agent"), and an external one that takes DMs. The driver approves each message (ask_all), or an "Always
 // allow" rule or risky_only lets it run; every sent message is audited.
+//
+// A message to an agent that runs in Orbit (the default agent or an internal custom agent) is not a DM: a run of it in
+// the shared DM would read the driver's private memory. It becomes a handover (HandOverFunc, scheduled.HandOver):
+// the receiver takes the text as its own job at once, for the same driver, with its own memory, and answers in its own
+// place. Like the handover tool, it asks no approval; the handover's depth and rate caps stop loops.
 
 import (
 	"context"
@@ -48,6 +52,7 @@ const refusedRelay = "relay"
 func init() {
 	extraRoutes = append(extraRoutes, func(r *httpx.Router, s *Service) {
 		r.HandleUndocumented("POST /api/v1/workspaces/{workspace_id}/agent-tools/message", s.directMessageCall)
+		r.HandleUndocumented("GET /api/v1/workspaces/{workspace_id}/agent-tools/agents", s.agentsCall)
 	})
 }
 
@@ -79,6 +84,18 @@ type messageTarget struct {
 	name   string
 	// agent: "" for a person, else the agent profile's kind (external or internal).
 	agent string
+}
+
+// HandOverFunc hands text over to receiver, an Orbit agent, for driver; sender is the session's custom agent (nil:
+// the default agent) in its running thread conversation/root. refusal is the text the model reads when refused.
+type HandOverFunc func(ctx context.Context, workspaceID, driver id.ID, sender *id.ID, receiver id.ID, text,
+	conversation string, root *string) (result map[string]any, refusal string, err error)
+
+// SetHandOver sets how a message to another Orbit agent becomes a handover.
+func (s *Service) SetHandOver(handOver HandOverFunc) {
+	if s != nil {
+		s.handOver = handOver
+	}
 }
 
 // errTarget is a refusal the model reads.
@@ -143,7 +160,7 @@ func resolveTarget(ctx context.Context, q db.Querier, workspaceID, driver, sende
 	case target.userID == driver:
 		return nil, &errTarget{"That is the driver: answer them here."}
 	case target.userID == sender:
-		return nil, &errTarget{"That is you."}
+		return nil, &errTarget{"That is you: do it yourself."}
 	case match.role == "guest":
 		return nil, &errTarget{target.name + " is a guest: agents never message guests."}
 	case match.suspended.Valid || match.gone.Valid:
@@ -158,16 +175,16 @@ func resolveTarget(ctx context.Context, q db.Querier, workspaceID, driver, sende
 		return nil, &errTarget{target.name + " does not take messages from the driver."}
 	}
 	if target.agent == "" {
-		// A bot user of the default agent (another workspace's Donna is the same user) or of a webhook bot.
+		// The default agent's bot user (one user in every workspace) is an Orbit agent; the sender is not it here.
 		var bot db.Flag
 		if err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_bot WHERE user_id = $1)",
 			target.userID).Scan(&bot); err != nil {
 			return nil, err
 		}
-		if bot {
-			return nil, &errTarget{"That is you."}
+		if !bot {
+			return target, nil
 		}
-		return target, nil
+		target.agent = "internal"
 	}
 	// An agent: the driver must be on its card's list; an unusable agent is like an unknown member.
 	may, err := MayUse(ctx, q, target.userID, driver)
@@ -178,8 +195,8 @@ func resolveTarget(ctx context.Context, q db.Querier, workspaceID, driver, sende
 		return nil, &errTarget{fmt.Sprintf("No member of this workspace is named %q.", wanted)}
 	}
 	if target.agent != "external" {
-		return nil, &errTarget{target.name + " is an Orbit agent: ask the driver to mention @" + target.name +
-			" in this thread instead."}
+		// An Orbit agent: a handover (directMessageCall).
+		return target, nil
 	}
 	dms, err := externalDmsAllowed(ctx, q, target.userID)
 	if err != nil {
@@ -266,6 +283,9 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 	}
 	if err != nil {
 		return unavailable(err)
+	}
+	if target.agent != "" && target.agent != "external" {
+		return s.handOverMessage(c, driver, target, text, body)
 	}
 	what := "person"
 	if target.agent != "" {
@@ -367,6 +387,106 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 	return c.OK(map[string]any{"status": "ok", "result": map[string]any{"sent_to": target.name,
 		"target_user_id": target.userID, "kind": what, "conversation_id": dm, "message_id": message.ID,
 		"relay": true}})
+}
+
+// handOverMessage hands a message to an Orbit agent over as its own job (HandOverFunc).
+func (s *Service) handOverMessage(c *httpx.Ctx, driver *Driver, target *messageTarget, text string,
+	body directMessageBody) error {
+	if s.handOver == nil {
+		return refusedJSON(c, target.name+" is an Orbit agent, and handovers are off on this server. Nothing was sent.")
+	}
+	if scope := agentctx.Of(c.Context()); scope != nil && scope.DryRun {
+		return c.OK(map[string]any{"status": "dry_run", "action": "Hand a job over to " + target.name + ": " + text})
+	}
+	result, refusal, err := s.handOver(c.Context(), driver.WorkspaceID, driver.UserID, driver.Agent, target.userID,
+		text, body.ConversationID, body.RootMessageID)
+	if err != nil {
+		return unavailable(err)
+	}
+	if refusal != "" {
+		return refusedJSON(c, "Orbit did not hand this over to "+target.name+": "+refusal+" Nothing was sent.")
+	}
+	result["kind"] = "handover"
+	return c.OK(map[string]any{"status": "ok", "result": result})
+}
+
+// workspaceAgent is an agent of the workspace as list_members shows it.
+type workspaceAgent struct {
+	UserID string `json:"user_id"`
+	Name   string `json:"name"`
+	// Kind: internal (runs in Orbit) or external (runs elsewhere, connected by API).
+	Kind string `json:"kind"`
+	// Role: personal_pa (the default agent), team_pa, or nil.
+	Role *string `json:"role"`
+	// CanAsk: send_direct_message reaches it for this driver (a handover for an internal one).
+	CanAsk bool `json:"can_ask"`
+}
+
+// agentsCall lists the workspace's agents for the driver's run (list_members marks them): the default agent and every
+// live custom agent, with kind, role and whether the driver's agent can ask it.
+func (s *Service) agentsCall(c *httpx.Ctx) error {
+	driver, err := s.DriverOf(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.Context()
+	pool := s.db.Pool()
+	list := []workspaceAgent{}
+	personal, team := "personal_pa", "team_pa"
+	bot, err := BotUserID(ctx, pool)
+	if err != nil {
+		return unavailable(err)
+	}
+	if bot != nil {
+		name, err := displayName(ctx, pool, *bot)
+		if err != nil {
+			return unavailable(err)
+		}
+		list = append(list, workspaceAgent{UserID: bot.String(), Name: name, Kind: "internal", Role: &personal, CanAsk: true})
+	}
+	rows, err := pool.QueryContext(ctx, "SELECT p.user_id, u.display_name, p.kind, p.allow_dms, "+
+		"EXISTS (SELECT 1 FROM agent_team_pa t WHERE t.workspace_id = p.workspace_id AND t.agent_user_id = p.user_id) "+
+		"FROM agent_profiles p JOIN users u ON u.id = p.user_id WHERE p.workspace_id = $1 AND p.deleted_at IS NULL "+
+		"AND u.deleted_at IS NULL ORDER BY p.created_at LIMIT 200", driver.WorkspaceID)
+	if err != nil {
+		return unavailable(err)
+	}
+	type row struct {
+		agent  workspaceAgent
+		dms    db.Flag
+		teamPA db.Flag
+	}
+	var found []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.agent.UserID, &r.agent.Name, &r.agent.Kind, &r.dms, &r.teamPA); err != nil {
+			rows.Close()
+			return unavailable(err)
+		}
+		found = append(found, r)
+	}
+	if err := rows.Close(); err != nil {
+		return unavailable(err)
+	}
+	for _, r := range found {
+		agentID, err := id.Parse(r.agent.UserID)
+		if err != nil {
+			continue
+		}
+		may, err := MayUse(ctx, pool, agentID, driver.UserID)
+		if err != nil {
+			return unavailable(err)
+		}
+		if r.agent.Kind != "external" {
+			r.agent.Kind = "internal"
+		}
+		r.agent.CanAsk = may && (r.agent.Kind == "internal" || bool(r.dms))
+		if r.teamPA {
+			r.agent.Role = &team
+		}
+		list = append(list, r.agent)
+	}
+	return c.OK(map[string]any{"agents": list})
 }
 
 func displayName(ctx context.Context, q db.Querier, user id.ID) (string, error) {
