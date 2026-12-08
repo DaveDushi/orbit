@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
@@ -168,6 +170,24 @@ func TestTheSidecarAPI(t *testing.T) {
 			t.Fatalf("an agent token in a cookie: %d", response.StatusCode)
 		}
 
+		// The pushes of the bot's messages: the placeholder and its progress edits notify nobody, the answer once.
+		var pushed []chat.MessageRecord
+		var pushedMu sync.Mutex
+		defaultPush := chat.PushChatMessage
+		chat.PushChatMessage = func(_ *db.Database, message *chat.MessageRecord) {
+			if message.AuthorID == bot {
+				pushedMu.Lock()
+				pushed = append(pushed, *message)
+				pushedMu.Unlock()
+			}
+		}
+		t.Cleanup(func() { chat.PushChatMessage = defaultPush })
+		pushes := func() []chat.MessageRecord {
+			pushedMu.Lock()
+			defer pushedMu.Unlock()
+			return slices.Clone(pushed)
+		}
+
 		// The bot answers, then edits its answer with a card.
 		status, body = c.call("POST", "/api/internal/agent/messages", secret, map[string]any{"workspace_id": workspace,
 			"conversation_id": dm, "root_message_id": nil, "body": "Working on it", "nonce": "agent:" + messageID.String(),
@@ -176,6 +196,13 @@ func TestTheSidecarAPI(t *testing.T) {
 			t.Fatalf("post: %d %v", status, body)
 		}
 		answer := body["id"].(string)
+		if status, body = c.call("PATCH", "/api/internal/agent/messages/"+answer, secret, map[string]any{
+			"workspace_id": workspace, "body": "Working on it: step 2"}); status != 204 {
+			t.Fatalf("progress edit: %d %v", status, body)
+		}
+		if got := pushes(); len(got) != 0 {
+			t.Fatalf("the placeholder or a progress edit pushed: %+v", got)
+		}
 		card := []any{map[string]any{"type": "ui", "version": 1, "title": "Result", "spec": map[string]any{
 			"root": "card", "elements": map[string]any{"card": map[string]any{"type": "Card",
 				"props": map[string]any{"title": "Done"}, "children": []any{"text", "go"}},
@@ -185,6 +212,9 @@ func TestTheSidecarAPI(t *testing.T) {
 		if status, body = c.call("PATCH", "/api/internal/agent/messages/"+answer, secret, map[string]any{
 			"workspace_id": workspace, "body": "Done", "blocks": card, "notify": true}); status != 204 {
 			t.Fatalf("edit: %d %v", status, body)
+		}
+		if got := pushes(); len(got) != 1 || got[0].ID.String() != answer || got[0].Body != "Done" {
+			t.Fatalf("the answer's push: %+v", got)
 		}
 		var blocks string
 		if err := database.Pool().QueryRow("SELECT blocks FROM chat_messages WHERE id = $1", answer).Scan(&blocks); err != nil ||

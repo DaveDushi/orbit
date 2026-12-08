@@ -30,13 +30,17 @@ self.addEventListener('push', (event) => {
     // A push that is not JSON still shows a notification: browsers take the permission away after silent pushes.
   }
   const title = typeof notice.title === 'string' && notice.title ? notice.title : 'Orbit'
+  const tag = typeof notice.tag === 'string' && notice.tag ? notice.tag : undefined
   event.waitUntil(
     // A visible Orbit window got the same notice and plays Orbit's sound: the system's sound would be a second one.
     // A hidden or frozen one may play nothing, so the system's sound stays.
     self.clients.matchAll({ type: 'window' }).then((windows) =>
       self.registration.showNotification(title, {
         body: typeof notice.body === 'string' ? notice.body : '',
-        tag: typeof notice.tag === 'string' ? notice.tag : undefined,
+        tag,
+        // A notice replaces the one of the same conversation; without renotify it does so with no sound and no
+        // banner, so a second message (an agent's next answer) went unseen. renotify needs a tag.
+        renotify: tag !== undefined,
         data: { url: appPath(notice.url) },
         icon: noticeIcon(notice.icon),
         badge: '/icon-192.png',
