@@ -6,6 +6,10 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-08
+- Settings → Agentic → Agents for members: each agent you can use shows what it does, whether it can run for you now (Ready, Needs your ChatGPT sign-in with a Connect button, Paid by the workspace, Budget used up) and a Message button that opens your direct message with it. Owners and admins write the one-line description on the agent's card. The iPhone app gets this with its next update.
+- An agent that runs on your own ChatGPT now answers with a "Connect ChatGPT" link when you have not connected it; in a direct message, send your message again after you connect.
+
 ## 2026-12-07
 - Pictures in chat: open one and use the arrow keys (or Previous/Next, or a swipe) to go through all pictures of the conversation; the bar shows "3 / 12". The iPhone app gets this with its next update.
 - Settings → Agentic → You → Approvals: choose "Ask for everything" or "Ask only for risky actions" for what agents do for you. When an agent asks for a "yes", the question can offer "Always allow" for that kind of action; remove such rules on the same card. The risky actions listed there always ask.
@@ -52,6 +56,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - New access level **Manage** for Tasks and Docs (Settings → API tokens, and the consent page of a client): other deletes, project setup, and moving, trashing and locking docs. Tokens and connections you already have do not get it: make a new token or connect again. Deleting a task forever through them now needs **Manage** too, and still an owner or admin (moving it to the trash needs only Write). In the iPhone app, the level comes with its next update.
 - Fix: the buttons on an agent's internet access card work again, also on older cards, and a new **Allow all** button answers every site on the card at once. A plain "yes" typed in the chat also allows the one site that waits.
 - Agent tools: each connected service's tool list (Settings → Agentic → Workspace → Connected services) has a filter box and **Turn all on** / **Turn all off** buttons. With a filter, they change only the tools shown ("Turn on 5 shown"). Also in the iPhone app with its next update.
-
-## 2026-11-22
-- Projects can have their own icon: in Project settings → General, use **Upload icon** to pick a picture (PNG, JPEG or WebP, cropped to a square). It shows in place of the color dot in the sidebar, on tasks, in pickers, filters and the docs sidebar. **Remove** brings the color back. In the iPhone app, icons come with its next update.

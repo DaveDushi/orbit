@@ -75,6 +75,7 @@ describe('agent form → body', () => {
     expect(form.model).toBe('default')
     expect(customAgentInput(form)).toEqual({
       instructions: 'Draft posts',
+      summary: '',
       model: null,
       thinking: 'high',
       answer_level: 'normal',
@@ -109,7 +110,7 @@ describe('agent form → body', () => {
   test('the default agent sends its name only when it changed', () => {
     const main = { user_id: 'bot', name: 'Donna', avatar_url: null, instructions: '', model: 'gpt-x', thinking: null, answer_level: 'short', integration_ids: [], can_rename: false } as AgentProfiles['default_agent']
     const form = agentFormOf(null, main)
-    expect(defaultAgentInput(form, 'Donna')).toEqual({ instructions: '', model: 'gpt-x', thinking: null, answer_level: 'short', billing: 'personal', integration_ids: [] })
+    expect(defaultAgentInput(form, 'Donna')).toEqual({ instructions: '', summary: '', model: 'gpt-x', thinking: null, answer_level: 'short', billing: 'personal', integration_ids: [] })
     expect(defaultAgentInput({ ...form, name: ' Dana ' }, 'Donna').name).toBe('Dana')
   })
 

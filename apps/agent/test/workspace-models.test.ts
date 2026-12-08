@@ -43,6 +43,15 @@ test("a workspace agent runs without the driver's ChatGPT, and only with the wor
 	assert.match(blockedRun(input({ agent: { ...workspaceAgent, model_tokens_spent: true }, workspace_model: key }), "ann", "instruction", true, "https://o")?.error ?? "", /model tokens/);
 });
 
+test("without the driver's ChatGPT, a personal agent answers with a Connect link: send again in a DM, mention in a channel", () => {
+	const personal = { ...agent, billing: "personal" as const };
+	const dm = blockedRun(input({ agent: personal }), "ann", "instruction", false, "https://o")?.body ?? "";
+	assert.match(dm, /\[Connect ChatGPT\]\(https:\/\/o\/profile\/agentic\)/);
+	assert.match(dm, /send your message again/);
+	const channel = blockedRun(input({ agent: personal, conversation_kind: "public" }), "ann", "instruction", false, "https://o")?.body ?? "";
+	assert.match(channel, /mention me again/);
+});
+
 test("a workspace run takes the key's model on Anthropic", () => {
 	const chosen = workspaceRunModel({ provider: "anthropic", model: "claude-sonnet-5-5", budget_spent: false }, { thinking: "high" }, "normal");
 	assert.deepEqual(chosen.model, { provider: WORKSPACE_PROVIDER, modelId: "claude-sonnet-5-5" });

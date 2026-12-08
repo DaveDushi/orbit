@@ -405,11 +405,14 @@ export function blockedRun(input: PendingInput, driverId: string, kind: string, 
 		return null;
 	}
 	if (hasCredential) return null;
+	// In a DM nobody mentions the agent: the driver sends the message again.
+	const again = input.conversation_kind === "dm" ? "send your message again" : "mention me again";
+	const connect = `[Connect ChatGPT](${publicUrl}/profile/agentic)`;
 	return {
 		body:
 			kind === "answer"
-				? `<@${driverId}> I need your ChatGPT connection to continue. Connect it in [Agentic](${publicUrl}/profile/agentic), then mention me again.`
-				: `<@${driverId}> To use me, connect your ChatGPT account first: [Agentic](${publicUrl}/profile/agentic). Then mention me again.`,
+				? `<@${driverId}> I need your ChatGPT connection to continue: ${connect}. Then ${again}.`
+				: `<@${driverId}> I run on your own ChatGPT account. To use me, connect your ChatGPT account first: ${connect}. Then ${again}.`,
 		error: "Not run: its creator has no ChatGPT connection.",
 	};
 }

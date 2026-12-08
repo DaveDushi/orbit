@@ -49,6 +49,28 @@ func init() {
 // AnswerLevels is how much an agent thinks and writes, set on its card.
 var AnswerLevels = []string{"short", "normal", "thorough"}
 
+// MaxSummaryChars is the most characters of an agent's short description.
+const MaxSummaryChars = 140
+
+// CheckedSummary is an agent's short description ("what this agent does") as stored: one trimmed line, at most 140
+// characters. Empty: none.
+func CheckedSummary(raw string) (string, error) {
+	summary, err := checkedText(raw, MaxSummaryChars, "The short description may have at most 140 characters.",
+		"The short description must be one line without control characters.")
+	if err == nil && strings.ContainsAny(summary, "\n\t") {
+		err = errInvalid("The short description must be one line without control characters.")
+	}
+	return summary, err
+}
+
+// nullIfEmpty stores an empty text as NULL.
+func nullIfEmpty(text string) *string {
+	if text == "" {
+		return nil
+	}
+	return &text
+}
+
 // CheckedInstructions is a custom agent's instructions as stored: \n line breaks, trimmed, at most 8,000 characters.
 func CheckedInstructions(raw string) (string, error) {
 	return checkedText(raw, MaxProfileInstructionsChars, "Instructions may have at most 8,000 characters.",
@@ -143,6 +165,8 @@ type channelView struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
+	// viewerIn: the viewer is a member of it (a private channel's name is only for its members and managers).
+	viewerIn bool
 }
 
 // ExternalCard is an external agent's part of its card (Rust external::ExternalView, S8). The credential fields
@@ -170,6 +194,7 @@ type agentView struct {
 	Name              string        `json:"name"`
 	AvatarURL         *string       `json:"avatar_url"`
 	Instructions      string        `json:"instructions"`
+	Summary           string        `json:"summary"`
 	Tools             []string      `json:"tools"`
 	Model             *string       `json:"model"`
 	Thinking          *string       `json:"thinking"`
@@ -185,6 +210,8 @@ type agentView struct {
 	UpdatedAt         int64         `json:"updated_at"`
 	Kind              string        `json:"kind"`
 	External          *ExternalCard `json:"external,omitempty"`
+	// RunStatus: whether it can run for the viewer now (run_status.go); empty for an external agent.
+	RunStatus string `json:"run_status,omitempty"`
 }
 
 type defaultAgentView struct {
@@ -192,11 +219,13 @@ type defaultAgentView struct {
 	Name           string   `json:"name"`
 	AvatarURL      *string  `json:"avatar_url"`
 	Instructions   string   `json:"instructions"`
+	Summary        string   `json:"summary"`
 	Model          *string  `json:"model"`
 	Thinking       *string  `json:"thinking"`
 	AnswerLevel    string   `json:"answer_level"`
 	Billing        string   `json:"billing"`
 	IntegrationIDs []string `json:"integration_ids"`
+	RunStatus      string   `json:"run_status"`
 	// Sandbox: the Code sandbox switch in this workspace (sandbox_shell, off by default).
 	Sandbox   bool `json:"sandbox"`
 	CanRename bool `json:"can_rename"`
@@ -235,7 +264,7 @@ func (s *Service) agentViews(ctx context.Context, workspaceID, viewer id.ID, onl
 	pool := s.db.Pool()
 	query := "SELECT p.id, p.user_id, u.display_name, a.updated_at AS avatar_at, p.instructions, p.tools, " +
 		"p.model, p.thinking, p.answer_level, p.all_channels, p.created_at, p.updated_at, p.kind, " +
-		"p.selected_users_only, p.billing FROM agent_profiles p " +
+		"p.selected_users_only, p.billing, COALESCE(p.summary, '') AS summary FROM agent_profiles p " +
 		"JOIN users u ON u.id = p.user_id LEFT JOIN user_avatars a ON a.user_id = p.user_id " +
 		"WHERE p.deleted_at IS NULL AND p.workspace_id = $1"
 	args := []any{workspaceID}
@@ -259,7 +288,7 @@ func (s *Service) agentViews(ctx context.Context, workspaceID, viewer id.ID, onl
 		)
 		if err := rows.Scan(&view.ID, &view.UserID, &view.Name, &avatarAt, &view.Instructions, &tools, &model, &thinking,
 			&view.AnswerLevel, &allChannels, &view.CreatedAt, &view.UpdatedAt, &view.Kind, &selectedUsers,
-			&view.Billing); err != nil {
+			&view.Billing, &view.Summary); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -279,18 +308,21 @@ func (s *Service) agentViews(ctx context.Context, workspaceID, viewer id.ID, onl
 	}
 	for i := range views {
 		view := &views[i]
-		channelRows, err := pool.QueryContext(ctx, "SELECT c.id, c.name, c.kind FROM agent_profile_channels a "+
-			"JOIN chat_conversations c ON c.id = a.conversation_id WHERE a.agent_id = $1 ORDER BY c.name", view.ID)
+		channelRows, err := pool.QueryContext(ctx, "SELECT c.id, c.name, c.kind, EXISTS (SELECT 1 FROM chat_members m "+
+			"WHERE m.conversation_id = c.id AND m.user_id = $2) AS viewer_in FROM agent_profile_channels a "+
+			"JOIN chat_conversations c ON c.id = a.conversation_id WHERE a.agent_id = $1 ORDER BY c.name", view.ID, viewer)
 		if err != nil {
 			return nil, err
 		}
 		view.Channels = []channelView{}
 		for channelRows.Next() {
 			var channel channelView
-			if err := channelRows.Scan(&channel.ID, &channel.Name, &channel.Kind); err != nil {
+			var viewerIn db.Flag
+			if err := channelRows.Scan(&channel.ID, &channel.Name, &channel.Kind, &viewerIn); err != nil {
 				channelRows.Close()
 				return nil, err
 			}
+			channel.viewerIn = bool(viewerIn)
 			view.Channels = append(view.Channels, channel)
 		}
 		channelRows.Close()
@@ -621,11 +653,20 @@ func (s *Service) listAgents(c *httpx.Ctx) error {
 			}
 		}
 		agents = usable
-		// An external agent's credentials are for owners and admins only.
-		for _, agent := range agents {
+		for i := range agents {
+			agent := &agents[i]
+			// A private channel's name only for its members; the connected services' ids only with their names.
+			channels := []channelView{}
+			for _, channel := range agent.Channels {
+				if channel.Kind == "public" || channel.viewerIn {
+					channels = append(channels, channel)
+				}
+			}
+			agent.Channels, agent.IntegrationIDs = channels, []string{}
+			// An external agent's credentials and project list are for owners and admins only.
 			if external := agent.External; external != nil {
 				empty := json.RawMessage("[]")
-				external.Tokens, external.Connections, external.Deliveries = empty, empty, empty
+				external.Tokens, external.Connections, external.Deliveries, external.Projects = empty, empty, empty, empty
 				external.PushURL, external.PushFormat, external.PushState = nil, nil, nil
 			}
 		}
@@ -634,6 +675,24 @@ func (s *Service) listAgents(c *httpx.Ctx) error {
 	defaultAgent, err := s.defaultView(ctx, workspaceID, canRename)
 	if err != nil {
 		return unavailable(err)
+	}
+	if !canManage {
+		defaultAgent.IntegrationIDs = []string{}
+	}
+	payer, err := s.viewerPayer(ctx, workspaceID, actor.UserID)
+	if err != nil {
+		return unavailable(err)
+	}
+	defaultAgent.RunStatus = payer.status(defaultAgent.Billing, false)
+	for i := range agents {
+		if agents[i].Kind == "external" {
+			continue
+		}
+		spent, err := agentTokensSpent(ctx, s.db.Pool(), agents[i].UserID)
+		if err != nil {
+			return unavailable(err)
+		}
+		agents[i].RunStatus = payer.status(agents[i].Billing, spent)
 	}
 	integrations := []integrationOption{}
 	if canManage {
@@ -671,6 +730,7 @@ func (s *Service) listAgents(c *httpx.Ctx) error {
 type agentBody struct {
 	Name         *string             `json:"name"`
 	Instructions *string             `json:"instructions"`
+	Summary      *string             `json:"summary"`
 	Tools        *[]string           `json:"tools"`
 	Model        httpx.Patch[string] `json:"model"`
 	Thinking     httpx.Patch[string] `json:"thinking"`
@@ -723,6 +783,10 @@ func (s *Service) createAgent(c *httpx.Ctx) error {
 		return invalid(err.Error())
 	}
 	instructions, err := CheckedInstructions(deref(body.Instructions))
+	if err != nil {
+		return invalid(err.Error())
+	}
+	summary, err := CheckedSummary(deref(body.Summary))
 	if err != nil {
 		return invalid(err.Error())
 	}
@@ -799,10 +863,10 @@ func (s *Service) createAgent(c *httpx.Ctx) error {
 			return id.ID{}, err
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO agent_profiles (id, workspace_id, user_id, instructions, tools, "+
-			"model, thinking, all_channels, created_by, created_at, updated_at, answer_level, billing) "+
-			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12)", profileID, workspaceID, userID, instructions,
-			toolsJSON(tools), model.Value, thinking.Value, boolFlag(allChannels), actor.UserID, now,
-			answerLevel, billing); err != nil {
+			"model, thinking, all_channels, created_by, created_at, updated_at, answer_level, billing, summary) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13)", profileID, workspaceID, userID,
+			instructions, toolsJSON(tools), model.Value, thinking.Value, boolFlag(allChannels), actor.UserID, now,
+			answerLevel, billing, nullIfEmpty(summary)); err != nil {
 			return id.ID{}, err
 		}
 		agent := &LiveAgent{ProfileID: profileID, UserID: userID, AllChannels: allChannels}
@@ -859,7 +923,7 @@ func (s *Service) updateAgent(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	var name, instructions *string
+	var name, instructions, summary *string
 	if body.Name != nil {
 		checked, err := CheckedName(*body.Name)
 		if err != nil {
@@ -873,6 +937,13 @@ func (s *Service) updateAgent(c *httpx.Ctx) error {
 			return invalid(err.Error())
 		}
 		instructions = &checked
+	}
+	if body.Summary != nil {
+		checked, err := CheckedSummary(*body.Summary)
+		if err != nil {
+			return invalid(err.Error())
+		}
+		summary = &checked
 	}
 	var tools []string
 	if body.Tools != nil {
@@ -931,6 +1002,9 @@ func (s *Service) updateAgent(c *httpx.Ctx) error {
 		update := db.NewSqlBuilder("UPDATE agent_profiles SET updated_at = ").PushBind(now)
 		if instructions != nil {
 			update.Push(", instructions = ").PushBind(*instructions)
+		}
+		if summary != nil {
+			update.Push(", summary = ").PushBind(nullIfEmpty(*summary))
 		}
 		if body.Tools != nil {
 			update.Push(", tools = ").PushBind(toolsJSON(tools))
@@ -1201,9 +1275,9 @@ func (s *Service) defaultView(ctx context.Context, workspaceID id.ID, canRename 
 	view.AvatarURL = identity.AvatarURL(userID, nullInt(avatarAt))
 	var model, thinking sql.NullString
 	var sandbox int64
-	err = pool.QueryRowContext(ctx, "SELECT instructions, model, thinking, answer_level, billing, sandbox_shell "+
-		"FROM agent_default_profiles WHERE workspace_id = $1", workspaceID).Scan(&view.Instructions, &model, &thinking,
-		&view.AnswerLevel, &view.Billing, &sandbox)
+	err = pool.QueryRowContext(ctx, "SELECT instructions, model, thinking, answer_level, billing, sandbox_shell, "+
+		"COALESCE(summary, '') AS summary FROM agent_default_profiles WHERE workspace_id = $1", workspaceID).Scan(
+		&view.Instructions, &model, &thinking, &view.AnswerLevel, &view.Billing, &sandbox, &view.Summary)
 	view.Sandbox = sandbox == 1
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -1230,6 +1304,7 @@ type defaultBody struct {
 	// Installation admins only.
 	Name           *string             `json:"name"`
 	Instructions   *string             `json:"instructions"`
+	Summary        *string             `json:"summary"`
 	Model          httpx.Patch[string] `json:"model"`
 	Thinking       httpx.Patch[string] `json:"thinking"`
 	AnswerLevel    *string             `json:"answer_level"`
@@ -1251,7 +1326,7 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 	}
 	ctx := c.Context()
 	canRename, _ := s.identity.IsInstallationAdmin(ctx, actor.UserID)
-	var name, instructions *string
+	var name, instructions, summary *string
 	if body.Name != nil {
 		checked, err := CheckedName(*body.Name)
 		if err != nil {
@@ -1265,6 +1340,13 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 			return invalid(err.Error())
 		}
 		instructions = &checked
+	}
+	if body.Summary != nil {
+		checked, err := CheckedSummary(*body.Summary)
+		if err != nil {
+			return invalid(err.Error())
+		}
+		summary = &checked
 	}
 	answerLevel, err := checkedAnswerLevel(body.AnswerLevel)
 	if err != nil {
@@ -1326,6 +1408,9 @@ func (s *Service) updateDefault(c *httpx.Ctx) error {
 		update := db.NewSqlBuilder("UPDATE agent_default_profiles SET updated_at = ").PushBind(now)
 		if instructions != nil {
 			update.Push(", instructions = ").PushBind(*instructions)
+		}
+		if summary != nil {
+			update.Push(", summary = ").PushBind(nullIfEmpty(*summary))
 		}
 		if model.Set {
 			update.Push(", model = ").PushBind(model.Value)
