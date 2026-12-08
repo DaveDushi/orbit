@@ -64,7 +64,7 @@ type WorkspaceModel struct {
 }
 
 // ModelPrice is one model a workspace key may use, with Anthropic's list prices in US dollars per million tokens
-// (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-07; the same as pi-ai 1.7.0's catalog).
+// (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-08; the same as pi-ai 1.7.0's catalog).
 // CacheWrite is the 5-minute cache write. Above TierAbove prompt tokens (0: no tier) a call costs the Tier prices.
 type ModelPrice struct {
 	ID         string      `json:"id"`
@@ -83,6 +83,8 @@ var AnthropicModels = []ModelPrice{
 	{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", Input: 2, Output: 10, CacheRead: 0.10, CacheWrite: 2.5},
 	{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", Input: 0.10, Output: 0.50, CacheRead: 0.01, CacheWrite: 0.125,
 		TierAbove: 100_000, Tier: &[4]float64{0.50, 2.50, 0.05, 0.625}},
+	{ID: "claude-fable-5-2", Name: "Claude Fable 5.2", Input: 8, Output: 40, CacheRead: 0.20, CacheWrite: 10},
+	// Legacy since Fable 5.2; kept for keys that chose it.
 	{ID: "claude-fable-5-1", Name: "Claude Fable 5.1", Input: 10, Output: 50, CacheRead: 0.25, CacheWrite: 12.5},
 }
 
@@ -703,6 +705,13 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 				c.W.Header().Add(name, value)
 			}
 		}
+	}
+	// Anthropic's errors are JSON; another body (a gateway's HTML page) becomes one, so chat shows no raw page.
+	if response.StatusCode != http.StatusOK &&
+		!strings.HasPrefix(response.Header.Get("Content-Type"), "application/json") {
+		c.W.Header().Del("Content-Type")
+		return anthropicError(c, response.StatusCode, "api_error",
+			fmt.Sprintf("Anthropic answered %d without an error message. Try again in a moment.", response.StatusCode))
 	}
 	c.W.WriteHeader(response.StatusCode)
 	counter := &usageCounter{}

@@ -35,6 +35,8 @@ const testKey = "sk-ant-api03-secret-test-key-0123456789-WXYZ"
 type standIn struct {
 	mu    sync.Mutex
 	calls []*http.Request
+	// page: answer model calls with a gateway's HTML error page.
+	page bool
 }
 
 func (s *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +49,15 @@ func (s *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(`{"data":[]}`))
+		return
+	}
+	s.mu.Lock()
+	page := s.page
+	s.mu.Unlock()
+	if page {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, "<html><head><title>503 Service Unavailable</title></head><body>nginx</body></html>")
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -270,6 +281,18 @@ func TestWorkspaceAgents(t *testing.T) {
 		if upstream.Header.Get("X-Api-Key") != testKey || upstream.Header.Get("Authorization") != "" ||
 			upstream.URL.RawQuery != "beta=true" || upstream.Header.Get("Anthropic-Version") != "2023-06-01" {
 			t.Fatalf("upstream request: %v %q", upstream.Header, upstream.URL.RawQuery)
+		}
+		// A gateway's HTML page on Anthropic's side reaches the sidecar as Anthropic's JSON error, same status.
+		fake.mu.Lock()
+		fake.page = true
+		fake.mu.Unlock()
+		status, text = proxyCall(t, server, secret, writerSession)
+		fake.mu.Lock()
+		fake.page = false
+		fake.mu.Unlock()
+		if status != 503 || strings.Contains(text, "<html") || !strings.Contains(text, `"type":"api_error"`) ||
+			!strings.Contains(text, "Anthropic answered 503") {
+			t.Fatalf("HTML error page: %d %s", status, text)
 		}
 
 		// The use counts for the member and the agent (12 in, 7 out, 100 cache reads: 48 + 140 + 20 micro-dollars).

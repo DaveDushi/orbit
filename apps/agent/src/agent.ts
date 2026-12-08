@@ -1141,7 +1141,7 @@ export class Agent {
 	async #answer(conversation: Conversation, settled: SettledSubmissionRecord, state: ThreadState, steps: readonly string[], people: readonly Person[]): Promise<{ body: string; card: UiSpec | "invalid" | null }> {
 		const footer = steps.length ? `\n\n_${groupSteps(steps).join(" · ")}_` : "";
 		if (settled.status !== "done" || settled.type !== "input") {
-			const detail = `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`;
+			const detail = readableFailure(`${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`);
 			// A workspace agent's auth failure is the workspace key's (Orbit's proxy), not the driver's ChatGPT.
 			if (/oauth|auth|401|refresh|api key/i.test(detail) && state.driverId && !state.payer?.workspace) {
 				await this.#orbit.invalidateCredential(state.driverId).catch(() => undefined);
@@ -1164,6 +1164,14 @@ export class Agent {
 		const main = [waiting, answer].filter(Boolean).join("\n\n").trim();
 		return { body: `${main || "Done."}${footer}`, card };
 	}
+}
+
+/** A failure's text for chat: an HTML error page (a web server's, not the model's) becomes its title. */
+export function readableFailure(detail: string): string {
+	const start = detail.search(/<(?:!doctype|html)\b/i);
+	if (start < 0) return detail;
+	const title = /<title>([^<]*)<\/title>/i.exec(detail)?.[1]?.trim() || "an error page";
+	return `${detail.slice(0, start).trim()} ${title} from a web server, not from the model service`.trim();
 }
 
 /** A thread's model tokens so far (input and output of every model call, nested ones in tools included). */
