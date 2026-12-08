@@ -7,6 +7,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-08
+- Heartbeat work days: choose which days your agents check in (Settings → Agentic → You → Heartbeat → Work days, or tell the agent "I work Sunday to Thursday"). By default they follow your time zone: Sunday to Thursday in Israel and most Gulf states, Monday to Friday elsewhere. The iPhone app gets this with its next update.
 - Agents now work together: ask one agent to get another to do something ("Ask Donna to onboard you") and it hands the job over. The other agent does it with its own memory and answers you in your direct message with it. Agents also know which members are agents and who the personal PA and the Team PA are.
 - Personal PA and Team PA: owners and admins can pick a Team PA in Settings → Agentic → Workspace. It checks in on the whole team once or twice a workday in a team channel (unassigned, blocked and overdue team tasks, unanswered questions), while the default agent stays everyone's personal PA. You get your personal check-ins from one of them only, and they skip what the other one already handled.
 - Heartbeat is now on by default: agents you gave work in the last 14 days check in on you a few times a day in your working hours, with no setup. A cheap model looks first and the agent only acts or writes when something needs you, so most check-ins stay silent. Switch it off or change the hours in Settings → Agentic → You → Heartbeat (or say "stop checking in"); owners and admins can turn the default off per agent.

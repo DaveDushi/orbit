@@ -18,6 +18,8 @@ func registerProactive(r *httpx.Router, h *Routes) {
 	r.HandleUndocumented("GET "+base+"/agent-heartbeats", h.listHeartbeats)
 	r.HandleUndocumented("PUT "+base+"/agent-heartbeats/{agent_user_id}", h.setHeartbeat)
 	r.HandleUndocumented("PUT "+base+"/agent-heartbeat-defaults/{agent_user_id}", h.setHeartbeatDefault)
+	r.HandleUndocumented("GET "+base+"/agent-work-days", h.getWorkDays)
+	r.HandleUndocumented("PUT "+base+"/agent-work-days", h.setWorkDays)
 	r.HandleUndocumented("GET "+base+"/agent-team-pa", h.getTeamPA)
 	r.HandleUndocumented("PUT "+base+"/agent-team-pa", h.setTeamPA)
 	r.HandleUndocumented("PUT /api/internal/agent/wake-runs/{run_id}", h.finishWake)
@@ -123,6 +125,37 @@ func (h *Routes) recordTriage(c *httpx.Ctx) error {
 		return failure(err)
 	}
 	return c.NoContent()
+}
+
+func (h *Routes) getWorkDays(c *httpx.Ctx) error {
+	userID, workspaceID, err := h.caller(c)
+	if err != nil {
+		return err
+	}
+	record, err := h.store.GetWorkDays(c.Context(), workspaceID, userID)
+	if err != nil {
+		return failure(err)
+	}
+	return c.OK(record)
+}
+
+// setWorkDays: the person's work days ({"days": [0, 1, 2, 3, 4]}); {"days": null} goes back to their time zone's.
+func (h *Routes) setWorkDays(c *httpx.Ctx) error {
+	var body struct {
+		Days *[]int `json:"days"`
+	}
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	userID, workspaceID, err := h.caller(c)
+	if err != nil {
+		return err
+	}
+	record, err := h.store.SetWorkDays(c.Context(), workspaceID, userID, body.Days, now())
+	if err != nil {
+		return failure(err)
+	}
+	return c.OK(record)
 }
 
 func (h *Routes) getTeamPA(c *httpx.Ctx) error {
@@ -238,7 +271,7 @@ func (h *Routes) proactiveCall(c *httpx.Ctx, driver *agent.Driver, tool string, 
 	case "set_heartbeat":
 		var input HeartbeatChange
 		if !args(raw, &input) {
-			return true, refused(c, "Give enabled, every_hours, start_hour, end_hour, weekends and time_zone only.")
+			return true, refused(c, "Give enabled, every_hours, start_hour, end_hour, work_days and time_zone only.")
 		}
 		own, err := agentOf(ctx, h.store.db.Pool(), driver.Agent)
 		if err != nil {

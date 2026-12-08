@@ -78,8 +78,8 @@ export function followupView(followup: Json): Json {
 }
 
 export function heartbeatView(heartbeat: Json): Json {
-	const { enabled, every_hours, start_hour, end_hour, weekends, time_zone, beats_per_day, next_beat_at, last_outcome } = heartbeat;
-	return { enabled, every_hours, hours: `${start_hour}:00–${end_hour}:00`, days: weekends ? "every day" : "weekdays", time_zone, beats_per_day, next_beat_at: iso(next_beat_at), last_outcome, manage: "Settings → Agentic → You → Heartbeat" };
+	const { enabled, every_hours, start_hour, end_hour, work_days_text, time_zone, beats_per_day, next_beat_at, last_outcome } = heartbeat;
+	return { enabled, every_hours, hours: `${start_hour}:00–${end_hour}:00`, days: work_days_text, time_zone, beats_per_day, next_beat_at: iso(next_beat_at), last_outcome, manage: "Settings → Agentic → You → Heartbeat" };
 }
 
 /** Your open follow-up for the driver by id or title. */
@@ -414,13 +414,13 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 	const setHeartbeat = defineTool({
 		name: "set_heartbeat",
 		description:
-			"Switch your heartbeat with the driver on or off, or change it: you then wake up on your own every few hours in their working hours (their time zone, weekdays unless weekends: true), look at what changed for them, and write to them only when it is worth it. Use it when the driver asks (\"check in on me every morning\": every_hours 1, start_hour 9, end_hour 9). At most 12 beats a day. No approval; say what you set.",
+			"Switch your heartbeat with the driver on or off, or change it: you then wake up on your own every few hours in their working hours (their time zone, on their work days: Sun–Thu in Israel and most Gulf states, else Mon–Fri, unless they chose others), look at what changed for them, and write to them only when it is worth it. Use it when the driver asks (\"check in on me every morning\": every_hours 1, start_hour 9, end_hour 9). At most 12 beats a day. When they say which days they work (\"I work Sunday to Thursday\"), set work_days: it is theirs for every heartbeat. No approval; say what you set.",
 		parameters: Type.Object({
 			enabled: Type.Optional(Type.Boolean()),
 			every_hours: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
 			start_hour: Type.Optional(Type.Integer({ minimum: 0, maximum: 23, description: "First beat, hour of the day" })),
 			end_hour: Type.Optional(Type.Integer({ minimum: 0, maximum: 23, description: "Last possible beat, hour of the day" })),
-			weekends: Type.Optional(Type.Boolean()),
+			work_days: Type.Optional(Type.Array(Type.Integer({ minimum: 0, maximum: 6 }), { minItems: 1, maxItems: 7, description: "The driver's work days, 0 = Sunday … 6 = Saturday, e.g. [0, 1, 2, 3, 4] for Sunday to Thursday" })),
 			time_zone: timeZone,
 		}),
 		execute: (args, api, context) => create("set_heartbeat", { ...args }, heartbeatView)(api, context),

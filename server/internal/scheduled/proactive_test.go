@@ -401,9 +401,10 @@ func TestTheHeartbeatFollowsTheWorkingHoursInThePersonsZone(t *testing.T) {
 }
 
 func TestTheHeartbeatSchedule(t *testing.T) {
+	monFri, sunThu := []int{1, 2, 3, 4, 5}, []int{0, 1, 2, 3, 4}
 	cases := map[string]string{
-		scheduled.HeartbeatSchedule(3, 9, 15, false): "0 9-15/3 * * 1-5",
-		scheduled.HeartbeatSchedule(1, 9, 9, true):   "0 9 * * *",
+		scheduled.HeartbeatSchedule(3, 9, 15, monFri):                    "0 9-15/3 * * 1,2,3,4,5",
+		scheduled.HeartbeatSchedule(1, 9, 9, []int{0, 1, 2, 3, 4, 5, 6}): "0 9 * * 0,1,2,3,4,5,6",
 	}
 	for got, want := range cases {
 		if got != want {
@@ -411,7 +412,7 @@ func TestTheHeartbeatSchedule(t *testing.T) {
 		}
 	}
 	// 9, 12 and 15 o'clock in Berlin on a Monday, nothing on Saturday.
-	schedule, err := scheduled.ParseSchedule(scheduled.HeartbeatSchedule(3, 9, 16, false), "Europe/Berlin")
+	schedule, err := scheduled.ParseSchedule(scheduled.HeartbeatSchedule(3, 9, 16, monFri), "Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,6 +433,102 @@ func TestTheHeartbeatSchedule(t *testing.T) {
 	if hours[0] != 9 || hours[1] != 12 || hours[2] != 15 || hours[3] != 9 {
 		t.Fatalf("hours: %v", hours)
 	}
+	// Sun–Thu in Jerusalem: after Thursday evening the next beat is Sunday 9:00, never Friday or Saturday.
+	jerusalem, _ := time.LoadLocation("Asia/Jerusalem")
+	schedule, err = scheduled.ParseSchedule(scheduled.HeartbeatSchedule(3, 9, 15, sunThu), "Asia/Jerusalem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _ := schedule.NextAfter(time.Date(2026, 12, 10, 18, 0, 0, 0, jerusalem).UnixMilli()) // Thursday
+	if got := time.UnixMilli(next).In(jerusalem); got.Weekday() != time.Sunday || got.Hour() != 9 {
+		t.Fatalf("after Thursday in Jerusalem: %v", got)
+	}
+}
+
+func TestTheDefaultWorkDaysFollowTheTimeZone(t *testing.T) {
+	for zone, want := range map[string]string{
+		"Asia/Jerusalem": "Sun–Thu", "Asia/Riyadh": "Sun–Thu", "Asia/Kuwait": "Sun–Thu", "Asia/Qatar": "Sun–Thu",
+		"Asia/Bahrain": "Sun–Thu", "Asia/Muscat": "Sun–Thu", "Asia/Dubai": "Mon–Fri", "Europe/Berlin": "Mon–Fri",
+		"UTC": "Mon–Fri", "America/New_York": "Mon–Fri",
+	} {
+		if got := scheduled.DaysText(scheduled.DefaultWorkDays(zone)); got != want {
+			t.Fatalf("%s: %s, want %s", zone, got, want)
+		}
+	}
+	if got := scheduled.DaysText([]int{1, 3, 5}); got != "Mon, Wed, Fri" {
+		t.Fatalf("list: %s", got)
+	}
+}
+
+func TestAPersonsWorkDaysMoveTheirBeatsAndTheirChoiceWins(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_work_days_", func(t *testing.T, database *db.Database) {
+		f := newProactiveFixture(t, database)
+		ctx := context.Background()
+		if _, err := database.Pool().ExecContext(ctx, "UPDATE users SET timezone = 'Asia/Jerusalem' WHERE id = $1",
+			f.owner); err != nil {
+			t.Fatal(err)
+		}
+		status, days := call(t, f.server, "GET", f.ws+"/agent-work-days", f.ownerToken, nil)
+		if status != 200 || days["text"] != "Sun–Thu" || days["is_default"] != true {
+			t.Fatalf("default: %d %v", status, days)
+		}
+		// The heartbeat on: its next beat is a Sunday–Thursday morning in Jerusalem.
+		status, beat := call(t, f.server, "PUT", f.ws+"/agent-heartbeats/"+f.bot, f.ownerToken, map[string]any{"enabled": true})
+		if status != 200 || beat["work_days_text"] != "Sun–Thu" {
+			t.Fatalf("on: %d %v", status, beat)
+		}
+		jerusalem, _ := time.LoadLocation("Asia/Jerusalem")
+		weekday := func() time.Weekday {
+			var next int64
+			_ = database.Pool().QueryRowContext(ctx, "SELECT next_beat_at FROM agent_heartbeats WHERE user_id = $1", f.owner).Scan(&next)
+			return time.UnixMilli(next).In(jerusalem).Weekday()
+		}
+		if day := weekday(); day == time.Friday || day == time.Saturday {
+			t.Fatalf("beat on %v", day)
+		}
+		// A Sunday beat runs: the runner starts it on Sunday 9:00 in Jerusalem.
+		sunday := time.Date(2026, 12, 13, 9, 0, 0, 0, jerusalem).UnixMilli()
+		if _, err := database.Pool().ExecContext(ctx, "UPDATE agent_heartbeats SET next_beat_at = $1", sunday); err != nil {
+			t.Fatal(err)
+		}
+		f.setThread("idle")
+		if round, err := f.runner.RunDue(ctx, sunday); err != nil || round.WakesStarted != 1 {
+			t.Fatalf("sunday beat: %+v %v", round, err)
+		}
+		var next int64
+		_ = database.Pool().QueryRowContext(ctx, "SELECT next_beat_at FROM agent_heartbeats WHERE user_id = $1", f.owner).Scan(&next)
+		if got := time.UnixMilli(next).In(jerusalem); got.Weekday() != time.Sunday || got.Hour() != 12 {
+			t.Fatalf("after the Sunday 9:00 beat: %v", got)
+		}
+		// Their own choice wins: Monday, Wednesday, Friday only; the next beat moves at once.
+		status, days = call(t, f.server, "PUT", f.ws+"/agent-work-days", f.ownerToken, map[string]any{"days": []int{5, 1, 3, 3}})
+		if status != 200 || days["text"] != "Mon, Wed, Fri" || days["is_default"] != false {
+			t.Fatalf("choice: %d %v", status, days)
+		}
+		if day := weekday(); day != time.Monday && day != time.Wednesday && day != time.Friday {
+			t.Fatalf("beat after the choice on %v", day)
+		}
+		if status, _ := call(t, f.server, "PUT", f.ws+"/agent-work-days", f.ownerToken, map[string]any{"days": []int{}}); status != 422 {
+			t.Fatalf("no days: %d", status)
+		}
+		if status, _ := call(t, f.server, "PUT", f.ws+"/agent-work-days", f.ownerToken, map[string]any{"days": []int{7}}); status != 422 {
+			t.Fatalf("day 7: %d", status)
+		}
+		// The agent sets them in chat ("I work Sunday to Thursday"), and null goes back to the zone's default.
+		f.setThread("running")
+		if got := f.tool("set_heartbeat", map[string]any{"work_days": []int{0, 1, 2, 3, 4}}); got["status"] != "ok" ||
+			got["result"].(map[string]any)["work_days_text"] != "Sun–Thu" {
+			t.Fatalf("tool: %v", got)
+		}
+		if status, days = call(t, f.server, "PUT", f.ws+"/agent-work-days", f.ownerToken, map[string]any{"days": nil}); status != 200 ||
+			days["is_default"] != true {
+			t.Fatalf("reset: %d %v", status, days)
+		}
+		// An agent session may read them, not write them through the person's route.
+		if status, _ := call(t, f.server, "PUT", f.ws+"/agent-work-days", f.agentToken, map[string]any{"days": []int{1}}); status != 403 {
+			t.Fatalf("agent session wrote work days: %d", status)
+		}
+	})
 }
 
 func TestTheHeartbeatIsOnByDefaultForPeopleWhoUseTheAgent(t *testing.T) {

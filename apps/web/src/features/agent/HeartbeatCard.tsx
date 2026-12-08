@@ -1,10 +1,11 @@
 import { toast } from 'sonner'
-import { heartbeatTimes, heartbeatWhy, type AgentHeartbeat, type HeartbeatChange } from '@orbit/api/scheduled'
+import { DAY_NAMES, heartbeatTimes, heartbeatWhy, toggleDay, type AgentHeartbeat, type HeartbeatChange } from '@orbit/api/scheduled'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { InfoTip } from '@/components/common/InfoTip'
-import { useHeartbeats, useSetHeartbeat, useSetHeartbeatDefault } from '@/features/scheduled/api'
+import { Button } from '@/components/ui/button'
+import { useHeartbeats, useSaveWorkDays, useSetHeartbeat, useSetHeartbeatDefault, useWorkDays } from '@/features/scheduled/api'
 import { problemDetail } from '@/features/scheduled/problem'
 import { whenLabel } from '@/features/scheduled/times'
 import { useIsGuest } from '@/features/workspaces/permissions'
@@ -34,8 +35,9 @@ export function HeartbeatCard() {
   return (
     <SettingsCard
       title="Heartbeat"
-      description="An agent with its heartbeat on checks in on its own a few times a day in your working hours (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for your personal PA (the default agent, or the Team PA when the default agent cannot run for you) while you gave an agent work in the last 14 days; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines."
+      description="An agent with its heartbeat on checks in on its own a few times a day in your working hours, on your work days (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for your personal PA (the default agent, or the Team PA when the default agent cannot run for you) while you gave an agent work in the last 14 days; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines."
     >
+      <WorkDaysRow />
       <ul className="-mx-2 flex flex-col">
         {heartbeats.data.map((beat) => (
           <li key={beat.agent_user_id} data-slot="heartbeat" className="flex flex-col gap-2 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
@@ -57,10 +59,6 @@ export function HeartbeatCard() {
                 <HourSelect label="Every" suffix="h" value={beat.every_hours} options={EVERY} onChange={(every_hours) => change(beat, { every_hours })} />
                 <HourSelect label="From" suffix=":00" value={beat.start_hour} options={HOURS} onChange={(start_hour) => change(beat, { start_hour, end_hour: Math.max(start_hour, beat.end_hour) })} />
                 <HourSelect label="To" suffix=":00" value={beat.end_hour} options={HOURS.filter((hour) => hour >= beat.start_hour)} onChange={(end_hour) => change(beat, { end_hour })} />
-                <label className="flex items-center gap-2">
-                  <Switch checked={beat.weekends} onCheckedChange={(weekends) => change(beat, { weekends })} />
-                  Weekends
-                </label>
               </div>
             ) : null}
             {beat.can_set_default ? (
@@ -74,6 +72,37 @@ export function HeartbeatCard() {
         ))}
       </ul>
     </SettingsCard>
+  )
+}
+
+/** The person's work days: one toggle per day, and back to their time zone's default. */
+function WorkDaysRow() {
+  const { workspace } = useWorkspace()
+  const days = useWorkDays(workspace.id)
+  const save = useSaveWorkDays(workspace.id)
+  if (!days.data) return null
+  const { days: chosen, default_days: defaults, is_default: isDefault, time_zone: zone } = days.data
+  const set = (next: number[] | null) => save.mutate(next, { onError: (error) => toast.error(problemDetail(error, 'The work days could not be saved.')) })
+  return (
+    <div data-slot="work-days" className="mb-2 flex flex-wrap items-center gap-2 border-b border-border pb-3 text-sm text-foreground">
+      <span className="flex items-center gap-1">
+        Work days
+        <InfoTip text="The days your heartbeats run, for every agent and workspace. The default comes from your time zone: Sunday to Thursday in Israel and most Gulf states, else Monday to Friday." />
+      </span>
+      <div role="group" aria-label="Work days" className="flex gap-1">
+        {DAY_NAMES.map((name, day) => (
+          <Button key={name} type="button" size="sm" variant={chosen.includes(day) ? 'default' : 'outline'} aria-pressed={chosen.includes(day)} disabled={save.isPending} className="h-7 w-11 px-0" onClick={() => set(toggleDay(chosen, day))}>
+            {name}
+          </Button>
+        ))}
+      </div>
+      <span className="text-xs text-muted-foreground">
+        {isDefault ? `Default for ${zone}` : 'Your choice'}
+        {!isDefault ? (
+          <> · <button type="button" className="underline underline-offset-2" onClick={() => set(null)}>Use the default ({defaults.map((day) => DAY_NAMES[day]).join(', ')})</button></>
+        ) : null}
+      </span>
+    </div>
   )
 }
 

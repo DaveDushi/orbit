@@ -334,3 +334,32 @@ func TestAPAHandsAJobOverToTheOtherAsItsOwnFollowup(t *testing.T) {
 		}
 	})
 }
+
+func TestTheTeamBeatFollowsTheWorkDaysOfWhoSetIt(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_team_work_days_", func(t *testing.T, database *db.Database) {
+		f := newTeamFixture(t, database)
+		ctx := context.Background()
+		f.exec("UPDATE users SET timezone = 'Asia/Jerusalem' WHERE id = $1", f.owner)
+		f.setTeamPA(1)
+		jerusalem, _ := time.LoadLocation("Asia/Jerusalem")
+		thursday := time.Date(2026, 12, 10, 18, 0, 0, 0, jerusalem).UnixMilli()
+		f.exec("UPDATE agent_team_pa SET next_beat_at = $1", thursday-1000)
+		f.setThread("idle")
+		if round, err := f.runner.RunDue(ctx, thursday); err != nil || round.WakesStarted != 1 {
+			t.Fatalf("thursday team beat: %+v %v", round, err)
+		}
+		var next int64
+		_ = database.Pool().QueryRowContext(ctx, "SELECT next_beat_at FROM agent_team_pa").Scan(&next)
+		if got := time.UnixMilli(next).In(jerusalem); got.Weekday() != time.Sunday || got.Hour() != 9 {
+			t.Fatalf("after Thursday: %v", got)
+		}
+		// The setter changes their work days: the team beat moves with them.
+		if status, _ := call(t, f.server, "PUT", f.ws+"/agent-work-days", f.ownerToken, map[string]any{"days": []int{1, 2, 3, 4, 5}}); status != 200 {
+			t.Fatalf("days: %d", status)
+		}
+		_ = database.Pool().QueryRowContext(ctx, "SELECT next_beat_at FROM agent_team_pa").Scan(&next)
+		if got := time.UnixMilli(next).In(jerusalem); got.Weekday() == time.Sunday || got.Weekday() == time.Saturday {
+			t.Fatalf("after the change: %v", got)
+		}
+	})
+}

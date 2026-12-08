@@ -380,13 +380,13 @@ Agents (the default agent and internal custom agents) can start work without a n
   `thread_key`) and its driver (`user_id`). When it is due, the run is a normal agent run of that person: their
   permissions, their ChatGPT or the workspace key and budget, their approval mode and "Always allow" rules.
 - **Heartbeat.** Per agent and person: every `every_hours` (1–12) from `start_hour` to `end_hour` in the person's time
-  zone, on weekdays unless `weekends`; at most 12 beats a day. Orbit stores it as a cron (`0 9-15/3 * * 1-5`) and
+  zone, on the person's work days (Work days below); at most 12 beats a day. Orbit stores it as a cron (`0 9-15/3 * * 1-5`) and
   reuses the routines' schedule code.
 - **On by default (no setup).** The runner applies the default rule every 10 minutes (`SyncDefaultHeartbeats`): a
   person who gave an agent work in the last **14 days** (an agent input they authored: a message, a mention, a card
   click, a task; not a routine run, a wake-up, a refusal or a relayed reply), who is an active member and not a guest
   and may still use the agent (default agent or a live internal custom agent), gets that agent's heartbeat on with the
-  defaults (every 3 hours from 9:00 to 15:00 on weekdays, their zone; `source = 'default'`). After 14 days without, the
+  defaults (every 3 hours from 9:00 to 15:00 on their work days, their zone; `source = 'default'`). After 14 days without, the
   default row goes off, and on again when they come back. The person's own choice (Agentic → You → Heartbeat,
   `PUT …/agent-heartbeats/{agent_user_id}`, or the agent's `set_heartbeat` for "stop checking in") is
   `source = 'user'` and always wins. Owners and admins (`agents.manage`) switch an agent's default per workspace on the
@@ -435,6 +435,26 @@ Agents (the default agent and internal custom agents) can start work without a n
 - **Not built yet:** event triggers ("when ENG-12 changes status", "when Rachel replies in this thread"). Today a
   follow-up looks again at a time; the heartbeat sees changed tasks and new mentions.
 
+### Work days
+
+Each person has work days for the heartbeat (Settings → Agentic → You → Heartbeat → Work days, web and iPhone;
+`GET|PUT /api/v1/workspaces/{id}/agent-work-days` with `{"days": [0, 1, 2, 3, 4]}`, 0 = Sunday; `null` goes back to
+the default; or the agent's `set_heartbeat` with `work_days` when they say "I work Sunday to Thursday"). They are the
+person's, the same for every agent and workspace (`agent_work_days`; no row: the default).
+
+- **Default from the time zone** (`server/internal/scheduled/work_days.go`): Sunday–Thursday for Israel, Saudi Arabia,
+  Kuwait, Qatar, Bahrain, Oman, Jordan, Iraq, Yemen, Egypt, Algeria, Libya and Sudan (`Asia/Jerusalem`,
+  `Asia/Riyadh`, `Asia/Kuwait`, `Asia/Qatar`, `Asia/Bahrain`, `Asia/Muscat`, …); Monday–Friday everywhere else,
+  including the UAE (`Asia/Dubai`), which moved to Monday–Friday in 2022. The person's choice wins.
+- Each heartbeat's cron uses them (`0 9-15/3 * * 0,1,2,3,4`). A change moves the next beat of all their heartbeats at
+  once.
+- **The team beat** uses the work days (and time zone) of the owner or admin who set the Team PA: it already runs as
+  them and on their clock, and that keeps one clear owner of the schedule. To change its days, that person changes
+  their work days, or another owner or admin sets the Team PA again.
+- It replaces the old per-heartbeat **Weekends** switch: the migration `20261208123834_agent_work_days` gives everyone who had
+  weekends on all seven days; `agent_heartbeats.weekends` stays, unused, for an older binary (the rollback
+  `scripts/rollback/20261208123834_agent_work_days.sqlite.sql` turns weekends on again for people with all seven days).
+
 ### Personal PA and Team PA
 
 A workspace can have two PAs that do not step on each other (`server/internal/scheduled/team_pa.go`).
@@ -442,7 +462,7 @@ A workspace can have two PAs that do not step on each other (`server/internal/sc
 - **Roles.** The default agent is each person's **personal PA**: their own tasks, DMs, follow-ups and check-ins.
   Owners and admins pick a **Team PA** in Settings → Agentic → Workspace → Team PA (`GET|PUT …/agent-team-pa`): any
   live internal custom agent (not by name, not the default agent), the team channel (default: the workspace's default
-  channel; the agent must be allowed there), and 1 or 2 team check-ins per workday (9:00, or 9:00 and 14:00, weekdays,
+  channel; the agent must be allowed there), and 1 or 2 team check-ins per workday (9:00, or 9:00 and 14:00, on the setter's work days,
   in the setter's time zone). Every run of either agent gets a "Roles" section in its prompt.
 - **One personal PA per person** (`PersonalPA`, applied by the default rule): the default agent when it can run for
   the person (they may use it, its workspace default is on, and their ChatGPT is connected or the workspace pays);

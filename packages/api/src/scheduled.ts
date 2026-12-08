@@ -236,7 +236,9 @@ export interface AgentHeartbeat {
   every_hours: number
   start_hour: number
   end_hour: number
-  weekends: boolean
+  /** The person's work days (0 = Sunday … 6 = Saturday), the same for all their heartbeats. */
+  work_days: number[]
+  work_days_text: string
   time_zone: string
   beats_per_day: number
   next_beat_at: number | null
@@ -255,7 +257,7 @@ export interface AgentHeartbeat {
   team_pa: boolean
 }
 
-export type HeartbeatChange = Partial<Pick<AgentHeartbeat, 'enabled' | 'every_hours' | 'start_hour' | 'end_hour' | 'weekends' | 'time_zone'>>
+export type HeartbeatChange = Partial<Pick<AgentHeartbeat, 'enabled' | 'every_hours' | 'start_hour' | 'end_hour' | 'time_zone' | 'work_days'>>
 
 const followupsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent-followups`
 const heartbeatsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent-heartbeats`
@@ -284,12 +286,42 @@ export async function setHeartbeatDefault(client: Client, workspaceId: string, a
   await client.put({ url: `/api/v1/workspaces/${workspaceId}/agent-heartbeat-defaults/${agentUserId}`, body: { enabled }, headers: json, throwOnError: true })
 }
 
-/** The beats of a heartbeat setting, in words: "Weekdays at 9:00, 12:00 and 15:00". */
-export function heartbeatTimes(beat: Pick<AgentHeartbeat, 'every_hours' | 'start_hour' | 'end_hour' | 'weekends'>): string {
+/** The beats of a heartbeat setting, in words: "Sun–Thu at 9:00, 12:00 and 15:00". */
+export function heartbeatTimes(beat: Pick<AgentHeartbeat, 'every_hours' | 'start_hour' | 'end_hour' | 'work_days_text'>): string {
   const hours: string[] = []
   for (let hour = beat.start_hour; hour <= beat.end_hour; hour += Math.max(1, beat.every_hours)) hours.push(`${hour}:00`)
   const list = hours.length > 1 ? `${hours.slice(0, -1).join(', ')} and ${hours[hours.length - 1]}` : hours[0]
-  return `${beat.weekends ? 'Every day' : 'Weekdays'} at ${list}`
+  const days = beat.work_days_text === 'every day' ? 'Every day' : beat.work_days_text
+  return `${days} at ${list}`
+}
+
+/** The person's work days for the heartbeat (Agentic → You → Heartbeat): their choice, else their time zone's. */
+export interface WorkDays {
+  days: number[]
+  default_days: number[]
+  is_default: boolean
+  time_zone: string
+  text: string
+}
+
+/** The short day names, 0 = Sunday. */
+export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+export async function readWorkDays(client: Client, workspaceId: string): Promise<WorkDays> {
+  const { data } = await client.get({ url: `/api/v1/workspaces/${workspaceId}/agent-work-days`, throwOnError: true })
+  return data as WorkDays
+}
+
+/** `null`: back to the default of the person's time zone. 422 for no day or a day outside 0–6. */
+export async function saveWorkDays(client: Client, workspaceId: string, days: number[] | null): Promise<WorkDays> {
+  const { data } = await client.put({ url: `/api/v1/workspaces/${workspaceId}/agent-work-days`, body: { days }, headers: json, throwOnError: true })
+  return data as WorkDays
+}
+
+/** days with day added or removed (never empty), sorted. */
+export function toggleDay(days: readonly number[], day: number): number[] {
+  const next = days.includes(day) ? days.filter((value) => value !== day) : [...days, day]
+  return next.length ? next.sort((a, b) => a - b) : [...days]
 }
 
 /** The workspace's Team PA (Settings → Agentic → Workspace): an internal agent for team items, posting in a team channel. */
