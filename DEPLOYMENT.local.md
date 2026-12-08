@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 7521033, Merge branch 'agent-self-triggers-heartbeat': heartbeat on by default for active users, two-stage heartbeat with a cheap check model (1 migration(s): 20261208112810_agent_heartbeat_auto)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T114449Z-542589`, log `/root/ops/deploy/runs/20261208T114449Z-7521033/deploy.log`. `main` 616a8ea → 7521033 (29 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 2 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:7521033` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 90 ms (expected 1), schema now 20261208112810|158
+Switch: snapshot `01a2557c-874f-7625-8799-fdb03ddff946` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-7521033.sqlite`; schema 20261208104419|157 → 20261208112810|158; sidecar code swapped (old: `/opt/orbit-agent.before-7521033`); down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208112810|158, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 141s; 3 image+smoke+sidecar dir 261s; 2+3 wall time (parallel) 261s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 21s; 7 smoke 6s; total 291s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 616a8ea
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261208112810_agent_heartbeat_auto.sqlite.sql newest first; install the 616a8ea binary and its proxy copy; /opt/orbit-agent.before-7521033 back; start; vm-health.conf.before-7521033 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-616a8ea /usr/local/bin/orbit
+# Only for a data problem (work after 11:49 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-7521033.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 616a8ea, Merge branch 'agent-self-triggers-heartbeat': post a wake-up's message before reporting it (1 migration(s): 20261208104419_agent_proactive)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T112307Z-531938`, log `/root/ops/deploy/runs/20261208T112307Z-616a8ea/deploy.log`. `main` fa77bdb → 616a8ea (33 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
