@@ -163,7 +163,7 @@ func (r *Runner) sendDueMessages(ctx context.Context, now int64, round *Round) e
 			case d.kind == "reminder":
 				refused, err = r.sendReminder(ctx, workspaceID, author, messageID, d.body)
 			case conversation != nil:
-				_, refused, err = r.post(ctx, workspaceID, author, *conversation, d.body, "scheduled:"+d.id)
+				_, refused, err = r.post(ctx, workspaceID, author, *conversation, d.body, "scheduled:"+d.id, true)
 			default:
 				refused = "Not sent."
 			}
@@ -203,16 +203,16 @@ func (r *Runner) sendReminder(ctx context.Context, workspaceID, author, reminder
 		}
 		return "Not sent: the agent could not open your DM with it.", nil
 	}
-	_, refused, err := r.post(ctx, workspaceID, *bot, dm, "⏰ Reminder: "+body, "scheduled:"+reminderID.String())
+	_, refused, err := r.post(ctx, workspaceID, *bot, dm, "⏰ Reminder: "+body, "scheduled:"+reminderID.String(), true)
 	return refused, err
 }
 
-// post posts through the normal chat send (live events, unread counts, mentions, the agent's queue) and push. A
-// refused text is a refusal that will not change by trying again.
-func (r *Runner) post(ctx context.Context, workspaceID, author, conversationID id.ID, body, nonce string) (
+// post posts through the normal chat send (live events, unread counts, mentions, the agent's queue) and, with
+// notify, push. A refused text is a refusal that will not change by trying again.
+func (r *Runner) post(ctx context.Context, workspaceID, author, conversationID id.ID, body, nonce string, notify bool) (
 	*chat.MessageRecord, string, error) {
 	message, err := r.store.chat.Send(ctx, workspaceID, author, chat.SendInput{ConversationID: conversationID, Body: body,
-		Nonce: nonce}, true)
+		Nonce: nonce}, notify)
 	if err == nil {
 		return message, "", nil
 	}
@@ -432,8 +432,9 @@ func (r *Runner) postRun(ctx context.Context, workspaceID, agentID, creator, rou
 		return nil, err
 	}
 	// The sidecar posts its progress with the nonce agent:<input id>: it finds this message and writes the answer
-	// into it.
-	message, refused, err := r.post(ctx, workspaceID, agentID, conversation, header, "agent:"+runID.String())
+	// into it. Without a push: the answer's edit notifies, with the result (the "is starting" header would be a
+	// second notification, and one without content).
+	message, refused, err := r.post(ctx, workspaceID, agentID, conversation, header, "agent:"+runID.String(), false)
 	if err != nil || refused != "" {
 		return nil, err
 	}

@@ -335,7 +335,9 @@ func (s *Store) SendMessage(ctx context.Context, workspaceID, actorID id.ID, inp
 	}
 	if earlier != nil {
 		e.user(actorID, MessageCreated{Message: *earlier})
-		return writtenOnly(e, *earlier), nil
+		repeat := writtenOnly(e, *earlier)
+		repeat.Repeat = true
+		return repeat, nil
 	}
 
 	var root *MessageRecord
@@ -554,7 +556,9 @@ func (s *Store) ForwardMessage(ctx context.Context, workspaceID, actorID id.ID, 
 			return nil, invalid("nonce")
 		}
 		e.user(actorID, MessageCreated{Message: *earlier})
-		return writtenOnly(e, *earlier), nil
+		repeat := writtenOnly(e, *earlier)
+		repeat.Repeat = true
+		return repeat, nil
 	}
 	if source == nil || origin == nil {
 		return nil, ErrNotFound
@@ -1220,7 +1224,7 @@ func (s *Store) addSystemRow(ctx context.Context, q db.Querier, conversationID i
 }
 
 // markReadTo moves a member's cursor to the newest message: nothing is unread after it. Returns whether that
-// also marked inbox notifications of chat mentions as read.
+// also marked inbox notifications of the conversation as read (not those of its threads: MarkThreadRead reads them).
 func markReadTo(ctx context.Context, q db.Querier, conversationID, userID id.ID, messageID *id.ID) (bool, error) {
 	if _, err := q.ExecContext(ctx,
 		"UPDATE chat_members SET last_read_message_id = $1, mention_count = 0, broadcast_count = 0, "+
@@ -1232,7 +1236,8 @@ func markReadTo(ctx context.Context, q db.Querier, conversationID, userID id.ID,
 	}
 	result, err := q.ExecContext(ctx,
 		"UPDATE notifications SET read_at = $1 "+
-			"WHERE chat_conversation_id = $2 AND recipient_user_id = $3 AND read_at IS NULL",
+			"WHERE chat_conversation_id = $2 AND recipient_user_id = $3 AND read_at IS NULL "+
+			"AND chat_thread_root_id IS NULL",
 		timestamp.Now(), conversationID, userID)
 	if err != nil {
 		return false, err

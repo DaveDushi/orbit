@@ -75,7 +75,7 @@ func (a *AgentChat) Send(ctx context.Context, workspaceID, actorID id.ID, input 
 	if err != nil {
 		return nil, err
 	}
-	if notify {
+	if notify && !written.Repeat {
 		PushChatMessage(a.h.store.db, &written.Value)
 	}
 	return &written.Value, nil

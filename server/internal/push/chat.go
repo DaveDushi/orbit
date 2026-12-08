@@ -10,8 +10,10 @@ import (
 	"sync"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
 // ChatMessage notifies the members a new chat message is for, after the response went out.
@@ -96,13 +98,19 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 	// Fork: the workspace too: a tap opens the conversation in its workspace, also when another one is open (the
 	// web and the app switch to it).
 	url := "/chat/" + message.ConversationID.String() + "?"
+	// A thread's notifications are grouped and replaced apart from the conversation's.
+	tag := "chat:" + message.ConversationID.String()
 	if threadOnly {
 		url += "thread=" + message.ThreadRootID.String() + "&"
+		tag += ":" + message.ThreadRootID.String()
 	}
 	url += "workspace=" + workspaceID
 	title := author
 	if !dm {
 		title = author + " in #" + name
+	}
+	if threadOnly {
+		title += " · thread"
 	}
 	var icon *string
 	if bot == nil {
@@ -125,6 +133,7 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 		notice Notice
 	}
 	var notices []notification
+	var listed []listItem
 	for _, m := range members {
 		userID, err := id.Parse(m.userID)
 		if err != nil {
@@ -139,17 +148,24 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 			following:  bool(m.following),
 		})
 		if !ok {
-			slog.Info("push skipped", "user_id", m.userID, "tag", "chat:"+message.ConversationID.String(),
+			slog.Info("push skipped", "user_id", m.userID, "tag", tag,
 				"notify", m.notify, "thread_only", threadOnly,
 				"reason", "the member's notify level, or a thread they do not follow")
 			continue
 		}
-		notice := Notice{Title: title, Body: body, URL: url, Tag: "chat:" + message.ConversationID.String(),
-			Sound: kind.sound(), Icon: icon}
+		// A guest has no inbox; a plain channel message is in the channel's unread count only.
+		if !m.guest && kind != ChannelMessages {
+			listed = append(listed, listItem{userID, kind == ChatMentions})
+		}
+		notice := Notice{Title: title, Body: body, URL: url, Tag: tag, Sound: kind.sound(), Icon: icon}
 		if m.guest {
 			notice.Body = guestBody
 		}
 		notices = append(notices, notification{userID, kind, notice})
+	}
+	// The inbox first: it shows the message when the push arrives.
+	if parsed, err := id.Parse(workspaceID); err == nil && len(listed) > 0 {
+		s.listChatMessage(ctx, parsed, message, threadOnly, listed)
 	}
 	// A few members at a time: one slow push service does not hold up a large channel, and a failure for one
 	// member does not stop the others.
@@ -166,6 +182,52 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 	}
 	wg.Wait()
 	return nil
+}
+
+// listItem is a member who gets an inbox item for a chat message; mention: as a mention, else as a message.
+type listItem struct {
+	userID  id.ID
+	mention bool
+}
+
+// listChatMessage writes the inbox items of a message that notifies, as its push goes (so an agent's answer is listed
+// when the run is done, not with its "Working on it" message). A mention gets its own item (the send wrote it already
+// for one in a channel's main list); a direct message or a reply in a followed thread moves the one item of its DM or
+// thread up and makes it unread again. The items are pushed already. A failure costs the item only.
+func (s *Service) listChatMessage(ctx context.Context, workspaceID id.ID, message *chat.MessageRecord, threadOnly bool,
+	items []listItem) {
+	var root *id.ID
+	scope := message.ConversationID.String()
+	if threadOnly {
+		root = message.ThreadRootID
+		scope += ":" + root.String()
+	}
+	now := timestamp.Now()
+	var changed []id.ID
+	for _, item := range items {
+		key := workspaceID.String() + ":" + item.userID.String()
+		insert := "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, " +
+			"chat_conversation_id, chat_message_id, chat_thread_root_id, dedupe_key, created_at, pushed_at) " +
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) "
+		kind := "chat_message"
+		if item.mention {
+			kind, key = "chat_mentioned", key+":chat_mentioned:"+message.ID.String()
+			insert += "ON CONFLICT (dedupe_key) DO NOTHING"
+		} else {
+			key += ":chat_message:" + scope
+			insert += "ON CONFLICT (dedupe_key) DO UPDATE SET actor_user_id = excluded.actor_user_id, " +
+				"chat_message_id = excluded.chat_message_id, created_at = excluded.created_at, read_at = NULL"
+		}
+		if _, err := s.database.Pool().ExecContext(ctx, insert, id.New(), workspaceID, item.userID, message.AuthorID,
+			kind, message.ConversationID, message.ID, root, key, now, now); err != nil {
+			slog.Warn("chat inbox item", "error", err.Error())
+			continue
+		}
+		changed = append(changed, item.userID)
+	}
+	if len(changed) > 0 {
+		s.hub.Signal(workspaceID, live.Users(changed...), "inbox", map[string]any{"type": "changed"})
+	}
 }
 
 // readable is the body of a message as a notification shows it: names for the mention tokens, one line, short. A

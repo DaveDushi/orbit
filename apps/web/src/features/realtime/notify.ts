@@ -53,11 +53,12 @@ async function showSystemNotification(notice: Notice) {
   const icon = notice.icon?.startsWith('/api/v1/users/') ? notice.icon : '/icon-192.png'
   const worker = await workerRegistration()
   if (worker) {
-    // The worker's click handler focuses a window and tells it where to go.
-    await worker.showNotification(notice.title, { body: notice.body, tag: notice.tag, data: { url }, icon, badge: '/icon-192.png', silent: true })
+    // The worker's click handler focuses a window and tells it where to go. A notice replaces the one of the same
+    // conversation (tag); without renotify it does so with no banner, so a second message went unseen (as in sw.js).
+    await worker.showNotification(notice.title, { body: notice.body, tag: notice.tag, renotify: true, data: { url }, icon, badge: '/icon-192.png', silent: true } as NotificationOptions)
     return
   }
-  const notification = new Notification(notice.title, { body: notice.body, tag: notice.tag, icon, silent: true })
+  const notification = new Notification(notice.title, { body: notice.body, tag: notice.tag, renotify: true, icon, silent: true } as NotificationOptions)
   notification.onclick = () => {
     window.focus()
     appNavigate(url)

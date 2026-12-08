@@ -356,7 +356,9 @@ func (s *Store) SendAsAgent(ctx context.Context, workspaceID, botID id.ID, input
 	if err != nil {
 		return nil, err
 	}
-	PushChatMessage(s.db, &written.Value)
+	if !written.Repeat {
+		PushChatMessage(s.db, &written.Value)
+	}
 	return &written.Value, nil
 }
 

@@ -563,8 +563,9 @@ func (s *Service) postRunHeader(ctx context.Context, workspaceID, agent, driver 
 		slog.Warn("agent task run DM", "error", err.Error())
 		return nil, id.ID{}, nil
 	}
+	// Without a push: the run's result edits this header and notifies (taskDoneLine in the sidecar).
 	message, err := s.chat.Send(ctx, workspaceID, agent, chat.SendInput{ConversationID: dm, Body: body,
-		Nonce: "agent:" + runID.String()}, true)
+		Nonce: "agent:" + runID.String()}, false)
 	if err != nil {
 		if chat.IsUnavailable(err) {
 			return nil, id.ID{}, err

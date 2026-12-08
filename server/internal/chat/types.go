@@ -562,6 +562,8 @@ type Written[T any] struct {
 	Replied *id.ID
 	// Members whose inbox changed: a mention made a notification, or a read marked one.
 	Inbox []id.ID
+	// Fork: a send tried again with its nonce: Value is the first message, which notified already (no second push).
+	Repeat bool
 }
 
 // EventsFor is the events the caller itself sees. Only managers write workspace-wide events and guests only

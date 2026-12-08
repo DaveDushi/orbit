@@ -207,16 +207,18 @@ type NotificationRecord struct {
 	ActorGithubLogin *string `json:"actor_github_login"`
 	// task_assigned, comment_mentioned, description_mentioned, page_comment_mentioned, page_mentioned,
 	// chat_mentioned, import_finished, chat_reported, github_review_requested, github_review, github_merged;
-	// fork: task_commented, task_status_changed.
-	Kind               string            `json:"kind"`
-	TaskID             *id.ID            `json:"task_id"`
-	CommentID          *id.ID            `json:"comment_id"`
-	PageID             *id.ID            `json:"page_id"`
-	PageThreadID       *id.ID            `json:"page_thread_id"`
-	PageCommentID      *id.ID            `json:"page_comment_id"`
-	PageBlockID        *string           `json:"page_block_id"`
-	ChatConversationID *id.ID            `json:"chat_conversation_id"`
-	ChatMessageID      *id.ID            `json:"chat_message_id"`
+	// fork: task_commented, task_status_changed, chat_message (a direct message or a reply in a followed thread).
+	Kind               string  `json:"kind"`
+	TaskID             *id.ID  `json:"task_id"`
+	CommentID          *id.ID  `json:"comment_id"`
+	PageID             *id.ID  `json:"page_id"`
+	PageThreadID       *id.ID  `json:"page_thread_id"`
+	PageCommentID      *id.ID  `json:"page_comment_id"`
+	PageBlockID        *string `json:"page_block_id"`
+	ChatConversationID *id.ID  `json:"chat_conversation_id"`
+	ChatMessageID      *id.ID  `json:"chat_message_id"`
+	// Fork: the thread of a chat item whose message shows only in the thread.
+	ChatThreadRootID   *id.ID            `json:"chat_thread_root_id"`
 	ImportSource       *string           `json:"-"` // Fork: not in the fork's record.
 	ImportID           *id.ID            `json:"-"` // Fork: not in the fork's record.
 	ImportStatus       *string           `json:"-"` // Fork: not in the fork's record.

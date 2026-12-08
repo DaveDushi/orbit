@@ -806,11 +806,12 @@ export class Agent {
 			const messageId = await this.#orbit.postMessage({ workspaceId: input.workspace_id, conversationId: input.conversation_id, rootMessageId: state.rootMessageId, body, nonce: `agent:${input.message_id}`, agentUserId });
 			// A routine's run already has its message (Orbit posted it with this nonce): say it there, and end the run.
 			if (input.routine) {
-				await this.#orbit.editMessage(messageId, input.workspace_id, `${routineTitle(input.routine)}\n\n${body}`, undefined, agentUserId);
+				// Orbit posted the routine's message without a push: this edit is the run's answer.
+				await this.#orbit.editMessage(messageId, input.workspace_id, `${routineTitle(input.routine)}\n\n${body}`, undefined, agentUserId, true);
 				await this.#orbit.finishRoutineRun(input.message_id, { status: "failed", error: blocked.error, tool_calls: [] });
 			}
 			// A task run's header too (Orbit posted it with this nonce); the task gets no comment.
-			if (input.task) await this.#orbit.editMessage(messageId, input.workspace_id, `📋 ${input.task.identifier} ${input.task.title}\n\n${body}`, undefined, agentUserId);
+			if (input.task) await this.#orbit.editMessage(messageId, input.workspace_id, `📋 ${input.task.identifier} ${input.task.title}\n\n${body}`, undefined, agentUserId, true);
 			await this.#orbit.updateThread(input.thread_key, this.#threadUpdate(state, "idle", state.driverId, null));
 			await this.#orbit.acknowledge(input.message_id);
 			return "done";
@@ -1087,8 +1088,9 @@ export class Agent {
 		}
 		// A later run in a task run's thread (after an answer or a yes): its result goes to the task too.
 		if (task && !onTask && !stopped) await comment(body);
+		// The rest of a long answer: its first part notified already, so one answer is one notification.
 		for (const [index, chunk] of onTask || quiet ? [] : rest.entries()) {
-			await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: chunk, nonce: `agent:${run.inputId}:${index + 1}`, agentUserId });
+			await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: chunk, nonce: `agent:${run.inputId}:${index + 1}`, agentUserId, silent: true });
 		}
 		// A repaired script: a note in the routine's thread, for its creator (the driver of the run).
 		const note = routine && after.driverId ? repairNote(routine, after.driverId, this.#config.publicUrl) : null;
