@@ -443,6 +443,11 @@ func TestTheHeartbeatIsOnByDefaultForPeopleWhoUseTheAgent(t *testing.T) {
 		member := testdb.User(t, database, "member@example.com")
 		testdb.Member(t, database, f.workspace, member, "member")
 		memberToken := testdb.Session(t, database, member)
+		// The default agent is their personal PA only while it can run for them: their ChatGPT.
+		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO agent_credentials (user_id, sealed, account_id, "+
+			"created_at, updated_at) VALUES ($1, $2, NULL, $3, $3)", member, []byte{1}, timestamp.Now()); err != nil {
+			t.Fatal(err)
+		}
 		quiet := testdb.User(t, database, "quiet@example.com")
 		testdb.Member(t, database, f.workspace, quiet, "member")
 		input := func(author id.ID, at int64) id.ID {

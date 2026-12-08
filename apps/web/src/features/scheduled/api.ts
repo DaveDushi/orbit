@@ -13,6 +13,9 @@ import {
   scheduleMessage,
   setHeartbeat,
   setHeartbeatDefault,
+  readTeamPA,
+  saveTeamPA,
+  type TeamPAChange,
   testRoutine,
   updateRoutine,
   updateScheduled,
@@ -46,6 +49,22 @@ export function useCancelFollowup(workspaceId: string) {
 /** The person's heartbeat with each agent that may wake up for them. */
 export function useHeartbeats(workspaceId: string, enabled = true) {
   return useQuery({ queryKey: heartbeatsKey(workspaceId), queryFn: () => listHeartbeats(apiClient, workspaceId), enabled, refetchInterval: 60_000 })
+}
+
+const teamPAKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-team-pa'] as const
+
+/** The workspace's Team PA; every member reads it, owners and admins change it. */
+export function useTeamPA(workspaceId: string, enabled = true) {
+  return useQuery({ queryKey: teamPAKey(workspaceId), queryFn: () => readTeamPA(apiClient, workspaceId), enabled })
+}
+
+export function useSaveTeamPA(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (change: TeamPAChange) => saveTeamPA(apiClient, workspaceId, change),
+    onSuccess: (saved) => queryClient.setQueryData(teamPAKey(workspaceId), saved),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) }),
+  })
 }
 
 export function useSetHeartbeatDefault(workspaceId: string) {

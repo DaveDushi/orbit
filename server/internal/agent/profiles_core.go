@@ -103,6 +103,8 @@ var ToolCatalog = []ToolEntry{
 	{"list_followups", "Routines and reminders", false},
 	{"update_followup", "Routines and reminders", true},
 	{"set_heartbeat", "Routines and reminders", true},
+	// Passes a job to the other PA (the default agent ↔ the workspace's Team PA) as its follow-up.
+	{"handover", "Routines and reminders", true},
 	{"use_integration", "Connected services", true},
 	{"drive_image_to_shopify", "Connected services", true},
 	{"media_shell", "Media", true},
@@ -128,7 +130,7 @@ var (
 		"update_routine"}
 	scheduledRouteTools = []string{"schedule_routine", "remind_me", "send_later", "save_script", "test_routine",
 		"approve_routine_script", "set_routine_script", "update_routine", "repair_routine_script", "set_followup",
-		"list_followups", "update_followup", "set_heartbeat"}
+		"list_followups", "update_followup", "set_heartbeat", "handover"}
 )
 
 // routeNeed is what a workspace route needs from a custom agent's tools: always (nil, true), one of the tools

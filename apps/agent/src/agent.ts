@@ -28,7 +28,7 @@ import { loadSkills } from "./skills.ts";
 import { loadWake } from "./memory.ts";
 import { namesToTokens, splitBody, tokensToNames, type Person } from "./mentions.ts";
 import { mockModels } from "./mock.ts";
-import { triage, triageModel, type TriageResult } from "./triage.ts";
+import { stripItemTags, triage, triageModel, type TriageResult } from "./triage.ts";
 import { codexModels, PROVIDER, PeopleModels, routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "./models.ts";
 import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop, type WakeInput } from "./orbit.ts";
 import { withPageContext } from "./page.ts";
@@ -60,6 +60,23 @@ export function clockLine(timeZone: string | null | undefined, now: Date): strin
 	}
 }
 
+/**
+ * The roles of the workspace's two PAs, for the system prompt: the default agent is each person's PA, the Team PA
+ * handles team items. `null` without a Team PA. `self` is this run's agent (null: the default agent).
+ */
+export function rolesText(teamPa: { user_id: string; name: string } | null | undefined, self: string | null, personalName: string): string | null {
+	if (!teamPa) return null;
+	const team = teamPa.name;
+	const lines = [
+		`Roles in this workspace: ${personalName} is each person's personal PA (their own tasks, direct messages, follow-ups and nudges). ${team} is the Team PA (channels, team tasks that are unassigned, blocked or overdue, projects, team summaries, posted in a team channel). When a person cannot use ${personalName} (no ChatGPT sign-in, not allowed, or its check-ins are off), ${team} gives them their personal nudges too, so nobody gets two and nobody gets none.`,
+	];
+	if (self === null) lines.push(`You are ${personalName}, the personal PA. When a job belongs to the team (a channel, a team task, something several people need), hand it over to ${team} with tools.handover instead of doing it here.`);
+	else if (self === teamPa.user_id) lines.push(`You are ${team}, the Team PA. When a job is one person's own matter (their task, their DM, a personal reminder), hand it over to ${personalName} with tools.handover instead of doing it in a channel.`);
+	else lines.push(`You are neither PA: for personal follow-ups and nudges point people to ${personalName}, for team matters to ${team}.`);
+	lines.push("Before you nudge someone about an item, look at what another agent handled lately (the heartbeat context lists it): never nudge twice about the same item.");
+	return lines.join("\n");
+}
+
 /** A wake-up run's answer that says nothing: Orbit then posts nothing. */
 export const QUIET = "[quiet]";
 
@@ -75,6 +92,13 @@ export function isQuiet(body: string): boolean {
  * when it has something worth saying, and says why.
  */
 export function wakeText(wake: WakeInput, author: string, context: string): string {
+	if (wake.kind === "team") {
+		return [
+			`Team heartbeat: nobody wrote to you. You check in on your own for the whole team, as its Team PA; this run acts with the permissions of ${author}, who set you up.`,
+			context.trim(),
+			`What to do now: decide yourself what the team should know or do. Your answer is posted in this team channel: write only when it is worth the team's attention, start with one short line that says why you write now, name the tasks and people it is about, and keep it brief (a short team summary is fine). Do the work with your tools when it is clear (writes ask ${author} as usual). Personal matters of one person are for their personal PA: hand them over (tools.handover) instead of posting them here. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing. Most team beats end with ${QUIET}.`,
+		].join("\n\n");
+	}
 	const first =
 		wake.kind === "heartbeat"
 			? `Heartbeat: nobody wrote to you. You check in on your own for ${author} (the driver of this run), as their teammate would.`
@@ -234,6 +258,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	set_followup: (args) => `Setting a follow-up “${args.title}”`,
 	list_followups: () => "Reading my follow-ups",
 	update_followup: (args) => (args.cancel ? "Cancelling a follow-up" : "Changing a follow-up"),
+	handover: (args) => `Handing “${args.title}” over`,
 	set_heartbeat: (args) => (args.enabled === false ? "Switching my heartbeat off" : "Setting my heartbeat"),
 	remind_me: () => "Setting a reminder",
 	send_later: () => "Scheduling a message",
@@ -786,7 +811,7 @@ export class Agent {
 		// A heartbeat asks a cheap model first; only "act" starts a run on the agent's own model, with the check's plan.
 		let content = frame(kind, input.author_name, driverName, text, timeZone, this.#now(), input.answer_level, hasMemory(input.agent?.tools));
 		let checkTokens = 0;
-		if (input.wake?.kind === "heartbeat") {
+		if (input.wake?.kind === "heartbeat" || input.wake?.kind === "team") {
 			const check = await this.#triage(conversation, state, input, driverId, body);
 			if (!check) return "done";
 			checkTokens = check.tokens;
@@ -814,9 +839,9 @@ export class Agent {
 			result = await triage(this.#runModels, choice, text, sessionId);
 		} catch (error) {
 			console.warn("agent: the heartbeat's check failed", error instanceof Error ? error.message : String(error));
-			result = { act: false, reason: "", plan: "", invalid: true, tokens: 0, model: choice.modelId };
+			result = { act: false, reason: "", plan: "", items: [], invalid: true, tokens: 0, model: choice.modelId };
 		}
-		await this.#orbit.recordTriage(wake.run_id, { model: result.model, act: result.act, tokens: result.tokens, invalid: result.invalid }).catch((error: unknown) => console.warn("agent: logging the heartbeat's check failed", String(error)));
+		await this.#orbit.recordTriage(wake.run_id, { model: result.model, act: result.act, tokens: result.tokens, invalid: result.invalid, items: result.items }).catch((error: unknown) => console.warn("agent: logging the heartbeat's check failed", String(error)));
 		if (result.act) return { reason: result.reason, plan: result.plan, tokens: result.tokens };
 		// A custom agent's check counts toward its monthly tokens; a run that acts counts them with its own.
 		if (input.agent && result.tokens > 0) await this.#orbit.runUsage(input.message_id, input.agent.user_id, result.tokens).catch((error: unknown) => console.warn("agent: reporting the check's tokens failed", String(error)));
@@ -886,6 +911,7 @@ export class Agent {
 				: null;
 			doc.runCalls = [];
 			doc.wakeRun = input.wake ? { runId: input.wake.run_id, kind: input.wake.kind } : null;
+			doc.roles = rolesText(input.team_pa, agent?.user_id ?? null, this.botName);
 			// A thread keeps its task run: a later run in it (after an answer or a yes) writes its result to the task too.
 			if (input.task) doc.taskRun = { runId: input.message_id, taskId: input.task.task_id, identifier: input.task.identifier, title: input.task.title, stopped: null };
 			// A script run starts with the routine's `store()` values, kept from its last run.
@@ -1011,6 +1037,8 @@ export class Agent {
 		const people = await this.peopleOf(state.workspaceId);
 		const answer = await this.#answer(conversation, settled, after, progress.steps, people);
 		const routine = after.routineRun?.reported === false ? after.routineRun : null;
+		// The context packs' item tags are for the check only: never posted.
+		answer.body = stripItemTags(answer.body);
 		// A test run (and a script run that may not write) lists the writes it did not make.
 		const body = routine && routine.writes === "dry" ? `${answer.body}\n\n${wouldDoSection(after.runCalls, routine.test)}` : answer.body;
 		const card = answer.card;

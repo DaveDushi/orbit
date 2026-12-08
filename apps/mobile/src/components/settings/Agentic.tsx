@@ -12,6 +12,7 @@ import { DefaultModelCard } from '../agentic/DefaultModel'
 import { RoutinesSection } from '../agentic/Routines'
 import { SkillsCard } from '../agentic/Skills'
 import { TeamInstructions } from '../agentic/TeamInstructions'
+import { TeamPACard } from '../agentic/TeamPA'
 import { WorkspaceModelCard } from '../agentic/WorkspaceModel'
 import { LineTabs } from './Fields'
 import { SettingsShell, WORKSPACE_NAV } from './Shell'
@@ -50,6 +51,7 @@ export function AgenticScreen() {
         <>
           <TeamInstructions />
           <WorkspaceModelCard />
+          <TeamPACard />
           <AgentToolsCard />
         </>
       ) : null}

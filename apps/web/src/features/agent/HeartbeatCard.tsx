@@ -1,5 +1,5 @@
 import { toast } from 'sonner'
-import { heartbeatTimes, type AgentHeartbeat, type HeartbeatChange } from '@orbit/api/scheduled'
+import { heartbeatTimes, heartbeatWhy, type AgentHeartbeat, type HeartbeatChange } from '@orbit/api/scheduled'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -34,7 +34,7 @@ export function HeartbeatCard() {
   return (
     <SettingsCard
       title="Heartbeat"
-      description="An agent with its heartbeat on checks in on its own a few times a day in your working hours (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for agents you gave work in the last 14 days, and off after 14 days without; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines."
+      description="An agent with its heartbeat on checks in on its own a few times a day in your working hours (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for your personal PA (the default agent, or the Team PA when the default agent cannot run for you) while you gave an agent work in the last 14 days; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines."
     >
       <ul className="-mx-2 flex flex-col">
         {heartbeats.data.map((beat) => (
@@ -49,7 +49,7 @@ export function HeartbeatCard() {
               {beat.last_beat_at ? ` · last ${whenLabel(beat.last_beat_at)}${beat.last_outcome ? `: ${OUTCOME[beat.last_outcome] ?? beat.last_outcome}` : ''}` : ''}
             </p>
             <p className="text-xs text-muted-foreground">
-              {beat.source === 'user' ? 'Your choice.' : beat.enabled ? 'On by default because you use this agent.' : beat.default_on ? 'Off by default: you have not given this agent work in the last 14 days.' : 'Off by default in this workspace.'}
+              {heartbeatWhy(beat)}
             </p>
             {beat.last_error ? <p className="text-xs text-destructive">{beat.last_error}</p> : null}
             {beat.enabled ? (

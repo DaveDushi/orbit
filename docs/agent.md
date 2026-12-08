@@ -435,6 +435,35 @@ Agents (the default agent and internal custom agents) can start work without a n
 - **Not built yet:** event triggers ("when ENG-12 changes status", "when Rachel replies in this thread"). Today a
   follow-up looks again at a time; the heartbeat sees changed tasks and new mentions.
 
+### Personal PA and Team PA
+
+A workspace can have two PAs that do not step on each other (`server/internal/scheduled/team_pa.go`).
+
+- **Roles.** The default agent is each person's **personal PA**: their own tasks, DMs, follow-ups and check-ins.
+  Owners and admins pick a **Team PA** in Settings → Agentic → Workspace → Team PA (`GET|PUT …/agent-team-pa`): any
+  live internal custom agent (not by name, not the default agent), the team channel (default: the workspace's default
+  channel; the agent must be allowed there), and 1 or 2 team check-ins per workday (9:00, or 9:00 and 14:00, weekdays,
+  in the setter's time zone). Every run of either agent gets a "Roles" section in its prompt.
+- **One personal PA per person** (`PersonalPA`, applied by the default rule): the default agent when it can run for
+  the person (they may use it, its workspace default is on, and their ChatGPT is connected or the workspace pays);
+  else the Team PA (same checks); without a Team PA, the internal agent they used most lately. So nobody gets two
+  default heartbeats and, with a Team PA, nobody gets none. A person's own choice still wins.
+- **Team beat.** Once per workspace (not per person), as the owner or admin who set the Team PA (their permissions),
+  in the team channel (the agent joins it). Its context pack has only team items: blocked, unassigned and overdue
+  open tasks of projects that are not private, and questions (`?`) in public channels with no reply after 2 hours, by
+  people. Same two stages as a person's beat (cheap check, then a run); its answer is posted in the channel; `[quiet]`
+  posts nothing. Skipped (with the reason on the card) while the last team beat runs, or when the setter lost access.
+- **Who handled it** (`agent_nudges`). When a beat's check acts, it names the items (`task:<id>`, `thread:<root id>`)
+  and Orbit logs them (agent, item, person; a team beat: no person). For 12 hours other agents' context packs leave
+  those items out and list them under "Handled lately by another agent"; a follow-up's pack lists them too. Items in
+  every pack carry their tag.
+- **Handover.** `handover` (title, note, optional item; `/agent-tools/scheduled`, no approval) from the personal PA to
+  the Team PA or back: the receiver gets a follow-up of its own, due at once, for the same person: the Team PA in the
+  team channel (when the person is in it, else its DM with them), the personal PA in the person's DM. Other agents
+  cannot hand over. Custom agents with `set_followup` got the tool in the migration.
+- Migration `20261208115224_agent_team_pa` (rollback `scripts/rollback/20261208115224_agent_team_pa.sqlite.sql`): `agent_team_pa`,
+  `agent_nudges`, `agent_wake_runs.team`.
+
 ## Code mode, saved scripts and test runs
 
 - **Code mode** (every agent, the default agent and custom ones). The `codemode` tool of Pi Durable

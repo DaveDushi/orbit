@@ -1320,6 +1320,8 @@ export function orbitExtension(toolDeps: ToolDeps) {
 				if (!state?.allowedTools) return defaultAgentInstructionsBlock(state?.agentName || DEFAULT_AGENT_NAME, state?.agentInstructions);
 				return agentInstructionsBlock(state.agentName || DEFAULT_AGENT_NAME, state.agentInstructions, state.allowedTools, state.defaultAgentName || DEFAULT_AGENT_NAME);
 			}, { tag: false }),
+			// The personal PA and the Team PA (read at the start of each run; none without a Team PA).
+			section("orbit-roles", async (input, context) => (await input.read.snapshot(ThreadDoc, input.conversationId, context))?.roles ?? undefined),
 			section("orbit-context", async (input, context) => {
 				const state = await input.read.snapshot(ThreadDoc, input.conversationId, context);
 				if (!state?.workspaceId) return undefined;

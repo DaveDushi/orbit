@@ -360,7 +360,10 @@ type PendingInput struct {
 	Routine             *RoutineRun     `json:"routine"`
 	Task                *TaskInput      `json:"task"`
 	// Wake is a follow-up or heartbeat run (scheduled/proactive.go); Body is then what the agent reads on waking up.
-	Wake             *WakeInput    `json:"wake"`
+	Wake *WakeInput `json:"wake"`
+	// TeamPA is the workspace's Team PA (docs/agent.md, "Personal PA and Team PA"); nil when none is set. The default
+	// agent is then the personal PA.
+	TeamPA           *TeamPAInput  `json:"team_pa"`
 	CreatedAt        int64         `json:"created_at"`
 	TeamInstructions string        `json:"team_instructions"`
 	Files            []InputFile   `json:"files"`
@@ -393,6 +396,12 @@ type DefaultAgent struct {
 	Billing      string  `json:"billing"`
 	// Sandbox: the Code sandbox switch is on (the sidecar offers sandbox_shell).
 	Sandbox bool `json:"sandbox"`
+}
+
+// TeamPAInput is the workspace's Team PA, as a run needs it to know the roles.
+type TeamPAInput struct {
+	UserID string `json:"user_id"`
+	Name   string `json:"name"`
 }
 
 // WakeInput is the wake-up behind an input: a follow-up the agent set (kind "followup") or a heartbeat. The run is
@@ -461,7 +470,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"COALESCE(p.billing, dp.billing, 'personal') AS billing, mk.model AS key_model, mk.budget_micros AS key_budget, "+
 		"(SELECT CAST(COALESCE(SUM(mu.cost_micros), 0) AS BIGINT) FROM agent_model_usage mu "+
 		"WHERE mu.workspace_id = i.workspace_id AND mu.month = $2) AS key_spent, w.kind AS wake_kind, "+
-		"w.followup_id AS wake_followup, wf.title AS wake_title "+
+		"w.followup_id AS wake_followup, wf.title AS wake_title, w.team AS wake_team, tpa.agent_user_id AS team_pa, "+
+		"tpu.display_name AS team_pa_name "+
 		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
 		"JOIN chat_conversations c ON c.id = i.conversation_id JOIN users u ON u.id = i.author_id "+
@@ -475,6 +485,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"LEFT JOIN agent_sandbox_usage su ON su.agent_user_id = i.agent_user_id AND su.month = $2 "+
 		"LEFT JOIN agent_model_keys mk ON mk.workspace_id = i.workspace_id AND mk.provider = 'anthropic' "+
 		"LEFT JOIN agent_wake_runs w ON w.id = i.message_id LEFT JOIN agent_followups wf ON wf.id = w.followup_id "+
+		"LEFT JOIN agent_team_pa tpa ON tpa.workspace_id = i.workspace_id LEFT JOIN users tpu ON tpu.id = tpa.agent_user_id "+
 		"WHERE i.acked_at IS NULL AND (p.kind IS NULL OR p.kind <> 'external' OR i.refused IS NOT NULL) "+
 		"ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()))
 	if err != nil {
@@ -501,7 +512,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			keyModel                                                    sql.NullString
 			keyBudget                                                   sql.NullInt64
 			keySpent                                                    int64
-			wakeKind, wakeFollowup, wakeTitle                           sql.NullString
+			wakeKind, wakeFollowup, wakeTitle, teamPA, teamPAName       sql.NullString
+			wakeTeam                                                    sql.NullInt64
 		)
 		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
 			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
@@ -510,7 +522,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			&agentUserID, &refused, &agentName, &agentInstructions, &agentTools, &agentModel, &agentThinking,
 			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &defaultSandbox, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
-			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent, &wakeKind, &wakeFollowup, &wakeTitle); err != nil {
+			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent, &wakeKind, &wakeFollowup, &wakeTitle, &wakeTeam, &teamPA, &teamPAName); err != nil {
 			return nil, err
 		}
 		in.ConversationName = convName.String
@@ -534,8 +546,15 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			}
 		}
 		if wakeKind.Valid {
-			in.Wake = &WakeInput{RunID: in.MessageID, Kind: wakeKind.String, FollowupID: nullString(wakeFollowup),
+			kind := wakeKind.String
+			if wakeTeam.Int64 == 1 {
+				kind = "team"
+			}
+			in.Wake = &WakeInput{RunID: in.MessageID, Kind: kind, FollowupID: nullString(wakeFollowup),
 				Title: nullString(wakeTitle)}
+		}
+		if teamPA.Valid {
+			in.TeamPA = &TeamPAInput{UserID: teamPA.String, Name: teamPAName.String}
 		}
 		if taskRunID.Valid {
 			in.Task = &TaskInput{RunID: taskRunID.String, TaskID: taskRunTask.String,

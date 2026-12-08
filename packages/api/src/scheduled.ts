@@ -249,6 +249,10 @@ export interface AgentHeartbeat {
   /** The workspace's switch (owners and admins): on by default for people who use the agent. */
   default_on: boolean
   can_set_default: boolean
+  /** This agent gives the person's personal check-ins now (their personal PA, or the Team PA as its fallback). */
+  personal: boolean
+  /** This agent is the workspace's Team PA. */
+  team_pa: boolean
 }
 
 export type HeartbeatChange = Partial<Pick<AgentHeartbeat, 'enabled' | 'every_hours' | 'start_hour' | 'end_hour' | 'weekends' | 'time_zone'>>
@@ -286,4 +290,51 @@ export function heartbeatTimes(beat: Pick<AgentHeartbeat, 'every_hours' | 'start
   for (let hour = beat.start_hour; hour <= beat.end_hour; hour += Math.max(1, beat.every_hours)) hours.push(`${hour}:00`)
   const list = hours.length > 1 ? `${hours.slice(0, -1).join(', ')} and ${hours[hours.length - 1]}` : hours[0]
   return `${beat.weekends ? 'Every day' : 'Weekdays'} at ${list}`
+}
+
+/** The workspace's Team PA (Settings → Agentic → Workspace): an internal agent for team items, posting in a team channel. */
+export interface TeamPA {
+  /** `null`: no Team PA (the default agent is everyone's personal PA). */
+  agent_user_id: string | null
+  agent_name: string | null
+  /** `null`: the workspace's default channel. */
+  conversation_id: string | null
+  conversation_name: string | null
+  /** 1: 9:00; 2: 9:00 and 14:00, on weekdays, in the time zone of the owner or admin who set it. */
+  beats_per_day: number
+  /** The owner or admin who set it: the team beat runs with their permissions. */
+  driver_name: string | null
+  next_beat_at: number | null
+  last_beat_at: number | null
+  last_outcome: 'started' | 'quiet' | 'messaged' | 'failed' | null
+  last_error: string | null
+  can_edit: boolean
+  /** For owners and admins: the agents that can be the Team PA, and their channels. */
+  candidates: { user_id: string; name: string }[]
+  channels: { id: string; name: string; is_default: boolean }[]
+}
+
+export interface TeamPAChange {
+  agent_user_id: string | null
+  conversation_id: string | null
+  beats_per_day: number
+}
+
+export async function readTeamPA(client: Client, workspaceId: string): Promise<TeamPA> {
+  const { data } = await client.get({ url: `/api/v1/workspaces/${workspaceId}/agent-team-pa`, throwOnError: true })
+  return data as TeamPA
+}
+
+export async function saveTeamPA(client: Client, workspaceId: string, change: TeamPAChange): Promise<TeamPA> {
+  const { data } = await client.put({ url: `/api/v1/workspaces/${workspaceId}/agent-team-pa`, body: change, headers: json, throwOnError: true })
+  return data as TeamPA
+}
+
+/** Why an agent's heartbeat is on or off for the person, in words (Agentic → You → Heartbeat). */
+export function heartbeatWhy(beat: Pick<AgentHeartbeat, 'source' | 'enabled' | 'default_on' | 'personal' | 'team_pa'>): string {
+  if (beat.source === 'user') return 'Your choice.'
+  if (beat.enabled) return beat.team_pa ? 'On by default: the Team PA gives you your personal check-ins, because your personal PA cannot run for you.' : 'On by default: your personal PA.'
+  if (!beat.default_on) return 'Off by default in this workspace.'
+  if (beat.team_pa) return 'Off: as the Team PA it checks in on the team in its channel, not on you.'
+  return beat.personal ? 'Off by default: you have not given an agent work in the last 14 days.' : 'Off: another agent is your personal PA.'
 }

@@ -14,8 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { Agent, isQuiet, wakeText } from "../src/agent.ts";
-import { parseTriage, triageModel } from "../src/triage.ts";
+import { Agent, isQuiet, rolesText, wakeText } from "../src/agent.ts";
+import { parseTriage, stripItemTags, triageModel } from "../src/triage.ts";
 import { egressQuestion } from "../src/agent-sandbox.ts";
 import { actionText } from "../src/ui.ts";
 import type { Config } from "../src/config.ts";
@@ -45,7 +45,7 @@ class FakeOrbit {
 	/** Wake-up runs' reports, by run id. */
 	readonly wakes = new Map<string, { status: string; error?: string }>();
 	/** Heartbeat checks' logs and runs' reported tokens, by run id. */
-	readonly triages = new Map<string, { model: string; act: boolean; tokens: number; invalid: boolean }>();
+	readonly triages = new Map<string, { model: string; act: boolean; tokens: number; invalid: boolean; items?: string[] }>();
 	readonly usage = new Map<string, number>();
 	heartbeatModel: string | null = null;
 	failAcks = false;
@@ -1691,7 +1691,7 @@ test("wake-ups are quiet: a heartbeat with nothing new posts nothing, a follow-u
 		await until("the quiet report", () => orbit.wakes.has(beat));
 		assert.equal(orbit.wakes.get(beat)?.status, "quiet");
 		// The cheap check decided: no run at all (no session, no tool, no model call on the run's model).
-		assert.deepEqual({ ...orbit.triages.get(beat), tokens: undefined }, { model: "gpt-6-luna", act: false, tokens: undefined, invalid: false });
+		assert.deepEqual({ ...orbit.triages.get(beat), tokens: undefined }, { model: "gpt-6-luna", act: false, tokens: undefined, invalid: false, items: [] });
 		assert.deepEqual(orbit.calls, []);
 		assert.equal(orbit.messages.size, 0, JSON.stringify([...orbit.messages.values()]));
 		assert.ok(orbit.queue.find((input) => input.message_id === quiet)?.acked);
@@ -1736,8 +1736,10 @@ test("wake-ups are quiet: a heartbeat with nothing new posts nothing, a follow-u
 });
 
 test("the heartbeat's check: strict JSON only, and the cheap model for each payer", () => {
-	assert.deepEqual(parseTriage('{"act": true, "reason": "Quote overdue", "plan": "Draft a nudge"}'), { act: true, reason: "Quote overdue", plan: "Draft a nudge" });
-	assert.deepEqual(parseTriage('```json\n{"act": false, "reason": "", "plan": ""}\n```'), { act: false, reason: "", plan: "" });
+	assert.deepEqual(parseTriage('{"act": true, "reason": "Quote overdue", "plan": "Draft a nudge"}'), { act: true, reason: "Quote overdue", plan: "Draft a nudge", items: [] });
+	assert.deepEqual(parseTriage('```json\n{"act": false, "reason": "", "plan": ""}\n```'), { act: false, reason: "", plan: "", items: [] });
+	const task = "task:0199c3a0-0000-7000-8000-000000000001";
+	assert.deepEqual(parseTriage(`{"act": true, "reason": "r", "plan": "p", "items": ["${task}", "task:nope", 3]}`)?.items, [task]);
 	for (const bad of ["yes", '{"act": "true", "reason": "", "plan": ""}', '{"act": true}', "[true]", 'Sure: {"act": true, "reason": "", "plan": ""}']) assert.equal(parseTriage(bad), null, bad);
 	const catalog = [
 		{ id: "gpt-6.2-sol", cost: { input: 2, output: 10 } },
@@ -1749,4 +1751,48 @@ test("the heartbeat's check: strict JSON only, and the cheap model for each paye
 	assert.equal(triageModel(false, "gpt-5.6-luna", catalog, "gpt-6.2-sol").modelId, "gpt-5.6-luna");
 	assert.equal(triageModel(false, "gone-model", catalog, "gpt-6.2-sol").modelId, "gpt-6-luna");
 	assert.equal(triageModel(false, null, [{ id: "x" }], "gpt-6.2-sol").modelId, "gpt-6.2-sol");
+});
+
+test("roles: each agent knows whether it is the personal PA or the Team PA, the fallback rule, and when to hand over", () => {
+	const nora = { user_id: "0199c3a0-0000-7000-8000-0000000000aa", name: "Nora" };
+	assert.equal(rolesText(null, null, "Donna"), null);
+	const donna = rolesText(nora, null, "Donna") ?? "";
+	assert.match(donna, /Donna is each person's personal PA/);
+	assert.match(donna, /nobody gets two and nobody gets none/);
+	assert.match(donna, /You are Donna, the personal PA\. When a job belongs to the team .* hand it over to Nora with tools\.handover/);
+	assert.match(rolesText(nora, nora.user_id, "Donna") ?? "", /You are Nora, the Team PA\. When a job is one person's own matter .* hand it over to Donna/);
+	assert.match(rolesText(nora, "0199c3a0-0000-7000-8000-0000000000bb", "Donna") ?? "", /You are neither PA/);
+	assert.match(donna, /never nudge twice about the same item/);
+});
+
+test("a team beat checks first, then posts once in the team channel and logs the items it acts on", async () => {
+	const orbit = new FakeOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const channel = id();
+		const nora = { user_id: "0199c3a0-0000-7000-8000-0000000000aa", name: "Nora", instructions: "", tools: ["handover", "set_followup", "search_tasks"], model: null, thinking: null, model_tokens_spent: false, billing: "personal" as const };
+		const task = "0199c3a0-0000-7000-8000-0000000000c9";
+		const run = id();
+		const input = orbit.add({ thread_key: channel, root_message_id: null, conversation_id: channel, conversation_name: "general", author_id: ANN, author_name: "Ann", kind: "instruction", body: `Team heartbeat: your check-in for the whole team, as its Team PA.\n\nOverdue team tasks:\n- [task:${task}] OPS-1 Fix the deploy (Todo)`, wake: { run_id: run, kind: "team", followup_id: null, title: null }, agent: nora, team_pa: { user_id: nora.user_id, name: "Nora" } });
+		await until("the team report", () => orbit.wakes.has(run));
+		assert.equal(orbit.wakes.get(run)?.status, "messaged");
+		assert.deepEqual(orbit.triages.get(run)?.items, [`task:${task}`]);
+		const message = orbit.messages.get(`agent:${input}`);
+		assert.match(message?.body ?? "", /^Team check-in, because something needs the team:\n\nOverdue team tasks:\n- OPS-1 Fix the deploy/);
+		assert.equal(message?.root, null);
+		// A custom agent's check tokens count with the run's.
+		await until("the run's tokens", () => orbit.usage.has(input));
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
+test("item tags are for the check only and never reach a posted answer", () => {
+	assert.equal(stripItemTags("- [task:0199c3a0-0000-7000-8000-0000000000c9] OPS-1 Fix [thread:0199c3a0-0000-7000-8000-0000000000c8] it"), "- OPS-1 Fix it");
+	assert.equal(stripItemTags("[task:abc] stays"), "[task:abc] stays");
 });
