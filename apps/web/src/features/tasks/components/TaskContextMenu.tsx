@@ -47,6 +47,7 @@ import { DueDateDialog } from './DueDateDialog'
 import { PriorityIcon } from './PriorityIcon'
 import { LabelPill } from './TaskLabels'
 import { TaskPickerDialog } from './TaskPickerDialog'
+import { switchWorkspaceHref } from '@/features/workspaces/navigation'
 
 interface TaskContextMenuProps {
   /** The tasks in view. */
@@ -329,7 +330,7 @@ export function TaskContextMenu({ tasks, users, labels, statuses, groupContext, 
                     ID
                     <ContextMenuShortcut><Shortcut id="task.copyId" /></ContextMenuShortcut>
                   </ContextMenuItem>
-                  <ContextMenuItem onClick={() => copy(`${window.location.origin}${taskPath(first)}`, 'Copied task link')}>
+                  <ContextMenuItem onClick={() => copy(`${window.location.origin}${switchWorkspaceHref(taskPath(first), '', workspace.id)}`, 'Copied task link')}>
                     Link
                     <ContextMenuShortcut><Shortcut id="task.copyLink" /></ContextMenuShortcut>
                   </ContextMenuItem>
