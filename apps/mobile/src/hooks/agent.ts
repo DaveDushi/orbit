@@ -30,7 +30,7 @@ import {
   chooseAskAgent,
   readAskAgents,
 } from '@orbit/api/agent'
-import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, saveTeamPA, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
+import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, readWorkDays, saveTeamPA, saveWorkDays, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
 
 import { agentSave, setAgentAvatar, type AgentForm } from '../data/agentic'
 import { keys } from '../data/keys'
@@ -262,6 +262,26 @@ export function useHeartbeats(enabled: boolean) {
 }
 
 const teamPAKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-team-pa'] as const
+const workDaysKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-work-days'] as const
+
+/** The person's work days for the heartbeat (the web's Agentic → You → Heartbeat → Work days). */
+export function useWorkDays(enabled: boolean) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: workDaysKey(workspaceId), queryFn: () => readWorkDays(client, workspaceId), enabled })
+}
+
+export function useSaveWorkDays() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (days: number[] | null) => saveWorkDays(client, workspaceId, days),
+    onSuccess: (saved) => queryClient.setQueryData(workDaysKey(workspaceId), saved),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: teamPAKey(workspaceId) })
+    },
+  })
+}
 
 /** The web's Agentic → Workspace → Team PA. */
 export function useTeamPA(enabled: boolean) {

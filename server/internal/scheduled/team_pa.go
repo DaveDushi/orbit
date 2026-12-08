@@ -88,12 +88,12 @@ func teamPA(ctx context.Context, q db.Querier, workspaceID id.ID) (*id.ID, error
 	return &parsed, nil
 }
 
-// teamSchedule is the team beat's cron: 9:00, or 9:00 and 14:00, on weekdays.
-func teamSchedule(beats int64) string {
+// teamSchedule is the team beat's cron: 9:00, or 9:00 and 14:00, on the work days of the owner or admin who set it.
+func teamSchedule(beats int64, days []int) string {
 	if beats == 2 {
-		return "0 9,14 * * 1-5"
+		return "0 9,14 * * " + daysField(days)
 	}
-	return "0 9 * * 1-5"
+	return "0 9 * * " + daysField(days)
 }
 
 // internalAgents is the workspace's live internal custom agents, which can be the Team PA.
@@ -248,12 +248,11 @@ func (s *Store) SetTeamPA(ctx context.Context, workspaceID, userID id.ID, change
 	if err != nil {
 		return nil, err
 	}
-	var next *int64
-	if schedule, err := ParseSchedule(teamSchedule(change.BeatsPerDay), zone); err == nil {
-		if value, ok := schedule.NextAfter(now); ok {
-			next = &value
-		}
+	days, _, err := workDays(ctx, pool, userID, zone)
+	if err != nil {
+		return nil, err
 	}
+	next := nextBeat(teamSchedule(change.BeatsPerDay, days), zone, now)
 	tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
 	if err != nil {
 		return nil, err
@@ -399,12 +398,11 @@ func (r *Runner) teamBeat(ctx context.Context, workspaceID id.ID, now int64, rou
 	if err != nil {
 		return err
 	}
-	var next *int64
-	if schedule, err := ParseSchedule(teamSchedule(beats), zone); err == nil {
-		if value, ok := schedule.NextAfter(now); ok {
-			next = &value
-		}
+	days, _, err := workDays(ctx, pool, driver, zone)
+	if err != nil {
+		return err
 	}
+	next := nextBeat(teamSchedule(beats, days), zone, now)
 	skip := func(failure string) error {
 		_, err := pool.ExecContext(ctx, "UPDATE agent_team_pa SET next_beat_at = $1, last_error = $2, updated_at = $3 "+
 			"WHERE workspace_id = $4 AND next_beat_at = $5", next, failure, now, workspaceID, due)

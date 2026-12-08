@@ -419,19 +419,21 @@ func (s *Store) UpdateFollowup(ctx context.Context, workspaceID, userID, followu
 
 // HeartbeatRecord is one agent's heartbeat for the person (the defaults when none is saved).
 type HeartbeatRecord struct {
-	AgentUserID string  `json:"agent_user_id"`
-	AgentName   string  `json:"agent_name"`
-	Enabled     bool    `json:"enabled"`
-	EveryHours  int64   `json:"every_hours"`
-	StartHour   int64   `json:"start_hour"`
-	EndHour     int64   `json:"end_hour"`
-	Weekends    bool    `json:"weekends"`
-	TimeZone    string  `json:"time_zone"`
-	BeatsPerDay int64   `json:"beats_per_day"`
-	NextBeatAt  *int64  `json:"next_beat_at"`
-	LastBeatAt  *int64  `json:"last_beat_at"`
-	LastOutcome *string `json:"last_outcome"`
-	LastError   *string `json:"last_error"`
+	AgentUserID string `json:"agent_user_id"`
+	AgentName   string `json:"agent_name"`
+	Enabled     bool   `json:"enabled"`
+	EveryHours  int64  `json:"every_hours"`
+	StartHour   int64  `json:"start_hour"`
+	EndHour     int64  `json:"end_hour"`
+	// WorkDays is the person's work days (the same for all their heartbeats; agent_work_days, else their time zone's).
+	WorkDays     []int   `json:"work_days"`
+	WorkDaysText string  `json:"work_days_text"`
+	TimeZone     string  `json:"time_zone"`
+	BeatsPerDay  int64   `json:"beats_per_day"`
+	NextBeatAt   *int64  `json:"next_beat_at"`
+	LastBeatAt   *int64  `json:"last_beat_at"`
+	LastOutcome  *string `json:"last_outcome"`
+	LastError    *string `json:"last_error"`
 	// Source is "user" when the person (or the agent for them) set it, which wins; "default" when the default rule
 	// decides (on while they use the agent).
 	Source string `json:"source"`
@@ -447,26 +449,23 @@ type HeartbeatRecord struct {
 
 // HeartbeatChange is a change of one agent's heartbeat; nil fields keep their value.
 type HeartbeatChange struct {
-	Enabled    *bool   `json:"enabled"`
-	EveryHours *int64  `json:"every_hours"`
-	StartHour  *int64  `json:"start_hour"`
-	EndHour    *int64  `json:"end_hour"`
-	Weekends   *bool   `json:"weekends"`
-	TimeZone   *string `json:"time_zone"`
+	Enabled    *bool  `json:"enabled"`
+	EveryHours *int64 `json:"every_hours"`
+	StartHour  *int64 `json:"start_hour"`
+	EndHour    *int64 `json:"end_hour"`
+	// WorkDays changes the person's work days (for all their heartbeats); absent: unchanged.
+	WorkDays *[]int  `json:"work_days"`
+	TimeZone *string `json:"time_zone"`
 }
 
-// HeartbeatSchedule is the heartbeat as a cron schedule: every everyHours from startHour to endHour, on weekdays (and
-// weekends).
-func HeartbeatSchedule(everyHours, startHour, endHour int64, weekends bool) string {
-	days := "1-5"
-	if weekends {
-		days = "*"
-	}
+// HeartbeatSchedule is the heartbeat as a cron schedule: every everyHours from startHour to endHour, on the work
+// days (cron weekdays, 0 = Sunday).
+func HeartbeatSchedule(everyHours, startHour, endHour int64, days []int) string {
 	hours := fmt.Sprintf("%d", startHour)
 	if endHour > startHour {
 		hours = fmt.Sprintf("%d-%d/%d", startHour, endHour, everyHours)
 	}
-	return "0 " + hours + " * * " + days
+	return "0 " + hours + " * * " + daysField(days)
 }
 
 func beatsPerDay(everyHours, startHour, endHour int64) int64 {
@@ -506,18 +505,18 @@ func usableAgents(ctx context.Context, q db.Querier, workspaceID, userID id.ID) 
 	return out, rows.Err()
 }
 
-const heartbeatSelect = "SELECT enabled, every_hours, start_hour, end_hour, weekends, time_zone, next_beat_at, " +
+const heartbeatSelect = "SELECT enabled, every_hours, start_hour, end_hour, time_zone, next_beat_at, " +
 	"last_beat_at, last_outcome, last_error, source FROM agent_heartbeats WHERE workspace_id = $1 AND agent_user_id = $2 " +
 	"AND user_id = $3"
 
 func loadHeartbeat(ctx context.Context, q db.Querier, workspaceID, agentID, userID id.ID, name string) (*HeartbeatRecord, bool, error) {
 	r := &HeartbeatRecord{AgentUserID: agentID.String(), AgentName: name, EveryHours: defaultEveryHours,
 		StartHour: defaultStartHour, EndHour: defaultEndHour}
-	var enabled, weekends int64
+	var enabled int64
 	var next, last sql.NullInt64
 	var outcome, failure sql.NullString
 	err := q.QueryRowContext(ctx, heartbeatSelect, workspaceID, agentID, userID).Scan(&enabled, &r.EveryHours,
-		&r.StartHour, &r.EndHour, &weekends, &r.TimeZone, &next, &last, &outcome, &failure, &r.Source)
+		&r.StartHour, &r.EndHour, &r.TimeZone, &next, &last, &outcome, &failure, &r.Source)
 	saved := true
 	defaultOn, errD := workspaceDefault(ctx, q, workspaceID, agentID)
 	if errD != nil {
@@ -550,7 +549,11 @@ func loadHeartbeat(ctx context.Context, q db.Querier, workspaceID, agentID, user
 	case err != nil:
 		return nil, false, err
 	}
-	r.Enabled, r.Weekends = enabled == 1, weekends == 1
+	r.Enabled = enabled == 1
+	if r.WorkDays, _, err = workDays(ctx, q, userID, r.TimeZone); err != nil {
+		return nil, false, err
+	}
+	r.WorkDaysText = DaysText(r.WorkDays)
 	r.NextBeatAt, r.LastBeatAt, r.LastOutcome, r.LastError = ni(next), ni(last), ns(outcome), ns(failure)
 	r.BeatsPerDay = beatsPerDay(r.EveryHours, r.StartHour, r.EndHour)
 	return r, saved, nil
@@ -600,6 +603,12 @@ func (s *Store) SetHeartbeat(ctx context.Context, workspaceID, userID, agentID i
 	if _, err := member(ctx, pool, workspaceID, userID); err != nil {
 		return nil, err
 	}
+	// The person's work days are theirs, for every heartbeat: saved first, so this heartbeat's next beat uses them.
+	if change.WorkDays != nil {
+		if _, err := s.SetWorkDays(ctx, workspaceID, userID, change.WorkDays, now); err != nil {
+			return nil, err
+		}
+	}
 	agents, err := usableAgents(ctx, pool, workspaceID, userID)
 	if err != nil {
 		return nil, err
@@ -634,9 +643,7 @@ func (s *Store) SetHeartbeat(ctx context.Context, workspaceID, userID, agentID i
 	if change.EndHour != nil {
 		r.EndHour = *change.EndHour
 	}
-	if change.Weekends != nil {
-		r.Weekends = *change.Weekends
-	}
+
 	if change.TimeZone != nil {
 		r.TimeZone = strings.TrimSpace(*change.TimeZone)
 	}
@@ -653,7 +660,7 @@ func (s *Store) SetHeartbeat(ctx context.Context, workspaceID, userID, agentID i
 	}
 	var next *int64
 	if r.Enabled {
-		schedule, err := ParseSchedule(HeartbeatSchedule(r.EveryHours, r.StartHour, r.EndHour, r.Weekends), r.TimeZone)
+		schedule, err := ParseSchedule(HeartbeatSchedule(r.EveryHours, r.StartHour, r.EndHour, r.WorkDays), r.TimeZone)
 		if err != nil {
 			return nil, invalid(err.Error())
 		}
@@ -673,7 +680,7 @@ func (s *Store) SetHeartbeat(ctx context.Context, workspaceID, userID, agentID i
 		"source = 'user', enabled = excluded.enabled, every_hours = excluded.every_hours, start_hour = excluded.start_hour, "+
 		"end_hour = excluded.end_hour, weekends = excluded.weekends, time_zone = excluded.time_zone, "+
 		"next_beat_at = excluded.next_beat_at, last_error = NULL, updated_at = excluded.updated_at", workspaceID, agentID,
-		userID, flag(r.Enabled), r.EveryHours, r.StartHour, r.EndHour, flag(r.Weekends), r.TimeZone, next, now); err != nil {
+		userID, flag(r.Enabled), r.EveryHours, r.StartHour, r.EndHour, 0, r.TimeZone, next, now); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -929,13 +936,13 @@ func (r *Runner) runDueHeartbeats(ctx context.Context, now int64, round *Round) 
 
 func (r *Runner) beat(ctx context.Context, workspaceID, agentID, user id.ID, now int64, round *Round) error {
 	pool := r.store.db.Pool()
-	var everyHours, startHour, endHour, weekends, due int64
+	var everyHours, startHour, endHour, due int64
 	var zone string
 	var last sql.NullInt64
-	err := pool.QueryRowContext(ctx, "SELECT every_hours, start_hour, end_hour, weekends, time_zone, next_beat_at, "+
+	err := pool.QueryRowContext(ctx, "SELECT every_hours, start_hour, end_hour, time_zone, next_beat_at, "+
 		"last_beat_at FROM agent_heartbeats WHERE workspace_id = $1 AND agent_user_id = $2 AND user_id = $3 "+
 		"AND enabled = 1 AND next_beat_at <= $4", workspaceID, agentID, user, now).Scan(&everyHours, &startHour,
-		&endHour, &weekends, &zone, &due, &last)
+		&endHour, &zone, &due, &last)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -944,7 +951,11 @@ func (r *Runner) beat(ctx context.Context, workspaceID, agentID, user id.ID, now
 	}
 	// The next beat counts from now: beats missed while the server was down run once.
 	var next *int64
-	if parsed, err := ParseSchedule(HeartbeatSchedule(everyHours, startHour, endHour, weekends == 1), zone); err == nil {
+	days, _, err := workDays(ctx, pool, user, zone)
+	if err != nil {
+		return err
+	}
+	if parsed, err := ParseSchedule(HeartbeatSchedule(everyHours, startHour, endHour, days), zone); err == nil {
 		if value, ok := parsed.NextAfter(now); ok {
 			next = &value
 		}
@@ -1001,7 +1012,7 @@ func (r *Runner) beat(ctx context.Context, workspaceID, agentID, user id.ID, now
 	if last.Valid && last.Int64 > since {
 		since = last.Int64
 	}
-	text, err := heartbeatContext(ctx, pool, workspaceID, agentID, user, everyHours, startHour, endHour, weekends == 1,
+	text, err := heartbeatContext(ctx, pool, workspaceID, agentID, user, everyHours, startHour, endHour, DaysText(days),
 		zone, since, last, now)
 	if err != nil {
 		return err
@@ -1173,16 +1184,12 @@ func openFollowups(ctx context.Context, q db.Querier, b *strings.Builder, worksp
 // heartbeatContext is the context pack of a beat: the agent's follow-ups, the person's overdue and changed tasks, the
 // threads that wait for them, and mentions of them or the agent since the last beat. Only what the person can read.
 func heartbeatContext(ctx context.Context, q db.Querier, workspaceID, agentID, user id.ID, everyHours, startHour,
-	endHour int64, weekends bool, zone string, since int64, last sql.NullInt64, now int64) (string, error) {
+	endHour int64, days string, zone string, since int64, last sql.NullInt64, now int64) (string, error) {
 	var name string
 	if err := q.QueryRowContext(ctx, "SELECT display_name FROM users WHERE id = $1", user).Scan(&name); err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	days := "weekdays"
-	if weekends {
-		days = "every day"
-	}
 	fmt.Fprintf(&b, "Heartbeat: your regular check-in for %s (every %d h from %d:00 to %d:00, %s, %s). Now: %s.\n",
 		name, everyHours, startHour, endHour, days, zone, LocalTime(now, zone))
 	if last.Valid {
@@ -1426,13 +1433,11 @@ func (r *Runner) SyncDefaultHeartbeats(ctx context.Context, now int64) (int, err
 		if err != nil {
 			return writes, err
 		}
-		var next *int64
-		if schedule, err := ParseSchedule(HeartbeatSchedule(defaultEveryHours, defaultStartHour, defaultEndHour, false),
-			zone); err == nil {
-			if value, ok := schedule.NextAfter(now); ok {
-				next = &value
-			}
+		days, _, err := workDays(ctx, pool, userID, zone)
+		if err != nil {
+			return writes, err
 		}
+		next := nextBeat(HeartbeatSchedule(defaultEveryHours, defaultStartHour, defaultEndHour, days), zone, now)
 		if has {
 			err = write(key.workspace, "UPDATE agent_heartbeats SET enabled = 1, next_beat_at = $1, last_error = NULL, "+
 				"updated_at = $2 WHERE workspace_id = $3 AND agent_user_id = $4 AND user_id = $5 AND source = 'default'",

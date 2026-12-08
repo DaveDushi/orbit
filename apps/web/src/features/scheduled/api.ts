@@ -14,6 +14,8 @@ import {
   setHeartbeat,
   setHeartbeatDefault,
   readTeamPA,
+  readWorkDays,
+  saveWorkDays,
   saveTeamPA,
   type TeamPAChange,
   testRoutine,
@@ -52,6 +54,24 @@ export function useHeartbeats(workspaceId: string, enabled = true) {
 }
 
 const teamPAKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-team-pa'] as const
+const workDaysKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-work-days'] as const
+
+/** The person's work days for the heartbeat (their choice, else their time zone's). */
+export function useWorkDays(workspaceId: string, enabled = true) {
+  return useQuery({ queryKey: workDaysKey(workspaceId), queryFn: () => readWorkDays(apiClient, workspaceId), enabled })
+}
+
+export function useSaveWorkDays(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (days: number[] | null) => saveWorkDays(apiClient, workspaceId, days),
+    onSuccess: (saved) => queryClient.setQueryData(workDaysKey(workspaceId), saved),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: heartbeatsKey(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: teamPAKey(workspaceId) })
+    },
+  })
+}
 
 /** The workspace's Team PA; every member reads it, owners and admins change it. */
 export function useTeamPA(workspaceId: string, enabled = true) {
