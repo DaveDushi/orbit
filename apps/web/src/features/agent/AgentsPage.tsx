@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, agentAccessLabel, type AgentBilling, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
+import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, agentAccessDraft, agentAccessInput, agentAccessLabel, type AgentBilling, type AgentProfile, type AgentProfiles, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
 import { ApiProblem } from '@orbit/api/problem'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -74,6 +74,7 @@ export function AgentsPage() {
                 <Badge>Default</Badge>
                 {main.billing === 'workspace' ? <Badge variant="secondary">Workspace pays</Badge> : main.model ? <Badge variant="outline">{main.model}</Badge> : null}
                 <Badge variant="outline">{answerLevelLabel(main.answer_level)} answers</Badge>
+                {data.can_manage && data.agent_sandbox ? <Badge variant={main.sandbox ? 'secondary' : 'outline'}>{main.sandbox ? 'Sandbox on' : 'Sandbox off'}</Badge> : null}
               </div>
               <p className="text-xs text-muted-foreground">Every channel and direct messages · {servicesLabel(data, main.integration_ids)}</p>
               {main.instructions ? <p className="line-clamp-2 text-sm text-muted-foreground">{main.instructions}</p> : null}
@@ -222,6 +223,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   const [thinking, setThinking] = useState(agent?.thinking ?? DEFAULT)
   const [answerLevel, setAnswerLevel] = useState<AnswerLevel>(agent?.answer_level ?? 'normal')
   const [billing, setBilling] = useState<AgentBilling>(agent?.billing ?? 'personal')
+  const [defaultSandbox, setDefaultSandbox] = useState(editing.kind === 'default' && editing.agent.sandbox === true)
   const [allChannels, setAllChannels] = useState(custom?.all_channels ?? false)
   const [channelIds, setChannelIds] = useState<string[]>(custom?.channels.map((channel) => channel.id) ?? [])
   const [access, setAccess] = useState(() => agentAccessDraft(custom, me))
@@ -260,7 +262,8 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
     const newAvatar = avatar === undefined ? undefined : (avatar?.blob ?? null)
     if (editing.kind === 'default') {
       const renamed = name.trim() !== editing.agent.name
-      saveDefault.mutate({ input: { ...choice, ...(renamed ? { name: name.trim() } : {}) }, avatar: newAvatar }, done)
+      const sandboxChanged = profiles.agent_sandbox && defaultSandbox !== (editing.agent.sandbox === true)
+      saveDefault.mutate({ input: { ...choice, ...(renamed ? { name: name.trim() } : {}), ...(sandboxChanged ? { sandbox: defaultSandbox } : {}) }, avatar: newAvatar }, done)
       return
     }
     saveCustom.mutate(
@@ -318,6 +321,15 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             Its role, tone and how it works{isDefault ? ' in this workspace, besides the team instructions (Agentic → Workspace) that every agent follows' : ''}. Orbit's own rules stay: it acts with the person's permissions and asks before changes.
           </FieldDescription>
         </Field>
+        {isDefault && profiles.agent_sandbox ? (
+          <fieldset data-slot="agent-sandbox" className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium text-foreground">Sandbox</legend>
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <Switch checked={defaultSandbox} onCheckedChange={setDefaultSandbox} />
+              Code sandbox <InfoTip text={DEFAULT_SANDBOX_HELP} />
+            </label>
+          </fieldset>
+        ) : null}
         {isDefault ? null : <fieldset className="flex flex-col gap-3">
           <legend className="mb-1 text-sm font-medium text-foreground">Tools</legend>
           <p className="-mt-1 text-xs text-muted-foreground">Orbit refuses every tool that is not ticked, whatever the instructions say.</p>

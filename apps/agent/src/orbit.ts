@@ -111,6 +111,8 @@ export type DefaultAgent = {
 	readonly model: string | null;
 	readonly thinking: string | null;
 	readonly billing?: Billing;
+	/** The Code sandbox switch is on: the default agent has `sandbox_shell`; absent from an older Orbit. */
+	readonly sandbox?: boolean;
 };
 
 /** The routine behind a scheduled run (Settings → Agentic → Routines). */

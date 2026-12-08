@@ -389,6 +389,8 @@ type DefaultAgent struct {
 	Model        *string `json:"model"`
 	Thinking     *string `json:"thinking"`
 	Billing      string  `json:"billing"`
+	// Sandbox: the Code sandbox switch is on (the sidecar offers sandbox_shell).
+	Sandbox bool `json:"sandbox"`
 }
 
 // RoutineRun is the routine behind an input.
@@ -441,6 +443,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"p.tools AS agent_tools, p.model AS agent_model, p.thinking AS agent_thinking, "+
 		"COALESCE(p.answer_level, dp.answer_level, 'normal') AS answer_level, dp.workspace_id AS default_set, "+
 		"dp.instructions AS default_instructions, dp.model AS default_model, dp.thinking AS default_thinking, "+
+		"COALESCE(dp.sandbox_shell, 0) AS default_sandbox, "+
 		"tr.id AS task_run_id, tr.task_id AS task_run_task, tr.cause AS task_run_cause, "+
 		"tr.comment_id AS task_run_comment, tt.title AS task_title, tt.number AS task_number, "+
 		"tp.project_key AS task_project_key, ss.model_tokens_month, COALESCE(su.model_tokens, 0) AS model_tokens, "+
@@ -475,6 +478,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			teamInstructions, agentUserID, refused, agentName           sql.NullString
 			agentInstructions, agentTools, agentModel, agentThinking    sql.NullString
 			defaultSet, defaultInstructions, defaultModel, defaultThink sql.NullString
+			defaultSandbox                                              int64
 			taskRunID, taskRunTask, taskRunCause, taskRunComment        sql.NullString
 			taskTitle, taskProjectKey                                   sql.NullString
 			taskNumber, tokensMonth                                     sql.NullInt64
@@ -490,7 +494,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			&routineSchedule, &routineTimeZone, &routineState, &runTest, &runWrites, &scriptID, &scriptName,
 			&scriptCode, &scriptHash, &in.ConversationKind, &convName, &teamInstructions, &in.ConversationMembers,
 			&agentUserID, &refused, &agentName, &agentInstructions, &agentTools, &agentModel, &agentThinking,
-			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &taskRunID,
+			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &defaultSandbox, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
 			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent); err != nil {
 			return nil, err
@@ -532,7 +536,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		}
 		if defaultSet.Valid {
 			in.DefaultAgent = &DefaultAgent{Instructions: defaultInstructions.String, Model: nullString(defaultModel),
-				Thinking: nullString(defaultThink), Billing: billing}
+				Thinking: nullString(defaultThink), Billing: billing, Sandbox: defaultSandbox == 1}
 		}
 		if keyModel.Valid {
 			in.WorkspaceModel = &WorkspaceModel{Provider: ProviderAnthropic, Model: keyModel.String,

@@ -61,6 +61,9 @@
 ## Who can use an agent
 - An agent's card can list only selected people. Every new path that starts agent work for a person or takes an agent's user id (queue an input, open a DM, assign, routine, card action) must check `agent::profiles::may_use` (or use `usable_agents`); an agent a person may not use answers like an unknown one. The apps keep such an agent in the members list (`agent_unavailable`) for names, so a new picker must leave it out (web `isPickable`) (2026-12-06).
 
+## The default agent is one user for all workspaces
+- The default agent's bot user (`agent_bot`) serves every workspace, so a table keyed by `agent_user_id` alone (sandbox settings and usage, egress rules, `agent_sandbox_stops`) is shared by all workspaces for it. A per-workspace feature for the default agent keeps its state per workspace (`agent_default_profiles`) and counts use from rows that carry `workspace_id`; its threads and sessions have `agent_user_id` NULL (2026-12-08).
+
 ## New agent tools
 - Orbit keeps a snapshot of an external server's data (an MCP server's `tools/list` at the admin's Test). A new field that the code starts to keep is missing from every snapshot saved before the deploy, and nothing reads it again: MCP Apps showed no app on a real server (2026-12-07). Give a new kept field a re-read path (`refreshAppLinks` in `agent/mcp_apps.go`) or a migration, and check production's stored snapshot, not only a fresh test instance.
 - A new write that asks the driver goes through `agent.Approve` (`server/internal/agent/approvals.go`) with a `*agent.Policy` (`approval_policy.go`): its rule key and, when it deletes, sends outside Orbit, touches money or access, or is bulk, a `risky` reason. Without it the driver's `risky_only` mode or an "Always allow" rule lets it run unasked. Approvals read the driver's "yes" from `chat_messages`, so an agent session must never write a chat message as its driver (`Allows` in `agent/scope.go` refuses it) (2026-12-07).
