@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 33c6dcd, Merge branch 'agent-answer-notifications': alerts no longer replace each other silently (APNs collapse id, web renotify) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T080702Z-458136`, log `/root/ops/deploy/runs/20261208T080702Z-33c6dcd/deploy.log`. `main` 86da3f2 → 33c6dcd (5 files; areas: docs server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 2 direct dependents; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:33c6dcd` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 32 ms (expected 0), schema now 20261208073515|155
+Switch: snapshot `01a254b4-8afc-73db-b60f-c268d8bd0d21` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-33c6dcd.sqlite`; schema 20261208073515|155 → 20261208073515|155; sidecar code unchanged; down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208073515|155, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 112s; 3 image+smoke+sidecar dir 223s; 2+3 wall time (parallel) 223s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 24s; 7 smoke 6s; total 255s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 86da3f2
+# = stop orbit-agent orbit; install the 86da3f2 binary and its proxy copy; start; vm-health.conf.before-33c6dcd back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-86da3f2 /usr/local/bin/orbit
+# Only for a data problem (work after 08:10 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-33c6dcd.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 86da3f2, Merge branch 'donna-code-sandbox': Code sandbox switch for the default agent (1 migration(s): 20261208073515_agent_default_sandbox)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T075508Z-444810`, log `/root/ops/deploy/runs/20261208T075508Z-86da3f2/deploy.log`. `main` f81b3c1 → 86da3f2 (22 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
