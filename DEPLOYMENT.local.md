@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 65de646, Merge branch 'thread-agent-notifications': chat_message inbox items only for clients that ask (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T141936Z-703095`, log `/root/ops/deploy/runs/20261208T141937Z-65de646/deploy.log`. `main` 60373bd → 65de646 (9 files; areas: docs mobile other packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 18 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:65de646` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 30 ms (expected 0), schema now 20261208133253|163
+Switch: snapshot `01a25609-b2f1-7ee3-a395-761800cfe9a7` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-65de646.sqlite`; schema 20261208133253|163 → 20261208133253|163; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208133253|163, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 91s; 3 image+smoke+sidecar dir 227s; 2+3 wall time (parallel) 227s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 5s; total 257s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 60373bd
+# = stop orbit-agent orbit; install the 60373bd binary and its proxy copy; start; vm-health.conf.before-65de646 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-60373bd /usr/local/bin/orbit
+# Only for a data problem (work after 14:23 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-65de646.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 60373bd, Merge branch 'thread-agent-notifications': exact SQLite rollback of chat_inbox_messages (1 migration(s): 20261208133253_chat_inbox_messages)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T140921Z-696049`, log `/root/ops/deploy/runs/20261208T140921Z-60373bd/deploy.log`. `main` e62afc4 → 60373bd (31 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
