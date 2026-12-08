@@ -72,6 +72,25 @@ function scriptView(script: Json, withCode = false): Json {
 	};
 }
 
+export function followupView(followup: Json): Json {
+	const { id, title, note, schedule, time_zone, next_run_at, last_run_at, last_error, place, agent_name } = followup;
+	return { id, title, note, when: schedule ? `cron ${schedule} (${time_zone})` : "once", next_run_at: iso(next_run_at), last_run_at: iso(last_run_at), last_error, where: place, agent: agent_name, manage: "Settings → Agentic → Routines → Set by the agent" };
+}
+
+export function heartbeatView(heartbeat: Json): Json {
+	const { enabled, every_hours, start_hour, end_hour, weekends, time_zone, beats_per_day, next_beat_at, last_outcome } = heartbeat;
+	return { enabled, every_hours, hours: `${start_hour}:00–${end_hour}:00`, days: weekends ? "every day" : "weekdays", time_zone, beats_per_day, next_beat_at: iso(next_beat_at), last_outcome, manage: "Settings → Agentic → You → Heartbeat" };
+}
+
+/** Your open follow-up for the driver by id or title. */
+async function followupFor(as: As, state: ThreadState, value: string): Promise<Json | undefined> {
+	const answer = (await as("POST", "/agent-tools/scheduled", { tool: "list_followups", arguments: {}, conversation_id: state.conversationId, root_message_id: state.rootMessageId })) as Answer;
+	if (answer.status !== "ok") return undefined;
+	const followups = ((answer.result as Json).followups as Json[]) ?? [];
+	const wanted = value.trim().toLowerCase();
+	return followups.find((followup) => followup.id === value.trim()) ?? followups.find((followup) => String(followup.title).toLowerCase() === wanted);
+}
+
 /** The driver's routine by id or name. */
 async function routineFor(as: As, value: string): Promise<Json | undefined> {
 	const { routines } = (await as("GET", "/routines")) as { routines: Json[] };
@@ -122,12 +141,12 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 	 * `args` may look things up first; a string is a refusal.
 	 */
 	const create =
-		(tool: string, args: Json | ((as: As) => Promise<Json | string>), view: (result: Json) => unknown, postIn?: string) =>
+		(tool: string, args: Json | ((as: As, state: ThreadState) => Promise<Json | string>), view: (result: Json) => unknown, postIn?: string) =>
 		(api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> =>
 			asDriver(api, context, async (as, state) => {
 				const conversation = postIn === undefined ? undefined : await conversationFor(as, state, postIn);
 				if (conversation === null) return refused(`I found no channel named ${postIn} that ${state.driverName ?? "the driver"} is in.`);
-				const found = typeof args === "function" ? await args(as) : args;
+				const found = typeof args === "function" ? await args(as, state) : args;
 				if (typeof found === "string") return refused(found);
 				const answer = (await as("POST", "/agent-tools/scheduled", {
 					tool,
@@ -342,5 +361,70 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 			)(api, context),
 	});
 
-	return [scheduleRoutine, listRoutines, remindMe, sendLater, listScripts, saveScript, testRoutine, approveRoutineScript, setRoutineScript, updateRoutine, repairRoutineScript];
+	const followupWhen = {
+		at: Type.Optional(Type.String({ description: "Once: a local time in the driver's time zone (2026-11-13T10:00), or with an offset. At least 15 minutes from now." })),
+		cron: Type.Optional(Type.String({ description: 'Recurring instead: a 5-field cron expression in the time zone, e.g. "0 9 * * 1" (every Monday at 9). At most every 15 minutes.' })),
+		time_zone: timeZone,
+	};
+
+	const setFollowup = defineTool({
+		name: "set_followup",
+		description:
+			"Set a follow-up for yourself, like a teammate who says \"I'll check back Friday\": at that time you wake up in this thread as the driver (their permissions) and read your note, then do the work, write to them, or stay quiet. Use it on your own whenever something needs a later look (an answer someone owes, a deadline, a deploy, a weekly review); no approval. Tell the driver in your answer what you set and when. The note must say why and what to check, complete on its own. Up to 50 open follow-ups per person.",
+		parameters: Type.Object({
+			title: Type.String({ minLength: 1, maxLength: 120, description: "Short, e.g. Quote to Rachel" }),
+			note: Type.String({ minLength: 1, maxLength: 4000, description: "Why you set it and what to check or do then, with the names, ids and links you will need" }),
+			...followupWhen,
+			in_dm: Type.Optional(Type.Boolean({ description: "true: wake up in the driver's DM with you instead of this thread" })),
+		}),
+		execute: (args, api, context) =>
+			create("set_followup", { title: args.title, note: args.note, at: args.at, schedule: args.cron, time_zone: args.time_zone, in_dm: args.in_dm || undefined }, followupView)(api, context),
+	});
+
+	const listFollowups = defineTool({
+		name: "list_followups",
+		description: "List your open follow-ups for the driver (soonest first) and your heartbeat with them.",
+		parameters: Type.Object({}),
+		execute: (_args, api, context) =>
+			create("list_followups", {}, (result) => ({ followups: ((result.followups as Json[]) ?? []).map(followupView), heartbeat: result.heartbeat ? heartbeatView(result.heartbeat as Json) : null }))(api, context),
+	});
+
+	const updateFollowup = defineTool({
+		name: "update_followup",
+		description: "Change one of your follow-ups for the driver (a new time, title or note; give only what changes) or cancel it (cancel: true), for example when the thing you waited for happened. No approval.",
+		parameters: Type.Object({
+			followup: Type.String({ description: "The follow-up's id or title (list_followups)" }),
+			title: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+			note: Type.Optional(Type.String({ minLength: 1, maxLength: 4000, description: "The whole new note" })),
+			...followupWhen,
+			cancel: Type.Optional(Type.Boolean({ description: "true to cancel it" })),
+		}),
+		execute: (args, api, context) =>
+			create(
+				"update_followup",
+				async (as, state) => {
+					const followup = await followupFor(as, state, args.followup);
+					if (!followup) return `I found no open follow-up named ${args.followup}.`;
+					return { followup_id: followup.id, title: args.title, note: args.note, at: args.at, schedule: args.cron, time_zone: args.time_zone, cancel: args.cancel || undefined };
+				},
+				followupView,
+			)(api, context),
+	});
+
+	const setHeartbeat = defineTool({
+		name: "set_heartbeat",
+		description:
+			"Switch your heartbeat with the driver on or off, or change it: you then wake up on your own every few hours in their working hours (their time zone, weekdays unless weekends: true), look at what changed for them, and write to them only when it is worth it. Use it when the driver asks (\"check in on me every morning\": every_hours 1, start_hour 9, end_hour 9). At most 12 beats a day. No approval; say what you set.",
+		parameters: Type.Object({
+			enabled: Type.Optional(Type.Boolean()),
+			every_hours: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
+			start_hour: Type.Optional(Type.Integer({ minimum: 0, maximum: 23, description: "First beat, hour of the day" })),
+			end_hour: Type.Optional(Type.Integer({ minimum: 0, maximum: 23, description: "Last possible beat, hour of the day" })),
+			weekends: Type.Optional(Type.Boolean()),
+			time_zone: timeZone,
+		}),
+		execute: (args, api, context) => create("set_heartbeat", { ...args }, heartbeatView)(api, context),
+	});
+
+	return [scheduleRoutine, listRoutines, remindMe, sendLater, listScripts, saveScript, testRoutine, approveRoutineScript, setRoutineScript, updateRoutine, repairRoutineScript, setFollowup, listFollowups, updateFollowup, setHeartbeat];
 }

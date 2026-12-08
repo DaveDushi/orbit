@@ -204,3 +204,76 @@ export async function updateScheduled(client: Client, workspaceId: string, id: s
 export async function deleteScheduled(client: Client, workspaceId: string, id: string): Promise<void> {
   await client.delete({ url: `${scheduledUrl(workspaceId)}/${id}`, throwOnError: true })
 }
+
+/** A follow-up that an agent set for itself in one of the person's runs (Settings → Agentic → Routines → Set by the agent). */
+export interface AgentFollowup {
+  id: string
+  agent_user_id: string
+  agent_name: string
+  title: string
+  /** Why the agent set it and what it checks then. */
+  note: string
+  /** 5-field cron of a recurring follow-up; `null`: once. */
+  schedule: string | null
+  time_zone: string
+  status: 'active' | 'done' | 'cancelled'
+  /** Where it wakes up, in words ("the DM with Donna", "a thread in #sales"). */
+  place: string
+  conversation_id: string
+  root_message_id: string | null
+  next_run_at: number | null
+  last_run_at: number | null
+  last_error: string | null
+  runs: number
+  created_at: number
+}
+
+/** An agent's heartbeat for the person (the defaults while none is saved): it wakes up on its own in their working hours. */
+export interface AgentHeartbeat {
+  agent_user_id: string
+  agent_name: string
+  enabled: boolean
+  every_hours: number
+  start_hour: number
+  end_hour: number
+  weekends: boolean
+  time_zone: string
+  beats_per_day: number
+  next_beat_at: number | null
+  last_beat_at: number | null
+  /** Of the last beat: `started`, `quiet` (said nothing), `messaged` or `failed`. */
+  last_outcome: 'started' | 'quiet' | 'messaged' | 'failed' | null
+  last_error: string | null
+}
+
+export type HeartbeatChange = Partial<Pick<AgentHeartbeat, 'enabled' | 'every_hours' | 'start_hour' | 'end_hour' | 'weekends' | 'time_zone'>>
+
+const followupsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent-followups`
+const heartbeatsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent-heartbeats`
+
+export async function listFollowups(client: Client, workspaceId: string): Promise<AgentFollowup[]> {
+  const { data } = await client.get({ url: followupsUrl(workspaceId), throwOnError: true })
+  return (data as { followups: AgentFollowup[] }).followups
+}
+
+export async function cancelFollowup(client: Client, workspaceId: string, id: string): Promise<void> {
+  await client.delete({ url: `${followupsUrl(workspaceId)}/${id}`, throwOnError: true })
+}
+
+export async function listHeartbeats(client: Client, workspaceId: string): Promise<AgentHeartbeat[]> {
+  const { data } = await client.get({ url: heartbeatsUrl(workspaceId), throwOnError: true })
+  return (data as { heartbeats: AgentHeartbeat[] }).heartbeats
+}
+
+export async function setHeartbeat(client: Client, workspaceId: string, agentUserId: string, change: HeartbeatChange): Promise<AgentHeartbeat> {
+  const { data } = await client.put({ url: `${heartbeatsUrl(workspaceId)}/${agentUserId}`, body: change, headers: json, throwOnError: true })
+  return data as AgentHeartbeat
+}
+
+/** The beats of a heartbeat setting, in words: "Weekdays at 9:00, 12:00 and 15:00". */
+export function heartbeatTimes(beat: Pick<AgentHeartbeat, 'every_hours' | 'start_hour' | 'end_hour' | 'weekends'>): string {
+  const hours: string[] = []
+  for (let hour = beat.start_hour; hour <= beat.end_hour; hour += Math.max(1, beat.every_hours)) hours.push(`${hour}:00`)
+  const list = hours.length > 1 ? `${hours.slice(0, -1).join(', ')} and ${hours[hours.length - 1]}` : hours[0]
+  return `${beat.weekends ? 'Every day' : 'Weekdays'} at ${list}`
+}

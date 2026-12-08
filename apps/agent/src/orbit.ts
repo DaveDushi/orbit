@@ -46,6 +46,8 @@ export type PendingInput = {
 	readonly routine?: RoutineRun | null;
 	/** A run on a task, driven by the author; `body` is the comment that started it (empty when none). Absent from an older Orbit. */
 	readonly task?: TaskRunInput | null;
+	/** A wake-up (a follow-up the agent set, or its heartbeat) as the author; `body` is what it reads on waking up. Absent from an older Orbit. */
+	readonly wake?: WakeInput | null;
 	/** A custom agent (Settings → Agentic → Agents); `null` or absent: the default agent. */
 	readonly agent?: InputAgent | null;
 	/** The default agent's card in this workspace, for its inputs once set; absent from an older Orbit. */
@@ -113,6 +115,17 @@ export type DefaultAgent = {
 	readonly billing?: Billing;
 	/** The Code sandbox switch is on: the default agent has `sandbox_shell`; absent from an older Orbit. */
 	readonly sandbox?: boolean;
+};
+
+/**
+ * A wake-up run (Orbit's `agent_wake_runs`): a follow-up the agent set for itself, or its heartbeat with the author.
+ * It is quiet: Orbit posted nothing, and the agent posts only when it has something to say.
+ */
+export type WakeInput = {
+	readonly run_id: string;
+	readonly kind: "followup" | "heartbeat";
+	readonly followup_id: string | null;
+	readonly title: string | null;
 };
 
 /** The routine behind a scheduled run (Settings → Agentic → Routines). */
@@ -366,6 +379,11 @@ export class OrbitClient {
 	/** Records the end of a routine run; a second report of the same run changes nothing. */
 	async finishRoutineRun(runId: string, report: RunReport): Promise<void> {
 		await this.internal("PUT", `/routine-runs/${runId}`, report);
+	}
+
+	/** Reports the end of a wake-up run: it said nothing (`quiet`), posted a message, or failed. */
+	async finishWakeRun(runId: string, status: "quiet" | "messaged" | "failed", error?: string): Promise<void> {
+		await this.internal("PUT", `/wake-runs/${runId}`, { status, ...(error ? { error } : {}) });
 	}
 
 	/** The secret of Orbit's internal API (the bearer of its model proxy). */

@@ -1,6 +1,7 @@
 package scheduled
 
-// The loop that runs due routines and sends due messages and reminders (Rust scheduled/runner.rs). Every server
+// The loop that runs due routines, follow-ups and heartbeats (proactive.go), and sends due messages and reminders
+// (Rust scheduled/runner.rs). Every server
 // runs it; the database decides who does what, so nothing runs twice: a routine run is claimed with a
 // compare-and-set on next_run_at (pending_run_id is the nonce of the agent's first message and the id of the agent
 // input), and a message or reminder is posted with the nonce scheduled:<id>.
@@ -34,6 +35,9 @@ type Round struct {
 	MessagesSent, MessagesFailed                     int
 	RoutinesStarted, RoutinesSkipped, RoutinesPaused int
 	RunsFailedStale, SandboxLost, SandboxInterrupted int64
+	// Follow-ups and heartbeats (proactive.go).
+	WakesStarted, WakesSkipped int
+	WakesFailedStale           int64
 }
 
 // Runner runs what is due.
@@ -78,12 +82,21 @@ func (r *Runner) RunDue(ctx context.Context, now int64) (Round, error) {
 	if round.RunsFailedStale, err = FailStaleRuns(ctx, r.store.db, now); err != nil {
 		return round, err
 	}
+	if round.WakesFailedStale, err = FailStaleWakes(ctx, r.store.db, now); err != nil {
+		return round, err
+	}
 	if err := r.sendDueMessages(ctx, now, &round); err != nil {
 		return round, err
 	}
 	// Without the agent, routines wait; each runs once when it is back.
 	if r.agent.Enabled() {
 		if err := r.runDueRoutines(ctx, now, &round); err != nil {
+			return round, err
+		}
+		if err := r.runDueFollowups(ctx, now, &round); err != nil {
+			return round, err
+		}
+		if err := r.runDueHeartbeats(ctx, now, &round); err != nil {
 			return round, err
 		}
 	}

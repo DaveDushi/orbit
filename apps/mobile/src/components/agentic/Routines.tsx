@@ -9,7 +9,7 @@ import { Badge, type BadgeTone, Note, OptionHint, SettingsCard } from '../settin
 import { FormSheet } from '../chat/Sheet'
 import { NO_SCRIPT, problemDetail, routineActions, routineChange, routineFormOf, routineFormValid, routineTarget, routineTargets, timeZoneChoices, whenLabel, type RoutineForm } from '../../data/agentic'
 import { conversationTitle } from '../../data/chat'
-import { useAgentProfiles, useAgentStatus, useDeleteRoutine, useDeleteScript, useRoutineRuns, useRoutines, useScripts, useTestRoutine, useUpdateRoutine, useUpdateScript } from '../../hooks/agent'
+import { useAgentProfiles, useAgentStatus, useCancelFollowup, useDeleteRoutine, useFollowups, useDeleteScript, useRoutineRuns, useRoutines, useScripts, useTestRoutine, useUpdateRoutine, useUpdateScript } from '../../hooks/agent'
 import { useOrbit } from '../../orbit-context'
 import { useConversations, usePeople } from '../../queries'
 import { Button, Input, Text } from '../../ui'
@@ -115,11 +115,46 @@ export function RoutinesSection() {
           )
         })}
       </SettingsCard>
+      <FollowupsCard />
       <ScriptsCard name={name} />
       {editing ? <EditRoutineSheet routine={editing} onClose={() => setEditing(null)} /> : null}
       {approving ? <ApproveScriptSheet routine={approving} onClose={() => setApproving(null)} /> : null}
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </>
+  )
+}
+
+/** The web's Routines → Set by the agent: follow-ups agents set for themselves in the person's runs; the person cancels them. */
+function FollowupsCard() {
+  const followups = useFollowups()
+  const cancel = useCancelFollowup()
+  const items = followups.data ?? []
+  return (
+    <SettingsCard
+      title="Set by the agent"
+      description="Follow-ups that agents set for themselves while they worked for you, like a teammate who says “I’ll check back Friday”. At that time the agent wakes up where it set it, as you, reads its note, and does the work, writes to you or stays quiet. Ask it to move or cancel one, or cancel it here."
+      flush
+    >
+      {followups.isError ? <View className="p-4"><Note error>The follow-ups could not be loaded.</Note></View> : null}
+      {followups.isSuccess && items.length === 0 ? <View className="p-4"><Note>No open follow-ups.</Note></View> : null}
+      {items.map((followup, index) => (
+        <View key={followup.id} className={`px-4 py-3 gap-1.5 border-border ${index === 0 ? '' : 'border-t'}`}>
+          <View className="flex-row flex-wrap items-center gap-1.5">
+            <Text className="font-noto-medium text-[14px]">{followup.title}</Text>
+            <Badge label={followup.schedule ? 'Repeats' : 'Once'} tone="secondary" />
+            <Text className="text-[12px] text-muted-foreground">by {followup.agent_name}</Text>
+          </View>
+          <Text numberOfLines={3} className="text-[13px] text-muted-foreground">{followup.note}</Text>
+          <Detail label="Next run" value={`${followup.next_run_at ? whenLabel(followup.next_run_at) : '—'}${followup.schedule ? ` · ${followup.schedule} (${followup.time_zone})` : ''}`} />
+          <Detail label="Where" value={followup.place} />
+          {followup.last_error ? <Detail label="Last run" value={followup.last_error} error /> : null}
+          <View className="flex-row -ml-2">
+            <Button label="Cancel follow-up" variant="ghost" size="sm" disabled={cancel.isPending} onPress={() => cancel.mutate(followup.id)} />
+          </View>
+        </View>
+      ))}
+      {cancel.isError ? <View className="px-4 pb-3"><Note error>{problemDetail(cancel.error, 'The follow-up could not be cancelled.')}</Note></View> : null}
+    </SettingsCard>
   )
 }
 
