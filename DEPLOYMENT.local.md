@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 2b265fd, Merge branch 'agent-self-triggers-heartbeat': heartbeat work days per person (default from the time zone, Sun–Thu in Israel and most Gulf states) (1 migration(s): 20261208123834_agent_work_days)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T130022Z-625748`, log `/root/ops/deploy/runs/20261208T130022Z-2b265fd/deploy.log`. `main` 4a0dad1 → 2b265fd (21 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 2 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:2b265fd` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 29 ms (expected 1), schema now 20261208123834|161
+Switch: snapshot `01a255c1-a4ad-7e40-902f-b881d834f913` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-2b265fd.sqlite`; schema 20261208122218|160 → 20261208123834|161; sidecar code swapped (old: `/opt/orbit-agent.before-2b265fd`); down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208123834|161, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 6s; 2 checks 142s; 3 image+smoke+sidecar dir 254s; 2+3 wall time (parallel) 254s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 24s; 7 smoke 5s; total 290s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 4a0dad1
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261208123834_agent_work_days.sqlite.sql newest first; install the 4a0dad1 binary and its proxy copy; /opt/orbit-agent.before-2b265fd back; start; vm-health.conf.before-2b265fd back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-4a0dad1 /usr/local/bin/orbit
+# Only for a data problem (work after 13:04 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-2b265fd.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 4a0dad1, Merge branch 'agent-to-agent-messages': wait for the quiet wake-up's ack in the sidecar test (1 migration(s): 20261208122218_agent_handover_depth)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T125327Z-610181`, log `/root/ops/deploy/runs/20261208T125327Z-4a0dad1/deploy.log`. `main` ae09be0 → 4a0dad1 (21 files; areas: agent docs migrations migrations-postgres ops server).
