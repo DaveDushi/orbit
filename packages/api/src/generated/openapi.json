@@ -60601,6 +60601,15 @@
             }
           },
           {
+            "name": "chat_messages",
+            "in": "query",
+            "description": "Also the `chat_message` items (direct messages, replies in followed threads).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,

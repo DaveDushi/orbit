@@ -37605,6 +37605,10 @@ export type ListNotificationsData = {
     };
     query?: {
         unread?: boolean;
+        /**
+         * Also the `chat_message` items (direct messages, replies in followed threads).
+         */
+        chat_messages?: boolean;
         cursor?: string;
         limit?: number;
     };

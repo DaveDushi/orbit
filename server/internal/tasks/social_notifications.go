@@ -37,15 +37,26 @@ const reachableDMSQL = "(c.kind <> 'dm' OR NOT EXISTS (SELECT 1 FROM chat_member
 	"AND dm_theirs.user_id = dm_other.user_id AND dm_shared.kind <> 'dm' " +
 	"AND dm_shared.archived_at IS NULL)))"
 
-// Notifications is a page of the caller's notifications, newest first; unreadOnly leaves out read ones.
+// Notifications is a page of the caller's notifications, newest first; unreadOnly leaves out read ones. Without the
+// chat_message items (NotificationsWith).
 func (s *Store) Notifications(ctx context.Context, workspaceID, actorID id.ID, unreadOnly bool, cursorText *string,
 	limit int) (Page[NotificationRecord], error) {
+	return s.NotificationsWith(ctx, workspaceID, actorID, unreadOnly, false, cursorText, limit)
+}
+
+// NotificationsWith is Notifications, with the chat_message items (direct messages, followed threads) when
+// chatMessages is set (Fork: only clients that show them ask).
+func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.ID, unreadOnly, chatMessages bool,
+	cursorText *string, limit int) (Page[NotificationRecord], error) {
 	actor, err := access.Require(ctx, s.db.Pool(), workspaceID, actorID)
 	if err != nil {
 		return Page[NotificationRecord]{}, err
 	}
 	scope := access.ScopeOf(actor)
 	fingerprint := fmt.Sprintf("notifications:%s:%t", actorID, unreadOnly)
+	if chatMessages {
+		fingerprint += ":chat"
+	}
 	createdAt, lastID, after, err := cursorI64Pair(cursorText, fingerprint)
 	if err != nil {
 		return Page[NotificationRecord]{}, err
@@ -67,6 +78,9 @@ func (s *Store) Notifications(ctx context.Context, workspaceID, actorID id.ID, u
 		Push(" AND (task_id IS NULL OR ").Push(scope.Task("notifications.task_id")).Push(")")
 	if unreadOnly {
 		query.Push(" AND read_at IS NULL")
+	}
+	if !chatMessages {
+		query.Push(" AND kind <> 'chat_message'")
 	}
 	if after {
 		query.Push(" AND (created_at < ").PushBind(createdAt).
