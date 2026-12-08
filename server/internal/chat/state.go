@@ -13,6 +13,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
 // maxRestore is the cursors that one RestoreRead call may put back.
@@ -229,6 +230,17 @@ func (s *Store) MarkThreadRead(ctx context.Context, workspaceID, actorID, rootID
 		return nil, err
 	}
 	e := &events{}
+	// The thread's inbox items (its mentions, its replies) are read with it.
+	result, err := tx.ExecContext(ctx, "UPDATE notifications SET read_at = $1 "+
+		"WHERE chat_thread_root_id = $2 AND recipient_user_id = $3 AND read_at IS NULL", timestamp.Now(), rootID, actorID)
+	if err != nil {
+		return nil, err
+	}
+	if marked, err := result.RowsAffected(); err != nil {
+		return nil, err
+	} else if marked > 0 {
+		e.inbox = append(e.inbox, actorID)
+	}
 	state, err := emitThreadState(ctx, tx, root, actorID, e)
 	if err != nil {
 		return nil, err

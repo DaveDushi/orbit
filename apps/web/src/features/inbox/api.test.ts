@@ -52,3 +52,15 @@ test('a chat report opens the reports page and names the reporter', () => {
   expect(notificationCopy(report, undefined, 'Ada')).toEqual({ title: 'Ada reported a chat message', body: 'Open the reports to see the message.' })
   expect(isMention(report)).toBe(false)
 })
+
+test('a direct message or a thread reply opens its conversation or thread at the message', () => {
+  const dm = { ...base, kind: 'chat_message', chat_conversation_id: 'c1', chat_message_id: 'm1' }
+  expect(notificationTarget(dm)).toBe('/chat/c1?m=m1')
+  expect(notificationCopy(dm, undefined, 'Nora')).toEqual({ title: 'Nora sent you a message', body: 'Open the conversation to see the message.' })
+  const reply = { ...dm, chat_thread_root_id: 'r1' }
+  expect(notificationTarget(reply)).toBe('/chat/c1/thread/r1?m=m1')
+  expect(notificationCopy(reply, undefined, 'Muse').title).toBe('Muse replied in a thread')
+  expect(isMention(reply)).toBe(false)
+  // a mention in a thread opens the thread too
+  expect(notificationTarget({ ...reply, kind: 'chat_mentioned' })).toBe('/chat/c1/thread/r1?m=m1')
+})

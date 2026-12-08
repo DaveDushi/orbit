@@ -73,6 +73,9 @@
 - A loop that runs every tick on every server (`scheduled.Runner`) must read before it writes: an `UPDATE` that changes no row still takes the SQLite write lock (and a Postgres advisory lock) every 10 seconds. Select the due or stale ids first, as `FailStaleRuns` and `FailStaleWakes` do (2026-12-08).
 - A routine's test run is a dry run enforced by Orbit (`agent::scope::dry_allows`): a dry session reaches only reads and the agent tool routes (`/agent-tools/call`, `/drive`, `/scheduled`). A new agent route that writes on POST must be refused there, or check `Option<Extension<scope::DryRun>>` and answer `{"status": "dry_run", "action": …}` like those routes (2026-11-11).
 
+## Chat notifications
+- A chat message notifies (push and inbox item, `push/chat.go`) only through `chat.PushChatMessage`, called by the sender with `notify`. A message that an agent later edits into its answer ("Working on it", a routine's or a task run's header) is sent with `notify` false, and the edit with the answer notifies; a send tried again with its nonce returns the first message with `Written.Repeat`, which must not be pushed again. A new path that posts for an agent takes the same rule (2026-12-08).
+
 ## Guests (chat-only role)
 - `membership::actor` returns `None` for a guest, so every repository that uses it refuses guests; only chat uses `chat_actor`. A route with its own membership SQL (`FROM memberships`) must exclude `role = 'guest'` itself. `tests/guest_access.rs` sweeps only the OpenAPI operations: a route outside the contract (agent, apps, internal) needs its own guest test (`agent_api.rs`, `apps_api.rs`).
 

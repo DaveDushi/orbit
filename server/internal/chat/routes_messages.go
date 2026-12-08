@@ -143,7 +143,9 @@ func (h *routes) sendMessage(c *httpx.Ctx) error {
 		return h.store.SendMessage(ctx, k.workspaceID, k.actorID, input)
 	})
 	if written != nil {
-		PushChatMessage(h.store.db, &written.Value)
+		if !written.Repeat {
+			PushChatMessage(h.store.db, &written.Value)
+		}
 		sendMessageEvents(h, k.workspaceID, &written.Value)
 	}
 	return err
@@ -170,7 +172,7 @@ func (h *routes) forwardMessage(c *httpx.Ctx) error {
 	written, err := write(c, h, k, func(ctx context.Context) (*Written[MessageRecord], error) {
 		return h.store.ForwardMessage(ctx, k.workspaceID, k.actorID, input)
 	})
-	if written != nil {
+	if written != nil && !written.Repeat {
 		PushChatMessage(h.store.db, &written.Value)
 	}
 	return err

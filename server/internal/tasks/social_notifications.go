@@ -21,7 +21,7 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"(SELECT s.name FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_name, " +
 	"(SELECT s.color FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_color, " +
 	"(SELECT s.category FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_category, " +
-	"actor_github_login" // Fork.
+	"actor_github_login, chat_thread_root_id" // Fork.
 
 // reachableDMSQL is the SQL condition that a DM conversation `c` stays readable while no guest in it lost every
 // shared non-DM conversation with the other member.
@@ -141,14 +141,14 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		idText, workspaceText, recipientText                string
 		actorText                                           *string // Fork: NULL without an Orbit actor.
 		task, comment, page, thread, pageComment, chat, msg *string
-		importID, report                                    *string
+		importID, report, threadRoot                        *string
 		readAt                                              *int64
 		createdAt                                           int64
 	)
 	if err := scan(&idText, &workspaceText, &recipientText, &actorText, &n.Kind, &task, &comment, &page, &thread,
 		&pageComment, &n.PageBlockID, &chat, &msg, &n.ImportSource, &importID, &n.ImportStatus, &n.GithubRepository,
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
-		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin); err != nil {
+		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot); err != nil {
 		return NotificationRecord{}, err
 	}
 	var err error
@@ -165,7 +165,8 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		dst  **id.ID
 	}{{task, &n.TaskID}, {comment, &n.CommentID}, {page, &n.PageID}, {thread, &n.PageThreadID},
 		{pageComment, &n.PageCommentID}, {chat, &n.ChatConversationID}, {msg, &n.ChatMessageID},
-		{importID, &n.ImportID}, {report, &n.ChatReportID}, {actorText, &n.ActorUserID}} {
+		{importID, &n.ImportID}, {report, &n.ChatReportID}, {actorText, &n.ActorUserID},
+		{threadRoot, &n.ChatThreadRootID}} {
 		if *field.dst, err = socialOptionalID(field.text); err != nil {
 			return NotificationRecord{}, err
 		}

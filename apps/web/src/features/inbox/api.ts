@@ -127,16 +127,18 @@ export function notificationPull(notification: NotificationRecord): PullRef | nu
   return owner && repo && notification.github_pull_number ? { owner, repo, number: notification.github_pull_number } : null
 }
 
-/** Where a notification leads: the task, the page with the comment thread open, the page at the mention, the chat message, the chat reports, or the pull request. */
+/** Where a notification leads: the task, the page with the comment thread open, the page at the mention, the chat message (in its thread), the chat reports, or the pull request. */
 export function notificationTarget(notification: NotificationRecord): string | null {
   if (notification.kind.startsWith('github_')) {
     const [owner, repo] = (notification.github_repository ?? '').split('/')
     return owner && repo && notification.github_pull_number ? pullPath({ owner, repo, number: notification.github_pull_number }) : null
   }
   if (notification.kind === 'chat_reported') return '/settings/reports'
-  if (notification.kind === 'chat_mentioned' && notification.chat_conversation_id) {
+  if ((notification.kind === 'chat_mentioned' || notification.kind === 'chat_message') && notification.chat_conversation_id) {
     const message = notification.chat_message_id ? `?m=${encodeURIComponent(notification.chat_message_id)}` : ''
-    return `/chat/${notification.chat_conversation_id}${message}`
+    // a reply that shows only in its thread opens the thread at the reply
+    const thread = notification.chat_thread_root_id ? `/thread/${notification.chat_thread_root_id}` : ''
+    return `/chat/${notification.chat_conversation_id}${thread}${message}`
   }
   if (notification.kind === 'page_mentioned' && notification.page_id) {
     const block = notification.page_block_id ? `?block=${encodeURIComponent(notification.page_block_id)}` : ''
@@ -191,6 +193,12 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
   }
   if (notification.kind === 'chat_mentioned') {
     return { title: `${actorName ?? 'Someone'} mentioned you in chat`, body: 'Open the conversation to see the message.' }
+  }
+  if (notification.kind === 'chat_message' && notification.chat_thread_root_id) {
+    return { title: `${actorName ?? 'Someone'} replied in a thread`, body: 'Open the thread to see the reply.' }
+  }
+  if (notification.kind === 'chat_message') {
+    return { title: `${actorName ?? 'Someone'} sent you a message`, body: 'Open the conversation to see the message.' }
   }
   if (notification.kind === 'chat_reported') {
     return { title: `${actorName ?? 'Someone'} reported a chat message`, body: 'Open the reports to see the message.' }

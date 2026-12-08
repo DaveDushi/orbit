@@ -310,7 +310,7 @@ func (a *Authorized) visibleTargets(ctx context.Context, targets []target) ([]bo
 			}
 		case "page_comment_mentioned", "page_mentioned":
 			visible = docs
-		case "chat_mentioned", "chat_reported":
+		case "chat_mentioned", "chat_reported", "chat_message": // Fork: chat_message.
 			visible = chatRead
 		case "import_finished":
 			visible = true

@@ -524,6 +524,8 @@ test("the system prompt is the same at any time: the time is only in the message
 			const input = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> show prompt` });
 			await until("the prompt", () => orbit.messages.has(`agent:${input}:1`));
 			await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
+			// The rest of a long answer goes without a push: its first part (the answer's edit) notified.
+			assert.equal(orbit.messages.get(`agent:${input}:1`)?.silent, true);
 			prompts.push(answerOf(orbit, input));
 		}
 		assert.match(prompts[0], /Each message starts with the current time of its sender/);

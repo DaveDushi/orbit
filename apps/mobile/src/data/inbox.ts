@@ -7,7 +7,9 @@ export function notificationTarget(notification: NotificationRecord): string | n
     const [owner, repo] = (notification.github_repository ?? '').split('/')
     return owner && repo && notification.github_pull_number ? pullRoute({ owner, repo, number: notification.github_pull_number }) : null
   }
-  if (notification.kind === 'chat_mentioned' && notification.chat_conversation_id) {
+  if ((notification.kind === 'chat_mentioned' || notification.kind === 'chat_message') && notification.chat_conversation_id) {
+    // a reply that shows only in its thread opens the thread
+    if (notification.chat_thread_root_id) return `/chat/thread/${notification.chat_thread_root_id}`
     const message = notification.chat_message_id ? `?message=${encodeURIComponent(notification.chat_message_id)}` : ''
     return `/chat/${notification.chat_conversation_id}${message}`
   }
@@ -53,6 +55,10 @@ export function notificationCopy(notification: NotificationRecord, pageTitle: st
   switch (notification.kind) {
     case 'chat_mentioned':
       return { title: `${actor} mentioned you in chat`, body: 'Open the conversation to see the message.' }
+    case 'chat_message':
+      return notification.chat_thread_root_id
+        ? { title: `${actor} replied in a thread`, body: 'Open the thread to see the reply.' }
+        : { title: `${actor} sent you a message`, body: 'Open the conversation to see the message.' }
     case 'chat_reported':
       return { title: `${actor} reported a chat message`, body: 'Open the reports to see the message.' }
     case 'page_mentioned':

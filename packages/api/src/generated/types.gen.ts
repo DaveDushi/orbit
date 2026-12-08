@@ -4809,10 +4809,14 @@ export type NotificationRecord = {
      */
     actor_user_id?: string | null;
     /**
-     * Conversation and message of a `chat_mentioned` notification.
+     * Conversation and message of a `chat_mentioned` or `chat_message` notification.
      */
     chat_conversation_id?: string | null;
     chat_message_id?: string | null;
+    /**
+     * The thread of a chat notification whose message shows only in the thread (a reply).
+     */
+    chat_thread_root_id?: string | null;
     /**
      * The report of a `chat_reported` notification (a member reported a chat message).
      */

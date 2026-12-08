@@ -99493,13 +99493,20 @@
               "string",
               "null"
             ],
-            "description": "Conversation and message of a `chat_mentioned` notification."
+            "description": "Conversation and message of a `chat_mentioned` or `chat_message` notification."
           },
           "chat_message_id": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "chat_thread_root_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thread of a chat notification whose message shows only in the thread (a reply)."
           },
           "chat_report_id": {
             "type": [
