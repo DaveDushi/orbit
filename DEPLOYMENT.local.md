@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: e58bc90, Merge branch 'anthropic-proxy-forwarded-proto': Anthropic proxy calls carry x-forwarded-proto, readable model errors (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T120322Z-564789`, log `/root/ops/deploy/runs/20261208T120322Z-e58bc90/deploy.log`. `main` 7521033 → e58bc90 (8 files; areas: agent docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:e58bc90` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 38 ms (expected 0), schema now 20261208112810|158
+Switch: snapshot `01a2558c-ab48-70d2-9377-0b0b5ac47fde` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-e58bc90.sqlite`; schema 20261208112810|158 → 20261208112810|158; sidecar code swapped (old: `/opt/orbit-agent.before-e58bc90`); down **20s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208112810|158, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 104s; 3 image+smoke+sidecar dir 207s; 2+3 wall time (parallel) 207s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 22s; 7 smoke 6s; total 237s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 7521033
+# = stop orbit-agent orbit; install the 7521033 binary and its proxy copy; /opt/orbit-agent.before-e58bc90 back; start; vm-health.conf.before-e58bc90 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-7521033 /usr/local/bin/orbit
+# Only for a data problem (work after 12:06 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-e58bc90.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 7521033, Merge branch 'agent-self-triggers-heartbeat': heartbeat on by default for active users, two-stage heartbeat with a cheap check model (1 migration(s): 20261208112810_agent_heartbeat_auto)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T114449Z-542589`, log `/root/ops/deploy/runs/20261208T114449Z-7521033/deploy.log`. `main` 616a8ea → 7521033 (29 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
