@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: f81b3c1, Merge branch 'agentic-workspace-layout': collapsible Agentic → Workspace tab, instruction preview and editor (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T073759Z-434868`, log `/root/ops/deploy/runs/20261208T073759Z-f81b3c1/deploy.log`. `main` 63e1134 → f81b3c1 (19 files; areas: docs mobile packages web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:f81b3c1` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 30 ms (expected 0), schema now 20261207132343|154
+Switch: snapshot `01a25499-82d2-7e1f-b41c-de32c9d23c8a` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-f81b3c1.sqlite`; schema 20261207132343|154 → 20261207132343|154; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261207132343|154, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 56s; 3 image+smoke+sidecar dir 196s; 2+3 wall time (parallel) 196s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 21s; 7 smoke 6s; total 223s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 63e1134
+# = stop orbit-agent orbit; install the 63e1134 binary and its proxy copy; start; vm-health.conf.before-f81b3c1 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-63e1134 /usr/local/bin/orbit
+# Only for a data problem (work after 07:41 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-f81b3c1.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 63e1134, Merge branch 'cross-workspace-task-links': upstream e61a1d3e (task links open in their workspace) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T071828Z-423391`, log `/root/ops/deploy/runs/20261208T071828Z-63e1134/deploy.log`. `main` 393f3fd → 63e1134 (7 files; areas: docs web).
