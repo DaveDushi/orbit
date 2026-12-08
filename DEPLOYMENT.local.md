@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: 616a8ea, Merge branch 'agent-self-triggers-heartbeat': post a wake-up's message before reporting it (1 migration(s): 20261208104419_agent_proactive)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T112307Z-531938`, log `/root/ops/deploy/runs/20261208T112307Z-616a8ea/deploy.log`. `main` fa77bdb → 616a8ea (33 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 2 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:616a8ea` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 62 ms (expected 1), schema now 20261208104419|157
+Switch: snapshot `01a25567-eff7-7c15-8531-c05b98dad671` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-616a8ea.sqlite`; schema 20261208081835|156 → 20261208104419|157; sidecar code swapped (old: `/opt/orbit-agent.before-616a8ea`); down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208104419|157, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 118s; 3 image+smoke+sidecar dir 215s; 2+3 wall time (parallel) 215s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 23s; 7 smoke 6s; total 246s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback fa77bdb
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261208104419_agent_proactive.sqlite.sql newest first; install the fa77bdb binary and its proxy copy; /opt/orbit-agent.before-616a8ea back; start; vm-health.conf.before-616a8ea back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-fa77bdb /usr/local/bin/orbit
+# Only for a data problem (work after 11:26 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-616a8ea.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: fa77bdb, Merge branch 'agents-member-view': member view of Agentic → Agents (what it does, can it run for you, Connect, Message), no private channel names for members (1 migration(s): 20261208081835_agent_summary)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T083022Z-479606`, log `/root/ops/deploy/runs/20261208T083022Z-fa77bdb/deploy.log`. `main` 33c6dcd → fa77bdb (17 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
