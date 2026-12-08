@@ -37,19 +37,32 @@ function show(role: 'owner' | 'admin' | 'member') {
   return render(<QueryClientProvider client={client}><WorkspaceContext.Provider value={{ workspace, workspaces: [workspace], selectWorkspace: () => {} }}><TeamInstructionsPage /></WorkspaceContext.Provider></QueryClientProvider>)
 }
 
+afterEach(() => window.localStorage.clear())
+
 test('members read the team instructions and cannot change them', async () => {
   serve({ ...saved, can_edit: false })
   const view = show('member')
   expect(await view.findByText('Be brief.')).toBeTruthy()
-  expect(view.getByText('Only owners and admins can change them.')).toBeTruthy()
+  expect(view.getByText(/Only owners and admins can change them\./)).toBeTruthy()
   expect(view.queryAllByRole('textbox')).toHaveLength(0)
-  expect(view.queryAllByRole('button', { name: 'Save instructions' })).toHaveLength(0)
+  expect(view.queryAllByRole('button', { name: 'Edit' })).toHaveLength(0)
 })
 
-test('admins save up to the limit, counted in characters as the server counts them', async () => {
+test('long instructions show a short preview until Show all', async () => {
+  const long = ['# Title', 'One', 'Two', 'Three', 'Four hidden', 'Five hidden'].join('\n')
+  serve({ ...saved, can_edit: false, instructions: long })
+  const view = show('member')
+  expect(await view.findByText('Three')).toBeTruthy()
+  expect(view.queryByText('Four hidden')).toBeNull()
+  await userEvent.click(view.getByRole('button', { name: 'Show all' }))
+  expect(view.getByText('Five hidden')).toBeTruthy()
+})
+
+test('admins edit in a dialog and save up to the limit, counted in characters as the server counts them', async () => {
   const puts = serve(saved)
   const view = show('admin')
-  const field = (await view.findByLabelText('Team instructions')) as HTMLTextAreaElement
+  await userEvent.click(await view.findByRole('button', { name: 'Edit' }))
+  const field = (await view.findByRole('textbox', { name: 'Team instructions' })) as HTMLTextAreaElement
   const button = () => view.getByRole('button', { name: 'Save instructions' }) as HTMLButtonElement
   expect(button().disabled).toBe(true)
 
@@ -64,5 +77,5 @@ test('admins save up to the limit, counted in characters as the server counts th
   await userEvent.click(button())
   await waitFor(() => expect(puts).toEqual([{ instructions: 'Answer in German. ' }]))
   // The card shows what the server stored.
-  await waitFor(() => expect((view.getByLabelText('Team instructions') as HTMLTextAreaElement).value).toBe('Answer in German.'))
+  expect(await view.findByText('Answer in German.')).toBeTruthy()
 })

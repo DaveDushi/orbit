@@ -186,6 +186,35 @@ export interface TeamInstructions {
   updated_by_name: string | null
 }
 
+/** Characters as the server counts them (code points, not UTF-16 units). */
+export const instructionsLength = (text: string) => [...text.replace(/\r\n/g, '\n').trim()].length
+
+/**
+ * The start of the team instructions for a short preview: the first `lines` lines that hold text, with the blank lines
+ * between them. `cut` tells that more follows. A code fence left open is closed, so the preview does not end as code.
+ */
+export function instructionsPreview(text: string, lines = 4): { text: string; cut: boolean } {
+  const all = text.replace(/\r\n/g, '\n').trim().split('\n')
+  const kept: string[] = []
+  let filled = 0
+  let fence = false
+  for (const line of all) {
+    if (filled === lines) break
+    kept.push(line)
+    if (line.trimStart().startsWith('```')) fence = !fence
+    if (line.trim()) filled += 1
+  }
+  const cut = kept.length < all.length
+  return { text: `${kept.join('\n')}${cut && fence ? '\n```' : ''}`, cut }
+}
+
+/** One line for the closed Team instructions card: their length and the last change. */
+export function instructionsSummary(team: Pick<TeamInstructions, 'instructions' | 'updated_at'>): string {
+  if (!team.instructions.trim()) return 'None yet'
+  const changed = team.updated_at ? ` · changed ${new Date(team.updated_at).toLocaleDateString()}` : ''
+  return `${instructionsLength(team.instructions).toLocaleString()} characters${changed}`
+}
+
 export async function readTeamInstructions(client: Client, workspaceId: string): Promise<TeamInstructions> {
   const { data } = await client.get({ url: `/api/v1/workspaces/${workspaceId}/agent`, throwOnError: true })
   return data as TeamInstructions
@@ -559,6 +588,15 @@ export async function removeWorkspaceModelAccess(client: Client, workspaceId: st
 export async function testWorkspaceModelAccess(client: Client, workspaceId: string, apiKey?: string): Promise<{ ok: boolean; detail: string }> {
   const { data } = await client.post({ url: `${modelAccessUrl(workspaceId)}/test`, body: apiKey ? { api_key: apiKey } : {}, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
   return data as { ok: boolean; detail: string }
+}
+
+/** One line for the closed Workspace model key card: the model and key, then this month's use against the budget. */
+export function modelAccessSummary(access: Pick<WorkspaceModelAccess, 'configured' | 'key_last4' | 'model' | 'models' | 'budget_usd' | 'spent_usd'>): string {
+  if (!access.configured) return 'No key'
+  const money = (usd: number) => usd.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
+  const model = access.models.find((option) => option.id === access.model)?.name ?? access.model
+  const use = access.budget_usd === null ? `${money(access.spent_usd)} this month` : `${money(access.spent_usd)} of ${money(access.budget_usd)} this month`
+  return `${model} · key …${access.key_last4 ?? ''} · ${use}`
 }
 
 /** The month's cost per person, all agents together, most first. */

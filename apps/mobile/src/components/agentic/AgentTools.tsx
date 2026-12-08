@@ -7,6 +7,7 @@ import {
   deleteAgentIntegration,
   disconnectAgentIntegration,
   readAgentIntegrations,
+  servicesSummary,
   testAgentIntegration,
   toolMatches,
   updateAgentIntegration,
@@ -49,11 +50,14 @@ export function AgentToolsCard() {
   const canManage = workspace.permissions.includes('agents.manage')
   const list = useQuery({ queryKey: toolsKey(workspaceId), queryFn: () => readAgentIntegrations(client, workspaceId), enabled: canManage })
   const [adding, setAdding] = useState(false)
+  const [now] = useState(Date.now)
   if (!canManage) return null
   const items = list.data?.items
+  const needsSignIn = items?.filter((item) => tools.canConnect(item) && (!item.connection || tools.connectionStatus(item.connection, now).warning)).length ?? 0
   return (
     <SettingsCard
       title="Connected services"
+      collapse={{ id: 'agentic.connected-services', defaultOpen: true, summary: items ? servicesSummary(items, needsSignIn) : undefined }}
       description="The agent calls these services as the person who asked. Orbit keeps the credential and makes every call; changes outside Orbit need that person's yes in the thread."
       actions={adding ? null : <Button label="Add tool" variant="outline" size="sm" onPress={() => setAdding(true)} />}
       flush
@@ -184,16 +188,17 @@ function ToolRow({ integration, first }: { integration: AgentIntegration; first:
 
   return (
     <View className={first ? '' : 'border-t border-border'}>
-      <SettingsRow first>
+      <SettingsRow first label={`${open ? 'Close' : 'Open'} ${integration.name}`} onPress={() => setOpen(!open)}>
         <RowIcon icon={integration.kind === 'mcp' ? 'category' : 'code'} />
         <View className="flex-1 min-w-0 gap-0.5">
           <View className="flex-row flex-wrap items-center gap-2">
             <Text numberOfLines={1} className="font-noto-medium text-[13px] shrink">{integration.name}</Text>
             <Badge label={integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'} tone="secondary" />
           </View>
-          <Text numberOfLines={1} className="font-mono text-[12px] text-muted-foreground">{integration.url}</Text>
-          <Text className="text-[12px] text-muted-foreground/85">{tools.integrationStatus(integration)}</Text>
-          {signIn ? <Text className={`text-[12px] ${signIn.warning ? 'font-noto-medium text-destructive' : 'text-muted-foreground'}`}>{signIn.text}</Text> : null}
+          <Text className="text-[12px] text-muted-foreground/85">
+            {tools.integrationStatus(integration)}
+            {signIn ? <Text className={`text-[12px] ${signIn.warning ? 'font-noto-medium text-destructive' : 'text-muted-foreground/85'}`}> · {signIn.text}</Text> : null}
+          </Text>
           {outcome ? <Text className={`text-[12px] ${outcome.ok ? 'text-muted-foreground' : 'text-destructive'}`}>{outcome.detail}</Text> : null}
         </View>
       </SettingsRow>
@@ -241,6 +246,7 @@ function ToolDetails({ integration }: { integration: AgentIntegration }) {
   return (
     <View className="gap-4 border-t border-border bg-muted/20 p-4">
       <View className="gap-0.5">
+        <Text selectable className="font-mono text-[12px] text-muted-foreground">{integration.url}</Text>
         <Text className="text-[12px] text-muted-foreground">Tools named {integration.slug}__…</Text>
         {oauth ? <Text className="font-mono text-[12px] text-muted-foreground">Token URL: {integration.oauth_token_url}</Text> : null}
         <Text className="text-[12px] text-muted-foreground">{credential} · changed {relativeTime(new Date(integration.updated_at).toISOString())}</Text>

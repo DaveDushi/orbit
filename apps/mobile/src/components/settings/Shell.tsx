@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, Switch, View } from 'react-nativ
 import { isGuestRole } from '../../data/guest'
 import { ACCOUNT_NAV, ADMIN_NAV, allowedNav, type NavFlags, type SettingsNavItem, WORKSPACE_NAV } from '../../data/settings-nav'
 import { useAgentStatus } from '../../hooks/agent'
+import { useSectionOpen } from '../../hooks/section-open'
 import { useAuthOptions } from '../../hooks/account'
 import { useImprovementsEnabled } from '../../hooks/improvements'
 import { useOrbit } from '../../orbit-context'
@@ -100,24 +101,48 @@ export function AdminShell({ children, refreshing, onRefresh }: { children: Reac
  * The web `SettingsCard`: a title strip (with its actions) on the card surface, the body on a panel below a hairline.
  * A description hides behind the underlined title: a tap on the title shows it in a tooltip, as the web does.
  */
-export function SettingsCard({ title, description, actions, flush = false, children }: { title: string; description?: string; actions?: ReactNode; flush?: boolean; children?: ReactNode }) {
+/**
+ * The web's `SettingsCard`. With `collapse` a tap on the header opens and closes the body (remembered on the device per
+ * `collapse.id`); a closed card shows `collapse.summary` and no actions.
+ */
+export function SettingsCard({ title, description, actions, flush = false, collapse, children }: { title: string; description?: string; actions?: ReactNode; flush?: boolean; collapse?: { id: string; defaultOpen?: boolean; summary?: string }; children?: ReactNode }) {
+  const { colors } = useTheme()
+  const [open, setOpen] = useSectionOpen(collapse?.id, collapse?.defaultOpen ?? true)
+  const heading = description ? (
+    <HelpTip text={description} label={title} className="min-w-0 shrink">
+      <Text className="font-noto-medium text-[14px] leading-[20px] text-foreground underline">{title}</Text>
+    </HelpTip>
+  ) : (
+    <Text accessibilityRole="header" className="font-noto-medium text-[14px] leading-[20px] text-foreground">
+      {title}
+    </Text>
+  )
   return (
     <View className="rounded-lg bg-card shadow-[0_0_0_1px_var(--color-border)]">
-      <View className="min-h-12 justify-center gap-2 py-2.5 pr-2 pl-4">
-        <View className="flex-row">
-          {description ? (
-            <HelpTip text={description} label={title} className="min-w-0 shrink">
-              <Text className="font-noto-medium text-[14px] leading-[20px] text-foreground underline">{title}</Text>
-            </HelpTip>
-          ) : (
-            <Text accessibilityRole="header" className="font-noto-medium text-[14px] leading-[20px] text-foreground">
-              {title}
-            </Text>
-          )}
-        </View>
-        {actions ? <View className="flex-row flex-wrap gap-2">{actions}</View> : null}
+      <View className={`min-h-12 justify-center gap-2 py-2.5 pr-2 ${collapse ? 'pl-2' : 'pl-4'}`}>
+        {collapse ? (
+          <View className="flex-row items-center gap-1">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${open ? 'Hide' : 'Show'} ${title}`}
+              accessibilityState={{ expanded: open }}
+              hitSlop={8}
+              onPress={() => setOpen(!open)}
+              className="size-7 items-center justify-center rounded-md active:bg-muted"
+            >
+              <Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} color={colors.mutedForeground} />
+            </Pressable>
+            {heading}
+            {/* the rest of the row opens and closes too, as on the web */}
+            <Pressable accessible={false} onPress={() => setOpen(!open)} className="min-h-7 flex-1" />
+          </View>
+        ) : (
+          <View className="flex-row">{heading}</View>
+        )}
+        {collapse?.summary && !open ? <Text numberOfLines={1} className="pl-9 text-[13px] leading-[18px] text-muted-foreground">{collapse.summary}</Text> : null}
+        {actions && open ? <View className="flex-row flex-wrap gap-2">{actions}</View> : null}
       </View>
-      {children !== undefined ? (
+      {children !== undefined && open ? (
         <View className={`rounded-b-lg overflow-hidden border-t border-border bg-background ${flush ? 'p-0' : 'p-4'}`}>{children}</View>
       ) : null}
     </View>

@@ -3,7 +3,7 @@ import { cn } from 'cn'
 import { useEffect, useState, type ComponentProps, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Category, Code, Search4 as Search, Trash } from 'reicon-react'
-import { toolMatches, withToolsSet, type AgentIntegration, type AgentIntegrationKind, type AgentIntegrationMethod, type AgentIntegrationRole } from '@orbit/api/agentIntegrations'
+import { servicesSummary, toolMatches, withToolsSet, type AgentIntegration, type AgentIntegrationKind, type AgentIntegrationMethod, type AgentIntegrationRole } from '@orbit/api/agentIntegrations'
 import { confirmAction } from '@/components/common/confirmAction'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { Badge } from '@/components/ui/badge'
@@ -77,6 +77,7 @@ export function AgentToolsPage() {
   const canManage = useCan('agents.manage')
   const integrations = useAgentIntegrations(workspace.id, canManage)
   const [adding, setAdding] = useState(false)
+  const [now] = useState(Date.now)
   const [search, setSearch] = useSearchParams()
   const outcome = search.get('agent_tool_connect')
 
@@ -93,6 +94,7 @@ export function AgentToolsPage() {
   const items = integrations.data?.items
   return <SettingsCard
     title="Connected services"
+    collapse={{ id: 'agentic.connected-services', defaultOpen: true, summary: items ? servicesSummary(items, needsSignIn(items, now)) : undefined }}
     description={<>The agent calls these services as the person who asked. Orbit keeps the credential and makes every call; changes outside Orbit need that person's yes in the thread. <a className="text-primary underline-offset-4 hover:underline" href={DOCS_URL} target="_blank" rel="noreferrer">Docs</a></>}
     actions={adding ? null : <Button variant="outline" type="button" onClick={() => setAdding(true)}>Add tool</Button>}
     flush
@@ -260,6 +262,10 @@ function RolesField({ value, onChange }: { value: AgentIntegrationRole[]; onChan
 }
 
 /** The list's status line: what the agent can do with this tool, and its credential. */
+/** MCP servers that wait for an admin's sign-in, or whose sign-in ends soon. */
+const needsSignIn = (items: AgentIntegration[], now: number) =>
+  items.filter((item) => item.kind === 'mcp' && item.auth_type !== 'header' && (!item.connection || connectionStatus(item.connection, now).warning)).length
+
 function integrationStatus(integration: AgentIntegration) {
   const reach = integration.kind === 'http'
     ? integration.allowed_methods.join(', ')
@@ -289,10 +295,14 @@ function IntegrationRow({ integration }: { integration: AgentIntegration }) {
     <SettingsRow>
       <RowIcon>{integration.kind === 'mcp' ? <Category /> : <Code />}</RowIcon>
       <div className="flex min-w-48 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-medium text-foreground">{integration.name}<Badge variant="secondary">{integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'}</Badge></span>
-        <code className="truncate text-xs text-muted-foreground">{integration.url}</code>
-        <span className="text-xs text-muted-foreground/70">{integrationStatus(integration)}</span>
-        {signIn ? <span className={cn('text-xs', signIn.warning ? 'font-medium text-destructive' : 'text-muted-foreground')} role={signIn.warning ? 'alert' : undefined}>{signIn.text}</span> : null}
+        <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-medium text-foreground">
+          <button type="button" className="text-left hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>{integration.name}</button>
+          <Badge variant="secondary">{integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'}</Badge>
+        </span>
+        <span className="text-xs text-muted-foreground/70">
+          {integrationStatus(integration)}
+          {signIn ? <> · <span className={signIn.warning ? 'font-medium text-destructive' : 'text-muted-foreground/70'} role={signIn.warning ? 'alert' : undefined}>{signIn.text}</span></> : null}
+        </span>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {canConnect ? <Button variant={signIn?.warning || !integration.connection ? 'default' : 'outline'} type="button" disabled={connect.isPending} onClick={() => void startConnect(connect.mutateAsync, integration.id).catch((error: unknown) => toast.error(message(error, 'The sign-in could not start.')))}>{connect.isPending ? 'Opening…' : integration.connection ? 'Reconnect' : 'Connect'}</Button> : null}
@@ -332,6 +342,7 @@ function IntegrationDetails({ integration }: { integration: AgentIntegration }) 
   return <div className="flex flex-col divide-y border-t bg-muted/20">
     <SettingsRow>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-muted-foreground">
+        <code className="[overflow-wrap:anywhere]">{integration.url}</code>
         <span>Tools named <code>{integration.slug}__…</code></span>
         {oauth ? <code className="[overflow-wrap:anywhere]">Token URL: {integration.oauth_token_url}</code> : null}
         <span>{oauth ? `OAuth client credentials, token in ${integration.auth_header}` : integration.connection ? `OAuth sign-in${integration.connection.connected_at ? ` since ${fullDate(new Date(integration.connection.connected_at).toISOString())}` : ''}, shared by everyone who may use this tool` : integration.secret_set ? `Credential set in ${integration.auth_header}` : 'No credential'} · changed {relativeTime(new Date(integration.updated_at).toISOString())}</span>
