@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 8, 2026 fast deploy: fa77bdb, Merge branch 'agents-member-view': member view of Agentic → Agents (what it does, can it run for you, Connect, Message), no private channel names for members (1 migration(s): 20261208081835_agent_summary)
+
+`deploy/fast-deploy.sh`, deploy id `20261208T083022Z-479606`, log `/root/ops/deploy/runs/20261208T083022Z-fa77bdb/deploy.log`. `main` 33c6dcd → fa77bdb (17 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 3 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:fa77bdb` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 57 ms (expected 1), schema now 20261208081835|156
+Switch: snapshot `01a254ca-842f-7384-81b0-841f00b028b5` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-fa77bdb.sqlite`; schema 20261208073515|155 → 20261208081835|156; sidecar code swapped (old: `/opt/orbit-agent.before-fa77bdb`); down **29s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208081835|156, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 146s; 3 image+smoke+sidecar dir 262s; 2+3 wall time (parallel) 262s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 31s; 7 smoke 6s; total 302s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 33c6dcd
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261208081835_agent_summary.sqlite.sql newest first; install the 33c6dcd binary and its proxy copy; /opt/orbit-agent.before-fa77bdb back; start; vm-health.conf.before-fa77bdb back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-33c6dcd /usr/local/bin/orbit
+# Only for a data problem (work after 08:34 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-fa77bdb.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 33c6dcd, Merge branch 'agent-answer-notifications': alerts no longer replace each other silently (APNs collapse id, web renotify) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T080702Z-458136`, log `/root/ops/deploy/runs/20261208T080702Z-33c6dcd/deploy.log`. `main` 86da3f2 → 33c6dcd (5 files; areas: docs server web).
