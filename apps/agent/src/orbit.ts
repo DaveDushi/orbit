@@ -393,9 +393,12 @@ export class OrbitClient {
 		await this.internal("PUT", `/wake-runs/${runId}`, { status, ...(error ? { error } : {}) });
 	}
 
-	/** The secret of Orbit's internal API (the bearer of its model proxy). */
-	get secret(): string {
-		return this.#config.secret;
+	/**
+	 * The headers of a call to Orbit's model proxy: the internal API's bearer, and `x-forwarded-proto` when set (the
+	 * nginx in front of Orbit refuses a request without it with a 400 page).
+	 */
+	get proxyHeaders(): Record<string, string> {
+		return { authorization: `Bearer ${this.#config.secret}`, ...(this.#config.forwardedProto ? { "x-forwarded-proto": this.#config.forwardedProto } : {}) };
 	}
 
 	/** Orbit's Anthropic proxy as an Anthropic base URL (pi-ai adds `/v1/messages`). */

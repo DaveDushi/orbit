@@ -6,9 +6,10 @@ import { test } from "node:test";
 import { createModels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 
-import { blockedRun, workspaceRunModel } from "../src/agent.ts";
+import { blockedRun, readableFailure, workspaceRunModel } from "../src/agent.ts";
 import { routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "../src/models.ts";
-import type { OrbitClient, PendingInput } from "../src/orbit.ts";
+import { loadConfig } from "../src/config.ts";
+import { OrbitClient, type PendingInput } from "../src/orbit.ts";
 
 /** An Anthropic Messages stream with one text block, as Orbit's proxy passes it on. */
 export function anthropicStream(text: string, model: string): string {
@@ -58,12 +59,12 @@ test("a workspace run takes the key's model on Anthropic", () => {
 	assert.equal(chosen.thinkingLevel, "high");
 });
 
-test("a workspace payer's requests go to Orbit's proxy with the secret and the driver's agent session, never a key", async () => {
-	const seen: { url: string; authorization?: string; apiKey?: string; model: string }[] = [];
+test("a workspace payer's requests go to Orbit's proxy with the secret, x-forwarded-proto and the driver's agent session, never a key", async () => {
+	const seen: { url: string; authorization?: string; forwardedProto?: string; apiKey?: string; model: string }[] = [];
 	const server = createServer(async (request: IncomingMessage, response) => {
 		let body = "";
 		for await (const chunk of request) body += chunk;
-		seen.push({ url: request.url ?? "", authorization: request.headers.authorization, apiKey: request.headers["x-api-key"] as string | undefined, model: JSON.parse(body).model });
+		seen.push({ url: request.url ?? "", authorization: request.headers.authorization, forwardedProto: request.headers["x-forwarded-proto"] as string | undefined, apiKey: request.headers["x-api-key"] as string | undefined, model: JSON.parse(body).model });
 		response.writeHead(200, { "content-type": "text/event-stream" });
 		response.end(anthropicStream("Hello from the stand-in", "claude-opus-5-5"));
 	});
@@ -71,7 +72,7 @@ test("a workspace payer's requests go to Orbit's proxy with the secret and the d
 	const port = (server.address() as AddressInfo).port;
 	const sessions: string[] = [];
 	const orbit = {
-		secret: "s".repeat(32),
+		proxyHeaders: new OrbitClient(loadConfig({ ORBIT_AGENT_SECRET: "s".repeat(32), ORBIT_URL: "http://127.0.0.1:8000", ORBIT_FORWARDED_PROTO: "https" })).proxyHeaders,
 		anthropicProxyUrl: `http://127.0.0.1:${port}/api/internal/agent/anthropic`,
 		sessionToken: async (userId: string, workspaceId: string, agentUserId: string | null, threadKey: string | null) => {
 			sessions.push(`${userId}/${workspaceId}/${agentUserId}/${threadKey}`);
@@ -92,10 +93,18 @@ test("a workspace payer's requests go to Orbit's proxy with the secret and the d
 		assert.equal(seen.length, 1);
 		assert.equal(new URL(seen[0].url, "http://x").pathname, "/api/internal/agent/anthropic/v1/messages");
 		assert.equal(seen[0].authorization, `Bearer ${"s".repeat(32)}`);
+		// The nginx in front of Orbit answers a 400 page to a request without it.
+		assert.equal(seen[0].forwardedProto, "https");
 		assert.equal(seen[0].apiKey, "orbit-agent.session-of-ann");
 		assert.equal(seen[0].model, "claude-opus-5-5");
 		assert.deepEqual(sessions, ["ann/w1/bot2/t1"]);
 	} finally {
 		server.close();
 	}
+});
+
+test("a failure with an HTML error page shows its title, not the page", () => {
+	const page = "model_error: 400 <html>\r\n<head><title>400 Bad Request</title></head>\r\n<body><center><h1>400 Bad Request</h1></center><hr><center>nginx</center></body></html>";
+	assert.equal(readableFailure(page), "model_error: 400 400 Bad Request from a web server, not from the model service");
+	assert.equal(readableFailure("model_error: 529 Overloaded"), "model_error: 529 Overloaded");
 });

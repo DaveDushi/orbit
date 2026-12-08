@@ -100,7 +100,7 @@ export class PeopleModels {
 
 /**
  * A workspace run's `Models`: Anthropic through Orbit's proxy. The "API key" pi-ai sends is the driver's agent
- * session, which Orbit swaps for the workspace's key; the shared secret is the bearer that the proxy route needs.
+ * session, which Orbit swaps for the workspace's key; `proxyHeaders` carry the bearer that the proxy route needs.
  */
 export class WorkspaceModels {
 	readonly #orbit: OrbitClient;
@@ -126,17 +126,17 @@ export class WorkspaceModels {
 			models.setProvider(anthropicProvider());
 			this.#models.set(key, models);
 		}
-		return proxied(models, this.#orbit.anthropicProxyUrl, this.#orbit.secret);
+		return proxied(models, this.#orbit.anthropicProxyUrl, this.#orbit.proxyHeaders);
 	}
 }
 
-/** `models` with every request sent to `baseUrl` and the bearer `secret` (Orbit's model proxy). */
-function proxied(models: Models, baseUrl: string, secret: string): Models {
+/** `models` with every request sent to `baseUrl` with `headers` (Orbit's model proxy). */
+function proxied(models: Models, baseUrl: string, headers: Record<string, string>): Models {
 	return new Proxy(models, {
 		get(target, property, receiver) {
 			if (typeof property === "string" && ROUTED.has(property)) {
 				return (model: { baseUrl?: string }, context: unknown, options?: { headers?: Record<string, string> }) =>
-					(target as unknown as Record<string, (...args: unknown[]) => unknown>)[property]({ ...model, baseUrl }, context, { ...options, headers: { ...options?.headers, authorization: `Bearer ${secret}` } });
+					(target as unknown as Record<string, (...args: unknown[]) => unknown>)[property]({ ...model, baseUrl }, context, { ...options, headers: { ...options?.headers, ...headers } });
 			}
 			const value = Reflect.get(target, property, receiver);
 			return typeof value === "function" ? value.bind(target) : value;

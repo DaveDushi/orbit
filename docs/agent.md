@@ -204,7 +204,7 @@ Every internal agent card (the default agent's too) has **Who pays**:
 - **Workspace**: the workspace's model key pays, so everyone who may use the agent (its access list) can use it
   without their own account. Owners and admins set the key in **Settings → Agentic → Workspace → Workspace model
   key**: an Anthropic API key (stored sealed with the app key; only its last 4 characters are shown; never in a log
-  or an audit row), the model (Claude Opus 5.5 by default; Sonnet 5.5, Haiku 5.5, Fable 5.1), and an optional monthly
+  or an audit row), the model (Claude Opus 5.5 by default; Sonnet 5.5, Haiku 5.5, Fable 5.2, Fable 5.1), and an optional monthly
   budget in US dollars. **Test key** lists Anthropic's models with the key, which costs nothing.
 
 Either way the agent acts as the person who asked (the run's driver): their projects, docs, Drive and chats, and they
