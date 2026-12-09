@@ -92,3 +92,16 @@ export function approvalQuestion(nonce: string | null | undefined, body: string)
 export function mayAnswer(question: ApprovalQuestion, viewerId: string | null, askedAt: number, now: number): boolean {
   return viewerId !== null && question.driverId === viewerId && now < askedAt + APPROVAL_LIFETIME_MS
 }
+
+/**
+ * A question's body as the card shows it (`approvalQuestion` in `apps/agent/src/integrations.ts`): the question
+ * without its reply instructions, which the card's buttons replace; the rule Always allow saves, and why a risky
+ * action always asks. A body in another form stays whole.
+ */
+export function approvalText(body: string): { text: string; alwaysLabel: string | null; risky: string | null } {
+  const tail = /\n+Reply \*\*yes\*\* in this thread within 30 minutes to allow it once\.[^\n]*(?:\n[\s\S]*)?$/.exec(body)
+  if (!tail) return { text: body, alwaysLabel: null, risky: null }
+  const alwaysLabel = /To stop asking for “(.+?)”, use \*\*Always allow\*\*/.exec(tail[0])?.[1] ?? null
+  const risky = /This is a risky action \((.+?)\): it asks every time\./.exec(tail[0])?.[1] ?? null
+  return { text: body.slice(0, tail.index), alwaysLabel, risky }
+}

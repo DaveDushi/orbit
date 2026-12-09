@@ -34,7 +34,7 @@ import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, typ
 import { withPageContext } from "./page.ts";
 import { DEFAULT_AGENT_NAME, MEMORY_CHECK } from "./prompt.ts";
 import { brokerRequest, Sandbox } from "./sandbox.ts";
-import { groupSteps } from "./steps.ts";
+import { activityBlock, groupSteps, WORKING, type ActivityBlock, type Step } from "./steps.ts";
 import { MODEL_REGISTRATIONS, orbitExtension, REPAIR_SCRIPT, SANDBOX_TOOLS, toolRegistrations } from "./tools.ts";
 import { actionText, cardTitle, finalCard, liveCard, splitAnswer, uiBlock } from "./ui.ts";
 import type { UiSpec } from "./ui-catalog.ts";
@@ -343,37 +343,79 @@ function callArguments(entries: readonly EntryRecord[], callId: string): Record<
 }
 
 /**
- * Edits the run's progress message at most every 1.5 s with the steps so far and the text being written; while the
- * model writes a card, every 0.75 s with the card built so far (a `live` ui block, which takes no clicks).
+ * A call that ended the run to wait for someone (an approval question, a question to a teammate, a sign-in): its
+ * result says "Stop now", and Pi may mark it as an error. It did not fail.
+ */
+const WAITS = /\bStop now\b/;
+
+/**
+ * How a model-issued call ended, from its result: its error text when it failed, `null` when it did not (or stopped
+ * the run to wait), `undefined` while its result is not there yet.
+ */
+export function callFailure(entries: readonly EntryRecord[], callId: string): string | null | undefined {
+	for (const entry of entries.toReversed()) {
+		for (const message of entry.model ?? []) {
+			if (message.role !== "toolResult" || message.toolCallId !== callId) continue;
+			const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join(" ").trim();
+			if (!message.isError || WAITS.test(text)) return null;
+			return text || "Failed";
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Edits the run's progress message at most every 1.5 s with the text being written and the steps so far (its
+ * `agent_activity` block); while the model writes a card, every 0.75 s with the card built so far (a `live` ui block,
+ * which takes no clicks). `textSteps`: the steps go into the text (a task comment, which has no blocks).
  */
 class Progress {
-	readonly steps: string[] = [];
+	readonly steps: Step[] = [];
 	readonly #scripts = new Set<string>();
 	/** The calls already counted, model-issued and nested. */
 	readonly #started = new Set<string>();
+	/** The shown steps whose end is not known yet, by call id: model-issued calls end with their result. */
+	readonly #open = new Map<string, Step>();
 	/** The text blocks of the message being written, by content index. */
 	#parts: string[] = [];
 	/** The last part of the card being written that passed the catalog. */
 	#card: UiSpec | null = null;
+	#entries: readonly EntryRecord[] = [];
 	#timer: NodeJS.Timeout | undefined;
 	#writing: Promise<void> = Promise.resolve();
 	readonly #edit: (body: string, blocks?: unknown[]) => Promise<void>;
+	readonly #startedAt: number;
+	readonly #textSteps: boolean;
 
-	constructor(edit: (body: string, blocks?: unknown[]) => Promise<void>) {
+	constructor(edit: (body: string, blocks?: unknown[]) => Promise<void>, startedAt: number, textSteps = false) {
 		this.#edit = edit;
+		this.#startedAt = startedAt;
+		this.#textSteps = textSteps;
 	}
 
-	/** Takes the conversation's newest view: the calls that started since the last one, and the text being written. */
+	/** Takes the conversation's newest view: the calls that started or ended since the last one, and the text being written. */
 	apply(view: ConversationView): void {
 		const live = view.docs["pi.live"] as LiveState | undefined;
+		this.#entries = view.entries;
 		for (const slot of [...(live?.tools ?? []), ...(live?.nestedTools ?? [])]) {
-			if (slot.status === "pending" || this.#started.has(slot.callId)) continue;
-			this.#started.add(slot.callId);
-			if (!shownStep(slot, this.#scripts)) continue;
-			const args = "arguments" in slot ? slot.arguments : callArguments(view.entries, slot.callId);
-			this.steps.push((TOOL_LABELS[slot.name] ?? (() => slot.name.replaceAll("_", " ")))(args));
-			this.#card = null;
+			if (slot.status === "pending") continue;
+			if (!this.#started.has(slot.callId)) {
+				this.#started.add(slot.callId);
+				if (!shownStep(slot, this.#scripts)) continue;
+				const args = "arguments" in slot ? slot.arguments : callArguments(view.entries, slot.callId);
+				const step: Step = { tool: slot.name, label: (TOOL_LABELS[slot.name] ?? (() => slot.name.replaceAll("_", " ")))(args), detail: JSON.stringify(args) };
+				this.steps.push(step);
+				this.#open.set(slot.callId, step);
+				this.#card = null;
+			}
+			// A nested call says how it ended in its slot, which goes when its script ends.
+			const step = this.#open.get(slot.callId);
+			if (step && "summary" in slot && slot.summary) {
+				if (slot.summary.isError && !WAITS.test(slot.summary.error ?? "")) step.error = slot.summary.error || "Failed";
+				this.#open.delete(slot.callId);
+			}
 		}
+		this.#settle();
 		// The text of a tool round's answer is done with; the next answer's text replaces it.
 		const message = live?.generation?.message;
 		if (live?.tools?.length) this.#parts = [];
@@ -382,26 +424,49 @@ class Progress {
 			() => {
 				this.#timer = undefined;
 				const body = this.body();
-				const blocks = this.#card ? [uiBlock(this.#card, true)] : undefined;
+				const activity = this.activity("working");
+				const blocks = this.#card ? [uiBlock(this.#card, true), activity] : [activity];
 				// A card Orbit refuses must not hold back the text.
 				this.#writing = this.#writing.then(() =>
-					this.#edit(body, blocks).catch(() => (blocks ? this.#edit(body).catch(() => undefined) : undefined)),
+					this.#edit(body, blocks).catch(() => (this.#card ? this.#edit(body, [activity]).catch(() => undefined) : undefined)),
 				);
 			},
 			this.#text().includes("```spec") ? 750 : 1_500,
 		);
 	}
 
+	/** Model-issued calls whose result came: a failed one keeps its error. */
+	#settle(): void {
+		for (const [callId, step] of this.#open) {
+			const failure = callFailure(this.#entries, callId);
+			if (failure === undefined) continue;
+			if (failure) step.error = failure;
+			this.#open.delete(callId);
+		}
+	}
+
 	#text(): string {
 		return this.#parts.join("");
+	}
+
+	/** The steps so far, as the message's block; a finished run's with its end. */
+	activity(status: ActivityBlock["status"], endedAt?: number, budget?: number): ActivityBlock {
+		this.#settle();
+		return activityBlock(this.steps, status, this.#startedAt, endedAt, budget);
+	}
+
+	/** A task comment's steps: one italic line. */
+	footer(): string {
+		return this.steps.length ? `\n\n_${groupSteps(this.steps.map((step) => step.label)).join(" · ")}_` : "";
 	}
 
 	body(): string {
 		const { text: written, spec } = splitAnswer(this.#text(), false);
 		this.#card = liveCard(spec) ?? (spec ? this.#card : null);
-		const steps = groupSteps(this.steps).map((step) => `• ${step}`).join("\n");
 		const text = written.length > 1_200 ? `…${written.slice(-1_200)}` : written;
-		return ["⏳ Working on it…", steps, text].filter(Boolean).join("\n\n");
+		if (!this.#textSteps) return text || WORKING;
+		const steps = groupSteps(this.steps.map((step) => step.label)).map((step) => `• ${step}`).join("\n");
+		return [WORKING, steps, text].filter(Boolean).join("\n\n");
 	}
 
 	async stop(): Promise<void> {
@@ -883,7 +948,7 @@ export class Agent {
 					workspaceId: state.workspaceId,
 					conversationId: state.conversationId,
 					rootMessageId: state.rootMessageId,
-					body: "⏳ Working on it…",
+					body: WORKING,
 					nonce: `agent:${input.message_id}`,
 					agentUserId: state.agentUserId ?? null,
 					// The push goes with the answer (`#finishRun`), not when the run starts.
@@ -1022,7 +1087,7 @@ export class Agent {
 		const comment = async (body: string) => (task ? this.#taskComment(task.runId, tokensToNames(body, await this.peopleOf(state.workspaceId))) : undefined);
 		const edit = (body: string, blocks?: unknown[], notify = false) =>
 			onTask ? comment(body) : messageId ? this.#orbit.editMessage(messageId, state.workspaceId, run.title ? `${run.title}\n\n${body}` : body, blocks, agentUserId, notify) : Promise.resolve();
-		const progress = new Progress(edit);
+		const progress = new Progress(edit, run.startedAt, onTask);
 		const watch = await conversation.watch(context);
 		progress.apply(watch.value);
 		watch.start(async (call) => {
@@ -1045,7 +1110,7 @@ export class Agent {
 		const failed = settled.status !== "done" || settled.type !== "input";
 		await this.#orbit.runHealth(agentUserId, failed ? `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}` : null).catch((error: unknown) => console.warn("agent: reporting the run's health failed", String(error)));
 		const people = await this.peopleOf(state.workspaceId);
-		const answer = await this.#answer(conversation, settled, after, progress.steps, people);
+		const answer = await this.#answer(conversation, settled, after, people);
 		const routine = after.routineRun?.reported === false ? after.routineRun : null;
 		// The context packs' item tags are for the check only: never posted.
 		answer.body = stripItemTags(answer.body);
@@ -1058,37 +1123,45 @@ export class Agent {
 		// the reason).
 		const wake = after.wakeRun ?? null;
 		const quiet = wake !== null && (failed || (isQuiet(answer.body) && !after.waitingFor));
+		// The steps go with the answer as its activity, in the room the card leaves of the blocks' 48 KiB.
+		const activity = (budget?: number) => progress.activity(failed ? "failed" : "done", Date.now(), budget);
 		if (wake) {
-			// The message first: "messaged" means it is there.
-			if (!quiet) messageId = await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: first, nonce: `agent:${run.inputId}`, agentUserId });
+			// The message first, with its activity: "messaged" means it is there.
+			if (!quiet) messageId = await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: first, nonce: `agent:${run.inputId}`, agentUserId, blocks: [activity()] });
 			await this.#orbit.finishWakeRun(wake.runId, failed ? "failed" : quiet ? "quiet" : "messaged", failed ? answer.body.slice(0, 1_000) : undefined).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
 		}
 		// The answer notifies (its "Working on it" message did not). A run that waits for an answer notified with its
 		// question already, and a wake-up's message with its post.
 		const notify = !after.waitingFor && !wake;
+		const text = (body: string) => edit(body, [activity()], notify).catch(async (error: unknown) => {
+			if (!(error instanceof OrbitError) || error.status !== 422) throw error;
+			console.warn("agent: Orbit refused the run's activity", error.problem?.detail ?? error.message);
+			await edit(body, undefined, notify);
+		});
 		if (quiet || (wake && !card)) {
 			// Nothing more to post.
 		} else if (onTask && task) {
-			await comment(stopped ? `⏹ Stopped: ${stopped}.` : body);
-			// The DM header says where the result is; while the run waits for an answer, it stays as it is.
+			await comment(stopped ? `⏹ Stopped: ${stopped}.` : `${body}${progress.footer()}`);
+			// The DM header says where the result is, with the run's steps; while the run waits for an answer, it stays as it is.
 			if (run.progressMessageId && !after.waitingFor) {
-				await this.#orbit.editMessage(run.progressMessageId, state.workspaceId, taskDoneLine({ ...task, stopped }, this.#config.publicUrl), undefined, agentUserId, true).catch((error: unknown) => console.warn("agent: editing the task run's message failed", String(error)));
+				await this.#orbit.editMessage(run.progressMessageId, state.workspaceId, taskDoneLine({ ...task, stopped }, this.#config.publicUrl), [activity()], agentUserId, true).catch((error: unknown) => console.warn("agent: editing the task run's message failed", String(error)));
 			}
 		} else if (card === "invalid") {
-			await edit(`${first}\n\n${CARD_FAILED}`, undefined, notify);
+			await text(`${first}\n\n${CARD_FAILED}`);
 		} else if (card) {
 			// Orbit checks the card again; one it refuses must not keep the answer from being posted.
-			await edit(first, [uiBlock(card)], notify).catch(async (error: unknown) => {
+			const block = uiBlock(card);
+			await edit(first, [block, activity(Math.max(4_000, 46_000 - JSON.stringify(block).length))], notify).catch(async (error: unknown) => {
 				if (!(error instanceof OrbitError) || error.status !== 422) throw error;
 				console.warn("agent: Orbit refused the card", error.problem?.detail ?? error.message);
-				await edit(`${first}\n\n${CARD_FAILED}`, undefined, notify);
+				await text(`${first}\n\n${CARD_FAILED}`);
 			});
 		} else {
-			// Without blocks: a card left from the progress edits goes away.
-			await edit(first, undefined, notify);
+			// Without a card: one left from the progress edits goes away.
+			await text(first);
 		}
 		// A later run in a task run's thread (after an answer or a yes): its result goes to the task too.
-		if (task && !onTask && !stopped) await comment(body);
+		if (task && !onTask && !stopped) await comment(`${body}${progress.footer()}`);
 		// The rest of a long answer: its first part notified already, so one answer is one notification.
 		for (const [index, chunk] of onTask || quiet ? [] : rest.entries()) {
 			await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: chunk, nonce: `agent:${run.inputId}:${index + 1}`, agentUserId, silent: true });
@@ -1177,16 +1250,15 @@ export class Agent {
 	}
 
 	/** The answer's body, and its card (`"invalid"`: the model wrote one that does not pass the catalog). */
-	async #answer(conversation: Conversation, settled: SettledSubmissionRecord, state: ThreadState, steps: readonly string[], people: readonly Person[]): Promise<{ body: string; card: UiSpec | "invalid" | null }> {
-		const footer = steps.length ? `\n\n_${groupSteps(steps).join(" · ")}_` : "";
+	async #answer(conversation: Conversation, settled: SettledSubmissionRecord, state: ThreadState, people: readonly Person[]): Promise<{ body: string; card: UiSpec | "invalid" | null }> {
 		if (settled.status !== "done" || settled.type !== "input") {
 			const detail = readableFailure(`${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`);
 			// A workspace agent's auth failure is the workspace key's (Orbit's proxy), not the driver's ChatGPT.
 			if (/oauth|auth|401|refresh|api key/i.test(detail) && state.driverId && !state.payer?.workspace) {
 				await this.#orbit.invalidateCredential(state.driverId).catch(() => undefined);
-				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agentic](${this.#config.publicUrl}/profile/agentic), then mention me again.${footer}`, card: null };
+				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agentic](${this.#config.publicUrl}/profile/agentic), then mention me again.`, card: null };
 			}
-			return { body: `⚠️ I could not finish: ${detail.slice(0, 600)}. Mention me to try again.${footer}`, card: null };
+			return { body: `⚠️ I could not finish: ${detail.slice(0, 600)}. Mention me to try again.`, card: null };
 		}
 		const entry = await conversation.commit((tx) => tx.entry(settled.answer), context);
 		const message = entry?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
@@ -1201,7 +1273,7 @@ export class Agent {
 		const self = state.agentUserId ?? this.botUserId;
 		const answer = namesToTokens(text, people.filter((person) => person.id !== self)) || (card && card !== "invalid" ? cardTitle(card) : "");
 		const main = [waiting, answer].filter(Boolean).join("\n\n").trim();
-		return { body: `${main || "Done."}${footer}`, card };
+		return { body: main || "Done.", card };
 	}
 }
 

@@ -575,12 +575,15 @@ to the outside. Answers:
 
 - Every write approval (integrations, Drive image to Shopify, Drive, Trash, routines and send later, jobs) goes through
   `Approve` (`server/internal/agent/approvals.go`), and each caller gives it a `*Policy` (`agent/approval_policy.go`; Rust before the Go cutover: `agent::approval_policy`): the workspace, the rule
-  that would allow the action (`integration:<id>:<MCP tool or METHOD /path with ids as *>` or `orbit:<tool>`) and
+  that would allow the action (`integration:<id>:<MCP tool or METHOD /path with ids as *>`, with
+  ` mutation <sorted root field names>` for one GraphQL mutation, or `orbit:<tool>`) and
   why it is risky. `Approve` asks `autoAllow` first: never for a risky action; else the driver's
   rule (`agent_approval_rules`) or their mode `risky_only` (`agent_approval_modes`, default `ask_all`) grants it, with
   an `agent_approval.auto_allowed` audit row. There is no "never ask" mode.
 - Risky (built-in list `RISKY`): deleting or trashing, sending outside Orbit (MCP tool or path words such as send,
-  email, message, post, publish, webhook, share; every GraphQL mutation; a public Drive link; a Shopify image placed in
+  email, message, post, publish, webhook, share; GraphQL that Orbit cannot read as exactly one mutation (a readable
+  one is judged by the same words on its mutation names, so `orderClose` is risky and `articleUpdate` is not); a
+  public Drive link; a Shopify image placed in
   an article), money, orders, prices and stock, permissions, roles, members and credentials, bulk (a job, a path with
   bulk/batch/import, a list of more than 20 items), approving a routine script, and installing skills (people only).
   The sandbox's egress keeps its own cards: a host nobody allowed always asks. A false match only asks.

@@ -1,7 +1,8 @@
 import { useContext, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { APPROVAL_LIFETIME_MS, APPROVAL_REPLIES, mayAnswer, type ApprovalQuestion } from '@orbit/api/agentApprovals'
+import { APPROVAL_LIFETIME_MS, APPROVAL_REPLIES, approvalText, mayAnswer, type ApprovalQuestion } from '@orbit/api/agentApprovals'
 import { ApiProblem } from '@orbit/api/problem'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Button } from '@/components/ui/button'
 import { useAlwaysAllow } from '@/features/agent/approvalsApi'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
@@ -14,9 +15,10 @@ type Answer = 'allow' | 'always' | 'deny'
 const ANSWERED: Record<Answer, string> = { allow: 'Allowed once.', always: 'Always allowed.', deny: 'Denied.' }
 
 /**
- * The buttons under the agent's question, for its driver only and until it expires: Allow and Deny reply "yes" or "no"
- * in the thread, as typing them does (the server reads only the driver's "yes"). Always allow first saves the rule the
- * server stored with the question, then replies "yes". Someone else sees no buttons.
+ * The buttons under the agent's question, for its driver only and until it expires: Allow · Always allow · Deny. Allow
+ * and Deny reply "yes" or "no" in the thread, as typing them does (the server reads only the driver's "yes"). Always
+ * allow first saves the rule the server stored with the question, then replies "yes"; its tip names the rule. A risky
+ * action has no Always allow, and the card says why. Someone else sees no buttons.
  */
 export function ApprovalCard({ message, question }: { message: Message; question: ApprovalQuestion }) {
   const workspaceId = useContext(WorkspaceContext)?.workspace.id ?? ''
@@ -26,6 +28,7 @@ export function ApprovalCard({ message, question }: { message: Message; question
   const [answered, setAnswered] = useState<Answer | null>(null)
   const now = useNow(message.createdAt + APPROVAL_LIFETIME_MS)
   if (!workspaceId || !mayAnswer(question, currentUserId, message.createdAt, now)) return null
+  const { alwaysLabel, risky } = approvalText(message.body)
 
   const reply = (answer: Answer) => {
     setAnswered(answer)
@@ -54,6 +57,15 @@ export function ApprovalCard({ message, question }: { message: Message; question
           <Button size="sm" variant="outline" className="text-destructive" disabled={always.isPending} onClick={() => reply('deny')}>
             Deny
           </Button>
+          {question.offersAlways ? (
+            <InfoTip
+              text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`}
+            />
+          ) : risky ? (
+            <span data-slot="approval-risky" className="basis-full text-xs text-muted-foreground">
+              No Always allow: a risky action asks every time. Risk: {risky}.
+            </span>
+          ) : null}
         </>
       )}
     </div>

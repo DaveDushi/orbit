@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import { APPROVAL_LIFETIME_MS, APPROVAL_REPLIES, mayAnswer, type ApprovalQuestion } from '@orbit/api/agentApprovals'
+import { APPROVAL_LIFETIME_MS, APPROVAL_REPLIES, approvalText, mayAnswer, type ApprovalQuestion } from '@orbit/api/agentApprovals'
 
 import { problemDetail } from '../../data/agentic'
 import { newNonce } from '../../data/chat'
@@ -8,25 +8,29 @@ import * as chat from '../../data/chat-api'
 import type { MessageRecord } from '../../data/orbit'
 import { useAlwaysAllow } from '../../hooks/agentApprovals'
 import { useOrbit } from '../../orbit-context'
-import { Button, Text } from '../../ui'
+import { useTheme } from '../../theme'
+import { Button, HelpTip, Icon, Text } from '../../ui'
 
 type Answer = 'allow' | 'always' | 'deny'
 
 const ANSWERED: Record<Answer, string> = { allow: 'Allowed once.', always: 'Always allowed.', deny: 'Denied.' }
 
 /**
- * The web's `ApprovalCard`: under the agent's question, for its driver only and until it expires. Allow and Deny reply
- * "yes" or "no" in the thread, as typing them does; Always allow first saves the rule the server stored with the
- * question, then replies "yes".
+ * The web's `ApprovalCard`: under the agent's question, for its driver only and until it expires: Allow · Always allow
+ * · Deny. Allow and Deny reply "yes" or "no" in the thread, as typing them does; Always allow first saves the rule the
+ * server stored with the question, then replies "yes" (its tip names the rule). A risky action says why it has no
+ * Always allow.
  */
 export function ApprovalCard({ message, question }: { message: MessageRecord; question: ApprovalQuestion }) {
   const { client, workspaceId, user } = useOrbit()
+  const { colors } = useTheme()
   const always = useAlwaysAllow()
   const [answered, setAnswered] = useState<Answer | null>(null)
   const [error, setError] = useState<string | null>(null)
   const askedAt = Date.parse(message.created_at)
   const now = useNow(askedAt + APPROVAL_LIFETIME_MS)
   if (!mayAnswer(question, user.id, askedAt, now)) return null
+  const { alwaysLabel, risky } = approvalText(message.body)
 
   const reply = (answer: Answer) => {
     setAnswered(answer)
@@ -47,12 +51,21 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
       {answered ? (
         <Text className="text-[12px] leading-[17px] text-muted-foreground">{ANSWERED[answered]}</Text>
       ) : (
-        <View className="flex-row flex-wrap gap-2">
+        <View className="flex-row flex-wrap items-center gap-2">
           <Button label="Allow" size="sm" variant="primary" disabled={always.isPending} onPress={() => reply('allow')} />
           {question.offersAlways ? <Button label="Always allow" size="sm" variant="outline" disabled={always.isPending} onPress={allowAlways} /> : null}
           <Button label="Deny" size="sm" variant="outline" disabled={always.isPending} onPress={() => reply('deny')} />
+          {question.offersAlways ? (
+            <HelpTip
+              label="About Always allow"
+              text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`}
+            >
+              <Icon name="infoCircle" size={16} color={colors.mutedForeground} />
+            </HelpTip>
+          ) : null}
         </View>
       )}
+      {!answered && !question.offersAlways && risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">No Always allow: a risky action asks every time. Risk: {risky}.</Text> : null}
       {error ? <Text className="text-[12px] leading-[17px] text-destructive">{error}</Text> : null}
     </View>
   )

@@ -7,7 +7,7 @@ import { namesToTokens, splitBody, tokensToNames } from "../src/mentions.ts";
 import { plan } from "../src/mock.ts";
 import { requestTimeoutMs } from "../src/orbit.ts";
 import { MEMORY_CHECK, teamInstructionsBlock } from "../src/prompt.ts";
-import { groupSteps } from "../src/steps.ts";
+import { activityBlock, groupSteps } from "../src/steps.ts";
 
 const ann = { id: "0199c3a0-0000-7000-8000-00000000000a", name: "Ann" };
 const annLee = { id: "0199c3a0-0000-7000-8000-00000000000b", name: "Ann Lee" };
@@ -181,6 +181,50 @@ test("a step repeated right after itself shows once with its count, in order", (
 	assert.deepEqual(groupSteps([api, api, "Reading a task", api]), [`${api} ×2`, "Reading a task", api]);
 	assert.deepEqual(groupSteps(["Reading a task"]), ["Reading a task"]);
 	assert.deepEqual(groupSteps([]), []);
+});
+
+test("a run's activity groups repeated calls, keeps errors apart and fits Orbit's limits", () => {
+	const read = { tool: "read_page", label: "Reading a page", detail: '{"id":"p1"}' };
+	const block = activityBlock([read, read, { ...read, error: "  not\nfound " }, { tool: "list_projects", label: "Reading projects", detail: "{}" }], "done", 1_000, 43_000);
+	assert.deepEqual(block, {
+		type: "agent_activity",
+		status: "done",
+		started_at: 1_000,
+		ended_at: 43_000,
+		steps: [
+			{ ...read, count: 2 },
+			{ ...read, error: "not found" },
+			// No arguments: no detail.
+			{ tool: "list_projects", label: "Reading projects" },
+		],
+	});
+	// An empty error still marks the step failed; long text is cut.
+	const [failed] = activityBlock([{ tool: "x", label: "y".repeat(400), error: "" }], "failed", 5, 1).steps;
+	assert.equal(failed.error, "Failed");
+	assert.equal(failed.label.length, 300);
+	// Over 100 steps, the oldest are left out and counted.
+	const many = Array.from({ length: 130 }, (_, index) => ({ tool: "get_task", label: `Reading task ${index}` }));
+	const limited = activityBlock(many, "working", 1);
+	assert.equal(limited.steps.length, 100);
+	assert.equal(limited.steps[0].label, "Reading task 30");
+	assert.equal(limited.omitted, 30);
+	assert.equal(limited.ended_at, undefined);
+	// A small budget drops the details first, then more of the oldest steps.
+	const tight = activityBlock(many.map((step) => ({ ...step, detail: "d".repeat(200) })), "done", 1, 2, 3_000);
+	assert.ok(JSON.stringify(tight).length <= 3_100);
+	assert.ok(tight.steps.every((step) => step.detail === undefined));
+	assert.equal((tight.omitted ?? 0) + tight.steps.length, 130);
+});
+
+test("a model-issued call's failure comes from its result", async () => {
+	const { callFailure } = await import("../src/agent.ts");
+	const result = (toolCallId: string, isError: boolean, text: string) => ({ model: [{ role: "toolResult", toolCallId, toolName: "t", content: [{ type: "text", text }], isError }] });
+	const entries = [result("c1", false, "ok"), result("c2", true, "HTTP 500: boom")] as never[];
+	assert.equal(callFailure(entries, "c1"), null);
+	assert.equal(callFailure(entries, "c2"), "HTTP 500: boom");
+	assert.equal(callFailure(entries, "c3"), undefined);
+	// A call that stopped the run to wait for the driver did not fail.
+	assert.equal(callFailure([result("c4", true, "I asked the driver to approve this. Stop now. If they answer yes, call it again.")] as never[], "c4"), null);
 });
 
 test("Drive file blocks: read_page shows only their ids, and a file goes after the first block with the text", async () => {

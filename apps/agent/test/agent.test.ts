@@ -140,7 +140,7 @@ class FakeOrbit {
 			}
 			if ((match = /^\/messages\/(.+)$/.exec(rest)) && method === "PATCH") {
 				if (this.failEdits && !String(body.body).startsWith("⏳")) return [503, { code: "unavailable" }];
-				if (this.refuseCards && body.blocks) return [422, { code: "agent_card_invalid" }];
+				if (this.refuseCards && body.blocks?.some((block: { type: string }) => block.type === "ui")) return [422, { code: "agent_card_invalid" }];
 				const message = [...this.messages.values()].find((candidate) => candidate.id === match![1]);
 				if (message) Object.assign(message, { body: body.body, blocks: body.blocks });
 				this.edits.push({ id: match[1], body: body.body, blocks: body.blocks, notify: body.notify });
@@ -329,10 +329,17 @@ test("the push goes with the answer: the 'Working on it' message and progress ed
 		const thread = id();
 		const first = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> create task "Write docs"` });
 		await until("Ann's answer", () => progressOf(orbit, first).startsWith("Done (create_task)"));
-		// The answer lists its steps: a script's call, with its arguments (the script itself is no step).
-		assert.match(progressOf(orbit, first), /\n\n_Creating task “Write docs”_$/);
 		await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
 		const progress = orbit.messages.get(`agent:${first}`)!;
+		// The answer is the text alone; its steps are its activity: a script's call, with its arguments (the script
+		// itself is no step).
+		assert.doesNotMatch(progress.body, /Creating task/);
+		const [activity] = progress.blocks!;
+		assert.equal(activity.type, "agent_activity");
+		assert.equal(activity.status, "done");
+		assert.ok(activity.ended_at >= activity.started_at);
+		assert.deepEqual(activity.steps.map((step: { tool: string; label: string }) => [step.tool, step.label]), [["create_task", "Creating task “Write docs”"]]);
+		assert.match(activity.steps[0].detail, /"title":"Write docs"/);
 		assert.equal(progress.silent, true);
 		const edits = orbit.edits.filter((edit) => edit.id === progress.id);
 		assert.deepEqual(edits.map((edit) => edit.notify === true), [...edits.slice(1).map(() => false), true], JSON.stringify(edits));
@@ -345,7 +352,7 @@ test("the push goes with the answer: the 'Working on it' message and progress ed
 		const waiting = orbit.messages.get(`agent:${asking}`)!;
 		assert.ok(orbit.edits.filter((edit) => edit.id === waiting.id).every((edit) => !edit.notify), JSON.stringify(orbit.edits));
 		// A call the model makes itself is a step too, labelled with the arguments of its answer.
-		assert.match(progressOf(orbit, asking), /_Asking .*Bob_$/);
+		assert.match(waiting.blocks?.[0]?.steps.at(-1).label, /^Asking .*Bob/);
 	} finally {
 		await agent.stop();
 		orbit.server.close();
@@ -972,7 +979,8 @@ test("cards: the card builds live in the progress edits, a bad card leaves the t
 		const answer = orbit.messages.get(`agent:${ask}`)!;
 		assert.match(answer.body, /^2 open tasks: Todo 2\./);
 		assert.doesNotMatch(answer.body, /```|"op"/);
-		assert.equal(answer.blocks!.length, 1);
+		// The card, and the run's activity.
+		assert.deepEqual(answer.blocks!.map((block) => block.type), ["ui", "agent_activity"]);
 		const [block] = answer.blocks!;
 		assert.equal(block.type, "ui");
 		assert.equal(block.version, 1);
@@ -985,12 +993,14 @@ test("cards: the card builds live in the progress edits, a bad card leaves the t
 		const sizes = live.map((edit) => Object.keys(edit.blocks![0].spec.elements).length);
 		assert.ok(sizes[0] < Object.keys(block.spec.elements).length, String(sizes));
 		assert.ok(live.every((edit) => !edit.body.includes("```")));
+		// Each progress edit has the run's live activity beside the card.
+		assert.ok(live.every((edit) => edit.blocks?.[1]?.type === "agent_activity" && edit.blocks[1].status === "working" && edit.blocks[1].ended_at === undefined));
 
 		// A card that breaks the catalog: the text answer alone, with a note, and no card left from the progress edits.
 		const broken = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> show a broken card` });
 		await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle" && progressOf(orbit, broken).startsWith("Here is a card."));
 		assert.equal(progressOf(orbit, broken), "Here is a card.\n\n_(The card could not be shown.)_");
-		assert.equal(orbit.messages.get(`agent:${broken}`)?.blocks, undefined);
+		assert.deepEqual(orbit.messages.get(`agent:${broken}`)?.blocks?.map((block) => block.type), ["agent_activity"]);
 
 		// A card that Orbit refuses still leaves the text answer.
 		orbit.refuseCards = true;

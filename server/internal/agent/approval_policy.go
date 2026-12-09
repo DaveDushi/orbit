@@ -40,7 +40,7 @@ const BulkItems = 20
 // The risky reasons, as the apps show them.
 const (
 	RiskDeletes = "Deleting or moving anything to the trash (tasks, pages, rows, Drive files, routines)"
-	RiskSends   = "Sending to people outside Orbit (email, messages, webhooks, posts, public links), and every GraphQL mutation"
+	RiskSends   = "Sending to people outside Orbit (email, messages, webhooks, posts, public links), and GraphQL that Orbit cannot read as one mutation"
 	RiskMoney   = "Money, payments, orders, prices and stock"
 	RiskAccess  = "Permissions, roles, members, sharing and credentials"
 	RiskBulk    = "Bulk changes: a job, or more than 20 items in one call"
@@ -70,8 +70,8 @@ var riskyWords = []struct {
 }
 
 // IntegrationRisk is why an integration's operation is risky, or "". method: the HTTP method of an API call ("" for
-// MCP); name: its path, or the MCP tool's name (never the method: POST is not a post); mutation: its body is a GraphQL
-// mutation; body: what it sends.
+// MCP); name: its path, the MCP tool's name, or GraphQL mutation names (never the method: POST is not a post);
+// mutation: its body has a GraphQL mutation that MutationFields cannot read; body: what it sends.
 func IntegrationRisk(method, name string, mutation bool, body any) string {
 	if strings.EqualFold(method, http.MethodDelete) {
 		return RiskDeletes

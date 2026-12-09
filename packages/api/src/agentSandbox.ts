@@ -18,6 +18,8 @@ export interface EgressRequest {
   status: EgressStatus
   /** On the risky list: it always asks and can never be allowed always. */
   risky: boolean
+  /** The default agent's: it serves every workspace, so it keeps no rules and each host is allowed once. */
+  default_agent?: boolean
   expires_at: number | null
   driver_id: string
   driver_name: string
@@ -84,8 +86,17 @@ export function egressCardView(request: EgressRequest, now: number) {
         .filter(([, , may]) => may)
         .map(([answer, label]) => ({ answer: answer as EgressAnswer, label }))
     : []
-  // A driver who is not an admin learns why Allow always is missing; a risky host never gets it.
-  const note = !open ? null : request.risky ? 'This host always asks: it cannot be allowed always.' : request.can_allow_once && !request.can_allow_always ? 'Only owners and admins can allow always.' : null
+  // Whoever may answer learns why Allow always is missing: a risky host and the default agent's never get it, and a
+  // driver who is not an admin cannot give it.
+  const note = !open
+    ? null
+    : request.risky
+      ? 'This host always asks: it cannot be allowed always.'
+      : request.default_agent && mayAnswer
+        ? 'The default agent works in every workspace, so it keeps no Internet rules: each host is allowed once, in this thread.'
+        : request.can_allow_once && !request.can_allow_always
+          ? 'Only owners and admins can allow always.'
+          : null
   return { status, text, buttons, note }
 }
 

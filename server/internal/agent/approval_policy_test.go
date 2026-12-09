@@ -85,3 +85,27 @@ func TestAnAgentNeverWritesChatMessagesAsItsDriver(t *testing.T) {
 		t.Error("reading messages is refused")
 	}
 }
+
+func TestEachGraphQLMutationIsItsOwnRule(t *testing.T) {
+	integration := &Integration{ID: "i1", Name: "Shopify"}
+	call := func(query string) *Policy {
+		action := &toolAction{method: "POST", path: "/admin/api/2026-10/graphql.json", body: map[string]any{"query": query}}
+		return action.policy(id.ID{}, integration)
+	}
+	article := call("mutation { b: articleUpdate(id: 1) { id } a: articleUpdate(id: 2) { id } }")
+	if article.Risky != "" || article.RuleKey != "integration:i1:POST /admin/api/*/graphql.json mutation articleUpdate" ||
+		article.RuleLabel != "Shopify: POST /admin/api/*/graphql.json mutation articleUpdate" {
+		t.Errorf("articleUpdate: %+v", article)
+	}
+	if two := call("mutation { productUpdate(id: 1) { id } articleUpdate(id: 2) { id } }"); two.RuleKey != "integration:i1:POST /admin/api/*/graphql.json mutation articleUpdate, productUpdate" {
+		t.Errorf("two mutations: %+v", two)
+	}
+	// Words in a mutation's name make it risky, as in a path.
+	if order := call("mutation { orderClose(input: {}) { order { id } } }"); order.Risky != RiskMoney {
+		t.Errorf("orderClose: %+v", order)
+	}
+	// Fail closed: a mutation beside another operation is not read, so it always asks.
+	if unread := call("query q { shop { id } } mutation m { articleUpdate(id: 1) { id } }"); unread.Risky != RiskSends {
+		t.Errorf("unread mutation: %+v", unread)
+	}
+}

@@ -287,6 +287,8 @@ export class OrbitClient {
 		silent?: boolean;
 		/** Files staged by `uploadAgentFile` for the same poster. */
 		fileIds?: readonly string[];
+		/** The run's activity and card, as an edit's. */
+		blocks?: readonly unknown[];
 	}): Promise<string> {
 		const result = (await this.internal("POST", "/messages", {
 			workspace_id: message.workspaceId,
@@ -297,6 +299,7 @@ export class OrbitClient {
 			...(message.agentUserId ? { agent_user_id: message.agentUserId } : {}),
 			...(message.silent ? { silent: true } : {}),
 			...(message.fileIds?.length ? { file_ids: message.fileIds } : {}),
+			...(message.blocks?.length ? { blocks: message.blocks } : {}),
 		})) as { id: string };
 		return result.id;
 	}

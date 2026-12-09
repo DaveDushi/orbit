@@ -1,4 +1,5 @@
-import { approvalQuestion } from '@orbit/api/agentApprovals'
+import { activityBody, activityOf } from '@orbit/api/agentActivity'
+import { approvalQuestion, approvalText } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
 import { getDriveDownload } from '@orbit/api/generated/sdk.gen'
@@ -20,6 +21,7 @@ import { cssColors, useTheme } from '../../theme'
 import { Avatar, Icon, IconButton, Spinner, Text } from '../../ui'
 import { useOpenProfile } from '../ProfileSheet'
 import { ProfilePicture } from '../settings/ProfilePicture'
+import { AgentActivity } from './AgentActivity'
 import { AgentCard } from './AgentCard'
 import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
@@ -92,9 +94,11 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
     )
   }
 
-  const body = message.deleted ? 'Message deleted.' : handlers.linked(message.body)
   const card = message.deleted ? null : agentCardOf(message.blocks)
+  const activity = message.deleted ? null : activityOf(message.blocks)
   const question = approvalQuestion(message.nonce, message.body)
+  // A working run's placeholder gives way to its live line, and a question's reply instructions to its card's buttons.
+  const body = message.deleted ? 'Message deleted.' : handlers.linked(question ? approvalText(message.body).text : activityBody(message.body, activity))
   const signIn = signInCard(message.nonce, message.body)
   return (
     <Pressable
@@ -154,6 +158,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           {message.sticker ? <Sticker url={message.sticker.url} name={message.sticker.name} /> : message.sticker_id && !message.deleted ? <Text className="text-[12px] text-muted-foreground">Sticker was deleted</Text> : null}
           {!message.deleted && message.attachments.length > 0 ? <Attachments files={message.attachments} hasText={body !== ''} /> : null}
           {!message.deleted && !card ? <LinkCards body={message.body} /> : null}
+          {activity ? <AgentActivity activity={activity} /> : null}
           {!message.deleted && message.reactions.length > 0 ? (
             <View className="flex-row flex-wrap gap-1 mt-1">
               {message.reactions.map((reaction) => {

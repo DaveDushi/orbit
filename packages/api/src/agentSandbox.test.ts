@@ -39,6 +39,11 @@ describe('egress card', () => {
 
   test('a risky host says why it has no Allow always', () => {
     expect(egressCardView(request({ risky: true, can_allow_once: true, can_deny: true }), 1_000).note).toBe('This host always asks: it cannot be allowed always.')
+    // the default agent keeps no rules: its driver learns why, someone who cannot answer does not
+    expect(egressCardView(request({ default_agent: true, can_allow_once: true, can_deny: true }), 1_000).note).toBe(
+      'The default agent works in every workspace, so it keeps no Internet rules: each host is allowed once, in this thread.',
+    )
+    expect(egressCardView(request({ default_agent: true }), 1_000).note).toBeNull()
   })
 
   test('an expired card has no buttons, also when the list is older than the expiry', () => {

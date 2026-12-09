@@ -473,13 +473,15 @@ func (s *Service) conversationRequests(c *httpx.Ctx) error {
 		}
 		shown := shownStatus(status, nullInt(expires), now)
 		once, always, deny := false, false, false
+		// The default agent serves every workspace, so it keeps no rules: each host is allowed once.
+		defaultAgent := bot != nil && agent == bot.String()
 		if shown == "pending" {
 			once, always, deny = viewerMay(driverID == user.String(), isAdmin, host)
-			always = always && (bot == nil || agent != bot.String())
+			always = always && !defaultAgent
 		}
 		requests = append(requests, map[string]any{"id": requestID, "message_id": messageID, "risky": IsRisky(host),
-			"host": host, "port": port, "status": shown, "expires_at": nullInt(expires), "driver_id": driverID,
-			"driver_name": driverName, "decided_by_name": nullString(decidedBy), "decided_at": nullInt(decided),
+			"default_agent": defaultAgent, "host": host, "port": port, "status": shown, "expires_at": nullInt(expires),
+			"driver_id": driverID, "driver_name": driverName, "decided_by_name": nullString(decidedBy), "decided_at": nullInt(decided),
 			"rule": nullString(rule), "can_allow_once": once, "can_allow_always": always, "can_deny": deny})
 	}
 	if err := rows.Err(); err != nil {
