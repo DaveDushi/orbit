@@ -362,7 +362,7 @@ func TestTheClientIsTheMetadataDocumentThenDynamicRegistration(t *testing.T) {
 		"cimd needs none":        {discovery{CIMD: true, AuthMethods: []string{"client_secret_basic"}, RegistrationEndpoint: &endpoint}, metadataURL, "dcr-client", ""},
 		"no document configured": {discovery{CIMD: true, RegistrationEndpoint: &endpoint}, "", "dcr-client", ""},
 		"dcr only":               {discovery{RegistrationEndpoint: &endpoint}, metadataURL, "dcr-client", ""},
-		"cimd without document":  {discovery{CIMD: true}, "", "", "ORBIT_MCP_CLIENT_METADATA_URL"},
+		"cimd without document":  {discovery{CIMD: true}, "", "", "ORBIT_AGENT_MCP_CLIENT_METADATA_URL"},
 		"neither":                {discovery{}, metadataURL, "", "neither a client ID metadata document nor dynamic"},
 	} {
 		t.Run(name, func(t *testing.T) {
