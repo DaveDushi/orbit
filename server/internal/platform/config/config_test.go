@@ -109,6 +109,11 @@ func TestUnknownAndIgnoredVariables(t *testing.T) {
 	if err == nil || err.Error() != "unknown Orbit environment setting ORBIT_DATABSE_PATH" {
 		t.Fatal(err)
 	}
+	// The agent package reads its own ORBIT_AGENT_* settings (the MCP client metadata URL).
+	if _, err := FromEnvironment(production(map[string]string{
+		"ORBIT_AGENT_MCP_CLIENT_METADATA_URL": "https://app.example/api/v1/agent-integrations/oauth/client-metadata.json"})); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestDataSettings(t *testing.T) {

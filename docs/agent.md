@@ -764,7 +764,7 @@ app or client ID is needed:
 2. Orbit's client, in the spec's order: when the authorization server's metadata has
    `client_id_metadata_document_supported: true` (and allows `none` at the token endpoint), the client ID is the URL of
    Orbit's [client ID metadata document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document)
-   (`ORBIT_MCP_CLIENT_METADATA_URL`, see [operations](operations.md)); else Orbit registers itself (dynamic client
+   (`ORBIT_AGENT_MCP_CLIENT_METADATA_URL`, see [operations](operations.md)); else Orbit registers itself (dynamic client
    registration, RFC 7591, deprecated in `2026-07-28`). Both use the redirect URI
    `<ORBIT_PUBLIC_ORIGIN>/api/v1/agent-integrations/oauth/callback`. A server with neither cannot be connected yet.
 3. Your browser opens the service's sign-in page. Orbit sends PKCE (`S256`), the `resource` parameter and the scope of

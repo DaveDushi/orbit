@@ -126,7 +126,7 @@ func New(database *db.Database, options Options) *Service {
 		appKey:       options.AppKey,
 		http:         &http.Client{Timeout: 20 * time.Second},
 		publicOrigin: strings.TrimRight(options.PublicOrigin, "/"),
-		clientMetadataURL: ClientMetadataURL(os.Getenv("ORBIT_MCP_CLIENT_METADATA_URL"),
+		clientMetadataURL: ClientMetadataURL(os.Getenv("ORBIT_AGENT_MCP_CLIENT_METADATA_URL"),
 			strings.TrimRight(options.PublicOrigin, "/")),
 		sandbox:          options.Sandbox || options.SandboxKeys != nil,
 		uploads:          options.Uploads,

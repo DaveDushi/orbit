@@ -38,7 +38,7 @@ const MCPCallbackPath = "/api/v1/agent-integrations/oauth/callback"
 // authorization server fetches it without a sign-in, so it holds only public, fixed facts.
 const MCPClientMetadataPath = "/api/v1/agent-integrations/oauth/client-metadata.json"
 
-// ClientMetadataURL is the client ID of the metadata document: ORBIT_MCP_CLIENT_METADATA_URL (a public host that
+// ClientMetadataURL is the client ID of the metadata document: ORBIT_AGENT_MCP_CLIENT_METADATA_URL (a public host that
 // serves MCPClientMetadataPath, when the public URL is behind a sign-in proxy), else the document below the public
 // URL. "" when it is not an https URL with a path, as the spec needs: then Orbit uses only dynamic registration.
 func ClientMetadataURL(configured, publicOrigin string) string {
@@ -50,7 +50,7 @@ func ClientMetadataURL(configured, publicOrigin string) string {
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || strings.Trim(parsed.Path, "/") == "" ||
 		parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
 		if configured != "" {
-			slog.Warn("ORBIT_MCP_CLIENT_METADATA_URL must be an https URL with a path; Orbit uses dynamic client registration only")
+			slog.Warn("ORBIT_AGENT_MCP_CLIENT_METADATA_URL must be an https URL with a path; Orbit uses dynamic client registration only")
 		}
 		return ""
 	}
@@ -612,7 +612,7 @@ func (s *Service) register(ctx context.Context, d *discovery, redirectURI string
 	if d.RegistrationEndpoint == nil {
 		if d.CIMD {
 			return nil, errors.New("The authorization server takes only a client ID metadata document, and this Orbit " +
-				"server has no public one: set ORBIT_MCP_CLIENT_METADATA_URL to a public https URL that serves " +
+				"server has no public one: set ORBIT_AGENT_MCP_CLIENT_METADATA_URL to a public https URL that serves " +
 				MCPClientMetadataPath + ".")
 		}
 		return nil, errors.New("The authorization server offers neither a client ID metadata document nor dynamic " +
