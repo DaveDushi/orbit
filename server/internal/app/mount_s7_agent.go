@@ -79,6 +79,7 @@ func init() {
 func setAgentHooks() {
 	chat.RecordAgentInput = agent.RecordInput
 	chat.VoiceAgentMentions = agent.VoiceMentions
+	chat.AnswerApproval = agent.AnswerApproval
 	chat.AgentCardOwner = agent.CardOwner
 	chat.AgentCardThreadKey = agent.AgentThreadKey
 	hooks.AgentTaskAssigned = func(ctx context.Context, tx *sql.Tx, workspaceID, taskID, actorID id.ID, added,

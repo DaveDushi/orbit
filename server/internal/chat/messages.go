@@ -57,6 +57,8 @@ type SendInput struct {
 	// both go to RecordAgentInput.
 	PageContext   []byte
 	TypedByPerson bool
+	// Fork: the approval button this reply answers with (fork_approval.go); nil when typed.
+	Answer *ApprovalAnswer
 }
 
 type ForwardInput struct {
@@ -412,10 +414,19 @@ func (s *Store) SendMessage(ctx context.Context, workspaceID, actorID id.ID, inp
 	if err := s.adjustMentions(ctx, tx, message, mentioned, 1); err != nil {
 		return nil, err
 	}
-	// Fork (S7): a message for an agent queues its input in this transaction (Rust agent::inputs::record).
-	if err := RecordAgentInput(ctx, tx, AgentInput{WorkspaceID: workspaceID, ConversationID: conversationID,
+	// Fork: a driver's answer to the agent's question goes on the question; then (S7) a message for an agent queues
+	// its input in this transaction (Rust agent::inputs::record).
+	agentInput := AgentInput{WorkspaceID: workspaceID, ConversationID: conversationID,
 		IsDm: a.conversation.Kind == KindDm, Message: message, PageContext: input.PageContext,
-		TypedByPerson: input.TypedByPerson}); err != nil {
+		TypedByPerson: input.TypedByPerson, Answer: input.Answer}
+	answered, err := AnswerApproval(ctx, tx, agentInput)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.markAnswered(ctx, tx, e, answered); err != nil {
+		return nil, err
+	}
+	if err := RecordAgentInput(ctx, tx, agentInput); err != nil {
 		return nil, err
 	}
 	e.conversation(conversationID, MessageCreated{Message: *message})

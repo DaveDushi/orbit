@@ -11,6 +11,8 @@ import (
 func init() {
 	for key, get := range map[string]func() any{
 		"chat.RecordAgentInput":     func() any { return chat.RecordAgentInput },
+		"chat.AnswerApproval":       func() any { return chat.AnswerApproval },
+		"chat.VoiceAgentMentions":   func() any { return chat.VoiceAgentMentions },
 		"chat.AgentCardOwner":       func() any { return chat.AgentCardOwner },
 		"chat.AgentCardThreadKey":   func() any { return chat.AgentCardThreadKey },
 		"hooks.AgentTaskAssigned":   func() any { return hooks.AgentTaskAssigned },

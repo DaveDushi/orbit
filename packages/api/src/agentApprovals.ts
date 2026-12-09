@@ -41,6 +41,18 @@ export async function saveApprovalMode(client: Client, workspaceId: string, mode
   return data as ApprovalSettings
 }
 
+/** What a button on a question answers: Allow (once), Always allow, Deny. */
+export type ApprovalButton = 'allow' | 'always' | 'deny'
+
+/**
+ * A button on a question: the server sends the reply ("yes", or "no" for Deny) in the question's thread and writes the
+ * answer on the question, in one step. 409 `agent_approval_answered` when it has an answer already (from another
+ * device, or typed), 410 `agent_approval_expired`, 409 `agent_approval_risky` for Always allow on a risky action.
+ */
+export async function answerApproval(client: Client, workspaceId: string, approvalId: string, answer: ApprovalButton): Promise<void> {
+  await client.post({ url: `${path(workspaceId)}/${approvalId}/answer`, body: { answer }, headers: json, throwOnError: true })
+}
+
 /** "Always allow" on a question: the server makes the rule it stored with that question (none for a risky action). */
 export async function alwaysAllow(client: Client, workspaceId: string, approvalId: string): Promise<ApprovalSettings> {
   const { data } = await client.post({ url: `${path(workspaceId)}/rules`, body: { approval_id: approvalId }, headers: json, throwOnError: true })
@@ -96,12 +108,65 @@ export function mayAnswer(question: ApprovalQuestion, viewerId: string | null, a
 /**
  * A question's body as the card shows it (`approvalQuestion` in `apps/agent/src/integrations.ts`): the question
  * without its reply instructions, which the card's buttons replace; the rule Always allow saves, and why a risky
- * action always asks. A body in another form stays whole.
+ * action always asks; without the answer an answered question starts with. A body in another form stays whole.
  */
-export function approvalText(body: string): { text: string; alwaysLabel: string | null; risky: string | null } {
+export function approvalText(answered: string): { text: string; alwaysLabel: string | null; risky: string | null } {
+  const body = answeredText(answered)
   const tail = /\n+Reply \*\*yes\*\* in this thread within 30 minutes to allow it once\.[^\n]*(?:\n[\s\S]*)?$/.exec(body)
   if (!tail) return { text: body, alwaysLabel: null, risky: null }
   const alwaysLabel = /To stop asking for “(.+?)”, use \*\*Always allow\*\*/.exec(tail[0])?.[1] ?? null
   const risky = /This is a risky action \((.+?)\): it asks every time\./.exec(tail[0])?.[1] ?? null
   return { text: body.slice(0, tail.index), alwaysLabel, risky }
+}
+
+/**
+ * The answer on a question (`agent_approval`, `chat/fork_approval.go`): the server writes it when the driver answers,
+ * by a button or a typed "yes" or "no", so every device shows it. Not in the OpenAPI contract.
+ */
+export interface ApprovalAnswer {
+  type: 'agent_approval'
+  approval_id: string
+  answer: 'allowed' | 'always' | 'denied'
+  by_id: string | null
+  by_name: string | null
+  /** Unix milliseconds. */
+  at: number
+}
+
+/** Whether a block is a question's answer (the apps show it on the card, not as a layout block). */
+export const isApprovalBlock = (block: unknown) => (block as { type?: unknown } | null)?.type === 'agent_approval'
+
+/** The answer on a question's message, if it has one. */
+export function approvalAnswerOf(blocks: readonly unknown[] | null | undefined): ApprovalAnswer | null {
+  const found = blocks?.find(isApprovalBlock)
+  return found ? (found as ApprovalAnswer) : null
+}
+
+const ANSWER_LABELS: Record<ApprovalAnswer['answer'], string> = { allowed: 'Allowed once', always: 'Always allowed', denied: 'Denied' }
+
+/**
+ * An answered question's body as the card shows it: the server puts the answer first (`answeredBody` in
+ * `agent/approval_answers.go`, so apps without this card show it too); the card shows it under the question instead.
+ */
+export function answeredText(body: string): string {
+  return body.replace(/^(?:✅|🚫) \*\*(?:Allowed once|Always allowed|Denied)\*\* by [^\n]*\n+/, '')
+}
+
+/**
+ * What a question's card shows now: the answer (on every device, for everyone), the buttons (its driver, while it is
+ * open), that it closed without an answer here, or nothing (someone else, while it is open).
+ */
+export type ApprovalCardState =
+  | { kind: 'answered'; answer: ApprovalAnswer['answer']; text: string; at: number }
+  | { kind: 'open' }
+  | { kind: 'closed'; text: string }
+  | null
+
+export function approvalCardState(question: ApprovalQuestion, answer: ApprovalAnswer | null, viewerId: string | null, askedAt: number, now: number): ApprovalCardState {
+  if (answer) {
+    const by = answer.by_id !== null && answer.by_id === viewerId ? 'you' : answer.by_name
+    return { kind: 'answered', answer: answer.answer, text: `${ANSWER_LABELS[answer.answer]}${by ? ` by ${by}` : ''}`, at: answer.at }
+  }
+  if (now >= askedAt + APPROVAL_LIFETIME_MS) return { kind: 'closed', text: 'Closed. The agent asks again if it still needs it.' }
+  return mayAnswer(question, viewerId, askedAt, now) ? { kind: 'open' } : null
 }

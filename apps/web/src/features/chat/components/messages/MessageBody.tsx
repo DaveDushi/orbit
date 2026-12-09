@@ -1,6 +1,6 @@
 import { Fragment, useContext, useState, type ReactNode } from 'react'
 import { activityBody, activityOf, isActivityBlock } from '@orbit/api/agentActivity'
-import { approvalQuestion, approvalText } from '@orbit/api/agentApprovals'
+import { approvalQuestion, approvalText, isApprovalBlock } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
 import { Attachments } from '@/components/common/Attachments'
@@ -67,8 +67,8 @@ export function MessageBody({ message }: { message: Message }) {
   }
 
   // An integration's layout blocks replace its text; the text is their plain form for previews and search. The team
-  // agent's card, its run's activity and an MCP App come under its text instead.
-  const layout = message.blocks?.filter((block) => block.type !== 'ui' && block.type !== 'mcp_app' && !isActivityBlock(block)) ?? []
+  // agent's card, its run's activity, a question's answer and an MCP App come under its text instead.
+  const layout = message.blocks?.filter((block) => block.type !== 'ui' && block.type !== 'mcp_app' && !isActivityBlock(block) && !isApprovalBlock(block)) ?? []
   if (layout.length > 0) {
     return (
       <div data-slot="message-body" className="min-w-0">

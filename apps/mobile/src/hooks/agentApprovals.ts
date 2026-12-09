@@ -1,10 +1,11 @@
 /** How often the agent asks its driver (the web's `features/agent/approvalsApi.ts`). */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  alwaysAllow,
+  answerApproval,
   readApprovalSettings,
   removeApprovalRule,
   saveApprovalMode,
+  type ApprovalButton,
   type ApprovalMode,
   type ApprovalSettings,
 } from '@orbit/api/agentApprovals'
@@ -30,5 +31,16 @@ function useApprovalChange<T>(change: (client: ReturnType<typeof useOrbit>['clie
 }
 
 export const useSaveApprovalMode = () => useApprovalChange<ApprovalMode>(saveApprovalMode)
-export const useAlwaysAllow = () => useApprovalChange<string>(alwaysAllow)
 export const useRemoveApprovalRule = () => useApprovalChange<string>(removeApprovalRule)
+
+/** A button on a question (the web's `useAnswerApproval`): the answer comes as the question's update; Always allow reloads the rules. */
+export function useAnswerApproval() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ approvalId, answer }: { approvalId: string; answer: ApprovalButton }) => answerApproval(client, workspaceId, approvalId, answer),
+    onSuccess: (_, { answer }) => {
+      if (answer === 'always') void queryClient.invalidateQueries({ queryKey: key(workspaceId) })
+    },
+  })
+}
