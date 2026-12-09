@@ -4,7 +4,7 @@ import { type MessagePages, removeMessage, type ThreadPages, upsertMessage, upse
 import type * as chat from './data/chat-api'
 import { keys } from './data/keys'
 import { type ChatAction, chatActions } from './data/live'
-import type { ConversationStateRecord } from './data/orbit'
+import type { ConversationStateRecord, MessageRecord } from './data/orbit'
 
 /**
  * Keys of the chat queries outside `data/keys.ts`. Threads sit under the `messages` prefix so a chat resync (`chatKeys`) refetches
@@ -63,10 +63,13 @@ export function applyChatEvents(queryClient: QueryClient, workspaceId: string, e
       const rootId = event.message.thread_root_id ?? event.message.id
       queryClient.setQueryData<ThreadPages>(chatQueryKeys.thread(workspaceId, rootId), (data) => data && upsertThreadMessage(data, event.message))
     }
-    // the conversation's Threads, Pins and Files lists: refetched when on show, else when opened
+    // the conversation's Threads and Files lists: refetched when on show, else when opened
     const conversationId = event.type === 'message.deleted' ? event.conversation_id : event.type === 'message.created' || event.type === 'message.updated' ? event.message.conversation_id : null
     if (conversationId) {
-      for (const kind of ['threads', 'pins', 'files'] as const) void queryClient.invalidateQueries({ queryKey: chatQueryKeys.conversationList(workspaceId, conversationId, kind) })
+      for (const kind of ['threads', 'files'] as const) void queryClient.invalidateQueries({ queryKey: chatQueryKeys.conversationList(workspaceId, conversationId, kind) })
+      // Pins are patched in place: the pinned bar keeps the list on screen, and a refetch per message would ask the
+      // server on every message of the conversation.
+      queryClient.setQueryData<MessageRecord[]>(chatQueryKeys.conversationList(workspaceId, conversationId, 'pins'), (pins) => patchPins(pins, event))
     }
     if (event.type === 'message.deleted' && event.thread_root_id) void queryClient.invalidateQueries({ queryKey: chatQueryKeys.thread(workspaceId, event.thread_root_id) })
     if (event.type === 'thread.changed' || (event.type === 'message.created' && event.message.thread_root_id)) {
@@ -84,6 +87,16 @@ export function applyChatEvents(queryClient: QueryClient, workspaceId: string, e
       void queryClient.invalidateQueries({ queryKey: chatQueryKeys.unreadThreads(workspaceId) })
     }
   }
+}
+
+/** The pins list (newest message first) after an event. */
+export function patchPins(pins: MessageRecord[] | undefined, event: chat.ChatEvent): MessageRecord[] | undefined {
+  if (!pins) return pins
+  if (event.type === 'message.deleted') return pins.filter((pin) => pin.id !== event.message_id)
+  if (event.type !== 'message.updated') return pins
+  const message = event.message
+  const others = pins.filter((pin) => pin.id !== message.id)
+  return message.pinned && !message.deleted ? [...others, message].sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)) : others
 }
 
 /** The queries that an event patches in place. */

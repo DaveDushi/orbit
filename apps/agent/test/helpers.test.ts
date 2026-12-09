@@ -123,6 +123,9 @@ test("the mock model maps instructions to tool calls, and 'it' to the newest id"
 	assert.deepEqual(plan('message @Cody "Is the deploy done?"', []), { name: "send_direct_message", args: { to: "Cody", text: "Is the deploy done?", wait_for_reply: true } });
 	assert.deepEqual(plan('tell @Ann "Standup moves to 10:00"', []), { name: "send_direct_message", args: { to: "Ann", text: "Standup moves to 10:00", wait_for_reply: false } });
 	assert.deepEqual(plan('post in #news "Hi all"', []), { name: "post_in_channel", args: { channel: "news", text: "Hi all" } });
+	assert.deepEqual(plan("pin message 22222222-2222-4222-8222-222222222222", []), { name: "pin_message", args: { message_id: "22222222-2222-4222-8222-222222222222" } });
+	assert.deepEqual(plan("unpin message 22222222-2222-4222-8222-222222222222", []), { name: "unpin_message", args: { message_id: "22222222-2222-4222-8222-222222222222" } });
+	assert.deepEqual(plan("list pins in #ops", []), { name: "list_pins", args: { conversation: "ops" } });
 	assert.equal(plan("hello", []), undefined);
 });
 

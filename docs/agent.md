@@ -224,6 +224,28 @@ Custom agents that had `send_direct_message` got `post_in_channel` too (migratio
 `20261208133038_agent_post_in_channel`); owners and admins tick it on other agents' cards. External agents post with
 `send_message` in the channels on their card (see [External agents](#external-agents)).
 
+### Pins (`pin_message`, `unpin_message`, `list_pins`)
+
+When the driver asks "pin that decision", or a routine or the Team PA's team beat posts a summary it was asked to keep
+pinned, the agent pins (or unpins) a chat message **as itself**: `POST …/agent-tools/pin` with `tool` and
+`message_id` (agent sessions of the driver of the running thread only; `agent/pins.go`). The pin's `pinned_by` and the
+"pinned a message" row are the agent's bot user. `list_pins` reads `GET …/chat/conversations/{id}/pins` with the
+driver's session (this conversation, or a channel by name or id). `read_messages` and `list_pins` show each message's
+`message_id` (and "pinned"); `post_in_channel` answers with the new message's id, so the agent can post a summary and
+pin it.
+
+| Rule | Detail |
+| --- | --- |
+| Driver | Chat's own pin rules for the **driver** (`chat.AgentChat.PinTarget`): a live message (not a system row) in a conversation the driver is a member of, not archived. A message the driver cannot read answers like an unknown one. |
+| Agent | The default agent works everywhere. A custom agent only in its card's channels (or every channel) and in DMs it is in. It joins a public channel it is not in, after the yes; a private channel or a DM needs it as a member. |
+| Approval | Not risky. `ask_all`: the driver's yes in the thread, then the same call again. `risky_only` or "Always allow" (rule `orbit:pin_message`, "Pin and unpin messages for you", one rule for both) runs it unasked. Already pinned (or unpinned): `ok` with `unchanged`, no question. A routine's dry run answers `dry_run`. |
+| Never as the driver | Agent sessions are refused `PUT …/chat/messages/{id}/pin` (`agent/scope.go`), so a pin always goes through this route and its approval. |
+| Audit | `agent_pin.pinned` / `agent_pin.unpinned` per change: the driver, the agent, the message, the conversation, the thread, the approval. |
+
+Custom agents that had `post_in_channel` got the three tools too (migration `20261209181121_agent_pin_tools`; rollback
+`scripts/rollback/20261209181121_agent_pin_tools.sqlite.sql`); owners and admins tick them on other agents' cards
+(group Chat).
+
 ### Who pays: personal or workspace agents
 
 Every internal agent card (the default agent's too) has **Who pays**:

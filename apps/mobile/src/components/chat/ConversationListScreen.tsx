@@ -4,11 +4,12 @@ import { FlatList, RefreshControl } from 'react-native'
 
 import { conversationTitle } from '../../data/chat'
 import type { MessageRecord } from '../../data/orbit'
-import { useConversationList } from '../../hooks/chat'
+import * as chat from '../../data/chat-api'
+import { useChatWrite, useConversationList } from '../../hooks/chat'
 import { useOrbit } from '../../orbit-context'
 import { useConversations, usePeople } from '../../queries'
 import { useTheme } from '../../theme'
-import { EmptyState, ErrorView, type IconName, LoadingView } from '../../ui'
+import { EmptyState, ErrorView, IconButton, type IconName, LoadingView } from '../../ui'
 import { useMessageText } from './MessageList'
 import { ChatPane, MessagePreview } from './Pane'
 
@@ -27,8 +28,15 @@ export function ConversationListScreen({ conversationId, kind }: { conversationI
   const list = useConversationList(conversationId, kind)
   const words = useMessageText()
   const look = LOOK[kind]
+  const run = useChatWrite()
+  // like the web pane: a reader of a public channel who has not joined can look, but not change the pins
+  const canUnpin = kind === 'pins' && conversation !== undefined && conversation.member_ids.includes(user.id) && !conversation.archived
   const open = (message: MessageRecord) =>
-    kind === 'threads' ? router.push(`/chat/thread/${message.id}`) : router.dismissTo(`/chat/${conversationId}?message=${message.id}`)
+    kind === 'threads'
+      ? router.push(`/chat/thread/${message.id}`)
+      : message.thread_root_id
+        ? router.push(`/chat/thread/${message.thread_root_id}`)
+        : router.dismissTo(`/chat/${conversationId}?message=${message.id}`)
 
   return (
     <ChatPane title={look.title} subtitle={conversation ? (conversation.kind === 'dm' ? conversationTitle(conversation, people, user.id) : `#${conversation.name}`) : undefined}>
@@ -51,6 +59,18 @@ export function ConversationListScreen({ conversationId, kind }: { conversationI
               text={words.text(item.body)}
               context={kind === 'threads' ? `${item.reply_count} ${item.reply_count === 1 ? 'reply' : 'replies'}` : undefined}
               onPress={() => open(item)}
+              action={
+                canUnpin ? (
+                  <IconButton
+                    icon="close"
+                    label="Unpin"
+                    size={32}
+                    iconSize={14}
+                    color={colors.mutedForeground}
+                    onPress={() => void run('Could not unpin the message', (client, workspaceId) => chat.setPinned(client, workspaceId, item.id, false))}
+                  />
+                ) : undefined
+              }
             />
           )}
         />

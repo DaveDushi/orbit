@@ -74,6 +74,9 @@ var ToolCatalog = []ToolEntry{
 	{"search_messages", "Chat", false},
 	{"read_chat_file", "Chat", false},
 	{"send_chat_files", "Chat", true},
+	{"list_pins", "Chat", false},
+	{"pin_message", "Chat", true},
+	{"unpin_message", "Chat", true},
 	{"drive_list", "Drive", false},
 	{"drive_search", "Drive", false},
 	{"drive_info", "Drive", false},
@@ -127,7 +130,7 @@ var (
 	driveRouteTools = []string{"drive_list", "drive_search", "drive_info", "drive_read", "drive_create_folder",
 		"drive_save_text", "drive_move", "drive_rename", "drive_trash", "drive_share", "work_from_drive",
 		"view_image", "work_to_drive", "send_chat_files"}
-	conversationListTools = []string{"read_messages", "schedule_routine", "list_routines", "send_later",
+	conversationListTools = []string{"read_messages", "list_pins", "schedule_routine", "list_routines", "send_later",
 		"update_routine"}
 	scheduledRouteTools = []string{"schedule_routine", "remind_me", "send_later", "save_script", "test_routine",
 		"approve_routine_script", "set_routine_script", "update_routine", "repair_routine_script", "set_followup",
@@ -187,6 +190,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return conversationListTools, true
 	case n == 4 && is(0, "chat") && is(1, "conversations") && is(3, "messages") && get:
 		return []string{"read_messages"}, true
+	case n == 4 && is(0, "chat") && is(1, "conversations") && is(3, "pins") && get:
+		return []string{"list_pins"}, true
 	case n == 3 && is(0, "chat") && is(1, "threads") && get:
 		return []string{"read_messages"}, true
 	case n == 2 && is(0, "chat") && is(1, "search") && get:
@@ -209,6 +214,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"send_direct_message"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "post") && method == http.MethodPost:
 		return []string{"post_in_channel"}, true
+	case n == 2 && is(0, "agent-tools") && is(1, "pin") && method == http.MethodPost:
+		return []string{"pin_message", "unpin_message"}, true
 	case n >= 2 && is(0, "agent-tools") && is(1, "jobs") && method == http.MethodPost:
 		return nil, true
 	case n == 2 && is(0, "agent-tools") && is(1, "shopify-image") && method == http.MethodPost:

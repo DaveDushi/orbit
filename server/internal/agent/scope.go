@@ -82,6 +82,10 @@ func Allows(workspaceID, method, path string) bool {
 		(method == http.MethodPatch || method == http.MethodPut) && n == 3 && parts[1] == "messages") {
 		return false
 	}
+	// Pins too: the agent pins as itself, after the driver's yes (pin_message, /agent-tools/pin).
+	if segment == "chat" && method == http.MethodPut && n == 4 && parts[1] == "messages" && parts[3] == "pin" {
+		return false
+	}
 	// The agent notes and reads memory; only people delete it.
 	if segment == "agent-memory" {
 		return method != http.MethodDelete
@@ -113,7 +117,7 @@ func DryAllows(method, path string) bool {
 		return true
 	}
 	for _, tool := range []string{"/agent-tools/call", "/agent-tools/drive", "/agent-tools/scheduled",
-		"/agent-tools/shopify-image", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post"} {
+		"/agent-tools/shopify-image", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post", "/agent-tools/pin"} {
 		if strings.HasSuffix(path, tool) {
 			return true
 		}

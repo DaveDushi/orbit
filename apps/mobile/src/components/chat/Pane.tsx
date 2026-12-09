@@ -51,6 +51,7 @@ export function MessagePreview({
   context,
   clamp = 4,
   onPress,
+  action,
 }: {
   message: MessageRecord
   author: string
@@ -60,6 +61,8 @@ export function MessagePreview({
   context?: string
   clamp?: number
   onPress?: () => void
+  /** A button at the end of the row (Unpin in the pinned list). */
+  action?: ReactNode
 }) {
   const { colors } = useTheme()
   const files = message.attachments.length
@@ -109,6 +112,7 @@ export function MessagePreview({
           </View>
         ) : null}
       </View>
+      {action}
     </Pressable>
   )
 }
