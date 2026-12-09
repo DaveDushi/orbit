@@ -957,7 +957,9 @@ export function messageLines(items: readonly Json[], everyone: readonly Person[]
 			const bot = message.bot as { name?: string } | null | undefined;
 			const author = bot ? `${bot.name ?? "integration"} (integration)` : (everyone.find((person) => person.id === message.author_id)?.name ?? "someone");
 			const files = chatFilesText(message.attachments as ChatFile[] | undefined);
-			return `[${new Date(String(message.created_at)).toISOString().slice(0, 16)}] ${author}: ${tokensToNames(String(message.body), everyone)}${files ? ` [files: ${files}]` : ""}`;
+			// The id, for pin_message and thread_root_id; "pinned" so the agent knows what is pinned already.
+			const id = message.id ? ` (message_id ${message.id}${message.pinned ? ", pinned" : ""})` : "";
+			return `[${new Date(String(message.created_at)).toISOString().slice(0, 16)}] ${author}${id}: ${tokensToNames(String(message.body), everyone)}${files ? ` [files: ${files}]` : ""}`;
 		})
 		.join("\n");
 }
@@ -1125,6 +1127,72 @@ const postInChannel = defineTool({
 		}),
 });
 
+type PinAnswer =
+	| { status: "ok"; unchanged?: boolean; result: { conversation: string; conversation_id: string; message_id: string; pinned: boolean } }
+	| { status: "dry_run"; action: string }
+	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
+	| { status: "refused" | "failed"; detail: string };
+
+function pinTool(pin: boolean) {
+	const name = pin ? "pin_message" : "unpin_message";
+	return defineTool({
+		name,
+		description: pin
+			? "Pin a chat message as yourself (your own account) in a channel or DM where you work, so the team finds it in the conversation's pinned bar and Pinned messages. Pin important decisions or summaries when the driver asks, or when a routine or team beat says to keep a summary pinned (post it with post_in_channel, then pin its message_id). Give the message's id (read_messages and post_in_channel show it). Orbit refuses messages the driver cannot pin (not a member, archived), conversations not on your card and private ones you are not in. It may need the driver's approval: then stop, and after their yes call it again with exactly the same arguments."
+			: "Unpin a pinned chat message as yourself, when the driver asks or a pinned summary is replaced by a newer one. Same rules and approval as pin_message.",
+		parameters: Type.Object({ message_id: Type.String({ description: "Id of the chat message" }) }),
+		execute: (args, api, context) =>
+			asDriver(api, context, async (as, state) => {
+				const answer = (await as("POST", "/agent-tools/pin", {
+					tool: name,
+					message_id: args.message_id,
+					call_id: api.callId,
+					conversation_id: state.conversationId,
+					root_message_id: state.rootMessageId,
+				})) as PinAnswer;
+				switch (answer.status) {
+					case "ok":
+						return text(
+							answer.unchanged
+								? `The message was already ${pin ? "pinned" : "unpinned"} in ${answer.result.conversation}.`
+								: `${pin ? "Pinned" : "Unpinned"} the message in ${answer.result.conversation} as you.`,
+						);
+					case "dry_run":
+						return text(`Test run: would ${answer.action}`);
+					case "approval_required":
+						return askForApproval(api, context, deps().orbit, state, answer, `to ${pin ? "pin" : "unpin"} this message`, `call ${name} again with exactly the same arguments`);
+					default:
+						return { output: [{ type: "text", text: `${answer.status === "refused" ? "Refused" : "Failed"}: ${answer.detail}` }], isError: true };
+				}
+			}),
+	});
+}
+
+const pinMessage = pinTool(true);
+const unpinMessage = pinTool(false);
+
+const listPins = defineTool({
+	name: "list_pins",
+	description: "List the pinned messages of a conversation, newest first, with their message ids: this conversation (default), or a channel by name (#sales) or conversation id.",
+	parameters: Type.Object({
+		conversation: Type.Optional(Type.String({ description: "Channel name (#sales or sales) or conversation id; default: this conversation" })),
+	}),
+	execute: (args, api, context) =>
+		asDriver(api, context, async (as, state) => {
+			let conversationId = state.conversationId;
+			const wanted = args.conversation?.trim().replace(/^#/, "");
+			if (wanted) {
+				const conversations = (await as("GET", "/chat/conversations")) as Json[];
+				const found = conversations.find((item) => item.id === wanted || String(item.name ?? "").toLowerCase() === wanted.toLowerCase());
+				if (!found) return { output: [{ type: "text", text: `No conversation "${args.conversation}" that the driver can see.` }], isError: true };
+				conversationId = String(found.id);
+			}
+			const [pins, everyone] = await Promise.all([as("GET", `/chat/conversations/${conversationId}/pins`), people(as)]);
+			const lines = messageLines(pins as Json[], everyone);
+			return text(lines ? `Pinned messages, newest first:\n${lines}` : "No pinned messages.");
+		}),
+});
+
 const scope = Type.Union([Type.Literal("team"), Type.Literal("private")], {
 	description: '"team": every member of the workspace can read it. "private": only the driver.',
 });
@@ -1273,6 +1341,9 @@ export const ORBIT_TOOLS = [
 	askTeammate,
 	sendDirectMessage,
 	postInChannel,
+	listPins,
+	pinMessage,
+	unpinMessage,
 	memoryNote,
 	memorySummarize,
 	memoryRecall,

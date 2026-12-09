@@ -82,6 +82,7 @@ const PAST: Record<string, string> = {
   Making: 'Made',
   Messaging: 'Messaged',
   Moving: 'Moved',
+  Pinning: 'Pinned',
   Posting: 'Posted',
   Reading: 'Read',
   Remembering: 'Remembered',
@@ -100,6 +101,7 @@ const PAST: Record<string, string> = {
   Switching: 'Switched',
   Unfollowing: 'Unfollowed',
   Unlinking: 'Unlinked',
+  Unpinning: 'Unpinned',
   Updating: 'Updated',
   Using: 'Used',
 }

@@ -7,6 +7,7 @@ import { View } from 'react-native'
 import { AddPeopleSheet } from '../../components/chat/ChannelSheets'
 import { Composer, useComposer } from '../../components/chat/Composer'
 import { ConversationOptions } from '../../components/chat/ConversationOptions'
+import { PinnedBar } from '../../components/chat/PinnedBar'
 import { type ListRow, MessageList, useMessageSheet } from '../../components/chat/MessageList'
 import { buildMessageRows, conversationPermissions, conversationTitle, dmWithUnavailableAgent, hasGuests, UNAVAILABLE_AGENT_NOTICE } from '../../data/chat'
 import * as chat from '../../data/chat-api'
@@ -103,6 +104,7 @@ function ConversationScreenContent() {
           <IconButton icon="more" label={`Options for ${name}`} size={32} iconSize={20} color={colors.mutedForeground} disabled={!conversation} onPress={() => setOptions(true)} />
         </View>
       </View>
+      {conversation ? <PinnedBar key={id} conversationId={id} /> : null}
       <KeyboardView className="flex-1">
         {!messages.data ? (
           messages.isError ? (

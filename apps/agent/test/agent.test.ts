@@ -961,6 +961,59 @@ test("post_in_channel posts as the agent after the driver's yes, with mentions a
 	}
 });
 
+/** Orbit's pin route: it asks for a yes, then pins as the agent; the pins list of the people's route. */
+class PinOrbit extends FakeOrbit {
+	readonly pins: { body: any; as: string }[] = [];
+	approved = false;
+
+	async route(method: string, url: string, headers: Record<string, unknown>, body: any): Promise<[number, unknown]> {
+		const path = url.split("?")[0];
+		if (path === `/api/v1/workspaces/${WS}/agent-tools/pin`) {
+			if (!this.approved) return [200, { status: "approval_required", approval_id: "approval-pin", action: "Orbit: pin this message of Ann in #ops, on your behalf:\n> Ship Friday", expires_at: Date.now() + 1e6, always_allow: "Pin and unpin messages for you", risky: null }];
+			this.pins.push({ body, as: String(headers.authorization ?? "").replace(/^Bearer orbit-agent\./, "") });
+			return [200, { status: "ok", result: { conversation: "#ops", conversation_id: "c-ops", message_id: body.message_id, pinned: body.tool === "pin_message" } }];
+		}
+		if (method === "GET" && /\/chat\/conversations\/[^/]+\/pins$/.test(path)) {
+			return [200, [{ id: "11111111-1111-4111-8111-111111111111", kind: "message", author_id: ANN, created_at: "2026-12-09T09:00:00.000Z", body: "Ship Friday", pinned: true }]];
+		}
+		return super.route(method, url, headers, body);
+	}
+}
+
+test("pin_message pins as the agent after the driver's yes; list_pins shows ids", async () => {
+	const orbit = new PinOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	const message = "22222222-2222-4222-8222-222222222222";
+	try {
+		const thread = id();
+		orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> pin message ${message}` });
+		await until("the approval question", () => [...orbit.messages.values()].some((message) => message.body.includes("approval to pin this message") && message.body.includes("#ops")));
+		await until("waiting for Ann", () => orbit.threads.get(thread)?.status === "waiting");
+		assert.equal(orbit.pins.length, 0);
+
+		orbit.approved = true;
+		const yes = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "answer", body: "yes" });
+		await until("the pin", () => progressOf(orbit, yes).startsWith("Done (pin_message)"));
+		assert.deepEqual(orbit.pins.map((pin) => [pin.as, pin.body.tool, pin.body.message_id]), [[ANN, "pin_message", message]]);
+		assert.match(progressOf(orbit, yes), /Pinned the message in #ops as you/);
+
+		const unpin = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> unpin message ${message}` });
+		await until("the unpin", () => progressOf(orbit, unpin).startsWith("Done (unpin_message)"));
+		assert.equal(orbit.pins[1].body.tool, "unpin_message");
+
+		const list = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> list pins` });
+		await until("the list", () => progressOf(orbit, list).startsWith("Done (list_pins)"));
+		assert.match(progressOf(orbit, list), /Ann \(message_id 11111111-1111-4111-8111-111111111111, pinned\): Ship Friday/);
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
 test("cards: the card builds live in the progress edits, a bad card leaves the text, and a click runs as the clicker", async () => {
 	const orbit = new FakeOrbit();
 	current = orbit;

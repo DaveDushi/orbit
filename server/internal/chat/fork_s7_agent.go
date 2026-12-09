@@ -181,3 +181,39 @@ func (a *AgentChat) UploadAgentFile(ctx context.Context, r *http.Request, worksp
 	staged.Complete()
 	return file.ID, nil
 }
+
+// PinTarget is the message that actorID may pin or unpin (SetPinned's rules: a live message, not a system row, in a
+// conversation the actor is a member of that is not archived). Errors are the same refusals as SetPinned's.
+func (a *AgentChat) PinTarget(ctx context.Context, workspaceID, actorID, messageID id.ID) (*MessageRecord, error) {
+	store := a.h.store
+	tx, err := store.db.Transaction(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	access, message, err := store.loadMessageAccess(ctx, tx, workspaceID, actorID, messageID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := access.requireMember(); err != nil {
+		return nil, err
+	}
+	if message.Deleted || message.Kind != KindMessage {
+		return nil, ErrNotFound
+	}
+	if err := access.requireOpen(); err != nil {
+		return nil, err
+	}
+	return message, nil
+}
+
+// SetPinned pins or unpins a message as actorID (an agent) and publishes its events.
+func (a *AgentChat) SetPinned(ctx context.Context, workspaceID, actorID, messageID id.ID, pinned bool) (*MessageRecord, error) {
+	written, _, err := publish(ctx, a.h, workspaceID, actorID, func(ctx context.Context) (*Written[MessageRecord], error) {
+		return a.h.store.SetPinned(ctx, workspaceID, actorID, messageID, pinned)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &written.Value, nil
+}

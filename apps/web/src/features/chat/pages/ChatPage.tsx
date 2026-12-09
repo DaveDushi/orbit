@@ -13,6 +13,7 @@ import { ChatHostContext } from '@/features/chat/chatHost'
 import { conversationPath, UNREADS_PATH } from '@/features/chat/chatRoutes'
 import { ConversationHeader } from '@/features/chat/components/ConversationHeader'
 import { ConversationView } from '@/features/chat/components/ConversationView'
+import { PinnedBar } from '@/features/chat/components/PinnedBar'
 import { BrowseChannelsDialog } from '@/features/chat/components/dialogs/BrowseChannelsDialog'
 import { FilesPane } from '@/features/chat/components/panes/FilesPane'
 import { MembersPane } from '@/features/chat/components/panes/MembersPane'
@@ -284,6 +285,7 @@ export function ChatPage() {
     main = (
       <Pane>
         <ConversationHeader conversation={conversation} />
+        <PinnedBar key={conversation.id} conversationId={conversation.id} />
         {/* with a thread pane open, `?m=` is a reply in that thread */}
         <ConversationView key={conversation.id} conversationId={conversation.id} focusMessageId={pane?.kind === 'thread' ? undefined : (location.m ?? undefined)} />
       </Pane>

@@ -7,6 +7,8 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-09
+- A pinned bar now sits under the header of a channel or DM that has pinned messages: it shows the newest pin and "N pinned". Tap the pin to jump to it (again for the next pin), "N pinned" for the list, or × to hide the bar until someone pins something new. The iPhone app gets it with its next update, with Unpin in its Pinned messages list.
+- Agents can pin and unpin messages as themselves when you ask ("pin that decision"), for example to keep a summary pinned. They ask for your yes first ("Always allow" → "Pin and unpin messages for you").
 - Fixed: Orbit could freeze and use a lot of memory after you replied in a thread (also in the desktop app). Reload Orbit once to get the fix.
 - Desktop app 0.1.11 for Windows (it updates itself: "Restart to update"): it starts even when an earlier Orbit window got stuck, and a page that stops responding reloads by itself.
 

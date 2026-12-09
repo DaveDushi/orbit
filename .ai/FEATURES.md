@@ -780,6 +780,15 @@ turns its routes, navigation and shortcuts off.
   `chat_conversation.deleted` audit event; members get `conversation.removed`. Chat blobs go in the attachment
   reconcile when nothing else refers to them (a forward keeps its blob).
 - Threads are the only reply model (side pane and full view), with follow state for each member.
+- Pins: any member of a conversation that is not archived pins a message from its menu (`PUT …/chat/messages/{id}/pin`; a
+  "pinned a message" row), and the Pinned messages pane lists them (`GET …/pins`, newest message first, at most 100).
+  The pinned bar (`components/PinnedBar.tsx`, iPhone `components/chat/PinnedBar.tsx`, logic in
+  `packages/api/src/pinnedBar.ts`) sits under the header while there are pins: the pin it shows (newest first; a click
+  jumps to it and shows the next), "N pinned" (opens the pane) and a close button. Closing it is kept per person and
+  conversation on the device (pin ids at that moment) and lasts until a message is pinned that was not pinned then; a new
+  pin is shown at once. The bar reads the pins cache that live `message.updated` events patch (web `events.ts`, iPhone
+  `chat-cache.ts` `patchPins`): one `GET …/pins` per opened conversation, never one per event. Agents pin with
+  `pin_message` (docs/agent.md, "Pins").
 - Reactions, pins, files, mentions (`@user`, `@channel`, `@here`, `#channel`), search, the
   Unreads and Threads views, a notify level for each conversation. Unreads also has a group for each thread with
   unread replies, followed or not, in a joined conversation that is not muted (`GET …/chat/unread-threads`,
