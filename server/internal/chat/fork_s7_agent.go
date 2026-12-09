@@ -27,6 +27,8 @@ type AgentInput struct {
 	PageContext []byte
 	// TypedByPerson: a person typed it in the app (no agent token).
 	TypedByPerson bool
+	// Answer: the button the message answers with (fork_approval.go); nil for a typed message.
+	Answer *ApprovalAnswer
 }
 
 // RecordAgentInput queues a sent message for an agent when it is for one (Rust agent::inputs::record). SendMessage

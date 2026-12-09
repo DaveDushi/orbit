@@ -589,9 +589,15 @@ to the outside. Answers:
   The sandbox's egress keeps its own cards: a host nobody allowed always asks. A false match only asks.
 - A question stores the rule it offers (`rule_key`, `rule_label` on both approval tables; `NULL` when risky), and the
   answer carries `always_allow` and `risky`. The sidecar's question says so and its nonce is `approve:<id>:always`
-  when it offers the rule; the apps' card (`ApprovalCard`) gives the driver Allow / Always allow / Deny. Allow and
-  Deny post "yes"/"no" as the driver; Always allow first calls `POST …/agent/approvals/rules` with the approval id
-  (the server takes the stored rule, never one from the client), then posts "yes".
+  when it offers the rule; the apps' card (`ApprovalCard`) gives the driver Allow / Always allow / Deny. Each button
+  calls `POST …/agent/approvals/{approval_id}/answer` (`allow`, `always`, `deny`): the server sends the driver's reply
+  ("yes"/"no") in the thread and, in the same transaction (`chat.AnswerApproval`, `agent/approval_answers.go`), writes
+  the answer on the question: an `agent_approval` block (answer, who, when; only Orbit writes it) and a body that
+  starts with the answer, without the reply instructions (the iPhone builds before 2026-12-11 then show no buttons:
+  they need the driver's mention first). Always allow saves the stored rule in that transaction (never one from the
+  client). A typed "yes"/"no" does the same. The first answer counts: a button on an answered question gets 409
+  `agent_approval_answered`, on an expired one 410; a "no" sets the approval's `expires_at`, so a later "yes" does not
+  allow it. The old `POST …/rules` route stays for the old iPhone builds.
 - The routes are under `/agent`, which `Allows` (`agent/scope.go`) refuses to agent sessions: the agent cannot change its own mode or rules.
   Settings → Agentic → You shows the mode, the risky list and the rules; owners and admins also see and remove every
   member's rules.

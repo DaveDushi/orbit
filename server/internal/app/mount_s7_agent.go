@@ -78,6 +78,7 @@ func init() {
 // setAgentHooks points the hooks of chat and tasks at the agent. They hold no state, so every App sets the same.
 func setAgentHooks() {
 	chat.RecordAgentInput = agent.RecordInput
+	chat.AnswerApproval = agent.AnswerApproval
 	chat.AgentCardOwner = agent.CardOwner
 	chat.AgentCardThreadKey = agent.AgentThreadKey
 	hooks.AgentTaskAssigned = func(ctx context.Context, tx *sql.Tx, workspaceID, taskID, actorID id.ID, added,

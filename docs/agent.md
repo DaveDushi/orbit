@@ -841,7 +841,11 @@ gives the driver **Allow · Always allow · Deny**. Always allow saves a rule fo
 method and path (ids as `*`), and for a GraphQL request that is exactly one mutation, also its mutation names (one
 endpoint serves them all: `POST /admin/api/*/graphql.json mutation articleUpdate`). A risky write (the words of its
 path, tool or mutation names, such as `delete`, `send`, `order`, `price`, `role`; or GraphQL that Orbit cannot read as
-one mutation) has no Always allow: the card says why, and it asks every time.
+one mutation) has no Always allow: the card says why, and it asks every time. The first answer counts (a button, or
+a typed "yes" or "no" in the thread): Orbit writes it on the question, so every device, web and iPhone, shows
+"Allowed once by …" / "Always allowed by …" / "Denied by …" with its time instead of the buttons, live and after a
+reload. A second answer, from another device or a stale card, is refused ("Already answered."). A "no" closes the
+question: a later "yes" does not allow it, and the agent asks again.
 
 **Jobs: one approval for many writes.** For many writes of one kind (an import of a CSV of customers, a bulk
 update, many Drive items to the trash), the agent does not ask once per request. It plans a job (`plan_job`) and asks

@@ -13,6 +13,7 @@ package agent
 //     member's rules for owners and admins.
 //   - POST /api/v1/workspaces/{id}/agent/approvals/rules: "Always allow" from an open question.
 //   - DELETE /api/v1/workspaces/{id}/agent/approvals/rules/{rule_id}: by its driver, or an owner or admin.
+//   - POST /api/v1/workspaces/{id}/agent/approvals/{approval_id}/answer: a button on a question (approval_answers.go).
 
 import (
 	"context"
@@ -232,6 +233,7 @@ func init() {
 		r.HandleUndocumented("PUT "+base, s.saveApprovalMode)
 		r.HandleUndocumented("POST "+base+"/rules", s.createApprovalRule)
 		r.HandleUndocumented("DELETE "+base+"/rules/{rule_id}", s.removeApprovalRule)
+		r.HandleUndocumented("POST "+base+"/{approval_id}/answer", s.answerApproval)
 	})
 }
 
@@ -386,33 +388,15 @@ func (s *Service) createApprovalRule(c *httpx.Ctx) error {
 		return apiError(http.StatusConflict, "agent_approval_risky",
 			"This action is risky: it asks every time, and no rule can allow it.")
 	}
-	var integration *string
-	if integrationID.Valid {
-		integration = &integrationID.String
-	}
+	row := &approvalRow{id: body.ApprovalID, ruleKey: key, ruleLabel: label, integration: integrationID}
 	err = func() error {
 		tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
-		now := timestamp.Now()
-		ruleID := id.New()
-		made, err := tx.ExecContext(ctx, "INSERT INTO agent_approval_rules (id, workspace_id, user_id, integration_id, "+
-			"rule_key, label, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) "+
-			"ON CONFLICT (workspace_id, user_id, rule_key) DO NOTHING", ruleID, workspaceID, actor.UserID, integration,
-			key.String, label.String, now)
-		if err != nil {
+		if err := saveApprovalRule(ctx, tx, workspaceID, actor.UserID, row, c.RequestID(), timestamp.Now()); err != nil {
 			return err
-		}
-		if count, _ := made.RowsAffected(); count > 0 {
-			actorID := actor.UserID
-			if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID,
-				Action: "agent_approval.rule_created", Outcome: audit.Success, ResourceType: "agent_approval",
-				ResourceID: &ruleID, RequestID: c.RequestID(), Now: now, Metadata: map[string]any{
-					"rule_key": key.String, "label": label.String, "approval_id": body.ApprovalID}}); err != nil {
-				return err
-			}
 		}
 		return tx.Commit()
 	}()

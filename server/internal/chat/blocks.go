@@ -286,6 +286,8 @@ func (block MessageBlock) MarshalJSON() ([]byte, error) {
 		return value.marshal() // Fork: fork_mcp_app.go.
 	case ActivityBlock:
 		return value.marshal() // Fork: fork_activity.go.
+	case ApprovalBlock:
+		return value.marshal() // Fork: fork_approval.go.
 	default:
 		return nil, fmt.Errorf("message block %T has no JSON form", block.Value)
 	}
@@ -609,6 +611,8 @@ func checkBlock(block MessageBlock, at string) error {
 		return checkMcpAppBlock(value, at) // Fork.
 	case ActivityBlock:
 		return checkActivityBlock(value, at) // Fork.
+	case ApprovalBlock:
+		return blockFail(at, "only Orbit writes an agent_approval block") // Fork.
 	case MarkdownBlock:
 		return checkText(value.Text, MarkdownMaxChars, at+".text")
 	case RichTextBlock:
@@ -1790,7 +1794,8 @@ func validIPv6(text string) bool {
 func decodeMessageBlock(value any) (MessageBlock, error) {
 	variant, content, err := decodeTag(value, "internally tagged enum MessageBlock",
 		[]string{"header", "section", "actions", "context", "image", "divider", "markdown", "rich_text", "attachment",
-			"ui", "mcp_app", "agent_activity"}) // Fork: "ui" (fork_ui.go), "mcp_app" (fork_mcp_app.go), "agent_activity" (fork_activity.go).
+			"ui", "mcp_app", "agent_activity", "agent_approval"}) // Fork: "ui" (fork_ui.go), "mcp_app" (fork_mcp_app.go),
+	// "agent_activity" (fork_activity.go), "agent_approval" (fork_approval.go).
 	if err != nil {
 		return MessageBlock{}, err
 	}
@@ -1856,6 +1861,8 @@ func decodeMessageBlock(value any) (MessageBlock, error) {
 		return decodeMcpAppBlock(content) // Fork.
 	case 11:
 		return decodeActivityBlock(content) // Fork.
+	case 12:
+		return decodeApprovalBlock(content) // Fork.
 	default:
 		block, err := decodeAttachment(content)
 		return MessageBlock{block}, err
