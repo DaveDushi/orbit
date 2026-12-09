@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 9, 2026 fast deploy: 5f8856a, Merge branch 'upstream-go-release-check': Go 1.27.5 in the server image (security) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261209T141546Z-897908`, log `/root/ops/deploy/runs/20261209T141546Z-5f8856a/deploy.log`. `main` 65de646 → 5f8856a (2 files; areas: docs image).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:5f8856a` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 35 ms (expected 0), schema now 20261208133253|163
+Switch: snapshot `01a25b29-326c-7f0d-a3fb-5ede9099b2cd` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-5f8856a.sqlite`; schema 20261208133253|163 → 20261208133253|163; sidecar code unchanged; down **65s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208133253|163, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 3s; 3 image+smoke+sidecar dir 9s; 2+3 wall time (parallel) 9s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 68s; 7 smoke 6s; total 83s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 65de646
+# = stop orbit-agent orbit; install the 65de646 binary and its proxy copy; start; vm-health.conf.before-5f8856a back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-65de646 /usr/local/bin/orbit
+# Only for a data problem (work after 14:15 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-5f8856a.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 8, 2026 fast deploy: 65de646, Merge branch 'thread-agent-notifications': chat_message inbox items only for clients that ask (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261208T141936Z-703095`, log `/root/ops/deploy/runs/20261208T141937Z-65de646/deploy.log`. `main` 60373bd → 65de646 (9 files; areas: docs mobile other packages server web).
