@@ -1,72 +1,87 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import { APPROVAL_LIFETIME_MS, APPROVAL_REPLIES, approvalText, mayAnswer, type ApprovalQuestion } from '@orbit/api/agentApprovals'
+import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalText, type ApprovalButton, type ApprovalQuestion } from '@orbit/api/agentApprovals'
+import { ApiProblem } from '@orbit/api/problem'
 
-import { problemDetail } from '../../data/agentic'
-import { newNonce } from '../../data/chat'
-import * as chat from '../../data/chat-api'
+import { timeOfDay } from '../../data/format'
 import type { MessageRecord } from '../../data/orbit'
-import { useAlwaysAllow } from '../../hooks/agentApprovals'
+import { useAnswerApproval } from '../../hooks/agentApprovals'
 import { useOrbit } from '../../orbit-context'
 import { useTheme } from '../../theme'
 import { Button, HelpTip, Icon, Text } from '../../ui'
 
-type Answer = 'allow' | 'always' | 'deny'
-
-const ANSWERED: Record<Answer, string> = { allow: 'Allowed once.', always: 'Always allowed.', deny: 'Denied.' }
+/** What a refused button says: another device or a typed reply answered first, or the question expired. Both are final: the buttons go. */
+const REFUSED: Record<string, string> = {
+  agent_approval_answered: 'Already answered.',
+  agent_approval_expired: 'This question expired. The agent asks again if it still needs it.',
+}
 
 /**
- * The web's `ApprovalCard`: under the agent's question, for its driver only and until it expires: Allow · Always allow
- * · Deny. Allow and Deny reply "yes" or "no" in the thread, as typing them does; Always allow first saves the rule the
- * server stored with the question, then replies "yes" (its tip names the rule). A risky action says why it has no
- * Always allow.
+ * The web's `ApprovalCard`: under the agent's question, its driver gets Allow · Always allow · Deny until it expires;
+ * each button sends their reply through the server, which writes the answer on the question. Everyone then sees the
+ * answer on every device ("Allowed once by David · 11:39"), also after a typed "yes" or "no"; a second answer is
+ * refused ("Already answered."). Always allow's tip names its rule; a risky action says why it has none.
  */
 export function ApprovalCard({ message, question }: { message: MessageRecord; question: ApprovalQuestion }) {
-  const { client, workspaceId, user } = useOrbit()
+  const { user } = useOrbit()
   const { colors } = useTheme()
-  const always = useAlwaysAllow()
-  const [answered, setAnswered] = useState<Answer | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const answer = useAnswerApproval()
+  const [refused, setRefused] = useState<{ text: string; final: boolean } | null>(null)
   const askedAt = Date.parse(message.created_at)
   const now = useNow(askedAt + APPROVAL_LIFETIME_MS)
-  if (!mayAnswer(question, user.id, askedAt, now)) return null
-  const { alwaysLabel, risky } = approvalText(message.body)
-
-  const reply = (answer: Answer) => {
-    setAnswered(answer)
-    const body = answer === 'deny' ? APPROVAL_REPLIES.deny : APPROVAL_REPLIES.allow
-    chat.send(client, workspaceId, message.conversation_id, { body, nonce: newNonce(), threadRootId: message.thread_root_id ?? null }).catch(() => {
-      setAnswered(null)
-      setError('The answer could not be sent.')
-    })
+  const state = approvalCardState(question, approvalAnswerOf(message.blocks), user.id, askedAt, now)
+  if (!state) return null
+  if (state.kind !== 'open') {
+    const allowed = state.kind === 'answered' && state.answer !== 'denied'
+    return (
+      <View className="mt-1.5 flex-row items-center gap-1.5">
+        <Icon name={allowed ? 'checkCircle' : 'closeCircle'} size={14} color={allowed ? colors.foreground : colors.mutedForeground} />
+        <Text className={`flex-1 text-[12px] leading-[17px] ${allowed ? 'text-foreground' : 'text-muted-foreground'}`}>
+          {state.text}
+          {state.kind === 'answered' ? <Text className="text-[12px] leading-[17px] text-muted-foreground"> · {timeOfDay(new Date(state.at).toISOString())}</Text> : null}
+        </Text>
+      </View>
+    )
   }
-  const allowAlways = () =>
-    always.mutate(question.approvalId, {
-      onSuccess: () => reply('always'),
-      onError: (failure) => setError(problemDetail(failure, 'The rule could not be saved.')),
-    })
+  if (refused?.final) {
+    return (
+      <View className="mt-1.5 flex-row items-center gap-1.5">
+        <Icon name="closeCircle" size={14} color={colors.mutedForeground} />
+        <Text className="flex-1 text-[12px] leading-[17px] text-muted-foreground">{refused.text}</Text>
+      </View>
+    )
+  }
+  const { alwaysLabel, risky } = approvalText(message.body)
+  const reply = (button: ApprovalButton) => {
+    setRefused(null)
+    answer.mutate(
+      { approvalId: question.approvalId, answer: button },
+      {
+        onError: (failure) => {
+          const code = failure instanceof ApiProblem ? failure.code : ''
+          setRefused({ text: REFUSED[code] ?? (failure instanceof ApiProblem && failure.detail ? failure.detail : 'The answer could not be sent.'), final: code in REFUSED })
+        },
+      },
+    )
+  }
 
   return (
     <View className="mt-1.5 gap-2 rounded-lg border border-border bg-card p-3">
-      {answered ? (
-        <Text className="text-[12px] leading-[17px] text-muted-foreground">{ANSWERED[answered]}</Text>
-      ) : (
-        <View className="flex-row flex-wrap items-center gap-2">
-          <Button label="Allow" size="sm" variant="primary" disabled={always.isPending} onPress={() => reply('allow')} />
-          {question.offersAlways ? <Button label="Always allow" size="sm" variant="outline" disabled={always.isPending} onPress={allowAlways} /> : null}
-          <Button label="Deny" size="sm" variant="outline" disabled={always.isPending} onPress={() => reply('deny')} />
-          {question.offersAlways ? (
-            <HelpTip
-              label="About Always allow"
-              text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`}
-            >
-              <Icon name="infoCircle" size={16} color={colors.mutedForeground} />
-            </HelpTip>
-          ) : null}
-        </View>
-      )}
-      {!answered && !question.offersAlways && risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">No Always allow: a risky action asks every time. Risk: {risky}.</Text> : null}
-      {error ? <Text className="text-[12px] leading-[17px] text-destructive">{error}</Text> : null}
+      <View className="flex-row flex-wrap items-center gap-2">
+        <Button label="Allow" size="sm" variant="primary" disabled={answer.isPending} onPress={() => reply('allow')} />
+        {question.offersAlways ? <Button label="Always allow" size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('always')} /> : null}
+        <Button label="Deny" size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('deny')} />
+        {question.offersAlways ? (
+          <HelpTip
+            label="About Always allow"
+            text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`}
+          >
+            <Icon name="infoCircle" size={16} color={colors.mutedForeground} />
+          </HelpTip>
+        ) : null}
+      </View>
+      {!question.offersAlways && risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">No Always allow: a risky action asks every time. Risk: {risky}.</Text> : null}
+      {refused ? <Text className="text-[12px] leading-[17px] text-destructive">{refused.text}</Text> : null}
     </View>
   )
 }

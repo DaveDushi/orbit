@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  alwaysAllow,
+  answerApproval,
   readApprovalSettings,
   removeApprovalRule,
   saveApprovalMode,
+  type ApprovalButton,
   type ApprovalMode,
   type ApprovalSettings,
 } from '@orbit/api/agentApprovals'
@@ -28,8 +29,19 @@ function useApprovalChange<T>(workspaceId: string, change: (input: T) => Promise
 export const useSaveApprovalMode = (workspaceId: string) =>
   useApprovalChange(workspaceId, (mode: ApprovalMode) => saveApprovalMode(apiClient, workspaceId, mode))
 
-export const useAlwaysAllow = (workspaceId: string) =>
-  useApprovalChange(workspaceId, (approvalId: string) => alwaysAllow(apiClient, workspaceId, approvalId))
-
 export const useRemoveApprovalRule = (workspaceId: string) =>
   useApprovalChange(workspaceId, (ruleId: string) => removeApprovalRule(apiClient, workspaceId, ruleId))
+
+/**
+ * A button on a question. The answer comes to every device as the question's update; Always allow also changes the
+ * rules, which then reload.
+ */
+export function useAnswerApproval(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ approvalId, answer }: { approvalId: string; answer: ApprovalButton }) => answerApproval(apiClient, workspaceId, approvalId, answer),
+    onSuccess: (_, { answer }) => {
+      if (answer === 'always') void queryClient.invalidateQueries({ queryKey: key(workspaceId) })
+    },
+  })
+}

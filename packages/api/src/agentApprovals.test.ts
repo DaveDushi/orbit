@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { APPROVAL_LIFETIME_MS, approvalQuestion, approvalText, mayAnswer } from './agentApprovals'
+import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalQuestion, approvalText, mayAnswer, type ApprovalAnswer } from './agentApprovals'
 
 describe('approval question card', () => {
   test('reads the approval, the offer and the driver from the question message', () => {
@@ -37,5 +37,30 @@ describe('approval question card', () => {
     // a question in another form (a job's) stays whole
     const job = '<@u1> I need your approval for one job. Reply **yes** in this thread within 30 minutes to run all of it.'
     expect(approvalText(job)).toEqual({ text: job, alwaysLabel: null, risky: null })
+  })
+
+  test('an answered question shows its answer from the server, on every device, and no buttons', () => {
+    const question = approvalQuestion('approve:a1:always', '<@u1> I need your approval')!
+    const answer: ApprovalAnswer = { type: 'agent_approval', approval_id: 'a1', answer: 'allowed', by_id: 'u1', by_name: 'David Dusi', at: 5_000 }
+    expect(approvalAnswerOf([{ type: 'ui' }, answer])).toEqual(answer)
+    expect(approvalAnswerOf([{ type: 'ui' }])).toBeNull()
+    expect(approvalAnswerOf(null)).toBeNull()
+    // the driver on another device, and someone else, also after the question would have expired
+    expect(approvalCardState(question, answer, 'u1', 1_000, 1_000)).toEqual({ kind: 'answered', answer: 'allowed', text: 'Allowed once by you', at: 5_000 })
+    expect(approvalCardState(question, { ...answer, answer: 'always' }, 'u2', 1_000, 1_000 + APPROVAL_LIFETIME_MS)?.kind).toBe('answered')
+    expect(approvalCardState(question, { ...answer, answer: 'denied' }, 'u2', 1_000, 1_000)).toMatchObject({ text: 'Denied by David Dusi' })
+    // open: buttons for the driver only; past its time it is closed for everyone
+    expect(approvalCardState(question, null, 'u1', 1_000, 1_000)).toEqual({ kind: 'open' })
+    expect(approvalCardState(question, null, 'u2', 1_000, 1_000)).toBeNull()
+    expect(approvalCardState(question, null, 'u1', 1_000, 1_000 + APPROVAL_LIFETIME_MS)?.kind).toBe('closed')
+  })
+
+  test("the answer that starts an answered question's body goes to the card, not the text", () => {
+    const question = '<@u1> I need your approval to move a file to the Trash:\n```\nplan.pdf\n```'
+    expect(approvalText(`✅ **Allowed once** by David Dusi\n\n${question}`).text).toBe(question)
+    expect(approvalText(`🚫 **Denied** by A \\*B\n\n${question}`).text).toBe(question)
+    expect(approvalText(`✅ **Always allowed** by David\n\n${question}`).text).toBe(question)
+    // the old app hides its buttons: the body no longer starts with the driver's mention
+    expect(approvalQuestion('approve:a1', `✅ **Allowed once** by David Dusi\n\n${question}`)?.driverId).toBeNull()
   })
 })
