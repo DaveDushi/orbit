@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 9, 2026 fast deploy: baf3af3, Merge branch 'voice-notes': voice notes in chat (record, play, M4A copy, whisper.cpp transcript, agents) (1 migration(s): 20261209183828_chat_voice_notes)
+
+`deploy/fast-deploy.sh`, deploy id `20261209T192504Z-1017380`, log `/root/ops/deploy/runs/20261209T192504Z-baf3af3/deploy.log`. `main` 57c4bdc → baf3af3 (69 files; areas: agent docs js-deps migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 9 changed (the 57 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:baf3af3` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 50 ms (expected 1), schema now 20261209183828|165
+Switch: snapshot `01a25c48-5c98-7895-b27a-c2845fdd6614` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-baf3af3.sqlite`; schema 20261209181121|164 → 20261209183828|165; sidecar code swapped (old: `/opt/orbit-agent.before-baf3af3`); down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261209183828|165, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 126s; 3 image+smoke+sidecar dir 267s; 2+3 wall time (parallel) 267s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 24s; 7 smoke 6s; total 301s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 57c4bdc
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261209183828_chat_voice_notes.sqlite.sql newest first; install the 57c4bdc binary and its proxy copy; /opt/orbit-agent.before-baf3af3 back; start; vm-health.conf.before-baf3af3 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-57c4bdc /usr/local/bin/orbit
+# Only for a data problem (work after 19:29 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-baf3af3.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 9, 2026 fast deploy: 57c4bdc, Merge branch 'approval-card-answered-state': wiring test lists chat.AnswerApproval (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261209T184739Z-1002136`, log `/root/ops/deploy/runs/20261209T184739Z-57c4bdc/deploy.log`. `main` 25bddba → 57c4bdc (20 files; areas: docs mobile packages server web).
