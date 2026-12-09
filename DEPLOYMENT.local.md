@@ -361,6 +361,20 @@ install -m 755 /usr/local/bin/orbit-20211ed /usr/local/bin/orbit
 # Only for a data problem (work after 16:01 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-5082921.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
 ```
 
+Env and gateway (MCP client ID metadata document): `/etc/orbit/orbit.env` got
+`ORBIT_AGENT_MCP_CLIENT_METADATA_URL=https://orbit-app.easytomanage.com/api/v1/agent-integrations/oauth/client-metadata.json`
+(backup `/etc/orbit/orbit.env.bak-20261209-cimd`). No gateway change: `orbit-app.easytomanage.com` (orbit-app-gateway, Cloudflare)
+already passes every path to Orbit without the exe.dev login; the web host answers 401 there. The first try (77f34c7, name
+`ORBIT_MCP_CLIENT_METADATA_URL`) stopped at the dry run ("unknown Orbit environment setting"); production unchanged, the env line was
+removed at once and the setting renamed into the agent's `ORBIT_AGENT_` prefix. To undo: delete the env line and restart orbit (Orbit
+then uses `<ORBIT_PUBLIC_ORIGIN>/api/v1/agent-integrations/oauth/client-metadata.json`, which is behind exe.dev, so CIMD fails there).
+
+Live check (temp session for David, logged out 204): `GET https://orbit-app.easytomanage.com/api/v1/agent-integrations/oauth/client-metadata.json`
+200 `application/json`, `Cache-Control: public, max-age=3600`. Test of `shopify_stores` (`https://mcp.shop.com/`, no credential): "Connected.
+The server has 23 tools." (11 read-only on). Agent DM question → `agent_integration.call` success `search_catalog` "yoga mat" (3 results).
+Connect: authorize URL on `accounts.shop.app` with `client_id` = the metadata URL, PKCE S256, `resource`, scope `personal_agent`;
+Shop answers `403 invalid_client` ("Unexpected server error"), as for Claude's and MCPJam's documents: Shop allow-lists CIMD clients.
+
 ### December 9, 2026 fast deploy: 20211ed, Merge branch 'agent-activity-clean-ui': answers show only the answer, clean activity line, Always allow per GraphQL mutation (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261209T145202Z-912285`, log `/root/ops/deploy/runs/20261209T145202Z-20211ed/deploy.log`. `main` c865e58 → 20211ed (30 files; areas: agent docs mobile packages server web).
