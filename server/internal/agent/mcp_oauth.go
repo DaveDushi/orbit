@@ -1,8 +1,9 @@
 package agent
 
 // "Connect" for remote MCP servers that use OAuth (Rust agent/mcp_oauth.rs): one shared sign-in per integration,
-// which an owner or admin starts. Discovery (RFC 9728, then RFC 8414 / OIDC metadata with an exact issuer), dynamic
-// client registration (RFC 7591), authorization code with PKCE S256, the resource parameter (RFC 8707) and a state
+// which an owner or admin starts. Discovery (RFC 9728, then RFC 8414 / OIDC metadata with an exact issuer), the
+// client: Orbit's client ID metadata document (CIMD) when the server takes one, else dynamic client registration
+// (RFC 7591, deprecated in MCP 2026-07-28), authorization code with PKCE S256, the resource parameter (RFC 8707) and a state
 // bound to the admin's session that works once and expires after 10 minutes. The tokens are sealed with the app
 // key in agent_integrations.oauth_sealed_connection. No token ever goes to the browser, a log, a URL or an error.
 
@@ -22,6 +23,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/jsonx"
@@ -31,6 +33,52 @@ import (
 
 // MCPCallbackPath is where the authorization server sends the admin back, below the public URL.
 const MCPCallbackPath = "/api/v1/agent-integrations/oauth/callback"
+
+// MCPClientMetadataPath is Orbit's client ID metadata document (draft-ietf-oauth-client-id-metadata-document): an
+// authorization server fetches it without a sign-in, so it holds only public, fixed facts.
+const MCPClientMetadataPath = "/api/v1/agent-integrations/oauth/client-metadata.json"
+
+// ClientMetadataURL is the client ID of the metadata document: ORBIT_MCP_CLIENT_METADATA_URL (a public host that
+// serves MCPClientMetadataPath, when the public URL is behind a sign-in proxy), else the document below the public
+// URL. "" when it is not an https URL with a path, as the spec needs: then Orbit uses only dynamic registration.
+func ClientMetadataURL(configured, publicOrigin string) string {
+	raw := strings.TrimSpace(configured)
+	if raw == "" && publicOrigin != "" {
+		raw = strings.TrimRight(publicOrigin, "/") + MCPClientMetadataPath
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || strings.Trim(parsed.Path, "/") == "" ||
+		parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
+		if configured != "" {
+			slog.Warn("ORBIT_MCP_CLIENT_METADATA_URL must be an https URL with a path; Orbit uses dynamic client registration only")
+		}
+		return ""
+	}
+	return raw
+}
+
+// clientMetadata is the document at the client ID: who Orbit is and where a sign-in comes back. No secret.
+func clientMetadata(clientID, publicOrigin string) map[string]any {
+	return map[string]any{"client_id": clientID, "client_name": "Orbit",
+		"redirect_uris": []string{strings.TrimRight(publicOrigin, "/") + MCPCallbackPath},
+		"grant_types":   []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
+		"token_endpoint_auth_method": "none"}
+}
+
+func init() {
+	extraRoutes = append(extraRoutes, func(r *httpx.Router, s *Service) {
+		r.HandleUndocumented("GET "+MCPClientMetadataPath, s.clientMetadataRoute)
+	})
+}
+
+// clientMetadataRoute serves the document to anyone: an authorization server reads it before any sign-in.
+func (s *Service) clientMetadataRoute(c *httpx.Ctx) error {
+	if s.clientMetadataURL == "" || s.publicOrigin == "" {
+		return notFound()
+	}
+	c.W.Header().Set("Cache-Control", "public, max-age=3600")
+	return c.OK(clientMetadata(s.clientMetadataURL, s.publicOrigin))
+}
 
 const (
 	stateLifetimeMs = 10 * 60 * 1_000
@@ -42,14 +90,16 @@ const (
 
 // discovery is the authorization server of one MCP server, from its metadata.
 type discovery struct {
-	Resource              string   `json:"resource"`
-	Issuer                string   `json:"issuer"`
-	AuthorizationEndpoint string   `json:"authorization_endpoint"`
-	TokenEndpoint         string   `json:"token_endpoint"`
-	RegistrationEndpoint  *string  `json:"registration_endpoint"`
-	Scope                 *string  `json:"scope"`
-	IssRequired           bool     `json:"iss_required"`
-	AuthMethods           []string `json:"auth_methods"`
+	Resource              string  `json:"resource"`
+	Issuer                string  `json:"issuer"`
+	AuthorizationEndpoint string  `json:"authorization_endpoint"`
+	TokenEndpoint         string  `json:"token_endpoint"`
+	RegistrationEndpoint  *string `json:"registration_endpoint"`
+	Scope                 *string `json:"scope"`
+	IssRequired           bool    `json:"iss_required"`
+	// CIMD: the server takes a client ID metadata document URL as client_id.
+	CIMD        bool     `json:"cimd,omitempty"`
+	AuthMethods []string `json:"auth_methods"`
 }
 
 // registeredClient is the client Orbit registered.
@@ -316,8 +366,9 @@ func CheckedMetadata(document map[string]any, issuer string, testHosts TestHosts
 		return nil, err
 	}
 	required, _ := document["authorization_response_iss_parameter_supported"].(bool)
+	cimd, _ := document["client_id_metadata_document_supported"].(bool)
 	return &discovery{Issuer: issuer, AuthorizationEndpoint: *authorization, TokenEndpoint: *token,
-		RegistrationEndpoint: registration, IssRequired: required,
+		RegistrationEndpoint: registration, IssRequired: required, CIMD: cimd,
 		AuthMethods: jsonStrings(document["token_endpoint_auth_methods_supported"])}, nil
 }
 
@@ -551,10 +602,22 @@ func (s *Service) discover(ctx context.Context, mcpURL *url.URL) (*discovery, er
 	return found, nil
 }
 
-// register is dynamic client registration (RFC 7591).
+// register is the client Orbit signs in as, in the MCP spec's order: the client ID metadata document when the
+// server takes one (a public client, so the server must allow "none" at the token endpoint), else dynamic client
+// registration (RFC 7591).
 func (s *Service) register(ctx context.Context, d *discovery, redirectURI string) (*registeredClient, error) {
+	if d.CIMD && s.clientMetadataURL != "" && (len(d.AuthMethods) == 0 || slices.Contains(d.AuthMethods, "none")) {
+		return &registeredClient{ClientID: s.clientMetadataURL, AuthMethod: "none"}, nil
+	}
 	if d.RegistrationEndpoint == nil {
-		return nil, errors.New("The authorization server offers no dynamic client registration, which Orbit needs to connect.")
+		if d.CIMD {
+			return nil, errors.New("The authorization server takes only a client ID metadata document, and this Orbit " +
+				"server has no public one: set ORBIT_MCP_CLIENT_METADATA_URL to a public https URL that serves " +
+				MCPClientMetadataPath + ".")
+		}
+		return nil, errors.New("The authorization server offers neither a client ID metadata document nor dynamic " +
+			"client registration, so Orbit cannot sign in to it. If the service gives you a token, use a fixed header " +
+			"credential.")
 	}
 	endpoint, err := parseURL(*d.RegistrationEndpoint)
 	if err != nil {

@@ -14,12 +14,14 @@ export const KINDS: readonly { value: AgentIntegrationKind; label: string }[] = 
   { value: 'http', label: 'HTTP API' },
 ]
 
-/** MCP: a fixed header or a shared OAuth sign-in (Connect). HTTP: a fixed header or OAuth client credentials. */
-export type ToolCredential = 'header' | 'connect' | 'oauth'
+/** MCP: none (a public server; Connect stays possible when it asks for a sign-in), a fixed header or a shared OAuth
+ * sign-in (Connect). HTTP: a fixed header or OAuth client credentials. */
+export type ToolCredential = 'none' | 'header' | 'connect' | 'oauth'
 
 export const credentialChoices = (kind: AgentIntegrationKind): { value: ToolCredential; label: string }[] =>
   kind === 'mcp'
     ? [
+        { value: 'none', label: 'None (sign in only if the server asks)' },
         { value: 'header', label: 'Fixed header credential' },
         { value: 'connect', label: 'Sign in with OAuth (Connect)' },
       ]
@@ -43,7 +45,7 @@ export interface ToolForm {
   roles: AgentIntegrationRole[]
 }
 
-export const EMPTY_TOOL: ToolForm = { kind: 'mcp', credential: 'header', name: '', url: '', header: 'Authorization', secret: '', tokenUrl: '', clientId: '', clientSecret: '', testPath: '', graphqlPath: '', roles: ['owner', 'admin', 'member'] }
+export const EMPTY_TOOL: ToolForm = { kind: 'mcp', credential: 'none', name: '', url: '', header: 'Authorization', secret: '', tokenUrl: '', clientId: '', clientSecret: '', testPath: '', graphqlPath: '', roles: ['owner', 'admin', 'member'] }
 
 /** The credential that fits the kind: a kind change keeps `header`, and drops the other kind's choice. */
 export const credentialFor = (kind: AgentIntegrationKind, credential: ToolCredential): ToolCredential => (credentialChoices(kind).some((choice) => choice.value === credential) ? credential : 'header')
@@ -69,7 +71,7 @@ export function toolInput(form: ToolForm): AgentIntegrationInput {
     ...(form.kind === 'http' && form.graphqlPath.trim() ? { graphql_read_path: form.graphqlPath.trim() } : {}),
     ...(oauthOf(form)
       ? { auth_header: header, oauth_token_url: form.tokenUrl.trim(), oauth_client_id: form.clientId.trim(), oauth_client_secret: form.clientSecret.trim(), ...(form.testPath.trim() ? { test_path: form.testPath.trim() } : {}) }
-      : form.secret && !connect
+      : form.secret && !connect && form.credential !== 'none'
         ? { auth_header: header, secret: form.secret }
         : {}),
   }

@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +21,10 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -41,10 +44,16 @@ const (
 	maxMCPCallBytes = 32 * 1024 * 1024
 	// maxMCPResourceBytes: an MCP resources/read of an app's HTML (mcp_apps.go): its limit, base64 and JSON around it.
 	maxMCPResourceBytes = 4 * 1024 * 1024
-	mcpProtocolVersion  = "2025-06-18"
+	// mcpProtocolVersion is the legacy version Orbit offers in an initialize handshake.
+	mcpProtocolVersion = "2025-06-18"
+	// mcpUnsupportedVersion is the JSON-RPC code of UnsupportedProtocolVersionError (2026-07-28).
+	mcpUnsupportedVersion = -32022
 	// cargoVersion is the Rust fork's CARGO_PKG_VERSION, in the user agent and the MCP client info.
 	cargoVersion = "0.1.0"
 )
+
+// mcpModernVersions are the modern (stateless) MCP versions Orbit speaks, newest first.
+var mcpModernVersions = []string{"2026-07-28"}
 
 // OutboundError kinds (Rust OutboundError).
 type outboundKind int
@@ -66,6 +75,9 @@ type OutboundError struct {
 	kind   outboundKind
 	text   string
 	status int
+	// rpcCode and supported are a JSON-RPC error's code and, for an unsupported version, the server's versions.
+	rpcCode   int
+	supported []string
 }
 
 func (e *OutboundError) Error() string {
@@ -320,6 +332,8 @@ type APIAnswer struct {
 type Outbound struct {
 	client    *http.Client
 	testHosts TestHosts
+	// eras is what each MCP server URL speaks (mcpEra), learned at its first answer.
+	eras sync.Map
 }
 
 // NewOutbound is the guarded client.
@@ -653,7 +667,11 @@ func mcpInitialize() map[string]any {
 	return map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
 		// MCP Apps: a server may link its tools to ui:// apps, which chat shows (mcp_apps.go).
 		"protocolVersion": mcpProtocolVersion, "capabilities": mcpClientCapabilities(),
-		"clientInfo": map[string]any{"name": "orbit-agent", "version": cargoVersion}}}
+		"clientInfo": mcpClientInfo()}}
+}
+
+func mcpClientInfo() map[string]any {
+	return map[string]any{"name": "orbit-agent", "version": cargoVersion}
 }
 
 // MCPChallenge is the WWW-Authenticate header of an MCP server that answers an initialize without a credential with
@@ -704,7 +722,7 @@ func (o *Outbound) MCPTools(ctx context.Context, target *url.URL, credential *Cr
 		if cursor != nil {
 			params["cursor"] = *cursor
 		}
-		result, err := session.request(ctx, 2+page, "tools/list", params, maxMCPListBytes)
+		result, err := session.request(ctx, 2+page, "tools/list", params, maxMCPListBytes, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -721,14 +739,17 @@ func (o *Outbound) MCPTools(ctx context.Context, target *url.URL, credential *Cr
 	return tools, nil
 }
 
-// MCPCall is one tools/call on an MCP server; the result as the server sent it.
-func (o *Outbound) MCPCall(ctx context.Context, target *url.URL, credential *Credential, tool string, arguments any) (any, error) {
+// MCPCall is one tools/call on an MCP server; the result as the server sent it. schema is the tool's input schema,
+// for the arguments it marks with x-mcp-header (nil: none).
+func (o *Outbound) MCPCall(ctx context.Context, target *url.URL, credential *Credential, tool string, arguments any,
+	schema any) (any, error) {
 	session, err := o.mcpOpen(ctx, target, credential)
 	if err != nil {
 		return nil, err
 	}
 	defer session.close(ctx)
-	return session.request(ctx, 2, "tools/call", map[string]any{"name": tool, "arguments": arguments}, maxMCPCallBytes)
+	return session.request(ctx, 2, "tools/call", map[string]any{"name": tool, "arguments": arguments}, maxMCPCallBytes,
+		MCPParamHeaders(schema, arguments))
 }
 
 // MCPReadResource is one resources/read on an MCP server (an app's ui:// HTML); the result as the server sent it.
@@ -738,39 +759,190 @@ func (o *Outbound) MCPReadResource(ctx context.Context, target *url.URL, credent
 		return nil, err
 	}
 	defer session.close(ctx)
-	return session.request(ctx, 2, "resources/read", map[string]any{"uri": uri}, maxMCPResourceBytes)
+	return session.request(ctx, 2, "resources/read", map[string]any{"uri": uri}, maxMCPResourceBytes, nil)
+}
+
+// mcpEra is what an MCP server speaks, learned at its first answer: a modern (stateless, 2026-07-28 and later)
+// version, or the legacy initialize handshake.
+type mcpEra struct {
+	modern  bool
+	version string
 }
 
 type mcpSession struct {
 	outbound   *Outbound
 	url        string
 	credential *Credential
-	// id is Mcp-Session-Id from the server, when it keeps sessions.
+	// modern: every request carries the version (header and _meta); no session. Else a legacy session.
+	modern bool
+	// known: the era is from an answer of the server (this operation's or an earlier one's).
+	known bool
+	// id is Mcp-Session-Id from a legacy server, when it keeps sessions.
 	id      string
 	version string
 }
 
-// mcpOpen is initialize and notifications/initialized: a session that lives for one operation.
+// mcpOpen is a session that lives for one operation. A server Orbit does not know yet gets a modern request first
+// (the spec's dual-era client, Streamable HTTP "Backward Compatibility"); a known legacy server gets initialize and
+// notifications/initialized.
 func (o *Outbound) mcpOpen(ctx context.Context, target *url.URL, credential *Credential) (*mcpSession, error) {
 	checked, err := CheckURL(target.String(), o.testHosts)
 	if err != nil {
 		return nil, err
 	}
-	session := &mcpSession{outbound: o, url: checked.String(), credential: credential}
-	initialized, err := session.request(ctx, 1, "initialize", mcpInitialize()["params"], maxResponseBytes)
-	if err != nil {
-		return nil, err
+	session := &mcpSession{outbound: o, url: checked.String(), credential: credential, modern: true,
+		version: mcpModernVersions[0]}
+	if known, ok := o.eras.Load(session.url); ok {
+		era := known.(mcpEra)
+		session.modern, session.version, session.known = era.modern, era.version, true
 	}
-	if object, ok := initialized.(map[string]any); ok {
-		session.version, _ = object["protocolVersion"].(string)
-	}
-	if err := session.notify(ctx, "notifications/initialized"); err != nil {
-		return nil, err
+	if !session.modern {
+		if err := session.initialize(ctx); err != nil {
+			// The server may have changed: the next operation asks it again.
+			o.eras.Delete(session.url)
+			return nil, err
+		}
 	}
 	return session, nil
 }
 
-func (s *mcpSession) post(ctx context.Context, message any) (*http.Response, error) {
+// initialize is the legacy handshake.
+func (s *mcpSession) initialize(ctx context.Context) error {
+	s.modern, s.version, s.id = false, "", ""
+	initialized, err := s.exchange(ctx, 1, "initialize", mcpInitialize()["params"], maxResponseBytes, nil)
+	if err != nil {
+		return err
+	}
+	if object, ok := initialized.(map[string]any); ok {
+		s.version, _ = object["protocolVersion"].(string)
+	}
+	return s.notify(ctx, "notifications/initialized")
+}
+
+// request is one JSON-RPC request; an answer longer than max bytes fails. A modern request that an unsupported
+// version refuses is sent again with a version from the server's list. On a server of unknown era, one that fails
+// without a modern error falls back to the legacy handshake; a tools/call is sent only once, so the era is learned
+// first with server/discover, which changes nothing on the server.
+func (s *mcpSession) request(ctx context.Context, requestID int, method string, params any, max int,
+	headers [][2]string) (any, error) {
+	if s.modern && !s.known && method == "tools/call" {
+		if _, err := s.request(ctx, requestID, "server/discover", map[string]any{}, maxResponseBytes, nil); err != nil &&
+			!s.known {
+			return nil, err
+		}
+	}
+	if !s.modern {
+		return s.exchange(ctx, requestID, method, params, max, headers)
+	}
+	for attempt := 0; ; attempt++ {
+		result, err := s.exchange(ctx, requestID, method, params, max, headers)
+		if err == nil {
+			s.learned(true)
+			return modernResult(result)
+		}
+		var out *OutboundError
+		errors.As(err, &out)
+		if out != nil && out.rpcCode == mcpUnsupportedVersion {
+			if version := mutualModernVersion(out.supported); version != "" && version != s.version && attempt == 0 {
+				s.version = version
+				continue
+			}
+			if !slices.ContainsFunc(out.supported, func(version string) bool { return version < mcpModernVersions[len(mcpModernVersions)-1] }) {
+				return nil, refusedOut("The MCP server speaks only protocol versions " + strings.Join(out.supported, ", ") +
+					", which Orbit does not support.")
+			}
+		} else if !legacyHint(out) {
+			return nil, err
+		} else if s.known {
+			// The server answered as a modern one before: ask it again at the next operation.
+			s.outbound.eras.Delete(s.url)
+			return nil, err
+		}
+		if initErr := s.initialize(ctx); initErr != nil {
+			s.modern, s.version = true, mcpModernVersions[0]
+			var initOut *OutboundError
+			if errors.As(initErr, &initOut) && initOut.rpcCode <= -32020 && initOut.rpcCode >= -32099 {
+				// It refused the handshake with a modern error: a modern server, and err is its answer.
+				s.learned(true)
+			}
+			return nil, err
+		}
+		s.learned(false)
+		if method == "server/discover" {
+			// Only the probe of a tools/call asks this; a legacy server does not have it.
+			return nil, nil
+		}
+		return s.exchange(ctx, requestID, method, params, max, headers)
+	}
+}
+
+// learned keeps the era of the server for the next operations.
+func (s *mcpSession) learned(modern bool) {
+	s.known = true
+	s.outbound.eras.Store(s.url, mcpEra{modern: modern, version: map[bool]string{true: s.version}[modern]})
+}
+
+// legacyHint: a failed modern request that may come from a legacy server (it wants initialize first): a 4xx other
+// than a sign-in or a limit, or a JSON-RPC error that is not one of the spec's modern errors (-32020 to -32099).
+func legacyHint(out *OutboundError) bool {
+	switch {
+	case out == nil:
+		return false
+	case out.kind == outStatus:
+		return out.status >= 400 && out.status < 500 && out.status != 401 && out.status != 403 && out.status != 429
+	case out.kind == outRemote:
+		return out.rpcCode != 0 && (out.rpcCode < -32099 || out.rpcCode > -32020) &&
+			(out.status == 0 || out.status < 500)
+	}
+	return false
+}
+
+// mutualModernVersion is the newest modern version that both Orbit and the server support; "" when none.
+func mutualModernVersion(supported []string) string {
+	for _, version := range mcpModernVersions {
+		if slices.Contains(supported, version) {
+			return version
+		}
+	}
+	return ""
+}
+
+// modernResult is a result of a modern request: "complete" (or no resultType, from an older server) only.
+func modernResult(result any) (any, error) {
+	object, _ := result.(map[string]any)
+	if kind, ok := object["resultType"].(string); ok && kind != "complete" {
+		if kind == "input_required" {
+			return nil, protocolOut("the server asks for more input (a multi round-trip request), which Orbit does not support yet")
+		}
+		return nil, protocolOut("the result type " + strconv.Quote(truncateRunes(kind, 40)) + " is not known")
+	}
+	return result, nil
+}
+
+// modernParams is params with the request metadata of a modern request in _meta (a _meta of the caller stays).
+func modernParams(params any, version string) map[string]any {
+	given, _ := params.(map[string]any)
+	copied := make(map[string]any, len(given)+1)
+	for key, value := range given {
+		copied[key] = value
+	}
+	meta := map[string]any{}
+	if old, ok := copied["_meta"].(map[string]any); ok {
+		for key, value := range old {
+			meta[key] = value
+		}
+	}
+	meta["io.modelcontextprotocol/protocolVersion"] = version
+	meta["io.modelcontextprotocol/clientCapabilities"] = mcpClientCapabilities()
+	meta["io.modelcontextprotocol/clientInfo"] = mcpClientInfo()
+	copied["_meta"] = meta
+	return copied
+}
+
+func (s *mcpSession) post(ctx context.Context, message map[string]any, headers [][2]string) (*http.Response, error) {
+	if s.modern {
+		message["params"] = modernParams(message["params"], s.version)
+	}
 	body, err := jsonBody(message)
 	if err != nil {
 		return nil, err
@@ -787,20 +959,51 @@ func (s *mcpSession) post(ctx context.Context, message any) (*http.Response, err
 	if s.version != "" {
 		request.Header.Set("Mcp-Protocol-Version", s.version)
 	}
+	if s.modern {
+		method, _ := message["method"].(string)
+		request.Header.Set("Mcp-Method", method)
+		params, _ := message["params"].(map[string]any)
+		name, ok := params["name"].(string)
+		if method == "resources/read" {
+			name, ok = params["uri"].(string)
+		}
+		if ok && (method == "tools/call" || method == "resources/read" || method == "prompts/get") {
+			request.Header.Set("Mcp-Name", MCPHeaderValue(name))
+		}
+		for _, header := range headers {
+			request.Header.Set(header[0], header[1])
+		}
+	}
 	return s.outbound.send(request)
 }
 
-// request is one JSON-RPC request; an answer longer than max bytes fails.
-func (s *mcpSession) request(ctx context.Context, requestID int, method string, params any, max int) (any, error) {
-	response, err := s.post(ctx, map[string]any{"jsonrpc": "2.0", "id": requestID, "method": method, "params": params})
+// exchange is one JSON-RPC request and its answer. An HTTP error with a JSON-RPC error in the body is that error.
+func (s *mcpSession) exchange(ctx context.Context, requestID int, method string, params any, max int,
+	headers [][2]string) (any, error) {
+	response, err := s.post(ctx, map[string]any{"jsonrpc": "2.0", "id": requestID, "method": method, "params": params},
+		headers)
 	if err != nil {
 		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
+		if response.StatusCode != 401 && response.StatusCode != 403 &&
+			strings.HasPrefix(response.Header.Get("Content-Type"), "application/json") {
+			if data, _, err := readLimited(response, maxResponseBytes, true); err == nil {
+				if value, ok := decodeAny(data); ok {
+					if _, err := rpcResult(value, requestID); err != nil {
+						var out *OutboundError
+						if errors.As(err, &out) && out.kind == outRemote {
+							out.status = response.StatusCode
+							return nil, out
+						}
+					}
+				}
+			}
+		}
 		return nil, statusOut(response.StatusCode)
 	}
-	if session := response.Header.Get("Mcp-Session-Id"); session != "" {
+	if session := response.Header.Get("Mcp-Session-Id"); session != "" && !s.modern {
 		s.id = session
 	}
 	var reply any
@@ -823,7 +1026,7 @@ func (s *mcpSession) request(ctx context.Context, requestID int, method string, 
 }
 
 func (s *mcpSession) notify(ctx context.Context, method string) error {
-	response, err := s.post(ctx, map[string]any{"jsonrpc": "2.0", "method": method})
+	response, err := s.post(ctx, map[string]any{"jsonrpc": "2.0", "method": method}, nil)
 	if err != nil {
 		return err
 	}
@@ -834,7 +1037,7 @@ func (s *mcpSession) notify(ctx context.Context, method string) error {
 	return nil
 }
 
-// close ends a server-side session; a failure changes nothing for the call.
+// close ends a legacy server-side session; a failure changes nothing for the call.
 func (s *mcpSession) close(ctx context.Context) {
 	if s.id == "" {
 		return
@@ -849,6 +1052,111 @@ func (s *mcpSession) close(ctx context.Context) {
 	if response, err := s.outbound.client.Do(request); err == nil {
 		response.Body.Close()
 	}
+}
+
+// MCPHeaderValue is a value for Mcp-Name or Mcp-Param-*: as it is when it is plain visible ASCII without spaces at
+// the ends, else (and when it looks like the sentinel) =?base64?…?= of its UTF-8.
+func MCPHeaderValue(value string) string {
+	plain := !(strings.HasPrefix(value, "=?base64?") && strings.HasSuffix(value, "?=")) &&
+		strings.TrimSpace(value) == value
+	for i := 0; plain && i < len(value); i++ {
+		plain = value[i] >= 0x20 && value[i] <= 0x7e
+	}
+	if plain {
+		return value
+	}
+	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(value)) + "?="
+}
+
+// mcpHeaderParams is the x-mcp-header names of schema with the property path of each, through properties only.
+func mcpHeaderParams(schema any) (map[string][]string, bool) {
+	found := map[string][]string{}
+	ok := true
+	var walk func(schema any, path []string)
+	walk = func(schema any, path []string) {
+		object, _ := schema.(map[string]any)
+		properties, _ := object["properties"].(map[string]any)
+		for name, property := range properties {
+			child := append(slices.Clone(path), name)
+			propertyObject, _ := property.(map[string]any)
+			if raw, has := propertyObject["x-mcp-header"]; has {
+				header, isText := raw.(string)
+				kind, _ := propertyObject["type"].(string)
+				if !isText || !validHeaderName(header) || (kind != "string" && kind != "integer" && kind != "boolean") {
+					ok = false
+					continue
+				}
+				for other := range found {
+					if strings.EqualFold(other, header) {
+						ok = false
+					}
+				}
+				found[header] = child
+			}
+			walk(property, child)
+		}
+	}
+	walk(schema, nil)
+	return found, ok
+}
+
+// countHeaderMarks is how many x-mcp-header keys are anywhere in value.
+func countHeaderMarks(value any) int {
+	count := 0
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, child := range typed {
+			if key == "x-mcp-header" {
+				count++
+			}
+			count += countHeaderMarks(child)
+		}
+	case []any:
+		for _, child := range typed {
+			count += countHeaderMarks(child)
+		}
+	}
+	return count
+}
+
+// ValidMCPHeaderSchema: every x-mcp-header of a tool's input schema is valid (Streamable HTTP: a tool with an
+// invalid one is left out of the list).
+func ValidMCPHeaderSchema(schema any) bool {
+	found, ok := mcpHeaderParams(schema)
+	return ok && len(found) == countHeaderMarks(schema)
+}
+
+// MCPParamHeaders is the Mcp-Param-* headers of a tools/call: each argument that the schema marks with
+// x-mcp-header, when the call gives a string, integer or boolean value there.
+func MCPParamHeaders(schema, arguments any) [][2]string {
+	found, ok := mcpHeaderParams(schema)
+	if !ok {
+		return nil
+	}
+	var headers [][2]string
+	for header, path := range found {
+		value := arguments
+		for _, step := range path {
+			object, _ := value.(map[string]any)
+			value = object[step]
+		}
+		var text string
+		switch typed := value.(type) {
+		case string:
+			text = typed
+		case bool:
+			text = strconv.FormatBool(typed)
+		case json.Number:
+			text = typed.String()
+		case float64:
+			text = strconv.FormatFloat(typed, 'f', -1, 64)
+		default:
+			continue
+		}
+		headers = append(headers, [2]string{"Mcp-Param-" + header, MCPHeaderValue(text)})
+	}
+	slices.SortFunc(headers, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	return headers
 }
 
 func idOf(value any) (int, bool) {
@@ -878,15 +1186,28 @@ func rpcResult(reply any, requestID int) (any, error) {
 	object, _ := reply.(map[string]any)
 	if rpcError, ok := object["error"]; ok {
 		message := "error"
+		out := &OutboundError{kind: outRemote}
 		if errorObject, ok := rpcError.(map[string]any); ok {
 			if text, ok := errorObject["message"].(string); ok {
 				message = text
+			}
+			if code, ok := errorObject["code"].(json.Number); ok {
+				if parsed, err := code.Int64(); err == nil && parsed >= -1<<31 && parsed < 1<<31 {
+					out.rpcCode = int(parsed)
+				}
+			}
+			data, _ := errorObject["data"].(map[string]any)
+			for _, version := range jsonStrings(data["supported"]) {
+				if clean := shown(version); len(out.supported) < 20 && len(version) <= 32 && clean != nil && *clean == version {
+					out.supported = append(out.supported, version)
+				}
 			}
 		}
 		if runes := []rune(message); len(runes) > 300 {
 			message = string(runes[:300])
 		}
-		return nil, &OutboundError{kind: outRemote, text: message}
+		out.text = message
+		return nil, out
 	}
 	result, ok := object["result"]
 	if !ok {

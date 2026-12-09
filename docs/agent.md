@@ -715,9 +715,21 @@ Owners and admins can give the agent tools outside Orbit in **Settings → Agent
   first; the others are off until an admin turns them on. Over the list, **Turn all on** and **Turn all off** change
   every tool at once, and a filter box finds tools by name or description. With a filter, the buttons change only the
   tools it shows ("Turn on 7 shown"). Tools that are not read-only still need a yes in the thread when they are on.
+  A public server (for example Shop, `https://mcp.shop.com/`) needs no credential: choose **None** (the default).
+  When the server or one of its tools later answers 401, Test says "click Connect" and the agent shows a sign-in card.
 - **HTTP API**: a base URL. The agent gets one tool, `<prefix>__api_request` (method, path, query, JSON body). Every
   request stays below the base URL: Orbit refuses `..`, encoded dots and slashes, other hosts and absolute URLs.
   Choose the allowed methods (GET only at first).
+
+**MCP protocol versions.** Orbit speaks the modern, stateless revision `2026-07-28` (no `initialize`; each request
+carries the version, client info and capabilities in `params._meta`, and the `Mcp-Protocol-Version`, `Mcp-Method`,
+`Mcp-Name` and `Mcp-Param-*` headers of `x-mcp-header` arguments) and the legacy handshake (`initialize`,
+`2025-06-18`). A server Orbit does not know yet gets a modern request first. On `UnsupportedProtocolVersionError`
+(`-32022`) Orbit takes a modern version from the server's `supported` list; on another 4xx or a JSON-RPC error that is
+not a modern one, it falls back to `initialize`. Each server process keeps the era it learned per server URL. Before
+the first `tools/call` to a server of unknown era, Orbit sends `server/discover` (it changes nothing), so a call is
+never sent twice. A 401 or 403 never falls back. A tool with an invalid `x-mcp-header` is left out of the list, and a
+result with `resultType: "input_required"` (multi round-trip requests) is an error for now.
 
 Each integration has **one shared credential**: a header name (default `Authorization`) and its value, for example
 `Bearer <token>`. Orbit seals it with `ORBIT_APP_KEY`, never shows it again, and never gives it to the agent
@@ -749,9 +761,12 @@ app or client ID is needed:
    else Orbit tries the well-known URLs. The metadata's `resource` must be this server, and it names the
    authorization server, whose metadata (RFC 8414 or OIDC, in the spec's order) must name the same `issuer`, https
    endpoints and PKCE with `S256`.
-2. Orbit registers itself as a client (dynamic client registration, RFC 7591) with the redirect URI
-   `<ORBIT_PUBLIC_ORIGIN>/api/v1/agent-integrations/oauth/callback`. A server without registration cannot be connected
-   yet.
+2. Orbit's client, in the spec's order: when the authorization server's metadata has
+   `client_id_metadata_document_supported: true` (and allows `none` at the token endpoint), the client ID is the URL of
+   Orbit's [client ID metadata document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document)
+   (`ORBIT_MCP_CLIENT_METADATA_URL`, see [operations](operations.md)); else Orbit registers itself (dynamic client
+   registration, RFC 7591, deprecated in `2026-07-28`). Both use the redirect URI
+   `<ORBIT_PUBLIC_ORIGIN>/api/v1/agent-integrations/oauth/callback`. A server with neither cannot be connected yet.
 3. Your browser opens the service's sign-in page. Orbit sends PKCE (`S256`), the `resource` parameter and the scope of
    the 401 (else every scope the metadata lists). The `state` works once, only for the Orbit session that started it,
    and for 10 minutes; an `iss` in the answer must be the issuer.

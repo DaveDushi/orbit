@@ -16,8 +16,11 @@ test('a tool needs a name, a URL and a role; OAuth needs its three fields; Conne
 })
 
 test('the body has only the chosen credential', () => {
-  expect(toolInput(form({ secret: 'Bearer x', header: ' ' }))).toEqual({ kind: 'mcp', name: 'Cloudflare', url: 'https://mcp.example.com/mcp', allowed_roles: ['owner', 'admin', 'member'], auth_header: 'Authorization', secret: 'Bearer x' })
+  expect(toolInput(form({ credential: 'header', secret: 'Bearer x', header: ' ' }))).toEqual({ kind: 'mcp', name: 'Cloudflare', url: 'https://mcp.example.com/mcp', allowed_roles: ['owner', 'admin', 'member'], auth_header: 'Authorization', secret: 'Bearer x' })
   expect(toolInput(form({ credential: 'connect', secret: 'Bearer x' }))).not.toHaveProperty('secret')
+  // a public MCP server (the default): no credential, also when a secret was typed before
+  expect(EMPTY_TOOL.credential).toBe('none')
+  expect(toolInput(form({ secret: 'Bearer x' }))).not.toHaveProperty('secret')
   expect(toolInput(form({}))).not.toHaveProperty('auth_header')
   const oauth = toolInput(form({ kind: 'http', credential: 'oauth', tokenUrl: ' https://x/token ', clientId: 'id', clientSecret: 's', secret: 'ignored', testPath: 'me', graphqlPath: '/graphql' }))
   expect(oauth).toMatchObject({ oauth_token_url: 'https://x/token', oauth_client_id: 'id', oauth_client_secret: 's', test_path: 'me', graphql_read_path: '/graphql' })
@@ -30,6 +33,7 @@ test('a kind change keeps only a credential that kind has', () => {
   expect(credentialFor('http', 'connect')).toBe('header')
   expect(credentialFor('mcp', 'oauth')).toBe('header')
   expect(credentialFor('http', 'oauth')).toBe('oauth')
+  expect(credentialFor('http', 'none')).toBe('header')
 })
 
 test('status line and Connect', () => {

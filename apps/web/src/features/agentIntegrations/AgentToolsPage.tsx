@@ -32,6 +32,7 @@ const AUTH_TYPES = [
   { value: 'oauth', label: 'OAuth client credentials' },
 ] as const
 const MCP_AUTH_TYPES = [
+  { value: 'none', label: 'None (sign in only if the server asks)' },
   { value: 'header', label: 'Fixed header credential' },
   { value: 'connect', label: 'Sign in with OAuth (Connect)' },
 ] as const
@@ -128,8 +129,10 @@ function AddIntegration({ canKeepSecrets, onClose }: { canKeepSecrets: boolean; 
   const [secret, setSecret] = useState('')
   const [roles, setRoles] = useState<AgentIntegrationRole[]>(['owner', 'admin', 'member'])
   const [authType, setAuthType] = useState<'header' | 'oauth'>('header')
-  const [mcpAuth, setMcpAuth] = useState<'connect' | 'header'>('header')
+  const [mcpAuth, setMcpAuth] = useState<'none' | 'connect' | 'header'>('none')
   const connectOnAdd = kind === 'mcp' && mcpAuth === 'connect'
+  // A public MCP server: no credential now; Connect appears when the server answers that it needs a sign-in.
+  const noCredential = kind === 'mcp' && mcpAuth === 'none'
   const connect = useConnectAgentIntegration(workspace.id)
   const [tokenUrl, setTokenUrl] = useState('')
   const [clientId, setClientId] = useState('')
@@ -172,7 +175,7 @@ function AddIntegration({ canKeepSecrets, onClose }: { canKeepSecrets: boolean; 
       ...(kind === 'http' && graphqlPath.trim() ? { graphql_read_path: graphqlPath.trim() } : {}),
       ...(oauth
         ? { auth_header: header.trim() || 'Authorization', oauth_token_url: tokenUrl.trim(), oauth_client_id: clientId.trim(), oauth_client_secret: clientSecret.trim(), ...(testPath.trim() ? { test_path: testPath.trim() } : {}) }
-        : secret && !connectOnAdd ? { auth_header: header.trim() || 'Authorization', secret } : {}),
+        : secret && !connectOnAdd && !noCredential ? { auth_header: header.trim() || 'Authorization', secret } : {}),
     })
     try {
       // The sign-in leaves this page; the server reads the tools when it comes back.
@@ -205,7 +208,7 @@ function AddIntegration({ canKeepSecrets, onClose }: { canKeepSecrets: boolean; 
       </Field>
       {kind === 'mcp' ? <Field className="min-[900px]:col-span-2">
         <FieldLabel htmlFor="agent-tool-mcp-auth">Credential</FieldLabel>
-        <Select items={MCP_AUTH_TYPES} value={mcpAuth} onValueChange={(value) => setMcpAuth(value as 'connect' | 'header')}>
+        <Select items={MCP_AUTH_TYPES} value={mcpAuth} onValueChange={(value) => setMcpAuth(value as 'none' | 'connect' | 'header')}>
           <SelectTrigger id="agent-tool-mcp-auth" aria-label="Credential"><SelectValue /></SelectTrigger>
           <SelectContent>{MCP_AUTH_TYPES.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
         </Select>
@@ -230,12 +233,12 @@ function AddIntegration({ canKeepSecrets, onClose }: { canKeepSecrets: boolean; 
           <PasswordInput id="agent-tool-client-secret" value={clientSecret} autoComplete="off" disabled={!canKeepSecrets} onChange={(event) => setClientSecret(event.target.value)} />
           <FieldDescription>{canKeepSecrets ? 'Orbit never shows the client ID or secret again.' : 'This server has no ORBIT_APP_KEY, so it cannot keep secrets.'}</FieldDescription>
         </Field>
-      </> : connectOnAdd ? null : <Field className="min-[900px]:col-span-2">
+      </> : connectOnAdd || noCredential ? null : <Field className="min-[900px]:col-span-2">
         <FieldLabel htmlFor="agent-tool-secret">Secret</FieldLabel>
         <PasswordInput id="agent-tool-secret" value={secret} autoComplete="off" disabled={!canKeepSecrets} onChange={(event) => setSecret(event.target.value)} placeholder="Bearer …" />
         <FieldDescription>{canKeepSecrets ? 'The full header value. Shared by everyone who may use this tool. Orbit never shows it again.' : 'This server has no ORBIT_APP_KEY, so it cannot keep secrets.'}</FieldDescription>
       </Field>}
-      {connectOnAdd ? null : <Advanced className="min-[900px]:col-span-2" fields={oauth ? 'Token header, test path, GraphQL path' : kind === 'http' ? 'Credential header, GraphQL path' : 'Credential header'}>
+      {connectOnAdd || noCredential ? null : <Advanced className="min-[900px]:col-span-2" fields={oauth ? 'Token header, test path, GraphQL path' : kind === 'http' ? 'Credential header, GraphQL path' : 'Credential header'}>
         <FieldGrid>
           {oauth ? <>
             <Field><FieldLabel htmlFor="agent-tool-header">Token header</FieldLabel><Input id="agent-tool-header" value={header} maxLength={100} onChange={(event) => setHeader(event.target.value)} /><FieldDescription>In Authorization, the value is “Bearer &lt;token&gt;”. In other headers, the bare token.</FieldDescription></Field>

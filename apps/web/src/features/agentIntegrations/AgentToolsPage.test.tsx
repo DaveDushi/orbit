@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, test } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { AgentIntegration } from '@orbit/api/agentIntegrations'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { testWorkspace } from '@/test/workspace'
@@ -46,6 +47,10 @@ test('the form opens on demand and sends a value from the collapsed Advanced sec
   await view.findByText('No tools yet.')
   expect(view.queryAllByLabelText(/Server URL/)).toHaveLength(0)
   fireEvent.click(view.getByRole('button', { name: 'Add tool' }))
+  // A public MCP server needs no credential: that is the default, without a secret field.
+  expect(view.queryByLabelText('Secret')).toBeNull()
+  await userEvent.click(view.getByRole('combobox', { name: 'Credential' }))
+  await userEvent.click(await view.findByRole('option', { name: 'Fixed header credential' }))
   const details = view.container.querySelector('details') as HTMLDetailsElement
   expect(details.open).toBe(false)
   type(view.getByLabelText(/Name/), ' Cloudflare ')

@@ -58,8 +58,20 @@ func (f *fakeAppMCP) toolCalls(name string) int {
 	return count
 }
 
+// refusesModern answers a request with an MCP version a legacy server does not know as the TypeScript SDK does:
+// 400 with a JSON-RPC error that is not a modern one. Orbit then falls back to initialize.
+func refusesModern(w http.ResponseWriter, r *http.Request) bool {
+	if version := r.Header.Get("Mcp-Protocol-Version"); version == "" || version <= "2025-11-25" {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Bad Request: Unsupported protocol version"}}`))
+	return true
+}
+
 func (f *fakeAppMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodDelete {
+	if r.Method == http.MethodDelete || refusesModern(w, r) {
 		return
 	}
 	var message map[string]any
