@@ -50,6 +50,20 @@ export interface Attachment {
   driveNodeId?: string
   /** The playable copy of a video or the PDF of an office file. */
   preview?: FilePreview
+  /** A voice note recorded in the composer: it shows as a player, not a file. */
+  voice?: VoiceNote
+}
+
+/** A voice note: its player's source, waveform and transcript. */
+export interface VoiceNote {
+  durationMs: number
+  /** 0 to 255, at most 64 levels. */
+  waveform: number[]
+  /** The server's M4A copy when it made one, else the recording. */
+  playUrl: string
+  playMime: string
+  transcriptStatus: 'pending' | 'ready' | 'failed' | 'skipped'
+  transcript: string | null
 }
 
 /** What an external URL shows as a card. Image URLs are always `https`. */

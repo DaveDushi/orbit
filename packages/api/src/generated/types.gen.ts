@@ -884,6 +884,7 @@ export type ChatFileRecord = {
      * Of an image, as the uploader's browser measured it.
      */
     width: number | null;
+    voice: null | VoiceNoteRecord;
 };
 
 export type ChatFileUploadBody = {
@@ -4864,6 +4865,7 @@ export type NotificationRecord = {
      */
     task_id?: string | null;
     workspace_id: string;
+    chat_voice?: null | ChatVoiceSummary;
 };
 
 export type NotifyLevel = 'all' | 'mentions' | 'muted';
@@ -10288,6 +10290,48 @@ export type WorkspaceStorage = {
      * last reference goes (trashed tasks, pages and messages keep their files until the trash is emptied).
      */
     used_bytes: number;
+};
+
+/**
+ * A voice note: its length, waveform, what plays it and its transcript.
+ */
+export type VoiceNoteRecord = {
+    /**
+     * The length that the server measured, else the uploader's.
+     */
+    duration_ms: number;
+    /**
+     * Up to 64 levels from 0 to 255, measured by the uploader.
+     */
+    waveform: Array<number>;
+    /**
+     * What players get: the M4A (AAC) copy when the server made one, else the recording.
+     */
+    play_url: string;
+    /**
+     * `audio/mp4` plays everywhere (also on iPhones); a WebM or Ogg recording plays in browsers only until its copy is ready.
+     */
+    play_mime: string;
+    /**
+     * `skipped`: this server has no transcriber.
+     */
+    transcript_status: 'pending' | 'ready' | 'failed' | 'skipped';
+    transcript: string | null;
+    /**
+     * The language that the transcriber heard (ISO 639-1, like `en`).
+     */
+    language: string | null;
+};
+
+/**
+ * A voice note as a notice shows it.
+ */
+export type ChatVoiceSummary = {
+    duration_ms: number;
+    /**
+     * The first 160 characters of the transcript; `null` until it is ready.
+     */
+    transcript: string | null;
 };
 
 export type CreateDiscordEventData = {
@@ -29154,6 +29198,14 @@ export type UploadChatFileData = {
     query?: {
         width?: number;
         height?: number;
+        /**
+         * Makes the upload a voice note of this length (1 to 305000 ms). It must be an MP4 (AAC), WebM or Ogg recording of at most 10 MB; it gets an M4A copy and a transcript.
+         */
+        voice_duration_ms?: number;
+        /**
+         * A voice note's waveform: up to 64 levels (one byte each, 0 to 255) in unpadded base64url.
+         */
+        voice_waveform?: string;
     };
     url: '/api/v1/workspaces/{workspace_id}/chat/files';
 };
@@ -49184,3 +49236,62 @@ export type RotateWebhookSecretResponses = {
 };
 
 export type RotateWebhookSecretResponse = RotateWebhookSecretResponses[keyof RotateWebhookSecretResponses];
+
+export type DownloadChatVoiceCopyData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        file_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/files/{file_id}/voice';
+};
+
+export type DownloadChatVoiceCopyErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * chat_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * file_deleted
+     */
+    410: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DownloadChatVoiceCopyError = DownloadChatVoiceCopyErrors[keyof DownloadChatVoiceCopyErrors];
+
+export type DownloadChatVoiceCopyResponses = {
+    200: ChatFileDownload;
+};
+
+export type DownloadChatVoiceCopyResponse = DownloadChatVoiceCopyResponses[keyof DownloadChatVoiceCopyResponses];

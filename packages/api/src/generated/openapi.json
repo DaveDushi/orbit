@@ -40849,6 +40849,28 @@
             }
           },
           {
+            "name": "voice_duration_ms",
+            "in": "query",
+            "description": "Makes the upload a voice note of this length (1 to 305000 ms). It must be an MP4 (AAC), WebM or Ogg recording of at most 10 MB; it gets an M4A copy and a transcript.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 305000
+            }
+          },
+          {
+            "name": "voice_waveform",
+            "in": "query",
+            "description": "A voice note's waveform: up to 64 levels (one byte each, 0 to 255) in unpadded base64url.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 88
+            }
+          },
+          {
             "name": "workspace_id",
             "in": "path",
             "required": true,
@@ -87442,6 +87464,183 @@
           }
         ]
       }
+    },
+    "/api/v1/workspaces/{workspace_id}/chat/files/{file_id}/voice": {
+      "get": {
+        "tags": [
+          "crate::chat_routes::files"
+        ],
+        "summary": "The M4A copy of a voice note",
+        "operationId": "download_chat_voice_copy",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Orbit-Contract",
+            "in": "header",
+            "description": "Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "image/avif": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "image/svg+xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileDownload"
+                }
+              }
+            }
+          },
+          "307": {
+            "description": "To a file kept in Drive"
+          },
+          "400": {
+            "description": "invalid_proxy_headers",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "contract_mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "file_deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "internal_error or another documented stable code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "description": "The M4A (AAC) copy of a voice note, for players that cannot play the recording (one Range is answered with 206). 404 until the copy exists, and for other files."
+      }
     }
   },
   "components": {
@@ -89613,7 +89812,8 @@
           "height",
           "deleted",
           "drive_node_id",
-          "preview"
+          "preview",
+          "voice"
         ],
         "properties": {
           "deleted": {
@@ -89670,6 +89870,17 @@
             ],
             "format": "int64",
             "description": "Of an image, as the uploader's browser measured it."
+          },
+          "voice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VoiceNoteRecord",
+                "description": "The voice note this file is (recorded in the composer); `null` for any other file."
+              }
+            ]
           }
         }
       },
@@ -99608,6 +99819,17 @@
           },
           "workspace_id": {
             "type": "string"
+          },
+          "chat_voice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChatVoiceSummary",
+                "description": "The voice note of a chat item's message; `null` when it has none."
+              }
+            ]
           }
         }
       },
@@ -112554,6 +112776,88 @@
             "format": "int64",
             "description": "Each stored file once, however often it is attached. A deleted file stops counting about a day after its\nlast reference goes (trashed tasks, pages and messages keep their files until the trash is emptied).",
             "minimum": 0
+          }
+        }
+      },
+      "VoiceNoteRecord": {
+        "type": "object",
+        "description": "A voice note: its length, waveform, what plays it and its transcript.",
+        "required": [
+          "duration_ms",
+          "waveform",
+          "play_url",
+          "play_mime",
+          "transcript_status",
+          "transcript",
+          "language"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The length that the server measured, else the uploader's."
+          },
+          "waveform": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "description": "Up to 64 levels from 0 to 255, measured by the uploader."
+          },
+          "play_url": {
+            "type": "string",
+            "description": "What players get: the M4A (AAC) copy when the server made one, else the recording."
+          },
+          "play_mime": {
+            "type": "string",
+            "description": "`audio/mp4` plays everywhere (also on iPhones); a WebM or Ogg recording plays in browsers only until its copy is ready."
+          },
+          "transcript_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "failed",
+              "skipped"
+            ],
+            "description": "`skipped`: this server has no transcriber."
+          },
+          "transcript": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language that the transcriber heard (ISO 639-1, like `en`)."
+          }
+        }
+      },
+      "ChatVoiceSummary": {
+        "type": "object",
+        "description": "A voice note as a notice shows it.",
+        "required": [
+          "duration_ms",
+          "transcript"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transcript": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first 160 characters of the transcript; `null` until it is ready."
           }
         }
       }

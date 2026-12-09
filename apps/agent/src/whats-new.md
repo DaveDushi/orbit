@@ -7,6 +7,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-09
+- Voice notes in chat: when the message box is empty, tap the waveform button beside the mic to record a voice message (up to 5 minutes), listen to it, then send it. Others play it with a waveform and 1×/1.5×/2× speed, and "Show transcript" shows what was said. Search finds voice notes by their words, and agents answer them; say an agent's name in the note to ask it something. The iPhone app gets voice notes with its next update.
 - A pinned bar now sits under the header of a channel or DM that has pinned messages: it shows the newest pin and "N pinned". Tap the pin to jump to it (again for the next pin), "N pinned" for the list, or × to hide the bar until someone pins something new. The iPhone app gets it with its next update, with Unpin in its Pinned messages list.
 - Agents can pin and unpin messages as themselves when you ask ("pin that decision"), for example to keep a summary pinned. They ask for your yes first ("Always allow" → "Pin and unpin messages for you").
 - Fixed: Orbit could freeze and use a lot of memory after you replied in a thread (also in the desktop app). Reload Orbit once to get the fix.

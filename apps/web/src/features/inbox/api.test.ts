@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { NotificationRecord } from '@orbit/api/generated/types.gen'
-import { isMention, notificationActor, notificationCopy, notificationLine, notificationTarget } from './api'
+import { isMention, notificationActor, notificationCopy, notificationLine, notificationTarget, voiceNoticeLine } from './api'
 
 const base: NotificationRecord = {
   id: 'n1',
@@ -63,4 +63,12 @@ test('a direct message or a thread reply opens its conversation or thread at the
   expect(isMention(reply)).toBe(false)
   // a mention in a thread opens the thread too
   expect(notificationTarget({ ...reply, kind: 'chat_mentioned' })).toBe('/chat/c1/thread/r1?m=m1')
+})
+
+test('a chat item with a voice note shows its length and the start of its transcript', () => {
+  const base = { id: 'n1', workspace_id: 'w', recipient_user_id: 'u', kind: 'chat_message', chat_conversation_id: 'c', created_at: 1 } as unknown as Parameters<typeof notificationCopy>[0]
+  expect(notificationCopy({ ...base, chat_voice: { duration_ms: 42_400, transcript: null } }, undefined, 'Ada')).toEqual({ title: 'Ada sent you a message', body: '🎤 Voice note (0:42)' })
+  expect(notificationCopy({ ...base, chat_voice: { duration_ms: 61_000, transcript: ' Ship  the\nreport ' } }).body).toBe('🎤 Voice note (1:01): Ship the report')
+  expect(voiceNoticeLine({ duration_ms: 1000, transcript: 'x'.repeat(200) })).toHaveLength('🎤 Voice note (0:01): '.length + 120)
+  expect(notificationCopy(base).body).toBe('Open the conversation to see the message.')
 })

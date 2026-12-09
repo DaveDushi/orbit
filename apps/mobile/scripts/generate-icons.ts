@@ -65,6 +65,8 @@ const ICONS = {
   driver: 'Driver',
   shieldCross: 'ShieldCross',
   eyeSlash: 'EyeSlash',
+  pause: 'Pause',
+  recordAudio: 'RecordAudio',
 } as const
 
 const output = resolve(import.meta.dir, '../src/ui/icons.gen.ts')

@@ -232,6 +232,15 @@ type NotificationRecord struct {
 	TaskStatusCategory *string           `json:"-"` // Fork: not in the fork's record.
 	ReadAt             *timestamp.Millis `json:"read_at"`
 	CreatedAt          timestamp.Millis  `json:"created_at"`
+	// Fork: the voice note of a chat item's message; nil when it has none.
+	ChatVoice *ChatVoiceSummary `json:"chat_voice"`
+}
+
+// ChatVoiceSummary is a voice note as a notice shows it: "🎤 Voice note (0:42)" and the start of its transcript.
+type ChatVoiceSummary struct {
+	DurationMs int64 `json:"duration_ms"`
+	// The first 160 characters of the transcript; nil until it is ready.
+	Transcript *string `json:"transcript"`
 }
 
 // GithubLink is a GitHub issue or pull request linked to a task.

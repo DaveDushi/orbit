@@ -48,6 +48,7 @@
 - A hand-written rollback SQL file for the `sqlite3` CLI starts with `.bail on`: without it the CLI goes on after a failed statement, and a file that opens with `BEGIN` commits its earlier statements anyway (seen on an unmigrated copy, 2026-12-03). With `.bail on` the CLI exits non-zero and the open transaction rolls back. A migration that drops and refills an FTS table (`page_search`) needs its rollback to rebuild the old table, its triggers and rows; compare `sqlite_master` with the source after the rehearsal.
 
 ## Web build and CSP
+- Browser features are gated by the server's `Permissions-Policy` header (`server/internal/httpx/security.go`), not only by the user's permission: `microphone=()` refused `getUserMedia` (voice notes) with "Permissions policy violation" while every unit test passed. A feature that needs the microphone, camera, location or payment must change that header, and be checked once in a real browser (2026-12-09).
 - The production CSP has no `font-src`, so `default-src 'self'` blocks a `data:` font. Vite inlines any asset under 4 kB as a `data:` URL; `vite.config.ts` keeps fonts as files (`assetsInlineLimit`). After you add a CSS package with fonts or images, check the built CSS for `data:` URLs and open the page once with the console open (KaTeX, 2026-12-02).
 
 ## Two database backends (SQLite + Postgres)

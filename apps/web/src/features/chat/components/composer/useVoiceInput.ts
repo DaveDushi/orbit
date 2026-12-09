@@ -33,7 +33,7 @@ export interface LevelStore {
   subscribe: (listener: () => void) => () => void
 }
 
-function levelStore(): LevelStore {
+export function levelStore(): LevelStore {
   let level = -1
   const listeners = new Set<() => void>()
   return {

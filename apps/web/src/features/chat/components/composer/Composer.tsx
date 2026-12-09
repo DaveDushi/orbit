@@ -29,13 +29,15 @@ import { clipboardFiles } from '@/lib/attachmentLib'
 import { useMentionAutocomplete } from '@/lib/useMentionAutocomplete'
 import { useChatHost } from '../../chatHost'
 import { useChatContext } from '../../api/chatContext'
-import { useSendMessage, useSendTyping } from '../../api/mutations'
+import { useSendMessage, useSendTyping, useUploadAttachment } from '../../api/mutations'
 import { useMessageMaxLength } from '../../api/queries'
 import type { Conversation, Message } from '../../api/types'
 import { clearDraft, getDraft, setDraft } from '../../lib/drafts'
 import { completeEmoticon, replaceEmoticons } from '../../lib/emoticons'
 import { encodeMentions, extractMentions } from '../../lib/mentionTokens'
 import { quoteOf } from '../../lib/quote'
+import { encodeWaveform, voiceErrorText, voiceFileName } from '../../lib/voiceNote'
+import { inDesktopApp } from '@/lib/desktopApp'
 import { isTouchOnly, useTouchOnly } from '../messages/environment'
 import { authorName, conversationTitle, useChatPeople } from '../messages/people'
 import { ComposerInput } from './ComposerInput'
@@ -49,6 +51,8 @@ import { ScheduledBar, ScheduledMessagesDialog, SendLaterDialog, SendLaterMenu }
 import { StickerPicker } from './StickerPicker'
 import { useEmojiAutocomplete } from './useEmojiAutocomplete'
 import { useUploads } from './useUploads'
+import { useVoiceRecorder } from './useVoiceRecorder'
+import { VoiceNoteBar, VoiceNoteButton } from './VoiceNoteBar'
 import type { PageContext } from '@/features/askDonna/pageContext'
 
 /** The counter shows when this few characters are left. */
@@ -135,6 +139,17 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
   const emoji = useEmojiAutocomplete(text, setText, input)
   const voice = useFieldVoice(text, setText)
   const emojiListId = useId()
+  const recorder = useVoiceRecorder()
+  const uploadAttachment = useUploadAttachment()
+  const recording = recorder.state.phase !== 'idle'
+  const recorderError = recorder.state.phase === 'idle' ? recorder.state.error : undefined
+  const recorderTooShort = recorder.state.phase === 'idle' && recorder.state.tooShort
+
+  // Why a recording did not start or stopped, once.
+  useEffect(() => {
+    if (recorderError) toast.error('No voice note', { description: voiceErrorText(recorderError, inDesktopApp) })
+    else if (recorderTooShort) toast('The voice note was too short', { description: 'Record at least one second.' })
+  }, [recorderError, recorderTooShort])
 
   useEffect(() => {
     const element = input.current
@@ -178,6 +193,26 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
     emoji.close()
     onSent?.()
     input.current?.focus()
+  }
+
+  /** Sends the checked voice note as a message of its own: it answers the reply target, like a sticker. */
+  async function sendVoiceNote() {
+    if (recorder.state.phase !== 'preview') return
+    const { recording: note } = recorder.state
+    recorder.dispatch({ type: 'send' })
+    try {
+      const file = new File([note.blob], voiceFileName(note.type), { type: note.blob.type || note.type })
+      const attachment = await uploadAttachment(file, { voice: { durationMs: note.durationMs, waveform: encodeWaveform(note.waveform) } })
+      send({ conversationId, threadRootId, replyTo: replyTo && quoteOf(replyTo), body: '', attachments: [attachment], alsoInChannel: inThread && alsoInChannel, pageContext: pageContext?.() })
+      recorder.dispatch({ type: 'sent' })
+      setAlsoInChannel(false)
+      onClearReply?.()
+      onSent?.()
+      requestAnimationFrame(() => input.current?.focus())
+    } catch (error) {
+      recorder.dispatch({ type: 'sendFailed' })
+      toast.error('The voice note was not sent', { description: error instanceof Error && error.message ? error.message : 'Try again.' })
+    }
   }
 
   /** Schedules the text (files and quotes stay out: a scheduled message is text) and empties the composer. */
@@ -338,6 +373,8 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
           data-replying={replyTo ? '' : undefined}
           className="flex max-h-[50cqh] flex-col rounded-lg border border-input bg-background data-replying:rounded-t-none dark:bg-input/30"
         >
+          {recording ? <VoiceNoteBar recorder={recorder} onSend={() => void sendVoiceNote()} /> : null}
+          <div hidden={recording} className="contents">
           <ComposerInput
             ref={input}
             value={text}
@@ -364,8 +401,9 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
               emoji.close()
             }}
           />
+          </div>
           <ComposerUploads uploads={uploads} onRemove={remove} onRetry={retry} />
-          <div className="flex shrink-0 items-center gap-1 p-1.5">
+          <div hidden={recording} className="flex shrink-0 items-center gap-1 p-1.5">
             <input
               ref={filePicker}
               type="file"
@@ -435,6 +473,9 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
             ) : null}
             <VoiceStatus voice={voice} />
             <MicButton voice={voice} />
+            {text.trim() === '' && uploads.length === 0 && voice.status !== 'listening' ? (
+              <VoiceNoteButton onStart={recorder.start} />
+            ) : null}
             <Tip label="Send message">
               <Button
                 variant={canSend ? 'default' : 'ghost'}

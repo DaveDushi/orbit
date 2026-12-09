@@ -49,6 +49,10 @@ func assertSecurityHeaders(t *testing.T, header http.Header) {
 			t.Errorf("missing %s", name)
 		}
 	}
+	// Fork: Orbit's own pages may use the microphone (voice notes, voice input); nothing else may.
+	if got := header.Get("Permissions-Policy"); got != "" && got != "camera=(), microphone=(self), geolocation=(), payment=()" {
+		t.Errorf("Permissions-Policy %q", got)
+	}
 }
 
 var ok204 = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })

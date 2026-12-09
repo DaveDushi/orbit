@@ -34,6 +34,16 @@ type Settings struct {
 	FFprobe       string
 	// Soffice is LibreOffice (default soffice). Without it office files show "preview not available".
 	Soffice string
+	// Whisper is whisper.cpp's command-line program (default /usr/local/lib/orbit-whisper/whisper-cli, in a folder of
+	// its own: it reads every file of its folder at start), which transcribes voice notes, and
+	// WhisperModel its model file (default /usr/local/share/orbit/whisper/ggml-base-q5_1.bin). Without either,
+	// voice notes get no transcript.
+	Whisper      string
+	WhisperModel string
+	// WhisperThreads is the threads of one transcription (default 2).
+	WhisperThreads uint32
+	// WhisperTimeout is the longest one transcription may run (default 10 minutes).
+	WhisperTimeout time.Duration
 	// Sandbox runs LibreOffice in a user and network namespace (unshare), so a document cannot reach the network
 	// (ORBIT_MEDIA_SANDBOX: unshare, the default, or none on a host without user namespaces).
 	Sandbox bool
@@ -43,7 +53,9 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{TranscodeMaxBytes: 2048 * mib, TranscodeMaxSeconds: 20 * 60, VideoTimeout: time.Hour,
 		DocumentMaxBytes: 100 * mib, DocumentTimeout: 120 * time.Second, DocumentMemoryBytes: 3072 * mib,
-		FFmpegThreads: 2, FFmpeg: "ffmpeg", FFprobe: "ffprobe", Soffice: "soffice", Sandbox: true}
+		FFmpegThreads: 2, FFmpeg: "ffmpeg", FFprobe: "ffprobe", Soffice: "soffice", Sandbox: true,
+		Whisper: "/usr/local/lib/orbit-whisper/whisper-cli", WhisperModel: "/usr/local/share/orbit/whisper/ggml-base-q5_1.bin", WhisperThreads: 2,
+		WhisperTimeout: 10 * time.Minute}
 }
 
 // SettingsFromEnv reads ORBIT_MEDIA_* from the environment.
@@ -101,6 +113,18 @@ func SettingsFromVars(vars map[string]string) (Settings, error) {
 			settings.FFprobe = value
 		case "SOFFICE":
 			settings.Soffice = value
+		case "WHISPER":
+			settings.Whisper = value
+		case "WHISPER_MODEL":
+			settings.WhisperModel = value
+		case "WHISPER_THREADS":
+			if n, err = number(); err == nil && n > 64 {
+				err = fmt.Errorf("%s is too large", key)
+			}
+			settings.WhisperThreads = uint32(n)
+		case "WHISPER_TIMEOUT_SECONDS":
+			n, err = number()
+			settings.WhisperTimeout = time.Duration(n) * time.Second
 		case "SANDBOX":
 			switch value {
 			case "unshare":

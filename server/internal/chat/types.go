@@ -191,6 +191,8 @@ type ChatFileRecord struct {
 	DriveNodeID *id.ID `json:"drive_node_id"`
 	// Fork: the file's preview (video, PDF of an office document); nil without one. S5 fills it.
 	Preview *previews.FilePreview `json:"preview"`
+	// Fork: the voice note this file is (recorded in the composer); nil for any other file.
+	Voice *VoiceNoteRecord `json:"voice"`
 }
 
 type ReactionRecord struct {
