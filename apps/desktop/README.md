@@ -118,6 +118,16 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   port (in `instance.port`). A later start sends `show` there and ends: the running window comes to the
   front, with no second window or tray icon. A later `--hidden` start (autostart) just ends. Change server
   frees the lock before it starts the app again.
+- **A WebView2 process left from an earlier start** (Windows, 0.1.11, `src/stale.rs`). When Orbit ended while its
+  page hung, its `msedgewebview2.exe` could stay and hold the profile, and the next start hung (2026-12-09). The
+  first start asks Restart Manager which process holds `<profile>\EBWebView\lockfile` (only the profile's own
+  browser process does), gives it 3 s to end by itself, then ends it if it is `msedgewebview2.exe`. When that fails,
+  a message names the WebView2 processes to end in Task Manager, and the app ends instead of hanging.
+- **A page that stops responding** (Windows, 0.1.11, `src/recover.rs`). On WebView2's `ProcessFailed` "render process
+  unresponsive" (it comes when the person tries to use the hung page), the app ends the renderer processes of its own
+  WebView2 environment (a reload alone stays in the hung renderer) and reloads the page when the renderer is gone; a
+  renderer that ends by itself (out of memory) is reloaded too. At most 3 recoveries in 10 minutes. Each step is in
+  the diagnostics log.
 - **Window and tray.** Closing the window hides it to the tray (the first time, a notification says that Orbit
   still runs; `close_hint_shown` in the settings); Quit Orbit (tray or account menu) ends the app. macOS: ⌘W
   closes, ⌘M minimizes (Window menu). A left click on

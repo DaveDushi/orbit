@@ -135,7 +135,15 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
     let window = builder.build(&event_loop).unwrap_or_else(|e| fail(&format!("cannot open a window: {e}")));
     let mut normal = saved;
 
-    let mut context = WebContext::new(server.as_ref().map_or_else(start_page_dir, signin::data_dir));
+    let profile = server.as_ref().map_or_else(start_page_dir, signin::data_dir);
+    // The first start: a WebView2 process of an earlier start that still holds the profile would hang this one.
+    #[cfg(windows)]
+    if instance.is_some()
+        && let Some(dir) = &profile
+    {
+        crate::stale::free_profile_or_exit(dir);
+    }
+    let mut context = WebContext::new(profile);
     // The update installer's URL while it downloads: it goes to the temp folder, not to Downloads.
     let pending: Arc<Mutex<Option<String>>> = Arc::default();
     let webview = build_webview(&window, &mut context, server.as_ref(), &proxy, &pending).unwrap_or_else(|e| fail(&format!("cannot open the web view: {e}")));
@@ -541,6 +549,7 @@ fn build_webview(window: &Window, context: &mut WebContext, server: Option<&Serv
         if let Some(server) = server {
             crate::microphone::allow(&webview, server);
         }
+        crate::recover::watch(&webview);
         Ok(webview)
     }
     #[cfg(target_os = "macos")]
