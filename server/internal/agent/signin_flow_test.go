@@ -84,6 +84,9 @@ func (f *fakeOAuthMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if refusesModern(w, r) {
+			return
+		}
 		var message map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&message)
 		reply := func(result any) {

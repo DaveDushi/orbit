@@ -79,6 +79,8 @@ type Service struct {
 	http   *http.Client
 	// publicOrigin is Orbit's public URL (task links in task run headers).
 	publicOrigin string
+	// clientMetadataURL is the client ID of Orbit's MCP client metadata document; "": none (mcp_oauth.go).
+	clientMetadataURL string
 	// sandbox: agent sandboxes are on (the broker key is set).
 	sandbox bool
 	// uploads stores avatars of agent bot users; nil: they cannot be changed.
@@ -115,15 +117,17 @@ type Options struct {
 // New is the agent service on database.
 func New(database *db.Database, options Options) *Service {
 	return &Service{
-		db:               database,
-		config:           options.Config,
-		auth:             options.Auth,
-		chat:             chat.NewAgentChat(options.Chat),
-		tasks:            tasks.NewStore(database),
-		identity:         identity.NewStore(database),
-		appKey:           options.AppKey,
-		http:             &http.Client{Timeout: 20 * time.Second},
-		publicOrigin:     strings.TrimRight(options.PublicOrigin, "/"),
+		db:           database,
+		config:       options.Config,
+		auth:         options.Auth,
+		chat:         chat.NewAgentChat(options.Chat),
+		tasks:        tasks.NewStore(database),
+		identity:     identity.NewStore(database),
+		appKey:       options.AppKey,
+		http:         &http.Client{Timeout: 20 * time.Second},
+		publicOrigin: strings.TrimRight(options.PublicOrigin, "/"),
+		clientMetadataURL: ClientMetadataURL(os.Getenv("ORBIT_MCP_CLIENT_METADATA_URL"),
+			strings.TrimRight(options.PublicOrigin, "/")),
 		sandbox:          options.Sandbox || options.SandboxKeys != nil,
 		uploads:          options.Uploads,
 		outbound:         NewOutbound(TestHostsFromEnv()),

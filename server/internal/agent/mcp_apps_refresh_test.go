@@ -34,7 +34,7 @@ type laterAppMCP struct {
 }
 
 func (f *laterAppMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodDelete {
+	if r.Method == http.MethodDelete || refusesModern(w, r) {
 		return
 	}
 	var message map[string]any

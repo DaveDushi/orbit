@@ -506,8 +506,10 @@ func ValidSlug(slug string) bool {
 
 // validAuthHeader: a header name that would not change how the request is sent, only who sends it.
 func validAuthHeader(name string) bool {
-	return validHeaderName(name) && !slices.Contains([]string{"host", "content-length", "content-type",
-		"transfer-encoding", "connection", "accept", "mcp-session-id", "mcp-protocol-version"}, strings.ToLower(name))
+	lower := strings.ToLower(name)
+	return validHeaderName(name) && !strings.HasPrefix(lower, "mcp-param-") && !slices.Contains([]string{"host",
+		"content-length", "content-type", "transfer-encoding", "connection", "accept", "mcp-session-id",
+		"mcp-protocol-version", "mcp-method", "mcp-name"}, lower)
 }
 
 func subset(values []string, allowed []string) ([]string, bool) {
@@ -992,6 +994,10 @@ func keepTool(tool any) (map[string]any, bool) {
 	if !ok || name == "" || len(name) > 128 {
 		return nil, false
 	}
+	if !ValidMCPHeaderSchema(object["inputSchema"]) {
+		slog.Warn("agent integration: a tool with an invalid x-mcp-header is left out", "tool", truncateRunes(name, 128))
+		return nil, false
+	}
 	description, _ := object["description"].(string)
 	kept := map[string]any{"name": name, "description": truncateRunes(description, 2_000),
 		"inputSchema": keptSchema(object["inputSchema"])}
@@ -1022,7 +1028,7 @@ func keptSchema(schema any) any {
 		for name, property := range list {
 			short := map[string]any{}
 			propertyObject, _ := property.(map[string]any)
-			for _, key := range []string{"type", "enum", "format"} {
+			for _, key := range []string{"type", "enum", "format", "x-mcp-header"} {
 				if value, ok := propertyObject[key]; ok {
 					short[key] = value
 				}
@@ -1856,7 +1862,8 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 			return notFound()
 		}
 		result, err := s.mcp(ctx, integration, target, credential, func(credential *Credential) (any, error) {
-			return s.outbound.MCPCall(ctx, target, credential, action.tool, action.arguments)
+			return s.outbound.MCPCall(ctx, target, credential, action.tool, action.arguments,
+				integration.mcpTool(action.tool)["inputSchema"])
 		})
 		failure = err
 		outcome = map[string]any{"status": "ok", "result": result}

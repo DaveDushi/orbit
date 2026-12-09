@@ -145,7 +145,7 @@ function AddTool({ canKeepSecrets, onClose }: { canKeepSecrets: boolean; onClose
           <Input label="Token header" autoCapitalize="none" autoCorrect={false} maxLength={100} value={form.header} onChangeText={(header) => set({ header })} description="In Authorization, the value is “Bearer <token>”. In other headers, the bare token." />
           <Input label="Test path" autoCapitalize="none" autoCorrect={false} maxLength={2048} value={form.testPath} placeholder="me" onChangeText={(testPath) => set({ testPath })} description="Below the base URL. Test does a GET of it. Empty: Test checks only the token." />
         </>
-      ) : connect ? null : (
+      ) : connect || form.credential === 'none' ? null : (
         <>
           <Input label="Secret" secureTextEntry autoCapitalize="none" editable={canKeepSecrets} value={form.secret} placeholder="Bearer …" onChangeText={(secret) => set({ secret })} description={canKeepSecrets ? 'The full header value. Shared by everyone who may use this tool. Orbit never shows it again.' : 'This server has no ORBIT_APP_KEY, so it cannot keep secrets.'} />
           <Input label="Credential header" autoCapitalize="none" autoCorrect={false} maxLength={100} value={form.header} onChangeText={(header) => set({ header })} />

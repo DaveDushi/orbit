@@ -864,7 +864,8 @@ func (s *Service) mcpAppCall(c *httpx.Ctx) error {
 		return notFound()
 	}
 	result, failure := s.mcp(ctx, integration, target, credential, func(credential *Credential) (any, error) {
-		return s.outbound.MCPCall(ctx, target, credential, action.tool, action.arguments)
+		return s.outbound.MCPCall(ctx, target, credential, action.tool, action.arguments,
+			integration.mcpTool(action.tool)["inputSchema"])
 	})
 	metadata := map[string]any{"tool": action.tool, "integration": integration.Slug, "approved": action.write,
 		"source": "mcp_app", "view_id": view.id}
