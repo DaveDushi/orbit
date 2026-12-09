@@ -271,30 +271,42 @@ func checkUIValue(value any, depth int, at string) error {
 	return nil
 }
 
-// ParseAgentBlocks is parse_agent_blocks: the blocks the team agent sends with an answer: one ui block and
-// nothing else. value is a decoded JSON value (jsonx.Decode).
+// ParseAgentBlocks is parse_agent_blocks: the blocks the team agent sends with an answer: at most one ui block
+// and one agent_activity block (fork_activity.go). value is a decoded JSON value (jsonx.Decode).
 func ParseAgentBlocks(value any) ([]MessageBlock, error) {
 	items, ok := value.([]any)
 	if !ok {
 		return nil, &BlocksError{Detail: "blocks: must be an array"}
 	}
-	if len(items) > 1 {
-		return nil, &BlocksError{Detail: "blocks: an answer can have one card"}
-	}
 	blocks := make([]MessageBlock, 0, len(items))
+	cards, activities := 0, 0
 	for index, item := range items {
 		at := fmt.Sprintf("blocks[%d]", index)
 		object, _ := item.(map[string]any)
-		if kind, _ := object["type"].(string); kind != "ui" {
-			return nil, blockFail(at, "must be a ui block")
+		kind, _ := object["type"].(string)
+		if kind != "ui" && kind != "agent_activity" {
+			return nil, blockFail(at, "must be a ui or agent_activity block")
 		}
 		block, err := decodeMessageBlock(item)
 		if err != nil {
 			return nil, blockFail(at, err.Error())
 		}
+		if activity, ok := block.Value.(ActivityBlock); ok {
+			if activities++; activities > 1 {
+				return nil, &BlocksError{Detail: "blocks: an answer can have one activity"}
+			}
+			if err := checkActivityBlock(activity, at); err != nil {
+				return nil, err
+			}
+			blocks = append(blocks, block)
+			continue
+		}
 		ui, ok := block.Value.(UiBlock)
 		if !ok {
 			return nil, blockFail(at, "must be a ui block")
+		}
+		if cards++; cards > 1 {
+			return nil, &BlocksError{Detail: "blocks: an answer can have one card"}
 		}
 		if err := CheckUI(ui.Version, ui.Title, ui.Spec, at); err != nil {
 			return nil, err
@@ -312,8 +324,8 @@ func ParseAgentBlocks(value any) ([]MessageBlock, error) {
 	return blocks, nil
 }
 
-// ParseExternalAgentBlocks is parse_external_agent_blocks: ParseAgentBlocks, then display components only, and
-// never live.
+// ParseExternalAgentBlocks is parse_external_agent_blocks: ParseAgentBlocks, then ui blocks of display components
+// only, and never live.
 func ParseExternalAgentBlocks(value any) ([]MessageBlock, error) {
 	blocks, err := ParseAgentBlocks(value)
 	if err != nil {
@@ -322,7 +334,8 @@ func ParseExternalAgentBlocks(value any) ([]MessageBlock, error) {
 	for index, block := range blocks {
 		ui, ok := block.Value.(UiBlock)
 		if !ok {
-			continue
+			// The activity is the team agent's own.
+			return nil, blockFail(fmt.Sprintf("blocks[%d]", index), "must be a ui block")
 		}
 		if ui.Live {
 			return nil, blockFail(fmt.Sprintf("blocks[%d].live", index), "must be false")

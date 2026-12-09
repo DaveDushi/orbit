@@ -1,5 +1,6 @@
 import { Fragment, useContext, useState, type ReactNode } from 'react'
-import { approvalQuestion } from '@orbit/api/agentApprovals'
+import { activityBody, activityOf, isActivityBlock } from '@orbit/api/agentActivity'
+import { approvalQuestion, approvalText } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
 import { Attachments } from '@/components/common/Attachments'
@@ -12,6 +13,7 @@ import type { Message } from '../../api/types'
 import { useChatHost } from '../../chatHost'
 import { agentCardOf } from '../../lib/agentCard'
 import { decodeMentions } from '../../lib/mentionTokens'
+import { AgentActivity } from './AgentActivity'
 import { AgentCard } from './AgentCard'
 import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
@@ -64,8 +66,8 @@ export function MessageBody({ message }: { message: Message }) {
   }
 
   // An integration's layout blocks replace its text; the text is their plain form for previews and search. The team
-  // agent's card and an MCP App come under its text instead.
-  const layout = message.blocks?.filter((block) => block.type !== 'ui' && block.type !== 'mcp_app') ?? []
+  // agent's card, its run's activity and an MCP App come under its text instead.
+  const layout = message.blocks?.filter((block) => block.type !== 'ui' && block.type !== 'mcp_app' && !isActivityBlock(block)) ?? []
   if (layout.length > 0) {
     return (
       <div data-slot="message-body" className="min-w-0">
@@ -74,12 +76,15 @@ export function MessageBody({ message }: { message: Message }) {
     )
   }
   const card = agentCardOf(message.blocks)
+  const activity = activityOf(message.blocks)
   const question = approvalQuestion(message.nonce, message.body)
   const signIn = signInCard(message.nonce, message.body)
   const apps = message.blocks?.flatMap((block) => (block.type === 'mcp_app' ? [block] : [])) ?? []
 
-  // An MCP App's card names its app and integration itself: its text is for previews, search and the iPhone app.
-  const text = apps.length > 0 ? '' : decodeMentions(message.body, people.members, people.channels)
+  // An MCP App's card names its app and integration itself: its text is for previews, search and the iPhone app. A
+  // working run's placeholder gives way to its live line, and a question's reply instructions to its card's buttons.
+  const shown = question ? approvalText(message.body).text : activityBody(message.body, activity)
+  const text = apps.length > 0 ? '' : decodeMentions(shown, people.members, people.channels)
   const origin = window.location.origin
   const linkBody = linkTaskIds(message.body, taskKeys, origin)
   const standalone = standaloneLinkUrls(linkBody)
@@ -166,6 +171,7 @@ export function MessageBody({ message }: { message: Message }) {
       {signIn ? <SignInCard message={message} card={signIn} /> : null}
       <Attachments attachments={message.attachments} hasTextContent={text !== ''} previews />
       {apps.length > 0 ? null : <LinkCards body={linkBody} />}
+      {activity ? <AgentActivity activity={activity} /> : null}
     </div>
   )
 }

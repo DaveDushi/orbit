@@ -1558,24 +1558,40 @@ type toolAction struct {
 	body      any
 }
 
-// policy is the approval policy of this write: its rule is the MCP tool, or the method and the path without ids; it
-// is risky by IntegrationRisk.
+// policy is the approval policy of this write: its rule is the MCP tool, or the method and the path without ids
+// and, for one GraphQL mutation, its root fields (one endpoint serves every mutation, so each set of mutations is
+// its own rule). It is risky by IntegrationRisk, on the path and the mutation names.
 func (a *toolAction) policy(workspaceID id.ID, integration *Integration) *Policy {
 	if a.mcp {
 		return IntegrationPolicy(workspaceID, integration, a.tool, IntegrationRisk("", a.tool, false, nil))
 	}
 	path := OperationPath(a.path)
-	// Fail closed: a GraphQL body that names a mutation anywhere is one.
-	mutation := false
+	operation := a.method + " " + path
+	// Fail closed: a GraphQL body that names a mutation anywhere and is not exactly one mutation is risky.
+	var fields []string
+	unread := false
 	if a.body != nil {
-		mutation = MutationFields(a.body) != nil
-		if object, ok := a.body.(map[string]any); ok {
+		fields = MutationFields(a.body)
+		if object, ok := a.body.(map[string]any); ok && fields == nil {
 			if query, ok := object["query"].(string); ok && strings.Contains(strings.ToLower(query), "mutation") {
-				mutation = true
+				unread = true
 			}
 		}
 	}
-	return IntegrationPolicy(workspaceID, integration, a.method+" "+path, IntegrationRisk(a.method, path, mutation, a.body))
+	risky := IntegrationRisk(a.method, path, unread, a.body)
+	if fields != nil {
+		names := slices.Clone(fields)
+		slices.Sort(names)
+		names = slices.Compact(names)
+		operation += " mutation " + strings.Join(names, ", ")
+		if risky == "" {
+			risky = IntegrationRisk("", strings.Join(names, " "), false, nil)
+		}
+		if risky == "" && len(fields) > BulkItems {
+			risky = RiskBulk
+		}
+	}
+	return IntegrationPolicy(workspaceID, integration, operation, risky)
 }
 
 // actionOf is what one call does. by is who calls: "model" (the agent) or "app" (an MCP App in chat, mcp_apps.go);

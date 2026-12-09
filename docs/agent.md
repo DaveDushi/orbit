@@ -86,6 +86,15 @@ reasons: `.ai/agent-design.md`.
   after a reload), and the clicker drives the new run. What a button does (label, `params`) comes from the stored
   card, never from the browser; form values must fit the form's fields (2 KiB). One card takes 5 clicks in 30
   minutes.
+- **What it did stays out of the answer.** The run's message shows only the answer. Its steps (each tool call: tool,
+  label, arguments cut to 300 characters, error) go with each edit of the message as an `agent_activity` block
+  (`apps/agent/src/steps.ts`; Orbit checks it in `chat/fork_activity.go`: one per message, at most 100 steps and 300
+  characters per text, only from the team agent, never from a webhook or an external agent; no text for search). While
+  the agent works, the apps show one live line ("Working · reading a Drive file…"); when it is done, one line under
+  the answer ("6 steps · 1 failed · 42 s") that opens the step list (icon, what it did, its target; failed steps in
+  red; a tap on a step shows its arguments and error). A task comment cannot have blocks, so a task run's comment
+  keeps its steps as an italic line, and the DM line "Done on …" gets the block. Messages from before 2026-12-09 keep
+  their italic steps line in the text.
 - When it needs information, it asks a teammate in the thread (`@`-mention) and stops. The next reply in the thread
   continues the run, as the original driver.
 - It knows **Orbit itself**: `aboutOrbit()` (`apps/agent/src/prompt.ts`) describes every page, and
@@ -812,7 +821,12 @@ Roles do not change: only the roles you chose can use the integration.
 **Writes need the driver's approval.** An MCP tool that is not marked read-only, and an HTTP method other than GET
 or HEAD (except a GraphQL read with the setting above), runs only after the agent asked the driver in the thread with the exact action and arguments and the
 driver answered **yes**. Orbit checks this itself: the approval is bound to the driver, the thread, the tool and the
-arguments, works once, and ends after 30 minutes. A teammate's "yes" does not count.
+arguments, works once, and ends after 30 minutes. A teammate's "yes" does not count. The card under the question
+gives the driver **Allow · Always allow · Deny**. Always allow saves a rule for this kind of write: the MCP tool, the
+method and path (ids as `*`), and for a GraphQL request that is exactly one mutation, also its mutation names (one
+endpoint serves them all: `POST /admin/api/*/graphql.json mutation articleUpdate`). A risky write (the words of its
+path, tool or mutation names, such as `delete`, `send`, `order`, `price`, `role`; or GraphQL that Orbit cannot read as
+one mutation) has no Always allow: the card says why, and it asks every time.
 
 **Jobs: one approval for many writes.** For many writes of one kind (an import of a CSV of customers, a bulk
 update, many Drive items to the trash), the agent does not ask once per request. It plans a job (`plan_job`) and asks

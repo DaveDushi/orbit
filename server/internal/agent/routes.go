@@ -413,6 +413,8 @@ type postMessageBody struct {
 	AgentUserID    *id.ID  `json:"agent_user_id"`
 	Silent         bool    `json:"silent" default:""`
 	FileIDs        []id.ID `json:"file_ids" default:""`
+	// Blocks: the run's activity (and card), as an edit's (ParseAgentBlocks); a wake-up posts its answer at once.
+	Blocks json.RawMessage `json:"blocks" default:""`
 }
 
 // postMessage sends a message as the bot. It runs on a context the client's disconnect does not cancel.
@@ -424,14 +426,22 @@ func (s *Service) postMessage(c *httpx.Ctx) error {
 	if err := s.sidecarOnly(c); err != nil {
 		return err
 	}
+	blocks, err := agentBlocks(body.Blocks)
+	if err != nil {
+		return err
+	}
 	ctx := context.WithoutCancel(c.Context())
 	message, err := func() (*chat.MessageRecord, error) {
 		bot, err := s.poster(ctx, body.WorkspaceID, body.AgentUserID)
 		if err != nil {
 			return nil, err
 		}
-		return s.chat.Send(ctx, body.WorkspaceID, bot, chat.SendInput{ConversationID: body.ConversationID,
-			ThreadRootID: body.RootMessageID, Body: body.Body, FileIDs: body.FileIDs, Nonce: body.Nonce}, !body.Silent)
+		input := chat.SendInput{ConversationID: body.ConversationID, ThreadRootID: body.RootMessageID, Body: body.Body,
+			FileIDs: body.FileIDs, Nonce: body.Nonce}
+		if len(blocks) > 0 {
+			input.Blocks = &blocks
+		}
+		return s.chat.Send(ctx, body.WorkspaceID, bot, input, !body.Silent)
 	}()
 	if err != nil {
 		slog.Warn("agent message", "error", err.Error())
@@ -479,6 +489,23 @@ type editMessageBody struct {
 	Notify      bool            `json:"notify" default:""`
 }
 
+// agentBlocks are the blocks the sidecar sends with a message: its card and the run's activity (nil: none).
+func agentBlocks(raw json.RawMessage) ([]chat.MessageBlock, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var value any
+	if err := jsonx.Decode(raw, &value); err != nil {
+		return nil, httpx.Validation("blocks")
+	}
+	blocks, err := chat.ParseAgentBlocks(value)
+	if err != nil {
+		slog.Warn("agent card refused", "detail", err.Error())
+		return nil, apiError(http.StatusUnprocessableEntity, "agent_card_invalid", "The agent's card is not valid.")
+	}
+	return blocks, nil
+}
+
 func (s *Service) editMessage(c *httpx.Ctx) error {
 	var body editMessageBody
 	if err := c.DecodeJSON(&body); err != nil {
@@ -491,16 +518,9 @@ func (s *Service) editMessage(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	var blocks []chat.MessageBlock
-	if len(body.Blocks) > 0 && string(body.Blocks) != "null" {
-		var value any
-		if err := jsonx.Decode(body.Blocks, &value); err != nil {
-			return httpx.Validation("blocks")
-		}
-		if blocks, err = chat.ParseAgentBlocks(value); err != nil {
-			slog.Warn("agent card refused", "detail", err.Error())
-			return apiError(http.StatusUnprocessableEntity, "agent_card_invalid", "The agent's card is not valid.")
-		}
+	blocks, err := agentBlocks(body.Blocks)
+	if err != nil {
+		return err
 	}
 	ctx := context.WithoutCancel(c.Context())
 	err = func() error {
