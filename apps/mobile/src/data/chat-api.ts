@@ -358,13 +358,19 @@ export interface Upload {
   part: Blob
   width?: number
   height?: number
+  /** A voice note of this length, with its waveform (`encodeWaveform`). */
+  voice?: { durationMs: number; waveform: string }
 }
 
 /** The file waits on the server for the message that names it in `fileIds`. */
 export async function uploadFile(client: OrbitClient, workspaceId: string, upload: Upload): Promise<ChatFileRecord> {
   const { data } = await uploadChatFile({
     ...at(client, workspaceId),
-    query: upload.width && upload.height ? { width: upload.width, height: upload.height } : undefined,
+    query: upload.voice
+      ? { voice_duration_ms: Math.max(1, Math.round(upload.voice.durationMs)), ...(upload.voice.waveform ? { voice_waveform: upload.voice.waveform } : {}) }
+      : upload.width && upload.height
+        ? { width: upload.width, height: upload.height }
+        : undefined,
     body: { file: upload.part },
     // the generated serializer turns anything but a Blob into JSON; the app's `File` only implements Blob
     bodySerializer: (body) => {

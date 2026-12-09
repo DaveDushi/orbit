@@ -28,6 +28,7 @@ func init() {
 		r.Handle("GET "+ws+"/chat/files/{file_id}/preview/{role}", h.filePreviewOutput)
 		r.Handle("POST "+ws+"/chat/files/drive", h.attachDriveFile)
 		r.Handle("GET "+ws+"/chat/files/{file_id}/content", h.fileContent)
+		r.Handle("GET "+ws+"/chat/files/{file_id}/voice", h.voicePlay) // Fork: voice notes.
 		r.Handle("GET "+ws+"/chat/conversations/{conversation_id}/files", h.listFiles)
 	})
 }
@@ -81,8 +82,15 @@ func (h *routes) uploadFile(c *httpx.Ctx) error {
 	if !ok {
 		return problem(invalid("width"))
 	}
+	voice, err := ParseVoiceUpload(c.R.URL.Query())
+	if err != nil {
+		return problem(err)
+	}
 	if err := h.store.AuthorizeUpload(c.Context(), k.workspaceID, k.actorID); err != nil {
 		return problem(err)
+	}
+	if voice != nil {
+		return h.uploadVoiceNote(c, k, *voice)
 	}
 	staged, err := attachments.StageSingleFile(c.Context(), h.store.uploads, c.R, k.workspaceID, k.actorID)
 	switch {

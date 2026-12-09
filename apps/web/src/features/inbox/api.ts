@@ -7,7 +7,8 @@ import {
   readAllNotifications,
   readNotification,
 } from '@orbit/api/generated/sdk.gen'
-import type { NotificationRecord } from '@orbit/api/generated/types.gen'
+import type { ChatVoiceSummary, NotificationRecord } from '@orbit/api/generated/types.gen'
+import { formatVoiceDuration } from '@/features/chat/lib/voiceNote'
 import { fetchAllPages } from '@/api/pagination'
 import { taskPath } from '@/lib/taskLinks'
 
@@ -191,14 +192,16 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
     if (notification.github_review_state === 'changes_requested') return { title: `${who} requested changes`, body }
     return { title: `${who} commented on your pull request`, body }
   }
+  // A voice note says so, with the start of its transcript once it is ready.
+  const voice = notification.chat_voice ? voiceNoticeLine(notification.chat_voice) : null
   if (notification.kind === 'chat_mentioned') {
-    return { title: `${actorName ?? 'Someone'} mentioned you in chat`, body: 'Open the conversation to see the message.' }
+    return { title: `${actorName ?? 'Someone'} mentioned you in chat`, body: voice ?? 'Open the conversation to see the message.' }
   }
   if (notification.kind === 'chat_message' && notification.chat_thread_root_id) {
-    return { title: `${actorName ?? 'Someone'} replied in a thread`, body: 'Open the thread to see the reply.' }
+    return { title: `${actorName ?? 'Someone'} replied in a thread`, body: voice ?? 'Open the thread to see the reply.' }
   }
   if (notification.kind === 'chat_message') {
-    return { title: `${actorName ?? 'Someone'} sent you a message`, body: 'Open the conversation to see the message.' }
+    return { title: `${actorName ?? 'Someone'} sent you a message`, body: voice ?? 'Open the conversation to see the message.' }
   }
   if (notification.kind === 'chat_reported') {
     return { title: `${actorName ?? 'Someone'} reported a chat message`, body: 'Open the reports to see the message.' }
@@ -227,4 +230,11 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
     return { title: `${actorName ?? 'Someone'} changed the status of a task you follow`, body: 'Open the task to see its status.' }
   }
   return { title: 'You were assigned a task', body: 'A task was assigned to you.' }
+}
+
+/** "🎤 Voice note (0:42)", and the start of the transcript when it is ready. */
+export function voiceNoticeLine(voice: ChatVoiceSummary): string {
+  const line = `🎤 Voice note (${formatVoiceDuration(voice.duration_ms)})`
+  const words = voice.transcript?.trim().replace(/\s+/g, ' ')
+  return words ? `${line}: ${words.length > 120 ? `${words.slice(0, 119)}…` : words}` : line
 }

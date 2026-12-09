@@ -65,3 +65,10 @@ test('a direct message or a thread reply opens its conversation or thread', () =
   expect(notificationCopy(reply, undefined, 'Muse').title).toBe('Muse replied in a thread')
   expect(notificationTarget({ ...reply, kind: 'chat_mentioned' })).toBe('/chat/thread/r1')
 })
+
+test('a chat item with a voice note shows its length and the start of its transcript', () => {
+  const base = { id: 'n1', workspace_id: 'w', recipient_user_id: 'u', kind: 'chat_message', chat_conversation_id: 'c', created_at: 1 } as unknown as Parameters<typeof notificationCopy>[0]
+  expect(notificationCopy({ ...base, chat_voice: { duration_ms: 42_400, transcript: null } }, undefined, 'Ada').body).toBe('🎤 Voice note (0:42)')
+  expect(notificationCopy({ ...base, chat_voice: { duration_ms: 3000, transcript: 'Ship it' } }, undefined, undefined).body).toBe('🎤 Voice note (0:03): Ship it')
+  expect(notificationCopy(base, undefined, undefined).body).toBe('Open the conversation to see the message.')
+})

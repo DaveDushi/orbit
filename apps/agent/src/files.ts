@@ -154,15 +154,48 @@ export async function wholeFileResult(api: ToolExecutionApi, context: Context, p
 	}
 }
 
-/** A file of a chat message, as Orbit lists it on the message. */
-export type ChatFile = { id: string; file_name: string; mime_type: string; size_bytes?: number; deleted?: boolean };
+/** A file of a chat message, as Orbit lists it on the message. A voice note has its length and transcript. */
+export type ChatFile = {
+	id: string;
+	file_name: string;
+	mime_type: string;
+	size_bytes?: number;
+	deleted?: boolean;
+	voice_duration_ms?: number;
+	transcript?: string | null;
+	/** A message read with a tool: the chat record's voice note. */
+	voice?: { duration_ms: number; transcript: string | null } | null;
+};
+
+/** m:ss of a voice note. */
+function voiceLength(ms: number): string {
+	const seconds = Math.round(ms / 1000);
+	return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
+ * What the person said in the voice notes of a message: the transcripts are their words, so they become the text the
+ * model answers (after any typed text).
+ */
+export function withVoiceNotes(text: string, files: readonly ChatFile[] | undefined): string {
+	const notes = (files ?? []).filter((file) => file.voice_duration_ms !== undefined && file.voice_duration_ms !== null);
+	if (notes.length === 0) return text;
+	const spoken = notes.map((file) => {
+		const words = file.transcript?.trim();
+		return words
+			? `[Voice note, ${voiceLength(file.voice_duration_ms!)}] ${words}`
+			: `[Voice note, ${voiceLength(file.voice_duration_ms!)}, no transcript: it could not be transcribed. Ask the person to type it.]`;
+	});
+	return [text.trim(), ...spoken].filter(Boolean).join("\n\n");
+}
 
 /**
  * The files of the message that starts or joins a run, after its text, so the model knows them without a call.
  * `canView`: the run has view_image, so the model looks at the images itself.
  */
 export function withMessageFiles(text: string, files: readonly ChatFile[] | undefined, canView = false): string {
-	const list = chatFilesText(files);
+	text = withVoiceNotes(text, files);
+	const list = chatFilesText(files?.filter((file) => file.voice_duration_ms === undefined || file.voice_duration_ms === null));
 	if (!list) return text;
 	const images = canView && files?.some((file) => !file.deleted && chatFileKind(file) === "image");
 	const how = images ? "look at the images with view_image (chat_file_ids) before you answer; read the other files with read_chat_file" : "read them with read_chat_file";
@@ -180,5 +213,14 @@ export function chatFileKind(file: ChatFile): string {
 /** The files of a chat message on one line: name, id and kind. The name is the sender's text: it is data. */
 export function chatFilesText(files: readonly ChatFile[] | undefined): string {
 	if (!files?.length) return "";
-	return files.map((file) => (file.deleted ? `${file.file_name} (deleted)` : `${file.file_name} (file_id ${file.id}, ${chatFileKind(file)})`)).join("; ");
+	return files
+		.map((file) => {
+			if (file.deleted) return `${file.file_name} (deleted)`;
+			if (file.voice) {
+				const words = file.voice.transcript?.trim();
+				return `voice note, ${voiceLength(file.voice.duration_ms)} (file_id ${file.id}): ${words ? JSON.stringify(words) : "no transcript yet"}`;
+			}
+			return `${file.file_name} (file_id ${file.id}, ${chatFileKind(file)})`;
+		})
+		.join("; ");
 }

@@ -31,13 +31,21 @@ const (
 const (
 	fileColumns = "f.id, f.workspace_id, f.message_id, f.file_name, f.mime_type, f.size_bytes, f.width, " +
 		"f.height, EXISTS (SELECT 1 FROM attachment_blobs b WHERE b.id = f.blob_id AND b.deleted_at IS NOT NULL) " +
-		"AS deleted, CAST(NULL AS TEXT) AS drive_node_id"
+		"AS deleted, CAST(NULL AS TEXT) AS drive_node_id, " + voiceColumns
+	// voiceColumns: a voice note's length and waveform (the uploader's), and what the chat.voice job made of it.
+	voiceColumns = "f.voice_duration_ms, f.voice_waveform, vn.status AS voice_status, " +
+		"vn.transcript AS voice_transcript, vn.language AS voice_language, vn.blob_id AS voice_copy, " +
+		"vn.duration_ms AS voice_measured"
 	fileFrom = "chat_message_files f LEFT JOIN file_previews pv ON pv.source_blob_id = f.blob_id " +
-		"AND pv.kind = CASE WHEN f.mime_type LIKE 'video/%' THEN 'video' ELSE 'document' END"
+		"AND pv.kind = CASE WHEN f.mime_type LIKE 'video/%' THEN 'video' ELSE 'document' END " +
+		"LEFT JOIN chat_voice_notes vn ON vn.source_blob_id = f.blob_id"
 	// A file in Drive is deleted for chat once it is in the trash or deleted forever.
 	driveFileColumns = "f.id, f.workspace_id, f.message_id, f.file_name, f.mime_type, f.size_bytes, " +
 		"CAST(NULL AS BIGINT) AS width, CAST(NULL AS BIGINT) AS height, " +
-		"(n.id IS NULL OR n.trashed_at IS NOT NULL) AS deleted, f.node_id AS drive_node_id"
+		"(n.id IS NULL OR n.trashed_at IS NOT NULL) AS deleted, f.node_id AS drive_node_id, " +
+		"CAST(NULL AS BIGINT) AS voice_duration_ms, CAST(NULL AS TEXT) AS voice_waveform, " +
+		"CAST(NULL AS TEXT) AS voice_status, CAST(NULL AS TEXT) AS voice_transcript, " +
+		"CAST(NULL AS TEXT) AS voice_language, CAST(NULL AS TEXT) AS voice_copy, CAST(NULL AS BIGINT) AS voice_measured"
 	driveFileFrom = "chat_drive_files f LEFT JOIN drive_nodes n ON n.id = f.node_id " +
 		"LEFT JOIN file_previews pv ON pv.drive_blob_id = n.blob_id"
 )
@@ -73,14 +81,17 @@ func scanFile(rows interface{ Scan(...any) error }) (ChatFileRecord, *id.ID, err
 		messageID   *id.ID
 		deleted     db.Flag
 		preview     previews.RowColumns
+		voice       voiceRow
 	)
 	dest := []any{&file.ID, &workspaceID, &messageID, &file.FileName, &file.MimeType, &file.SizeBytes,
 		&file.Width, &file.Height, &deleted, &file.DriveNodeID}
+	dest = append(dest, voice.dest()...)
 	if err := rows.Scan(append(dest, preview.Dest()...)...); err != nil {
 		return file, nil, err
 	}
 	file.URL = chatFileURL(workspaceID, file.ID)
 	file.Deleted = bool(deleted)
+	file.Voice = voice.record(file.URL, file.MimeType)
 	file.Preview = previews.FromRow(preview, file.MimeType, file.FileName, file.URL+"/preview")
 	return file, messageID, nil
 }
@@ -176,9 +187,9 @@ func copyFiles(ctx context.Context, s *Store, q db.Querier, source *MessageRecor
 	// New ids ascend, so `ORDER BY created_at, id` keeps the order of the original.
 	for _, file := range source.Attachments {
 		copy := "INSERT INTO chat_message_files (id, workspace_id, message_id, conversation_id, blob_id, " +
-			"file_name, mime_type, size_bytes, width, height, uploaded_by, created_at) " +
-			"SELECT $1, workspace_id, $2, $3, blob_id, file_name, mime_type, size_bytes, width, height, " +
-			"$4, $5 FROM chat_message_files WHERE id = $6 AND message_id = $7"
+			"file_name, mime_type, size_bytes, width, height, uploaded_by, created_at, voice_duration_ms, " +
+			"voice_waveform) SELECT $1, workspace_id, $2, $3, blob_id, file_name, mime_type, size_bytes, width, " +
+			"height, $4, $5, voice_duration_ms, voice_waveform FROM chat_message_files WHERE id = $6 AND message_id = $7"
 		inDrive := file.DriveNodeID != nil
 		if !inDrive {
 			// A Drive file whose node was deleted forever has no drive_node_id any more, but is still a Drive file.
@@ -231,6 +242,11 @@ func dimension(value *uint32) *int64 {
 // uploader's measure of an image. The caller discards the staged upload when this fails.
 func (s *Store) FinalizeFile(ctx context.Context, workspaceID, actorID id.ID, upload *files.StagedUpload, width,
 	height *uint32) (ChatFileRecord, error) {
+	return s.finalizeFile(ctx, workspaceID, actorID, upload, width, height, nil)
+}
+
+func (s *Store) finalizeFile(ctx context.Context, workspaceID, actorID id.ID, upload *files.StagedUpload, width,
+	height *uint32, voice *VoiceUpload) (ChatFileRecord, error) {
 	if upload.WorkspaceID != workspaceID || upload.OwnerID != actorID {
 		return ChatFileRecord{}, ErrNotFound
 	}
@@ -266,14 +282,25 @@ func (s *Store) FinalizeFile(ctx context.Context, workspaceID, actorID id.ID, up
 	fileID := id.New()
 	size := int64(upload.SizeBytes)
 	w, h := dimension(width), dimension(height)
+	mimeType := upload.DetectedMediaType
+	var voiceDuration *int64
+	var voiceWaveform *string
+	if voice != nil {
+		mimeType, voiceDuration, voiceWaveform = voice.mimeType, &voice.DurationMs, &voice.waveform
+	}
 	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO chat_message_files (id, workspace_id, blob_id, file_name, mime_type, size_bytes, "+
-			"width, height, uploaded_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-		fileID, workspaceID, blob.ID, upload.DisplayName, upload.DetectedMediaType, size, w, h, actorID,
-		now); err != nil {
+			"width, height, uploaded_by, created_at, voice_duration_ms, voice_waveform) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+		fileID, workspaceID, blob.ID, upload.DisplayName, mimeType, size, w, h, actorID, now, voiceDuration,
+		voiceWaveform); err != nil {
 		return ChatFileRecord{}, err
 	}
-	if kind, ok := previews.KindOf(upload.DetectedMediaType, upload.DisplayName); ok {
+	if voice != nil {
+		if err := previews.QueueVoice(ctx, tx, workspaceID, blob.ID, now); err != nil {
+			return ChatFileRecord{}, err
+		}
+	} else if kind, ok := previews.KindOf(upload.DetectedMediaType, upload.DisplayName); ok {
 		if err := previews.QueueIn(ctx, tx, workspaceID, previews.Stored(blob.ID), kind, now); err != nil {
 			return ChatFileRecord{}, err
 		}

@@ -32,6 +32,8 @@ import { MarkdownBlocks } from './Markdown'
 import { BotAvatar, BotBadge } from './BotAvatar'
 import { GithubPullCard } from '../pulls/GithubPullCard'
 import { Emoji } from './EmojiPicker'
+import { VoiceNoteCard } from './VoiceNote'
+import { expoAudio } from '../../hooks/voice-note'
 
 /** What a message row needs from the screen: names, the shown text of a body, and what a tap does. */
 export interface MessageHandlers {
@@ -254,8 +256,10 @@ export function Attachments({ files, hasText }: { files: readonly ChatFileRecord
   const [viewing, setViewing] = useState<ChatFileRecord | null>(null)
   // Inside a message list, an image opens in the list's viewer, which swipes through all of the conversation's images.
   const openInGallery = use(ImageGalleryContext)
+  // a voice note plays in its card; without expo-audio (an older build) it is a file that opens in the system player
+  const voices = expoAudio ? files.filter((file) => file.voice) : []
   const images = files.filter((file) => isImage(file) && !file.deleted)
-  const others = files.filter((file) => !isImage(file) || file.deleted)
+  const others = files.filter((file) => (!isImage(file) || file.deleted) && !voices.includes(file))
   const maxWidth = Math.min(screen - 12 - 30 - 8 - 12, 512)
   const single = images.length === 1 ? images[0] : undefined
   const singleSize = single?.width && single.height ? fit(single.width, single.height, maxWidth, 300) : { width: maxWidth, height: 200 }
@@ -282,6 +286,9 @@ export function Attachments({ files, hasText }: { files: readonly ChatFileRecord
           ))}
         </View>
       ) : null}
+      {voices.map((file) => (
+        <VoiceNoteCard key={file.id} file={file} />
+      ))}
       {others.map((file) => (
         <FileCard key={file.id} file={file} />
       ))}

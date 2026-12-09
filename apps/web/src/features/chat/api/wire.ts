@@ -64,6 +64,18 @@ export function toAttachment(record: ChatFileRecord): Attachment {
     ...(record.width !== null && record.height !== null ? { width: record.width, height: record.height } : {}),
     ...(record.drive_node_id ? { driveNodeId: record.drive_node_id } : {}),
     ...(record.preview ? { preview: record.preview } : {}),
+    ...(record.voice
+      ? {
+          voice: {
+            durationMs: record.voice.duration_ms,
+            waveform: record.voice.waveform,
+            playUrl: record.voice.play_url,
+            playMime: record.voice.play_mime,
+            transcriptStatus: record.voice.transcript_status,
+            transcript: record.voice.transcript,
+          },
+        }
+      : {}),
   }
 }
 

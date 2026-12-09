@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -314,6 +315,8 @@ func (s *Service) readable(ctx context.Context, message *chat.MessageRecord, wor
 	text.WriteString(rest)
 	line := strings.Join(strings.Fields(text.String()), " ")
 	switch {
+	case line == "" && voiceNote(message) != nil: // Fork: voice notes.
+		return VoiceNoteLine(voiceNote(message)), nil
 	case line == "" && len(message.Attachments) > 0:
 		return "Sent a file", nil
 	case line == "" && message.StickerID != nil:
@@ -350,4 +353,25 @@ func chatKind(a chatAudience) (Kind, bool) {
 		return ChannelMessages, true
 	}
 	return "", false
+}
+
+// voiceNote is the first voice note of a message; nil when it has none.
+func voiceNote(message *chat.MessageRecord) *chat.VoiceNoteRecord {
+	for _, file := range message.Attachments {
+		if file.Voice != nil {
+			return file.Voice
+		}
+	}
+	return nil
+}
+
+// VoiceNoteLine is how a notification shows a voice note: "🎤 Voice note (0:42)", and the start of its transcript
+// when it has one.
+func VoiceNoteLine(voice *chat.VoiceNoteRecord) string {
+	seconds := (voice.DurationMs + 500) / 1000
+	line := fmt.Sprintf("🎤 Voice note (%d:%02d)", seconds/60, seconds%60)
+	if voice.Transcript != nil && strings.TrimSpace(*voice.Transcript) != "" {
+		line += ": " + strings.Join(strings.Fields(*voice.Transcript), " ")
+	}
+	return short(line, bodyChars)
 }

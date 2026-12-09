@@ -21,7 +21,14 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"(SELECT s.name FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_name, " +
 	"(SELECT s.color FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_color, " +
 	"(SELECT s.category FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_category, " +
-	"actor_github_login, chat_thread_root_id" // Fork.
+	"actor_github_login, chat_thread_root_id, " + // Fork.
+	// Fork: the voice note of a chat item's message: its length and the start of its transcript.
+	"(SELECT COALESCE(vn.duration_ms, f.voice_duration_ms) FROM chat_message_files f " +
+	"LEFT JOIN chat_voice_notes vn ON vn.source_blob_id = f.blob_id WHERE f.message_id = notifications.chat_message_id " +
+	"AND f.voice_duration_ms IS NOT NULL ORDER BY f.created_at LIMIT 1) AS chat_voice_duration_ms, " +
+	"(SELECT substr(vn.transcript, 1, 160) FROM chat_message_files f JOIN chat_voice_notes vn " +
+	"ON vn.source_blob_id = f.blob_id WHERE f.message_id = notifications.chat_message_id " +
+	"AND f.voice_duration_ms IS NOT NULL ORDER BY f.created_at LIMIT 1) AS chat_voice_transcript"
 
 // reachableDMSQL is the SQL condition that a DM conversation `c` stays readable while no guest in it lost every
 // shared non-DM conversation with the other member.
@@ -158,11 +165,14 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		importID, report, threadRoot                        *string
 		readAt                                              *int64
 		createdAt                                           int64
+		voiceDuration                                       *int64
+		voiceTranscript                                     *string
 	)
 	if err := scan(&idText, &workspaceText, &recipientText, &actorText, &n.Kind, &task, &comment, &page, &thread,
 		&pageComment, &n.PageBlockID, &chat, &msg, &n.ImportSource, &importID, &n.ImportStatus, &n.GithubRepository,
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
-		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot); err != nil {
+		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot, &voiceDuration,
+		&voiceTranscript); err != nil {
 		return NotificationRecord{}, err
 	}
 	var err error
@@ -187,5 +197,8 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 	}
 	n.ReadAt = millis(readAt)
 	n.CreatedAt = timestamp.Millis(createdAt)
+	if voiceDuration != nil {
+		n.ChatVoice = &ChatVoiceSummary{DurationMs: *voiceDuration, Transcript: voiceTranscript}
+	}
 	return n, nil
 }

@@ -58,6 +58,12 @@ test('an upload is one multipart file part, with the image size in the query', a
   expect([part.name, part.type, await part.text()]).toEqual(['a.png', 'image/png', 'png'])
 })
 
+test('a voice note upload names its length and waveform in the query', async () => {
+  const { client, sent } = recording({ id: 'f2', file_name: 'Voice note.m4a' }, 201)
+  await chat.uploadFile(client, 'w1', { part: new File(['m4a'], 'Voice note.m4a', { type: 'audio/mp4' }), voice: { durationMs: 4200.4, waveform: 'AH-A' } })
+  expect(sent[0]!.url).toBe('https://orbit.test/api/v1/workspaces/w1/chat/files?voice_duration_ms=4200&voice_waveform=AH-A')
+})
+
 test('search leaves out empty filters', async () => {
   const { client, sent } = recording({ items: [], cursor: null })
   await chat.search(client, 'w1', { query: 'deploy', conversationId: 'c1' })

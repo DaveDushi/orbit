@@ -6,6 +6,7 @@ package chat
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -84,120 +85,153 @@ func (s *Store) SearchMessages(ctx context.Context, workspaceID, actorID id.ID, 
 		return SearchPage{Items: []SearchHitRecord{}}, nil
 	}
 
-	// Placeholders follow the bind order: workspace, actor, [expression], [conversation], [author], [cursor],
-	// limit.
-	next := 3
-	param := func() string {
-		next++
-		return "$" + strconv.Itoa(next-1)
-	}
-	var sql strings.Builder
-	expressionParam := ""
-	if searchable {
-		expressionParam = param()
-	}
-	switch {
-	case searchable && postgres:
-		sql.WriteString("SELECT m.id, ts_headline('orbit_search', chat_search.body, to_tsquery('orbit_search', " +
-			expressionParam + "), 'HighlightAll=true, StartSel=' || chr(2) || ', StopSel=' || chr(3)) AS marked " +
-			"FROM chat_search JOIN chat_messages m ON m.row_id = chat_search.rowid")
-	case searchable:
-		sql.WriteString("SELECT m.id, highlight(chat_search, 0, char(2), char(3)) AS marked " +
-			"FROM chat_search JOIN chat_messages m ON m.row_id = chat_search.rowid")
-	default:
-		sql.WriteString("SELECT m.id, m.body AS marked FROM chat_messages m")
-	}
-	sql.WriteString(" JOIN chat_conversations c ON c.id = m.conversation_id " +
-		"WHERE c.workspace_id = $1 AND m.kind = 'message' AND m.deleted_at IS NULL " +
-		"AND (" + publicFor("$2") + " OR EXISTS (SELECT 1 FROM chat_members " +
-		"WHERE chat_members.conversation_id = c.id AND chat_members.user_id = $2)) AND " + reachableDm)
-	if searchable {
-		if postgres {
+	// Placeholders follow the bind order: workspace, actor, [expression or transcript words], [conversation],
+	// [author], [cursor], limit. Fork: voice is the query of the voice notes whose transcript has every word.
+	build := func(voice []string) (string, []any) {
+		next := 3
+		param := func() string {
+			next++
+			return "$" + strconv.Itoa(next-1)
+		}
+		var sql strings.Builder
+		args := []any{workspaceID, actorID}
+		expressionParam := ""
+		if searchable && voice == nil {
+			expressionParam = param()
+			args = append(args, expression)
+		}
+		switch {
+		case voice != nil:
+			sql.WriteString("SELECT m.id, '' AS marked FROM chat_messages m")
+		case searchable && postgres:
+			sql.WriteString("SELECT m.id, ts_headline('orbit_search', chat_search.body, to_tsquery('orbit_search', " +
+				expressionParam + "), 'HighlightAll=true, StartSel=' || chr(2) || ', StopSel=' || chr(3)) AS marked " +
+				"FROM chat_search JOIN chat_messages m ON m.row_id = chat_search.rowid")
+		case searchable:
+			sql.WriteString("SELECT m.id, highlight(chat_search, 0, char(2), char(3)) AS marked " +
+				"FROM chat_search JOIN chat_messages m ON m.row_id = chat_search.rowid")
+		default:
+			sql.WriteString("SELECT m.id, m.body AS marked FROM chat_messages m")
+		}
+		sql.WriteString(" JOIN chat_conversations c ON c.id = m.conversation_id " +
+			"WHERE c.workspace_id = $1 AND m.kind = 'message' AND m.deleted_at IS NULL " +
+			"AND (" + publicFor("$2") + " OR EXISTS (SELECT 1 FROM chat_members " +
+			"WHERE chat_members.conversation_id = c.id AND chat_members.user_id = $2)) AND " + reachableDm)
+		switch {
+		case voice != nil:
+			sql.WriteString(" AND EXISTS (SELECT 1 FROM chat_message_files vf JOIN chat_voice_notes vn " +
+				"ON vn.source_blob_id = vf.blob_id WHERE vf.message_id = m.id")
+			for _, word := range voice {
+				sql.WriteString(" AND lower(vn.transcript) LIKE " + param() + " ESCAPE '\\'")
+				args = append(args, "%"+word+"%")
+			}
+			sql.WriteString(")")
+		case searchable && postgres:
 			sql.WriteString(" AND chat_search.search_vector @@ to_tsquery('orbit_search', " + expressionParam + ")")
-		} else {
+		case searchable:
 			sql.WriteString(" AND chat_search MATCH " + expressionParam)
 		}
-	}
-	if input.ConversationID != nil {
-		sql.WriteString(" AND m.conversation_id = " + param())
-	}
-	if input.AuthorID != nil {
-		// A member's integrations are not the member.
-		sql.WriteString(" AND m.author_id = " + param() + " AND m.webhook_id IS NULL")
-	}
-	if input.HasFile {
-		sql.WriteString(" AND EXISTS (SELECT 1 FROM chat_message_files WHERE message_id = m.id)")
-	}
-	if input.MentionsMe { // Fork: the filters of the web app's search.
-		sql.WriteString(" AND (EXISTS (SELECT 1 FROM chat_message_mentions mention " +
-			"WHERE mention.message_id = m.id AND mention.user_id = $2) " +
-			"OR ((m.mention_channel <> 0 OR m.mention_here <> 0) AND EXISTS (SELECT 1 " +
-			"FROM chat_members WHERE chat_members.conversation_id = c.id " +
-			"AND chat_members.user_id = $2)))")
-	}
-	if input.HasLink {
-		// The links the web app turns into anchors (messageText.ts).
-		sql.WriteString(" AND (lower(m.body) LIKE '%http://%' OR lower(m.body) LIKE '%https://%')")
-	}
-	if input.ThreadsOnly {
-		sql.WriteString(" AND m.thread_root_id IS NOT NULL")
-	}
-	if input.AgentSQL != "" {
-		sql.WriteString(" AND " + input.AgentSQL) // Fork: the agent's card (search.rs).
-	}
-	direction, after := "DESC", "<"
-	if input.OldestFirst { // Fork: oldest first.
-		direction, after = "ASC", ">"
-	}
-	if input.Cursor != nil {
-		sql.WriteString(" AND m.id " + after + " " + param())
-	}
-	// row_id grows with the message id, and the index gives its matches in that order.
-	limit := param()
-	if searchable {
-		sql.WriteString(" ORDER BY chat_search.rowid " + direction + " LIMIT " + limit)
-	} else {
-		sql.WriteString(" ORDER BY m.id " + direction + " LIMIT " + limit)
-	}
-	args := []any{workspaceID, actorID}
-	if searchable {
-		args = append(args, expression)
-	}
-	for _, value := range []*id.ID{input.ConversationID, input.AuthorID, input.Cursor} {
-		if value != nil {
-			args = append(args, *value)
+		if input.ConversationID != nil {
+			sql.WriteString(" AND m.conversation_id = " + param())
 		}
-	}
-	args = append(args, int64(searchPageSize+1))
-	rows, err := tx.QueryContext(ctx, sql.String(), args...)
-	if err != nil {
-		return SearchPage{}, err
+		if input.AuthorID != nil {
+			// A member's integrations are not the member.
+			sql.WriteString(" AND m.author_id = " + param() + " AND m.webhook_id IS NULL")
+		}
+		if input.HasFile {
+			sql.WriteString(" AND EXISTS (SELECT 1 FROM chat_message_files WHERE message_id = m.id)")
+		}
+		if input.MentionsMe { // Fork: the filters of the web app's search.
+			sql.WriteString(" AND (EXISTS (SELECT 1 FROM chat_message_mentions mention " +
+				"WHERE mention.message_id = m.id AND mention.user_id = $2) " +
+				"OR ((m.mention_channel <> 0 OR m.mention_here <> 0) AND EXISTS (SELECT 1 " +
+				"FROM chat_members WHERE chat_members.conversation_id = c.id " +
+				"AND chat_members.user_id = $2)))")
+		}
+		if input.HasLink {
+			// The links the web app turns into anchors (messageText.ts).
+			sql.WriteString(" AND (lower(m.body) LIKE '%http://%' OR lower(m.body) LIKE '%https://%')")
+		}
+		if input.ThreadsOnly {
+			sql.WriteString(" AND m.thread_root_id IS NOT NULL")
+		}
+		if input.AgentSQL != "" {
+			sql.WriteString(" AND " + input.AgentSQL) // Fork: the agent's card (search.rs).
+		}
+		direction, after := "DESC", "<"
+		if input.OldestFirst { // Fork: oldest first.
+			direction, after = "ASC", ">"
+		}
+		if input.Cursor != nil {
+			sql.WriteString(" AND m.id " + after + " " + param())
+		}
+		// row_id grows with the message id, and the index gives its matches in that order.
+		limit := param()
+		if searchable && voice == nil {
+			sql.WriteString(" ORDER BY chat_search.rowid " + direction + " LIMIT " + limit)
+		} else {
+			sql.WriteString(" ORDER BY m.id " + direction + " LIMIT " + limit)
+		}
+		for _, value := range []*id.ID{input.ConversationID, input.AuthorID, input.Cursor} {
+			if value != nil {
+				args = append(args, *value)
+			}
+		}
+		return sql.String(), append(args, int64(searchPageSize+1))
 	}
 	type hit struct {
 		id     id.ID
 		ranges [][2]uint32
 	}
 	var hits []hit
-	for rows.Next() {
-		var (
-			h      hit
-			marked string
-		)
-		if err := rows.Scan(&h.id, &marked); err != nil {
-			rows.Close()
-			return SearchPage{}, err
+	collect := func(query string, args []any, marks bool) error {
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
 		}
-		h.ranges = [][2]uint32{}
-		if searchable {
-			h.ranges = splitMarks(marked)
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				h      hit
+				marked string
+			)
+			if err := rows.Scan(&h.id, &marked); err != nil {
+				return err
+			}
+			h.ranges = [][2]uint32{}
+			if marks {
+				h.ranges = splitMarks(marked)
+			}
+			hits = append(hits, h)
 		}
-		hits = append(hits, h)
+		return rows.Err()
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	query, args := build(nil)
+	if err := collect(query, args, searchable); err != nil {
 		return SearchPage{}, err
 	}
-	rows.Close()
+	if words := VoiceSearchWords(input.Query); searchable && len(words) > 0 {
+		// Fork: voice notes whose transcript has the words, merged in message order.
+		query, args := build(words)
+		if err := collect(query, args, false); err != nil {
+			return SearchPage{}, err
+		}
+		seen := map[id.ID]bool{}
+		merged := hits[:0:0]
+		for _, h := range hits {
+			if !seen[h.id] {
+				seen[h.id] = true
+				merged = append(merged, h)
+			}
+		}
+		sort.SliceStable(merged, func(i, j int) bool {
+			if input.OldestFirst {
+				return merged[i].id.String() < merged[j].id.String()
+			}
+			return merged[i].id.String() > merged[j].id.String()
+		})
+		hits = merged
+	}
 	more := len(hits) > searchPageSize
 	hits = hits[:min(len(hits), searchPageSize)]
 
@@ -316,4 +350,22 @@ func splitMarks(marked string) [][2]uint32 {
 		}
 	}
 	return ranges
+}
+
+// VoiceSearchWords is the words of a search query that a voice note's transcript must contain (lower case, LIKE
+// wildcards escaped); none for a query without words.
+func VoiceSearchWords(query string) []string {
+	var words []string
+	for _, field := range strings.Fields(strings.ToLower(query)) {
+		word := strings.Trim(field, "\"*()'^:")
+		if word == "" || word == "and" || word == "or" || word == "not" {
+			continue
+		}
+		word = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(word)
+		words = append(words, word)
+		if len(words) == searchMaxTerms {
+			break
+		}
+	}
+	return words
 }

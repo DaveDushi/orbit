@@ -1,5 +1,6 @@
 import type { NotificationRecord } from './orbit'
 import { pullRoute } from './pull-route'
+import { voiceNoticeLine } from './voice-note'
 
 /** Where a notification leads in the app: the pull request, the chat message in its conversation, the page, the task or the chat reports, as on the web. */
 export function notificationTarget(notification: NotificationRecord): string | null {
@@ -52,13 +53,15 @@ export function notificationCopy(notification: NotificationRecord, pageTitle: st
     if (notification.github_review_state === 'changes_requested') return { title: `${who} requested changes`, body }
     return { title: `${who} commented on your pull request`, body }
   }
+  // a voice note says so, with the start of its transcript once it is ready
+  const voice = notification.chat_voice ? voiceNoticeLine(notification.chat_voice) : null
   switch (notification.kind) {
     case 'chat_mentioned':
-      return { title: `${actor} mentioned you in chat`, body: 'Open the conversation to see the message.' }
+      return { title: `${actor} mentioned you in chat`, body: voice ?? 'Open the conversation to see the message.' }
     case 'chat_message':
       return notification.chat_thread_root_id
-        ? { title: `${actor} replied in a thread`, body: 'Open the thread to see the reply.' }
-        : { title: `${actor} sent you a message`, body: 'Open the conversation to see the message.' }
+        ? { title: `${actor} replied in a thread`, body: voice ?? 'Open the thread to see the reply.' }
+        : { title: `${actor} sent you a message`, body: voice ?? 'Open the conversation to see the message.' }
     case 'chat_reported':
       return { title: `${actor} reported a chat message`, body: 'Open the reports to see the message.' }
     case 'page_mentioned':

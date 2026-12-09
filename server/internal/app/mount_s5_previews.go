@@ -6,6 +6,9 @@ package app
 
 import (
 	"context"
+	"log/slog"
+
+	"github.com/coollabsio/orbit/server/internal/chat"
 
 	"github.com/coollabsio/orbit/server/internal/previews"
 )
@@ -22,6 +25,15 @@ func init() {
 		service := previews.NewService(m.DB, m.Uploads, driveService, settings)
 		if err := m.Job(previews.JobKind(), service.PreviewHandler); err != nil {
 			return err
+		}
+		// Voice notes: their copy and transcript (docs/chat-voice-notes.md).
+		service.WithVoiceDone(chat.NewStore(m.DB).WithUploads(m.Uploads).VoiceReady)
+		if err := m.Job(previews.VoiceJobKind(), service.VoiceHandler); err != nil {
+			return err
+		}
+		if !previews.VoiceSettingsReady(settings) {
+			slog.Info("voice notes get no transcript: whisper.cpp or its model is not installed",
+				"program", settings.Whisper, "model", settings.WhisperModel)
 		}
 		if err := m.Job(previews.BackfillKind(), service.BackfillHandler); err != nil {
 			return err

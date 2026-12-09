@@ -47,6 +47,8 @@ type Service struct {
 	uploads  *files.UploadService
 	buckets  Buckets
 	settings Settings
+	// Fork: voice notes (voice.go).
+	voiceDone func(ctx context.Context, workspaceID, blobID id.ID)
 }
 
 func NewService(database *db.Database, uploads *files.UploadService, buckets Buckets, settings Settings) *Service {

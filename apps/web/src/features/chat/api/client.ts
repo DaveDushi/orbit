@@ -90,6 +90,8 @@ export interface CreatedWebhook {
 export interface UploadOptions {
   onProgress?: (fraction: number) => void
   signal?: AbortSignal
+  /** The file is a voice note of this length, with its waveform (`encodeWaveform`). */
+  voice?: { durationMs: number; waveform: string }
 }
 
 /**

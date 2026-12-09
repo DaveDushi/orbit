@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { blocksToMarkdown } from "../src/blocks.ts";
-import { fileReadText, MAX_RUN_READ_BYTES, READ_CHARS, ReadCapError, readWhole, untrusted, wholeFileResult, wholeReadCalls, withMessageFiles, type FileContent } from "../src/files.ts";
+import { chatFilesText, fileReadText, MAX_RUN_READ_BYTES, READ_CHARS, ReadCapError, readWhole, untrusted, wholeFileResult, wholeReadCalls, withMessageFiles, type FileContent } from "../src/files.ts";
 import { messageLines, orbitExtension, ORBIT_TOOLS } from "../src/tools.ts";
 import { OrbitError, type OrbitClient } from "../src/orbit.ts";
 
@@ -281,4 +281,17 @@ test("only a script may read a whole file, and the run's earlier reads count aga
 	assert.equal(big.isError, true);
 	assert.match((big.output?.[0] as { text: string }).text, /^Stopped: whole-file reads may parse at most 32\.0 MB per run/);
 	assert.ok((doc.readBytes ?? 0) > MAX_RUN_READ_BYTES);
+});
+
+test("a voice note's transcript is the person's words, and a message read with a tool shows it", () => {
+	const note = { id: "f9", file_name: "Voice note.webm", mime_type: "audio/webm", voice_duration_ms: 42_400, transcript: " Donna, send Acme the offer. " };
+	assert.equal(withMessageFiles("", [note]), "[Voice note, 0:42] Donna, send Acme the offer.");
+	const both = withMessageFiles("see below", [note, { id: "f1", file_name: "plan.csv", mime_type: "text/csv" }]);
+	assert.ok(both.startsWith("see below\n\n[Voice note, 0:42] Donna, send Acme the offer.\n\nFiles sent with this message"));
+	assert.doesNotMatch(both, /Voice note\.webm/);
+	assert.match(withMessageFiles("", [{ ...note, transcript: null }]), /no transcript: it could not be transcribed/);
+	assert.equal(
+		chatFilesText([{ id: "f9", file_name: "Voice note.webm", mime_type: "audio/webm", voice: { duration_ms: 61_000, transcript: "Ship it" } }]),
+		'voice note, 1:01 (file_id f9): "Ship it"',
+	);
 });

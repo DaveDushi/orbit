@@ -32,7 +32,7 @@ var shrinking = make(chan struct{}, 2)
 // BlobReferenceCount counts the references to one blob (bind its id twice): task/comment attachments, docs page
 // files, chat files, profile pictures, project icons, custom emoji, stickers, received mail and the files of
 // outgoing mail. The second parameter is used for all of the newer tables. Fork: also old docs page file versions,
-// workspace logos and the files that file previews made (Rust BLOB_REFERENCE_COUNT); without them reconcile deletes
+// workspace logos, voice notes' copies and the files that file previews made (Rust BLOB_REFERENCE_COUNT); without them reconcile deletes
 // those blobs.
 const BlobReferenceCount = "SELECT (SELECT COUNT(*) FROM attachment_references WHERE blob_id = $1) " +
 	"+ (SELECT COUNT(*) FROM page_files WHERE blob_id = $2) " +
@@ -44,6 +44,7 @@ const BlobReferenceCount = "SELECT (SELECT COUNT(*) FROM attachment_references W
 	"+ (SELECT COUNT(*) FROM custom_stickers WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM workspace_logos WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM file_preview_outputs WHERE blob_id = $2) " +
+	"+ (SELECT COUNT(*) FROM chat_voice_notes WHERE blob_id = $2) " + // Fork: voice notes' M4A copies.
 	"+ (SELECT COUNT(*) FROM mail_receipts WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM mail_file_links WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM mail_draft_files WHERE blob_id = $2)"
@@ -52,7 +53,7 @@ const BlobReferenceCount = "SELECT (SELECT COUNT(*) FROM attachment_references W
 var blobReferenceTables = [...]string{
 	"attachment_references", "page_files", "chat_message_files", "user_avatars", "project_icons",
 	"custom_emoji", "custom_stickers", "mail_receipts", "mail_file_links", "mail_draft_files",
-	"page_file_versions", "workspace_logos", "file_preview_outputs", // Fork.
+	"page_file_versions", "workspace_logos", "file_preview_outputs", "chat_voice_notes", // Fork.
 }
 
 // InlineImageTypes are raster image types that are served inline; everything else downloads as an attachment.

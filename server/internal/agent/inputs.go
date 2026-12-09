@@ -439,6 +439,9 @@ type InputFile struct {
 	FileName  string `json:"file_name"`
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`
+	// Fork: a voice note's length and transcript (nil when there is none); VoiceDurationMs is nil for other files.
+	VoiceDurationMs *int64  `json:"voice_duration_ms,omitempty"`
+	Transcript      *string `json:"transcript,omitempty"`
 }
 
 // rawJSON is a stored JSON text as a value; nil (JSON null) when it is absent or does not parse.
@@ -487,7 +490,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"LEFT JOIN agent_wake_runs w ON w.id = i.message_id LEFT JOIN agent_followups wf ON wf.id = w.followup_id "+
 		"LEFT JOIN agent_team_pa tpa ON tpa.workspace_id = i.workspace_id LEFT JOIN users tpu ON tpu.id = tpa.agent_user_id "+
 		"WHERE i.acked_at IS NULL AND (p.kind IS NULL OR p.kind <> 'external' OR i.refused IS NOT NULL) "+
-		"ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()))
+		"AND "+voiceWaitSQL+" ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()),
+		timestamp.Now().Int64()-voiceWaitMillis)
 	if err != nil {
 		return nil, err
 	}
@@ -587,13 +591,14 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 	if len(inputs) == 0 {
 		return inputs, nil
 	}
-	query := db.NewSqlBuilder("SELECT id, message_id, file_name, mime_type, size_bytes FROM chat_message_files " +
-		"WHERE message_id IN (")
+	query := db.NewSqlBuilder("SELECT f.id, f.message_id, f.file_name, f.mime_type, f.size_bytes, " +
+		"COALESCE(vn.duration_ms, f.voice_duration_ms), vn.transcript FROM chat_message_files f " +
+		"LEFT JOIN chat_voice_notes vn ON vn.source_blob_id = f.blob_id WHERE f.message_id IN (")
 	separated := query.Separated(", ")
 	for _, in := range inputs {
 		separated.PushBind(in.MessageID)
 	}
-	query.Push(") ORDER BY created_at, id")
+	query.Push(") ORDER BY f.created_at, f.id")
 	fileRows, err := database.Pool().QueryContext(ctx, query.SQL(), query.Args()...)
 	if err != nil {
 		return nil, err
@@ -604,7 +609,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			file      InputFile
 			messageID string
 		)
-		if err := fileRows.Scan(&file.ID, &messageID, &file.FileName, &file.MimeType, &file.SizeBytes); err != nil {
+		if err := fileRows.Scan(&file.ID, &messageID, &file.FileName, &file.MimeType, &file.SizeBytes,
+			&file.VoiceDurationMs, &file.Transcript); err != nil {
 			return nil, err
 		}
 		for i := range inputs {

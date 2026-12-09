@@ -27,6 +27,9 @@ import { uploadPart } from '../../upload-part'
 import { MentionSuggestions, useMentionField } from '../MentionSuggestions'
 import { EmojiPicker } from './EmojiPicker'
 import { MicButton } from './MicButton'
+import { VoiceNoteBar, VoiceNoteButton } from './VoiceNote'
+import { encodeWaveform, type Recording } from '../../data/voice-note'
+import { useVoiceNoteRecorder } from '../../hooks/voice-note'
 import { ScheduledBar, SendLaterSheet } from './SendLater'
 import { ActionSheet } from './Sheet'
 import { StickerPicker, useStickers } from './StickerPicker'
@@ -201,7 +204,29 @@ export function useComposer(conversationId: string, threadRootId: string | null,
     )
   }
 
+  /** A checked voice note goes as a message of its own (it answers the reply target, like a sticker). */
+  const sendVoiceNote = async (recording: Recording) => {
+    const file = await chat.uploadFile(client, workspaceId, {
+      part: await uploadPart(recording.uri, 'Voice note.m4a'),
+      voice: { durationMs: recording.durationMs, waveform: encodeWaveform(recording.waveform) },
+    })
+    const replyTo = mode.kind === 'new' ? mode.replyTo : null
+    const { result, events } = await chat.send(client, workspaceId, conversationId, {
+      body: '',
+      nonce: newNonce(),
+      threadRootId,
+      replyToId: replyTo?.id ?? null,
+      fileIds: [file.id],
+      alsoInChannel: threadRootId !== null && alsoInChannel,
+      pageContext: pageContext?.(),
+    })
+    if (replyTo) setMode({ kind: 'new', replyTo: null })
+    applyChatEvents(queryClient, workspaceId, events)
+    received(result)
+  }
+
   return {
+    sendVoiceNote,
     sendSticker,
     draft,
     setDraft,
@@ -264,6 +289,24 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
   const [laterOpen, setLaterOpen] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const { draft, setDraft, mode } = state
+  const recorder = useVoiceNoteRecorder()
+  const recording = recorder.state.phase !== 'idle'
+  const sendVoice = () => {
+    if (recorder.state.phase !== 'preview') return
+    const note = recorder.state.recording
+    recorder.dispatch({ type: 'send' })
+    state.sendVoiceNote(note).then(
+      () => recorder.dispatch({ type: 'sent' }),
+      (error) => {
+        recorder.dispatch({ type: 'sendFailed' })
+        showError('The voice note was not sent', error)
+      },
+    )
+  }
+  useEffect(() => {
+    if (recorder.state.phase === 'idle' && recorder.state.tooShort) showError('The voice note was too short', new Error('Record at least one second.'))
+    else if (recorder.state.phase === 'idle' && recorder.state.error === 'unavailable') showError('No voice note', new Error('The microphone could not start. Close other apps that use it, then try again.'))
+  }, [recorder.state])
   const mention = useMentionField({ text: draft, setText: setDraft, ...state.mentions })
   const focused = mention.focused
   const input = useRef<TextInputInstance>(null)
@@ -345,6 +388,8 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
             ))}
           </ScrollView>
         ) : null}
+        {recording ? <VoiceNoteBar recorder={recorder} onSend={sendVoice} /> : null}
+        <View className={recording ? 'hidden' : 'flex'}>
         <MentionSuggestions query={mention.query} suggestions={mention.suggestions} onPick={mention.pick} className="border-b border-border" />
         <PasteField onPaste={onPaste}>
           <TextInput
@@ -370,6 +415,7 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
           <IconButton icon="hashtag" label="Mention a channel or task" size={32} iconSize={20} onPress={() => append('#')} />
           <View className="flex-1" />
           <MicButton text={draft} setText={setDraft} />
+          {draft.trim() === '' && state.files.length === 0 && mode.kind === 'new' ? <VoiceNoteButton onPress={recorder.start} /> : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={mode.kind === 'edit' ? 'Save' : 'Send'}
@@ -388,6 +434,7 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
           >
             <Icon name={mode.kind === 'edit' ? 'check' : 'send'} size={20} color={colors.foreground} />
           </Pressable>
+        </View>
         </View>
       </View>
       {alsoSendTo !== undefined ? (

@@ -20,6 +20,7 @@ import { EgressCard } from './EgressCard'
 import { LinkEmbed } from './LinkEmbed'
 import { McpAppCard } from './McpAppCard'
 import { SignInCard } from './SignInCard'
+import { VoiceNotePlayer } from './VoiceNotePlayer'
 import { MessageBlocks } from './MessageBlocks'
 import { extractLinkUrls, isJumboEmoji, isLongMessage, standaloneLinkUrls } from './messageText'
 import { useChatPeople } from './people'
@@ -169,7 +170,12 @@ export function MessageBody({ message }: { message: Message }) {
       {isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversationId} messageId={message.id} /> : null}
       {question ? <ApprovalCard message={message} question={question} /> : null}
       {signIn ? <SignInCard message={message} card={signIn} /> : null}
-      <Attachments attachments={message.attachments} hasTextContent={text !== ''} previews />
+      {message.attachments.filter((attachment) => attachment.voice).map((attachment) => (
+        <div key={attachment.id} className={text !== '' ? 'mt-2' : 'mt-1'}>
+          <VoiceNotePlayer attachment={attachment} />
+        </div>
+      ))}
+      <Attachments attachments={message.attachments.filter((attachment) => !attachment.voice)} hasTextContent={text !== ''} previews />
       {apps.length > 0 ? null : <LinkCards body={linkBody} />}
       {activity ? <AgentActivity activity={activity} /> : null}
     </div>

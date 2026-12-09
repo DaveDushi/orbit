@@ -863,6 +863,12 @@ turns its routes, navigation and shortcuts off.
 - Stickers belong to the workspace too (Workspace Settings > Stickers, owners and admins; 512 KiB, 100 for
   each workspace). The sticker button of the composer sends one at once as its own message
   (`chat_messages.sticker_id`); a deleted sticker shows "Sticker was deleted".
+- Voice notes (`docs/chat-voice-notes.md`): the "Record a voice note" button beside the mic (empty composer only)
+  records with MediaRecorder (`composer/useVoiceRecorder.ts`, pure logic and the recorder state machine in
+  `lib/voiceNote.ts`; iPhone: expo-audio, `hooks/voice-note.ts`, `data/voice-note.ts`), then a preview (play, record
+  again, send); the message shows `VoiceNotePlayer` (waveform seek, 1×/1.5×/2×, "Show transcript"). The server's
+  `chat.voice` job (`previews/voice.go`) makes an M4A copy of non-AAC notes and a whisper.cpp transcript; agents read
+  the transcript and answer a note that names them.
 - Voice input: the mic beside Send (`composer/MicButton.tsx`, logic in `voiceInput.ts`) uses the Web Speech API
   (`webkitSpeechRecognition`, also in the desktop app's WebView2/WKWebView; the Windows app 0.1.9+ records and transcribes with a local Whisper model, in parts of about 5 s while it records since 0.1.10, see `apps/desktop/README.md`; after `not-allowed` a `getUserMedia` check names the cause and retries once). Tap to start, tap to stop; live words go
   after the field's text and nothing sends by itself; typing, emoji or send end it. The same mic is in the Ask bar (`features/askDonna/AskDonnaBar.tsx`; its panel uses the
