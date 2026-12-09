@@ -22,8 +22,9 @@ WORKDIR /src/apps/web
 ARG ORBIT_BUILD_REVISION
 RUN ORBIT_BUILD_REVISION=${ORBIT_BUILD_REVISION} bun run build
 
-# The Go version of go.mod. The module download is its own layer: it changes only with go.mod and go.sum.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine3.23 AS server
+# The Go version of go.mod, newest patch release (security fixes). 1.27.5 has no Alpine 3.23 image; the
+# binary is static, so the build stage's Alpine does not matter. The module download is its own layer: it changes only with go.mod and go.sum.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24 AS server
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY server/third_party/ server/third_party/
