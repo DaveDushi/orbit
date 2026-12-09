@@ -29,7 +29,8 @@ tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # The console of command-line uses, the "Start with Windows" entry in the registry, the
-# AppUserModelID (toast sender, taskbar group) and the foreground hand-off of a second start.
+# AppUserModelID (toast sender, taskbar group), the foreground hand-off of a second start, and a WebView2 process
+# of an earlier start that still holds the profile (Restart Manager, `stale.rs`).
 # The microphone permission of the server's pages in WebView2 (voice input), the same versions as wry's.
 webview2-com = "0.39"
 windows = "0.62"
@@ -39,7 +40,7 @@ cpal = "0.18"
 whisper-rs = "0.16"
 ureq.workspace = true
 sha2 = "0.10"
-windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Registry", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Registry", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_RestartManager", "Win32_System_Threading"] }
 
 [build-dependencies]
 # Windows: the Orbit icon and version info in Orbit.exe (Explorer, taskbar, Start menu).

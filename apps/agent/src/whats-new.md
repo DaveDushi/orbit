@@ -6,6 +6,10 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-09
+- Fixed: Orbit could freeze and use a lot of memory after you replied in a thread (also in the desktop app). Reload Orbit once to get the fix.
+- Desktop app 0.1.11 for Windows (it updates itself: "Restart to update"): it starts even when an earlier Orbit window got stuck, and a page that stops responding reloads by itself.
+
 ## 2026-12-08
 - Agents can now post in a channel as themselves when you ask ("post the summary in #sales", "introduce yourself in #general"), in the channels where they work. They ask for your yes first, like other changes ("Always allow" → "Post in channels for you"). They never post in your name unless you ask for a message from you.
 - External agents (for example Muse) can now download any Drive file they may read, also videos and PDFs, and save their results, such as a finished video, back into a Drive folder.
@@ -58,9 +62,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - iPhone chat: a message shows up to 3 cards for its links and task keys (an Orbit task or Docs page, or another site's preview), and a typed task key such as GEN-12 opens its task. Only projects you can see get a link or a card.
 - Help on touch screens: on the web, tap the small (i) icon to see its help; in the iPhone app, tap a settings card's underlined title.
 - API and MCP: GET /tasks and list_tasks take view_id to list the tasks of a saved view that you can see, inside the token's projects.
-
-## 2026-11-23
-- Your own AI clients (MCP) and API tokens can do more: task relations, activity, trash and restore, milestones, cycles, labels, bulk changes, saved views, notifications, files up to 1 MiB, doc comments, versions, search and favorites, and due dates. Everything stays inside the projects and permissions you approved.
-- New access level **Manage** for Tasks and Docs (Settings → API tokens, and the consent page of a client): other deletes, project setup, and moving, trashing and locking docs. Tokens and connections you already have do not get it: make a new token or connect again. Deleting a task forever through them now needs **Manage** too, and still an owner or admin (moving it to the trash needs only Write). In the iPhone app, the level comes with its next update.
-- Fix: the buttons on an agent's internet access card work again, also on older cards, and a new **Allow all** button answers every site on the card at once. A plain "yes" typed in the chat also allows the one site that waits.
-- Agent tools: each connected service's tool list (Settings → Agentic → Workspace → Connected services) has a filter box and **Turn all on** / **Turn all off** buttons. With a filter, they change only the tools shown ("Turn on 5 shown"). Also in the iPhone app with its next update.
