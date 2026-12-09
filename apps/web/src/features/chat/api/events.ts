@@ -249,11 +249,15 @@ function messageUpdated(queryClient: QueryClient, workspaceId: string, message: 
  * An event for a query that is loading can be lost: the query has no data to change yet, or the response that
  * comes was read before the event and takes its place. The event is applied once more when the load ends: every
  * event gives the same result when it is applied a second time.
+ *
+ * Only once: applying an event can restart the load it waited for (an invalidation cancels the running fetch, and the
+ * cancel ends the wait at once). Had the second application waited again, it would restart the load again, without
+ * end: the page froze with gigabytes of memory after a reply in a thread (2026-12-09).
  */
 function applyAgainAfterFetch(queryClient: QueryClient, workspaceId: string, event: ChatEvent) {
   const fetching = changedKeys(workspaceId, event).flatMap((queryKey) => queryClient.getQueryCache().findAll({ queryKey, fetchStatus: 'fetching' }))
   if (fetching.length === 0) return
-  const again = () => applyChatEvent(queryClient, workspaceId, event)
+  const again = () => applyEvent(queryClient, workspaceId, event)
   // The events of one load are applied again in the order in which they came.
   void Promise.allSettled(fetching.map((query) => query.promise)).then(again)
 }
@@ -288,6 +292,10 @@ function changedKeys(workspaceId: string, event: ChatEvent): (readonly unknown[]
  */
 export function applyChatEvent(queryClient: QueryClient, workspaceId: string, event: ChatEvent) {
   applyAgainAfterFetch(queryClient, workspaceId, event)
+  applyEvent(queryClient, workspaceId, event)
+}
+
+function applyEvent(queryClient: QueryClient, workspaceId: string, event: ChatEvent) {
   switch (event.type) {
     case 'message.created': {
       messageCreated(queryClient, workspaceId, event.message)
