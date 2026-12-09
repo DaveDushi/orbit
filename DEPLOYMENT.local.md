@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 9, 2026 fast deploy: 5082921, Merge branch 'mcp-client-id-metadata': ORBIT_AGENT_MCP_CLIENT_METADATA_URL (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261209T155749Z-950874`, log `/root/ops/deploy/runs/20261209T155749Z-5082921/deploy.log`. `main` 20211ed → 5082921 (27 files; areas: agent desktop docs mobile server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 25 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:5082921` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 36 ms (expected 0), schema now 20261208133253|163
+Switch: snapshot `01a25b8a-4262-7289-a655-55fdc37e5464` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-5082921.sqlite`; schema 20261208133253|163 → 20261208133253|163; sidecar code swapped (old: `/opt/orbit-agent.before-5082921`); down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261208133253|163, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 124s; 3 image+smoke+sidecar dir 245s; 2+3 wall time (parallel) 245s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 8s; total 278s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 20211ed
+# = stop orbit-agent orbit; install the 20211ed binary and its proxy copy; /opt/orbit-agent.before-5082921 back; start; vm-health.conf.before-5082921 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-20211ed /usr/local/bin/orbit
+# Only for a data problem (work after 16:01 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-5082921.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 9, 2026 fast deploy: 20211ed, Merge branch 'agent-activity-clean-ui': answers show only the answer, clean activity line, Always allow per GraphQL mutation (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261209T145202Z-912285`, log `/root/ops/deploy/runs/20261209T145202Z-20211ed/deploy.log`. `main` c865e58 → 20211ed (30 files; areas: agent docs mobile packages server web).
