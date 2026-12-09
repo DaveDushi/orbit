@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 9, 2026 fast deploy: 57c4bdc, Merge branch 'approval-card-answered-state': wiring test lists chat.AnswerApproval (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261209T184739Z-1002136`, log `/root/ops/deploy/runs/20261209T184739Z-57c4bdc/deploy.log`. `main` 25bddba → 57c4bdc (20 files; areas: docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 9 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:57c4bdc` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 64 ms (expected 0), schema now 20261209181121|164
+Switch: snapshot `01a25c25-2eb6-7b0f-86b4-fc926a919b5b` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-57c4bdc.sqlite`; schema 20261209181121|164 → 20261209181121|164; sidecar code unchanged; down **20s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261209181121|164, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 58s; 3 image+smoke+sidecar dir 208s; 2+3 wall time (parallel) 208s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 22s; 7 smoke 6s; total 239s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 25bddba
+# = stop orbit-agent orbit; install the 25bddba binary and its proxy copy; start; vm-health.conf.before-57c4bdc back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-25bddba /usr/local/bin/orbit
+# Only for a data problem (work after 18:51 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-57c4bdc.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 9, 2026 fast deploy: 25bddba, Merge branch 'channel-pins': pinned bar (web, iPhone), agent pin tools (pin_message, unpin_message, list_pins) (1 migration(s): 20261209181121_agent_pin_tools)
 
 `deploy/fast-deploy.sh`, deploy id `20261209T182738Z-988060`, log `/root/ops/deploy/runs/20261209T182738Z-25bddba/deploy.log`. `main` 5082921 → 25bddba (31 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
