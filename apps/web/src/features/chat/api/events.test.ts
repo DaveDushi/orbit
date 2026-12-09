@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { testMessage } from '../lib/testMessage'
 import { applyChatEvent, type MessagePages, type ThreadPages, updateOutbox } from './events'
 import { chatKeys } from './keys'
@@ -278,6 +278,34 @@ test('thread.changed updates the thread and the followed list; unfollowing remov
   // A thread that is newly followed is not in the list: it has to be fetched.
   applyChatEvent(client, W, { type: 'thread.changed', state: threadState('m9') })
   expect(client.getQueryState(chatKeys.followedThreads(W))?.isInvalidated).toBe(true)
+})
+
+test('an event that restarts the load it waits for is applied again only once (no endless refetch)', async () => {
+  const { client, root } = setup()
+  const key = chatKeys.followedThreads(W)
+  const other = testMessage({ id: 'm0', createdAt: 50 })
+  const cached: FollowedThread[] = [{ root: other, conversationId: 'c1', state: threadState('m0'), lastReply: null }]
+  let loads = 0
+  const observer = new QueryObserver<FollowedThread[]>(client, {
+    queryKey: key,
+    staleTime: Infinity,
+    queryFn: () => {
+      loads += 1
+      // The bug never yields to timers: past 100 loads the list gets the thread, which ends the loop, and the count fails.
+      if (loads > 100) client.setQueryData<FollowedThread[]>(key, [...cached, { root, conversationId: 'c1', state: threadState('m1'), lastReply: null }])
+      return new Promise((resolve) => setTimeout(() => resolve(cached), 20))
+    },
+  })
+  client.setQueryData(key, cached)
+  const unsubscribe = observer.subscribe(() => {})
+  void client.invalidateQueries({ queryKey: key })
+  // The user's first reply follows the thread, and the read cursor moves: two events while the list loads.
+  applyChatEvent(client, W, { type: 'thread.changed', state: threadState('m1') })
+  applyChatEvent(client, W, { type: 'thread.changed', state: threadState('m1', { lastReadReplyId: 'r1' }) })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  unsubscribe()
+  // The first load, one for each event, and one for each event applied again.
+  expect(loads).toBeLessThanOrEqual(5)
 })
 
 test('resync invalidates every chat query of the workspace and nothing else', () => {
