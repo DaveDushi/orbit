@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 9, 2026 fast deploy: 25bddba, Merge branch 'channel-pins': pinned bar (web, iPhone), agent pin tools (pin_message, unpin_message, list_pins) (1 migration(s): 20261209181121_agent_pin_tools)
+
+`deploy/fast-deploy.sh`, deploy id `20261209T182738Z-988060`, log `/root/ops/deploy/runs/20261209T182738Z-25bddba/deploy.log`. `main` 5082921 → 25bddba (31 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 11 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:25bddba` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 38 ms (expected 1), schema now 20261209181121|164
+Switch: snapshot `01a25c13-70ec-70c9-8c14-fef73b395317` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-25bddba.sqlite`; schema 20261208133253|163 → 20261209181121|164; sidecar code swapped (old: `/opt/orbit-agent.before-25bddba`); down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261209181121|164, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 123s; 3 image+smoke+sidecar dir 244s; 2+3 wall time (parallel) 244s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 24s; 7 smoke 6s; total 279s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 5082921
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261209181121_agent_pin_tools.sqlite.sql newest first; install the 5082921 binary and its proxy copy; /opt/orbit-agent.before-25bddba back; start; vm-health.conf.before-25bddba back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-5082921 /usr/local/bin/orbit
+# Only for a data problem (work after 18:31 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-25bddba.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 9, 2026 fast deploy: 5082921, Merge branch 'mcp-client-id-metadata': ORBIT_AGENT_MCP_CLIENT_METADATA_URL (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261209T155749Z-950874`, log `/root/ops/deploy/runs/20261209T155749Z-5082921/deploy.log`. `main` 20211ed → 5082921 (27 files; areas: agent desktop docs mobile server web).
