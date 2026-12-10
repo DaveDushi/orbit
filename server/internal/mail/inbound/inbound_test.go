@@ -79,7 +79,8 @@ func TestCloudflareDeliveryIsReadAfterItsSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDelivery(t, d, "bcc-only@orbit.example")
-	if d.Spf != inbound.SpfFromHeader(mail.SpfHeaderReceivedSpf) {
+	// Fork: Cloudflare's Received-SPF lies below its own Received field, for the reported envelope domain.
+	if d.Spf != inbound.SpfFromHeader(mail.SpfHeaderCloudflare("sender.example")) {
 		t.Fatalf("spf %+v", d.Spf)
 	}
 }

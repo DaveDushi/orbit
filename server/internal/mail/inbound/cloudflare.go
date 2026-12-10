@@ -3,6 +3,7 @@ package inbound
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/mail"
@@ -154,10 +155,18 @@ func CloudflareVerifyAndParse(envelope CloudflareEnvelope, raw, secret []byte, n
 	if decoded, ok := percentDecoded(from); ok {
 		mailFrom = address(&decoded)
 	}
+	// Fork: Cloudflare's Received-SPF lies below its own Received field; it counts only for the envelope sender's
+	// domain that this signed request reports.
+	envelopeDomain := ""
+	if mailFrom != nil {
+		if at := strings.LastIndexByte(*mailFrom, '@'); at >= 0 {
+			envelopeDomain = (*mailFrom)[at+1:]
+		}
+	}
 	return Delivery{
 		Raw:        append([]byte(nil), raw...),
 		MailFrom:   mailFrom,
 		Recipients: []string{*recipient},
-		Spf:        SpfFromHeader(mail.SpfHeaderReceivedSpf),
+		Spf:        SpfFromHeader(mail.SpfHeaderCloudflare(envelopeDomain)),
 	}, nil
 }
