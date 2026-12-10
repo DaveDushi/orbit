@@ -344,6 +344,20 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 10, 2026 fast deploy: c7f4f2f, Merge branch 'mail-notifications': mail notifications (push + inbox item for new mail) (1 migration(s): 20261210191104_mail_notifications)
+
+`deploy/fast-deploy.sh`, deploy id `20261210T193233Z-1272380`, log `/root/ops/deploy/runs/20261210T193233Z-c7f4f2f/deploy.log`. `main` 0bacb6c → c7f4f2f (30 files; areas: docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 6 changed + 23 direct dependents; web tsc ok, mobile tsc ok, agent tests 0. Image `orbit:c7f4f2f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 78 ms (expected 1), schema now 20261210191104|166; rollback files rehearsed: schema equal to the source.
+Switch: snapshot `01a26177-ff42-7e2f-843e-c379d5a49ff7` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-c7f4f2f.sqlite`; schema 20261209183828|165 → 20261210191104|166; sidecar code unchanged; down **18s**.
+Smoke: every check passed except "schema 20261210191104|167", a false alarm: during the run another session merged 2be424929 (migration 20261210190915_mail_my_addresses) into the main checkout, and step 7 counts the migration files of the checkout, not of c7f4f2f (166 files, 166 applied). Production revision c7f4f2f verified by hand; step 8 (this record, push) done by hand. Step times: 1 preconditions 3s; 2 checks 131s; 3 image+smoke+sidecar dir 426s; 5 migration dry run 1s; 6 switch 20s; total 456s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 0bacb6c
+```
+
 ### December 10, 2026 fast deploy: 0bacb6c, Merge branch 'mail-trial-orbit-wellrox': mail sending docs (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261210T185110Z-1249529`, log `/root/ops/deploy/runs/20261210T185110Z-0bacb6c/deploy.log`. `main` 2b46812 → 0bacb6c (3 files; areas: agent docs).
