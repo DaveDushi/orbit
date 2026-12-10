@@ -143,10 +143,20 @@ type ProviderSpf struct {
 type SpfHeader struct {
 	AuthResults bool
 	AuthservID  string
+	// ReceivedBy: the provider's Received field is the topmost one, with this host after "by", and its Received-SPF
+	// lies below it (Cloudflare Email Routing). Fork. EnvelopeDomain is the envelope sender's domain the provider
+	// reported: the Received-SPF must name it.
+	ReceivedBy     string
+	EnvelopeDomain string
 }
 
 // SpfHeaderReceivedSpf is the Received-SPF variant.
 var SpfHeaderReceivedSpf = SpfHeader{}
+
+// SpfHeaderCloudflare is Cloudflare Email Routing's Received-SPF, below its own Received field (fork).
+func SpfHeaderCloudflare(envelopeDomain string) SpfHeader {
+	return SpfHeader{ReceivedBy: "cloudflare-email.net", EnvelopeDomain: envelopeDomain}
+}
 
 // SpfHeaderAuthResults is the Authentication-Results variant for one authserv-id.
 func SpfHeaderAuthResults(authservID string) SpfHeader {

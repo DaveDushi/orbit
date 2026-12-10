@@ -411,6 +411,9 @@ func resultsAfterID(fieldValue []byte) AuthOutcome {
 // (then nothing can be told apart).
 func ProviderSpfOf(raw []byte, header SpfHeader) *ProviderSpf {
 	fields := authHeaderFields(raw)
+	if header.ReceivedBy != "" {
+		return providerBlockSpf(fields, header)
+	}
 	top := -1
 	for i := range fields {
 		if fields[i].named("Received") {
@@ -437,43 +440,83 @@ func ProviderSpfOf(raw []byte, header SpfHeader) *ProviderSpf {
 		return nil
 	}
 	for _, field := range providerFields {
+		if field.named("Received-SPF") {
+			return receivedSpf(field)
+		}
+	}
+	return nil
+}
+
+// receivedSpf is the result and domain of one Received-SPF field (RFC 7208 §9.1); nil when it is empty.
+func receivedSpf(field authField) *ProviderSpf {
+	value := lossyString(field.value)
+	words := fieldsASCII(value)
+	if len(words) == 0 {
+		return nil
+	}
+	result := lowerASCIIString(words[0])
+	// key=value pairs after the comment: envelope-from (else helo) names the domain
+	pair := func(key string) (string, bool) {
+		for _, part := range strings.Split(value, ";") {
+			i := strings.LastIndexByte(strings.TrimSpace(part), '=')
+			if i < 0 {
+				continue
+			}
+			trimmed := strings.TrimSpace(part)
+			names := fieldsASCII(trimmed[:i])
+			if len(names) == 0 || !equalFoldASCII(names[len(names)-1], key) {
+				continue
+			}
+			return strings.Trim(strings.TrimSpace(trimmed[i+1:]), "\""), true
+		}
+		return "", false
+	}
+	domain, found := "", false
+	if sender, ok := pair("envelope-from"); ok {
+		if at := strings.LastIndexByte(sender, '@'); at >= 0 {
+			domain, found = sender[at+1:], true
+		}
+	}
+	if !found {
+		domain, _ = pair("helo")
+	}
+	return &ProviderSpf{Verdict: parseVerdict(result), Domain: lowerASCIIString(strings.TrimRight(domain, "."))}
+}
+
+// providerBlockSpf is SpfHeader.ReceivedBy: the provider puts its own Received field on top (Cloudflare Email
+// Routing: "by cloudflare-email.net") and its other fields right below it, so its block is the fields between the
+// topmost Received and the next one. The first Received-SPF of that block counts, and only when its envelope domain
+// is the envelope sender's (SpfHeader.EnvelopeDomain): a field that came with the message lies below the next
+// Received, or names another domain. Without an envelope domain (a null sender) nothing counts. Nil otherwise.
+func providerBlockSpf(fields []authField, header SpfHeader) *ProviderSpf {
+	if len(fields) == 0 || !fields[0].named("Received") || !equalFoldASCII(receivedBy(fields[0].value), header.ReceivedBy) {
+		return nil
+	}
+	for _, field := range fields[1:] {
+		if field.named("Received") {
+			return nil
+		}
 		if !field.named("Received-SPF") {
 			continue
 		}
-		value := lossyString(field.value)
-		words := fieldsASCII(value)
-		if len(words) == 0 {
+		spf := receivedSpf(field)
+		if spf == nil || header.EnvelopeDomain == "" || !equalFoldASCII(spf.Domain, header.EnvelopeDomain) {
 			return nil
 		}
-		result := lowerASCIIString(words[0])
-		// key=value pairs after the comment: envelope-from (else helo) names the domain
-		pair := func(key string) (string, bool) {
-			for _, part := range strings.Split(value, ";") {
-				i := strings.LastIndexByte(strings.TrimSpace(part), '=')
-				if i < 0 {
-					continue
-				}
-				trimmed := strings.TrimSpace(part)
-				names := fieldsASCII(trimmed[:i])
-				if len(names) == 0 || !equalFoldASCII(names[len(names)-1], key) {
-					continue
-				}
-				return strings.Trim(strings.TrimSpace(trimmed[i+1:]), "\""), true
-			}
-			return "", false
-		}
-		domain, found := "", false
-		if sender, ok := pair("envelope-from"); ok {
-			if at := strings.LastIndexByte(sender, '@'); at >= 0 {
-				domain, found = sender[at+1:], true
-			}
-		}
-		if !found {
-			domain, _ = pair("helo")
-		}
-		return &ProviderSpf{Verdict: parseVerdict(result), Domain: lowerASCIIString(strings.TrimRight(domain, "."))}
+		return spf
 	}
 	return nil
+}
+
+// receivedBy is the host after "by" in a Received field ("from a by cloudflare-email.net (cloudflare) with …").
+func receivedBy(value []byte) string {
+	words := fieldsASCII(lossyString(value))
+	for i := 0; i+1 < len(words); i++ {
+		if equalFoldASCII(words[i], "by") {
+			return strings.TrimSuffix(words[i+1], ";")
+		}
+	}
+	return ""
 }
 
 // fieldsASCII splits at ASCII white space.
