@@ -783,6 +783,26 @@ install -m 755 /usr/local/bin/orbit-358e574 /usr/local/bin/orbit
 # Only for a data problem (work after 17:38 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-b130c05.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
 ```
 
+### December 10, 2026 iPhone build 28: voice notes, pinned bar, cleaner agent answers (TestFlight internal; server unchanged)
+
+Built from `main` at `2c5a1e23` (coordinator Jean a249c63d; user approved 2026-12-10, one day before the 2026-12-11 slot).
+New native module `expo-audio` (~58.0.12) for voice notes, with its config plugin; `NSMicrophoneUsageDescription` (same
+text in the image picker, speech recognition and expo-audio plugins) now names voice notes. No background audio, no new
+entitlement or app group; no prompt in the non-interactive build. Checks: mobile `tsc` clean, `bun test src` 441 pass /
+0 fail, iOS bundle export OK (needs `--clear`: the shared Metro cache held a DOM entry from another worktree). No device
+check on the VM. EAS usage before: 5 of 15 iOS; after: 6 of 15, 0 cost.
+
+Changes since build 27 (`ced8c81a`): voice notes in chat (record, check, send; player and transcript); pinned bar and Unpin
+in the pins list; agent answers show only the answer, cleaner activity/approval cards, an answered approval shows on every
+device; MCP sign-in card in the thread; text boxes grow up to a cap; one push per thread reply and agent answer;
+Settings → Agentic: collapsible Workspace tab with instruction editor, member view of Agents, Code sandbox switch, Team
+PA, heartbeat (on by default, per agent, work days), follow-ups in Routines; doc editor uses the Appearance font.
+
+EAS build `e4d63127-09a4-445e-bf3c-0b76615ea978`, build number 28 (version 1.0.0, ~7 min). Submission
+`afd75153-c018-461d-b1ee-6e22cc860ad2` (~13 min in the queue; eas.json restored, temporary `AuthKey.p8` deleted). ASC
+build `be396b0c-304f-4bbc-a662-d7107cb13171`: `VALID` ~3 min after, internal state `IN_BETA_TESTING`; "What to Test" set.
+Scripts: `/root/ops/iphone-build28/`.
+
 ### December 7, 2026 iPhone build 27: chat tables scroll sideways on iOS, "Open full table" (TestFlight internal; server unchanged)
 
 Built from `main` at `ced8c81a` (merge of `mobile-card-table-scroll`, `d4475a0f`; coordinator Jean a249c63d). Bug (user,
