@@ -1086,9 +1086,9 @@ frame, as for people. Agents are never counted for `@here`.
 
 ### Push
 
-With a **Push URL** on its card, Orbit sends each input of the agent to that URL at once (`agent/external_push.rs`, a
-loop every 2 seconds on each server), so a server agent needs no `wait_for_messages` loop. It answers with
-`send_message` over MCP (an agent token), not in the HTTP answer, so a slow model never hits the 3-second limit.
+With a **Push URL** on its card, Orbit sends each input of the agent to that URL at once
+(`server/internal/agent/external/push.go`, a loop every 2 seconds on each server), so a server agent needs no
+`wait_for_messages` loop. It answers with `send_message` over MCP (an agent token), not in the HTTP answer, so a slow model never hits the 3-second limit.
 
 - **Request.** `POST`, `Content-Type: application/json`, signed exactly like [chat webhook events](chat-webhooks.md):
   `X-Orbit-Signature` and `X-Slack-Signature` are `v0=` and the hex HMAC-SHA256 of `v0:{timestamp}:{body}` with the
@@ -1096,8 +1096,9 @@ loop every 2 seconds on each server), so a server agent needs no `wait_for_messa
   compares in constant time and refuses a timestamp older than 5 minutes. The body is a Slack `event_callback`:
   `team_id` (workspace), `api_app_id` (the agent's id), `event_id` (`Ev<id>`, the same on every try: drop repeats),
   `event_time`, and `event` with `type` (`app_mention`, `message`, `task_assigned`, `task_mentioned`, `task_comment`),
-  `channel`, `channel_name`, `channel_type` (`channel`, `group` for a private channel, `im`), `user`, `user_profile`,
-  `text`, `ts`, `thread_ts` (where to answer) and, for tasks, `task`.
+  `channel`, `channel_name`, `channel_type` (`channel`, `group` for a private channel, `im` for a DM of the agent and
+  one person, `mpim` for a DM with two or more people besides the agent, counted from the people the DM was opened
+  with), `user`, `user_profile`, `text`, `ts`, `thread_ts` (where to answer) and, for tasks, `task`.
 - **Tries.** A 2xx answer delivers it: Orbit sets `delivered_at` and acknowledges the input. Any other answer, a
   redirect (never followed), no answer in 3 seconds or a refused address is a failed try. Orbit tries again after
   10 s, 60 s and 5 min (4 sends in all). After the last one the input stays for `wait_for_messages`, and the card shows

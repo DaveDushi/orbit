@@ -579,8 +579,9 @@ also get its inputs pushed to a **Push URL** instead of calling `wait_for_messag
 
 An event has `event_id` (`Ev<id>`), `type` (`app_mention` in a channel, `message` in a DM or a reply in a thread where
 the agent posted, `task_assigned`,
-`task_mentioned` or `task_comment`), `conversation_id`, `conversation_name`, `conversation_type` (`channel`, `private`
-or `im`), `thread_ts` (where to answer; `null` for the main list of a DM), `author_id`, `author_name`, `text`,
+`task_mentioned` or `task_comment`), `conversation_id`, `conversation_name`, `conversation_type` (`channel`, `private`,
+`im` for a DM of the agent and one person, or `mpim` for a DM with two or more people besides the agent), `thread_ts`
+(where to answer; `null` for the main list of a DM), `author_id`, `author_name`, `text`,
 `created_at`, `delivery_attempts`, `files` (the files sent with the message: `file_id`, `name`, `mime_type`,
 `size_bytes`; `[]` for none and for task events) and, for tasks, `task` (`task_id`, `identifier`, `title`, `cause`;
 read it with `get_task`). Delivery is **at least once**: an event comes back on every call until the agent acknowledges it, so make
