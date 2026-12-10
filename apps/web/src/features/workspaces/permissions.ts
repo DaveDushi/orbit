@@ -37,3 +37,12 @@ export function useIsRoot(): boolean {
 }
 
 export { canIn, canPurgeTask } from '@orbit/api/permissions'
+
+/**
+ * Manages the workspace's mail (domains, mailboxes, providers, labels). Fork: `mail.manage` is not a published
+ * permission (custom roles cannot hold it); the server gives it to owners and admins (`policy.Can`).
+ */
+export function useCanManageMail(): boolean {
+  const role = useContext(WorkspaceContext)?.workspace.role
+  return role === 'owner' || role === 'admin'
+}

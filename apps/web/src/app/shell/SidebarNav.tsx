@@ -4,7 +4,7 @@ import { useBindings } from '@/shortcuts/useCommand'
 import { createContext, Fragment, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link, useLocation, useMatch, useNavigate, useResolvedPath, type LinkProps } from 'react-router'
 import { cva, type VariantProps } from 'class-variance-authority'
-import { Calendar, ChevronDown, CalendarTick, Danger, SecurityUser, Home2 as Home, Layer, Message as MessageSquare, DocumentText as FileText, Search4 as Search, Setting2 as Settings, Star, TaskSquare as SquareCheck, Timer, Folder, Add as Plus, Trash } from 'reicon-react'
+import { Calendar, ChevronDown, CalendarTick, Danger, SecurityUser, Home2 as Home, Layer, Message as MessageSquare, DocumentText as FileText, Search4 as Search, Setting2 as Settings, Sms as Mail, Star, TaskSquare as SquareCheck, Timer, Folder, Add as Plus, Trash } from 'reicon-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -35,6 +35,8 @@ const WORKSPACE_LINKS = [
   { to: '/docs', label: 'Docs', icon: FileText, enabled: true },
   { to: '/drive', label: 'Drive', icon: Folder, enabled: true },
   { to: '/chat', label: 'Chat', icon: MessageSquare, enabled: false },
+  // shown only while Mail is on for the server (Admin → Mail)
+  { to: '/mail', label: 'Mail', icon: Mail, enabled: false },
 ].filter((link) => !(docsHidden && link.to === '/docs'))
 
 // Coolify tile navigation: the row never fills; the icon sits in a 3D tile and the current row shows a pink tile.
@@ -64,11 +66,14 @@ const sidebarNavTileVariants = cva(
   },
 )
 
-/** The 3D icon tile: it lifts on hover, sinks on press, and turns pink on the current row. */
-function SidebarNavTile({ icon: Icon, tone }: { icon: SidebarNavIcon } & VariantProps<typeof sidebarNavTileVariants>) {
+/** A sidebar row's classes, for rows outside this file (Mail's folders). */
+export const sidebarNavItemClass = sidebarNavItemVariants()
+
+/** The 3D icon tile: it lifts on hover, sinks on press, and turns pink on the current row. `children` replaces the icon. */
+export function SidebarNavTile({ icon: Icon, tone, children }: { icon?: SidebarNavIcon; children?: ReactNode } & VariantProps<typeof sidebarNavTileVariants>) {
   return (
     <span data-slot="sidebar-nav-tile" className={sidebarNavTileVariants({ tone })}>
-      <Icon />
+      {Icon ? <Icon /> : children}
     </span>
   )
 }
@@ -506,6 +511,8 @@ export function SidebarNav({
   chatBadge,
   chatUnread,
   chatEnabled: chat = chatEnabled,
+  mailBadge,
+  mailEnabled = false,
   isRoot = false,
   backShowsMenu = false,
   pageListRef,
@@ -518,6 +525,10 @@ export function SidebarNav({
   chatUnread?: boolean
   /** Chat is a link instead of "Coming soon". Defaults to the build's setting. */
   chatEnabled?: boolean
+  /** Unread Inbox threads on the Mail item. */
+  mailBadge?: number
+  /** Mail is on for the server: the Mail link shows (off, it is left out). */
+  mailEnabled?: boolean
   /** The root user (installation administrator) also gets the Admin link. */
   isRoot?: boolean
   /** The mobile drawer: Back shows the main menu without leaving the page. Closing the drawer forgets it. */
@@ -615,7 +626,7 @@ export function SidebarNav({
                 </>
               ) : (
                 <>
-                  {WORKSPACE_LINKS.map((link) => link.enabled || (link.to === '/chat' && chat) ? (
+                  {WORKSPACE_LINKS.filter((link) => link.to !== '/mail' || mailEnabled).map((link) => link.enabled || (link.to === '/chat' && chat) || link.to === '/mail' ? (
                     <Fragment key={link.to}>
                       <SidebarNavItem
                         to={link.to}
@@ -623,7 +634,7 @@ export function SidebarNav({
                         end={link.to === '/'}
                         icon={link.icon}
                         label={link.label}
-                        badge={link.to === '/chat' ? chatBadge : undefined}
+                        badge={link.to === '/chat' ? chatBadge : link.to === '/mail' ? mailBadge : undefined}
                         unread={link.to === '/chat' ? chatUnread : undefined}
                         onClick={onNavigate}
                       />

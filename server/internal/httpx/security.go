@@ -38,9 +38,12 @@ func (p *originPolicy) permits(method, path, query, host string, header http.Hea
 		// Machine-to-machine: the secret in the path is the credential, and no cookie is read.
 		return true
 	}
-	// Fork: the inbound support email hook; the fork has no mail webhooks (upstream's /api/v1/mail/inbound/,
-	// /api/v1/mail/events/).
+	// Fork: the inbound support email hook.
 	if strings.HasPrefix(path, "/api/v1/hooks/chat/") || strings.HasPrefix(path, "/api/v1/hooks/support/") {
+		return true
+	}
+	if strings.HasPrefix(path, "/api/v1/mail/inbound/") || strings.HasPrefix(path, "/api/v1/mail/events/") {
+		// Webhooks from servers (inbound mail, send route events): no Origin, and the handler checks their signature.
 		return true
 	}
 	upgrade := len(header.Values("Upgrade")) > 0

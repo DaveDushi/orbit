@@ -167,12 +167,13 @@ func (h *handlers) webhookURL(provider *mailstore.MailProvider, postmark *mailst
 	if provider.Kind == mailstore.ProviderKindMailgun {
 		path += "/mime"
 	}
+	origin := h.hooksOrigin()
 	if postmark != nil {
-		if scheme, host, ok := strings.Cut(h.PublicOrigin, "://"); ok {
+		if scheme, host, ok := strings.Cut(origin, "://"); ok {
 			return scheme + "://" + postmark.BasicUser + ":" + postmark.BasicPassword + "@" + host + path
 		}
 	}
-	return h.PublicOrigin + path
+	return origin + path
 }
 
 func providerSteps(provider *mailstore.MailProvider) []string {

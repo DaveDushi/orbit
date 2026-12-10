@@ -1,11 +1,12 @@
 import { useContext, type ComponentType } from 'react'
-import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global } from 'reicon-react'
+import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global, Routing, DirectInbox, Tag, SmsTracking, Send2, ShieldCross } from 'reicon-react'
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
 import { useImprovementsEnabled } from '@/features/improvements/api'
 import { guestMayOpen } from '@/app/shell/productNavigation'
 import { useAgentStatus } from '@/features/agent/api'
+import { useMailEnabled } from '@/features/mail/enabled'
 
 /** The API & MCP page: MCP setup, API tokens and connected apps. `/settings/api-tokens` redirects here. */
 export const API_MCP_PATH = '/settings/api'
@@ -23,6 +24,10 @@ export interface SettingsNavItem {
   improvements?: boolean
   /** Hidden when the server says that it does not run the team agent (shown while that answer loads or fails). */
   agent?: boolean
+  /** Shown only while Mail is on for the server. */
+  mail?: boolean
+  /** Shown only to owners and admins, who manage mail (fork: `mail.manage` is not a published permission). */
+  mailManage?: boolean
 }
 
 export interface SettingsNavSection {
@@ -63,6 +68,19 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/settings/emoji', label: 'Emoji', icon: SmileCircle, permission: 'chat.manage' },
           { to: '/settings/stickers', label: 'Stickers', icon: Sticker, permission: 'chat.manage' },
           { to: '/settings/reports', label: 'Reports', icon: Flag, permission: 'chat.manage' },
+        ],
+      },
+      {
+        label: 'Mail',
+        items: [
+          { to: '/settings/mail/domains', label: 'Domains', icon: Global, mailManage: true, mail: true },
+          { to: '/settings/mail/providers', label: 'Providers', icon: Routing, mailManage: true, mail: true },
+          { to: '/settings/mail/mailboxes', label: 'Mailboxes', icon: DirectInbox, mailManage: true, mail: true },
+          { to: '/settings/mail/labels', label: 'Mail labels', icon: Tag, mailManage: true, mail: true },
+          { to: '/settings/mail/sending', label: 'Sending', icon: Send2, mailManage: true, mail: true },
+          { to: '/settings/mail/suppressions', label: 'Suppressions', icon: ShieldCross, mailManage: true, mail: true },
+          { to: '/settings/mail/failed', label: 'Failed messages', icon: SmsTracking, mailManage: true, mail: true },
+          { to: '/settings/mail/me', label: 'Mail preferences', icon: Mail, mail: true },
         ],
       },
       {
@@ -130,6 +148,9 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/admin', label: 'General', icon: Settings, end: true },
           { to: '/admin/users', label: 'Users', icon: Users },
           { to: '/admin/email', label: 'Email', icon: Mail },
+          // the Mail app's server switch and the instance's incoming mail providers
+          { to: '/admin/mail/server', label: 'Mail server', icon: DirectInbox },
+          { to: '/admin/mail/providers', label: 'Mail providers', icon: Routing, mail: true },
           { to: '/admin/limits', label: 'Limits', icon: Chart },
           { to: '/admin/feedback', label: 'Feedback & fixes', icon: LampCharge, improvements: true },
         ],
@@ -214,11 +235,13 @@ export function useSettingsArea(name: SettingsAreaName, profileOnly = false): Se
   const cloud = useBillingEnabled()
   const improvements = useImprovementsEnabled()
   const agentOff = useAgentStatus().data?.enabled === false
+  const mail = useMailEnabled()
+  const mailManager = workspace?.role === 'owner' || workspace?.role === 'admin'
   const area = AREAS[name]
   const sections = area.sections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.agent || !agentOff) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
+      items: section.items.filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.agent || !agentOff) && (!item.mail || mail) && (!item.mailManage || mailManager) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
     }))
     .filter((section) => section.items.length > 0)
   return { ...area, sections }

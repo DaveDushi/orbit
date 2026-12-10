@@ -26,6 +26,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/identity"
+	"github.com/coollabsio/orbit/server/internal/mailstore"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -93,6 +94,8 @@ type Service struct {
 	appLinks *appLinkChecks
 	// drive is the server's Drive (the agent Drive tools); nil: Drive is not available.
 	drive *drive.Service
+	// mail is the server's mail store (the agent mail tools, mail_tools.go); nil: mail is not available.
+	mail *mailstore.Store
 	// skillSources are the GitHub hosts skills install from.
 	skillSources SkillSources
 	// sandboxKeysValue is the broker key's derived keys; nil: agent sandboxes are off.
@@ -111,6 +114,7 @@ type Options struct {
 	Sandbox      bool
 	Uploads      *files.UploadService
 	Drive        *drive.Service
+	Mail         *mailstore.Store
 	SandboxKeys  *SandboxKeys
 }
 
@@ -135,6 +139,7 @@ func New(database *db.Database, options Options) *Service {
 		connectLocks:     &refreshLocks{},
 		appLinks:         &appLinkChecks{},
 		drive:            options.Drive,
+		mail:             options.Mail,
 		skillSources:     SkillSourcesFromEnv(),
 		sandboxKeysValue: options.SandboxKeys,
 	}

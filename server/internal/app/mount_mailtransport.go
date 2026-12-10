@@ -126,7 +126,7 @@ func (t *mailTransport) listenerTLS() *smtp.TlsAcceptorHandle {
 }
 
 func init() {
-	registerUpstreamOnly(func(m *Mount) error { // Fork: off (fork_upstream_only.go).
+	register(func(m *Mount) error { // Fork: on since the mail trial (2026-12-10).
 		t, err := MailTransport(m)
 		if err != nil {
 			return err

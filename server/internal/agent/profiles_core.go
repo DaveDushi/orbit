@@ -70,6 +70,11 @@ var ToolCatalog = []ToolEntry{
 	{"add_database_row", "Docs", true},
 	{"update_database_row", "Docs", true},
 	{"move_to_trash", "Trash", true},
+	// The driver's Orbit Mail, in a DM of two only (mail_tools.go).
+	{"mail_list", "Mail", false},
+	{"mail_search", "Mail", false},
+	{"mail_read", "Mail", false},
+	{"mail_draft", "Mail", true},
 	{"read_messages", "Chat", false},
 	{"search_messages", "Chat", false},
 	{"read_chat_file", "Chat", false},
@@ -208,6 +213,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"use_integration"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "drive") && method == http.MethodPost:
 		return driveRouteTools, true
+	case n == 2 && is(0, "agent-tools") && is(1, "mail") && method == http.MethodPost:
+		return MailTools, true
 	case n == 2 && is(0, "agent-tools") && is(1, "trash") && method == http.MethodPost:
 		return []string{"move_to_trash"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "message") && method == http.MethodPost:

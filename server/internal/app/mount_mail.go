@@ -14,7 +14,7 @@ import (
 // The mail routes (D7a) and the jobs of the mail store: ingest, send sweep, send policy, purge. The store and the
 // transport parts come from D7b's MailTransport, so both mounts share them.
 func init() {
-	registerUpstreamOnly(func(m *Mount) error { // Fork: off (fork_upstream_only.go).
+	register(func(m *Mount) error { // Fork: on since the mail trial (2026-12-10).
 		t, err := MailTransport(m)
 		if err != nil {
 			return err
@@ -31,6 +31,7 @@ func init() {
 				Enabled: m.Config.Mail.Enabled, Mode: m.Config.Mail.Mode, Hostname: t.Hostname,
 			},
 			PublicOrigin:  strings.TrimRight(m.Config.HTTP.PublicOrigin, "/"),
+			HooksOrigin:   m.Config.HTTP.HooksOrigin(),
 			ContentOrigin: contentOrigin,
 			ImageProxy:    t.ImageProxy,
 			Listener:      t.Status,

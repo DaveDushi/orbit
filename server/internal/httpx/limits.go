@@ -46,9 +46,10 @@ func (l Limits) bodyLimit(r *http.Request, path string) int64 {
 	multipart := ok && strings.HasPrefix(strings.ToLower(strings.TrimLeftFunc(contentType, unicode.IsSpace)),
 		"multipart/form-data")
 	// Fork: saving an edited page file sends the whole text as JSON (its route has its own limit), and an
-	// inbound support email is raw MIME with its attachments (its route caps it).
+	// inbound support email or Mail message is raw MIME with its attachments (its route caps it).
 	pageFileSave := r.Method == http.MethodPut && strings.Contains(path, "/files/") && strings.HasSuffix(path, "/content")
-	supportEmail := r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/hooks/support/")
+	supportEmail := r.Method == http.MethodPost && (strings.HasPrefix(path, "/api/v1/hooks/support/") ||
+		strings.HasPrefix(path, "/api/v1/mail/inbound/"))
 	if pageFileSave || supportEmail {
 		return l.MaxBodyBytes
 	}

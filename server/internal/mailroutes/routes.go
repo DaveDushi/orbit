@@ -32,6 +32,9 @@ type State struct {
 	Settings MailSettings
 	// PublicOrigin is the app's public origin (empty: the request's own origin), without a trailing slash.
 	PublicOrigin string
+	// HooksOrigin is the origin in the providers' webhook and event URLs, without a trailing slash; empty:
+	// PublicOrigin. Fork: the public hooks gateway, as the app's origin sits behind a login.
+	HooksOrigin string
 	// ContentOrigin is ORBIT_MAIL_CONTENT_ORIGIN: where mail content is served, when set (no trailing slash).
 	ContentOrigin string
 	// ImageProxy fetches the remote images of the view document (content.go); nil: a default imageproxy.New().

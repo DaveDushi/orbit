@@ -766,7 +766,7 @@ type authOptions struct {
 	EmailEnabled             bool                `json:"email_enabled"`
 	PasskeysEnabled          bool                `json:"passkeys_enabled"`
 	BillingEnabled           bool                `json:"billing_enabled"`
-	MailEnabled              bool                `json:"-"` // Fork: not in the fork's options.
+	MailEnabled              bool                `json:"mail_enabled"`
 	Providers                []instance.Provider `json:"-"` // Fork: not in the fork's options.
 	ProviderRegistrationOpen bool                `json:"-"` // Fork: not in the fork's options.
 	OIDCProvision            bool                `json:"-"` // Fork: not in the fork's options.

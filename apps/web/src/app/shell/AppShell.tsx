@@ -8,6 +8,10 @@ import { useCommand } from '@/shortcuts/useCommand'
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { useWorkspaceEvents } from '@/features/realtime/useWorkspaceEvents'
 import { ChatProvider } from '@/features/chat/api/ChatProvider'
+import { emitMailEvent, resyncMail } from '@/features/mail/api/events'
+import { useMailInboxUnread } from '@/features/mail/api/queries'
+import { useMailEnabled } from '@/features/mail/enabled'
+import { ComposerDock, ComposerDockError } from '@/features/mail/compose/ComposerDock'
 import { useChatBadges } from '@/features/chat/api/queries'
 import { useHasUnreadNotifications } from '@/features/inbox/api'
 import { startPushWorker } from '@/features/realtime/push'
@@ -39,7 +43,7 @@ import { NoWorkspaceShell } from './NoWorkspaceShell'
 import { setOpenPage, useAppSidebarTheme } from '@/lib/customTheme'
 import { MenuSurfaceContext } from '@/components/ui/menuSurface'
 import { useSidebarMenuSurface } from './sidebarMenu'
-import { hostsPageList, SidebarSlotContext } from './sidebarSlot'
+import { drawerHostsPageList, hostsPageList, SidebarSlotContext } from './sidebarSlot'
 import { AskDonnaBar } from '@/features/askDonna/AskDonnaBar'
 import { useAskDonna } from '@/features/askDonna/useAskDonna'
 import { AskDonnaContext } from '@/features/askDonna/askDonnaContext'
@@ -66,7 +70,8 @@ function WorkspaceShell() {
   const { overrides } = useShortcutBindings()
   return (
     <ShortcutProvider overrides={overrides}>
-      <ChatProvider enabled={chatEnabled}>
+      {/* mail shares the live socket: app/ wires its handlers, so chat does not import mail */}
+      <ChatProvider enabled={chatEnabled} onMailEvent={emitMailEvent} onResync={resyncMail}>
         <Shell />
       </ChatProvider>
     </ShortcutProvider>
@@ -78,10 +83,12 @@ function Shell() {
   const guest = useIsGuest()
   const live = useWorkspaceEvents(workspace.id)
   const { total: chatBadge, unread: chatUnread } = useChatBadges()
-  // The tab icon gets a dot while chat or the Inbox has something unread. A guest has only chat.
+  const mailEnabled = useMailEnabled()
+  const mailBadge = useMailInboxUnread()
+  // The tab icon gets a dot while chat, mail or the Inbox has something unread. A guest has only chat.
   const inboxUnread = useHasUnreadNotifications(workspace.id, !guest).data === true
   const isRoot = useIsInstallationAdmin()
-  useUnreadFavicon(chatBadge + (inboxUnread ? 1 : 0))
+  useUnreadFavicon(chatBadge + mailBadge + (inboxUnread ? 1 : 0))
   // Signed in: the worker that shows notifications may run. This asks for no permission.
   useEffect(() => startPushWorker(), [])
   // The rich text editor (tasks, comments, docs, the new task dialog) is ready before its first use. A guest
@@ -108,6 +115,9 @@ function Shell() {
   const [sidebarWidth, setSidebarWidth] = usePageListWidth()
   const [resizing, setResizing] = useState(false)
   const [pageListSlot, setPageListSlot] = useState<HTMLElement | null>(null)
+  // on a phone the drawer holds the mail folders; the slot exists only while the drawer is open
+  const drawerHostsList = !desktop && drawerHostsPageList(pathname)
+  const [drawerListSlot, setDrawerListSlot] = useState<HTMLElement | null>(null)
   // Account settings → Appearance → Custom colours the sidebar too, not only chat
   const sidebarTheme = useAppSidebarTheme()
   // Appearance → Per app colours docs, chat and tasks each in their own way; before paint, so no page shows wrong colours
@@ -169,7 +179,7 @@ function Shell() {
   return (
     <ProfilePopoverProvider>
     <NewTaskProvider>
-    <SidebarSlotContext value={hostsList ? pageListSlot : null}>
+    <SidebarSlotContext value={hostsList ? pageListSlot : drawerHostsList ? drawerListSlot : null}>
     {/* Floating navigation (Account settings → Appearance, desktop): framed panels on a dotted backdrop */}
     <div className="flex h-[var(--app-height,100svh)] w-full overflow-hidden bg-background pt-[env(safe-area-inset-top,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] min-[900px]:floating:gap-2 min-[900px]:floating:p-2">
       <aside
@@ -195,7 +205,7 @@ function Shell() {
             {/* a guest has no Activity page */}
             {guest ? null : <ActivityBell unread={inboxUnread} />}
           </div>
-          <SidebarNav collapsed={sidebarCollapsed} chatBadge={chatBadge} chatUnread={chatUnread} isRoot={isRoot} pageListRef={hostsList ? setPageListSlot : undefined} />
+          <SidebarNav collapsed={sidebarCollapsed} chatBadge={chatBadge} chatUnread={chatUnread} mailBadge={mailBadge} mailEnabled={mailEnabled} isRoot={isRoot} pageListRef={hostsList ? setPageListSlot : undefined} />
           <div
             className={cn(
               'flex shrink-0 items-center justify-between gap-1 py-2',
@@ -252,18 +262,24 @@ function Shell() {
           style={sidebarTheme.style}
         >
           <MenuSurfaceContext value={menuSurface}>
-            <SidebarNav backShowsMenu onNavigate={() => setDrawerOpen(false)} chatBadge={chatBadge} chatUnread={chatUnread} isRoot={isRoot} />
+            <SidebarNav backShowsMenu onNavigate={() => setDrawerOpen(false)} pageListRef={drawerHostsList ? setDrawerListSlot : undefined} chatBadge={chatBadge} chatUnread={chatUnread} mailBadge={mailBadge} mailEnabled={mailEnabled} isRoot={isRoot} />
           </MenuSurfaceContext>
         </SideSheetContent>
       </SideSheet>
 
       {/* a guest has nothing the palette searches (tasks, docs) */}
       {paletteOpen && !guest ? <CommandPalette onClose={() => setPaletteOpen(false)} /> : null}
-      {helpOpen ? <ShortcutHelpDialog onClose={() => setHelpOpen(false)} /> : null}
+      {helpOpen ? <ShortcutHelpDialog onClose={() => setHelpOpen(false)} mailEnabled={mailEnabled} /> : null}
       <NavigationCommands />
       {/* a pull request opens over any page (`?pr=owner/repo/n`) */}
       {!guest ? <PullOverlay /> : null}
       <SequenceHint />
+      {/* the floating mail composers stay open on every page (Mail on; a guest has no mailbox) */}
+      {mailEnabled && !guest ? (
+        <ErrorBoundary resetKey={workspace.id} fallback={<ComposerDockError />}>
+          <ComposerDock key={workspace.id} />
+        </ErrorBoundary>
+      ) : null}
     </div>
     </SidebarSlotContext>
     </NewTaskProvider>

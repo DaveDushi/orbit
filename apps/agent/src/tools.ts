@@ -17,6 +17,7 @@ import { sandboxTools } from "./agent-sandbox.ts";
 import { blocksToMarkdown, markdownToBlocks, type Block } from "./blocks.ts";
 import { compactionHook, type CompactWith } from "./compaction.ts";
 import { driveTools } from "./drive.ts";
+import { mailTools } from "./mail.ts";
 import { CODE_TOOLS, CODEMODE_SECTIONS, CODEMODE_TOOL, MAX_SCRIPT_REPAIRS, REPAIR_SCRIPT_TOOL, RUN_SCRIPT_TOOL } from "./codemode.ts";
 import { ThreadDoc, type RunCall, type ThreadState } from "./docs.ts";
 import { FIND_TOOLS, FIND_TOOLS_TOOL, offeredTools } from "./find-tools.ts";
@@ -1294,6 +1295,8 @@ const useIntegration = integrationTool(asDriver, () => deps().orbit, untrusted);
 const driveImageToShopify = shopifyImageTool(asDriver, () => deps().orbit, untrusted);
 const DRIVE_TOOLS = driveTools(asDriver, () => deps().orbit, () => deps().sandbox);
 const moveToTrash = trashTool(asDriver, () => deps().orbit);
+/** The driver's Orbit Mail, only in their DM with the agent (./mail.ts). */
+const MAIL_TOOLS = mailTools(asDriver, () => deps().orbit);
 export const MEDIA_TOOLS = mediaTools(asDriver, () => deps().sandbox);
 /** `sandbox_shell`: only custom agents that have it ticked (Orbit checks it again), never the default agent for now. */
 export const SANDBOX_TOOLS = sandboxTools(asDriver, () => deps().orbit, () => deps().agentSandbox);
@@ -1336,6 +1339,7 @@ export const ORBIT_TOOLS = [
 	addDatabaseRow,
 	updateDatabaseRow,
 	moveToTrash,
+	...MAIL_TOOLS,
 	readMessages,
 	searchMessages,
 	askTeammate,
