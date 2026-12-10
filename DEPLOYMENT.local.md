@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 10, 2026 fast deploy: e9dbfad, Merge branch 'mail-trial-orbit-wellrox': Orbit Mail trial (Cloudflare inbound, web UI, agent mail tools) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261210T110417Z-1158657`, log `/root/ops/deploy/runs/20261210T110417Z-e9dbfad/deploy.log`. `main` 4fea699 → e9dbfad (146 files; areas: agent docs packages server web).
+Checks: go build; go vet + go test (SQLite) on 5 changed (the 47 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:e9dbfad` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 31 ms (expected 0), schema now 20261209183828|165
+Switch: snapshot `01a25fa4-a270-7795-881c-33d9ce241c6e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-e9dbfad.sqlite`; schema 20261209183828|165 → 20261209183828|165; sidecar code swapped (old: `/opt/orbit-agent.before-e9dbfad`); down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261209183828|165, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 150s; 3 image+smoke+sidecar dir 292s; 2+3 wall time (parallel) 292s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 23s; 7 smoke 5s; total 326s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 4fea699
+# = stop orbit-agent orbit; install the 4fea699 binary and its proxy copy; /opt/orbit-agent.before-e9dbfad back; start; vm-health.conf.before-e9dbfad back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-4fea699 /usr/local/bin/orbit
+# Only for a data problem (work after 11:09 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-e9dbfad.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 10, 2026 fast deploy: 4fea699, Merge pull request #1 from DaveDushi/feat/push-mpim: report group DMs as mpim to external agents (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261210T104746Z-1150691`, log `/root/ops/deploy/runs/20261210T104746Z-4fea699/deploy.log`. `main` baf3af3 → 4fea699 (6 files; areas: docs server).
