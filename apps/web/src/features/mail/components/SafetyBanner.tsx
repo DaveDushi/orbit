@@ -1,7 +1,13 @@
-import type { ComponentType, ReactNode } from 'react'
+import { useState, type ComponentType, type ReactNode } from 'react'
+import { toast } from 'sonner'
 import { Danger, DocumentText, ProfileCircle, ShieldCross } from 'reicon-react'
 import type { MailMessageView } from '@orbit/api/generated/types.gen'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { useSetTrustedSender } from '@/features/mail/api/myAddresses'
+import { lookalikeOffer } from '@/features/mail/lookalike'
+import { mailProblem } from '@/features/settings/pages/mail/mailSettingsLib'
+import { MyAddressDialog } from './MyAddressDialog'
 
 const domainOf = (address: string | undefined) => address?.split('@').pop() ?? ''
 
@@ -48,6 +54,7 @@ export function SafetyBanner({ message }: { message: MailMessageView }) {
     banners.push(
       <Banner key="lookalike" kind="lookalike" icon={ProfileCircle} variant="destructive" title="Lookalike name">
         The sender uses the name of {message.lookalike_member}, but {address ?? 'this address'} is not theirs.
+        <LookalikeAction message={message} />
       </Banner>,
     )
   }
@@ -71,4 +78,36 @@ export function SafetyBanner({ message }: { message: MailMessageView }) {
   }
   if (banners.length === 0) return null
   return <div className="mt-3 flex flex-col gap-2">{banners}</div>
+}
+
+/**
+ * "Not a lookalike?": the named member adds the address as one of their own (a code confirms it); anyone else hides
+ * this banner for this sender, for themselves only (Settings → Mail → Mail preferences → Trusted senders undoes it).
+ * The Failed authentication banner never hides.
+ */
+function LookalikeAction({ message }: { message: MailMessageView }) {
+  const offer = lookalikeOffer(message)
+  const trust = useSetTrustedSender()
+  const [adding, setAdding] = useState(false)
+  const address = message.from?.address
+  if (!offer || !address) return null
+  return (
+    <span className="mt-2 flex flex-wrap items-center gap-2">
+      <span>Not a lookalike? This is {offer === 'add' ? 'your' : `${message.lookalike_member}’s`} address.</span>
+      {offer === 'add' ? (
+        <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}>Add as my address</Button>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={trust.isPending}
+          onClick={() => trust.mutate({ address, trusted: true }, { onError: (error) => toast.error(mailProblem(error, 'The warning was not hidden.')) })}
+        >
+          Hide for this sender
+        </Button>
+      )}
+      {adding ? <MyAddressDialog address={address} onClose={() => setAdding(false)} /> : null}
+    </span>
+  )
 }

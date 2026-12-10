@@ -223,6 +223,8 @@ type MailMessageView struct {
 	LoadImagesDefault bool `json:"load_images_default"`
 	// The display name of the member whose name the sender uses with an address that is not theirs.
 	LookalikeMember *string `json:"lookalike_member"`
+	// Fork: the caller is that member (the banner offers "Add as my address").
+	LookalikeSelf bool `json:"lookalike_self"`
 	// Why the message shows as plain text only (parse_failed, limit).
 	Warning *string `json:"warning"`
 	// The files this message sends as links: only for the member who sent it.
@@ -378,23 +380,34 @@ func page(threads []MailThreadSummary, more, sent bool) MailThreadPage {
 
 type workspaceMember struct {
 	membershipID id.ID
+	userID       string
 	displayName  string
 	email        string
 }
 
 // lookalike is the member a display name imitates: name equals a member's display name (trimmed, any case) and
-// address is none of that member's addresses (login email, addresses of the mailboxes they read).
-func lookalike(ctx context.Context, tx *sql.Tx, members []workspaceMember, name, address string) (*string, error) {
+// address is none of that member's addresses (login email, addresses of the mailboxes they read, and fork: their
+// verified other addresses, user_mail_aliases).
+func lookalike(ctx context.Context, tx *sql.Tx, members []workspaceMember, name, address string) (*workspaceMember,
+	error) {
 	wanted := strings.ToLower(strings.TrimSpace(name))
 	if wanted == "" {
 		return nil, nil
 	}
-	var imitated *string
+	var imitated *workspaceMember
 	for _, member := range members {
 		if strings.ToLower(strings.TrimSpace(member.displayName)) != wanted {
 			continue
 		}
 		if asciiEqualFold(member.email, address) {
+			return nil, nil
+		}
+		var alias int64
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_mail_aliases WHERE user_id = $1 AND address = $2 "+
+			"AND verified_at IS NOT NULL", member.userID, mail.ToLowercase(address)).Scan(&alias); err != nil {
+			return nil, err
+		}
+		if alias > 0 {
 			return nil, nil
 		}
 		rows, err := tx.QueryContext(ctx, "SELECT a.local_part, d.name FROM mailbox_members mm "+
@@ -424,8 +437,9 @@ func lookalike(ctx context.Context, tx *sql.Tx, members []workspaceMember, name,
 			return nil, nil
 		}
 		if imitated == nil {
-			trimmed := strings.TrimSpace(member.displayName)
-			imitated = &trimmed
+			found := member
+			found.displayName = strings.TrimSpace(member.displayName)
+			imitated = &found
 		}
 	}
 	return imitated, nil
@@ -686,7 +700,7 @@ func (s *Store) GetThread(ctx context.Context, workspaceID, userID, threadID id.
 	}
 
 	var members []workspaceMember
-	rows, err = tx.QueryContext(ctx, "SELECT ms.id, u.display_name, u.email FROM memberships ms "+
+	rows, err = tx.QueryContext(ctx, "SELECT ms.id, u.id, u.display_name, u.email FROM memberships ms "+
 		"JOIN users u ON u.id = ms.user_id WHERE ms.workspace_id = $1 ORDER BY ms.created_at, ms.id",
 		workspaceID.String())
 	if err != nil {
@@ -695,7 +709,7 @@ func (s *Store) GetThread(ctx context.Context, workspaceID, userID, threadID id.
 	for rows.Next() {
 		var membershipID string
 		var member workspaceMember
-		if err := rows.Scan(&membershipID, &member.displayName, &member.email); err != nil {
+		if err := rows.Scan(&membershipID, &member.userID, &member.displayName, &member.email); err != nil {
 			rows.Close()
 			return MailThreadDetail{}, err
 		}
@@ -728,13 +742,37 @@ func (s *Store) GetThread(ctx context.Context, workspaceID, userID, threadID id.
 	if err != nil {
 		return MailThreadDetail{}, err
 	}
+	// Fork: the senders the caller marked as not a lookalike (only that banner goes away).
+	trusted := map[string]bool{}
+	trustedRows, err := tx.QueryContext(ctx, "SELECT address FROM mail_trusted_senders WHERE membership_id = $1",
+		r.membershipID.String())
+	if err != nil {
+		return MailThreadDetail{}, err
+	}
+	for trustedRows.Next() {
+		var address string
+		if err := trustedRows.Scan(&address); err != nil {
+			trustedRows.Close()
+			return MailThreadDetail{}, err
+		}
+		trusted[address] = true
+	}
+	if err := trustedRows.Close(); err != nil {
+		return MailThreadDetail{}, err
+	}
 	messages := make([]MailMessageView, 0, len(messageRows))
 	for _, row := range messageRows {
 		auth := mailAuthSummaryOf(row.auth)
 		var lookalikeMember *string
-		if row.fromName.Valid && row.fromAddr.Valid {
-			if lookalikeMember, err = lookalike(ctx, tx, members, row.fromName.String, row.fromAddr.String); err != nil {
+		lookalikeSelf := false
+		if row.fromName.Valid && row.fromAddr.Valid && !trusted[mail.ToLowercase(row.fromAddr.String)] {
+			imitated, err := lookalike(ctx, tx, members, row.fromName.String, row.fromAddr.String)
+			if err != nil {
 				return MailThreadDetail{}, err
+			}
+			if imitated != nil {
+				lookalikeMember = &imitated.displayName
+				lookalikeSelf = imitated.membershipID == r.membershipID
 			}
 		}
 		message := MailMessageView{
@@ -752,6 +790,7 @@ func (s *Store) GetThread(ctx context.Context, workspaceID, userID, threadID id.
 			Auth:              auth,
 			External:          bool(row.external),
 			LookalikeMember:   lookalikeMember,
+			LookalikeSelf:     lookalikeSelf,
 			Warning:           nullString(row.warning),
 			FileLinks:         fileLinks[row.id],
 		}
