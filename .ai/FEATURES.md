@@ -782,7 +782,11 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
   `agent/mail_tools.go`, POST `…/agent-tools/mail`). They run as the driver, only in a DM of the driver and the agent
   (mail is private; a thread's transcript is shared); `mail_draft` asks the driver (approval rule `orbit:mail_draft`)
   and never sends. Agent sessions are denied the web mail routes (`agent/scope.go`).
-- Not yet: iPhone mail screens, sending (phase 2 needs a paid relay), mail → task.
+- Notifications (since 2026-12-10, `docs/mail-notifications.md`): new mail in a mailbox's Inbox pushes to each reader
+  (web, desktop app, iPhone) and adds a bell item (`mail_received`, one per thread); not for Spam/Trash, the reader's
+  own sends, or bulk mail (List-Unsubscribe / Precedence: item only). Switch "New mail in my mailboxes" (`mail`). The
+  iPhone app opens Home on a tap and leaves mail out of its badge until it has mail screens.
+- Not yet: iPhone mail screens, mail → task.
 
 ## Chat
 

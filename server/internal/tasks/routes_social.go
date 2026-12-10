@@ -71,9 +71,11 @@ type notificationQuery struct {
 	Unread bool `json:"unread" default:""`
 	// Fork: also the chat_message items (DMs, followed threads). An app built before them leaves it out, and would
 	// show them as an unknown kind.
-	ChatMessages bool    `json:"chat_messages" default:""`
-	Cursor       *string `json:"cursor"`
-	Limit        uint64  `json:"limit" default:""`
+	ChatMessages bool `json:"chat_messages" default:""`
+	// Fork: also the mail_received items (new mail). An app without mail screens leaves it out.
+	Mail   bool    `json:"mail" default:""`
+	Cursor *string `json:"cursor"`
+	Limit  uint64  `json:"limit" default:""`
 }
 
 type readAllResponse struct {
@@ -306,7 +308,7 @@ func (h *routes) listNotifications(c *httpx.Ctx) error {
 		return err
 	}
 	limit := pageQuery{Limit: query.Limit}.limit()
-	page, err := h.store.NotificationsWith(c.Context(), workspaceID, actorID, query.Unread, query.ChatMessages,
+	page, err := h.store.NotificationsWith(c.Context(), workspaceID, actorID, query.Unread, query.ChatMessages, query.Mail,
 		query.Cursor, limit)
 	if err != nil {
 		return Problem(err)

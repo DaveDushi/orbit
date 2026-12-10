@@ -72,3 +72,11 @@ test('a chat item with a voice note shows its length and the start of its transc
   expect(voiceNoticeLine({ duration_ms: 1000, transcript: 'x'.repeat(200) })).toHaveLength('🎤 Voice note (0:01): '.length + 120)
   expect(notificationCopy(base).body).toBe('Open the conversation to see the message.')
 })
+
+test('a new mail item names the sender and opens the mail thread', () => {
+  const mail = { ...base, kind: 'mail_received', actor_user_id: null, actor_github_login: 'ann@sender.test', mail_thread_id: 'th1' } as NotificationRecord
+  expect(notificationTarget(mail)).toBe('/mail/t/th1')
+  expect(notificationActor(mail, [])?.name).toBe('ann@sender.test')
+  expect(notificationCopy(mail)).toEqual({ title: 'New email from ann@sender.test', body: 'Open Mail to read it.' })
+  expect(isMention(mail)).toBe(false)
+})

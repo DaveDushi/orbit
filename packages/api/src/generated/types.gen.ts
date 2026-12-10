@@ -4797,6 +4797,10 @@ export type NotificationPrefs = {
      */
     github?: boolean;
     /**
+     * New mail in the Inbox of a mailbox the user reads. Missing in a request from an older app: on.
+     */
+    mail?: boolean;
+    /**
      * Mentions in task comments, pages and page comments.
      */
     mentions: boolean;
@@ -4851,6 +4855,11 @@ export type NotificationRecord = {
      * `github_merged`.
      */
     kind: string;
+    /**
+     * The mail thread of a `mail_received` notification (new mail in a mailbox the user reads);
+     * `actor_github_login` is then the sender's address.
+     */
+    mail_thread_id?: string | null;
     /**
      * The block with the mention of a `page_mentioned` notification (a deep link anchor).
      */
@@ -39444,6 +39453,10 @@ export type ListNotificationsData = {
          * Also the `chat_message` items (direct messages, replies in followed threads).
          */
         chat_messages?: boolean;
+        /**
+         * Also the `mail_received` items (new mail in a mailbox the user reads).
+         */
+        mail?: boolean;
         cursor?: string;
         limit?: number;
     };

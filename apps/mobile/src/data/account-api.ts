@@ -252,6 +252,7 @@ export const NOTIFICATION_CHOICES: readonly { field: keyof NotificationPrefs; la
   { field: 'mentions', label: 'Mentions in comments and pages' },
   { field: 'followed_tasks', label: 'Comments and status changes on tasks I follow' },
   { field: 'github', label: 'GitHub pull requests' },
+  { field: 'mail', label: 'New mail in my mailboxes' },
 ]
 
 // ---- workspace

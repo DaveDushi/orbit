@@ -225,6 +225,9 @@ func (h *handlers) updateMailThread(c *httpx.Ctx) error {
 	if err != nil {
 		return problem(err)
 	}
+	if body.Read != nil && *body.Read { // Fork: the thread's inbox items are read too.
+		h.Mail.ReadMailItems(c.Context(), call.WorkspaceID, call.ActorID, []id.ID{threadID})
+	}
 	return c.OK(summary)
 }
 
@@ -249,6 +252,9 @@ func (h *handlers) updateMailThreads(c *httpx.Ctx) error {
 	items, err := h.Mail.UpdateThreads(c.Context(), call.WorkspaceID, call.ActorID, threadIDs, change)
 	if err != nil {
 		return problem(err)
+	}
+	if body.Read != nil && *body.Read { // Fork: the threads' inbox items are read too.
+		h.Mail.ReadMailItems(c.Context(), call.WorkspaceID, call.ActorID, threadIDs)
 	}
 	return c.OK(mailThreadList{Items: items})
 }

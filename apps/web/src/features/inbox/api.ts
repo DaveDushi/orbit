@@ -25,7 +25,7 @@ export function useNotifications(workspaceId: string, unread = false) {
         const { data } = await listNotifications({
           client: apiClient,
           path: { workspace_id: workspaceId },
-          query: { unread, chat_messages: true, cursor, limit: 100 },
+          query: { unread, chat_messages: true, mail: true, cursor, limit: 100 },
           throwOnError: true,
         })
         return required(data, 'Notifications response was empty.')
@@ -45,7 +45,7 @@ export function useLatestNotifications(workspaceId: string, { unread = false, li
       const { data } = await listNotifications({
         client: apiClient,
         path: { workspace_id: workspaceId },
-        query: { unread, chat_messages: true, limit },
+        query: { unread, chat_messages: true, mail: true, limit },
         throwOnError: true,
       })
       const page = required(data, 'Notifications response was empty.')
@@ -65,7 +65,7 @@ export function useHasUnreadNotifications(workspaceId: string, enabled = true) {
       const { data } = await listNotifications({
         client: apiClient,
         path: { workspace_id: workspaceId },
-        query: { unread: true, chat_messages: true, limit: 1 },
+        query: { unread: true, chat_messages: true, mail: true, limit: 1 },
         throwOnError: true,
       })
       return required(data, 'Notifications response was empty.').items.length > 0
@@ -128,13 +128,14 @@ export function notificationPull(notification: NotificationRecord): PullRef | nu
   return owner && repo && notification.github_pull_number ? { owner, repo, number: notification.github_pull_number } : null
 }
 
-/** Where a notification leads: the task, the page with the comment thread open, the page at the mention, the chat message (in its thread), the chat reports, or the pull request. */
+/** Where a notification leads: the task, the page with the comment thread open, the page at the mention, the chat message (in its thread), the mail thread, the chat reports, or the pull request. */
 export function notificationTarget(notification: NotificationRecord): string | null {
   if (notification.kind.startsWith('github_')) {
     const [owner, repo] = (notification.github_repository ?? '').split('/')
     return owner && repo && notification.github_pull_number ? pullPath({ owner, repo, number: notification.github_pull_number }) : null
   }
   if (notification.kind === 'chat_reported') return '/settings/reports'
+  if (notification.kind === 'mail_received' && notification.mail_thread_id) return `/mail/t/${notification.mail_thread_id}`
   if ((notification.kind === 'chat_mentioned' || notification.kind === 'chat_message') && notification.chat_conversation_id) {
     const message = notification.chat_message_id ? `?m=${encodeURIComponent(notification.chat_message_id)}` : ''
     // a reply that shows only in its thread opens the thread at the reply
@@ -202,6 +203,9 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
   }
   if (notification.kind === 'chat_message') {
     return { title: `${actorName ?? 'Someone'} sent you a message`, body: voice ?? 'Open the conversation to see the message.' }
+  }
+  if (notification.kind === 'mail_received') {
+    return { title: `New email from ${notification.actor_github_login ?? 'someone'}`, body: 'Open Mail to read it.' }
   }
   if (notification.kind === 'chat_reported') {
     return { title: `${actorName ?? 'Someone'} reported a chat message`, body: 'Open the reports to see the message.' }

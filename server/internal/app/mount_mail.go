@@ -9,6 +9,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/mailstore"
 	"github.com/coollabsio/orbit/server/internal/platform/jobs"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
+	"github.com/coollabsio/orbit/server/internal/push"
 )
 
 // The mail routes (D7a) and the jobs of the mail store: ingest, send sweep, send policy, purge. The store and the
@@ -40,6 +41,8 @@ func init() {
 			Certificates:  t.Certificates,
 		})
 		mail := t.Mail
+		// Fork: new mail notifies the mailbox's readers (docs/mail-notifications.md).
+		mail.OnDelivered(push.Of(m.DB).MailDelivered)
 		now := func(ctx context.Context) (timestamp.Millis, error) {
 			now, err := mail.DatabaseNow(ctx)
 			if err != nil {

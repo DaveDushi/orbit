@@ -119,7 +119,7 @@ func TestAChatMessageThatNotifiesListsOneInboxItem(t *testing.T) {
 		if err != nil || len(older.Items) != 1 || older.Items[0].Kind != "chat_mentioned" {
 			t.Fatalf("the list without chat_messages: %+v %v", older, err)
 		}
-		newer, err := store.NotificationsWith(ctx, f.ws, ada, false, true, nil, 50)
+		newer, err := store.NotificationsWith(ctx, f.ws, ada, false, true, false, nil, 50)
 		if err != nil || len(newer.Items) != 3 || newer.Items[0].ChatThreadRootID == nil || *newer.Items[0].ChatThreadRootID != root.ID {
 			t.Fatalf("the list with chat_messages: %+v %v", newer, err)
 		}
