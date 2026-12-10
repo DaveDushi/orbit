@@ -73,7 +73,8 @@ var (
 		"JOIN memberships ON memberships.workspace_id = notifications.workspace_id " +
 		"AND memberships.user_id = notifications.recipient_user_id AND memberships.role <> 'guest' " +
 		"WHERE notifications.recipient_user_id = $1 AND notifications.read_at IS NULL " +
-		"AND notifications.kind NOT IN ('chat_mentioned', 'chat_message') " + // Fork: chat_message.
+		// Fork: chat_message; mail_received while the iPhone app has no mail screens.
+		"AND notifications.kind NOT IN ('chat_mentioned', 'chat_message', 'mail_received') " +
 		"AND " + notificationReachableSQL + " AND (notifications.task_id IS NULL OR " +
 		access.UserSeesTaskSQL("notifications.task_id", "notifications.recipient_user_id") + ") AND " +
 		githubNoticeVisibleSQL("notifications")

@@ -92,11 +92,13 @@ const (
 	// Github is the pull request notices: review requested, a review on your pull request, your pull request
 	// merged.
 	Github Kind = "github"
+	// Mail is new mail in the Inbox of a mailbox the user reads (Fork, mail.go).
+	Mail Kind = "mail"
 )
 
 // sound is the sound an open tab plays: mention for what is addressed to the user.
 func (k Kind) sound() string {
-	if k == ThreadReplies || k == ChannelMessages || k == FollowedTasks { // Fork: FollowedTasks.
+	if k == ThreadReplies || k == ChannelMessages || k == FollowedTasks || k == Mail { // Fork: FollowedTasks, Mail.
 		return "message"
 	}
 	return "mention"
@@ -180,6 +182,9 @@ type NotificationPrefs struct {
 	FollowedTasks bool `json:"followed_tasks" default:""`
 	// GitHub pull request notices. Missing in a request from an older app: on (set before decoding).
 	Github bool `json:"github" default:""`
+	// Fork: new mail in the Inbox of a mailbox the user reads. Missing in a request from an older client: on (set
+	// before decoding).
+	Mail bool `json:"mail" default:""`
 }
 
 // SendKind is what a failed send means.
@@ -620,11 +625,12 @@ func (s *Service) UnregisterFcm(ctx context.Context, userID id.ID, rowID string)
 
 func (s *Service) Prefs(ctx context.Context, userID id.ID) (NotificationPrefs, error) {
 	// Fork: followed_tasks.
-	var values [8]int64
+	var values [9]int64
 	err := s.database.Pool().QueryRowContext(ctx,
 		"SELECT direct_messages, chat_mentions, thread_replies, channel_messages, task_assigned, "+
-			"mentions, github, followed_tasks FROM notification_prefs WHERE user_id = $1", userID).
-		Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6], &values[7])
+			"mentions, github, followed_tasks, mail FROM notification_prefs WHERE user_id = $1", userID).
+		Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6], &values[7],
+			&values[8])
 	if errors.Is(err, sql.ErrNoRows) {
 		for i := range values {
 			values[i] = 1
@@ -635,23 +641,23 @@ func (s *Service) Prefs(ctx context.Context, userID id.ID) (NotificationPrefs, e
 	return NotificationPrefs{
 		DirectMessages: values[0] == 1, ChatMentions: values[1] == 1, ThreadReplies: values[2] == 1,
 		ChannelMessages: values[3] == 1, TaskAssigned: values[4] == 1, Mentions: values[5] == 1,
-		Github: values[6] == 1, FollowedTasks: values[7] == 1,
+		Github: values[6] == 1, FollowedTasks: values[7] == 1, Mail: values[8] == 1,
 	}, nil
 }
 
 func (s *Service) SetPrefs(ctx context.Context, userID id.ID, prefs NotificationPrefs, now timestamp.Millis) error {
 	_, err := s.database.Pool().ExecContext(ctx,
 		"INSERT INTO notification_prefs (user_id, direct_messages, chat_mentions, thread_replies, "+
-			"channel_messages, task_assigned, mentions, updated_at, github, followed_tasks) "+
-			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) "+
+			"channel_messages, task_assigned, mentions, updated_at, github, followed_tasks, mail) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) "+
 			"ON CONFLICT (user_id) DO UPDATE SET direct_messages = excluded.direct_messages, "+
 			"chat_mentions = excluded.chat_mentions, thread_replies = excluded.thread_replies, "+
 			"channel_messages = excluded.channel_messages, task_assigned = excluded.task_assigned, "+
 			"mentions = excluded.mentions, updated_at = excluded.updated_at, github = excluded.github, "+
-			"followed_tasks = excluded.followed_tasks", // Fork: followed_tasks.
+			"followed_tasks = excluded.followed_tasks, mail = excluded.mail", // Fork: followed_tasks, mail.
 		userID, flag(prefs.DirectMessages), flag(prefs.ChatMentions), flag(prefs.ThreadReplies),
 		flag(prefs.ChannelMessages), flag(prefs.TaskAssigned), flag(prefs.Mentions), now, flag(prefs.Github),
-		flag(prefs.FollowedTasks))
+		flag(prefs.FollowedTasks), flag(prefs.Mail))
 	return err
 }
 

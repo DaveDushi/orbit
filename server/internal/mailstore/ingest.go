@@ -367,6 +367,9 @@ func (s *Store) Ingest(ctx context.Context, receiptID id.ID, now timestamp.Milli
 			slog.Warn("mail vacation reply", "error", err)
 		}
 	}
+	// Fork: mail notifications, after the commit; a failure there is logged and never fails the ingest.
+	s.notifyDelivered(ctx, Delivered{WorkspaceID: workspaceID, MessageID: messageID, Deliveries: deliveries,
+		Bulk: IsBulk(raw)})
 	return IngestOutcome{Kind: IngestOutcomeIngested, MessageID: messageID, Deliveries: deliveries}, nil
 }
 

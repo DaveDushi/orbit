@@ -294,7 +294,7 @@ func (h *routes) getNotificationPreferences(c *httpx.Ctx) error {
 }
 
 func (h *routes) putNotificationPreferences(c *httpx.Ctx) error {
-	body := NotificationPrefs{Github: true, FollowedTasks: true} // Fork: FollowedTasks.
+	body := NotificationPrefs{Github: true, FollowedTasks: true, Mail: true} // Fork: FollowedTasks, Mail.
 	if err := c.DecodeJSON(&body); err != nil {
 		return err
 	}

@@ -60632,6 +60632,15 @@
             }
           },
           {
+            "name": "mail",
+            "in": "query",
+            "description": "Also the `mail_received` items (new mail in a mailbox the user reads).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -115342,6 +115351,10 @@
             "type": "boolean",
             "description": "GitHub pull request notices. Missing in a request from an older app: on."
           },
+          "mail": {
+            "type": "boolean",
+            "description": "New mail in the Inbox of a mailbox the user reads. Missing in a request from an older app: on."
+          },
           "mentions": {
             "type": "boolean",
             "description": "Mentions in task comments, pages and page comments."
@@ -115444,6 +115457,13 @@
           "kind": {
             "type": "string",
             "description": "`task_assigned`, `comment_mentioned` (task comment), `description_mentioned` (task\ndescription), `task_commented` (a new note on a followed task), `task_status_changed` (a\nfollowed task's new status), `page_comment_mentioned`, `page_mentioned` (an @mention in a\npage body), `chat_mentioned` (a chat message), `chat_reported` (a member reported a chat\nmessage), or a GitHub pull request notice: `github_review_requested`, `github_review`,\n`github_merged`."
+          },
+          "mail_thread_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mail thread of a `mail_received` notification (new mail in a mailbox the user reads);\n`actor_github_login` is then the sender's address."
           },
           "page_block_id": {
             "type": [

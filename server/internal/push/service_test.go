@@ -403,7 +403,7 @@ func TestANoticeGoesToTheActiveTabOrElseToEveryBrowserAndRespectsTheUser(t *test
 			t.Fatalf("put prefs: %d %v", status, body)
 		}
 		_, stored := f.call("GET", "/api/v1/notification-preferences", f.ownerTok, nil)
-		if jsonText(stored) != `{"channel_messages":true,"chat_mentions":true,"direct_messages":false,"followed_tasks":true,"github":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
+		if jsonText(stored) != `{"channel_messages":true,"chat_mentions":true,"direct_messages":false,"followed_tasks":true,"github":true,"mail":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
 			t.Fatalf("stored prefs %v", stored)
 		}
 		notify(DirectMessages)
@@ -438,7 +438,7 @@ func TestNotificationPreferencesRefuseBadBodies(t *testing.T) {
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		f := newFixture(t, database)
 		if _, body := f.call("GET", "/api/v1/notification-preferences", f.ownerTok, nil); jsonText(body) !=
-			`{"channel_messages":true,"chat_mentions":true,"direct_messages":true,"followed_tasks":true,"github":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
+			`{"channel_messages":true,"chat_mentions":true,"direct_messages":true,"followed_tasks":true,"github":true,"mail":true,"mentions":true,"task_assigned":true,"thread_replies":true}` {
 			t.Fatalf("defaults %v", body)
 		}
 		all := map[string]any{"direct_messages": true, "chat_mentions": true, "thread_replies": true,

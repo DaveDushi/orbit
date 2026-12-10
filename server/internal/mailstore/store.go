@@ -31,6 +31,8 @@ type Store struct {
 	// Where file links point ({origin}/mail/f/{token}): the content origin, else the public origin. Empty: a
 	// message with a link file is held (link_origin_missing).
 	linkOrigin string
+	// Fork: told of each message the ingest filed (OnDelivered); nil: nobody.
+	delivered func(ctx context.Context, delivered Delivered)
 }
 
 // NewStore makes the Store.

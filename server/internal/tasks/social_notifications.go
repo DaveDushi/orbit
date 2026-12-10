@@ -21,7 +21,7 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"(SELECT s.name FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_name, " +
 	"(SELECT s.color FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_color, " +
 	"(SELECT s.category FROM tasks t JOIN task_statuses s ON s.id = t.status_id WHERE t.id = notifications.task_id) AS task_status_category, " +
-	"actor_github_login, chat_thread_root_id, " + // Fork.
+	"actor_github_login, chat_thread_root_id, mail_thread_id, " + // Fork.
 	// Fork: the voice note of a chat item's message: its length and the start of its transcript.
 	"(SELECT COALESCE(vn.duration_ms, f.voice_duration_ms) FROM chat_message_files f " +
 	"LEFT JOIN chat_voice_notes vn ON vn.source_blob_id = f.blob_id WHERE f.message_id = notifications.chat_message_id " +
@@ -48,12 +48,13 @@ const reachableDMSQL = "(c.kind <> 'dm' OR NOT EXISTS (SELECT 1 FROM chat_member
 // chat_message items (NotificationsWith).
 func (s *Store) Notifications(ctx context.Context, workspaceID, actorID id.ID, unreadOnly bool, cursorText *string,
 	limit int) (Page[NotificationRecord], error) {
-	return s.NotificationsWith(ctx, workspaceID, actorID, unreadOnly, false, cursorText, limit)
+	return s.NotificationsWith(ctx, workspaceID, actorID, unreadOnly, false, false, cursorText, limit)
 }
 
 // NotificationsWith is Notifications, with the chat_message items (direct messages, followed threads) when
-// chatMessages is set (Fork: only clients that show them ask).
-func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.ID, unreadOnly, chatMessages bool,
+// chatMessages is set, and the mail_received items (new mail) when mail is set (Fork: only clients that show them
+// ask).
+func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.ID, unreadOnly, chatMessages, mail bool,
 	cursorText *string, limit int) (Page[NotificationRecord], error) {
 	actor, err := access.Require(ctx, s.db.Pool(), workspaceID, actorID)
 	if err != nil {
@@ -63,6 +64,9 @@ func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.I
 	fingerprint := fmt.Sprintf("notifications:%s:%t", actorID, unreadOnly)
 	if chatMessages {
 		fingerprint += ":chat"
+	}
+	if mail {
+		fingerprint += ":mail"
 	}
 	createdAt, lastID, after, err := cursorI64Pair(cursorText, fingerprint)
 	if err != nil {
@@ -82,12 +86,20 @@ func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.I
 			"AND chat_members.user_id = notifications.recipient_user_id)) AND ").
 		Push(reachableDMSQL).Push("))").
 		// Task notifications stay hidden once the recipient no longer sees the project.
-		Push(" AND (task_id IS NULL OR ").Push(scope.Task("notifications.task_id")).Push(")")
+		Push(" AND (task_id IS NULL OR ").Push(scope.Task("notifications.task_id")).Push(")").
+		// Fork: mail items stay hidden once the recipient no longer reads the thread's mailbox.
+		Push(" AND (mail_thread_id IS NULL OR EXISTS (SELECT 1 FROM mail_threads mt " +
+			"JOIN mailbox_members mm ON mm.mailbox_id = mt.mailbox_id " +
+			"JOIN memberships ms ON ms.id = mm.membership_id " +
+			"WHERE mt.id = notifications.mail_thread_id AND ms.user_id = notifications.recipient_user_id))")
 	if unreadOnly {
 		query.Push(" AND read_at IS NULL")
 	}
 	if !chatMessages {
 		query.Push(" AND kind <> 'chat_message'")
+	}
+	if !mail {
+		query.Push(" AND kind <> 'mail_received'")
 	}
 	if after {
 		query.Push(" AND (created_at < ").PushBind(createdAt).
@@ -162,7 +174,7 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		idText, workspaceText, recipientText                string
 		actorText                                           *string // Fork: NULL without an Orbit actor.
 		task, comment, page, thread, pageComment, chat, msg *string
-		importID, report, threadRoot                        *string
+		importID, report, threadRoot, mailThread            *string
 		readAt                                              *int64
 		createdAt                                           int64
 		voiceDuration                                       *int64
@@ -171,7 +183,7 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 	if err := scan(&idText, &workspaceText, &recipientText, &actorText, &n.Kind, &task, &comment, &page, &thread,
 		&pageComment, &n.PageBlockID, &chat, &msg, &n.ImportSource, &importID, &n.ImportStatus, &n.GithubRepository,
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
-		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot, &voiceDuration,
+		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot, &mailThread, &voiceDuration,
 		&voiceTranscript); err != nil {
 		return NotificationRecord{}, err
 	}
@@ -190,7 +202,7 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 	}{{task, &n.TaskID}, {comment, &n.CommentID}, {page, &n.PageID}, {thread, &n.PageThreadID},
 		{pageComment, &n.PageCommentID}, {chat, &n.ChatConversationID}, {msg, &n.ChatMessageID},
 		{importID, &n.ImportID}, {report, &n.ChatReportID}, {actorText, &n.ActorUserID},
-		{threadRoot, &n.ChatThreadRootID}} {
+		{threadRoot, &n.ChatThreadRootID}, {mailThread, &n.MailThreadID}} {
 		if *field.dst, err = socialOptionalID(field.text); err != nil {
 			return NotificationRecord{}, err
 		}

@@ -15,6 +15,9 @@ describe('appPathOf', () => {
 
   test('anything else, or no url, opens Home', () => {
     expect(appPathOf('/tasks/1')).toBe('/')
+    // the app has no mail screens yet: a mail push opens Home, in the mail's workspace
+    expect(appPathOf('/mail/t/0193c?workspace=w-9')).toBe('/')
+    expect(workspaceOf('/mail/t/0193c?workspace=w-9')).toBe('w-9')
     expect(appPathOf('https://evil.example/chat/1')).toBe('/')
     expect(appPathOf('/chat/../settings')).toBe('/')
     expect(appPathOf(undefined)).toBe('/')
