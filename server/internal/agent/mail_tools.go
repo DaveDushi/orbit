@@ -273,6 +273,17 @@ func (s *Service) mailDraft(c *httpx.Ctx, driver *Driver, body *driveCallBody, a
 		}
 		return unavailable(err)
 	}
+	if draft.ThreadID == nil {
+		// A new message leaves from the driver's first address (their own mailbox's primary address).
+		addresses, err := s.mail.FromAddresses(ctx, membership, driver.WorkspaceID, nil)
+		if err != nil {
+			return unavailable(err)
+		}
+		if len(addresses) == 0 {
+			return driveAnswer(c, "", nil, "The driver has no mailbox to write from.")
+		}
+		draft.FromAddressID = &addresses[0].AddressID
+	}
 	made, _, err := s.mail.CreateDraft(ctx, membership, driver.WorkspaceID, draft)
 	if err != nil {
 		if text, ok := mailFailure(err); ok {
