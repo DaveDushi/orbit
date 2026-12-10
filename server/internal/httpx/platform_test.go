@@ -147,8 +147,9 @@ func TestOriginPolicy(t *testing.T) {
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Origin", testOrigin + "/"}}, false},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Origin", testOrigin}, {"Origin", testOrigin}}, false},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Origin", "https://evil.example"}}, false},
-		{"POST", "/api/v1/mail/inbound/postshiba/x", nil, false}, // Fork: no mail webhooks
-		{"POST", "/api/v1/hooks/support/m/secret", nil, true},    // Fork: support email hook
+		{"POST", "/api/v1/mail/inbound/cloudflare/x", nil, true}, // mail webhooks: the handler checks the signature
+		{"POST", "/api/v1/mail/events/postmark/x", nil, true},
+		{"POST", "/api/v1/hooks/support/m/secret", nil, true}, // Fork: support email hook
 		{"POST", "/api/v1/hooks/chat/a/b", nil, true},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Authorization", "Bearer secret"}}, true},
 		{"GET", "/api/v1/live", [][2]string{{"Authorization", "bearer secret"}, {"Upgrade", "websocket"}}, true},

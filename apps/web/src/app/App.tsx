@@ -4,6 +4,7 @@ import { ConfirmationModalHost } from '@/components/common/ConfirmationModal'
 import { Toaster } from '@/components/ui/sonner'
 import { NewVersionNotice } from '@/app/NewVersionNotice'
 import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router'
+import { MailGate } from '@/features/mail/MailGate'
 import { MovedTo } from '@/app/MovedTo'
 import { setAppNavigate } from '@/lib/navigateBridge'
 import { chatEnabled } from '@/app/shell/productNavigation'
@@ -52,6 +53,17 @@ const SettingsLayout = lazy(() => loadSettings().then((module) => ({ default: mo
 const AdminAuditPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminAuditPage })))
 const AdminBackupsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminBackupsPage })))
 const AdminEmailPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminEmailPage })))
+const AdminMailPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminMailPage })))
+const AdminMailProvidersPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminMailProvidersPage })))
+const MailDomainsPage = lazy(() => loadSettings().then((module) => ({ default: module.MailDomainsPage })))
+const MailProvidersPage = lazy(() => loadSettings().then((module) => ({ default: module.MailProvidersPage })))
+const MailMailboxesPage = lazy(() => loadSettings().then((module) => ({ default: module.MailMailboxesPage })))
+const MailLabelsPage = lazy(() => loadSettings().then((module) => ({ default: module.MailLabelsPage })))
+const FailedMailPage = lazy(() => loadSettings().then((module) => ({ default: module.FailedMailPage })))
+const MailSendingPage = lazy(() => loadSettings().then((module) => ({ default: module.MailSendingPage })))
+const MailSuppressionsPage = lazy(() => loadSettings().then((module) => ({ default: module.MailSuppressionsPage })))
+const MyMailPage = lazy(() => loadSettings().then((module) => ({ default: module.MyMailPage })))
+const MailPage = lazy(() => import('@/features/mail/pages/MailPage').then((module) => ({ default: module.MailPage })))
 const AdminJobsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminJobsPage })))
 const AdminLimitsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminLimitsPage })))
 const AdminStoragePage = lazy(() => loadSettings().then((module) => ({ default: module.AdminStoragePage })))
@@ -171,6 +183,7 @@ export default function App() {
                 <Route path="docs/import/:importId?" element={<DocsPage view="import" />} />
                 <Route path="docs/:pageId/form/:viewId" element={<DocsPage view="form" />} />
                 <Route path="docs/:pageId?" element={<DocsPage />} />
+                <Route path="mail/*" element={<MailGate fallback="/"><MailPage /></MailGate>} />
                 <Route path="drive" element={<DrivePage />} />
                 <Route path="drive/trash" element={<DrivePage view="trash" />} />
                 <Route path="drive/:folderId" element={<DrivePage />} />
@@ -219,6 +232,11 @@ export default function App() {
                   <Route path="storage" element={<AdminStoragePage />} />
                   <Route path="backups" element={<AdminBackupsPage />} />
                   <Route path="jobs" element={<AdminJobsPage />} />
+                  <Route path="mail">
+                    <Route index element={<Navigate to="server" replace />} />
+                    <Route path="server" element={<AdminMailPage />} />
+                    <Route path="providers" element={<AdminMailProvidersPage />} />
+                  </Route>
                   <Route path="feedback" element={<FeedbackPage />} />
                   <Route path="agent" element={<MovedTo path="/settings/agentic/agents" />} />
                 </Route>
@@ -260,6 +278,17 @@ export default function App() {
                   <Route path="api-tokens" element={<MovedTo path="/settings/api" />} />
                   <Route path="webhooks" element={<WebhooksPage />} />
                   <Route path="file-storage" element={<FileStoragePage />} />
+                  <Route element={<MailGate fallback="/settings" />}>
+                    <Route path="mail" element={<Navigate to="/settings/mail/domains" replace />} />
+                    <Route path="mail/domains" element={<MailDomainsPage />} />
+                    <Route path="mail/providers" element={<MailProvidersPage />} />
+                    <Route path="mail/mailboxes" element={<MailMailboxesPage />} />
+                    <Route path="mail/labels" element={<MailLabelsPage />} />
+                    <Route path="mail/failed" element={<FailedMailPage />} />
+                    <Route path="mail/sending" element={<MailSendingPage />} />
+                    <Route path="mail/suppressions" element={<MailSuppressionsPage />} />
+                    <Route path="mail/me" element={<MyMailPage />} />
+                  </Route>
                   <Route path="apps/*" element={<AppsSettingsPage />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/tasks" replace />} />

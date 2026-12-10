@@ -7,9 +7,10 @@ import { BindingsContext, CommandStore, CommandStoreContext, PendingSequenceCont
 /** Longest pause between the two keys of a sequence. */
 const SEQUENCE_TIMEOUT_MS = 1000
 
-const OPEN_POPUP = '[role="menu"]:not([data-closed]), [role="dialog"]:not([data-closed]), [role="alertdialog"]:not([data-closed])'
+const OPEN_POPUP = '[role="menu"]:not([data-closed]), [role="dialog"]:not([data-closed]):not([hidden]):not([aria-modal="false"]), [role="alertdialog"]:not([data-closed])'
 /** An open menu or dialog owns the keyboard. A list does so only while the focus is in it: a list can be a
- *  lasting part of a page (the page history), and then it must not switch every shortcut off. */
+ *  lasting part of a page (the page history), and then it must not switch every shortcut off. A non-modal dialog
+ *  (a floating mail composer, `aria-modal="false"`) sits beside the page and leaves its keys alone. */
 const listFocused = () => document.activeElement?.closest('[role="listbox"]') != null
 const popupOpen = () => document.querySelector(OPEN_POPUP) !== null || listFocused()
 /** The pull request overlay is a dialog that works like a page: its own keys (and the shortcut help) run while
@@ -79,7 +80,8 @@ function Engine({ store, bindings, onPending }: { store: CommandStore; bindings:
         && !((command.context === 'pull' || command.id === 'help.open') && onlyPullOverlay()))
 
     const run = (event: KeyboardEvent, commands: Command[]) => {
-      const command = commands.find((item) => !blocked(event, item))
+      // a page command that shadows a global one with the same keys goes first
+      const command = commands.find((item) => item.shadows !== undefined && !blocked(event, item)) ?? commands.find((item) => !blocked(event, item))
       if (!command) return
       // a held key runs most commands once, but the key stays ours: the browser must not act on the repeats
       if (event.repeat && !command.repeat) event.preventDefault()

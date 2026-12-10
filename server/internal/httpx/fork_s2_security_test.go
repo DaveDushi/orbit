@@ -138,6 +138,8 @@ func TestForkBodyLimitsTimeoutsAndRateClasses(t *testing.T) {
 		{"PUT", "/api/v1/workspaces/w/pages/p/files/f/content", limits.MaxBodyBytes},
 		{"PUT", "/api/v1/workspaces/w/tasks/t", limits.MaxOtherBodyBytes},
 		{"POST", "/api/v1/hooks/support/m/secret", limits.MaxBodyBytes},
+		{"POST", "/api/v1/mail/inbound/cloudflare/p", limits.MaxBodyBytes},
+		{"POST", "/api/v1/mail/events/cloudflare/r", limits.MaxOtherBodyBytes},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if got := limits.bodyLimit(r, tc.path); got != tc.want {

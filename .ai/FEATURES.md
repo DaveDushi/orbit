@@ -8,7 +8,7 @@ Docs pages persist too (tree, content, trash, search; see Docs below).
 
 Chat persists too (channels, direct messages, threads, files, search; see Chat below).
 
-Home, Profile and webhooks still use isolated frontend seed data. Their routes show a `Mock data` badge in every build. Customer email is the helpdesk in Tasks (Support email below); the mock Mail page is removed and `/mail` redirects to `/tasks`.
+Home, Profile and webhooks still use isolated frontend seed data. Their routes show a `Mock data` badge in every build. Customer email is the helpdesk in Tasks (Support email below). Orbit Mail (upstream's mail client) is on as a trial; see Mail (trial) below.
 
 ## Global shell
 
@@ -757,6 +757,27 @@ Design: `.ai/helpdesk-design.md`.
   `actor_github_login` = the email address; the Inbox and push say "New email from …").
 - Access: tickets follow task access (project visibility; guests never pass). Mailbox routes need `integrations.manage`.
 - Not yet: Donna tools, the iPhone app, IMAP, canned replies, signatures, auto-close, attachments on replies.
+
+## Mail (trial)
+
+Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the fork on 2026-12-10 for a Wellrox trial on
+`orbit.wellrox.com`. The Go mail packages came with the Go port; the fork had them off (`registerUpstreamOnly`).
+
+- On: the web app's mail routes (`/mail`, Settings → Mail, Admin → Mail server / Mail providers), the mail jobs and
+  schedules, the provider webhooks (`/api/v1/mail/inbound/…`, `/api/v1/mail/events/…`: no Origin check, signed per
+  provider, raw MIME may use the large body limit). The Mail link and pages show only while Admin → Mail server is on.
+- Off: the SMTP listener (`ORBIT_MAIL_ENABLED` unset; exe.dev has no port 25), the public API and MCP mail tools
+  (`forkMailOff`; no token can hold `mail:*`), sending (no send route is set: Send says "Cannot send yet", drafts stay).
+- Receiving: the domain's MX is Cloudflare Email Routing; Orbit's Email Worker (shown once when the provider is added)
+  posts each message to Orbit, HMAC-signed, refused after 5 minutes. Unknown addresses bounce at Cloudflare.
+  People keep Microsoft 365 and forward a copy of their mail to their `@orbit.wellrox.com` address.
+- `mail.manage` is not a published permission in the fork: the web shows the managing pages to owners and admins
+  (`useCanManageMail`), as the server's `policy.Can` does.
+- Agents: `mail_list`, `mail_search`, `mail_read`, `mail_draft` (sidecar `apps/agent/src/mail.ts`, server
+  `agent/mail_tools.go`, POST `…/agent-tools/mail`). They run as the driver, only in a DM of the driver and the agent
+  (mail is private; a thread's transcript is shared); `mail_draft` asks the driver (approval rule `orbit:mail_draft`)
+  and never sends. Agent sessions are denied the web mail routes (`agent/scope.go`).
+- Not yet: iPhone mail screens, sending (phase 2 needs a paid relay), mail → task.
 
 ## Chat
 

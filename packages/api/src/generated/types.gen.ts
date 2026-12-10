@@ -338,6 +338,10 @@ export type AuthOptions = {
      * Anyone can create an account with an emailed link.
      */
     registration_open: boolean;
+    /**
+     * Mail is on (Admin → Inbound mail). Off: the mail app and its settings are hidden.
+     */
+    mail_enabled: boolean;
 };
 
 export type AuthProblem = {
@@ -10332,6 +10336,1785 @@ export type ChatVoiceSummary = {
      * The first 160 characters of the transcript; `null` until it is ready.
      */
     transcript: string | null;
+};
+
+export type AddMailSuppressionRequest = {
+    /**
+     * The address that Orbit must not send to.
+     */
+    address: string;
+    /**
+     * Why it is on the list (up to 500 characters).
+     */
+    detail?: string | null;
+};
+
+export type ContactKind = 'member' | 'contact' | 'seen';
+
+export type CreateMailDomainBody = {
+    /**
+     * A domain such as `example.com`; Unicode names are stored as A-labels.
+     */
+    name: string;
+    /**
+     * Receive the domain's mail through this provider (an instance provider or one of the
+     * workspace); `null` or absent: this server's SMTP listener.
+     */
+    provider_id?: string | null;
+};
+
+export type CreateMailDraftBody = {
+    bcc?: Array<string> | null;
+    /**
+     * Sanitized on save.
+     */
+    body_html?: string | null;
+    cc?: Array<string> | null;
+    /**
+     * Must be an address the caller can send as. A reply defaults to the address that received
+     * the message.
+     */
+    from_address_id?: string | null;
+    /**
+     * `new` (needs `from_address_id`), or `reply`, `reply_all`, `forward`, `forward_attached`
+     * (need `thread_id`).
+     */
+    mode: string;
+    /**
+     * The message answered; the newest of the thread when absent.
+     */
+    parent_message_id?: string | null;
+    subject?: string | null;
+    thread_id?: string | null;
+    to?: Array<string> | null;
+};
+
+export type CreateMailLabelBody = {
+    /**
+     * `#rrggbb`.
+     */
+    color: string;
+    /**
+     * 1 to 80 characters, unique in the workspace whatever the case.
+     */
+    name: string;
+};
+
+export type CreateMailProviderBody = {
+    kind: MailProviderKind;
+    name: string;
+    secrets?: null | MailProviderSecretsBody;
+    settings?: null | MailProviderSettings;
+};
+
+export type CreateMailSendRouteBody = {
+    /**
+     * A new UUIDv7 the client made, so that it can show the events URL
+     * (`{events_base_url}/{kind}/{id}`) before the route exists. Empty: the server makes one.
+     */
+    id?: string | null;
+    kind: string;
+    name: string;
+    /**
+     * The kind's secrets by name: `smtp` username and password (both or neither),
+     * `mailgun` api_key and webhook_signing_key, `ses` access_key_id and secret_access_key,
+     * `cloudflare` api_token and event_secret, `postmark` server_token, webhook_user and
+     * webhook_password, `resend` api_key and webhook_secret, `postshiba` smtp_username,
+     * smtp_password and webhook_secret. `direct` has none. The `webhook_secret` of `resend` and
+     * `postshiba` is optional: without it, Orbit refuses the route's events.
+     */
+    secrets?: {
+        [key: string]: string;
+    };
+    settings?: RouteSettings;
+};
+
+export type CreateMailSnippetBody = {
+    /**
+     * Sanitized on save; up to 100,000 bytes.
+     */
+    body_html?: string;
+    /**
+     * 1 to 80 characters.
+     */
+    name: string;
+};
+
+export type CreateMailTestBody = {
+    /**
+     * A verified domain of any workspace.
+     */
+    domain_id: string;
+};
+
+export type CreateMailboxBody = {
+    /**
+     * The domain of the primary address, a domain of the workspace (any status).
+     */
+    domain_id: string;
+    kind: MailboxKind;
+    /**
+     * The primary address is `local_part@<domain>`; no `+`.
+     */
+    local_part: string;
+    /**
+     * `shared`: the memberships that read it. `personal`: empty or the owner.
+     */
+    member_ids?: Array<string>;
+    name: string;
+    /**
+     * Required for `personal` (a membership of the workspace), absent for `shared`.
+     */
+    owner_membership_id?: string | null;
+};
+
+export type CreatePersonalMailboxesBody = {
+    domain_id: string;
+    /**
+     * The admin's edits of the proposed local parts.
+     */
+    overrides?: Array<PersonalMailboxOverride>;
+    pattern: MailNamePattern;
+};
+
+/**
+ * **Also send through this provider**: only what the provider lacks.
+ */
+export type CreateProviderSendRouteBody = {
+    /**
+     * The provider's name when absent.
+     */
+    name?: string | null;
+    /**
+     * For example the SMTP credentials; names as for a new route.
+     */
+    secrets?: {
+        [key: string]: string;
+    };
+    settings?: null | RouteSettings;
+};
+
+/**
+ * The numbers of one tier.
+ */
+export type Limits = {
+    max_recipients: number;
+    per_user_day: number;
+    per_user_hour: number;
+    per_ws_day: number;
+    per_ws_hour: number;
+};
+
+export type MailAddressKind = 'primary' | 'alias';
+
+/**
+ * The Admin mail page.
+ */
+export type MailAdmin = {
+    /**
+     * A send route sends directly from this installation, so recipients check the PTR.
+     */
+    direct_sending: boolean;
+    /**
+     * `ORBIT_MAIL_ENABLED` on this server.
+     */
+    enabled: boolean;
+    /**
+     * The mail host name: the MX target of every domain and the name the certificate covers.
+     */
+    hostname?: string | null;
+    /**
+     * Where the host name comes from: `ORBIT_MAIL_HOSTNAME` makes it read-only.
+     */
+    hostname_source: MailHostnameSource;
+    listener: MailListenerView;
+    /**
+     * Mail is on for this installation (the app, its settings and the workspace mail API).
+     */
+    mail_enabled: boolean;
+    mode: MailAdminMode;
+    /**
+     * Looked up on each request.
+     */
+    ptr: PtrStatus;
+    /**
+     * The verified domains of all workspaces, by name.
+     */
+    test_domains: Array<MailTestDomain>;
+    /**
+     * Workspace admins may set up their own mail providers.
+     */
+    workspace_providers_enabled: boolean;
+};
+
+export type MailAdminMode = 'relay' | 'direct';
+
+export type MailAttachmentView = {
+    /**
+     * Without `<>`.
+     */
+    content_id?: string | null;
+    /**
+     * The type detected from the bytes (served).
+     */
+    content_type: string;
+    filename?: string | null;
+    id: string;
+    /**
+     * An inline part (an image in the HTML body).
+     */
+    inline: boolean;
+    size: number;
+};
+
+/**
+ * An SPF, DKIM or DMARC result.
+ */
+export type MailAuthResult = 'pass' | 'fail' | 'softfail' | 'neutral' | 'none' | 'temperror' | 'permerror';
+
+/**
+ * What the checks found when the message arrived.
+ */
+export type MailAuthSummary = {
+    /**
+     * The `From` domain that DMARC proved (only when it passed).
+     */
+    aligned_domain?: string | null;
+    dkim: MailAuthResult;
+    /**
+     * `pass`, `fail`, `none` or `temperror`.
+     */
+    dmarc: MailAuthResult;
+    spf: MailAuthResult;
+};
+
+/**
+ * Binary bodies in the API description.
+ */
+export type MailBytes = Blob | File;
+
+/**
+ * The certificate the listener offers for `STARTTLS`.
+ */
+export type MailCertView = {
+    /**
+     * One of `names` matches the mail hostname.
+     */
+    covers_hostname: boolean;
+    expires_at: string;
+    /**
+     * It expires within 7 days, or has expired.
+     */
+    expires_soon: boolean;
+    /**
+     * DNS names of the certificate, lower case.
+     */
+    names: Array<string>;
+};
+
+/**
+ * The SMTP listener's certificate.
+ */
+export type MailCertificate = {
+    active?: null | MailCertificateActive;
+    dns_provider?: null | MailCertificateDnsProvider;
+    /**
+     * `ORBIT_MAIL_HOSTNAME`: the name the certificate is for.
+     */
+    hostname?: string | null;
+    last_attempt_at?: string | null;
+    /**
+     * Why the last request or renewal failed; cleared by the next success.
+     */
+    last_error?: string | null;
+    pending?: null | MailCertificatePending;
+    /**
+     * When Orbit renews it (daily check: DNS-01 with a DNS provider, else HTTP-01). `null` unless Orbit got it.
+     */
+    renew_after?: string | null;
+    source: MailCertificateSourceView;
+};
+
+/**
+ * The certificate in use.
+ */
+export type MailCertificateActive = {
+    /**
+     * One of `names` matches `ORBIT_MAIL_HOSTNAME`.
+     */
+    covers_hostname: boolean;
+    /**
+     * `null` for a certificate from files.
+     */
+    issued_at?: string | null;
+    method?: null | MailCertificateMethod;
+    /**
+     * DNS names, lower case.
+     */
+    names: Array<string>;
+    not_after: string;
+};
+
+/**
+ * The DNS provider that publishes the DNS-01 TXT record by itself. Its API token is never sent back.
+ */
+export type MailCertificateDnsProvider = {
+    kind: MailDnsProviderKind;
+    zone_id: string;
+    /**
+     * The zone's name from DNS; `null` when the lookup found none.
+     */
+    zone_name?: string | null;
+};
+
+export type MailCertificateMethod = 'http' | 'dns';
+
+/**
+ * An order that waits for its challenge.
+ */
+export type MailCertificatePending = {
+    /**
+     * DNS-01: the TXT record to add.
+     */
+    dns_name?: string | null;
+    dns_value?: string | null;
+    method: MailCertificateMethod;
+    started_at: string;
+};
+
+export type MailCertificateSourceView = 'environment' | 'orbit' | 'none';
+
+export type MailContact = {
+    address: string;
+    /**
+     * `member`, `contact` or `seen`.
+     */
+    kind: ContactKind;
+    name?: string | null;
+};
+
+export type MailCounts = {
+    /**
+     * The mailboxes the caller reads, by name.
+     */
+    mailboxes: Array<MailboxUnread>;
+};
+
+/**
+ * How an outgoing message of a thread went, per recipient.
+ */
+export type MailDelivery = {
+    outbound_id: string;
+    recipients: Array<MailOutboundRecipient>;
+};
+
+export type MailDnsProviderKind = 'cloudflare';
+
+export type MailDnsRecord = {
+    kind: MailDnsRecordKind;
+    /**
+     * The full name, without a trailing dot.
+     */
+    name: string;
+    /**
+     * MX only.
+     */
+    priority?: number | null;
+    /**
+     * `unknown` before the first check, or when the last lookup timed out.
+     */
+    status: MailRecordStatus;
+    /**
+     * TXT only: `value` cut into strings of at most 255 bytes. A DKIM key is longer than one
+     * string; zone files write them as `"…" "…"`, most DNS panels take `value` as it is.
+     */
+    txt_strings: Array<string>;
+    type: MailDnsRecordType;
+    /**
+     * The TXT text, or the MX target host.
+     */
+    value: string;
+};
+
+export type MailDnsRecordKind = 'verify' | 'mx' | 'dkim' | 'spf' | 'dmarc';
+
+export type MailDnsRecordType = 'TXT' | 'MX';
+
+/**
+ * The view document (HTML).
+ */
+export type MailDocument = string;
+
+/**
+ * A mail domain with the records to publish and the result of its last DNS check.
+ */
+export type MailDomain = {
+    /**
+     * Addresses on the domain. A domain is removed only without any.
+     */
+    address_count: number;
+    catch_all_mailbox_id?: string | null;
+    /**
+     * The last check that reached the DNS; `null` before the first one.
+     */
+    checked_at?: string | null;
+    created_at: string;
+    /**
+     * A new DKIM key waits for its DNS record while another one is active.
+     */
+    dkim_rotating: boolean;
+    /**
+     * The `p=` of the domain's DMARC record at the last check.
+     */
+    dmarc_policy?: string | null;
+    /**
+     * The DNS zone that holds the domain at the last check (`example.com` for
+     * `mail.example.com`): DNS panels want record names relative to it. `null` before the first
+     * check or when its NS lookup found nothing.
+     */
+    dns_zone?: string | null;
+    /**
+     * Suspended domains only: mail is refused after this.
+     */
+    grace_ends_at?: string | null;
+    id: string;
+    last_verified_at?: string | null;
+    /**
+     * Normalized: lower case, IDNA A-labels (`xn--…`), no trailing dot.
+     */
+    name: string;
+    /**
+     * The NS hosts of `dns_zone` (the setup page names the DNS host from them); empty before the
+     * first check or when none were found.
+     */
+    nameservers: Array<string>;
+    /**
+     * The domain's own send route; `null`: it follows the instance default.
+     */
+    own_send_route_id?: string | null;
+    provider?: null | MailDomainRoute;
+    /**
+     * The records to publish, each with its status at the last check.
+     */
+    records: Array<MailDnsRecord>;
+    send_route?: null | MailDomainSendRoute;
+    status: MailDomainStatus;
+    /**
+     * When the TXT record of a verified domain was found missing.
+     */
+    suspended_at?: string | null;
+    verified_at?: string | null;
+};
+
+export type MailDomainCatchAllBody = {
+    /**
+     * A mailbox of the workspace, or `null` to refuse unknown addresses.
+     */
+    mailbox_id?: string | null;
+};
+
+export type MailDomainEnabledBody = {
+    /**
+     * `false` refuses all mail for the domain.
+     */
+    enabled: boolean;
+};
+
+/**
+ * The provider a domain is routed to.
+ */
+export type MailDomainRoute = {
+    id: string;
+    /**
+     * An instance provider (set up by the root user).
+     */
+    instance: boolean;
+    kind: string;
+    name: string;
+};
+
+export type MailDomainRouteBody = {
+    /**
+     * An instance provider or one of the workspace; `null`: this server's SMTP listener.
+     */
+    provider_id?: string | null;
+};
+
+/**
+ * The route a domain sends through.
+ */
+export type MailDomainSendRoute = {
+    id: string;
+    kind: string;
+};
+
+export type MailDomainSendRouteBody = {
+    /**
+     * An instance send route or one of the workspace; `null`: the instance default.
+     */
+    route_id?: string | null;
+};
+
+export type MailDomainStatus = 'pending' | 'verified' | 'suspended' | 'disabled';
+
+export type MailDraft = {
+    bcc: Array<string>;
+    body_html: string;
+    cc: Array<string>;
+    created_at: string;
+    files: Array<MailDraftFile>;
+    from_address_id: string;
+    id: string;
+    mailbox_id: string;
+    /**
+     * `new`, `reply`, `reply_all`, `forward` or `forward_attached`.
+     */
+    mode: string;
+    parent_message_id?: string | null;
+    subject: string;
+    thread_id?: string | null;
+    to: Array<string>;
+    updated_at: string;
+    /**
+     * Send it back in the next change.
+     */
+    version: number;
+};
+
+export type MailDraftCheck = {
+    /**
+     * The recipients of this draft that are on the workspace's suppression list.
+     */
+    suppressed: Array<MailSuppressedRecipient>;
+};
+
+export type MailDraftFile = {
+    /**
+     * Sent as a download link instead of an attachment.
+     */
+    as_link: boolean;
+    content_id?: string | null;
+    content_type: string;
+    filename: string;
+    id: string;
+    size: number;
+    /**
+     * The received attachment a forward copied this file from.
+     */
+    source_attachment_id?: string | null;
+};
+
+export type MailDraftFileBytes = Array<number>;
+
+export type MailDraftFileUpload = {
+    file: Blob | File;
+};
+
+/**
+ * A received message that did not reach its mailboxes. The raw message is kept.
+ */
+export type MailFailedReceipt = {
+    attempts: number;
+    /**
+     * The last ingest error.
+     */
+    error?: string | null;
+    id: string;
+    /**
+     * The envelope sender; `null` for the null sender `<>`.
+     */
+    mail_from?: string | null;
+    received_at: string;
+    /**
+     * Bytes of the raw message.
+     */
+    size: number;
+    status: MailReceiptStatus;
+    updated_at: string;
+};
+
+export type MailFailedReceipts = {
+    /**
+     * All failed and stuck receipts; `receipts` holds the newest 100.
+     */
+    count: number;
+    receipts: Array<MailFailedReceipt>;
+    /**
+     * Mail a provider accepted that Orbit could not deliver (no body was kept), newest 100.
+     */
+    rejected: Array<MailRejectedDelivery>;
+};
+
+/**
+ * A link as the sender of the message sees it.
+ */
+export type MailFileLinkView = {
+    downloads: number;
+    expires_at: string;
+    filename: string;
+    id: string;
+    revoked: boolean;
+    size: number;
+};
+
+export type MailFolder = 'inbox' | 'archive' | 'spam' | 'trash';
+
+export type MailFromAddress = {
+    address: string;
+    address_id: string;
+    /**
+     * The sender name on mail from this address: its own, else the mailbox name.
+     */
+    display_name: string;
+    mailbox_id: string;
+    /**
+     * The largest message, in bytes as sent, the route of this address's domain takes; `null`
+     * without a route.
+     */
+    max_message_bytes?: number | null;
+    /**
+     * Why it is `not_ready`: `domain_unverified`, `inbound_not_live`, `dkim_inactive`,
+     * `no_route` or `mailbox_suspended`.
+     */
+    not_ready_reason?: string | null;
+    /**
+     * `ready` or `not_ready`.
+     */
+    ready: string;
+    signature_html?: string | null;
+};
+
+export type MailHostnameSource = 'environment' | 'settings' | 'none';
+
+export type MailLabel = {
+    /**
+     * `#rrggbb`, lower case.
+     */
+    color: string;
+    created_at: string;
+    id: string;
+    name: string;
+    updated_at: string;
+};
+
+/**
+ * This server's SMTP listener, as the providers list shows it.
+ */
+export type MailListenerSummary = {
+    /**
+     * The mail host name: the MX target of the domains.
+     */
+    hostname?: string | null;
+    /**
+     * It accepts connections now.
+     */
+    running: boolean;
+};
+
+/**
+ * This server's SMTP listener. With several servers, each one reports its own.
+ */
+export type MailListenerView = {
+    /**
+     * The bound address while running.
+     */
+    address?: string | null;
+    /**
+     * Connections that came from a Docker bridge gateway since the start.
+     */
+    bridge_peers: number;
+    cert?: null | MailCertView;
+    /**
+     * The client address of the last connection (after PROXY v2). A Docker gateway here means
+     * the real client address is lost.
+     */
+    last_peer_ip?: string | null;
+    /**
+     * Connections from a loopback address without PROXY v2 since the start (production only): a
+     * proxy on the same host hides the client address.
+     */
+    loopback_peers: number;
+    /**
+     * It accepts connections now.
+     */
+    running: boolean;
+};
+
+/**
+ * A mailbox with its addresses (primary first) and members.
+ */
+export type MailMailbox = {
+    addresses: Array<MailboxAddress>;
+    created_at: string;
+    id: string;
+    kind: MailboxKind;
+    /**
+     * Memberships that read the mailbox.
+     */
+    member_ids: Array<string>;
+    name: string;
+    /**
+     * Personal mailboxes: the owner's membership. `null` once the owner left the workspace;
+     * such a mailbox stays suspended and only owners and admins see it.
+     */
+    owner_membership_id?: string | null;
+    /**
+     * A suspended mailbox refuses mail.
+     */
+    status: MailboxStatus;
+    updated_at: string;
+};
+
+/**
+ * What the mail app needs at start.
+ */
+export type MailMe = {
+    /**
+     * The caller manages mail (domains, mailboxes, labels).
+     */
+    can_manage: boolean;
+    labels: Array<MailLabel>;
+    /**
+     * The mailboxes the caller is a member of, by name.
+     */
+    mailboxes: Array<MailMeMailbox>;
+};
+
+/**
+ * A mailbox the caller reads.
+ */
+export type MailMeMailbox = {
+    id: string;
+    kind: MailboxKind;
+    name: string;
+    primary_address?: string | null;
+    /**
+     * A suspended mailbox refuses new mail; its threads stay readable.
+     */
+    status: MailboxStatus;
+    /**
+     * Unread threads in the inbox.
+     */
+    unread: number;
+};
+
+export type MailMemberSettings = {
+    /**
+     * 0, 5, 10, 20 or 30; default 10.
+     */
+    undo_send_seconds: number;
+};
+
+/**
+ * A message of a thread.
+ */
+export type MailMessageView = {
+    attachments: Array<MailAttachmentView>;
+    auth: MailAuthSummary;
+    body_text: string;
+    cc: Array<MailPerson>;
+    delivery?: null | MailDelivery;
+    /**
+     * Came from outside the workspace into a thread that started inside it.
+     */
+    external: boolean;
+    /**
+     * The files this message sends as links: only for the member who sent it.
+     */
+    file_links: Array<MailFileLinkView>;
+    from?: null | MailPerson;
+    /**
+     * The sender's domain is not a domain of the workspace.
+     */
+    from_external: boolean;
+    /**
+     * The message has an HTML body (shown in the sandboxed frame from `view-url`).
+     */
+    has_html: boolean;
+    id: string;
+    /**
+     * Remote images load at once: the caller chose it for this sender and DMARC passed.
+     */
+    load_images_default: boolean;
+    /**
+     * The display name of the member whose name the sender uses with an address that is not
+     * theirs: the **Lookalike name** banner.
+     */
+    lookalike_member?: string | null;
+    received_at: string;
+    reply_to: Array<MailPerson>;
+    /**
+     * The `Sender` address, when it differs from `From`.
+     */
+    sender?: string | null;
+    /**
+     * The `Date` header, when it parsed.
+     */
+    sent_at?: string | null;
+    subject: string;
+    to: Array<MailPerson>;
+    /**
+     * Why the message shows as plain text only (`parse_failed`, `limit`).
+     */
+    warning?: string | null;
+};
+
+/**
+ * How **Create a mailbox for each member** names the addresses.
+ */
+export type MailNamePattern = 'first' | 'first_dot_last' | 'flast';
+
+export type MailOutbound = {
+    /**
+     * Why a held message waits beyond its time: `rate_limit`.
+     */
+    hold_reason?: string | null;
+    id: string;
+    /**
+     * When the message goes (the end of the undo time, or the scheduled time).
+     */
+    release_at: string;
+    scheduled: boolean;
+    /**
+     * `held`, `cancelled`, `released` or `done`.
+     */
+    status: string;
+};
+
+export type MailOutboundItem = MailOutbound & {
+    draft_id?: string | null;
+    mailbox_id: string;
+    subject: string;
+    to: Array<string>;
+};
+
+/**
+ * The delivery status of each recipient of one sent message.
+ */
+export type MailOutboundRecipient = {
+    address: string;
+    attempts: number;
+    /**
+     * Why a bounced recipient bounced: `hard`, `rejected`, `gave_up`, `route` or `unreadable`.
+     */
+    bounce_kind?: string | null;
+    /**
+     * Deferred for more than 4 hours.
+     */
+    delayed: boolean;
+    id: string;
+    /**
+     * `to`, `cc` or `bcc`.
+     */
+    kind: string;
+    last_response?: string | null;
+    next_attempt_at?: string | null;
+    /**
+     * **Retry** is possible. False once the recipient row is purged (after 90 days).
+     */
+    retryable: boolean;
+    /**
+     * `queued`, `sending`, `delivered`, `deferred`, `bounced`, `suppressed` or `cancelled`.
+     */
+    status: string;
+};
+
+/**
+ * A name and an address from a mail header.
+ */
+export type MailPerson = {
+    /**
+     * Lower case.
+     */
+    address: string;
+    name?: string | null;
+};
+
+export type MailProviderKind = 'postshiba' | 'cloudflare' | 'postmark' | 'mailgun' | 'resend' | 'ses';
+
+export type MailProviderList = {
+    /**
+     * This server's SMTP listener: it receives mail for domains without an incoming provider.
+     */
+    listener: MailListenerSummary;
+    providers: Array<MailProviderView>;
+    /**
+     * Whether workspaces may add their own providers (the instance switch).
+     */
+    workspace_providers_enabled: boolean;
+};
+
+export type MailProviderScope = 'instance' | 'workspace';
+
+/**
+ * The secrets a provider gives (PostShiba, Mailgun, Resend, SES); Orbit makes Cloudflare's and Postmark's.
+ */
+export type MailProviderSecretsBody = {
+    /**
+     * SES: an IAM user with `s3:GetObject` and `s3:DeleteObject` on the bucket.
+     */
+    access_key_id?: string | null;
+    /**
+     * PostShiba: an API key of a team admin (it reads the raw message). Resend: an API key that
+     * can read received emails.
+     */
+    api_key?: string | null;
+    secret_access_key?: string | null;
+    /**
+     * Mailgun: the HTTP webhook signing key.
+     */
+    signing_key?: string | null;
+    /**
+     * PostShiba: the inbox's webhook signing secret. Resend: the webhook's signing secret
+     * (`whsec_…`).
+     */
+    webhook_secret?: string | null;
+};
+
+export type MailProviderSettings = {
+    /**
+     * SES: the receipt rule's S3 bucket (required) and key prefix.
+     */
+    bucket?: string | null;
+    /**
+     * The domain's MX must point to one of these; the provider's defaults when empty.
+     */
+    mx_hosts?: Array<string>;
+    prefix?: string | null;
+    /**
+     * SES: the AWS region (required). Mailgun: `eu` for the EU region.
+     */
+    region?: string | null;
+    /**
+     * SES: the receipt rule's SNS topic ARN (required); other topics are refused.
+     */
+    topic_arn?: string | null;
+};
+
+/**
+ * What to set up at the provider.
+ */
+export type MailProviderSetup = {
+    /**
+     * The steps at the provider, in order.
+     */
+    steps: Array<string>;
+    /**
+     * The URL the provider sends mail to. Postmark: with its credentials only in the create
+     * response; afterwards without them.
+     */
+    webhook_url: string;
+    /**
+     * Cloudflare: the Email Worker to paste.
+     */
+    worker_script?: string | null;
+};
+
+export type MailProviderView = {
+    created_at: string;
+    /**
+     * Domains routed to it: of every workspace for the root user, of this workspace otherwise.
+     */
+    domain_count: number;
+    /**
+     * The secrets Orbit made (Cloudflare, Postmark), only in the response that made them.
+     */
+    generated_secrets?: {
+        [key: string]: string;
+    } | null;
+    id: string;
+    kind: MailProviderKind;
+    /**
+     * The last failed delivery, cleared by the next good one.
+     */
+    last_error?: string | null;
+    last_received_at?: string | null;
+    name: string;
+    scope: MailProviderScope;
+    /**
+     * The names of the secrets that are set (never their values).
+     */
+    secrets_set: Array<string>;
+    settings: MailProviderSettings;
+    setup?: null | MailProviderSetup;
+};
+
+export type MailReceiptStatus = 'failed' | 'stuck';
+
+/**
+ * The result of one DNS record check.
+ */
+export type MailRecordStatus = {
+    status: 'ok';
+} | {
+    status: 'missing';
+} | {
+    found: string;
+    status: 'wrong';
+} | {
+    status: 'unknown';
+};
+
+export type MailRejectReason = 'unknown_address' | 'wrong_route' | 'domain_unavailable' | 'mailbox_suspended';
+
+export type MailRejectedDelivery = {
+    mail_from?: string | null;
+    provider_name: string;
+    reason: MailRejectReason;
+    received_at: string;
+    recipient: string;
+};
+
+/**
+ * A workspace's send policy (spec §5.8).
+ */
+export type MailSendPolicy = {
+    /**
+     * Percent of them that complained.
+     */
+    complaint_rate_7d: number;
+    first_release_at?: string | null;
+    /**
+     * Percent of them that bounced hard.
+     */
+    hard_bounce_rate_7d: number;
+    limits: null | Limits;
+    pause_reason?: string | null;
+    /**
+     * Set while sending is paused.
+     */
+    paused_at?: string | null;
+    /**
+     * Recipients released in the last 7 days.
+     */
+    recipients_7d: number;
+    /**
+     * The workspace's domains that send through a shared route (the server's default route or
+     * Direct). The limits and the pause cover only these.
+     */
+    shared_domains: number;
+    tier: SendTier;
+    use_day: number;
+    /**
+     * Recipients the workspace released in the last hour and day.
+     */
+    use_hour: number;
+    workspace_id: string;
+    workspace_name: string;
+};
+
+export type MailSendPolicyList = {
+    items: Array<MailSendPolicy>;
+};
+
+export type MailSendRouteList = {
+    default_route_id?: string | null;
+    /**
+     * `ORBIT_MAIL_HOSTNAME` is set and this is not Orbit Cloud, so the `direct` kind can be
+     * created.
+     */
+    direct_available: boolean;
+    /**
+     * The start of every route's events URL: `{events_base_url}/{kind}/{route id}`.
+     */
+    events_base_url: string;
+    routes: Array<MailSendRouteView>;
+    /**
+     * Whether workspaces may add their own routes (the instance switch).
+     */
+    workspace_providers_enabled: boolean;
+};
+
+export type MailSendRouteScope = 'instance' | 'workspace';
+
+export type MailSendRouteTest = {
+    /**
+     * The result of each step.
+     */
+    steps: Array<RouteStep>;
+};
+
+export type MailSendRouteView = {
+    created_at: string;
+    /**
+     * Domains that use it as their own route.
+     */
+    domain_count: number;
+    /**
+     * A Cloudflare route made from a provider signs events with the provider's signing secret
+     * (`ORBIT_SIGNING_SECRET` in the Worker); it takes no event secret of its own.
+     */
+    event_secret_from_provider: boolean;
+    /**
+     * Where the provider posts bounce, complaint and delivery events; `null` for kinds without
+     * events (`direct`, `smtp`) and for an instance route listed to a workspace.
+     */
+    events_url?: string | null;
+    /**
+     * Secrets Orbit made for this route, shown once (in the answer that created it).
+     */
+    generated?: {
+        [key: string]: string;
+    } | null;
+    id: string;
+    /**
+     * Domains without a route of their own use this route.
+     */
+    is_default: boolean;
+    /**
+     * `direct`, `smtp`, `postshiba`, `postmark`, `resend`, `mailgun`, `ses` or `cloudflare`.
+     */
+    kind: string;
+    /**
+     * The last failed send, cleared by the next good one.
+     */
+    last_error?: string | null;
+    last_sent_at?: string | null;
+    name: string;
+    /**
+     * The receiving provider this route was made from.
+     */
+    provider_id?: string | null;
+    scope: MailSendRouteScope;
+    /**
+     * The names of the secrets that are set (never their values).
+     */
+    secrets_set: Array<string>;
+    settings?: null | RouteSettings;
+};
+
+export type MailSenderPref = {
+    /**
+     * Lower case.
+     */
+    address: string;
+    load_images: boolean;
+};
+
+export type MailSenderPrefBody = {
+    /**
+     * The sender address (any case).
+     */
+    address: string;
+    /**
+     * Load remote images of this sender's mail without asking (only while DMARC passes).
+     */
+    load_images: boolean;
+};
+
+export type MailSignature = {
+    address_id: string;
+    /**
+     * `null` when there is no signature.
+     */
+    body_html?: string | null;
+};
+
+export type MailSnippet = {
+    body_html: string;
+    created_at: string;
+    id: string;
+    name: string;
+    updated_at: string;
+};
+
+export type MailSuppressedRecipient = {
+    address: string;
+    /**
+     * `hard_bounce`, `complaint` or `manual`.
+     */
+    reason: string;
+    since: string;
+};
+
+export type MailSuppression = {
+    /**
+     * Lower case.
+     */
+    address: string;
+    created_at: string;
+    /**
+     * The bounce's response or the complaint.
+     */
+    detail?: string | null;
+    /**
+     * `hard_bounce`, `complaint` or `manual`.
+     */
+    reason: string;
+    /**
+     * The sent recipient that bounced.
+     */
+    recipient_id?: string | null;
+};
+
+export type MailSuppressionPage = {
+    /**
+     * Pass as `cursor` for the next page; null on the last one.
+     */
+    cursor?: string | null;
+    items: Array<MailSuppression>;
+};
+
+/**
+ * A one-time address for the test message.
+ */
+export type MailTestAddress = {
+    /**
+     * `check-<8 random characters>@<domain>`.
+     */
+    address: string;
+    /**
+     * One hour after it was made.
+     */
+    expires_at: string;
+    id: string;
+};
+
+/**
+ * A verified domain for the test message.
+ */
+export type MailTestDomain = {
+    id: string;
+    name: string;
+    workspace_id: string;
+};
+
+/**
+ * What the test message showed.
+ */
+export type MailTestResult = {
+    address: string;
+    auth?: null | MailAuthSummary;
+    expires_at: string;
+    helo?: string | null;
+    id: string;
+    mail_from?: string | null;
+    /**
+     * The sender's address as the listener saw it (after PROXY v2).
+     */
+    peer_ip?: string | null;
+    received_at?: string | null;
+    status: MailTestStatus;
+    tls?: null | MailTlsView;
+};
+
+export type MailTestStatus = 'waiting' | 'received' | 'expired';
+
+export type MailThreadDetail = {
+    /**
+     * Oldest first.
+     */
+    messages: Array<MailMessageView>;
+    thread: MailThreadSummary;
+};
+
+export type MailThreadList = {
+    /**
+     * The changed threads, newest first.
+     */
+    items: Array<MailThreadSummary>;
+};
+
+export type MailThreadPage = {
+    /**
+     * Pass as `cursor` for the next page; null on the last one.
+     */
+    cursor: string | null;
+    items: Array<MailThreadSummary>;
+};
+
+/**
+ * A row of the thread list, as the caller sees it (`unread` and `starred` are the caller's own).
+ */
+export type MailThreadSummary = {
+    folder: MailFolder;
+    /**
+     * The distinct senders, first sender first (at most 5).
+     */
+    from: Array<MailPerson>;
+    /**
+     * A message has an attachment that is not an inline image.
+     */
+    has_attachments: boolean;
+    id: string;
+    /**
+     * Label ids, by label name.
+     */
+    labels: Array<string>;
+    last_message_at: string;
+    /**
+     * The last message sent from the mailbox; null when it sent none (Sent is ordered by it).
+     */
+    last_sent_at?: string | null;
+    mailbox_id: string;
+    message_count: number;
+    /**
+     * Sent view: the To and Cc addresses of the newest message sent (at most 5).
+     */
+    sent_to: Array<string>;
+    /**
+     * Sent view: how many more recipients `sent_to` leaves out.
+     */
+    sent_to_more: number;
+    snippet: string;
+    starred: boolean;
+    subject: string;
+    /**
+     * A message arrived after the caller last read the thread.
+     */
+    unread: boolean;
+};
+
+export type MailTlsView = {
+    cipher: string;
+    /**
+     * `TLSv1.2` or `TLSv1.3`.
+     */
+    version: string;
+};
+
+export type MailVacation = {
+    body_html: string;
+    /**
+     * Reply only to people the mailbox's members wrote to.
+     */
+    contacts_only: boolean;
+    enabled: boolean;
+    /**
+     * The first moment no reply is sent (exclusive); `null` is open.
+     */
+    ends_at?: string | null;
+    /**
+     * The first moment a reply is sent (inclusive); `null` is open.
+     */
+    starts_at?: string | null;
+    /**
+     * Empty: `Re:` and the subject of the message.
+     */
+    subject: string;
+    /**
+     * The time zone that dates without an offset are read in.
+     */
+    timezone: string;
+};
+
+/**
+ * A short-lived URL of the message's view document, bound to the caller's session.
+ */
+export type MailViewUrl = {
+    expires_at: string;
+    /**
+     * Frame it in a sandboxed iframe (`allow-scripts allow-popups
+     * allow-popups-to-escape-sandbox`, never `allow-same-origin`).
+     */
+    url: string;
+};
+
+export type MailViewUrlBody = {
+    /**
+     * Rewrite remote images to the image proxy (**Load images**); otherwise they are removed.
+     */
+    load_images: boolean;
+};
+
+export type MailboxAddress = {
+    /**
+     * `local_part@domain`.
+     */
+    address: string;
+    domain_id: string;
+    id: string;
+    kind: MailAddressKind;
+    /**
+     * Lower case, without a `+tag`; mail to `local+anything@` arrives here too.
+     */
+    local_part: string;
+    /**
+     * The name recipients see on mail from this address; `null`: the mailbox name.
+     */
+    sender_name: string | null;
+};
+
+export type MailboxAddressBody = {
+    /**
+     * The name recipients see on mail from this address; `null` or blank: the mailbox name.
+     */
+    sender_name: string | null;
+};
+
+export type MailboxAliasBody = {
+    /**
+     * Any domain of the workspace.
+     */
+    domain_id: string;
+    local_part: string;
+    /**
+     * The name recipients see on mail from this alias; absent, `null` or blank: the mailbox name.
+     */
+    sender_name?: string | null;
+};
+
+export type MailboxKind = 'personal' | 'shared';
+
+export type MailboxMemberBody = {
+    membership_id: string;
+};
+
+/**
+ * A proposed personal mailbox for a member without one.
+ */
+export type MailboxProposal = {
+    /**
+     * The address is taken, used by an earlier proposal, or not valid: edit it first.
+     */
+    conflict: boolean;
+    /**
+     * Empty when the name gives nothing usable.
+     */
+    local_part: string;
+    membership_id: string;
+    /**
+     * The member's display name, also the mailbox name.
+     */
+    name: string;
+};
+
+export type MailboxStatus = 'active' | 'suspended';
+
+export type MailboxStatusBody = {
+    status: MailboxStatus;
+};
+
+/**
+ * Unread threads of a mailbox in each folder, for the caller.
+ */
+export type MailboxUnread = {
+    archive: number;
+    inbox: number;
+    mailbox_id: string;
+    spam: number;
+    trash: number;
+};
+
+export type MoveMailDomainBody = {
+    workspace_id: string;
+};
+
+export type PersonalMailboxOverride = {
+    local_part: string;
+    membership_id: string;
+};
+
+export type PersonalMailboxesResult = {
+    /**
+     * Members whose address still conflicts; nothing was created for them.
+     */
+    conflicts: Array<MailboxProposal>;
+    created: Array<MailMailbox>;
+};
+
+export type PreviewPersonalMailboxesBody = {
+    domain_id: string;
+    pattern: MailNamePattern;
+};
+
+export type PtrAddress = {
+    ip: string;
+    /**
+     * One of `names` is the hostname.
+     */
+    matches: boolean;
+    /**
+     * The PTR names (lower case, no trailing dot); empty when there is none.
+     */
+    names: Array<string>;
+};
+
+/**
+ * The result of the reverse DNS check.
+ */
+export type PtrState = 'ok' | 'mismatch' | 'no_address' | 'unknown' | 'no_hostname';
+
+/**
+ * Reverse DNS of the mail hostname: receivers of directly sent mail expect the PTR of each
+ * address to name the hostname. Receiving does not need it.
+ */
+export type PtrStatus = {
+    /**
+     * The A and AAAA addresses of the hostname with their PTR names.
+     */
+    addresses: Array<PtrAddress>;
+    status: PtrState;
+};
+
+export type PutMailSettingsBody = {
+    /**
+     * 0, 5, 10, 20 or 30.
+     */
+    undo_send_seconds: number;
+};
+
+export type PutMailSignatureBody = {
+    /**
+     * Sanitized on save; up to 20,000 bytes.
+     */
+    body_html: string;
+};
+
+export type PutMailVacationBody = {
+    /**
+     * Sanitized on save; up to 20,000 bytes; required when `enabled`.
+     */
+    body_html?: string;
+    contacts_only?: boolean;
+    enabled: boolean;
+    /**
+     * As `starts_at`. Exclusive, and after `starts_at`. Empty: no end.
+     */
+    ends_at?: string | null;
+    /**
+     * An RFC 3339 time, a date (`2026-11-20`) or a date and time without an offset
+     * (`2026-11-20T09:00`) in the owner's time zone. Inclusive. Empty: no start.
+     */
+    starts_at?: string | null;
+    /**
+     * Up to 200 characters. Empty: `Re:` and the subject of the message.
+     */
+    subject?: string;
+};
+
+/**
+ * How to reach the route. Every field is optional on input; the repository fills the defaults.
+ */
+export type RouteSettings = {
+    /**
+     * Cloudflare: the account ID (required).
+     */
+    account_id?: string | null;
+    /**
+     * Mailgun, instance routes only: another API base URL.
+     */
+    base_url?: string | null;
+    /**
+     * SMTP relay and PostShiba: the server to connect to.
+     */
+    host?: string | null;
+    /**
+     * The size limit of a sent message in bytes; `0` or absent: the default of the kind.
+     */
+    max_message_bytes?: number;
+    port?: number | null;
+    /**
+     * Mailgun: `us` (default), `eu` or `au`. SES: the AWS region (required).
+     */
+    region?: string | null;
+    /**
+     * SMTP relay: how the connection is secured (default `starttls`).
+     */
+    security?: SmtpSecurity;
+    /**
+     * The SPF include (`include:…`, or a whole `v=spf1 …` record) the domain's SPF record shows.
+     */
+    spf?: string | null;
+    /**
+     * Postmark: the message stream (default `outbound`).
+     */
+    stream?: string | null;
+    /**
+     * SES: the SNS topic (`arn:aws:sns:…`, or the `aws-cn`/`aws-us-gov` partition) the configuration set publishes bounces, complaints
+     * and deliveries to. Orbit takes events of this topic only (SNS signs every topic's
+     * messages); without it, SES events are refused.
+     */
+    topic_arn?: string | null;
+};
+
+/**
+ * One step of **Send test**.
+ */
+export type RouteStep = {
+    detail?: string | null;
+    name: string;
+    status: RouteStepStatus;
+};
+
+export type RouteStepStatus = 'ok' | 'failed' | 'skipped';
+
+export type SendMailDraftBody = {
+    /**
+     * Send at this time instead of after the undo time. Must be in the future.
+     */
+    scheduled_at?: string | null;
+};
+
+/**
+ * A send tier (spec §5.8).
+ */
+export type SendTier = 'new' | 'standard' | 'custom' | 'unlimited';
+
+export type SetMailAdminBody = {
+    /**
+     * Absent: unchanged.
+     */
+    mail_enabled?: boolean | null;
+    /**
+     * Absent: unchanged. Off stops new workspace providers; existing ones keep receiving.
+     */
+    workspace_providers_enabled?: boolean | null;
+};
+
+export type SetMailDnsProviderBody = {
+    /**
+     * A Cloudflare API token with Zone → DNS → Edit for this zone.
+     */
+    api_token: string;
+    provider: MailDnsProviderKind;
+    /**
+     * The zone's ID at Cloudflare (Overview page of the zone).
+     */
+    zone_id: string;
+};
+
+export type SetMailHostnameBody = {
+    /**
+     * The mail server's host name, for example `mx.example.com`. `null` removes it.
+     */
+    hostname?: string | null;
+};
+
+export type SetMailSendDefaultBody = {
+    /**
+     * An instance route; `null` clears the default.
+     */
+    route_id?: string | null;
+};
+
+export type SetMailSendPolicyBody = {
+    custom_limits?: null | Limits;
+    tier: SendTier;
+};
+
+export type StartMailCertificateBody = {
+    method: MailCertificateMethod;
+};
+
+export type TestMailSendRouteBody = {
+    /**
+     * The address the admin types.
+     */
+    to: string;
+};
+
+/**
+ * The instance's numbers of the `new` and `standard` tiers.
+ */
+export type TierLimits = {
+    new: Limits;
+    standard: Limits;
+};
+
+export type UpdateMailDraftBody = {
+    bcc?: Array<string> | null;
+    /**
+     * Sanitized on save.
+     */
+    body_html?: string | null;
+    cc?: Array<string> | null;
+    from_address_id?: string | null;
+    /**
+     * Between `reply`, `reply_all`, `forward` and `forward_attached` of a thread draft.
+     */
+    mode?: string | null;
+    subject?: string | null;
+    to?: Array<string> | null;
+    /**
+     * The version the change was made from.
+     */
+    version: number;
+};
+
+export type UpdateMailDraftFileBody = {
+    as_link: boolean;
+};
+
+export type UpdateMailLabelBody = {
+    color?: string | null;
+    name?: string | null;
+};
+
+export type UpdateMailProviderBody = {
+    name?: string | null;
+    /**
+     * Cloudflare and Postmark: makes new secrets, shown in this response only. The old ones stop
+     * working at once.
+     */
+    regenerate_secrets?: boolean;
+    secrets?: null | MailProviderSecretsBody;
+    settings?: null | MailProviderSettings;
+};
+
+export type UpdateMailSendRouteBody = {
+    /**
+     * Removes the username and password of an `smtp` route (a relay without login).
+     */
+    clear_login?: boolean;
+    name?: string | null;
+    /**
+     * Changes the named secrets; the ones left out keep their values.
+     */
+    secrets?: {
+        [key: string]: string;
+    } | null;
+    settings?: null | RouteSettings;
+};
+
+export type UpdateMailSnippetBody = {
+    body_html?: string | null;
+    name?: string | null;
+};
+
+/**
+ * A change to a thread; absent fields keep their value.
+ */
+export type UpdateMailThreadBody = {
+    /**
+     * Label ids of the workspace.
+     */
+    add_labels?: Array<string>;
+    folder?: null | MailFolder;
+    /**
+     * The caller's read state.
+     */
+    read?: boolean | null;
+    remove_labels?: Array<string>;
+    /**
+     * Moves a trashed thread back to the folder it came from (the inbox when unknown). Not
+     * together with `folder`.
+     */
+    restore?: boolean;
+    /**
+     * The caller's star.
+     */
+    starred?: boolean | null;
+};
+
+/**
+ * The same change for many threads.
+ */
+export type UpdateMailThreadsBody = {
+    add_labels?: Array<string>;
+    folder?: null | MailFolder;
+    /**
+     * 1–100 thread ids. Threads the caller does not read are left alone.
+     */
+    ids: Array<string>;
+    read?: boolean | null;
+    remove_labels?: Array<string>;
+    restore?: boolean;
+    starred?: boolean | null;
+};
+
+export type UpdateMailboxBody = {
+    name: string;
 };
 
 export type CreateDiscordEventData = {
@@ -49295,3 +51078,6997 @@ export type DownloadChatVoiceCopyResponses = {
 };
 
 export type DownloadChatVoiceCopyResponse = DownloadChatVoiceCopyResponses[keyof DownloadChatVoiceCopyResponses];
+
+export type GetMailAdminData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail';
+};
+
+export type GetMailAdminErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type GetMailAdminError = GetMailAdminErrors[keyof GetMailAdminErrors];
+
+export type GetMailAdminResponses = {
+    200: MailAdmin;
+};
+
+export type GetMailAdminResponse = GetMailAdminResponses[keyof GetMailAdminResponses];
+
+export type SetMailAdminData = {
+    body: SetMailAdminBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail';
+};
+
+export type SetMailAdminErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type SetMailAdminError = SetMailAdminErrors[keyof SetMailAdminErrors];
+
+export type SetMailAdminResponses = {
+    200: MailAdmin;
+};
+
+export type SetMailAdminResponse = SetMailAdminResponses[keyof SetMailAdminResponses];
+
+export type GetMailCertificateData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/certificate';
+};
+
+export type GetMailCertificateErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailCertificateError = GetMailCertificateErrors[keyof GetMailCertificateErrors];
+
+export type GetMailCertificateResponses = {
+    200: MailCertificate;
+};
+
+export type GetMailCertificateResponse = GetMailCertificateResponses[keyof GetMailCertificateResponses];
+
+export type StartMailCertificateData = {
+    body: StartMailCertificateBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/certificate';
+};
+
+export type StartMailCertificateErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * hostname_required
+     */
+    422: unknown;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type StartMailCertificateError = StartMailCertificateErrors[keyof StartMailCertificateErrors];
+
+export type StartMailCertificateResponses = {
+    200: MailCertificate;
+};
+
+export type StartMailCertificateResponse = StartMailCertificateResponses[keyof StartMailCertificateResponses];
+
+export type ClearMailDnsProviderData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/certificate/dns-provider';
+};
+
+export type ClearMailDnsProviderErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ClearMailDnsProviderError = ClearMailDnsProviderErrors[keyof ClearMailDnsProviderErrors];
+
+export type ClearMailDnsProviderResponses = {
+    200: MailCertificate;
+};
+
+export type ClearMailDnsProviderResponse = ClearMailDnsProviderResponses[keyof ClearMailDnsProviderResponses];
+
+export type SetMailDnsProviderData = {
+    body: SetMailDnsProviderBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/certificate/dns-provider';
+};
+
+export type SetMailDnsProviderErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * dns_provider_rejected or hostname_required
+     */
+    422: unknown;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailDnsProviderError = SetMailDnsProviderErrors[keyof SetMailDnsProviderErrors];
+
+export type SetMailDnsProviderResponses = {
+    200: MailCertificate;
+};
+
+export type SetMailDnsProviderResponse = SetMailDnsProviderResponses[keyof SetMailDnsProviderResponses];
+
+export type CancelMailCertificateOrderData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/certificate/order';
+};
+
+export type CancelMailCertificateOrderErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CancelMailCertificateOrderError = CancelMailCertificateOrderErrors[keyof CancelMailCertificateOrderErrors];
+
+export type CancelMailCertificateOrderResponses = {
+    200: MailCertificate;
+};
+
+export type CancelMailCertificateOrderResponse = CancelMailCertificateOrderResponses[keyof CancelMailCertificateOrderResponses];
+
+export type VerifyMailCertificateData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/certificate/verify';
+};
+
+export type VerifyMailCertificateErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type VerifyMailCertificateError = VerifyMailCertificateErrors[keyof VerifyMailCertificateErrors];
+
+export type VerifyMailCertificateResponses = {
+    200: MailCertificate;
+};
+
+export type VerifyMailCertificateResponse = VerifyMailCertificateResponses[keyof VerifyMailCertificateResponses];
+
+export type MoveMailDomainData = {
+    body: MoveMailDomainBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/domains/{name}/workspace';
+};
+
+export type MoveMailDomainErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, domain_has_mailboxes, domain_claimed
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type MoveMailDomainError = MoveMailDomainErrors[keyof MoveMailDomainErrors];
+
+export type MoveMailDomainResponses = {
+    204: void;
+};
+
+export type MoveMailDomainResponse = MoveMailDomainResponses[keyof MoveMailDomainResponses];
+
+export type SetMailHostnameData = {
+    body: SetMailHostnameBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/hostname';
+};
+
+export type SetMailHostnameErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * hostname_invalid or dns_provider_rejected
+     */
+    422: unknown;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailHostnameError = SetMailHostnameErrors[keyof SetMailHostnameErrors];
+
+export type SetMailHostnameResponses = {
+    200: MailCertificate;
+};
+
+export type SetMailHostnameResponse = SetMailHostnameResponses[keyof SetMailHostnameResponses];
+
+export type ListInstanceMailProvidersData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/providers';
+};
+
+export type ListInstanceMailProvidersErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListInstanceMailProvidersError = ListInstanceMailProvidersErrors[keyof ListInstanceMailProvidersErrors];
+
+export type ListInstanceMailProvidersResponses = {
+    200: MailProviderList;
+};
+
+export type ListInstanceMailProvidersResponse = ListInstanceMailProvidersResponses[keyof ListInstanceMailProvidersResponses];
+
+export type CreateInstanceMailProviderData = {
+    body: CreateMailProviderBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/providers';
+};
+
+export type CreateInstanceMailProviderErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateInstanceMailProviderError = CreateInstanceMailProviderErrors[keyof CreateInstanceMailProviderErrors];
+
+export type CreateInstanceMailProviderResponses = {
+    201: MailProviderView;
+};
+
+export type CreateInstanceMailProviderResponse = CreateInstanceMailProviderResponses[keyof CreateInstanceMailProviderResponses];
+
+export type DeleteInstanceMailProviderData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        provider_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/providers/{provider_id}';
+};
+
+export type DeleteInstanceMailProviderErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, provider_in_use
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteInstanceMailProviderError = DeleteInstanceMailProviderErrors[keyof DeleteInstanceMailProviderErrors];
+
+export type DeleteInstanceMailProviderResponses = {
+    204: void;
+};
+
+export type DeleteInstanceMailProviderResponse = DeleteInstanceMailProviderResponses[keyof DeleteInstanceMailProviderResponses];
+
+export type UpdateInstanceMailProviderData = {
+    body: UpdateMailProviderBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        provider_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/providers/{provider_id}';
+};
+
+export type UpdateInstanceMailProviderErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateInstanceMailProviderError = UpdateInstanceMailProviderErrors[keyof UpdateInstanceMailProviderErrors];
+
+export type UpdateInstanceMailProviderResponses = {
+    200: MailProviderView;
+};
+
+export type UpdateInstanceMailProviderResponse = UpdateInstanceMailProviderResponses[keyof UpdateInstanceMailProviderResponses];
+
+export type CreateInstanceMailProviderSendRouteData = {
+    body: CreateProviderSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        provider_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/providers/{provider_id}/send-route';
+};
+
+export type CreateInstanceMailProviderSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, hostname_required, direct_not_available, private_host_refused, plain_smtp_refused
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateInstanceMailProviderSendRouteError = CreateInstanceMailProviderSendRouteErrors[keyof CreateInstanceMailProviderSendRouteErrors];
+
+export type CreateInstanceMailProviderSendRouteResponses = {
+    201: MailSendRouteView;
+};
+
+export type CreateInstanceMailProviderSendRouteResponse = CreateInstanceMailProviderSendRouteResponses[keyof CreateInstanceMailProviderSendRouteResponses];
+
+export type SetMailSendDefaultData = {
+    body: SetMailSendDefaultBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/send-default';
+};
+
+export type SetMailSendDefaultErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailSendDefaultError = SetMailSendDefaultErrors[keyof SetMailSendDefaultErrors];
+
+export type SetMailSendDefaultResponses = {
+    200: MailSendRouteList;
+};
+
+export type SetMailSendDefaultResponse = SetMailSendDefaultResponses[keyof SetMailSendDefaultResponses];
+
+export type ListMailSendPoliciesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/send-policies';
+};
+
+export type ListMailSendPoliciesErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailSendPoliciesError = ListMailSendPoliciesErrors[keyof ListMailSendPoliciesErrors];
+
+export type ListMailSendPoliciesResponses = {
+    200: MailSendPolicyList;
+};
+
+export type ListMailSendPoliciesResponse = ListMailSendPoliciesResponses[keyof ListMailSendPoliciesResponses];
+
+export type GetMailSendPolicyAdminData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/send-policies/{workspace_id}';
+};
+
+export type GetMailSendPolicyAdminErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailSendPolicyAdminError = GetMailSendPolicyAdminErrors[keyof GetMailSendPolicyAdminErrors];
+
+export type GetMailSendPolicyAdminResponses = {
+    200: MailSendPolicy;
+};
+
+export type GetMailSendPolicyAdminResponse = GetMailSendPolicyAdminResponses[keyof GetMailSendPolicyAdminResponses];
+
+export type SetMailSendPolicyData = {
+    body: SetMailSendPolicyBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/send-policies/{workspace_id}';
+};
+
+export type SetMailSendPolicyErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailSendPolicyError = SetMailSendPolicyErrors[keyof SetMailSendPolicyErrors];
+
+export type SetMailSendPolicyResponses = {
+    200: MailSendPolicy;
+};
+
+export type SetMailSendPolicyResponse = SetMailSendPolicyResponses[keyof SetMailSendPolicyResponses];
+
+export type ResumeMailSendingData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/send-policies/{workspace_id}/resume';
+};
+
+export type ResumeMailSendingErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ResumeMailSendingError = ResumeMailSendingErrors[keyof ResumeMailSendingErrors];
+
+export type ResumeMailSendingResponses = {
+    200: MailSendPolicy;
+};
+
+export type ResumeMailSendingResponse = ResumeMailSendingResponses[keyof ResumeMailSendingResponses];
+
+export type ListInstanceMailSendRoutesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/send-routes';
+};
+
+export type ListInstanceMailSendRoutesErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListInstanceMailSendRoutesError = ListInstanceMailSendRoutesErrors[keyof ListInstanceMailSendRoutesErrors];
+
+export type ListInstanceMailSendRoutesResponses = {
+    200: MailSendRouteList;
+};
+
+export type ListInstanceMailSendRoutesResponse = ListInstanceMailSendRoutesResponses[keyof ListInstanceMailSendRoutesResponses];
+
+export type CreateInstanceMailSendRouteData = {
+    body: CreateMailSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/send-routes';
+};
+
+export type CreateInstanceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, hostname_required, direct_not_available, private_host_refused, plain_smtp_refused
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateInstanceMailSendRouteError = CreateInstanceMailSendRouteErrors[keyof CreateInstanceMailSendRouteErrors];
+
+export type CreateInstanceMailSendRouteResponses = {
+    201: MailSendRouteView;
+};
+
+export type CreateInstanceMailSendRouteResponse = CreateInstanceMailSendRouteResponses[keyof CreateInstanceMailSendRouteResponses];
+
+export type DeleteInstanceMailSendRouteData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        route_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/send-routes/{route_id}';
+};
+
+export type DeleteInstanceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, route_in_use, route_is_default
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteInstanceMailSendRouteError = DeleteInstanceMailSendRouteErrors[keyof DeleteInstanceMailSendRouteErrors];
+
+export type DeleteInstanceMailSendRouteResponses = {
+    204: void;
+};
+
+export type DeleteInstanceMailSendRouteResponse = DeleteInstanceMailSendRouteResponses[keyof DeleteInstanceMailSendRouteResponses];
+
+export type UpdateInstanceMailSendRouteData = {
+    body: UpdateMailSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        route_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/send-routes/{route_id}';
+};
+
+export type UpdateInstanceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, hostname_required, direct_not_available, private_host_refused, plain_smtp_refused
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateInstanceMailSendRouteError = UpdateInstanceMailSendRouteErrors[keyof UpdateInstanceMailSendRouteErrors];
+
+export type UpdateInstanceMailSendRouteResponses = {
+    200: MailSendRouteView;
+};
+
+export type UpdateInstanceMailSendRouteResponse = UpdateInstanceMailSendRouteResponses[keyof UpdateInstanceMailSendRouteResponses];
+
+export type TestInstanceMailSendRouteData = {
+    body: TestMailSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        route_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/send-routes/{route_id}/test';
+};
+
+export type TestInstanceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, installation_admin_required
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type TestInstanceMailSendRouteError = TestInstanceMailSendRouteErrors[keyof TestInstanceMailSendRouteErrors];
+
+export type TestInstanceMailSendRouteResponses = {
+    200: MailSendRouteTest;
+};
+
+export type TestInstanceMailSendRouteResponse = TestInstanceMailSendRouteResponses[keyof TestInstanceMailSendRouteResponses];
+
+export type GetMailSendTiersData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/send-tiers';
+};
+
+export type GetMailSendTiersErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailSendTiersError = GetMailSendTiersErrors[keyof GetMailSendTiersErrors];
+
+export type GetMailSendTiersResponses = {
+    200: TierLimits;
+};
+
+export type GetMailSendTiersResponse = GetMailSendTiersResponses[keyof GetMailSendTiersResponses];
+
+export type SetMailSendTiersData = {
+    body: TierLimits;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/send-tiers';
+};
+
+export type SetMailSendTiersErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailSendTiersError = SetMailSendTiersErrors[keyof SetMailSendTiersErrors];
+
+export type SetMailSendTiersResponses = {
+    200: TierLimits;
+};
+
+export type SetMailSendTiersResponse = SetMailSendTiersResponses[keyof SetMailSendTiersResponses];
+
+export type CreateMailTestAddressData = {
+    body: CreateMailTestBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/mail/test-address';
+};
+
+export type CreateMailTestAddressErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateMailTestAddressError = CreateMailTestAddressErrors[keyof CreateMailTestAddressErrors];
+
+export type CreateMailTestAddressResponses = {
+    201: MailTestAddress;
+};
+
+export type CreateMailTestAddressResponse = CreateMailTestAddressResponses[keyof CreateMailTestAddressResponses];
+
+export type GetMailTestAddressData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        test_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/mail/test-address/{test_id}';
+};
+
+export type GetMailTestAddressErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailTestAddressError = GetMailTestAddressErrors[keyof GetMailTestAddressErrors];
+
+export type GetMailTestAddressResponses = {
+    200: MailTestResult;
+};
+
+export type GetMailTestAddressResponse = GetMailTestAddressResponses[keyof GetMailTestAddressResponses];
+
+export type GetMailContentData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * From `view-url`
+         */
+        token: string;
+    };
+    query?: never;
+    url: '/api/v1/mail/content/{token}';
+};
+
+export type GetMailContentErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailContentError = GetMailContentErrors[keyof GetMailContentErrors];
+
+export type GetMailContentResponses = {
+    200: MailDocument;
+};
+
+export type GetMailContentResponse = GetMailContentResponses[keyof GetMailContentResponses];
+
+export type PostMailEventsData = {
+    /**
+     * The provider's own event payload
+     */
+    body: string;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * postshiba, mailgun, resend, postmark, ses or cloudflare
+         */
+        kind: string;
+        route_id: string;
+    };
+    query?: never;
+    url: '/api/v1/mail/events/{kind}/{route_id}';
+};
+
+export type PostMailEventsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    401: unknown;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    404: unknown;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    503: unknown;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PostMailEventsError = PostMailEventsErrors[keyof PostMailEventsErrors];
+
+export type PostMailEventsResponses = {
+    200: unknown;
+};
+
+export type GetMailImageData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query: {
+        /**
+         * The remote image URL.
+         */
+        u: string;
+        /**
+         * The signature from the view document.
+         */
+        sig: string;
+    };
+    url: '/api/v1/mail/image';
+};
+
+export type GetMailImageErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * mail_image_unavailable
+     */
+    502: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailImageError = GetMailImageErrors[keyof GetMailImageErrors];
+
+export type GetMailImageResponses = {
+    200: MailBytes;
+};
+
+export type GetMailImageResponse = GetMailImageResponses[keyof GetMailImageResponses];
+
+export type PostInboundData = {
+    /**
+     * The provider's own payload (JSON; Mailgun: a form)
+     */
+    body: string;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * postshiba, cloudflare, postmark, mailgun, resend or ses
+         */
+        kind: string;
+        provider_id: string;
+    };
+    query?: never;
+    url: '/api/v1/mail/inbound/{kind}/{provider_id}';
+};
+
+export type PostInboundErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    401: unknown;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    404: unknown;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    503: unknown;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PostInboundError = PostInboundErrors[keyof PostInboundErrors];
+
+export type PostInboundResponses = {
+    200: unknown;
+};
+
+export type GetMailPartData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * From the view document
+         */
+        token: string;
+        attachment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/mail/parts/{token}/{attachment_id}';
+};
+
+export type GetMailPartErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailPartError = GetMailPartErrors[keyof GetMailPartErrors];
+
+export type GetMailPartResponses = {
+    200: MailBytes;
+};
+
+export type GetMailPartResponse = GetMailPartResponses[keyof GetMailPartResponses];
+
+export type DownloadMailAttachmentData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        attachment_id: string;
+    };
+    query?: {
+        /**
+         * `1`: show an allowed image type (PNG, JPEG, GIF, WebP, AVIF) inline; anything else still
+         * downloads.
+         */
+        inline?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/attachments/{attachment_id}';
+};
+
+export type DownloadMailAttachmentErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * attachment_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DownloadMailAttachmentError = DownloadMailAttachmentErrors[keyof DownloadMailAttachmentErrors];
+
+export type DownloadMailAttachmentResponses = {
+    200: MailBytes;
+};
+
+export type DownloadMailAttachmentResponse = DownloadMailAttachmentResponses[keyof DownloadMailAttachmentResponses];
+
+export type SearchMailContactsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * Part of a name or an address, any case. Empty: the members.
+         */
+        q?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/contacts';
+};
+
+export type SearchMailContactsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SearchMailContactsError = SearchMailContactsErrors[keyof SearchMailContactsErrors];
+
+export type SearchMailContactsResponses = {
+    200: Array<MailContact>;
+};
+
+export type SearchMailContactsResponse = SearchMailContactsResponses[keyof SearchMailContactsResponses];
+
+export type DeleteMailContactData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        address: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/contacts/{address}';
+};
+
+export type DeleteMailContactErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailContactError = DeleteMailContactErrors[keyof DeleteMailContactErrors];
+
+export type DeleteMailContactResponses = {
+    204: void;
+};
+
+export type DeleteMailContactResponse = DeleteMailContactResponses[keyof DeleteMailContactResponses];
+
+export type GetMailCountsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/counts';
+};
+
+export type GetMailCountsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailCountsError = GetMailCountsErrors[keyof GetMailCountsErrors];
+
+export type GetMailCountsResponses = {
+    200: MailCounts;
+};
+
+export type GetMailCountsResponse = GetMailCountsResponses[keyof GetMailCountsResponses];
+
+export type ListMailDomainsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains';
+};
+
+export type ListMailDomainsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailDomainsError = ListMailDomainsErrors[keyof ListMailDomainsErrors];
+
+export type ListMailDomainsResponses = {
+    200: Array<MailDomain>;
+};
+
+export type ListMailDomainsResponse = ListMailDomainsResponses[keyof ListMailDomainsResponses];
+
+export type CreateMailDomainData = {
+    body: CreateMailDomainBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains';
+};
+
+export type CreateMailDomainErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, domain_claimed, domain_exists
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateMailDomainError = CreateMailDomainErrors[keyof CreateMailDomainErrors];
+
+export type CreateMailDomainResponses = {
+    201: MailDomain;
+};
+
+export type CreateMailDomainResponse = CreateMailDomainResponses[keyof CreateMailDomainResponses];
+
+export type DeleteMailDomainData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}';
+};
+
+export type DeleteMailDomainErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, domain_has_mailboxes
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailDomainError = DeleteMailDomainErrors[keyof DeleteMailDomainErrors];
+
+export type DeleteMailDomainResponses = {
+    204: void;
+};
+
+export type DeleteMailDomainResponse = DeleteMailDomainResponses[keyof DeleteMailDomainResponses];
+
+export type GetMailDomainData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}';
+};
+
+export type GetMailDomainErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailDomainError = GetMailDomainErrors[keyof GetMailDomainErrors];
+
+export type GetMailDomainResponses = {
+    200: MailDomain;
+};
+
+export type GetMailDomainResponse = GetMailDomainResponses[keyof GetMailDomainResponses];
+
+export type SetMailDomainCatchAllData = {
+    body: MailDomainCatchAllBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/catch-all';
+};
+
+export type SetMailDomainCatchAllErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailDomainCatchAllError = SetMailDomainCatchAllErrors[keyof SetMailDomainCatchAllErrors];
+
+export type SetMailDomainCatchAllResponses = {
+    200: MailDomain;
+};
+
+export type SetMailDomainCatchAllResponse = SetMailDomainCatchAllResponses[keyof SetMailDomainCatchAllResponses];
+
+export type CheckMailDomainData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/check';
+};
+
+export type CheckMailDomainErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CheckMailDomainError = CheckMailDomainErrors[keyof CheckMailDomainErrors];
+
+export type CheckMailDomainResponses = {
+    202: unknown;
+};
+
+export type RotateMailDomainDkimData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/dkim/rotate';
+};
+
+export type RotateMailDomainDkimErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type RotateMailDomainDkimError = RotateMailDomainDkimErrors[keyof RotateMailDomainDkimErrors];
+
+export type RotateMailDomainDkimResponses = {
+    200: MailDomain;
+};
+
+export type RotateMailDomainDkimResponse = RotateMailDomainDkimResponses[keyof RotateMailDomainDkimResponses];
+
+export type SetMailDomainEnabledData = {
+    body: MailDomainEnabledBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/enabled';
+};
+
+export type SetMailDomainEnabledErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailDomainEnabledError = SetMailDomainEnabledErrors[keyof SetMailDomainEnabledErrors];
+
+export type SetMailDomainEnabledResponses = {
+    200: MailDomain;
+};
+
+export type SetMailDomainEnabledResponse = SetMailDomainEnabledResponses[keyof SetMailDomainEnabledResponses];
+
+export type SetMailDomainRouteData = {
+    body: MailDomainRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/route';
+};
+
+export type SetMailDomainRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailDomainRouteError = SetMailDomainRouteErrors[keyof SetMailDomainRouteErrors];
+
+export type SetMailDomainRouteResponses = {
+    200: MailDomain;
+};
+
+export type SetMailDomainRouteResponse = SetMailDomainRouteResponses[keyof SetMailDomainRouteResponses];
+
+export type SetMailDomainSendRouteData = {
+    body: MailDomainSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/send-route';
+};
+
+export type SetMailDomainSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailDomainSendRouteError = SetMailDomainSendRouteErrors[keyof SetMailDomainSendRouteErrors];
+
+export type SetMailDomainSendRouteResponses = {
+    200: MailDomain;
+};
+
+export type SetMailDomainSendRouteResponse = SetMailDomainSendRouteResponses[keyof SetMailDomainSendRouteResponses];
+
+export type ListMailDraftsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * Only the drafts of this mailbox.
+         */
+        mailbox_id?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts';
+};
+
+export type ListMailDraftsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailDraftsError = ListMailDraftsErrors[keyof ListMailDraftsErrors];
+
+export type ListMailDraftsResponses = {
+    200: Array<MailDraft>;
+};
+
+export type ListMailDraftsResponse = ListMailDraftsResponses[keyof ListMailDraftsResponses];
+
+export type CreateMailDraftData = {
+    body: CreateMailDraftBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts';
+};
+
+export type CreateMailDraftErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, draft_conflict
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateMailDraftError = CreateMailDraftErrors[keyof CreateMailDraftErrors];
+
+export type CreateMailDraftResponses = {
+    200: MailDraft;
+    201: MailDraft;
+};
+
+export type CreateMailDraftResponse = CreateMailDraftResponses[keyof CreateMailDraftResponses];
+
+export type DeleteMailDraftData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}';
+};
+
+export type DeleteMailDraftErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailDraftError = DeleteMailDraftErrors[keyof DeleteMailDraftErrors];
+
+export type DeleteMailDraftResponses = {
+    204: void;
+};
+
+export type DeleteMailDraftResponse = DeleteMailDraftResponses[keyof DeleteMailDraftResponses];
+
+export type GetMailDraftData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}';
+};
+
+export type GetMailDraftErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailDraftError = GetMailDraftErrors[keyof GetMailDraftErrors];
+
+export type GetMailDraftResponses = {
+    200: MailDraft;
+};
+
+export type GetMailDraftResponse = GetMailDraftResponses[keyof GetMailDraftResponses];
+
+export type UpdateMailDraftData = {
+    body: UpdateMailDraftBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}';
+};
+
+export type UpdateMailDraftErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, draft_conflict
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailDraftError = UpdateMailDraftErrors[keyof UpdateMailDraftErrors];
+
+export type UpdateMailDraftResponses = {
+    200: MailDraft;
+};
+
+export type UpdateMailDraftResponse = UpdateMailDraftResponses[keyof UpdateMailDraftResponses];
+
+export type CheckMailDraftData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}/check';
+};
+
+export type CheckMailDraftErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CheckMailDraftError = CheckMailDraftErrors[keyof CheckMailDraftErrors];
+
+export type CheckMailDraftResponses = {
+    200: MailDraftCheck;
+};
+
+export type CheckMailDraftResponse = CheckMailDraftResponses[keyof CheckMailDraftResponses];
+
+export type UploadMailDraftFileData = {
+    body: MailDraftFileUpload;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+    };
+    query?: {
+        /**
+         * Put the image in the message body: the file gets a `content_id` to use as
+         * `<img src="cid:...">`. Only a PNG, JPEG, GIF or WebP image (by its bytes) can.
+         */
+        inline?: boolean;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}/files';
+};
+
+export type UploadMailDraftFileErrors = {
+    /**
+     * invalid_proxy_headers, invalid_multipart
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large, upload_too_large, storage_quota_exceeded
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, draft_files_limit, inline_not_image
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UploadMailDraftFileError = UploadMailDraftFileErrors[keyof UploadMailDraftFileErrors];
+
+export type UploadMailDraftFileResponses = {
+    201: MailDraftFile;
+};
+
+export type UploadMailDraftFileResponse = UploadMailDraftFileResponses[keyof UploadMailDraftFileResponses];
+
+export type DeleteMailDraftFileData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+        file_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}/files/{file_id}';
+};
+
+export type DeleteMailDraftFileErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailDraftFileError = DeleteMailDraftFileErrors[keyof DeleteMailDraftFileErrors];
+
+export type DeleteMailDraftFileResponses = {
+    204: void;
+};
+
+export type DeleteMailDraftFileResponse = DeleteMailDraftFileResponses[keyof DeleteMailDraftFileResponses];
+
+export type GetMailDraftFileData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+        file_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}/files/{file_id}';
+};
+
+export type GetMailDraftFileErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailDraftFileError = GetMailDraftFileErrors[keyof GetMailDraftFileErrors];
+
+export type GetMailDraftFileResponses = {
+    200: MailDraftFileBytes;
+};
+
+export type GetMailDraftFileResponse = GetMailDraftFileResponses[keyof GetMailDraftFileResponses];
+
+export type UpdateMailDraftFileData = {
+    body: UpdateMailDraftFileBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+        file_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}/files/{file_id}';
+};
+
+export type UpdateMailDraftFileErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailDraftFileError = UpdateMailDraftFileErrors[keyof UpdateMailDraftFileErrors];
+
+export type UpdateMailDraftFileResponses = {
+    200: MailDraftFile;
+};
+
+export type UpdateMailDraftFileResponse = UpdateMailDraftFileResponses[keyof UpdateMailDraftFileResponses];
+
+export type SendMailDraftData = {
+    body: SendMailDraftBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        draft_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/drafts/{draft_id}/send';
+};
+
+export type SendMailDraftErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SendMailDraftError = SendMailDraftErrors[keyof SendMailDraftErrors];
+
+export type SendMailDraftResponses = {
+    200: MailOutbound;
+};
+
+export type SendMailDraftResponse = SendMailDraftResponses[keyof SendMailDraftResponses];
+
+export type ListFromAddressesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * A reply or a forward: only the addresses of this thread's mailbox.
+         */
+        thread_id?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/from-addresses';
+};
+
+export type ListFromAddressesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListFromAddressesError = ListFromAddressesErrors[keyof ListFromAddressesErrors];
+
+export type ListFromAddressesResponses = {
+    200: Array<MailFromAddress>;
+};
+
+export type ListFromAddressesResponse = ListFromAddressesResponses[keyof ListFromAddressesResponses];
+
+export type ListMailLabelsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/labels';
+};
+
+export type ListMailLabelsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailLabelsError = ListMailLabelsErrors[keyof ListMailLabelsErrors];
+
+export type ListMailLabelsResponses = {
+    200: Array<MailLabel>;
+};
+
+export type ListMailLabelsResponse = ListMailLabelsResponses[keyof ListMailLabelsResponses];
+
+export type CreateMailLabelData = {
+    body: CreateMailLabelBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/labels';
+};
+
+export type CreateMailLabelErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, label_exists
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateMailLabelError = CreateMailLabelErrors[keyof CreateMailLabelErrors];
+
+export type CreateMailLabelResponses = {
+    201: MailLabel;
+};
+
+export type CreateMailLabelResponse = CreateMailLabelResponses[keyof CreateMailLabelResponses];
+
+export type DeleteMailLabelData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        label_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/labels/{label_id}';
+};
+
+export type DeleteMailLabelErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailLabelError = DeleteMailLabelErrors[keyof DeleteMailLabelErrors];
+
+export type DeleteMailLabelResponses = {
+    204: void;
+};
+
+export type DeleteMailLabelResponse = DeleteMailLabelResponses[keyof DeleteMailLabelResponses];
+
+export type UpdateMailLabelData = {
+    body: UpdateMailLabelBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        label_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/labels/{label_id}';
+};
+
+export type UpdateMailLabelErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, label_exists
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailLabelError = UpdateMailLabelErrors[keyof UpdateMailLabelErrors];
+
+export type UpdateMailLabelResponses = {
+    200: MailLabel;
+};
+
+export type UpdateMailLabelResponse = UpdateMailLabelResponses[keyof UpdateMailLabelResponses];
+
+export type ListMailboxesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes';
+};
+
+export type ListMailboxesErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailboxesError = ListMailboxesErrors[keyof ListMailboxesErrors];
+
+export type ListMailboxesResponses = {
+    200: Array<MailMailbox>;
+};
+
+export type ListMailboxesResponse = ListMailboxesResponses[keyof ListMailboxesResponses];
+
+export type CreateMailboxData = {
+    body: CreateMailboxBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes';
+};
+
+export type CreateMailboxErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, address_taken, member_has_mailbox
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateMailboxError = CreateMailboxErrors[keyof CreateMailboxErrors];
+
+export type CreateMailboxResponses = {
+    201: MailMailbox;
+};
+
+export type CreateMailboxResponse = CreateMailboxResponses[keyof CreateMailboxResponses];
+
+export type CreatePersonalMailboxesData = {
+    body: CreatePersonalMailboxesBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/bulk-personal';
+};
+
+export type CreatePersonalMailboxesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreatePersonalMailboxesError = CreatePersonalMailboxesErrors[keyof CreatePersonalMailboxesErrors];
+
+export type CreatePersonalMailboxesResponses = {
+    200: PersonalMailboxesResult;
+};
+
+export type CreatePersonalMailboxesResponse = CreatePersonalMailboxesResponses[keyof CreatePersonalMailboxesResponses];
+
+export type PreviewPersonalMailboxesData = {
+    body: PreviewPersonalMailboxesBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/bulk-personal/preview';
+};
+
+export type PreviewPersonalMailboxesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PreviewPersonalMailboxesError = PreviewPersonalMailboxesErrors[keyof PreviewPersonalMailboxesErrors];
+
+export type PreviewPersonalMailboxesResponses = {
+    200: Array<MailboxProposal>;
+};
+
+export type PreviewPersonalMailboxesResponse = PreviewPersonalMailboxesResponses[keyof PreviewPersonalMailboxesResponses];
+
+export type DeleteMailboxData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}';
+};
+
+export type DeleteMailboxErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailboxError = DeleteMailboxErrors[keyof DeleteMailboxErrors];
+
+export type DeleteMailboxResponses = {
+    204: void;
+};
+
+export type DeleteMailboxResponse = DeleteMailboxResponses[keyof DeleteMailboxResponses];
+
+export type GetMailboxData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}';
+};
+
+export type GetMailboxErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailboxError = GetMailboxErrors[keyof GetMailboxErrors];
+
+export type GetMailboxResponses = {
+    200: MailMailbox;
+};
+
+export type GetMailboxResponse = GetMailboxResponses[keyof GetMailboxResponses];
+
+export type UpdateMailboxData = {
+    body: UpdateMailboxBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}';
+};
+
+export type UpdateMailboxErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailboxError = UpdateMailboxErrors[keyof UpdateMailboxErrors];
+
+export type UpdateMailboxResponses = {
+    200: MailMailbox;
+};
+
+export type UpdateMailboxResponse = UpdateMailboxResponses[keyof UpdateMailboxResponses];
+
+export type AddMailboxAliasData = {
+    body: MailboxAliasBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/addresses';
+};
+
+export type AddMailboxAliasErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, address_taken
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type AddMailboxAliasError = AddMailboxAliasErrors[keyof AddMailboxAliasErrors];
+
+export type AddMailboxAliasResponses = {
+    201: MailMailbox;
+};
+
+export type AddMailboxAliasResponse = AddMailboxAliasResponses[keyof AddMailboxAliasResponses];
+
+export type RemoveMailboxAddressData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+        address_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/addresses/{address_id}';
+};
+
+export type RemoveMailboxAddressErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, address_primary
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type RemoveMailboxAddressError = RemoveMailboxAddressErrors[keyof RemoveMailboxAddressErrors];
+
+export type RemoveMailboxAddressResponses = {
+    200: MailMailbox;
+};
+
+export type RemoveMailboxAddressResponse = RemoveMailboxAddressResponses[keyof RemoveMailboxAddressResponses];
+
+export type UpdateMailboxAddressData = {
+    body: MailboxAddressBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+        address_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/addresses/{address_id}';
+};
+
+export type UpdateMailboxAddressErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailboxAddressError = UpdateMailboxAddressErrors[keyof UpdateMailboxAddressErrors];
+
+export type UpdateMailboxAddressResponses = {
+    200: MailMailbox;
+};
+
+export type UpdateMailboxAddressResponse = UpdateMailboxAddressResponses[keyof UpdateMailboxAddressResponses];
+
+export type AddMailboxMemberData = {
+    body: MailboxMemberBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/members';
+};
+
+export type AddMailboxMemberErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, mailbox_personal
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type AddMailboxMemberError = AddMailboxMemberErrors[keyof AddMailboxMemberErrors];
+
+export type AddMailboxMemberResponses = {
+    200: MailMailbox;
+};
+
+export type AddMailboxMemberResponse = AddMailboxMemberResponses[keyof AddMailboxMemberResponses];
+
+export type RemoveMailboxMemberData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+        membership_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/members/{membership_id}';
+};
+
+export type RemoveMailboxMemberErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, mailbox_personal
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type RemoveMailboxMemberError = RemoveMailboxMemberErrors[keyof RemoveMailboxMemberErrors];
+
+export type RemoveMailboxMemberResponses = {
+    200: MailMailbox;
+};
+
+export type RemoveMailboxMemberResponse = RemoveMailboxMemberResponses[keyof RemoveMailboxMemberResponses];
+
+export type SetMailboxStatusData = {
+    body: MailboxStatusBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/status';
+};
+
+export type SetMailboxStatusErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, mailbox_owner_left
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailboxStatusError = SetMailboxStatusErrors[keyof SetMailboxStatusErrors];
+
+export type SetMailboxStatusResponses = {
+    200: MailMailbox;
+};
+
+export type SetMailboxStatusResponse = SetMailboxStatusResponses[keyof SetMailboxStatusResponses];
+
+export type GetMailboxVacationData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/vacation';
+};
+
+export type GetMailboxVacationErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailboxVacationError = GetMailboxVacationErrors[keyof GetMailboxVacationErrors];
+
+export type GetMailboxVacationResponses = {
+    200: MailVacation;
+};
+
+export type GetMailboxVacationResponse = GetMailboxVacationResponses[keyof GetMailboxVacationResponses];
+
+export type PutMailboxVacationData = {
+    body: PutMailVacationBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/vacation';
+};
+
+export type PutMailboxVacationErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PutMailboxVacationError = PutMailboxVacationErrors[keyof PutMailboxVacationErrors];
+
+export type PutMailboxVacationResponses = {
+    200: MailVacation;
+};
+
+export type PutMailboxVacationResponse = PutMailboxVacationResponses[keyof PutMailboxVacationResponses];
+
+export type GetMailMeData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/me';
+};
+
+export type GetMailMeErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailMeError = GetMailMeErrors[keyof GetMailMeErrors];
+
+export type GetMailMeResponses = {
+    200: MailMe;
+};
+
+export type GetMailMeResponse = GetMailMeResponses[keyof GetMailMeResponses];
+
+export type DownloadMailMessageData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        message_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/messages/{message_id}/raw';
+};
+
+export type DownloadMailMessageErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DownloadMailMessageError = DownloadMailMessageErrors[keyof DownloadMailMessageErrors];
+
+export type DownloadMailMessageResponses = {
+    200: MailBytes;
+};
+
+export type DownloadMailMessageResponse = DownloadMailMessageResponses[keyof DownloadMailMessageResponses];
+
+export type CreateMailViewUrlData = {
+    body: MailViewUrlBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        message_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/messages/{message_id}/view-url';
+};
+
+export type CreateMailViewUrlErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateMailViewUrlError = CreateMailViewUrlErrors[keyof CreateMailViewUrlErrors];
+
+export type CreateMailViewUrlResponses = {
+    200: MailViewUrl;
+};
+
+export type CreateMailViewUrlResponse = CreateMailViewUrlResponses[keyof CreateMailViewUrlResponses];
+
+export type ListMailOutboundData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query: {
+        /**
+         * `scheduled` or `outbox`.
+         */
+        view: string;
+        /**
+         * Only the messages sent from this mailbox.
+         */
+        mailbox_id?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/outbound';
+};
+
+export type ListMailOutboundErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailOutboundError = ListMailOutboundErrors[keyof ListMailOutboundErrors];
+
+export type ListMailOutboundResponses = {
+    200: Array<MailOutboundItem>;
+};
+
+export type ListMailOutboundResponse = ListMailOutboundResponses[keyof ListMailOutboundResponses];
+
+export type CancelMailOutboundData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        outbound_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/outbound/{outbound_id}/cancel';
+};
+
+export type CancelMailOutboundErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CancelMailOutboundError = CancelMailOutboundErrors[keyof CancelMailOutboundErrors];
+
+export type CancelMailOutboundResponses = {
+    200: MailDraft;
+};
+
+export type CancelMailOutboundResponse = CancelMailOutboundResponses[keyof CancelMailOutboundResponses];
+
+export type RetryMailRecipientData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        outbound_id: string;
+        recipient_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/outbound/{outbound_id}/recipients/{recipient_id}/retry';
+};
+
+export type RetryMailRecipientErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type RetryMailRecipientError = RetryMailRecipientErrors[keyof RetryMailRecipientErrors];
+
+export type RetryMailRecipientResponses = {
+    200: MailOutboundRecipient;
+};
+
+export type RetryMailRecipientResponse = RetryMailRecipientResponses[keyof RetryMailRecipientResponses];
+
+export type ListWorkspaceMailProvidersData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/providers';
+};
+
+export type ListWorkspaceMailProvidersErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListWorkspaceMailProvidersError = ListWorkspaceMailProvidersErrors[keyof ListWorkspaceMailProvidersErrors];
+
+export type ListWorkspaceMailProvidersResponses = {
+    200: MailProviderList;
+};
+
+export type ListWorkspaceMailProvidersResponse = ListWorkspaceMailProvidersResponses[keyof ListWorkspaceMailProvidersResponses];
+
+export type CreateWorkspaceMailProviderData = {
+    body: CreateMailProviderBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/providers';
+};
+
+export type CreateWorkspaceMailProviderErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, workspace_providers_disabled, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateWorkspaceMailProviderError = CreateWorkspaceMailProviderErrors[keyof CreateWorkspaceMailProviderErrors];
+
+export type CreateWorkspaceMailProviderResponses = {
+    201: MailProviderView;
+};
+
+export type CreateWorkspaceMailProviderResponse = CreateWorkspaceMailProviderResponses[keyof CreateWorkspaceMailProviderResponses];
+
+export type DeleteWorkspaceMailProviderData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        provider_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/providers/{provider_id}';
+};
+
+export type DeleteWorkspaceMailProviderErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, provider_in_use
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteWorkspaceMailProviderError = DeleteWorkspaceMailProviderErrors[keyof DeleteWorkspaceMailProviderErrors];
+
+export type DeleteWorkspaceMailProviderResponses = {
+    204: void;
+};
+
+export type DeleteWorkspaceMailProviderResponse = DeleteWorkspaceMailProviderResponses[keyof DeleteWorkspaceMailProviderResponses];
+
+export type UpdateWorkspaceMailProviderData = {
+    body: UpdateMailProviderBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        provider_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/providers/{provider_id}';
+};
+
+export type UpdateWorkspaceMailProviderErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateWorkspaceMailProviderError = UpdateWorkspaceMailProviderErrors[keyof UpdateWorkspaceMailProviderErrors];
+
+export type UpdateWorkspaceMailProviderResponses = {
+    200: MailProviderView;
+};
+
+export type UpdateWorkspaceMailProviderResponse = UpdateWorkspaceMailProviderResponses[keyof UpdateWorkspaceMailProviderResponses];
+
+export type CreateWorkspaceMailProviderSendRouteData = {
+    body: CreateProviderSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        provider_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/providers/{provider_id}/send-route';
+};
+
+export type CreateWorkspaceMailProviderSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, workspace_providers_disabled, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, hostname_required, direct_not_available, private_host_refused, plain_smtp_refused
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateWorkspaceMailProviderSendRouteError = CreateWorkspaceMailProviderSendRouteErrors[keyof CreateWorkspaceMailProviderSendRouteErrors];
+
+export type CreateWorkspaceMailProviderSendRouteResponses = {
+    201: MailSendRouteView;
+};
+
+export type CreateWorkspaceMailProviderSendRouteResponse = CreateWorkspaceMailProviderSendRouteResponses[keyof CreateWorkspaceMailProviderSendRouteResponses];
+
+export type ListFailedMailReceiptsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/receipts';
+};
+
+export type ListFailedMailReceiptsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListFailedMailReceiptsError = ListFailedMailReceiptsErrors[keyof ListFailedMailReceiptsErrors];
+
+export type ListFailedMailReceiptsResponses = {
+    200: MailFailedReceipts;
+};
+
+export type ListFailedMailReceiptsResponse = ListFailedMailReceiptsResponses[keyof ListFailedMailReceiptsResponses];
+
+export type RetryMailReceiptData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        receipt_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/receipts/{receipt_id}/retry';
+};
+
+export type RetryMailReceiptErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type RetryMailReceiptError = RetryMailReceiptErrors[keyof RetryMailReceiptErrors];
+
+export type RetryMailReceiptResponses = {
+    204: void;
+};
+
+export type RetryMailReceiptResponse = RetryMailReceiptResponses[keyof RetryMailReceiptResponses];
+
+export type SearchMailData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * Words (every one must match, the last as a prefix) and the operators `from:`, `to:`,
+         * `subject:`, `label:`, `in:`, `is:unread`, `is:starred`, `has:attachment`, `before:` and
+         * `after:` (`YYYY-MM-DD`). Without `in:`, spam and trash are left out.
+         */
+        q?: string;
+        /**
+         * The `cursor` of the page before.
+         */
+        cursor?: string;
+        /**
+         * 1–100; default 50.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/search';
+};
+
+export type SearchMailErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SearchMailError = SearchMailErrors[keyof SearchMailErrors];
+
+export type SearchMailResponses = {
+    200: MailThreadPage;
+};
+
+export type SearchMailResponse = SearchMailResponses[keyof SearchMailResponses];
+
+export type GetMailSendPolicyData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/send-policy';
+};
+
+export type GetMailSendPolicyErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailSendPolicyError = GetMailSendPolicyErrors[keyof GetMailSendPolicyErrors];
+
+export type GetMailSendPolicyResponses = {
+    200: MailSendPolicy;
+};
+
+export type GetMailSendPolicyResponse = GetMailSendPolicyResponses[keyof GetMailSendPolicyResponses];
+
+export type ListWorkspaceMailSendRoutesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/send-routes';
+};
+
+export type ListWorkspaceMailSendRoutesErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListWorkspaceMailSendRoutesError = ListWorkspaceMailSendRoutesErrors[keyof ListWorkspaceMailSendRoutesErrors];
+
+export type ListWorkspaceMailSendRoutesResponses = {
+    200: MailSendRouteList;
+};
+
+export type ListWorkspaceMailSendRoutesResponse = ListWorkspaceMailSendRoutesResponses[keyof ListWorkspaceMailSendRoutesResponses];
+
+export type CreateWorkspaceMailSendRouteData = {
+    body: CreateMailSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/send-routes';
+};
+
+export type CreateWorkspaceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, workspace_providers_disabled, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, hostname_required, direct_not_available, private_host_refused, plain_smtp_refused
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateWorkspaceMailSendRouteError = CreateWorkspaceMailSendRouteErrors[keyof CreateWorkspaceMailSendRouteErrors];
+
+export type CreateWorkspaceMailSendRouteResponses = {
+    201: MailSendRouteView;
+};
+
+export type CreateWorkspaceMailSendRouteResponse = CreateWorkspaceMailSendRouteResponses[keyof CreateWorkspaceMailSendRouteResponses];
+
+export type DeleteWorkspaceMailSendRouteData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        route_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/send-routes/{route_id}';
+};
+
+export type DeleteWorkspaceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, route_in_use, route_is_default
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteWorkspaceMailSendRouteError = DeleteWorkspaceMailSendRouteErrors[keyof DeleteWorkspaceMailSendRouteErrors];
+
+export type DeleteWorkspaceMailSendRouteResponses = {
+    204: void;
+};
+
+export type DeleteWorkspaceMailSendRouteResponse = DeleteWorkspaceMailSendRouteResponses[keyof DeleteWorkspaceMailSendRouteResponses];
+
+export type UpdateWorkspaceMailSendRouteData = {
+    body: UpdateMailSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        route_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/send-routes/{route_id}';
+};
+
+export type UpdateWorkspaceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, hostname_required, direct_not_available, private_host_refused, plain_smtp_refused
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateWorkspaceMailSendRouteError = UpdateWorkspaceMailSendRouteErrors[keyof UpdateWorkspaceMailSendRouteErrors];
+
+export type UpdateWorkspaceMailSendRouteResponses = {
+    200: MailSendRouteView;
+};
+
+export type UpdateWorkspaceMailSendRouteResponse = UpdateWorkspaceMailSendRouteResponses[keyof UpdateWorkspaceMailSendRouteResponses];
+
+export type TestWorkspaceMailSendRouteData = {
+    body: TestMailSendRouteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        route_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/send-routes/{route_id}/test';
+};
+
+export type TestWorkspaceMailSendRouteErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type TestWorkspaceMailSendRouteError = TestWorkspaceMailSendRouteErrors[keyof TestWorkspaceMailSendRouteErrors];
+
+export type TestWorkspaceMailSendRouteResponses = {
+    200: MailSendRouteTest;
+};
+
+export type TestWorkspaceMailSendRouteResponse = TestWorkspaceMailSendRouteResponses[keyof TestWorkspaceMailSendRouteResponses];
+
+export type SetMailSenderPrefData = {
+    body: MailSenderPrefBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/sender-prefs';
+};
+
+export type SetMailSenderPrefErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SetMailSenderPrefError = SetMailSenderPrefErrors[keyof SetMailSenderPrefErrors];
+
+export type SetMailSenderPrefResponses = {
+    200: MailSenderPref;
+};
+
+export type SetMailSenderPrefResponse = SetMailSenderPrefResponses[keyof SetMailSenderPrefResponses];
+
+export type GetMailSettingsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/settings/me';
+};
+
+export type GetMailSettingsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailSettingsError = GetMailSettingsErrors[keyof GetMailSettingsErrors];
+
+export type GetMailSettingsResponses = {
+    200: MailMemberSettings;
+};
+
+export type GetMailSettingsResponse = GetMailSettingsResponses[keyof GetMailSettingsResponses];
+
+export type PutMailSettingsData = {
+    body: PutMailSettingsBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/settings/me';
+};
+
+export type PutMailSettingsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PutMailSettingsError = PutMailSettingsErrors[keyof PutMailSettingsErrors];
+
+export type PutMailSettingsResponses = {
+    200: MailMemberSettings;
+};
+
+export type PutMailSettingsResponse = PutMailSettingsResponses[keyof PutMailSettingsResponses];
+
+export type DeleteMailSignatureData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        address_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/signatures/{address_id}';
+};
+
+export type DeleteMailSignatureErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailSignatureError = DeleteMailSignatureErrors[keyof DeleteMailSignatureErrors];
+
+export type DeleteMailSignatureResponses = {
+    204: void;
+};
+
+export type DeleteMailSignatureResponse = DeleteMailSignatureResponses[keyof DeleteMailSignatureResponses];
+
+export type GetMailSignatureData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        address_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/signatures/{address_id}';
+};
+
+export type GetMailSignatureErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailSignatureError = GetMailSignatureErrors[keyof GetMailSignatureErrors];
+
+export type GetMailSignatureResponses = {
+    200: MailSignature;
+};
+
+export type GetMailSignatureResponse = GetMailSignatureResponses[keyof GetMailSignatureResponses];
+
+export type PutMailSignatureData = {
+    body: PutMailSignatureBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        address_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/signatures/{address_id}';
+};
+
+export type PutMailSignatureErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PutMailSignatureError = PutMailSignatureErrors[keyof PutMailSignatureErrors];
+
+export type PutMailSignatureResponses = {
+    200: MailSignature;
+};
+
+export type PutMailSignatureResponse = PutMailSignatureResponses[keyof PutMailSignatureResponses];
+
+export type ListMailSnippetsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/snippets';
+};
+
+export type ListMailSnippetsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailSnippetsError = ListMailSnippetsErrors[keyof ListMailSnippetsErrors];
+
+export type ListMailSnippetsResponses = {
+    200: Array<MailSnippet>;
+};
+
+export type ListMailSnippetsResponse = ListMailSnippetsResponses[keyof ListMailSnippetsResponses];
+
+export type CreateMailSnippetData = {
+    body: CreateMailSnippetBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/snippets';
+};
+
+export type CreateMailSnippetErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type CreateMailSnippetError = CreateMailSnippetErrors[keyof CreateMailSnippetErrors];
+
+export type CreateMailSnippetResponses = {
+    201: MailSnippet;
+};
+
+export type CreateMailSnippetResponse = CreateMailSnippetResponses[keyof CreateMailSnippetResponses];
+
+export type DeleteMailSnippetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        snippet_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/snippets/{snippet_id}';
+};
+
+export type DeleteMailSnippetErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailSnippetError = DeleteMailSnippetErrors[keyof DeleteMailSnippetErrors];
+
+export type DeleteMailSnippetResponses = {
+    204: void;
+};
+
+export type DeleteMailSnippetResponse = DeleteMailSnippetResponses[keyof DeleteMailSnippetResponses];
+
+export type UpdateMailSnippetData = {
+    body: UpdateMailSnippetBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        snippet_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/snippets/{snippet_id}';
+};
+
+export type UpdateMailSnippetErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailSnippetError = UpdateMailSnippetErrors[keyof UpdateMailSnippetErrors];
+
+export type UpdateMailSnippetResponses = {
+    200: MailSnippet;
+};
+
+export type UpdateMailSnippetResponse = UpdateMailSnippetResponses[keyof UpdateMailSnippetResponses];
+
+export type ListMailSuppressionsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * Only addresses that contain this text.
+         */
+        q?: string;
+        cursor?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/suppressions';
+};
+
+export type ListMailSuppressionsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailSuppressionsError = ListMailSuppressionsErrors[keyof ListMailSuppressionsErrors];
+
+export type ListMailSuppressionsResponses = {
+    200: MailSuppressionPage;
+};
+
+export type ListMailSuppressionsResponse = ListMailSuppressionsResponses[keyof ListMailSuppressionsResponses];
+
+export type AddMailSuppressionData = {
+    body: AddMailSuppressionRequest;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/suppressions';
+};
+
+export type AddMailSuppressionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type AddMailSuppressionError = AddMailSuppressionErrors[keyof AddMailSuppressionErrors];
+
+export type AddMailSuppressionResponses = {
+    201: MailSuppression;
+};
+
+export type AddMailSuppressionResponse = AddMailSuppressionResponses[keyof AddMailSuppressionResponses];
+
+export type DeleteMailSuppressionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        address: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/suppressions/{address}';
+};
+
+export type DeleteMailSuppressionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DeleteMailSuppressionError = DeleteMailSuppressionErrors[keyof DeleteMailSuppressionErrors];
+
+export type DeleteMailSuppressionResponses = {
+    204: void;
+};
+
+export type DeleteMailSuppressionResponse = DeleteMailSuppressionResponses[keyof DeleteMailSuppressionResponses];
+
+export type ListMailThreadsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * One mailbox the caller reads; without it, every mailbox the caller reads.
+         */
+        mailbox_id?: string;
+        /**
+         * Without a folder: the inbox, or with `label_id` or `starred` every folder but spam and
+         * trash.
+         */
+        folder?: MailFolder;
+        label_id?: string;
+        /**
+         * Only the caller's starred threads.
+         */
+        starred?: boolean;
+        /**
+         * Only the threads the caller has not read.
+         */
+        unread?: boolean;
+        /**
+         * Sent: threads with mail sent from the mailbox, newest sent first, in every folder but
+         * trash. Not together with `folder`.
+         */
+        sent?: boolean;
+        /**
+         * The `cursor` of the page before.
+         */
+        cursor?: string;
+        /**
+         * 1–100; default 50.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/mail/threads';
+};
+
+export type ListMailThreadsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListMailThreadsError = ListMailThreadsErrors[keyof ListMailThreadsErrors];
+
+export type ListMailThreadsResponses = {
+    200: MailThreadPage;
+};
+
+export type ListMailThreadsResponse = ListMailThreadsResponses[keyof ListMailThreadsResponses];
+
+export type UpdateMailThreadsData = {
+    body: UpdateMailThreadsBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/threads/bulk';
+};
+
+export type UpdateMailThreadsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailThreadsError = UpdateMailThreadsErrors[keyof UpdateMailThreadsErrors];
+
+export type UpdateMailThreadsResponses = {
+    200: MailThreadList;
+};
+
+export type UpdateMailThreadsResponse = UpdateMailThreadsResponses[keyof UpdateMailThreadsResponses];
+
+export type GetMailThreadData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/threads/{thread_id}';
+};
+
+export type GetMailThreadErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailThreadError = GetMailThreadErrors[keyof GetMailThreadErrors];
+
+export type GetMailThreadResponses = {
+    200: MailThreadDetail;
+};
+
+export type GetMailThreadResponse = GetMailThreadResponses[keyof GetMailThreadResponses];
+
+export type UpdateMailThreadData = {
+    body: UpdateMailThreadBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        thread_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/threads/{thread_id}';
+};
+
+export type UpdateMailThreadErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UpdateMailThreadError = UpdateMailThreadErrors[keyof UpdateMailThreadErrors];
+
+export type UpdateMailThreadResponses = {
+    200: MailThreadSummary;
+};
+
+export type UpdateMailThreadResponse = UpdateMailThreadResponses[keyof UpdateMailThreadResponses];
+
+export type RevokeMailFileLinkData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        thread_id: string;
+        message_id: string;
+        link_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/threads/{thread_id}/messages/{message_id}/file-links/{link_id}/revoke';
+};
+
+export type RevokeMailFileLinkErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type RevokeMailFileLinkError = RevokeMailFileLinkErrors[keyof RevokeMailFileLinkErrors];
+
+export type RevokeMailFileLinkResponses = {
+    200: MailFileLinkView;
+};
+
+export type RevokeMailFileLinkResponse = RevokeMailFileLinkResponses[keyof RevokeMailFileLinkResponses];
+
+export type DownloadMailFileData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * From the link in the message
+         */
+        token: string;
+    };
+    query?: never;
+    url: '/mail/f/{token}';
+};
+
+export type DownloadMailFileErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * Unknown, expired or revoked link
+     */
+    404: unknown;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * Too many downloads; see Retry-After
+     */
+    429: unknown;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type DownloadMailFileError = DownloadMailFileErrors[keyof DownloadMailFileErrors];
+
+export type DownloadMailFileResponses = {
+    200: MailBytes;
+};
+
+export type DownloadMailFileResponse = DownloadMailFileResponses[keyof DownloadMailFileResponses];

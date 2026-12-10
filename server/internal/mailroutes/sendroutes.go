@@ -140,7 +140,15 @@ func (h *handlers) hostnameOption() *string {
 	return nil
 }
 
-func (h *handlers) eventsBaseURL() string { return h.PublicOrigin + "/api/v1/mail/events" }
+func (h *handlers) eventsBaseURL() string { return h.hooksOrigin() + "/api/v1/mail/events" }
+
+// hooksOrigin is the origin of the providers' webhook URLs (State.HooksOrigin).
+func (h *handlers) hooksOrigin() string {
+	if h.HooksOrigin != "" {
+		return h.HooksOrigin
+	}
+	return h.PublicOrigin
+}
 
 func (h *handlers) sendRouteView(route mailstore.SendRoute, own bool, defaultRoute *id.ID) mailSendRouteView {
 	view := mailSendRouteView{ID: route.ID, Scope: "instance", Kind: route.Kind, Name: route.Name,

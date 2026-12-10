@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router'
 import { cn } from 'cn'
 import { useAppSidebarTheme } from '@/lib/customTheme'
-import { DocumentText as FileText, Folder, Hashtag, Home2 as Home, MagicStar, Message as MessageSquare, Notification as Bell, People as Users, Setting2 as Settings, ShieldTick as ShieldCheck, TaskSquare as SquareCheck, Trash as Trash2, User as Person } from 'reicon-react'
+import { DocumentText as FileText, Folder, Hashtag, Home2 as Home, MagicStar, Message as MessageSquare, Notification as Bell, People as Users, Setting2 as Settings, Sms as Mail, ShieldTick as ShieldCheck, TaskSquare as SquareCheck, Trash as Trash2, User as Person } from 'reicon-react'
 import type { IconComponent as LucideIcon } from 'reicon-react'
 import { Emoji } from '@/components/common/Emoji'
 import {
@@ -20,6 +20,7 @@ import { Kbd } from '@/components/ui/kbd'
 import type { TextRange } from '@orbit/api/generated/types.gen'
 import { queryKeys } from '@/api/queryKeys'
 import { chatKeys } from '@/features/chat/api/keys'
+import { useMailEnabled } from '@/features/mail/enabled'
 import type { Conversation } from '@/features/chat/api/types'
 import { conversationPath } from '@/features/chat/chatRoutes'
 import { conversationTitle } from '@/features/chat/lib/sidebar'
@@ -39,7 +40,7 @@ import { useAvailableCommands, useBindings, useRunCommand } from '@/shortcuts/us
 import { chatEnabled, docsHidden } from './productNavigation'
 import { namesDestination, paletteArea, sectionOrder, type PaletteArea, type PaletteSection } from './paletteOrder'
 
-const COMMAND_ICON: Record<Group, LucideIcon> = { General: Settings, Navigation: Home, List: SquareCheck, Task: SquareCheck, 'Pull requests': FileText, Docs: FileText, Chat: MessageSquare }
+const COMMAND_ICON: Record<Group, LucideIcon> = { General: Settings, Navigation: Home, List: SquareCheck, Task: SquareCheck, 'Pull requests': FileText, Docs: FileText, Chat: MessageSquare, Mail }
 
 type EntryKind = 'navigation' | 'command' | 'task' | 'page' | 'chat'
 
@@ -187,6 +188,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const teamspaces = useTeamspaces(workspace.id, search.length > 0 || recentCount > 0)
   const searching = query.trim().length > 0
 
+  const mailEnabled = useMailEnabled()
   const navigation = useMemo<CommandEntry[]>(() => {
     const go = (entry: Omit<CommandEntry, 'kind' | 'meta'>): CommandEntry => ({ ...entry, kind: 'navigation', meta: 'Navigation' })
     const entries: CommandEntry[] = [
@@ -194,6 +196,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       go({ id: 'nav_tasks', icon: SquareCheck, title: 'Go to Tasks', to: '/tasks', command: 'nav.tasks', keywords: 'tasks all', area: 'tasks' }),
       go({ id: 'nav_docs', icon: FileText, title: 'Go to Docs', to: '/docs', command: 'nav.docs', keywords: 'docs pages wiki documents', area: 'docs' }),
       go({ id: 'nav_drive', icon: Folder, title: 'Go to Drive', to: '/drive', keywords: 'drive files folders upload' }),
+      ...(mailEnabled ? [go({ id: 'nav_mail', icon: Mail, title: 'Go to Mail', to: '/mail', command: 'nav.mail', keywords: 'mail email inbox messages' })] : []),
       ...(chatEnabled ? [go({ id: 'nav_chat', icon: MessageSquare, title: 'Go to Chat', to: '/chat', command: 'nav.chat', keywords: 'chat messages channels', area: 'chat' })] : []),
       go({ id: 'nav_inbox', icon: Bell, title: 'Go to Activity', to: '/activity', command: 'nav.inbox', keywords: 'activity notifications mentions inbox' }),
       go({ id: 'nav_profile', icon: Users, title: 'Go to Profile', to: '/profile', command: 'nav.profile', keywords: 'profile account password name' }),
@@ -212,7 +215,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       go({ id: 'nav_shortcuts', icon: Settings, title: 'Go to Keyboard shortcuts', to: '/profile/shortcuts', keywords: 'keyboard shortcuts keys hotkeys customize' }),
     ]
     return docsHidden ? entries.filter((entry) => !entry.to?.startsWith('/docs')) : entries
-  }, [])
+  }, [mailEnabled])
 
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase()

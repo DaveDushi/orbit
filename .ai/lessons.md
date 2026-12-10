@@ -47,6 +47,13 @@
 - Without network (`unshare -n`, `--network none`) Rust's S3 calls wait ~5 s for the DNS lookup and Go's fail at once, so a Rust-vs-Go sweep shows state that depends on the first failed pass (`storage.checking`) as a diff. Before you port a fix for such a diff, poll both sides for 30 s (2026-12-07).
 - A hand-written rollback SQL file for the `sqlite3` CLI starts with `.bail on`: without it the CLI goes on after a failed statement, and a file that opens with `BEGIN` commits its earlier statements anyway (seen on an unmigrated copy, 2026-12-03). With `.bail on` the CLI exits non-zero and the open transaction rolls back. A migration that drops and refills an FTS table (`page_search`) needs its rollback to rebuild the old table, its triggers and rows; compare `sqlite_master` with the source after the rehearsal.
 
+- To turn on an upstream-only domain (`registerUpstreamOnly` → `register`), also check what the fork stripped around
+  it: its paths in `httpx` (origin exemptions in `security.go`, body limits in `limits.go`), its OpenAPI paths and
+  schemas (merge them from upstream's `openapi.json`, regenerate the SDK), auth options fields with `json:"-"`, its
+  permissions (absent from `allPermissions`), its shortcuts and web wiring, and the agent scope rules: an agent session
+  may call every workspace route that `agent/scope.go` does not deny. Mail's provider webhooks answered
+  `origin_forbidden` until `security.go` let them through (2026-12-10).
+
 ## Web build and CSP
 - Browser features are gated by the server's `Permissions-Policy` header (`server/internal/httpx/security.go`), not only by the user's permission: `microphone=()` refused `getUserMedia` (voice notes) with "Permissions policy violation" while every unit test passed. A feature that needs the microphone, camera, location or payment must change that header, and be checked once in a real browser (2026-12-09).
 - The production CSP has no `font-src`, so `default-src 'self'` blocks a `data:` font. Vite inlines any asset under 4 kB as a `data:` URL; `vite.config.ts` keeps fonts as files (`assetsInlineLimit`). After you add a CSS package with fonts or images, check the built CSS for `data:` URLs and open the page once with the console open (KaTeX, 2026-12-02).

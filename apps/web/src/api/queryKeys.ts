@@ -27,6 +27,14 @@ export const queryKeys = {
   /** Public: what the sign-in pages offer (open registration, email). */
   authOptions: ['auth-options'] as const,
   adminAudit: ['admin', 'audit'] as const,
+  /** The Admin mail page (switch and health card). Workspace mail keys are `mailKeys` in `features/mail/api/keys`. */
+  adminMail: ['admin', 'mail'] as const,
+  adminMailCertificate: ['admin', 'mail', 'certificate'] as const,
+  adminMailProviders: ['admin', 'mail', 'providers'] as const,
+  adminMailSendRoutes: ['admin', 'mail', 'send-routes'] as const,
+  adminMailSendPolicies: ['admin', 'mail', 'send-policies'] as const,
+  adminMailSendTiers: ['admin', 'mail', 'send-tiers'] as const,
+  adminMailTest: (testId: string) => ['admin', 'mail', 'test', testId] as const,
   workspace,
   workspaces: ['workspaces'] as const,
   members: (workspaceId: string) => [...workspace(workspaceId), 'members'] as const,

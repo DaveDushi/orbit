@@ -39,6 +39,9 @@ func init() {
 		if m.ObjectStorage != nil {
 			options.Drive = drive.NewService(m.DB, m.ObjectStorage.Storage())
 		}
+		if transport, err := MailTransport(m); err == nil {
+			options.Mail = transport.Mail
+		}
 		service := agent.New(m.DB, options)
 		agentService = service
 		agent.AnnouncePresence = external.Announce

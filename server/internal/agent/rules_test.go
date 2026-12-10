@@ -31,7 +31,8 @@ func TestWorkRoutesOfItsWorkspaceAreAllowed(t *testing.T) {
 		{"GET", "/chat/files/abc/content"}, {"GET", "/chat/files/abc"}, {"GET", "/chat/conversations/abc/files"},
 		{"GET", "/members"}, {"GET", ""}, {"POST", "/agent-memory/team"}, {"GET", "/agent-memory/private/wake"},
 		{"GET", "/agent-tools"}, {"POST", "/agent-tools/call"}, {"POST", "/agent-tools/drive"},
-		{"POST", "/agent-tools/scheduled"}, {"POST", "/agent-tools/trash"}, {"DELETE", "/tasks/abc/followers/me"},
+		{"POST", "/agent-tools/scheduled"}, {"POST", "/agent-tools/trash"}, {"POST", "/agent-tools/mail"},
+		{"DELETE", "/tasks/abc/followers/me"},
 		{"DELETE", "/tasks/abc/linked-docs/def"}, {"DELETE", "/pages/abc/drive-files/x"}, {"POST", "/pages/abc/restore"},
 		{"GET", "/agent-tools/skills/pdf-forms/files/scripts/fill.sh"}, {"GET", "/routines"},
 		{"GET", "/scheduled-messages"}} {
@@ -42,7 +43,8 @@ func TestWorkRoutesOfItsWorkspaceAreAllowed(t *testing.T) {
 }
 
 func TestAccountAccessAndAdminRoutesAreRefused(t *testing.T) {
-	for _, c := range [][2]string{{"POST", "/api-tokens"}, {"GET", "/api-tokens"},
+	for _, c := range [][2]string{{"POST", "/api-tokens"}, {"GET", "/api-tokens"}, {"GET", "/mail/threads"},
+		{"POST", "/mail/drafts/abc/send"}, {"POST", "/mail/domains"},
 		{"DELETE", "/databases/abc/properties/def"}, {"DELETE", "/databases/abc/views/def"},
 		{"POST", "/databases/abc/rows/trash"}, {"GET", "/agent-skills"}, {"POST", "/agent-skills/install"},
 		{"PATCH", "/agent-skills/abc"}, {"GET", "/audit"}, {"POST", "/invitations"}, {"PATCH", "/members/abc"},
@@ -83,7 +85,7 @@ func TestAccountAccessAndAdminRoutesAreRefused(t *testing.T) {
 func TestADryRunReadsAndReachesOnlyTheAgentToolRoutes(t *testing.T) {
 	for _, c := range [][2]string{{"GET", "/tasks"}, {"GET", "/chat/search"}, {"POST", "/agent-tools/call"},
 		{"POST", "/agent-tools/drive"}, {"POST", "/agent-tools/scheduled"}, {"POST", "/agent-tools/shopify-image"},
-		{"POST", "/agent-tools/trash"}, {"POST", "/databases/abc/query"}} {
+		{"POST", "/agent-tools/trash"}, {"POST", "/agent-tools/mail"}, {"POST", "/databases/abc/query"}} {
 		if !DryAllows(c[0], wsPath(c[1])) {
 			t.Errorf("%s %s refused", c[0], c[1])
 		}

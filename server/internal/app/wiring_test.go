@@ -97,9 +97,6 @@ func TestEverythingIsWired(t *testing.T) {
 		}
 	}
 	for _, s := range schedules {
-		if upstreamOnlySchedule(s.kind) {
-			continue // Fork: not created (fork_upstream_only.go).
-		}
 		if !server.worker.Handles(s.kind) {
 			unwired["job:"+s.kind] = "no handler for this scheduled kind (Mount.Job)"
 		}

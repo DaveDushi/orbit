@@ -26,6 +26,7 @@
  *   look at the images (one view_image call with the chat_file_ids of the images sent with the message, then reports
  *     what reached the model: the image inputs and the originals' sizes)
  *   find drive file "words"        read drive file <id|it>              create folder "Name"
+ *   read my mail (mail_list)       search mail "words"                  read mail thread <id>
  *   trash drive file <id|it> [and folder <id> …] (drive_trash, one call)       share drive file <id|it>
  *   move to trash page <id|it> [and task <id|it>]     move to trash task <id|it>     (move_to_trash, one call)
  *   insert drive file <id|it> into page <id|it|this> [at <n>]     list drive files of page <id|it|this>
@@ -358,6 +359,9 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		return { name: "replace_drive_file", args: { block_id: match[1], page_id: target(match[2], "page"), node_id: target(match[3], "drive") } };
 	if ((match = /remove drive file block (\S+) from (?:page|doc) (\S+?)\.?$/i.exec(instruction)))
 		return { name: "remove_drive_file", args: { block_id: match[1], page_id: target(match[2], "page") } };
+	if ((match = /search (?:my )?mail "([^"]+)"/i.exec(instruction))) return { name: "mail_search", args: { query: match[1] } };
+	if ((match = /read (?:my )?mail thread (\S+?)\.?$/i.exec(instruction))) return { name: "mail_read", args: { thread_id: match[1] } };
+	if (/(?:list|read) (?:my )?mail\b/i.test(instruction)) return { name: "mail_list", args: {} };
 	if ((match = /find drive (?:file|folder)s? "([^"]+)"/i.exec(instruction))) return { name: "drive_search", args: { query: match[1] } };
 	if ((match = /read drive file (\S+)/i.exec(instruction))) return { name: "drive_read", args: { node_id: target(match[1], "drive") } };
 	if ((match = /create (?:a )?(?:drive )?folder "([^"]+)"/i.exec(instruction))) return { name: "drive_create_folder", args: { name: match[1] } };
