@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/instance"
+	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/mailroutes"
 	"github.com/coollabsio/orbit/server/internal/mailstore"
 	"github.com/coollabsio/orbit/server/internal/platform/jobs"
@@ -33,6 +34,7 @@ func init() {
 			},
 			PublicOrigin:  strings.TrimRight(m.Config.HTTP.PublicOrigin, "/"),
 			HooksOrigin:   m.Config.HTTP.HooksOrigin(),
+			Mailer:        mailer.New(m.DB, m.Config.AppKey, m.Config.HTTP.PublicOrigin, m.Config.Instance.SMTP),
 			ContentOrigin: contentOrigin,
 			ImageProxy:    t.ImageProxy,
 			Listener:      t.Status,

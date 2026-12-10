@@ -175,3 +175,14 @@ func Test(to string) OutgoingEmail {
 			"password reset links.\n",
 	}
 }
+
+// MailAliasCode is the code that confirms an address as one of the member's own (fork: Mail's lookalike check).
+func MailAliasCode(to, name, code string) OutgoingEmail {
+	return OutgoingEmail{
+		To:      to,
+		Subject: "Your Orbit confirmation code: " + code,
+		Body: fmt.Sprintf("%s asked Orbit to count %s as one of their own addresses in Orbit Mail.\n\n"+
+			"Confirmation code: %s\n\nEnter it in Orbit within 30 minutes. If you did not ask for this, ignore this "+
+			"email: nothing changes.\n", name, to, code),
+	}
+}

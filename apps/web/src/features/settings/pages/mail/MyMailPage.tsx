@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { Add, NoteText } from 'reicon-react'
-import type { MailFromAddress, MailSnippet } from '@orbit/api/generated/types.gen'
+import { Add, NoteText, ProfileCircle, ShieldTick } from 'reicon-react'
+import type { MailFromAddress, MailMyAddress, MailSnippet } from '@orbit/api/generated/types.gen'
 import { confirmAction } from '@/components/common/confirmAction'
 import { EmptyState } from '@/components/common/EmptyState'
 import { InfoTip } from '@/components/common/InfoTip'
@@ -14,12 +14,17 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useCreateSnippet, useDeleteSnippet, useSaveMailSettings, useSaveSignature, useUpdateSnippet } from '@/features/mail/api/mutations'
 import { useFromAddresses, useMailMe, useMailSettingsMe, useSignatures, useSnippets } from '@/features/mail/api/queries'
+import { useDeleteMyAddress, useMyAddresses, useSetTrustedSender, useTrustedSenders } from '@/features/mail/api/myAddresses'
+import { MyAddressDialog } from '@/features/mail/components/MyAddressDialog'
 import { setMailSwipes, SWIPE_ACTIONS, SWIPE_LABELS, useMailSwipes, type SwipeAction, type SwipeSettings } from '@/features/mail/mailSwipe'
 import { SettingsRow } from '@/features/settings/components/SettingsParts'
 import { mailProblem, UNDO_SECONDS } from './mailSettingsLib'
 import { MailBodyField, VacationForm } from './VacationForm'
 
-/** Settings → Mail → Mail preferences: each member's signatures, undo send delay, swipe actions, snippets and vacation reply. */
+/**
+ * Settings → Mail → Mail preferences: each member's signatures, undo send delay, swipe actions, snippets, vacation
+ * reply, other addresses and trusted senders.
+ */
 export function MyMailPage() {
   return (
     <>
@@ -28,7 +33,77 @@ export function MyMailPage() {
       <SwipeActionsCard />
       <SnippetsCard />
       <VacationCard />
+      <MyAddressesCard />
+      <TrustedSendersCard />
     </>
+  )
+}
+
+/** Fork: addresses the member uses outside Orbit; a confirmed one counts as theirs in the Lookalike name check. */
+function MyAddressesCard() {
+  const addresses = useMyAddresses()
+  const remove = useDeleteMyAddress()
+  const [dialog, setDialog] = useState<{ pending?: MailMyAddress } | null>(null)
+  async function removeAddress(address: MailMyAddress) {
+    const confirmed = await confirmAction({ title: `Remove ${address.address}?`, description: 'Mail from it shows the Lookalike name warning again.', confirmLabel: 'Remove', danger: true })
+    if (!confirmed) return
+    remove.mutate(address.id, { onError: (error) => toast.error(mailProblem(error, 'The address was not removed.')) })
+  }
+  return (
+    <>
+      <SettingsCard
+        title="My other addresses"
+        description="Email addresses you use outside Orbit, for example of another company. Orbit mails a code to confirm each one; then mail from it does not show the Lookalike name warning. Only you can add or remove yours."
+        actions={<Button type="button" onClick={() => setDialog({})}><Add />Add address</Button>}
+        flush
+      >
+        {addresses.isPending ? <p role="status" className="m-0 p-4 text-sm text-muted-foreground">Loading addresses…</p> : null}
+        {addresses.isError ? <p role="alert" className="m-0 p-4 text-sm text-destructive">{mailProblem(addresses.error, 'The addresses could not be loaded.')}</p> : null}
+        {addresses.data?.length === 0 ? <EmptyState icon={ProfileCircle} size="sm" title="No other addresses" /> : null}
+        <ul className="m-0 flex list-none flex-col divide-y p-0">
+          {addresses.data?.map((address) => (
+            <li key={address.id} className="flex items-center gap-3 px-4 py-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate font-mono text-[0.8125rem] text-foreground">{address.address}</span>
+                <span className="text-xs text-muted-foreground">{address.verified ? 'Confirmed' : 'Not confirmed yet'}</span>
+              </div>
+              {address.verified ? null : <Button type="button" variant="ghost" size="sm" onClick={() => setDialog({ pending: address })}>Enter code</Button>}
+              <Button type="button" variant="ghost" size="sm" className="text-destructive" disabled={remove.isPending} onClick={() => void removeAddress(address)}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      </SettingsCard>
+      {dialog ? <MyAddressDialog pending={dialog.pending} onClose={() => setDialog(null)} /> : null}
+    </>
+  )
+}
+
+/** Fork: senders whose Lookalike name warning this member hid (only for them). The Failed authentication warning stays. */
+function TrustedSendersCard() {
+  const senders = useTrustedSenders()
+  const trust = useSetTrustedSender()
+  return (
+    <SettingsCard title="Trusted senders" description="Senders whose Lookalike name warning you hid with Hide for this sender. Only for you; the Failed authentication warning still shows." flush>
+      {senders.isPending ? <p role="status" className="m-0 p-4 text-sm text-muted-foreground">Loading senders…</p> : null}
+      {senders.isError ? <p role="alert" className="m-0 p-4 text-sm text-destructive">{mailProblem(senders.error, 'The senders could not be loaded.')}</p> : null}
+      {senders.data?.length === 0 ? <EmptyState icon={ShieldTick} size="sm" title="No trusted senders" /> : null}
+      <ul className="m-0 flex list-none flex-col divide-y p-0">
+        {senders.data?.map((sender) => (
+          <li key={sender.address} className="flex items-center gap-3 px-4 py-3">
+            <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] text-foreground">{sender.address}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={trust.isPending}
+              onClick={() => trust.mutate({ address: sender.address, trusted: false }, { onError: (error) => toast.error(mailProblem(error, 'The warning was not shown again.')) })}
+            >
+              Show warning again
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </SettingsCard>
   )
 }
 

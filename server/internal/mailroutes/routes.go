@@ -17,6 +17,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/instance"
 	"github.com/coollabsio/orbit/server/internal/mailcert"
 	"github.com/coollabsio/orbit/server/internal/maildns"
+	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/mailinbound"
 	"github.com/coollabsio/orbit/server/internal/mailstore"
 	"github.com/coollabsio/orbit/server/internal/platform/config"
@@ -32,6 +33,8 @@ type State struct {
 	Settings MailSettings
 	// PublicOrigin is the app's public origin (empty: the request's own origin), without a trailing slash.
 	PublicOrigin string
+	// Mailer is the system mailer (fork: the code that confirms a member's other address); nil sends nothing.
+	Mailer *mailer.Mailer
 	// HooksOrigin is the origin in the providers' webhook and event URLs, without a trailing slash; empty:
 	// PublicOrigin. Fork: the public hooks gateway, as the app's origin sits behind a login.
 	HooksOrigin string

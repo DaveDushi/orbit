@@ -776,6 +776,12 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
 - Sending (since 2026-12-10): a workspace `cloudflare` send route made from the Cloudflare provider ("Also send
   through this provider"), Cloudflare Email Sending on mail.wellrox.com (records on `cf-bounce.mail.wellrox.com`).
   Orbit signs with its own DKIM (`o2026a`, d=mail.wellrox.com), so DMARC aligns. The API token needs Email Sending: Edit.
+- Lookalike name banner (computed when a thread is read): "My other addresses" (Settings → Mail → Mail preferences)
+  lets each member confirm addresses they own elsewhere with a 6-digit code (system mailer, 30 min, 5 tries, 1 min
+  between codes, at most 10); a confirmed one counts as theirs (`user_mail_aliases`, one account per address). The
+  banner offers "Add as my address" to the member it names and "Hide for this sender" to anyone else
+  (`mail_trusted_senders`, per viewer; Trusted senders undoes it). The Failed authentication (DMARC) banner never hides;
+  it reads the result stored at ingest.
 - `mail.manage` is not a published permission in the fork: the web shows the managing pages to owners and admins
   (`useCanManageMail`), as the server's `policy.Can` does.
 - Agents: `mail_list`, `mail_search`, `mail_read`, `mail_draft` (sidecar `apps/agent/src/mail.ts`, server
