@@ -767,12 +767,15 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
   schedules, the provider webhooks (`/api/v1/mail/inbound/…`, `/api/v1/mail/events/…`: no Origin check, signed per
   provider, raw MIME may use the large body limit). The Mail link and pages show only while Admin → Mail server is on.
 - Off: the SMTP listener (`ORBIT_MAIL_ENABLED` unset; exe.dev has no port 25), the public API and MCP mail tools
-  (`forkMailOff`; no token can hold `mail:*`), sending (no send route is set: Send says "Cannot send yet", drafts stay).
+  (`forkMailOff`; no token can hold `mail:*`).
 - Receiving: the domain's MX is Cloudflare Email Routing; Orbit's Email Worker (shown once when the provider is added)
   posts each message to Orbit, HMAC-signed, refused after 5 minutes. Unknown addresses bounce at Cloudflare.
   People keep Microsoft 365 and forward a copy of their mail to their `@mail.wellrox.com` address.
   Cloudflare has one literal routing rule per address (no catch-all, which would also catch support-in.wellrox.com);
   a new mailbox needs its rule too. Changes and rollback: /root/ops/mail-trial/prod/cloudflare-changes.md (VM).
+- Sending (since 2026-12-10): a workspace `cloudflare` send route made from the Cloudflare provider ("Also send
+  through this provider"), Cloudflare Email Sending on mail.wellrox.com (records on `cf-bounce.mail.wellrox.com`).
+  Orbit signs with its own DKIM (`o2026a`, d=mail.wellrox.com), so DMARC aligns. The API token needs Email Sending: Edit.
 - `mail.manage` is not a published permission in the fork: the web shows the managing pages to owners and admins
   (`useCanManageMail`), as the server's `policy.Can` does.
 - Agents: `mail_list`, `mail_search`, `mail_read`, `mail_draft` (sidecar `apps/agent/src/mail.ts`, server
