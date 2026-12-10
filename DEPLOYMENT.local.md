@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 10, 2026 fast deploy: 2b46812, Merge branch 'mail-trial-orbit-wellrox': agent new-message mail drafts (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261210T184519Z-1246372`, log `/root/ops/deploy/runs/20261210T184519Z-2b46812/deploy.log`. `main` e596976 → 2b46812 (3 files; areas: docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:2b46812` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 30 ms (expected 0), schema now 20261209183828|165
+Switch: snapshot `01a26149-29c1-7d53-a542-b6db8535835e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-2b46812.sqlite`; schema 20261209183828|165 → 20261209183828|165; sidecar code unchanged; down **20s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261209183828|165, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 33s; 3 image+smoke+sidecar dir 192s; 2+3 wall time (parallel) 192s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 22s; 7 smoke 5s; total 222s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback e596976
+# = stop orbit-agent orbit; install the e596976 binary and its proxy copy; start; vm-health.conf.before-2b46812 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-e596976 /usr/local/bin/orbit
+# Only for a data problem (work after 18:48 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-2b46812.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 10, 2026 fast deploy: e596976, Merge branch 'mail-trial-orbit-wellrox': read Cloudflare's Received-SPF (mail trial DMARC fix) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261210T181640Z-1234806`, log `/root/ops/deploy/runs/20261210T181640Z-e596976/deploy.log`. `main` 05b92b4 → e596976 (6 files; areas: docs server).
