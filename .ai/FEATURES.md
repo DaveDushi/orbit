@@ -761,7 +761,7 @@ Design: `.ai/helpdesk-design.md`.
 ## Mail (trial)
 
 Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the fork on 2026-12-10 for a Wellrox trial on
-`orbit.wellrox.com`. The Go mail packages came with the Go port; the fork had them off (`registerUpstreamOnly`).
+`mail.wellrox.com` (orbit.wellrox.com is the old web address, a CNAME, so it cannot hold MX records). The Go mail packages came with the Go port; the fork had them off (`registerUpstreamOnly`).
 
 - On: the web app's mail routes (`/mail`, Settings → Mail, Admin → Mail server / Mail providers), the mail jobs and
   schedules, the provider webhooks (`/api/v1/mail/inbound/…`, `/api/v1/mail/events/…`: no Origin check, signed per
@@ -770,7 +770,9 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
   (`forkMailOff`; no token can hold `mail:*`), sending (no send route is set: Send says "Cannot send yet", drafts stay).
 - Receiving: the domain's MX is Cloudflare Email Routing; Orbit's Email Worker (shown once when the provider is added)
   posts each message to Orbit, HMAC-signed, refused after 5 minutes. Unknown addresses bounce at Cloudflare.
-  People keep Microsoft 365 and forward a copy of their mail to their `@orbit.wellrox.com` address.
+  People keep Microsoft 365 and forward a copy of their mail to their `@mail.wellrox.com` address.
+  Cloudflare has one literal routing rule per address (no catch-all, which would also catch support-in.wellrox.com);
+  a new mailbox needs its rule too. Changes and rollback: /root/ops/mail-trial/prod/cloudflare-changes.md (VM).
 - `mail.manage` is not a published permission in the fork: the web shows the managing pages to owners and admins
   (`useCanManageMail`), as the server's `policy.Can` does.
 - Agents: `mail_list`, `mail_search`, `mail_read`, `mail_draft` (sidecar `apps/agent/src/mail.ts`, server
