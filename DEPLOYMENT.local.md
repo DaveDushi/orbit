@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 10, 2026 fast deploy: 0bacb6c, Merge branch 'mail-trial-orbit-wellrox': mail sending docs (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261210T185110Z-1249529`, log `/root/ops/deploy/runs/20261210T185110Z-0bacb6c/deploy.log`. `main` 2b46812 → 0bacb6c (3 files; areas: agent docs).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:0bacb6c` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 32 ms (expected 0), schema now 20261209183828|165
+Switch: snapshot `01a2614e-8b4f-7381-af5c-61ef4c428bdf` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-0bacb6c.sqlite`; schema 20261209183828|165 → 20261209183828|165; sidecar code swapped (old: `/opt/orbit-agent.before-0bacb6c`); down **24s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261209183828|165, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 110s; 3 image+smoke+sidecar dir 196s; 2+3 wall time (parallel) 196s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 28s; 7 smoke 5s; total 229s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 2b46812
+# = stop orbit-agent orbit; install the 2b46812 binary and its proxy copy; /opt/orbit-agent.before-0bacb6c back; start; vm-health.conf.before-0bacb6c back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-2b46812 /usr/local/bin/orbit
+# Only for a data problem (work after 18:54 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-0bacb6c.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 10, 2026 fast deploy: 2b46812, Merge branch 'mail-trial-orbit-wellrox': agent new-message mail drafts (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261210T184519Z-1246372`, log `/root/ops/deploy/runs/20261210T184519Z-2b46812/deploy.log`. `main` e596976 → 2b46812 (3 files; areas: docs server).
