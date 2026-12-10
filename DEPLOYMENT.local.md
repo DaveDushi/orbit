@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 10, 2026 fast deploy: 4fea699, Merge pull request #1 from DaveDushi/feat/push-mpim: report group DMs as mpim to external agents (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261210T104746Z-1150691`, log `/root/ops/deploy/runs/20261210T104746Z-4fea699/deploy.log`. `main` baf3af3 → 4fea699 (6 files; areas: docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:4fea699` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 31 ms (expected 0), schema now 20261209183828|165
+Switch: snapshot `01a25f93-fd6d-70aa-af20-afc1b8ce1795` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-4fea699.sqlite`; schema 20261209183828|165 → 20261209183828|165; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261209183828|165, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 34s; 3 image+smoke+sidecar dir 193s; 2+3 wall time (parallel) 193s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 5s; total 225s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback baf3af3
+# = stop orbit-agent orbit; install the baf3af3 binary and its proxy copy; start; vm-health.conf.before-4fea699 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-baf3af3 /usr/local/bin/orbit
+# Only for a data problem (work after 10:51 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-4fea699.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 9, 2026 fast deploy: baf3af3, Merge branch 'voice-notes': voice notes in chat (record, play, M4A copy, whisper.cpp transcript, agents) (1 migration(s): 20261209183828_chat_voice_notes)
 
 `deploy/fast-deploy.sh`, deploy id `20261209T192504Z-1017380`, log `/root/ops/deploy/runs/20261209T192504Z-baf3af3/deploy.log`. `main` 57c4bdc → baf3af3 (69 files; areas: agent docs js-deps migrations migrations-postgres mobile ops packages server web).
