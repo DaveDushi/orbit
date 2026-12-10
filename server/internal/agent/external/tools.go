@@ -311,7 +311,8 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 	}
 	rows, err := s.db.Pool().QueryContext(ctx, "SELECT i.message_id, i.conversation_id, i.root_message_id, "+
 		"i.author_id, i.created_at, i.delivery_attempts, i.push_attempts, i.kind AS input_kind, "+
-		"c.kind AS conversation_kind, c.name AS conversation_name, u.display_name AS author_name, "+
+		"c.kind AS conversation_kind, (c.kind = 'dm' AND c.dm_key LIKE '%,%,%') AS group_dm, "+
+		"c.name AS conversation_name, u.display_name AS author_name, "+
 		"COALESCE(m.body, tc.body, '') AS body, tr.task_id, tr.cause, tt.title AS task_title, "+
 		"tt.number AS task_number, tp.project_key, tt.project_id AS task_project "+
 		"FROM agent_inputs i JOIN chat_conversations c ON c.id = i.conversation_id "+
@@ -330,9 +331,10 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 			inputKind, conversationKind               string
 			taskID, cause, title, projectKey, project *string
 			number                                    *int64
+			groupDm                                   db.Flag
 		)
 		if err := rows.Scan(&e.EventID, &e.ConversationID, &e.ThreadTS, &e.AuthorID, &e.CreatedAt,
-			&e.DeliveryAttempts, &e.PushAttempts, &inputKind, &conversationKind, &e.ConversationName,
+			&e.DeliveryAttempts, &e.PushAttempts, &inputKind, &conversationKind, &groupDm, &e.ConversationName,
 			&e.AuthorName, &e.Text, &taskID, &cause, &title, &number, &projectKey, &project); err != nil {
 			rows.Close()
 			return nil, err
@@ -360,10 +362,13 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 		default:
 			e.Kind = "app_mention"
 		}
-		switch conversationKind {
-		case "dm":
+		switch {
+		case conversationKind == "dm" && bool(groupDm):
+			// The DM's people (dm_key) are the agent and two or more others: Slack's multi-person IM.
+			e.ConversationType = "mpim"
+		case conversationKind == "dm":
 			e.ConversationType = "im"
-		case "private":
+		case conversationKind == "private":
 			e.ConversationType = "private"
 		default:
 			e.ConversationType = "channel"

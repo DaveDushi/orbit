@@ -380,3 +380,90 @@ func TestExternalAgentsPostInTheirChannels(t *testing.T) {
 		}
 	})
 }
+
+// A DM with the agent and one person is an im; with two or more people it is an mpim, so a receiver can keep one
+// person's data out of a group. Channels keep their types. Pull and push say the same.
+func TestGroupDMsAreReportedAsMpim(t *testing.T) {
+	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
+		ctx := context.Background()
+		f := newAgent(t, database, "chat:read chat:write")
+		store := chat.NewStore(database)
+		service := New(database, store)
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := database.Pool().ExecContext(ctx, query, args...); err != nil {
+				t.Fatalf("%s: %v", query, err)
+			}
+		}
+		exec("UPDATE agent_profiles SET allow_dms = 1 WHERE id = $1", f.profile)
+		colleague := testdb.User(t, database, "colleague-"+id.New().String()[:8]+"@example.com")
+		testdb.Member(t, database, f.workspace, colleague, "member")
+		dm := func(people ...id.ID) id.ID {
+			t.Helper()
+			written, err := store.OpenDm(ctx, f.workspace, f.owner, people)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return written.Value.ID
+		}
+		channel := func(name string, kind chat.ConversationKind) id.ID {
+			t.Helper()
+			written, err := store.CreateChannel(ctx, f.workspace, f.owner, chat.ChannelCreate{Name: name, Kind: kind,
+				MemberIDs: []id.ID{f.bot}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec("INSERT INTO agent_profile_channels (agent_id, conversation_id) VALUES ($1, $2)", f.profile,
+				written.Value.ID)
+			return written.Value.ID
+		}
+		want := map[id.ID][2]string{
+			dm(f.bot):                         {"im", "im"},
+			dm(f.bot, colleague):              {"mpim", "mpim"},
+			channel("ops", chat.KindPrivate):  {"private", "group"},
+			channel("reels", chat.KindPublic): {"channel", "channel"},
+		}
+		for conversation := range want {
+			written, err := store.SendMessage(ctx, f.workspace, f.owner, chat.SendInput{ConversationID: conversation,
+				Body: "Hello", Nonce: id.New().String()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			message := written.Value
+			exec("INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, thread_key, author_id, kind, "+
+				"created_at, agent_user_id) VALUES ($1, $2, $3, $4, $5, 'instruction', $6, $7)", message.ID,
+				f.workspace, conversation, message.ID.String(), f.owner, message.CreatedAt, f.bot)
+		}
+		principal, err := service.Authenticate(ctx, f.token)
+		if err != nil || principal == nil {
+			t.Fatal(err)
+		}
+		for _, push := range []*PushDue{nil, {Since: 0, MaxAttempts: 4, Now: int64(timestamp.Now()) + 1}} {
+			events, err := service.Pending(ctx, principal, principal.Agent, push)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != len(want) {
+				t.Fatalf("push %v: %d events, want %d", push != nil, len(events), len(want))
+			}
+			for i := range events {
+				event := &events[i]
+				conversation, err := id.Parse(event.ConversationID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				types := want[conversation]
+				if event.ConversationType != types[0] {
+					t.Errorf("push %v: conversation_type %q, want %q", push != nil, event.ConversationType, types[0])
+				}
+				inner := payload(f.workspace, f.profile, event)["event"].(map[string]any)
+				if inner["channel_type"] != types[1] {
+					t.Errorf("push %v: channel_type %q, want %q", push != nil, inner["channel_type"], types[1])
+				}
+				if strings.HasSuffix(types[0], "im") && event.Kind != "message" {
+					t.Errorf("a DM event is a message, got %q", event.Kind)
+				}
+			}
+		}
+	})
+}

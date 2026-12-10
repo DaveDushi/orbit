@@ -306,8 +306,8 @@ func payload(workspaceID, agentID id.ID, event *Event) map[string]any {
 	name := event.AuthorName
 	channelType := "channel"
 	switch event.ConversationType {
-	case "im":
-		channelType = "im"
+	case "im", "mpim":
+		channelType = event.ConversationType
 	case "private":
 		channelType = "group"
 	}
