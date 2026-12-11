@@ -119,7 +119,7 @@ func DryAllows(method, path string) bool {
 		return true
 	}
 	for _, tool := range []string{"/agent-tools/call", "/agent-tools/drive", "/agent-tools/scheduled",
-		"/agent-tools/shopify-image", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post", "/agent-tools/pin", "/agent-tools/mail"} {
+		"/agent-tools/shopify-image", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post", "/agent-tools/pin", "/agent-tools/mail", "/agent-tools/api"} {
 		if strings.HasSuffix(path, tool) {
 			return true
 		}
@@ -219,7 +219,10 @@ func ScopeLayer(database *db.Database) func(http.Handler) http.Handler {
 				}
 			}
 			path, method := r.URL.Path, r.Method
-			allowed := Allows(workspaceID, method, path) &&
+			// orbit_api's own request (api_call.go): its operation passed the contract and the deny list there.
+			call := agentctx.APICallOf(r.Context())
+			dispatched := call != nil && call.Method == method && call.Path == path && dispatchedIn(workspaceID, path)
+			allowed := dispatched || Allows(workspaceID, method, path) &&
 				(scope.Tools == nil || CustomAllows(workspaceID, scope.Tools, method, path))
 			if !allowed {
 				detail := "The agent cannot use this route."
@@ -229,7 +232,7 @@ func ScopeLayer(database *db.Database) func(http.Handler) http.Handler {
 				refuse(w, r, http.StatusForbidden, "agent_scope", detail)
 				return
 			}
-			if scope.DryRun && !DryAllows(method, path) {
+			if scope.DryRun && !DryAllows(method, path) && !(dispatched && call.Read) {
 				refuse(w, r, http.StatusConflict, "agent_dry_run", "Test run: Orbit did not do this write.")
 				return
 			}
@@ -252,6 +255,13 @@ func ScopeLayer(database *db.Database) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, agentctx.With(r, scope))
 		})
 	}
+}
+
+// dispatchedIn: an orbit_api request's path is in the session's workspace, or is not a workspace's path at all (the
+// driver's own settings).
+func dispatchedIn(workspaceID, path string) bool {
+	base := "/api/v1/workspaces/" + workspaceID
+	return path == base || strings.HasPrefix(path, base+"/") || !strings.HasPrefix(path, "/api/v1/workspaces/")
 }
 
 func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }

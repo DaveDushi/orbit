@@ -2,7 +2,7 @@
  * The Agentic settings' rules without React, so Bun tests check them: which tabs and web links a person sees, and how
  * the agent and routine forms become the API's bodies (the web's `AgentsPage` and `RoutinesPage`).
  */
-import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, agentAccessDraft, agentAccessInput, type AgentBilling, type AgentProfile, type AgentProfileInput, type AgentProfiles, type AnswerLevel, type DefaultAgentInput, type ExternalAgentInput } from '@orbit/api/agent'
+import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, FULL_ACCESS_TOOLS, agentAccessDraft, agentAccessInput, type AgentBilling, type AgentProfile, type AgentProfileInput, type AgentProfiles, type AnswerLevel, type DefaultAgentInput, type ExternalAgentInput } from '@orbit/api/agent'
 import type { AgentSkill } from '@orbit/api/agentSkills'
 import { ApiProblem } from '@orbit/api/problem'
 import type { Routine, RoutineChange, Script } from '@orbit/api/scheduled'
@@ -38,11 +38,11 @@ export function pickedTab(tabs: readonly { value: AgenticTab }[], wanted: string
 /** The tool that calls connected services: on exactly when a service is ticked, so it is not in the tool list. */
 export const INTEGRATION_TOOL = 'use_integration'
 
-/** The tools by group, in the server's order, without the services tool. */
+/** The tools by group, in the server's order, without the services tool and full app access (its own switch). */
 export function toolGroups(tools: AgentProfiles['tools']): [string, AgentProfiles['tools']][] {
   const groups = new Map<string, AgentProfiles['tools']>()
   for (const tool of tools) {
-    if (tool.name !== INTEGRATION_TOOL) groups.set(tool.group, [...(groups.get(tool.group) ?? []), tool])
+    if (tool.name !== INTEGRATION_TOOL && !FULL_ACCESS_TOOLS.includes(tool.name)) groups.set(tool.group, [...(groups.get(tool.group) ?? []), tool])
   }
   return [...groups.entries()]
 }

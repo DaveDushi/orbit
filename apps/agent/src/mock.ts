@@ -12,6 +12,7 @@
  *   message @Name "Text" / tell @Name "Text"   send_direct_message (message waits for the reply)
  *   post in #channel "Text"        post_in_channel (as the agent)
  *   pin message <id>   unpin message <id>   list pins [in #channel]   (pin_message, unpin_message, list_pins)
+ *   api search "words" (orbit_api_search)   api <operation_id> [with {"path_params": {…}, "query": {…}, "body": {…}}] (orbit_api)
  *   ask @Name "Question"           show prompt (answers with the system prompt, to check names and team instructions)
  *   show model (answers with the run's model and thinking level)
  *   hit usage limit (the model call fails with ChatGPT's usage limit error: the agent shows as offline until a run succeeds)
@@ -416,6 +417,16 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		return next ? { name: "read_chat_file", args: { file_id: next } } : undefined;
 	}
 	if ((match = /post in #([\w.-]+) "([^"]+)"/i.exec(instruction))) return { name: "post_in_channel", args: { channel: match[1], text: match[2] } };
+	if ((match = /\bapi search "([^"]+)"/i.exec(instruction))) return { name: "orbit_api_search", args: { query: match[1] } };
+	if ((match = /\bapi (\w+)(?: with (\{[\s\S]*\}))?\s*$/i.exec(instruction))) {
+		let parsed: Record<string, unknown> = {};
+		try {
+			parsed = JSON.parse(match[2] ?? "{}");
+		} catch {
+			return undefined;
+		}
+		return { name: "orbit_api", args: { operation_id: match[1], ...parsed } };
+	}
 	if ((match = /\b(un)?pin message ([0-9a-f-]{36})/i.exec(instruction))) return { name: match[1] ? "unpin_message" : "pin_message", args: { message_id: match[2] } };
 	if ((match = /list pins(?: in #([\w.-]+))?/i.exec(instruction))) return { name: "list_pins", args: match[1] ? { conversation: match[1] } : {} };
 	if ((match = /(message|tell) @([\w .-]+?) "([^"]+)"/i.exec(instruction))) return { name: "send_direct_message", args: { to: match[2], text: match[3], wait_for_reply: match[1].toLowerCase() === "message" } };
@@ -441,7 +452,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		const asked = messages.findLast((message) => message.role === "toolResult" && textOf(message.content).startsWith("I asked the driver to approve this."));
 		const job = /call run_job with job_id ([\w-]+)/.exec(textOf(asked?.content))?.[1];
 		if (job) return { name: "run_job", args: { job_id: job } };
-		const again = lastCall(messages, ["use_integration", "drive_image_to_shopify", "drive_trash", "drive_share", "move_to_trash", "schedule_routine", "update_routine", "send_later", "approve_routine_script", "send_direct_message", "post_in_channel", "pin_message", "unpin_message", "mail_draft", "mail_send"]);
+		const again = lastCall(messages, ["use_integration", "drive_image_to_shopify", "drive_trash", "drive_share", "move_to_trash", "schedule_routine", "update_routine", "send_later", "approve_routine_script", "send_direct_message", "post_in_channel", "pin_message", "unpin_message", "mail_draft", "mail_send", "orbit_api"]);
 		if (again) return again;
 	}
 	return undefined;

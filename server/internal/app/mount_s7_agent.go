@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"net/http"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/agent/external"
@@ -29,7 +30,8 @@ func init() {
 			return err
 		}
 		options := agent.Options{Config: cfg, Auth: m.Auth, Chat: chat.NewStore(m.DB).WithUploads(m.Uploads),
-			PublicOrigin: m.Config.HTTP.PublicOrigin, Uploads: m.Uploads}
+			PublicOrigin: m.Config.HTTP.PublicOrigin, Uploads: m.Uploads,
+			API: func() http.Handler { return m.inner }}
 		if m.Config.AppKey != nil {
 			options.AppKey = (*[32]byte)(m.Config.AppKey)
 		}

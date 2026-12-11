@@ -43,3 +43,26 @@ func IsAgentToken(header http.Header) bool {
 	token, ok := httpx.BearerToken(header)
 	return ok && strings.HasPrefix(token, TokenPrefix)
 }
+
+// APICall is one request that orbit_api dispatches in the server's own process (package agent, api_call.go) after
+// it checked the operation against the contract and its own deny list. The scope layer then skips its route lists
+// for exactly this method and path. Only Go code puts it on a context: no HTTP request can carry it.
+type APICall struct {
+	Method string
+	Path   string
+	// Read: the operation only reads, so a dry run may make it.
+	Read bool
+}
+
+type apiCallKey struct{}
+
+// WithAPICall returns ctx with call on it.
+func WithAPICall(ctx context.Context, call *APICall) context.Context {
+	return context.WithValue(ctx, apiCallKey{}, call)
+}
+
+// APICallOf is the in-process orbit_api call of the context; nil for every other request.
+func APICallOf(ctx context.Context) *APICall {
+	call, _ := ctx.Value(apiCallKey{}).(*APICall)
+	return call
+}

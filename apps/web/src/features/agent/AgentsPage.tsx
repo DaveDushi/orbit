@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, MAX_AGENT_SUMMARY_CHARS, agentAccessDraft, agentAccessInput, agentAccessLabel, agentRunStatusView, agentSummaryLine, type AgentBilling, type AgentProfile, type AgentProfiles, type AgentRunStatus, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
+import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, FULL_ACCESS_HELP, FULL_ACCESS_TOOLS, MAX_AGENT_SUMMARY_CHARS, hasFullAccess, withFullAccess, agentAccessDraft, agentAccessInput, agentAccessLabel, agentRunStatusView, agentSummaryLine, type AgentBilling, type AgentProfile, type AgentProfiles, type AgentRunStatus, type AnswerLevel, type DefaultAgent } from '@orbit/api/agent'
 import { ApiProblem } from '@orbit/api/problem'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -121,6 +121,7 @@ export function AgentsPage() {
                           {agent.billing === 'workspace' ? (agent.run_status ? null : <Badge variant="secondary">Workspace pays</Badge>) : agent.model ? <Badge variant="outline">{agent.model}</Badge> : null}
                           <Badge variant="outline">{answerLevelLabel(agent.answer_level)} answers</Badge>
                           {agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
+                          {hasFullAccess(agent.tools) ? <Badge variant="secondary">Full app access</Badge> : null}
                         </>
                       ) : null}
                       {agent.selected_users_only ? <Badge variant="outline">Private</Badge> : null}
@@ -236,11 +237,11 @@ function servicesLabel(profiles: AgentProfiles, ids: string[]): string {
 /** The tool that calls connected services: on exactly when a service is ticked, so it is not in the tool list. */
 const INTEGRATION_TOOL = 'use_integration'
 
-/** The tools by group, in the server's order. */
+/** The tools by group, in the server's order; full app access is its own switch. */
 function toolGroups(profiles: AgentProfiles) {
   const groups = new Map<string, AgentProfiles['tools']>()
   for (const tool of profiles.tools) {
-    if (tool.name !== INTEGRATION_TOOL) groups.set(tool.group, [...(groups.get(tool.group) ?? []), tool])
+    if (tool.name !== INTEGRATION_TOOL && !FULL_ACCESS_TOOLS.includes(tool.name)) groups.set(tool.group, [...(groups.get(tool.group) ?? []), tool])
   }
   return [...groups.entries()]
 }
@@ -391,6 +392,12 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             </label>
           </fieldset>
         ) : null}
+        {isDefault ? null : (
+          <label className="flex items-center gap-2 text-sm text-foreground" data-slot="agent-full-access">
+            <Switch checked={hasFullAccess(tools)} onCheckedChange={(on) => setTools((list) => withFullAccess(list, on))} />
+            Full app access <InfoTip text={FULL_ACCESS_HELP} />
+          </label>
+        )}
         {isDefault ? null : <fieldset className="flex flex-col gap-3">
           <legend className="mb-1 text-sm font-medium text-foreground">Tools</legend>
           <p className="-mt-1 text-xs text-muted-foreground">Orbit refuses every tool that is not ticked, whatever the instructions say.</p>
