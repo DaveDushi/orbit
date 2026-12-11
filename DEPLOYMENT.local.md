@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 11, 2026 fast deploy: 29a2029, Merge branch 'agent-mail-send': agents send email for their driver (mail_send) after a yes on the whole email (1 migration(s): 20261211091804_agent_mail_send)
+
+`deploy/fast-deploy.sh`, deploy id `20261211T094633Z-1430705`, log `/root/ops/deploy/runs/20261211T094633Z-29a2029/deploy.log`. `main` 9ffe53f → 29a2029 (23 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 3 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:29a2029` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 40 ms (expected 1), schema now 20261211091804|174
+Switch: snapshot `01a26482-c69d-711a-9907-da321b5aae7f` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-29a2029.sqlite`; schema 20261211084507|173 → 20261211091804|174; sidecar code swapped (old: `/opt/orbit-agent.before-29a2029`); down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261211091804|174, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 126s; 3 image+smoke+sidecar dir 225s; 2+3 wall time (parallel) 225s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 24s; 7 smoke 5s; total 257s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 9ffe53f
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261211091804_agent_mail_send.sqlite.sql newest first; install the 9ffe53f binary and its proxy copy; /opt/orbit-agent.before-29a2029 back; start; vm-health.conf.before-29a2029 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-9ffe53f /usr/local/bin/orbit
+# Only for a data problem (work after 09:50 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-29a2029.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 11, 2026 fast deploy: 9ffe53f, Merge branch 'relay-capture-fix': a DM relay takes only the target's reply in the relayed message's thread (privacy leak fix) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261211T094155Z-1427134`, log `/root/ops/deploy/runs/20261211T094155Z-9ffe53f/deploy.log`. `main` 61f0a7f → 9ffe53f (4 files; areas: agent docs server).
