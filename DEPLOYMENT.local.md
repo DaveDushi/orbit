@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 11, 2026 fast deploy: ac3b6d6, Merge branch 'routine-event-triggers': routines start at once on webhook events (Shopify, HMAC, token) (1 migration(s): 20261211095507_routine_triggers)
+
+`deploy/fast-deploy.sh`, deploy id `20261211T103941Z-1455243`, log `/root/ops/deploy/runs/20261211T103941Z-ac3b6d6/deploy.log`. `main` 1bcd8cc → ac3b6d6 (41 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 5 changed (the 48 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:ac3b6d6` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 62 ms (expected 1), schema now 20261211095538|176
+Switch: snapshot `01a264b3-c935-756f-8f8d-2fab18ebf4b1` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-ac3b6d6.sqlite`; schema 20261211095538|175 → 20261211095538|176; sidecar code swapped (old: `/opt/orbit-agent.before-ac3b6d6`); down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261211095538|176, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 126s; 3 image+smoke+sidecar dir 249s; 2+3 wall time (parallel) 249s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 5s; total 280s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 1bcd8cc
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261211095507_routine_triggers.sqlite.sql newest first; install the 1bcd8cc binary and its proxy copy; /opt/orbit-agent.before-ac3b6d6 back; start; vm-health.conf.before-ac3b6d6 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-1bcd8cc /usr/local/bin/orbit
+# Only for a data problem (work after 10:43 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-ac3b6d6.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 11, 2026 fast deploy: 1bcd8cc, Merge branch 'agent-mail-send': mail_send Always allow per exact recipient (driver + agent) (1 migration(s): 20261211095538_agent_mail_recipient_rules)
 
 `deploy/fast-deploy.sh`, deploy id `20261211T100851Z-1444008`, log `/root/ops/deploy/runs/20261211T100851Z-1bcd8cc/deploy.log`. `main` 29a2029 → 1bcd8cc (23 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
