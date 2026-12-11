@@ -961,6 +961,59 @@ test("post_in_channel posts as the agent after the driver's yes, with mentions a
 	}
 });
 
+/** Orbit's mail route: mail_send asks for a yes on the whole email (risky: no Always allow), then sends. */
+class MailSendOrbit extends FakeOrbit {
+	readonly sends: any[] = [];
+	approved = false;
+
+	async route(method: string, url: string, headers: Record<string, unknown>, body: any): Promise<[number, unknown]> {
+		if (url.split("?")[0] === `/api/v1/workspaces/${WS}/agent-tools/mail` && body.tool === "mail_send") {
+			if (!this.approved) {
+				const action = `From: Ann <ann@mail.test>\nTo: ${"x".repeat(3_500)}@out.test\nCc: (none)\nBcc: (none)\nSubject: Hi\nAttachments: (none)\n\nHello there`;
+				return [200, { status: "approval_required", approval_id: "approval-mail", action, expires_at: Date.now() + 1e6, always_allow: null, risky: "Sending email" }];
+			}
+			this.sends.push(body);
+			return [200, { status: "ok", label: "mail:sent", result: { outbound_id: "o-1", status: "held", undo_seconds: 10, note: "Sent from ann@mail.test. It goes out at 10:00:10 UTC (in 10 seconds); until then the driver can undo it in Mail → Outbox → Cancel." } }];
+		}
+		return super.route(method, url, headers, body);
+	}
+}
+
+test("mail_send asks with the whole email (no Always allow), then sends after the driver's yes", async () => {
+	const orbit = new MailSendOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	const DM = id();
+	const inDm = { conversation_id: DM, conversation_kind: "dm", conversation_name: "", conversation_members: 2, root_message_id: null };
+	try {
+		orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "instruction", body: 'send mail to bob@out.test subject "Hi" text "Hello there"' });
+		// The question has no Always allow (its nonce has no ":always"), names the risk, and is not cut.
+		await until("the approval question", () => orbit.messages.has("approve:approval-mail"));
+		const question = orbit.messages.get("approve:approval-mail")!.body;
+		assert.match(question, /to send this email/);
+		assert.ok(question.includes(`To: ${"x".repeat(3_500)}@out.test`));
+		assert.ok(question.includes("Hello there"));
+		assert.match(question, /This is a risky action \(sending email\): it asks every time\./);
+		assert.doesNotMatch(question, /Always allow/);
+		await until("waiting for Ann", () => orbit.threads.get(DM)?.status === "waiting");
+		assert.equal(orbit.sends.length, 0);
+
+		orbit.approved = true;
+		const yes = orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "answer", body: "yes" });
+		await until("the send", () => progressOf(orbit, yes).startsWith("Done (mail_send)"));
+		assert.equal(orbit.sends.length, 1);
+		assert.deepEqual(orbit.sends[0].arguments, { to: ["bob@out.test"], subject: "Hi", body_html: "<p>Hello there</p>" });
+		assert.equal(orbit.sends[0].conversation_id, DM);
+		assert.match(progressOf(orbit, yes), /Mail → Outbox → Cancel/);
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
 /** Orbit's pin route: it asks for a yes, then pins as the agent; the pins list of the people's route. */
 class PinOrbit extends FakeOrbit {
 	readonly pins: { body: any; as: string }[] = [];

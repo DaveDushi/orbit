@@ -316,6 +316,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	mail_search: (args) => `Searching mail${args.query ? ` for “${args.query}”` : ""}`,
 	mail_read: () => "Reading an email",
 	mail_draft: () => "Saving a mail draft",
+	mail_send: () => "Sending an email",
 	drive_list: () => "Reading a Drive folder",
 	drive_search: (args) => (args.query ? `Searching Drive for “${String(args.query).replaceAll("_", " ")}”` : "Searching Drive"),
 	drive_info: () => "Reading a Drive item",

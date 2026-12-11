@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalText, type ApprovalButton, type ApprovalQuestion } from '@orbit/api/agentApprovals'
+import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalText, riskyNote, type ApprovalButton, type ApprovalQuestion } from '@orbit/api/agentApprovals'
 import { ApiProblem } from '@orbit/api/problem'
 
 import { timeOfDay } from '../../data/format'
@@ -80,7 +80,7 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
           </HelpTip>
         ) : null}
       </View>
-      {!question.offersAlways && risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">No Always allow: a risky action asks every time. Risk: {risky}.</Text> : null}
+      {!question.offersAlways && risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">{riskyNote(risky)}</Text> : null}
       {refused ? <Text className="text-[12px] leading-[17px] text-destructive">{refused.text}</Text> : null}
     </View>
   )

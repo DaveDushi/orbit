@@ -27,6 +27,7 @@
  *     what reached the model: the image inputs and the originals' sizes)
  *   find drive file "words"        read drive file <id|it>              create folder "Name"
  *   read my mail (mail_list)       search mail "words"                  read mail thread <id>
+ *   send mail to <a,b> [cc <c>] [bcc <d>] subject "S" text "T" (mail_send; \n starts a paragraph)   send mail draft <id>
  *   trash drive file <id|it> [and folder <id> …] (drive_trash, one call)       share drive file <id|it>
  *   move to trash page <id|it> [and task <id|it>]     move to trash task <id|it>     (move_to_trash, one call)
  *   insert drive file <id|it> into page <id|it|this> [at <n>]     list drive files of page <id|it|this>
@@ -60,7 +61,7 @@
  * AGENT_MOCK_TOKENS_PER_SECOND slows the streamed text (default 400), to watch a card build.
  *
  * A "yes" to an approval question (an answer, or the driver's next message in a DM) calls the last integration,
- * drive_image_to_shopify, drive_trash, drive_share, move_to_trash, schedule_routine, update_routine or send_later tool again with the same arguments.
+ * drive_image_to_shopify, drive_trash, drive_share, move_to_trash, schedule_routine, update_routine, send_later, mail_draft or mail_send tool again with the same arguments.
  * When a memory tool result asks for a summary, the mock writes one from the halves it was shown. A compaction gets a
  * short placeholder summary.
  */
@@ -359,6 +360,12 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		return { name: "replace_drive_file", args: { block_id: match[1], page_id: target(match[2], "page"), node_id: target(match[3], "drive") } };
 	if ((match = /remove drive file block (\S+) from (?:page|doc) (\S+?)\.?$/i.exec(instruction)))
 		return { name: "remove_drive_file", args: { block_id: match[1], page_id: target(match[2], "page") } };
+	if ((match = /send (?:the )?mail draft (\S+?)\.?$/i.exec(instruction))) return { name: "mail_send", args: { draft_id: match[1] } };
+	if ((match = /send (?:a )?mail to (\S+)(?: cc (\S+))?(?: bcc (\S+))? subject "([^"]+)" (?:text|body) "([^"]+)"/i.exec(instruction)))
+		return {
+			name: "mail_send",
+			args: { to: match[1].split(","), ...(match[2] ? { cc: match[2].split(",") } : {}), ...(match[3] ? { bcc: match[3].split(",") } : {}), subject: match[4], body_html: match[5].split("\\n").map((line) => `<p>${line}</p>`).join("") },
+		};
 	if ((match = /search (?:my )?mail "([^"]+)"/i.exec(instruction))) return { name: "mail_search", args: { query: match[1] } };
 	if ((match = /read (?:my )?mail thread (\S+?)\.?$/i.exec(instruction))) return { name: "mail_read", args: { thread_id: match[1] } };
 	if (/(?:list|read) (?:my )?mail\b/i.test(instruction)) return { name: "mail_list", args: {} };
@@ -434,7 +441,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		const asked = messages.findLast((message) => message.role === "toolResult" && textOf(message.content).startsWith("I asked the driver to approve this."));
 		const job = /call run_job with job_id ([\w-]+)/.exec(textOf(asked?.content))?.[1];
 		if (job) return { name: "run_job", args: { job_id: job } };
-		const again = lastCall(messages, ["use_integration", "drive_image_to_shopify", "drive_trash", "drive_share", "move_to_trash", "schedule_routine", "update_routine", "send_later", "approve_routine_script", "send_direct_message", "post_in_channel", "pin_message", "unpin_message"]);
+		const again = lastCall(messages, ["use_integration", "drive_image_to_shopify", "drive_trash", "drive_share", "move_to_trash", "schedule_routine", "update_routine", "send_later", "approve_routine_script", "send_direct_message", "post_in_channel", "pin_message", "unpin_message", "mail_draft", "mail_send"]);
 		if (again) return again;
 	}
 	return undefined;

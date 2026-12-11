@@ -4,7 +4,8 @@ package agent
 // thread only. The tools run as the driver, so they reach only the mailboxes the driver is a member of. Mail is
 // private to its readers: the tools run only in a DM between the driver and the agent alone (as private memory),
 // never in a thread other people read. mail_draft saves a draft in the driver's mailbox after the driver's approval
-// (or their "Always allow" rule); it never sends. Sending stays a person's click in Mail.
+// (or their "Always allow" rule). mail_send (mail_send.go) sends from an address the driver may send as, after the
+// driver's yes on a question that shows the whole email; it always asks.
 
 import (
 	"context"
@@ -24,7 +25,7 @@ import (
 
 var (
 	// MailTools are the sidecar's mail tools (ToolCatalog group Mail).
-	MailTools     = []string{"mail_list", "mail_search", "mail_read", "mail_draft"}
+	MailTools     = []string{"mail_list", "mail_search", "mail_read", "mail_draft", "mail_send"}
 	mailReadTools = []string{"mail_list", "mail_search", "mail_read"}
 )
 
@@ -71,6 +72,10 @@ func mailFailure(err error) (string, bool) {
 		return "The value of " + e.Field + " is invalid.", true
 	case mailstore.KindForbidden, mailstore.KindConflict, mailstore.KindUnprocessable:
 		return mailroutes.Detail(e.Code), true
+	case mailstore.KindNotReady:
+		return mailroutes.NotReadyDetail(e.Reason), true
+	case mailstore.KindDraftSending:
+		return "The driver's draft of this thread is being sent now (Mail → Outbox).", true
 	}
 	return e.Error(), true
 }
@@ -196,6 +201,8 @@ func (s *Service) mailCall(c *httpx.Ctx) error {
 		return driveAnswer(c, "mail:read", trimmedThread(detail), "")
 	case "mail_draft":
 		return s.mailDraft(c, driver, &body, arguments)
+	case "mail_send":
+		return s.mailSend(c, driver, &body, arguments)
 	}
 	return refusedJSON(c, "Unknown mail tool.")
 }

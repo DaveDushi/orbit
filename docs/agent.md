@@ -246,6 +246,26 @@ Custom agents that had `post_in_channel` got the three tools too (migration `202
 `scripts/rollback/20261209181121_agent_pin_tools.sqlite.sql`); owners and admins tick them on other agents' cards
 (group Chat).
 
+### Sending email (`mail_send`)
+
+When the driver asks the agent to send an email ("send that reply", "email Carl that it ships today"), the agent sends
+it from the driver's Orbit Mail: `POST …/agent-tools/mail` with `tool: "mail_send"` (agent sessions of the driver of
+the running thread only; `agent/mail_send.go`, sidecar `apps/agent/src/mail.ts`). It sends one of the driver's drafts as
+it is (`draft_id` alone, also one `mail_draft` saved), a reply to a thread (`thread_id`, `to`, `body_html`), or a new
+email (`to`, `subject`, `body_html`); `cc`, `bcc` and `from` are optional.
+
+| Rule | Detail |
+| --- | --- |
+| Where | Only in a DM of the driver and the agent alone, like the other mail tools; refused in a channel, a group or a thread others read. |
+| From | An address the driver may send as in Mail (`mailstore.FromAddresses`): by default the driver's own (personal) mailbox for a new email, and the address that received the thread for a reply (a reply always leaves from the thread's mailbox). Any other `from` is refused with the addresses the driver can use. |
+| Approval | Risky ("Sending email"): it asks every time, in both modes. The question shows the whole email: From, To, Cc, Bcc, subject, attachments and the full text (never cut; an email that does not fit one chat message, the instance limit less 800 characters, is refused: save it with `mail_draft`; so is an email whose text has the question's own reply instructions, which the apps would cut it at). The card has only Allow and Deny, with "Sending email always asks"; Always allow is refused (409 `agent_approval_risky`). The yes is for the email as shown: a changed draft or other arguments ask again. A job cannot send. |
+| Send | Mail's own send (`mailstore.SendDraft`): the driver's undo time (Mail preferences, default 10 s), the workspace's send limits (over a limit it waits in the Outbox) and the suppression list (those addresses do not get it; the result names them). A new email or reply is first saved as the driver's draft; when the send fails it stays a draft. The result says when it goes out and that **Mail → Outbox → Cancel** stops it until then. |
+| Audit | `agent_mail.sent` per email: the driver, the agent, the outbound message, the draft, the approval, the number of recipients; never the text or the addresses. |
+
+Custom agents that had `mail_draft` got `mail_send` too (migration `20261211091804_agent_mail_send`; rollback
+`scripts/rollback/20261211091804_agent_mail_send.*.sql`); owners and admins tick it on other agents' cards (group Mail).
+The default agent has it.
+
 ### Who pays: personal or workspace agents
 
 Every internal agent card (the default agent's too) has **Who pays**:
