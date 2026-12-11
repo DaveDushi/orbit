@@ -3,7 +3,9 @@ package agent
 // mail_send: the agent sends an email for its driver, in their DM with it only (mailCall checks that). It sends a
 // draft of the driver's (draft_id), or a new message or a reply to a thread, from an address the driver may send as
 // in Mail. Each email asks the driver first, with the whole email in the question (From, To, Cc, Bcc, subject,
-// attachments, text): it is risky, so no "Always allow" rule or mode skips the question, and a job cannot send. The
+// attachments, text): it is risky, so no general "Always allow" rule or mode skips the question, and a job cannot
+// send. Only the driver's per-recipient rules for this agent do: when every recipient (To, Cc and Bcc) has one, the
+// email goes without a question; else the question offers rules for the others. The
 // send is Mail's own (mailstore.SendDraft): the driver's undo time, the send limits and the suppression list.
 
 import (
@@ -11,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	netmail "net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +24,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/mail"
 	"github.com/coollabsio/orbit/server/internal/mailstore"
+	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/jobs"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -263,16 +267,38 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 			"question holds %d). Save it with mail_draft instead: the driver sends it from Mail.",
 			utf8.RuneCountInString(preview), max(room, 0)))
 	}
-	// The yes is for this email as shown: a changed draft or other arguments ask again.
-	policy := OrbitPolicy(driver.WorkspaceID, "mail_send", "Mail: send email", MailSendRisk)
-	approval, refused, err := s.ApproveInJob(ctx, nil, ApprovesMail(driver.WorkspaceID.String()), driver.UserID,
-		body.ConversationID, body.RootMessageID, JobCall{Tool: "mail_send"},
-		Hash(Canonical(arguments)+"\n"+preview), policy)
+	agentID := "default"
+	if driver.Agent != nil {
+		agentID = driver.Agent.String()
+	}
+	// Every recipient with the driver's rule for this agent: no question. Else the question offers the others.
+	recipients := recipientAddresses(&draft)
+	missing, err := s.unruledRecipients(ctx, driver, agentID, recipients)
 	if err != nil {
 		return unavailable(err)
 	}
-	if refused != "" {
-		return refusedJSON(c, refused)
+	var approval Approval
+	byRule := len(missing) == 0
+	if byRule {
+		approval = Approval{Granted: true, ID: "recipient-rules"}
+		if err := s.auditRecipientAllow(c, driver, agentID, len(recipients)); err != nil {
+			return unavailable(err)
+		}
+	}
+	// The yes is for this email as shown: a changed draft or other arguments ask again.
+	policy := OrbitPolicy(driver.WorkspaceID, "mail_send", "Mail: send email", MailSendRisk)
+	policy.Recipients = &RecipientOffer{Agent: agentID, Addresses: missing}
+	if !byRule {
+		var refused string
+		approval, refused, err = s.ApproveInJob(ctx, nil, ApprovesMail(driver.WorkspaceID.String()), driver.UserID,
+			body.ConversationID, body.RootMessageID, JobCall{Tool: "mail_send"},
+			Hash(Canonical(arguments)+"\n"+preview), policy)
+		if err != nil {
+			return unavailable(err)
+		}
+		if refused != "" {
+			return refusedJSON(c, refused)
+		}
 	}
 	if !approval.Granted {
 		return c.OK(policy.Question(map[string]any{"status": "approval_required", "approval_id": approval.ID,
@@ -307,11 +333,6 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 		return driveAnswer(c, "", nil, "Not sent: "+text+" The email stays a draft in Mail (draft_id "+
 			draft.ID.String()+").")
 	}
-	recipients := len(draft.To) + len(draft.Cc) + len(draft.Bcc)
-	agentID := "default"
-	if driver.Agent != nil {
-		agentID = driver.Agent.String()
-	}
 	err = func() error {
 		tx, err := s.db.WorkspaceTransaction(ctx, driver.WorkspaceID.String())
 		if err != nil {
@@ -322,7 +343,8 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 			Action: "agent_mail.sent", Outcome: audit.Success, ResourceType: "mail_outbound", ResourceID: &sent.ID,
 			RequestID: c.RequestID(), Now: timestamp.Now(), Metadata: map[string]any{"tool": "mail_send",
 				"agent_id": agentID, "driver_id": driver.UserID.String(), "approval_id": approval.ID,
-				"outbound_id": sent.ID.String(), "draft_id": draft.ID.String(), "recipients": recipients,
+				"outbound_id": sent.ID.String(), "draft_id": draft.ID.String(), "recipients": len(recipients),
+				"approval":        map[bool]string{true: "auto-allowed by recipient rule", false: "asked"}[byRule],
 				"conversation_id": body.ConversationID}}); err != nil {
 			return err
 		}
@@ -351,7 +373,7 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 	}
 	return driveAnswer(c, "mail:sent", map[string]any{"outbound_id": sent.ID, "draft_id": draft.ID,
 		"status": sent.Status, "goes_at": goes.Format(time.RFC3339), "undo_seconds": seconds,
-		"recipients": recipients, "suppressed": blocked, "note": note}, "")
+		"recipients": len(recipients), "suppressed": blocked, "note": note}, "")
 }
 
 // personalMailbox is the member's own mailbox; nil when they have none.
@@ -370,4 +392,68 @@ func (s *Service) personalMailbox(ctx context.Context, membership id.ID) (*id.ID
 		return nil, err
 	}
 	return &parsed, nil
+}
+
+// recipientAddresses is every recipient of the email (To, Cc and Bcc): the bare address in lower case, once each.
+func recipientAddresses(draft *mailstore.Draft) []string {
+	var all []string
+	for _, list := range [][]string{draft.To, draft.Cc, draft.Bcc} {
+		for _, entry := range list {
+			address := strings.TrimSpace(entry)
+			if parsed, err := netmail.ParseAddress(address); err == nil {
+				address = parsed.Address
+			}
+			address = strings.ToLower(address)
+			if address != "" && !slices.Contains(all, address) {
+				all = append(all, address)
+			}
+		}
+	}
+	return all
+}
+
+// unruledRecipients is the recipients without the driver's "Always allow" rule for this agent (RecipientRuleKey).
+func (s *Service) unruledRecipients(ctx context.Context, driver *Driver, agentID string, recipients []string) (
+	[]string, error) {
+	missing := slices.Clone(recipients)
+	if len(recipients) == 0 {
+		return missing, nil
+	}
+	query := db.NewSqlBuilder("SELECT rule_key FROM agent_approval_rules WHERE workspace_id = ")
+	query.PushBind(driver.WorkspaceID.String())
+	query.Push(" AND user_id = ")
+	query.PushBind(driver.UserID.String())
+	query.Push(" AND rule_key IN (")
+	for i, address := range recipients {
+		if i > 0 {
+			query.Push(", ")
+		}
+		query.PushBind(RecipientRuleKey(agentID, address))
+	}
+	query.Push(")")
+	keys, err := scanStrings(ctx, s.db.Pool(), query.SQL(), query.Args()...)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(missing, func(address string) bool {
+		return slices.Contains(keys, RecipientRuleKey(agentID, address))
+	}), nil
+}
+
+// auditRecipientAllow records an email that ran without a question: every recipient had the driver's rule.
+func (s *Service) auditRecipientAllow(c *httpx.Ctx, driver *Driver, agentID string, recipients int) error {
+	ctx := c.Context()
+	tx, err := s.db.WorkspaceTransaction(ctx, driver.WorkspaceID.String())
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := audit.Record(ctx, tx, driver.WorkspaceID, audit.Entry{ActorID: &driver.UserID,
+		Action: "agent_approval.auto_allowed", Outcome: audit.Success, ResourceType: "agent_approval",
+		RequestID: c.RequestID(), Now: timestamp.Now(), Metadata: map[string]any{"tool": "mail_send",
+			"agent_id": agentID, "by": "recipient_rules", "note": "auto-allowed by recipient rule",
+			"recipients": recipients}}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

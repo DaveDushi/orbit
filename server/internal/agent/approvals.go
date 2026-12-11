@@ -186,10 +186,16 @@ func Approve(ctx context.Context, database *db.Database, subject Approves, user 
 	if policy != nil {
 		ruleKey, ruleLabel = policy.offered()
 	}
+	args := []any{newID, subject.ID, user, conversationID, root, tool, argumentsHash, now, expiresAt, ruleKey, ruleLabel}
+	// An email's recipient offer (only the Drive's table has the column).
+	recipientsColumn, recipientsValue := "", ""
+	if offer := policy.recipientsJSON(); offer != nil && table == "agent_drive_approvals" {
+		recipientsColumn, recipientsValue = ", mail_recipients", ", $12"
+		args = append(args, *offer)
+	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO "+table+" (id, "+column+", user_id, conversation_id, root_message_id, "+
-		"tool, arguments_hash, created_at, expires_at, rule_key, rule_label) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, "+
-		"$10, $11)", newID, subject.ID, user, conversationID, root, tool, argumentsHash, now, expiresAt, ruleKey,
-		ruleLabel); err != nil {
+		"tool, arguments_hash, created_at, expires_at, rule_key, rule_label"+recipientsColumn+") VALUES ($1, $2, $3, $4, "+
+		"$5, $6, $7, $8, $9, $10, $11"+recipientsValue+")", args...); err != nil {
 		return Approval{}, err
 	}
 	return Approval{ID: newID, ExpiresAt: expiresAt}, tx.Commit()

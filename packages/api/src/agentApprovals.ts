@@ -49,8 +49,28 @@ export type ApprovalButton = 'allow' | 'always' | 'deny'
  * answer on the question, in one step. 409 `agent_approval_answered` when it has an answer already (from another
  * device, or typed), 410 `agent_approval_expired`, 409 `agent_approval_risky` for Always allow on a risky action.
  */
-export async function answerApproval(client: Client, workspaceId: string, approvalId: string, answer: ApprovalButton): Promise<void> {
-  await client.post({ url: `${path(workspaceId)}/${approvalId}/answer`, body: { answer }, headers: json, throwOnError: true })
+export async function answerApproval(client: Client, workspaceId: string, approvalId: string, answer: ApprovalButton, recipients?: string[]): Promise<void> {
+  // recipients: Always allow on an email's question, for these of its recipients (all it offers when absent).
+  const body = recipients?.length ? { answer, recipients } : { answer }
+  await client.post({ url: `${path(workspaceId)}/${approvalId}/answer`, body, headers: json, throwOnError: true })
+}
+
+/** The rule an email's Always allow saves per recipient (`agent.RecipientRuleLabel`). */
+const MAIL_RULE = 'Send email to '
+
+/**
+ * The recipients an email's question offers Always allow for (its label "Send email to a@x, b@y"); [] for another
+ * question. A later email goes without a question only when every recipient (To, Cc and Bcc) has its rule.
+ */
+export function alwaysRecipients(alwaysLabel: string | null): string[] {
+  if (!alwaysLabel?.startsWith(MAIL_RULE)) return []
+  return alwaysLabel.slice(MAIL_RULE.length).split(', ').filter(Boolean)
+}
+
+/** The Always allow button of an email's question for the chosen recipients. */
+export function alwaysRecipientsButton(chosen: readonly string[], offered: number): string {
+  if (chosen.length === 1) return `Always allow for ${chosen[0]}`
+  return chosen.length === offered && offered === 2 ? 'Always allow both' : `Always allow these ${chosen.length}`
 }
 
 /** "Always allow" on a question: the server makes the rule it stored with that question (none for a risky action). */

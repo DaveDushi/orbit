@@ -11,9 +11,11 @@ package agent
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/audit"
@@ -62,19 +64,22 @@ type approvalRow struct {
 	id, table                       string
 	user                            string
 	ruleKey, ruleLabel, integration sql.NullString
-	expiresAt                       int64
+	// recipients is an email's offer (RecipientOffer as JSON); the Drive's table only.
+	recipients sql.NullString
+	expiresAt  int64
 }
 
 // loadApproval is the approval approvalID of the workspace for conversationID; nil when there is none.
 func loadApproval(ctx context.Context, q db.Querier, workspaceID, conversationID id.ID, approvalID string) (*approvalRow, error) {
 	row := approvalRow{id: approvalID}
 	err := q.QueryRowContext(ctx, "SELECT 'agent_integration_approvals', q.user_id, q.rule_key, q.rule_label, "+
-		"q.integration_id, q.expires_at FROM agent_integration_approvals q JOIN agent_integrations i ON i.id = q.integration_id "+
+		"q.integration_id, CAST(NULL AS TEXT), q.expires_at FROM agent_integration_approvals q "+
+		"JOIN agent_integrations i ON i.id = q.integration_id "+
 		"WHERE q.id = $1 AND i.workspace_id = $2 AND q.conversation_id = $3 "+
-		"UNION ALL SELECT 'agent_drive_approvals', d.user_id, d.rule_key, d.rule_label, CAST(NULL AS TEXT), d.expires_at "+
-		"FROM agent_drive_approvals d WHERE d.id = $1 AND d.workspace_id = $2 AND d.conversation_id = $3",
-		approvalID, workspaceID, conversationID).Scan(&row.table, &row.user, &row.ruleKey, &row.ruleLabel,
-		&row.integration, &row.expiresAt)
+		"UNION ALL SELECT 'agent_drive_approvals', d.user_id, d.rule_key, d.rule_label, CAST(NULL AS TEXT), "+
+		"d.mail_recipients, d.expires_at FROM agent_drive_approvals d WHERE d.id = $1 AND d.workspace_id = $2 "+
+		"AND d.conversation_id = $3", approvalID, workspaceID, conversationID).Scan(&row.table, &row.user,
+		&row.ruleKey, &row.ruleLabel, &row.integration, &row.recipients, &row.expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -180,7 +185,7 @@ func AnswerApproval(ctx context.Context, tx *sql.Tx, input chat.AgentInput) ([]c
 			refusal = errQuestionAnswered
 		case row.expiresAt <= now || q.createdAt+ApprovalLifetimeMs <= now:
 			refusal = errQuestionExpired
-		case answer == "always" && (!row.ruleKey.Valid || !row.ruleLabel.Valid):
+		case answer == "always" && (!row.ruleKey.Valid || !row.ruleLabel.Valid) && !row.recipients.Valid:
 			refusal = errQuestionRisky
 		}
 		if refusal != nil {
@@ -197,8 +202,8 @@ func AnswerApproval(ctx context.Context, tx *sql.Tx, input chat.AgentInput) ([]c
 			}
 		}
 		if answer == "always" {
-			if err := saveApprovalRule(ctx, tx, input.WorkspaceID, message.AuthorID, row, "chat-message:"+message.ID.String(),
-				timestamp.Millis(now)); err != nil {
+			if err := saveApprovalRule(ctx, tx, input.WorkspaceID, message.AuthorID, row, input.Answer.Recipients,
+				"chat-message:"+message.ID.String(), timestamp.Millis(now)); err != nil {
 				return nil, err
 			}
 		}
@@ -209,9 +214,35 @@ func AnswerApproval(ctx context.Context, tx *sql.Tx, input chat.AgentInput) ([]c
 	return answered, nil
 }
 
-// saveApprovalRule is the "Always allow" rule that the question offered, with its audit row when it is new.
-func saveApprovalRule(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, row *approvalRow, requestID string,
-	now timestamp.Millis) error {
+// errRecipientNotOffered: an "Always allow" names an address that the email's question does not offer.
+var errRecipientNotOffered = errors.New("the question does not offer this recipient")
+
+// saveApprovalRule is the "Always allow" rule that the question offered, with its audit row when it is new. An
+// email's question saves one rule per chosen recipient (chosen empty: every one it offers).
+func saveApprovalRule(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, row *approvalRow, chosen []string,
+	requestID string, now timestamp.Millis) error {
+	if row.recipients.Valid {
+		var offer RecipientOffer
+		if err := json.Unmarshal([]byte(row.recipients.String), &offer); err != nil {
+			return err
+		}
+		if len(chosen) == 0 {
+			chosen = offer.Addresses
+		}
+		for _, address := range chosen {
+			address = strings.ToLower(strings.TrimSpace(address))
+			if !slices.Contains(offer.Addresses, address) {
+				return errRecipientNotOffered
+			}
+			key, label := RecipientRuleKey(offer.Agent, address), RecipientRuleLabel(address)
+			rule := &approvalRow{id: row.id, ruleKey: sql.NullString{String: key, Valid: true},
+				ruleLabel: sql.NullString{String: label, Valid: true}}
+			if err := saveApprovalRule(ctx, tx, workspaceID, user, rule, nil, requestID, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	var integration *string
 	if row.integration.Valid {
 		integration = &row.integration.String
@@ -238,12 +269,21 @@ func saveApprovalRule(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, 
 func (s *Service) answerApproval(c *httpx.Ctx) error {
 	var body struct {
 		Answer string `json:"answer"`
+		// Recipients: Always allow on an email's question, for these of its recipients (all when absent).
+		Recipients *[]string `json:"recipients"`
 	}
 	if err := c.DecodeJSON(&body); err != nil {
 		return err
 	}
 	if body.Answer != "allow" && body.Answer != "always" && body.Answer != "deny" {
 		return invalid("The answer is allow, always or deny.")
+	}
+	var recipients []string
+	if body.Recipients != nil {
+		if body.Answer != "always" || len(*body.Recipients) == 0 || len(*body.Recipients) > 500 {
+			return invalid("recipients go with always: one or more of the email's recipients.")
+		}
+		recipients = *body.Recipients
 	}
 	workspaceID, actor, _, err := s.approvalsMember(c)
 	if err != nil {
@@ -270,7 +310,7 @@ func (s *Service) answerApproval(c *httpx.Ctx) error {
 	}
 	message, err := s.chat.Send(ctx, workspaceID, actor.UserID, chat.SendInput{ConversationID: conversationID,
 		ThreadRootID: root, Body: reply, Nonce: "answer:" + id.New().String(), TypedByPerson: true,
-		Answer: &chat.ApprovalAnswer{ApprovalID: approvalID, Answer: body.Answer}}, true)
+		Answer: &chat.ApprovalAnswer{ApprovalID: approvalID, Answer: body.Answer, Recipients: recipients}}, true)
 	switch {
 	case errors.Is(err, errQuestionAnswered):
 		return apiError(http.StatusConflict, "agent_approval_answered", "This question already has an answer.")
@@ -280,6 +320,8 @@ func (s *Service) answerApproval(c *httpx.Ctx) error {
 	case errors.Is(err, errQuestionRisky):
 		return apiError(http.StatusConflict, "agent_approval_risky",
 			"This action is risky: it asks every time, and no rule can allow it.")
+	case errors.Is(err, errRecipientNotOffered):
+		return invalid("Choose recipients of this email.")
 	case errors.Is(err, chat.ErrNotFound):
 		return notFound()
 	case err != nil:

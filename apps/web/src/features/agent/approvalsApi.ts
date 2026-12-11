@@ -39,7 +39,7 @@ export const useRemoveApprovalRule = (workspaceId: string) =>
 export function useAnswerApproval(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ approvalId, answer }: { approvalId: string; answer: ApprovalButton }) => answerApproval(apiClient, workspaceId, approvalId, answer),
+    mutationFn: ({ approvalId, answer, recipients }: { approvalId: string; answer: ApprovalButton; recipients?: string[] }) => answerApproval(apiClient, workspaceId, approvalId, answer, recipients),
     onSuccess: (_, { answer }) => {
       if (answer === 'always') void queryClient.invalidateQueries({ queryKey: key(workspaceId) })
     },
