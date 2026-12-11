@@ -6,6 +6,9 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-11
+- Agents can now send email for you from Orbit Mail, in your direct message with them: "send that reply", "email Carl that it ships today", or "send my draft". Each email asks you first and shows all of it (from, to, cc, bcc, subject, attachments and the whole text); there is no Always allow for it. After your Allow it goes out after your undo time, and Mail → Outbox → Cancel stops it until then.
+
 ## 2026-12-09
 - Voice notes in chat: when the message box is empty, tap the waveform button beside the mic to record a voice message (up to 5 minutes), listen to it, then send it. Others play it with a waveform and 1×/1.5×/2× speed, and "Show transcript" shows what was said. Search finds voice notes by their words, and agents answer them; say an agent's name in the note to ask it something. The iPhone app gets voice notes with its next update.
 - A pinned bar now sits under the header of a channel or DM that has pinned messages: it shows the newest pin and "N pinned". Tap the pin to jump to it (again for the next pin), "N pinned" for the list, or × to hide the bar until someone pins something new. The iPhone app gets it with its next update, with Unpin in its Pinned messages list.
@@ -59,9 +62,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - External agents (Settings → Agents, an external agent's card → Push): the push can now start a LogicPair routine. Choose **LogicPair routine trigger**, paste the routine's trigger URL and LogicPair's event signing secret, and each message for the agent starts the routine, which reads it with wait_for_messages.
 - Members: you can no longer change a project's settings, icon, access and member list, statuses and labels, or delete or restore it, unless an owner or admin gives you that right (Settings → Roles → Project access). You still work in your projects as before. If you created a project, you get the right to it back after the owner confirms. Owners and admins see no change.
 - Owners and admins: new page Settings → Roles. Make a custom role with extra permissions (for example manage projects, see private projects, moderate comments) and give it to a member in Members, or give one member rights in one project. In the iPhone app, the page comes with its next update.
-
-## 2026-11-25
-- iPhone app, from its next update: Account settings → Appearance has Font (Noto Sans, Geist, Inter, IBM Plex Sans, System, Literata, Mono), Text size (Small to Extra large) and, with the New UI layout, Per app colors: own colors for Docs, Chat and Tasks (first Notion, Slack and Linear).
-- iPhone chat: a message shows up to 3 cards for its links and task keys (an Orbit task or Docs page, or another site's preview), and a typed task key such as GEN-12 opens its task. Only projects you can see get a link or a card.
-- Help on touch screens: on the web, tap the small (i) icon to see its help; in the iPhone app, tap a settings card's underlined title.
-- API and MCP: GET /tasks and list_tasks take view_id to list the tasks of a saved view that you can see, inside the token's projects.

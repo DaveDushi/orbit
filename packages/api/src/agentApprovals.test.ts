@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalQuestion, approvalText, mayAnswer, type ApprovalAnswer } from './agentApprovals'
+import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalQuestion, approvalText, mayAnswer, riskyNote, type ApprovalAnswer } from './agentApprovals'
 
 describe('approval question card', () => {
   test('reads the approval, the offer and the driver from the question message', () => {
@@ -34,6 +34,10 @@ describe('approval question card', () => {
       risky: 'money, payments, orders, prices and stock',
     })
     expect(approvalText(`${question}${reply}`)).toEqual({ text: question, alwaysLabel: null, risky: null })
+    // an email (agent.MailSendRisk) has its own short line under the buttons
+    const mail = approvalText(`${question}${reply}\nThis is a risky action (sending email): it asks every time.`).risky ?? ''
+    expect(riskyNote(mail)).toBe('Sending email always asks')
+    expect(riskyNote('money, payments, orders, prices and stock')).toBe('No Always allow: a risky action asks every time. Risk: money, payments, orders, prices and stock.')
     // a question in another form (a job's) stays whole
     const job = '<@u1> I need your approval for one job. Reply **yes** in this thread within 30 minutes to run all of it.'
     expect(approvalText(job)).toEqual({ text: job, alwaysLabel: null, risky: null })

@@ -119,6 +119,14 @@ export function approvalText(answered: string): { text: string; alwaysLabel: str
   return { text: body.slice(0, tail.index), alwaysLabel, risky }
 }
 
+/** The risk of an email (`agent.MailSendRisk`), as a question names it. */
+const MAIL_RISK = 'sending email'
+
+/** The line under a risky question's buttons (it has no Always allow). */
+export function riskyNote(risky: string): string {
+  return risky === MAIL_RISK ? 'Sending email always asks' : `No Always allow: a risky action asks every time. Risk: ${risky}.`
+}
+
 /**
  * The answer on a question (`agent_approval`, `chat/fork_approval.go`): the server writes it when the driver answers,
  * by a button or a typed "yes" or "no", so every device shows it. Not in the OpenAPI contract.

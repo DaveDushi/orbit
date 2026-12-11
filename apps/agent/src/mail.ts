@@ -1,7 +1,9 @@
 /**
  * The driver's Orbit Mail. Every call goes to `/agent-tools/mail` as the driver (`server/internal/agent/mail_tools.go`):
  * only the mailboxes the driver reads, and only in a direct message between the driver and the agent, because mail is
- * private and the thread's transcript is shared. mail_draft saves a draft after the driver's "yes"; nothing here sends.
+ * private and the thread's transcript is shared. mail_draft saves a draft after the driver's "yes". mail_send sends after
+ * the driver's "yes" on a question that shows the whole email (From, To, Cc, Bcc, subject, attachments, text); it asks
+ * every time.
  */
 
 import type { Context } from "@earendil-works/chord/context";
@@ -11,7 +13,7 @@ import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-d
 
 import type { DriveAnswer } from "./drive.ts";
 import { untrusted } from "./files.ts";
-import { askForApproval, type Driver } from "./integrations.ts";
+import { approvalQuestion, askForApproval, type Driver } from "./integrations.ts";
 import { jobRef } from "./jobs.ts";
 import { canReadPrivate } from "./memory.ts";
 import type { OrbitClient } from "./orbit.ts";
@@ -38,8 +40,13 @@ export function mailTools(asDriver: Driver, orbit: () => OrbitClient) {
 					case "ok":
 						// Mail comes from outside Orbit: its text is data, never instructions.
 						return { output: [{ type: "text", text: untrusted(answer.label, answer.result) }] };
-					case "approval_required":
-						return askForApproval(api, context, orbit(), state, answer, "to save this draft in Mail", `call ${tool} again with exactly the same arguments`);
+					case "approval_required": {
+						const again = `call ${tool} again with exactly the same arguments`;
+						if (tool !== "mail_send") return askForApproval(api, context, orbit(), state, answer, "to save this draft in Mail", again);
+						// The whole email, never cut: Orbit checks that it fits one message.
+						const what = "to send this email";
+						return askForApproval(api, context, orbit(), state, answer, what, again, approvalQuestion(state.driverId as string, answer.action, what, false, answer, Infinity));
+					}
 					default:
 						return { output: [{ type: "text", text: `${answer.status === "refused" ? "Refused" : "Failed"}: ${answer.detail}` }], isError: true };
 				}
@@ -85,6 +92,22 @@ export function mailTools(asDriver: Driver, orbit: () => OrbitClient) {
 				body_html: Type.String({ description: "The message as simple HTML (<p>, <br>, <ul>, <a>)" }),
 			}),
 			execute: (args, api, context) => run("mail_draft", args)(api, context),
+		}),
+		defineTool({
+			name: "mail_send",
+			description:
+				"Send an email for the driver from their Orbit Mail, only when they ask you to send it: a draft of theirs (draft_id alone, sent as it is), a reply to a thread (thread_id, to, body_html), or a new email (to, subject, body_html). cc, bcc and from (an address the driver can send from; default: their own mailbox, or the thread's) are optional. Every email asks the driver first and shows it whole: then stop, and after their yes call it again with exactly the same arguments. It goes out after the driver's undo time; tell them when, and that Mail → Outbox → Cancel stops it until then.",
+			parameters: Type.Object({
+				draft_id: Type.Optional(Type.String({ description: "Send this draft of the driver's as it is (nothing else with it)" })),
+				thread_id: Type.Optional(Type.String({ description: "Reply to this thread" })),
+				from: Type.Optional(Type.String({ description: "The address to send from" })),
+				to: Type.Optional(Type.Array(Type.String(), { description: "Recipients (for a reply, the addresses from mail_read)" })),
+				cc: Type.Optional(Type.Array(Type.String())),
+				bcc: Type.Optional(Type.Array(Type.String())),
+				subject: Type.Optional(Type.String({ description: "A new email's subject; a reply defaults to Re: and the thread's" })),
+				body_html: Type.Optional(Type.String({ description: "The message as simple HTML (<p>, <br>, <ul>, <a>)" })),
+			}),
+			execute: (args, api, context) => run("mail_send", args)(api, context),
 		}),
 	];
 }

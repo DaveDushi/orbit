@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
 import { CloseCircle, TickCircle } from 'reicon-react'
-import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalText, type ApprovalButton, type ApprovalQuestion } from '@orbit/api/agentApprovals'
+import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalText, riskyNote, type ApprovalButton, type ApprovalQuestion } from '@orbit/api/agentApprovals'
 import { ApiProblem } from '@orbit/api/problem'
 import { InfoTip } from '@/components/common/InfoTip'
 import { Button } from '@/components/ui/button'
@@ -88,7 +88,7 @@ export function ApprovalCard({ message, question }: { message: Message; question
         />
       ) : risky ? (
         <span data-slot="approval-risky" className="basis-full text-xs text-muted-foreground">
-          No Always allow: a risky action asks every time. Risk: {risky}.
+          {riskyNote(risky)}
         </span>
       ) : null}
       {refused ? (

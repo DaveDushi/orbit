@@ -62,10 +62,11 @@ export function mcpText(result: { content?: McpContent[]; structuredContent?: un
 
 /**
  * The question that asks the driver to allow one write. With `details` (the exact request, under "Details" in its card),
- * `action` is only its one-line summary.
+ * `action` is only its one-line summary. An action over `limit` characters is cut (an email is never cut: Orbit refuses
+ * one that does not fit a message).
  */
-export function approvalQuestion(driverId: string, action: string, what = "to run this outside Orbit", details = false, offer: ApprovalOffer = {}): string {
-	const shown = action.length > 3_000 ? `${action.slice(0, 3_000)}…` : action;
+export function approvalQuestion(driverId: string, action: string, what = "to run this outside Orbit", details = false, offer: ApprovalOffer = {}, limit = 3_000): string {
+	const shown = action.length > limit ? `${action.slice(0, limit)}…` : action;
 	const asked = details ? `**${shown.replaceAll("*", "\\*")}**\n(The exact request is under Details.)` : `\`\`\`\n${shown.replaceAll("```", "'''")}\n\`\`\``;
 	return `<@${driverId}> I need your approval ${what}:\n${asked}\nReply **yes** in this thread within 30 minutes to allow it once. Any other answer does not allow it.${offerText(offer)}`;
 }

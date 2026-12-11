@@ -784,10 +784,12 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
   it reads the result stored at ingest.
 - `mail.manage` is not a published permission in the fork: the web shows the managing pages to owners and admins
   (`useCanManageMail`), as the server's `policy.Can` does.
-- Agents: `mail_list`, `mail_search`, `mail_read`, `mail_draft` (sidecar `apps/agent/src/mail.ts`, server
-  `agent/mail_tools.go`, POST `…/agent-tools/mail`). They run as the driver, only in a DM of the driver and the agent
-  (mail is private; a thread's transcript is shared); `mail_draft` asks the driver (approval rule `orbit:mail_draft`)
-  and never sends. Agent sessions are denied the web mail routes (`agent/scope.go`).
+- Agents: `mail_list`, `mail_search`, `mail_read`, `mail_draft`, `mail_send` (sidecar `apps/agent/src/mail.ts`, server
+  `agent/mail_tools.go`, `agent/mail_send.go`, POST `…/agent-tools/mail`). They run as the driver, only in a DM of the
+  driver and the agent (mail is private; a thread's transcript is shared); `mail_draft` asks the driver (approval rule
+  `orbit:mail_draft`). `mail_send` (since 2026-12-11) is risky: every email asks with the whole email shown, no Always
+  allow, then Mail's own send (undo time, limits, suppressions); see `docs/agent.md` → Sending email. Agent sessions are
+  denied the web mail routes (`agent/scope.go`).
 - Notifications (since 2026-12-10, `docs/mail-notifications.md`): new mail in a mailbox's Inbox pushes to each reader
   (web, desktop app, iPhone) and adds a bell item (`mail_received`, one per thread); not for Spam/Trash, the reader's
   own sends, or bulk mail (List-Unsubscribe / Precedence: item only). Switch "New mail in my mailboxes" (`mail`). The

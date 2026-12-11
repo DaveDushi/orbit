@@ -75,6 +75,7 @@ var ToolCatalog = []ToolEntry{
 	{"mail_search", "Mail", false},
 	{"mail_read", "Mail", false},
 	{"mail_draft", "Mail", true},
+	{"mail_send", "Mail", true},
 	{"read_messages", "Chat", false},
 	{"search_messages", "Chat", false},
 	{"read_chat_file", "Chat", false},

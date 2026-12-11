@@ -57,7 +57,7 @@ export function stepKind(tool: string): StepKind {
   if (tool.startsWith('memory_')) return 'memory'
   if (tool.includes('search') || tool.startsWith('find_')) return 'search'
   if (/^(use_integration|drive_image_to_shopify)$/.test(tool)) return 'integration'
-  if (/^(send_direct_message|post_in_channel|ask_teammate|send_later|send_chat_files|comment_on_task)$/.test(tool)) return 'message'
+  if (/^(send_direct_message|post_in_channel|ask_teammate|send_later|send_chat_files|comment_on_task|mail_send)$/.test(tool)) return 'message'
   if (/^(sandbox_shell|media_shell|run_saved_script|codemode|save_script)$/.test(tool)) return 'code'
   if (/^(read_|get_|list_|load_|view_)/.test(tool) || /^drive_(list|info|read)$/.test(tool)) return 'read'
   return 'write'
