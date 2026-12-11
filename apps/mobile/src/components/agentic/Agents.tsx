@@ -1,7 +1,7 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { Image, View } from 'react-native'
-import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, MAX_AGENT_SUMMARY_CHARS, agentAccessLabel, agentRunStatusView, agentSummaryLine, type AgentBilling, type AgentProfile, type AgentProfiles, type AgentRunStatus, type AnswerLevel } from '@orbit/api/agent'
+import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, FULL_ACCESS_HELP, MAX_AGENT_SUMMARY_CHARS, hasFullAccess, withFullAccess, agentAccessLabel, agentRunStatusView, agentSummaryLine, type AgentBilling, type AgentProfile, type AgentProfiles, type AgentRunStatus, type AnswerLevel } from '@orbit/api/agent'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
 
@@ -62,7 +62,7 @@ export function AgentsCard() {
             </View>
           </AgentRow>
           {agents.map((agent) => (
-            <AgentRow key={agent.id} id={agent.user_id} name={agent.name} avatarUrl={agent.avatar_url} badges={[...(agent.kind === 'external' ? [{ label: 'External', secondary: true }, ...(agent.external?.push_state === 'failing' ? [{ label: 'Push failing', outline: true }] : [])] : [...runBadge(agent.run_status), ...(data.can_manage ? [{ label: `${agent.tools.length} tools`, secondary: true }, ...(agent.billing === 'workspace' ? (agent.run_status ? [] : [{ label: 'Workspace pays', secondary: true }]) : agent.model ? [{ label: agent.model, outline: true }] : []), { label: `${answerLevelLabel(agent.answer_level)} answers`, outline: true }] : [])]), ...(agent.selected_users_only ? [{ label: 'Private', outline: true }] : [])]} line={`${agent.kind === 'external' ? `${channelsLabel(agent)}${agent.external?.allow_dms ? ' and direct messages' : ''} · run outside Orbit` : `${channelsLabel(agent)}${data.can_manage ? ` · ${servicesLabel(data, agent.integration_ids)}` : ''}`}${data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}`} summary={agentSummaryLine(agent)}>
+            <AgentRow key={agent.id} id={agent.user_id} name={agent.name} avatarUrl={agent.avatar_url} badges={[...(agent.kind === 'external' ? [{ label: 'External', secondary: true }, ...(agent.external?.push_state === 'failing' ? [{ label: 'Push failing', outline: true }] : [])] : [...runBadge(agent.run_status), ...(data.can_manage ? [{ label: `${agent.tools.length} tools`, secondary: true }, ...(hasFullAccess(agent.tools) ? [{ label: 'Full app access', secondary: true }] : []), ...(agent.billing === 'workspace' ? (agent.run_status ? [] : [{ label: 'Workspace pays', secondary: true }]) : agent.model ? [{ label: agent.model, outline: true }] : []), { label: `${answerLevelLabel(agent.answer_level)} answers`, outline: true }] : [])]), ...(agent.selected_users_only ? [{ label: 'Private', outline: true }] : [])]} line={`${agent.kind === 'external' ? `${channelsLabel(agent)}${agent.external?.allow_dms ? ' and direct messages' : ''} · run outside Orbit` : `${channelsLabel(agent)}${data.can_manage ? ` · ${servicesLabel(data, agent.integration_ids)}` : ''}`}${data.can_manage ? ` · ${agentAccessLabel(agent)}` : ''}`} summary={agentSummaryLine(agent)}>
               <View className="flex-row flex-wrap justify-end">
                 {agent.usable !== false && (agent.kind !== 'external' || agent.external?.allow_dms) ? <AgentActions userId={agent.user_id} name={agent.name} status={agent.run_status} /> : null}
                 {data.can_manage ? (
@@ -263,6 +263,12 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
           onChangeText={(instructions) => set({ instructions })}
           description={`Its role, tone and how it works${isDefault ? ' in this workspace, besides the team instructions (Agentic → Workspace) that every agent follows' : ''}. Orbit's own rules stay: it acts with the person's permissions and asks before changes.`}
         />
+        {isDefault ? null : (
+          <View className="flex-row items-center justify-between gap-3">
+            <LabelTip label="Full app access" text={FULL_ACCESS_HELP} className="text-[14px]" />
+            <Toggle label="Full app access" value={hasFullAccess(form.tools)} onChange={(on) => set({ tools: withFullAccess(form.tools, on) })} />
+          </View>
+        )}
         {isDefault ? null : (
           <View className="gap-2">
             <FieldLabel>Tools</FieldLabel>

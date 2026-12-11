@@ -102,6 +102,10 @@ type Service struct {
 	sandboxKeysValue *SandboxKeys
 	// handOver turns a message to another Orbit agent into a handover (package scheduled); nil: refused.
 	handOver HandOverFunc
+	// api is the router inside the platform layer, for orbit_api's calls (api_call.go); nil: orbit_api is off.
+	api func() http.Handler
+	// apiLimits counts orbit_api calls per driver.
+	apiLimits *apiLimiter
 }
 
 // Options are the parts of a Service.
@@ -116,6 +120,9 @@ type Options struct {
 	Drive        *drive.Service
 	Mail         *mailstore.Store
 	SandboxKeys  *SandboxKeys
+	// API is the router inside the platform layer (scope layer, billing guard), once the app is built: orbit_api
+	// calls it in process.
+	API func() http.Handler
 }
 
 // New is the agent service on database.
@@ -138,6 +145,8 @@ func New(database *db.Database, options Options) *Service {
 		tokens:           &TokenCache{},
 		connectLocks:     &refreshLocks{},
 		appLinks:         &appLinkChecks{},
+		api:              options.API,
+		apiLimits:        &apiLimiter{},
 		drive:            options.Drive,
 		mail:             options.Mail,
 		skillSources:     SkillSourcesFromEnv(),

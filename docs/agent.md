@@ -10,8 +10,15 @@ reasons: `.ai/agent-design.md`.
 - It acts **as the person who gives the instruction** (the driver), with that person's permissions in one workspace.
   Anything that person cannot do, the agent cannot do either.
 - It has **no shell, no file system and no delete tool**. Its only way to the internet is the **agent tools** that
-  workspace owners and admins set up (see below). It cannot change accounts, API tokens, members, invitations,
-  integrations, agent tools, storage or workspace settings: Orbit refuses those routes for agent sessions.
+  workspace owners and admins set up (see below). Its own routes never reach accounts, API tokens, members,
+  invitations, integrations, agent tools, storage or workspace settings: Orbit refuses those routes for agent sessions.
+- **Full app access** (`orbit_api_search`, `orbit_api`; the card's switch, always on for the default agent): the agent
+  calls any documented operation of the OpenAPI contract as the driver, with the driver's role (a member's agent cannot
+  do admin things). Reads run at once, writes ask the driver ("Always allow" per operation), and deletes, access,
+  settings, money, sending out and bulk changes ask every time. Accounts and sign-in, tokens and secrets, the agent's
+  own settings and approvals, chat messages as the driver and the danger zone are denied; the driver's mail,
+  notifications and account settings run only in a DM of two. Every write is audited (`agent_api.called`). The lists
+  and every operation: `.ai/agent-parity.md`; code: `server/internal/agent/api_catalog.go`, `api_call.go`.
 - Each person pays with **their own ChatGPT account** (Plus or Pro). They connect it in **Account settings → AI
   agent** with a device code, so it works on a remote server.
 - It reads files on Docs pages (`read_file`: spreadsheets, csv, tsv, text, PDF, Word, in parts) and changes csv, tsv and

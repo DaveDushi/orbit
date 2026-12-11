@@ -459,6 +459,21 @@ export interface DefaultAgentInput {
 export const DEFAULT_SANDBOX_HELP =
   'Lets this agent run code in its own isolated sandbox, one per chat thread and person (1 CPU, 1 GB memory, 4 GB of files, 15 minutes per command), with the limits of 600 CPU minutes and 2 GB of internet traffic per month in this workspace. Every internet host needs a yes in the thread (Allow once): the default agent has no Internet access rules. Off: no new commands and no internet; running commands stop.'
 
+/** The tools of an agent card's "Full app access" switch (server/internal/agent/api_call.go). */
+export const FULL_ACCESS_TOOLS = ['orbit_api_search', 'orbit_api']
+
+export const FULL_ACCESS_HELP =
+  'Lets this agent do almost anything in Orbit that the person who uses it can do: every documented action, with that person\'s permissions and never more. Reads run at once. Each change asks the person first; deletes and changes to access, settings, money or sending outside Orbit ask every time. Sign-in, tokens and secrets and agents\' own settings stay out of reach. The person\'s mail and account settings only in their direct message with the agent.'
+
+/** The agent has full app access. */
+export const hasFullAccess = (tools: readonly string[]) => tools.includes('orbit_api')
+
+/** tools with the full app access tools on or off. */
+export function withFullAccess(tools: readonly string[], on: boolean): string[] {
+  const rest = tools.filter((tool) => !FULL_ACCESS_TOOLS.includes(tool))
+  return on ? [...rest, ...FULL_ACCESS_TOOLS] : rest
+}
+
 const agentsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agents`
 
 export async function readAgentProfiles(client: Client, workspaceId: string): Promise<AgentProfiles> {

@@ -47,6 +47,8 @@ type Mount struct {
 	setupURL    string
 	largeUpload *httpx.LargeUpload
 	wrappers    []func(http.Handler) http.Handler
+	// inner is the router with its wrappers, inside the platform layer, once Build made it (orbit_api calls it).
+	inner http.Handler
 }
 
 type step struct {

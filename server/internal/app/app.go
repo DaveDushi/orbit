@@ -215,6 +215,7 @@ func Build(ctx context.Context, cfg config.Config, options Options) (*App, error
 		router.Fallback(http.HandlerFunc(routeNotFound))
 	}
 
+	mount.inner = mount.wrap(router)
 	var frameSources []string
 	if cfg.Mail.ContentOrigin != nil {
 		frameSources = append(frameSources, *cfg.Mail.ContentOrigin)
@@ -235,7 +236,7 @@ func Build(ctx context.Context, cfg config.Config, options Options) (*App, error
 		// Fork: the app host's rules and the bucket origins in the CSP (Drive's presigned URLs).
 		AppOrigin:  cfg.HTTP.AppOrigin(),
 		CSPBuckets: storage.Storage().CSPOrigins,
-	}, mount.wrap(router))
+	}, mount.inner)
 	a.metrics = &httpx.Metrics{}
 	a.handler = a.metrics.Instrument(router.WithAllow(platform))
 	return a, nil
