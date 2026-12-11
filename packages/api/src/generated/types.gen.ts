@@ -1912,18 +1912,18 @@ export type DatabaseCsvCreated = {
 };
 
 /**
- * A whole database: its properties, views and live rows.
+ * A database without its rows: its properties, views and templates. Rows come from
+ * `POST …/query` and `GET …/rows/{row_id}`.
  */
 export type DatabaseDetail = {
     database: DatabaseHead;
     properties: Array<DatabaseProperty>;
     /**
-     * Every page that a relation value of `rows` links to, by page id. Absent: none.
+     * Every page that a relation value of `templates` links to, by page id. Absent: none.
      */
     related_pages?: {
         [key: string]: DatabaseRelatedPage;
     };
-    rows: Array<DatabaseRow>;
     /**
      * Row templates in order (at most 20); they are not rows. Absent: none.
      */
@@ -3386,7 +3386,7 @@ export type ImportDatabaseCsvBody = {
      */
     dry_run?: boolean;
     /**
-     * Cell text per row (at most 5,000 rows); a row may be shorter than `columns`.
+     * Cell text per row (at most 50,000 rows); a row may be shorter than `columns`.
      */
     rows: Array<Array<string>>;
 };
@@ -7363,7 +7363,7 @@ export type PublicProjectTaskFieldsBody = {
  */
 export type PublicQueryDatabaseBody = {
     /**
-     * The `next_cursor` of the previous page, with the same query (else `422`).
+     * The `next_cursor` of the previous page, with the same query (else `400 invalid_cursor`).
      */
     cursor?: string | null;
     /**
@@ -12172,6 +12172,201 @@ export type MailTrustedSenderBody = {
     trusted: boolean;
 };
 
+/**
+ * A column of a board, in board order.
+ */
+export type BoardGroupCount = {
+    /**
+     * Rows of the column that match the filter and the search; a row with several values
+     * counts in each of their columns.
+     */
+    count: number;
+    /**
+     * Listed under "Hidden groups".
+     */
+    hidden: boolean;
+    /**
+     * An option id, a user id, or `null` for "No <property>".
+     */
+    key: string | null;
+};
+
+export type BoardLaneColumn = {
+    count: number;
+    key: string | null;
+};
+
+/**
+ * A lane of a board, in lane order, with the board's columns holding only its rows.
+ */
+export type BoardLaneCount = {
+    columns: Array<BoardLaneColumn>;
+    count: number;
+    hidden: boolean;
+    /**
+     * An option id, a user id, `"true"` or `"false"` for a checkbox, or `null` for "No
+     * <property>".
+     */
+    key: string | null;
+};
+
+/**
+ * A footer result before formatting.
+ */
+export type DatabaseCalculationResult = {
+    /**
+     * Earliest and latest date: the point `raw` comes from, a day (`2026-11-05`) or a UTC time
+     * to the second (`2026-11-05T10:00:00Z`).
+     */
+    date?: string | null;
+    /**
+     * Date range: no value has a time, so the span counts whole days.
+     */
+    days_only?: boolean | null;
+    /**
+     * The count, the percentage (one decimal), the number, the epoch ms of the earliest or
+     * latest date (a day counts from its local midnight), or the span of a date range in ms;
+     * `null` when there is none (the average of no values).
+     */
+    raw: number | null;
+};
+
+/**
+ * One column of a board, or one lane of it.
+ */
+export type DatabaseGroupBody = {
+    /**
+     * The column: an option id, a user id, or `null` for "No <property>" (a status has none).
+     */
+    key: string | null;
+    /**
+     * The lane, as `key` (`"true"` or `"false"` for a checkbox); omitted: every lane.
+     */
+    lane?: string | null;
+};
+
+/**
+ * What `POST …/query` pages through.
+ */
+export type DatabaseQueryBody = {
+    config?: null | DatabaseViewConfig;
+    /**
+     * The `next_cursor` of the previous page, with the same query (else `400 invalid_cursor`).
+     */
+    cursor?: string | null;
+    group?: null | DatabaseGroupBody;
+    /**
+     * 1 to 200 rows; default 100.
+     */
+    limit?: number | null;
+    /**
+     * A `database_links` id of this database.
+     */
+    link_id?: string | null;
+    range?: null | DatabaseRangeBody;
+    /**
+     * Keeps the rows whose title, or the text of a property the view shows, contains it
+     * (ignoring case and surrounding spaces): a board, calendar or gallery searches its card
+     * properties, other views their visible columns. Numbers match as plain text (`1234.5`),
+     * dates as ISO text (`2026-11-05`). At most 200 characters.
+     */
+    search?: string | null;
+    /**
+     * The reader's IANA time zone for relative dates and computed values; default `UTC`.
+     */
+    tz?: string | null;
+    /**
+     * Calendar and timeline views with a date property only (else `422 undated`): only the rows
+     * the view cannot place (a calendar: no date; a timeline: no start). Default `false`.
+     */
+    undated?: boolean;
+    /**
+     * The view whose filter and sorts apply (a view of `link_id` when it is set). Without it and
+     * `config`, all rows in manual order.
+     */
+    view_id?: string | null;
+};
+
+/**
+ * Local days of the request's `tz`, both included.
+ */
+export type DatabaseRangeBody = {
+    /**
+     * The first day, `YYYY-MM-DD`.
+     */
+    from: string;
+    /**
+     * The last day, not before `from` and at most 3,700 days after it.
+     */
+    to: string;
+};
+
+/**
+ * One live row with its computed values.
+ */
+export type DatabaseRowDetail = {
+    /**
+     * Every page that a relation value of `row` links to, by page id. Absent: none.
+     */
+    related_pages?: {
+        [key: string]: DatabaseRelatedPage;
+    };
+    row: DatabaseRow;
+};
+
+/**
+ * One page of the rows of a view.
+ */
+export type DatabaseRowPage = {
+    bounds?: null | DatabaseTimelineBounds;
+    /**
+     * The footer of each of the config's `calculations` (by property id), over every row that
+     * matches the filter, the search and `group`, on a request without `cursor`. The client
+     * formats `raw` (`formatCalculation` of `@orbit/database`).
+     */
+    calculations?: {
+        [key: string]: DatabaseCalculationResult;
+    } | null;
+    /**
+     * Board with a group property, on a request without `cursor` and `group`: its columns in
+     * board order, hidden ones included (`hide_empty_groups` leaves out the empty ones).
+     */
+    groups?: Array<BoardGroupCount> | null;
+    /**
+     * As `groups`, for a board with lanes (`sub_group_by`).
+     */
+    lanes?: Array<BoardLaneCount> | null;
+    /**
+     * Send it as `cursor` with the same query for the next page; `null` on the last page.
+     */
+    next_cursor: string | null;
+    /**
+     * The pages that a relation value of `rows` links to, by page id.
+     */
+    related_pages: {
+        [key: string]: DatabaseRelatedPage;
+    };
+    rows: Array<DatabaseRow>;
+    /**
+     * Rows that match the filter and the search (and `group`, when it is set).
+     */
+    total: number;
+};
+
+/**
+ * The first and the last day of a timeline's bars.
+ */
+export type DatabaseTimelineBounds = {
+    /**
+     * The latest end day of a bar.
+     */
+    end: string;
+    /**
+     * The earliest start day of a bar (`YYYY-MM-DD`).
+     */
+    start: string;
+};
+
 export type CreateDiscordEventData = {
     body: DiscordEventBody;
     headers?: {
@@ -14080,7 +14275,7 @@ export type PublicQueryDatabaseData = {
 
 export type PublicQueryDatabaseErrors = {
     /**
-     * invalid_proxy_headers, invalid_request
+     * invalid_proxy_headers, invalid_request, invalid_cursor
      */
     400: Problem;
     /**
@@ -33978,6 +34173,69 @@ export type UpdateDatabasePropertyResponses = {
 
 export type UpdateDatabasePropertyResponse = UpdateDatabasePropertyResponses[keyof UpdateDatabasePropertyResponses];
 
+export type QueryDatabaseData = {
+    body: DatabaseQueryBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        database_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/databases/{database_id}/query';
+};
+
+export type QueryDatabaseErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request, invalid_cursor
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * page_not_found, database_view_not_found, database_link_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type QueryDatabaseError = QueryDatabaseErrors[keyof QueryDatabaseErrors];
+
+export type QueryDatabaseResponses = {
+    200: DatabaseRowPage;
+};
+
+export type QueryDatabaseResponse = QueryDatabaseResponses[keyof QueryDatabaseResponses];
+
 export type QueryDatabaseRowsData = {
     body: AgentQueryBody;
     headers?: {
@@ -33991,7 +34249,7 @@ export type QueryDatabaseRowsData = {
         database_id: string;
     };
     query?: never;
-    url: '/api/v1/workspaces/{workspace_id}/databases/{database_id}/query';
+    url: '/api/v1/workspaces/{workspace_id}/databases/{database_id}/agent-query';
 };
 
 export type QueryDatabaseRowsErrors = {
@@ -58461,3 +58719,72 @@ export type SetMailTrustedSenderResponses = {
 };
 
 export type SetMailTrustedSenderResponse = SetMailTrustedSenderResponses[keyof SetMailTrustedSenderResponses];
+
+export type GetDatabaseRowData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        database_id: string;
+        row_id: string;
+    };
+    query?: {
+        /**
+         * A `database_links` id of this database.
+         */
+        link?: string;
+        /**
+         * The reader's IANA time zone for computed values (rollups, formulas); default `UTC`.
+         */
+        tz?: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/databases/{database_id}/rows/{row_id}';
+};
+
+export type GetDatabaseRowErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * page_not_found, database_link_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetDatabaseRowError = GetDatabaseRowErrors[keyof GetDatabaseRowErrors];
+
+export type GetDatabaseRowResponses = {
+    200: DatabaseRowDetail;
+};
+
+export type GetDatabaseRowResponse = GetDatabaseRowResponses[keyof GetDatabaseRowResponses];

@@ -393,11 +393,13 @@ func (s *NotionImportService) trashUnfilledPages(ctx context.Context, importID i
 			version    *int64
 			size, kept int64
 		)
+		// Fork: subtree CROSS JOIN pages fixes the join order (index pages_parent, migration 20261211084507);
+		// SQLite 3.54 otherwise scanned pages once per row of a big database.
 		if err := s.db.Pool().QueryRowContext(ctx, "WITH RECURSIVE subtree(id) AS ( "+
 			"SELECT id FROM pages WHERE id = $1 AND deleted_at IS NULL "+
 			"UNION ALL "+
-			"SELECT pages.id FROM pages JOIN subtree ON pages.parent_id = subtree.id "+
-			"WHERE pages.deleted_at IS NULL "+
+			"SELECT pages.id FROM subtree CROSS JOIN pages WHERE pages.parent_id = subtree.id "+
+			"AND pages.deleted_at IS NULL "+
 			") "+
 			"SELECT (SELECT version FROM pages WHERE id = $2), COUNT(*), "+
 			"CAST(COALESCE(SUM(CASE WHEN pages.content_json <> '[]' OR pages.id NOT IN ( "+

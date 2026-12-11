@@ -1,0 +1,4 @@
+-- SQLite
+-- Fork: upstream 20261208215335_pages_live_children.sql (coollabsio/orbit 227280424/051fba0fa), ported with a fork timestamp.
+-- The live children of a page from the index alone: GET …/databases/{id} counts a database's rows.
+CREATE INDEX pages_workspace_parent_deleted ON pages (workspace_id, parent_id, deleted_at, id);

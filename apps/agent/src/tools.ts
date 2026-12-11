@@ -898,7 +898,7 @@ const readDatabase = defineTool({
 			const base = `/databases/${encodeURIComponent(args.database_id)}`;
 			const query: Json = {};
 			for (const key of ["filter", "sorts", "view_id", "limit", "cursor", "tz"] as const) if (args[key] !== undefined) query[key] = args[key];
-			const [schema, rows] = await Promise.all([as("GET", `${base}/schema`) as Promise<Json>, as("POST", `${base}/query`, query) as Promise<Json>]);
+			const [schema, rows] = await Promise.all([as("GET", `${base}/schema`) as Promise<Json>, as("POST", `${base}/agent-query`, query) as Promise<Json>]);
 			return ok("database", {
 				id: schema.id,
 				title: schema.title || "Untitled",

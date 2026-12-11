@@ -185,7 +185,7 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"write_file"}, true
 	case n == 3 && is(0, "databases") && is(2, "schema") && get:
 		return []string{"read_database"}, true
-	case n == 3 && is(0, "databases") && is(2, "query") && method == http.MethodPost:
+	case n == 3 && is(0, "databases") && (is(2, "agent-query") || is(2, "query")) && method == http.MethodPost:
 		return []string{"read_database"}, true
 	case n == 3 && is(0, "databases") && is(2, "agent-rows") && method == http.MethodPost:
 		return []string{"add_database_row"}, true

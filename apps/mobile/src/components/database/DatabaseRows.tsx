@@ -1,16 +1,20 @@
 /**
- * A docs database on the phone, read-only: the view tabs, and each row of the chosen view (its filter and sorts) as a
- * card with its title and the view's shown properties. A tap opens the row as a page. The web app edits the database.
+ * A docs database on the phone, read-only: the view tabs, and each row of the chosen view (its filter and sorts, run on
+ * the server a page at a time) as a card with its title and the view's shown properties. A tap opens the row as a page.
+ * The web app edits the database.
  */
+import { viewProblem } from '@orbit/database/errors'
 import type { Database, Property, Row, ViewConfig, ViewContext } from '@orbit/database/types'
-import { cellOf, displayText } from '@orbit/database/values'
-import { applyView, repairConfig, showsCards } from '@orbit/database/view'
+import { cellOf, displayText, parseRow } from '@orbit/database/values'
+import { repairConfig, showsCards } from '@orbit/database/view'
 import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
 
-import { useDatabase, useViewContext } from '../../hooks/database'
-import { ErrorView, LoadingView, Text } from '../../ui'
+import { useDatabase, useDatabaseRow, useViewContext, useViewRows } from '../../hooks/database'
+import { Button, ErrorView, LoadingView, Text } from '../../ui'
+
+const NO_PROPERTIES: Property[] = []
 
 /** At most this many properties under a row's title. */
 const MAX_SHOWN = 4
@@ -30,13 +34,14 @@ export function DatabaseRows({ databaseId }: { databaseId: string }) {
   const base = useViewContext()
   const [viewId, setViewId] = useState<string | null>(null)
   const data = database.data
-  const ctx: ViewContext = useMemo(() => ({ ...base, relatedPages: data?.related_pages }), [base, data?.related_pages])
   const view = data?.views.find((item) => item.id === viewId) ?? data?.views[0]
-  const rows = useMemo(() => (data && view ? applyView(data, view, '', ctx) : []), [data, view, ctx])
+  const { query, rows, relatedPages, total } = useViewRows(databaseId, view?.id ?? null, data?.properties ?? NO_PROPERTIES)
+  const ctx: ViewContext = useMemo(() => ({ ...base, relatedPages }), [base, relatedPages])
   const shown = useMemo(() => (data && view ? shownProperties(data, view.type, repairConfig(view, data.properties)).slice(0, MAX_SHOWN) : []), [data, view])
   const title = data?.properties.find((property) => property.type === 'title')
 
   if (!data) return database.isError ? <ErrorView error={database.error} onRetry={() => void database.refetch()} /> : <LoadingView />
+  const problem = viewProblem(query.error)
   return (
     <View className="px-3 gap-2">
       {data.views.length > 1 ? (
@@ -57,12 +62,30 @@ export function DatabaseRows({ databaseId }: { databaseId: string }) {
           })}
         </View>
       ) : null}
-      <Text className="text-[12px] text-muted-foreground">
-        {rows.length === 1 ? '1 row' : `${rows.length} rows`} · Edit this database on the web.
-      </Text>
-      {rows.map((row) => (
-        <RowCard key={row.id} row={row} title={title} shown={shown} ctx={ctx} />
-      ))}
+      {problem ? (
+        <Text className="text-[13px] text-muted-foreground">{problem}</Text>
+      ) : query.isError && rows.length === 0 ? (
+        <ErrorView error={query.error} onRetry={() => void query.refetch()} />
+      ) : query.isPending ? (
+        <LoadingView />
+      ) : (
+        <>
+          <Text className="text-[12px] text-muted-foreground">
+            {total === 1 ? '1 row' : `${total.toLocaleString()} rows`} · Edit this database on the web.
+          </Text>
+          {rows.map((row) => (
+            <RowCard key={row.id} row={row} title={title} shown={shown} ctx={ctx} />
+          ))}
+          {query.hasNextPage ? (
+            <Button
+              variant="secondary"
+              label={`Show more (${(total - rows.length).toLocaleString()} left)`}
+              loading={query.isFetchingNextPage}
+              onPress={() => void query.fetchNextPage()}
+            />
+          ) : null}
+        </>
+      )}
     </View>
   )
 }
@@ -96,10 +119,11 @@ function RowCard({ row, title, shown, ctx }: { row: Row; title: Property | undef
 /** A row page's values, read-only, under its title. */
 export function RowProperties({ databaseId, rowId }: { databaseId: string; rowId: string }) {
   const database = useDatabase(databaseId)
+  const detail = useDatabaseRow(databaseId, rowId)
   const base = useViewContext()
   const data = database.data
-  const ctx: ViewContext = useMemo(() => ({ ...base, relatedPages: data?.related_pages }), [base, data?.related_pages])
-  const row = data?.rows.find((item) => item.id === rowId)
+  const ctx: ViewContext = useMemo(() => ({ ...base, relatedPages: detail.data?.related_pages }), [base, detail.data?.related_pages])
+  const row = useMemo(() => (data && detail.data ? parseRow(detail.data.row, data.properties) : null), [data, detail.data])
   if (!data || !row) return null
   const lines = data.properties.flatMap((property) => {
     if (property.type === 'title') return []

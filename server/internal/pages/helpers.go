@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/collab/doc"
+	"github.com/coollabsio/orbit/server/internal/databases"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -19,8 +20,22 @@ import (
 	"github.com/coollabsio/orbit/server/internal/teamspaces"
 )
 
-// Renumber sets position = index for each page of ids, writing only the ones that change.
-func Renumber(ctx context.Context, tx *sql.Tx, ids []id.ID) error {
+// Renumber gives the sibling pages ids positions in this order, writing only the ones that change: index for a
+// page list, sparse positions for the rows of a database (databases.PlaceRows), where moved (the page just put
+// into the list, or the zero id) takes a free position between its neighbours.
+func Renumber(ctx context.Context, tx *sql.Tx, ids []id.ID, moved id.ID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var databaseID id.ID
+	err := tx.QueryRowContext(ctx, "SELECT parent.id FROM pages AS child JOIN pages AS parent ON parent.id = "+
+		"child.parent_id WHERE child.id = $1 AND parent.kind = 'database'", ids[0]).Scan(&databaseID)
+	if err == nil {
+		return databases.PlaceRows(ctx, tx, databaseID, ids, moved)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	for position, pageID := range ids {
 		if _, err := tx.ExecContext(ctx, "UPDATE pages SET position = $1 WHERE id = $2 AND position <> $3",
 			int64(position), pageID, int64(position)); err != nil {
@@ -28,6 +43,13 @@ func Renumber(ctx context.Context, tx *sql.Tx, ids []id.ID) error {
 		}
 	}
 	return nil
+}
+
+// positionOf is the stored position of a page.
+func positionOf(ctx context.Context, tx *sql.Tx, pageID id.ID) (int64, error) {
+	var position int64
+	err := tx.QueryRowContext(ctx, "SELECT position FROM pages WHERE id = $1", pageID).Scan(&position)
+	return position, err
 }
 
 // isAncestor: whether ancestor is on the parent chain of pageID.
@@ -134,10 +156,12 @@ func resolveSpace(ctx context.Context, tx *sql.Tx, workspaceID, actorID id.ID, p
 // createdWholeSubtree: whether actorID created the page and every descendant, trashed ones too (they move along).
 func createdWholeSubtree(ctx context.Context, tx *sql.Tx, pageID, actorID id.ID) (bool, error) {
 	var others int64
+	// Fork: subtree CROSS JOIN pages fixes the join order (index pages_parent, migration 20261211084507);
+	// SQLite 3.54 otherwise scanned pages once per row of a big database.
 	err := tx.QueryRowContext(ctx, "WITH RECURSIVE subtree(id) AS ( "+
 		"SELECT $1 "+
 		"UNION ALL "+
-		"SELECT pages.id FROM pages JOIN subtree ON pages.parent_id = subtree.id "+
+		"SELECT pages.id FROM subtree CROSS JOIN pages WHERE pages.parent_id = subtree.id "+
 		") "+
 		"SELECT CAST(COUNT(*) AS BIGINT) FROM pages "+
 		"WHERE id IN (SELECT id FROM subtree) AND creator_id != $2", pageID, actorID).Scan(&others)
@@ -149,11 +173,13 @@ func createdWholeSubtree(ctx context.Context, tx *sql.Tx, pageID, actorID id.ID)
 // trigger checks it.
 func moveDescendants(ctx context.Context, tx *sql.Tx, pageID id.ID, space Space) error {
 	for depth := int64(1); ; depth++ {
+		// Fork: subtree CROSS JOIN pages fixes the join order (index pages_parent, migration 20261211084507);
+		// SQLite 3.54 otherwise scanned pages once per row of a big database.
 		result, err := tx.ExecContext(ctx, "WITH RECURSIVE subtree(id, depth) AS ( "+
 			"SELECT $1, 0 "+
 			"UNION ALL "+
-			"SELECT pages.id, subtree.depth + 1 FROM pages JOIN subtree ON pages.parent_id = subtree.id "+
-			"WHERE subtree.depth < $2 "+
+			"SELECT pages.id, subtree.depth + 1 FROM subtree CROSS JOIN pages WHERE pages.parent_id = subtree.id "+
+			"AND subtree.depth < $2 "+
 			") "+
 			"UPDATE pages SET teamspace_id = $3, owner_id = $4 "+
 			"WHERE id IN (SELECT id FROM subtree WHERE depth = $5)",
@@ -169,14 +195,16 @@ func moveDescendants(ctx context.Context, tx *sql.Tx, pageID id.ID, space Space)
 
 // LiveSubtree is the live sub-pages of pageID, all levels deep: parents first, siblings in order.
 func LiveSubtree(ctx context.Context, tx *sql.Tx, pageID id.ID) ([]Record, error) {
+	// Fork: subtree CROSS JOIN pages fixes the join order (index pages_parent, migration 20261211084507);
+	// SQLite 3.54 otherwise scanned pages once per row of a big database.
 	rows, err := tx.QueryContext(ctx, "WITH RECURSIVE subtree(page_id, depth) AS ( "+
 		"SELECT $1, 0 "+
 		"UNION ALL "+
-		"SELECT pages.id, subtree.depth + 1 FROM pages "+
-		"JOIN subtree ON pages.parent_id = subtree.page_id WHERE pages.deleted_at IS NULL "+
+		"SELECT pages.id, subtree.depth + 1 FROM subtree "+
+		"CROSS JOIN pages WHERE pages.parent_id = subtree.page_id AND pages.deleted_at IS NULL "+
 		") "+
-		"SELECT "+pageColumns+" FROM pages JOIN subtree ON subtree.page_id = pages.id "+
-		"WHERE subtree.depth > 0 ORDER BY subtree.depth, pages.parent_id, pages.position, pages.id", pageID)
+		"SELECT "+pageColumns+" FROM subtree CROSS JOIN pages WHERE pages.id = subtree.page_id "+
+		"AND subtree.depth > 0 ORDER BY subtree.depth, pages.parent_id, pages.position, pages.id", pageID)
 	if err != nil {
 		return nil, err
 	}

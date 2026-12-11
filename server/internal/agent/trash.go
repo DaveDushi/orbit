@@ -89,8 +89,10 @@ func (i *trashItem) view() map[string]any {
 // subPageCount is the live pages below pageID at every depth: what the delete trashes along with it.
 func subPageCount(ctx context.Context, q db.Querier, pageID id.ID) (int, error) {
 	var count int64
-	err := q.QueryRowContext(ctx, "WITH RECURSIVE subtree(id) AS ( SELECT $1 UNION ALL SELECT pages.id FROM pages "+
-		"JOIN subtree ON pages.parent_id = subtree.id WHERE pages.deleted_at IS NULL ) SELECT COUNT(*) FROM subtree",
+	// Fork: subtree CROSS JOIN pages fixes the join order (index pages_parent, migration 20261211084507);
+	// SQLite 3.54 otherwise scanned pages once per row of a big database.
+	err := q.QueryRowContext(ctx, "WITH RECURSIVE subtree(id) AS ( SELECT $1 UNION ALL SELECT pages.id FROM subtree "+
+		"CROSS JOIN pages WHERE pages.parent_id = subtree.id AND pages.deleted_at IS NULL ) SELECT COUNT(*) FROM subtree",
 		pageID).Scan(&count)
 	return int(max(count-1, 0)), err
 }
