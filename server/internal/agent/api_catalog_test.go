@@ -26,6 +26,9 @@ func TestAPICatalogKinds(t *testing.T) {
 		"upload_chat_file": APIDenied, "download_task_attachment": APIDenied, "get_support_mailbox": APIDenied,
 		"public_get_me": APIDenied, "logout": APIDenied, "list_sessions": APIDenied,
 		"me": APIRead, "update_me": APIWrite, "put_notification_preferences": APIWrite,
+		"get_mail_workspace_signature": APIRead, "preview_mail_workspace_signature": APIRead,
+		"put_mail_workspace_signature": APIWrite, "put_mail_signature_fields": APIWrite,
+		"put_mailbox_signature": APIWrite, "update_mailbox": APIRisky,
 	}
 	for id, kind := range want {
 		op := catalog.Operation(id)

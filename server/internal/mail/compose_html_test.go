@@ -13,7 +13,7 @@ func TestOutgoingHTMLKeepsCidImagesOnlySafeMarkup(t *testing.T) {
 	if !strings.Contains(clean, "src=\"cid:logo@orbit\"") || !strings.Contains(clean, "https://a.test/i.png") {
 		t.Error(clean)
 	}
-	for _, needle := range []string{"onclick", "style=", "script", "javascript"} {
+	for _, needle := range []string{"onclick", "script", "javascript"} {
 		if strings.Contains(clean, needle) {
 			t.Errorf("%q survived in %s", needle, clean)
 		}

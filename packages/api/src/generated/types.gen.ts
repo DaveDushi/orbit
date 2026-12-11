@@ -10990,7 +10990,14 @@ export type MailFromAddress = {
      * `ready` or `not_ready`.
      */
     ready: string;
+    /**
+     * The signature added to new mail from this address: the member's own, else the shared mailbox's, else the workspace template filled for them; `null` when there is none.
+     */
     signature_html?: string | null;
+    /**
+     * Where `signature_html` comes from: `own`, `mailbox` or `workspace`; `null` without a signature.
+     */
+    signature_source?: string | null;
 };
 
 export type MailHostnameSource = 'environment' | 'settings' | 'none';
@@ -12365,6 +12372,92 @@ export type DatabaseTimelineBounds = {
      * The earliest start day of a bar (`YYYY-MM-DD`).
      */
     start: string;
+};
+
+export type MailSignatureFields = {
+    /**
+     * The member's personal mailbox address, else their account email.
+     */
+    email: string;
+    membership_id: string;
+    name: string;
+    phone: string;
+    title: string;
+};
+
+export type MailSharedMailboxSignature = {
+    address: string;
+    /**
+     * Empty when the mailbox has none: it uses the workspace template with {name} = the mailbox name.
+     */
+    body_html: string;
+    mailbox_id: string;
+    name: string;
+};
+
+export type MailWorkspaceSignature = {
+    /**
+     * The workspace name, for {company}.
+     */
+    company: string;
+    mailboxes: Array<MailSharedMailboxSignature>;
+    members: Array<MailSignatureFields>;
+    /**
+     * Empty when the workspace has no template.
+     */
+    template_html: string;
+};
+
+export type PutMailWorkspaceSignatureBody = {
+    /**
+     * Sanitized on save (safe inline styles kept); up to 20,000 bytes. Placeholders: {name}, {title}, {email}, {phone}, {company}. Empty removes it.
+     */
+    template_html: string;
+};
+
+export type PreviewMailWorkspaceSignatureBody = {
+    /**
+     * The shared mailbox to fill it for.
+     */
+    mailbox_id?: string | null;
+    /**
+     * The member to fill it for; give this or mailbox_id.
+     */
+    membership_id?: string | null;
+    /**
+     * The template to try; null: the stored one.
+     */
+    template_html?: string | null;
+};
+
+export type MailSignaturePreview = {
+    /**
+     * The signature as it would be added; empty when there is none.
+     */
+    html: string;
+};
+
+export type PutMailSignatureFieldsBody = {
+    /**
+     * Up to 100 characters; empty clears it.
+     */
+    phone?: string;
+    /**
+     * Up to 100 characters; empty clears it.
+     */
+    title?: string;
+};
+
+export type PutMailboxSignatureBody = {
+    /**
+     * Sanitized on save; up to 20,000 bytes. Empty removes it.
+     */
+    body_html: string;
+};
+
+export type MailMailboxSignature = {
+    body_html: string;
+    mailbox_id: string;
 };
 
 export type CreateDiscordEventData = {
@@ -58788,3 +58881,362 @@ export type GetDatabaseRowResponses = {
 };
 
 export type GetDatabaseRowResponse = GetDatabaseRowResponses[keyof GetDatabaseRowResponses];
+
+export type GetMailWorkspaceSignatureData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/workspace-signature';
+};
+
+export type GetMailWorkspaceSignatureErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailWorkspaceSignatureError = GetMailWorkspaceSignatureErrors[keyof GetMailWorkspaceSignatureErrors];
+
+export type GetMailWorkspaceSignatureResponses = {
+    200: MailWorkspaceSignature;
+};
+
+export type GetMailWorkspaceSignatureResponse = GetMailWorkspaceSignatureResponses[keyof GetMailWorkspaceSignatureResponses];
+
+export type PutMailWorkspaceSignatureData = {
+    body: PutMailWorkspaceSignatureBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/workspace-signature';
+};
+
+export type PutMailWorkspaceSignatureErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PutMailWorkspaceSignatureError = PutMailWorkspaceSignatureErrors[keyof PutMailWorkspaceSignatureErrors];
+
+export type PutMailWorkspaceSignatureResponses = {
+    200: MailWorkspaceSignature;
+};
+
+export type PutMailWorkspaceSignatureResponse = PutMailWorkspaceSignatureResponses[keyof PutMailWorkspaceSignatureResponses];
+
+export type PreviewMailWorkspaceSignatureData = {
+    body: PreviewMailWorkspaceSignatureBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/workspace-signature/preview';
+};
+
+export type PreviewMailWorkspaceSignatureErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PreviewMailWorkspaceSignatureError = PreviewMailWorkspaceSignatureErrors[keyof PreviewMailWorkspaceSignatureErrors];
+
+export type PreviewMailWorkspaceSignatureResponses = {
+    200: MailSignaturePreview;
+};
+
+export type PreviewMailWorkspaceSignatureResponse = PreviewMailWorkspaceSignatureResponses[keyof PreviewMailWorkspaceSignatureResponses];
+
+export type GetMailSignatureFieldsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        membership_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/signature-fields/{membership_id}';
+};
+
+export type GetMailSignatureFieldsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type GetMailSignatureFieldsError = GetMailSignatureFieldsErrors[keyof GetMailSignatureFieldsErrors];
+
+export type GetMailSignatureFieldsResponses = {
+    200: MailSignatureFields;
+};
+
+export type GetMailSignatureFieldsResponse = GetMailSignatureFieldsResponses[keyof GetMailSignatureFieldsResponses];
+
+export type PutMailSignatureFieldsData = {
+    body: PutMailSignatureFieldsBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        membership_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/signature-fields/{membership_id}';
+};
+
+export type PutMailSignatureFieldsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PutMailSignatureFieldsError = PutMailSignatureFieldsErrors[keyof PutMailSignatureFieldsErrors];
+
+export type PutMailSignatureFieldsResponses = {
+    200: MailSignatureFields;
+};
+
+export type PutMailSignatureFieldsResponse = PutMailSignatureFieldsResponses[keyof PutMailSignatureFieldsResponses];
+
+export type PutMailboxSignatureData = {
+    body: PutMailboxSignatureBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        mailbox_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/mailboxes/{mailbox_id}/signature';
+};
+
+export type PutMailboxSignatureErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, mailbox_personal
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type PutMailboxSignatureError = PutMailboxSignatureErrors[keyof PutMailboxSignatureErrors];
+
+export type PutMailboxSignatureResponses = {
+    200: MailMailboxSignature;
+};
+
+export type PutMailboxSignatureResponse = PutMailboxSignatureResponses[keyof PutMailboxSignatureResponses];

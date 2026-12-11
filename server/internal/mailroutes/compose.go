@@ -33,8 +33,12 @@ type MailFromAddress struct {
 	MailboxID id.ID  `json:"mailbox_id"`
 	Address   string `json:"address"`
 	// The sender name on mail from this address: its own, else the mailbox name.
-	DisplayName   string  `json:"display_name"`
+	DisplayName string `json:"display_name"`
+	// The signature added to new mail from this address: the member's own, else the shared mailbox's, else the
+	// workspace template filled for them. null when there is none.
 	SignatureHTML *string `json:"signature_html"`
+	// Where signature_html comes from: own, mailbox or workspace; null without a signature.
+	SignatureSource *string `json:"signature_source"`
 	// ready or not_ready.
 	Ready string `json:"ready"`
 	// Why it is not_ready: domain_unverified, inbound_not_live, dkim_inactive, no_route or mailbox_suspended.
@@ -47,6 +51,10 @@ func fromView(address mailstore.FromAddress) MailFromAddress {
 	view := MailFromAddress{AddressID: address.AddressID, MailboxID: address.MailboxID, Address: address.Address,
 		DisplayName: address.DisplayName, SignatureHTML: address.SignatureHTML, Ready: "ready",
 		MaxMessageBytes: address.MaxMessageBytes}
+	if address.SignatureSource != "" {
+		source := address.SignatureSource
+		view.SignatureSource = &source
+	}
 	if !address.Ready.IsReady() {
 		reason := address.Ready.Reason.AsStr()
 		view.Ready, view.NotReadyReason = "not_ready", &reason

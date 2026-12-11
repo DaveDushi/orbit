@@ -12,22 +12,40 @@ import (
 )
 
 var (
-	// cleanHTMLBuilder is ammonia's default policy (`ammonia::clean`).
-	cleanHTMLBuilder = sanitize.Default()
-	// outgoingHTMLBuilder is the default policy plus `cid:` URLs.
-	outgoingHTMLBuilder = sanitize.Default().AddURLSchemes("cid")
+	// quoteHTMLBuilder is ammonia's default policy (`ammonia::clean`), for the quoted original of a reply.
+	quoteHTMLBuilder = sanitize.Default()
+	// cleanHTMLBuilder is the default policy plus safe styles and the table and image attributes of mail.
+	cleanHTMLBuilder = withSafeStyles(sanitize.Default())
+	// outgoingHTMLBuilder is cleanHTMLBuilder plus `cid:` URLs.
+	outgoingHTMLBuilder = withSafeStyles(sanitize.Default()).AddURLSchemes("cid")
 )
 
-// CleanHTML sanitizes an HTML fragment the user wrote (a signature or a snippet): the same policy as the quoted
-// original of a reply (ammonia's defaults).
+// withSafeStyles allows `style` (filtered by SafeStyle) on every element, and the presentation attributes that
+// mail apps need on tables and images (checked by safeHTMLAttribute), and the signature's class.
+func withSafeStyles(builder *sanitize.Builder) *sanitize.Builder {
+	builder.GenericAttributes["style"] = true
+	builder.AddTagAttributes("table", "width", "border", "cellpadding", "cellspacing", "bgcolor")
+	builder.AddTagAttributes("td", "width", "height", "valign", "bgcolor")
+	builder.AddTagAttributes("th", "width", "height", "valign", "bgcolor")
+	builder.AddTagAttributes("tr", "valign", "bgcolor")
+	builder.AddTagAttributes("img", "border")
+	// the signature's wrapper in the web composer (SignatureClass)
+	builder.AddTagAttributes("div", "class")
+	builder.AttributeFilter = safeHTMLAttribute
+	return builder
+}
+
+// CleanHTML sanitizes an HTML fragment the user wrote (a signature, a snippet, a vacation reply, the original of an
+// inline forward): ammonia's defaults plus safe styles (SafeStyle) and the table and image attributes of mail.
 func CleanHTML(html string) string {
 	return cleanHTMLBuilder.Clean(html)
 }
 
 // CleanOutgoingHTML sanitizes the HTML body of a message to send (a draft, on save and again when the message is
-// built): the defaults of CleanHTML (no `style`, `class`, scripts or event handlers; links and images keep only
-// URLs of ammonia's default scheme list, which has `http`, `https`, `mailto`, `tel`, `ftp` and other non-script
-// schemes, or relative URLs) plus `cid:` URLs, which show the message's own inline images.
+// built): the policy of CleanHTML (no `class`, scripts or event handlers; `style` only with SafeStyle's
+// declarations; links and images keep only URLs of ammonia's default scheme list, which has `http`, `https`,
+// `mailto`, `tel`, `ftp` and other non-script schemes, or relative URLs) plus `cid:` URLs, which show the
+// message's own inline images.
 func CleanOutgoingHTML(html string) string {
 	return outgoingHTMLBuilder.Clean(html)
 }
@@ -38,7 +56,7 @@ func CleanOutgoingHTML(html string) string {
 func QuoteReply(originalHTML, originalText, from string, date int64) string {
 	var body string
 	if strings.TrimSpace(originalHTML) != "" {
-		body = CleanHTML(originalHTML)
+		body = quoteHTMLBuilder.Clean(originalHTML)
 	} else {
 		body = strings.ReplaceAll(escapeHTML(originalText), "\n", "<br>")
 	}

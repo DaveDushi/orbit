@@ -250,6 +250,9 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 		}
 		draft.FromAddressID = from.AddressID
 		create.FromAddressID = &from.AddressID
+		// The email gets the address's signature, as a new message in Mail does.
+		draft.BodyHTML = withSignature(draft.BodyHTML, from)
+		create.BodyHTML = &draft.BodyHTML
 	}
 
 	preview := mailPreview(from, &draft, inReplyTo)

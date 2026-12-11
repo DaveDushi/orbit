@@ -1,5 +1,5 @@
 import { useContext, type ComponentType } from 'react'
-import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global, Routing, DirectInbox, Tag, SmsTracking, Send2, ShieldCross } from 'reicon-react'
+import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global, Routing, DirectInbox, Tag, SmsTracking, Send2, ShieldCross, Edit2 } from 'reicon-react'
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
@@ -77,6 +77,7 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/settings/mail/providers', label: 'Providers', icon: Routing, mailManage: true, mail: true },
           { to: '/settings/mail/mailboxes', label: 'Mailboxes', icon: DirectInbox, mailManage: true, mail: true },
           { to: '/settings/mail/labels', label: 'Mail labels', icon: Tag, mailManage: true, mail: true },
+          { to: '/settings/mail/signature', label: 'Workspace signature', icon: Edit2, mailManage: true, mail: true },
           { to: '/settings/mail/sending', label: 'Sending', icon: Send2, mailManage: true, mail: true },
           { to: '/settings/mail/suppressions', label: 'Suppressions', icon: ShieldCross, mailManage: true, mail: true },
           { to: '/settings/mail/failed', label: 'Failed messages', icon: SmsTracking, mailManage: true, mail: true },

@@ -34,9 +34,12 @@ type FromAddress struct {
 	MailboxID id.ID
 	Address   string
 	// DisplayName is the sender name on the mail: the address's own, else the mailbox name.
-	DisplayName   string
-	SignatureHTML *string
-	Ready         SendReadiness
+	DisplayName string
+	// SignatureHTML is the effective signature (workspace_signatures.go); SignatureSource says where it comes
+	// from: SignatureOwn, SignatureMailbox or SignatureWorkspace ("" without one).
+	SignatureHTML   *string
+	SignatureSource string
+	Ready           SendReadiness
 	// MaxMessageBytes is the largest message the route of the address's domain takes; nil without a route.
 	MaxMessageBytes *int64
 }
@@ -120,12 +123,13 @@ func (s *Store) ThreadMailbox(ctx context.Context, workspaceID, membershipID, th
 	return *found, nil
 }
 
-// FromAddresses is the addresses the member can send as, by mailbox name, the primary address first. With
+// FromAddresses is the addresses the member can send as, by mailbox name, the primary address first, each with
+// its effective signature. With
 // threadMailbox (a reply or a forward, D13) only the addresses of that mailbox.
 func (s *Store) FromAddresses(ctx context.Context, membershipID, workspaceID id.ID, threadMailbox *id.ID) (
 	[]FromAddress, error) {
 	query := db.NewSqlBuilder("SELECT a.id, a.mailbox_id, a.local_part, a.domain_id, d.name AS domain, " +
-		"COALESCE(a.sender_name, mb.name) AS sender_name " +
+		"COALESCE(a.sender_name, mb.name) AS sender_name, mb.kind, mb.name AS mailbox_name " +
 		"FROM mailbox_members mm " +
 		"JOIN mailboxes mb ON mb.id = mm.mailbox_id " +
 		"JOIN mail_addresses a ON a.mailbox_id = mb.id " +
@@ -143,8 +147,8 @@ func (s *Store) FromAddresses(ctx context.Context, membershipID, workspaceID id.
 	}
 	query.Push(" ORDER BY lower(mb.name), mb.id, CASE a.kind WHEN 'primary' THEN 0 ELSE 1 END, a.local_part")
 	type addressRow struct {
-		addressID, mailboxID, domainID id.ID
-		local, domain, senderName      string
+		addressID, mailboxID, domainID           id.ID
+		local, domain, senderName, kind, mailbox string
 	}
 	var found []addressRow
 	rows, err := s.database.Pool().QueryContext(ctx, query.SQL(), query.Args()...)
@@ -154,7 +158,7 @@ func (s *Store) FromAddresses(ctx context.Context, membershipID, workspaceID id.
 	for rows.Next() {
 		var row addressRow
 		if err := rows.Scan(&row.addressID, &row.mailboxID, &row.local, &row.domainID, &row.domain,
-			&row.senderName); err != nil {
+			&row.senderName, &row.kind, &row.mailbox); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -186,6 +190,7 @@ func (s *Store) FromAddresses(ctx context.Context, membershipID, workspaceID id.
 	type readinessKey struct{ domain, mailbox id.ID }
 	readiness := map[readinessKey]SendReadiness{}
 	limits := map[id.ID]*int64{}
+	kinds, mailboxNames := map[id.ID]string{}, map[id.ID]string{}
 	addresses := make([]FromAddress, 0, len(found))
 	for _, row := range found {
 		key := readinessKey{row.domainID, row.mailboxID}
@@ -204,13 +209,14 @@ func (s *Store) FromAddresses(ctx context.Context, membershipID, workspaceID id.
 			}
 			limits[row.domainID] = maxMessageBytes
 		}
-		var signature *string
-		if html, ok := signatures[row.addressID]; ok && html != "" {
-			signature = &html
-		}
+		kinds[row.mailboxID], mailboxNames[row.mailboxID] = row.kind, row.mailbox
 		addresses = append(addresses, FromAddress{AddressID: row.addressID, MailboxID: row.mailboxID,
-			Address: row.local + "@" + row.domain, DisplayName: row.senderName, SignatureHTML: signature,
-			Ready: ready, MaxMessageBytes: maxMessageBytes})
+			Address: row.local + "@" + row.domain, DisplayName: row.senderName, Ready: ready,
+			MaxMessageBytes: maxMessageBytes})
+	}
+	if err := s.addressSignatures(ctx, workspaceID, membershipID, addresses, kinds, mailboxNames,
+		signatures); err != nil {
+		return nil, err
 	}
 	return addresses, nil
 }

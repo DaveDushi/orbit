@@ -55,6 +55,8 @@
   `origin_forbidden` until `security.go` let them through (2026-12-10).
 
 ## Web build and CSP
+- Tailwind utilities live in `@layer utilities`, so they lose to any unlayered third-party CSS whatever the specificity (BlockNote's `.ProseMirror table { table-layout: fixed; width: 100% }` beat `[&_…_table]:w-auto`). Use the `!` form for such overrides, and check the computed style in the browser (2026-12-11).
+- DOMPurify does nothing useful under happy-dom (the web tests' DOM): its output kept `onerror` and `<script>`. Code that must sanitize in tests too needs a small allowlist walk over a `<template>` (see `mail/compose/signatureHtml.ts`) (2026-12-11).
 - Browser features are gated by the server's `Permissions-Policy` header (`server/internal/httpx/security.go`), not only by the user's permission: `microphone=()` refused `getUserMedia` (voice notes) with "Permissions policy violation" while every unit test passed. A feature that needs the microphone, camera, location or payment must change that header, and be checked once in a real browser (2026-12-09).
 - The production CSP has no `font-src`, so `default-src 'self'` blocks a `data:` font. Vite inlines any asset under 4 kB as a `data:` URL; `vite.config.ts` keeps fonts as files (`assetsInlineLimit`). After you add a CSS package with fonts or images, check the built CSS for `data:` URLs and open the page once with the console open (KaTeX, 2026-12-02).
 

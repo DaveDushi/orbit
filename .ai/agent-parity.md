@@ -7,9 +7,9 @@ It is made from the classifier in `server/internal/agent/api_catalog.go` (dump: 
 
 ## Summary
 
-- Operations in the contract: **736** (136 of them are the public API for API tokens, duplicates of workspace operations).
+- Operations in the contract: **742** (136 of them are the public API for API tokens, duplicates of workspace operations).
 - Before this change, a hand-made agent tool covered **99** operations; **323** user-facing operations that a person can do had no agent path.
-- With `orbit_api`: **148** read (no question), **112** write (asks; "Always allow" per operation), **152** risky (asks every time), **324** denied (never for agents).
+- With `orbit_api`: **151** read (no question), **115** write (asks; "Always allow" per operation), **152** risky (asks every time), **324** denied (never for agents).
 - The hand-made tools stay: they are better for common work (names instead of ids, approvals that act as the agent). The prompt says: specific tools first, `orbit_api` for everything else.
 - Undocumented routes (agent settings, approvals, routines and scheduled messages, skills, integrations, internal routes) are not in the contract, so `orbit_api` cannot name them. Routines, triggers, scheduled messages and follow-ups have their own tools.
 
@@ -456,6 +456,12 @@ Columns: operation, method and path (after `/api/v1/workspaces/{id}`), hand-made
 | `delete_mail_signature` | `DELETE /mail/signatures/{address_id}` | missing | risky (private: DM of two) |
 | `get_mail_signature` | `GET /mail/signatures/{address_id}` | missing | read (private: DM of two) |
 | `put_mail_signature` | `PUT /mail/signatures/{address_id}` | missing | write (private: DM of two) |
+| `get_mail_workspace_signature` | `GET /mail/workspace-signature` | missing | read (private: DM of two) |
+| `put_mail_workspace_signature` | `PUT /mail/workspace-signature` | missing | write (private: DM of two) |
+| `preview_mail_workspace_signature` | `POST /mail/workspace-signature/preview` | missing | read (private: DM of two) |
+| `get_mail_signature_fields` | `GET /mail/signature-fields/{membership_id}` | missing | read (private: DM of two) |
+| `put_mail_signature_fields` | `PUT /mail/signature-fields/{membership_id}` | missing | write (private: DM of two) |
+| `put_mailbox_signature` | `PUT /mail/mailboxes/{mailbox_id}/signature` | missing | write (private: DM of two) |
 | `list_mail_snippets` | `GET /mail/snippets` | missing | read (private: DM of two) |
 | `create_mail_snippet` | `POST /mail/snippets` | missing | write (private: DM of two) |
 | `delete_mail_snippet` | `DELETE /mail/snippets/{snippet_id}` | missing | risky (private: DM of two) |
