@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 11, 2026 fast deploy: bbd99fc, Merge branch 'routine-event-triggers': Shopify trigger dedupe by X-Shopify-Webhook-Id; gitleaks test fixtures (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261211T104627Z-1460586`, log `/root/ops/deploy/runs/20261211T104627Z-bbd99fc/deploy.log`. `main` ac3b6d6 → bbd99fc (5 files; areas: docs other server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 1 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:bbd99fc` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 36 ms (expected 0), schema now 20261211095538|176
+Switch: snapshot `01a264b8-ca7b-79b7-80d3-8d7fdd2a2394` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-bbd99fc.sqlite`; schema 20261211095538|176 → 20261211095538|176; sidecar code unchanged; down **17s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261211095538|176, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 25s; 3 image+smoke+sidecar dir 171s; 2+3 wall time (parallel) 172s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 19s; 7 smoke 5s; total 198s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback ac3b6d6
+# = stop orbit-agent orbit; install the ac3b6d6 binary and its proxy copy; start; vm-health.conf.before-bbd99fc back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-ac3b6d6 /usr/local/bin/orbit
+# Only for a data problem (work after 10:49 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-bbd99fc.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 11, 2026 fast deploy: ac3b6d6, Merge branch 'routine-event-triggers': routines start at once on webhook events (Shopify, HMAC, token) (1 migration(s): 20261211095507_routine_triggers)
 
 `deploy/fast-deploy.sh`, deploy id `20261211T103941Z-1455243`, log `/root/ops/deploy/runs/20261211T103941Z-ac3b6d6/deploy.log`. `main` 1bcd8cc → ac3b6d6 (41 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
