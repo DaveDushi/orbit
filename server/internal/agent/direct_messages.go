@@ -3,9 +3,10 @@ package agent
 // The agent messages a person or an external agent for its driver (send_direct_message): POST
 // …/agent-tools/message, for agent sessions of the driver of a running thread only. The agent opens (or reuses) the
 // DM between its own bot user and the target and posts only the text there as itself. A reply of the
-// target in that DM goes back into the thread where the driver asked ("Cody replied: …"), and the first one answers
-// the agent there when it waits (agent_relays; recordInput, relayReply). After relayLifetimeMs the relay closes with
-// a note.
+// target in the thread of that message goes back into the thread where the driver asked ("Cody replied: …") and
+// answers the agent there when it waits (agent_relays; recordInput, relayReply). A relay takes that one reply, then
+// closes; after relayLifetimeMs it closes with a note. Any other message of the target in the DM is the target's own
+// message to the agent, never sent to the driver (an external agent target may also answer at top level).
 //
 // Rules: the target is a member of the workspace, never a guest, a suspended or deleted account, or the agent
 // itself; the target has not blocked the driver. An agent target must be one the driver may use (its card's "Who can
@@ -318,12 +319,18 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 		slog.Warn("agent direct message refused", "step", "open", "error", err.Error())
 		return refusedJSON(c, "Orbit refused the direct message with "+target.name+". Nothing was sent.")
 	}
+	// Only a reply in the thread of this message goes back to the driver (openRelay): say so.
+	driverName, err := displayName(ctx, pool, driver.UserID)
+	if err != nil {
+		return unavailable(err)
+	}
+	footer := fmt.Sprintf("\n\n_Reply in this thread to answer %s; other messages go to me as usual._", driverName)
 	nonce := "dm:" + approval.ID
 	if body.CallID != "" {
 		nonce = "dm:" + body.CallID
 	}
 	message, err := s.chat.Send(forRequester(ctx, sender, driver.UserID), driver.WorkspaceID, sender, chat.SendInput{ConversationID: dm,
-		Body: text, Nonce: truncate(nonce, 64)}, true)
+		Body: text + footer, Nonce: truncate(nonce, 64)}, true)
 	if err != nil {
 		if chat.IsUnavailable(err) {
 			return unavailable(err)
@@ -507,11 +514,24 @@ func truncate(text string, n int) string {
 	return text
 }
 
-// openRelay is the newest open relay of a DM to author (in the transaction that sends author's message).
-func openRelay(ctx context.Context, tx *sql.Tx, conversationID, author id.ID, now int64) (*id.ID, error) {
+// openRelay is the open relay that message answers (in the transaction that sends it), or nil. Only a reply of the
+// relay's target in the thread of the relayed message counts: a top-level message in the DM is the target's own
+// message to the agent, and it must never go into the sender's thread. An external agent target (never the agent's
+// own input) may also answer at top level; that takes its newest open relay. A relay takes one reply only.
+func openRelay(ctx context.Context, tx *sql.Tx, input chat.AgentInput) (*id.ID, error) {
+	message := input.Message
 	var relay id.ID
-	err := tx.QueryRowContext(ctx, "SELECT id FROM agent_relays WHERE dm_conversation_id = $1 AND target_user_id = $2 "+
-		"AND closed_at IS NULL AND expires_at > $3 ORDER BY created_at DESC LIMIT 1", conversationID, author, now).Scan(&relay)
+	var err error
+	if message.ThreadRootID != nil {
+		err = tx.QueryRowContext(ctx, "SELECT id FROM agent_relays WHERE dm_conversation_id = $1 AND "+
+			"sent_message_id = $2 AND target_user_id = $3 AND closed_at IS NULL AND answered_at IS NULL AND expires_at > $4",
+			input.ConversationID, *message.ThreadRootID, message.AuthorID, int64(message.CreatedAt)).Scan(&relay)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT r.id FROM agent_relays r JOIN agent_profiles p ON p.user_id = r.target_user_id "+
+			"AND p.workspace_id = r.workspace_id AND p.kind = 'external' WHERE r.dm_conversation_id = $1 AND "+
+			"r.target_user_id = $2 AND r.closed_at IS NULL AND r.answered_at IS NULL AND r.expires_at > $3 "+
+			"ORDER BY r.created_at DESC LIMIT 1", input.ConversationID, message.AuthorID, int64(message.CreatedAt)).Scan(&relay)
+	}
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -522,13 +542,13 @@ func openRelay(ctx context.Context, tx *sql.Tx, conversationID, author id.ID, no
 }
 
 // queueRelay queues a reply of a relay's target for listInputs to bring back (refused = relay; the action names
-// the relay). Reports whether the message is a relayed reply.
+// the relay), and closes the relay so it takes no other message. Reports whether the message is a relayed reply.
 func queueRelay(ctx context.Context, tx *sql.Tx, input chat.AgentInput) (bool, error) {
 	if !input.IsDm {
 		return false, nil
 	}
 	message := input.Message
-	relay, err := openRelay(ctx, tx, input.ConversationID, message.AuthorID, int64(message.CreatedAt))
+	relay, err := openRelay(ctx, tx, input)
 	if err != nil || relay == nil {
 		return false, err
 	}
@@ -536,6 +556,10 @@ func queueRelay(ctx context.Context, tx *sql.Tx, input chat.AgentInput) (bool, e
 	var root, agentUser sql.NullString
 	if err := tx.QueryRowContext(ctx, "SELECT origin_thread_key, origin_root_message_id, agent_user_id "+
 		"FROM agent_relays WHERE id = $1", *relay).Scan(&threadKey, &root, &agentUser); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE agent_relays SET closed_at = $1 WHERE id = $2 AND closed_at IS NULL",
+		int64(message.CreatedAt), *relay); err != nil {
 		return false, err
 	}
 	action, _ := json.Marshal(map[string]any{"type": "relay", "relay_id": relay.String()})
