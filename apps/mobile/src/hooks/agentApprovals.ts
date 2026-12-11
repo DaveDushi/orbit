@@ -38,7 +38,7 @@ export function useAnswerApproval() {
   const { client, workspaceId } = useOrbit()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ approvalId, answer }: { approvalId: string; answer: ApprovalButton }) => answerApproval(client, workspaceId, approvalId, answer),
+    mutationFn: ({ approvalId, answer, recipients }: { approvalId: string; answer: ApprovalButton; recipients?: string[] }) => answerApproval(client, workspaceId, approvalId, answer, recipients),
     onSuccess: (_, { answer }) => {
       if (answer === 'always') void queryClient.invalidateQueries({ queryKey: key(workspaceId) })
     },

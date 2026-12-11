@@ -18,6 +18,7 @@ package agent
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -134,6 +135,34 @@ type Policy struct {
 	RuleLabel   string
 	// Risky is why it always asks; "" when it is not risky.
 	Risky string
+	// Recipients is an email's offer (mail_send, risky): "Always allow" for each of these exact addresses.
+	Recipients *RecipientOffer
+}
+
+// RecipientOffer is what an email's question offers: a rule per exact recipient address (lower case), for its
+// driver and agent. A later email skips its question only when every recipient (To, Cc and Bcc) has one.
+type RecipientOffer struct {
+	// Agent is the custom agent's id, or "default".
+	Agent     string   `json:"agent"`
+	Addresses []string `json:"addresses"`
+}
+
+// RecipientRuleKey is the rule that lets agent send the driver's email to address without a question.
+func RecipientRuleKey(agent, address string) string {
+	return "orbit:mail_send:to:" + agent + ":" + address
+}
+
+// RecipientRuleLabel is the rule's name in Settings → Agentic → You.
+func RecipientRuleLabel(address string) string { return "Send email to " + address }
+
+// recipientsJSON is the offer as agent_drive_approvals.mail_recipients stores it; nil without one.
+func (p *Policy) recipientsJSON() *string {
+	if p == nil || p.Recipients == nil {
+		return nil
+	}
+	encoded, _ := json.Marshal(p.Recipients)
+	text := string(encoded)
+	return &text
 }
 
 // OrbitPolicy is an Orbit tool (Drive, Trash, routines, jobs): one rule per tool.
@@ -158,6 +187,13 @@ func (p *Policy) offered() (key, label *string) {
 // Question is an approval_required answer with what the question offers: always_allow (the rule's label, null for a
 // risky action) and risky (why it asks every time).
 func (p *Policy) Question(answer map[string]any) map[string]any {
+	if p.Recipients != nil {
+		// An email: Always allow for its recipients only (always_recipients); no general rule.
+		answer["always_allow"] = RecipientRuleLabel(strings.Join(p.Recipients.Addresses, ", "))
+		answer["always_recipients"] = p.Recipients.Addresses
+		answer["risky"] = nil
+		return answer
+	}
 	_, label := p.offered()
 	answer["always_allow"] = label
 	var risky *string
@@ -361,6 +397,8 @@ func (s *Service) saveApprovalMode(c *httpx.Ctx) error {
 func (s *Service) createApprovalRule(c *httpx.Ctx) error {
 	var body struct {
 		ApprovalID string `json:"approval_id"`
+		// Recipients: of an email's question, the addresses to always allow (all it offers when absent).
+		Recipients *[]string `json:"recipients"`
 	}
 	if err := c.DecodeJSON(&body); err != nil {
 		return err
@@ -370,36 +408,45 @@ func (s *Service) createApprovalRule(c *httpx.Ctx) error {
 		return err
 	}
 	ctx := c.Context()
-	var key, label, integrationID sql.NullString
+	var key, label, integrationID, recipients sql.NullString
 	// Both question tables; an integration's question belongs to the workspace of its integration.
-	err = s.db.Pool().QueryRowContext(ctx, "SELECT q.rule_key, q.rule_label, q.integration_id "+
+	err = s.db.Pool().QueryRowContext(ctx, "SELECT q.rule_key, q.rule_label, q.integration_id, CAST(NULL AS TEXT) "+
 		"FROM agent_integration_approvals q JOIN agent_integrations i ON i.id = q.integration_id "+
 		"WHERE q.id = $1 AND i.workspace_id = $2 AND q.user_id = $3 "+
-		"UNION ALL SELECT d.rule_key, d.rule_label, CAST(NULL AS TEXT) FROM agent_drive_approvals d "+
+		"UNION ALL SELECT d.rule_key, d.rule_label, CAST(NULL AS TEXT), d.mail_recipients FROM agent_drive_approvals d "+
 		"WHERE d.id = $1 AND d.workspace_id = $2 AND d.user_id = $3", body.ApprovalID, workspaceID, actor.UserID).
-		Scan(&key, &label, &integrationID)
+		Scan(&key, &label, &integrationID, &recipients)
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFound()
 	}
 	if err != nil {
 		return unavailable(err)
 	}
-	if !key.Valid || !label.Valid {
+	if (!key.Valid || !label.Valid) && !recipients.Valid {
 		return apiError(http.StatusConflict, "agent_approval_risky",
 			"This action is risky: it asks every time, and no rule can allow it.")
 	}
-	row := &approvalRow{id: body.ApprovalID, ruleKey: key, ruleLabel: label, integration: integrationID}
+	row := &approvalRow{id: body.ApprovalID, ruleKey: key, ruleLabel: label, integration: integrationID,
+		recipients: recipients}
+	var chosen []string
+	if body.Recipients != nil {
+		chosen = *body.Recipients
+	}
 	err = func() error {
 		tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
-		if err := saveApprovalRule(ctx, tx, workspaceID, actor.UserID, row, c.RequestID(), timestamp.Now()); err != nil {
+		if err := saveApprovalRule(ctx, tx, workspaceID, actor.UserID, row, chosen, c.RequestID(),
+			timestamp.Now()); err != nil {
 			return err
 		}
 		return tx.Commit()
 	}()
+	if errors.Is(err, errRecipientNotOffered) {
+		return invalid("Choose recipients of this email.")
+	}
 	if err != nil {
 		return unavailable(err)
 	}
