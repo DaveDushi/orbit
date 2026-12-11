@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 11, 2026 fast deploy: 9ffe53f, Merge branch 'relay-capture-fix': a DM relay takes only the target's reply in the relayed message's thread (privacy leak fix) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261211T094155Z-1427134`, log `/root/ops/deploy/runs/20261211T094155Z-9ffe53f/deploy.log`. `main` 61f0a7f → 9ffe53f (4 files; areas: agent docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:9ffe53f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 38 ms (expected 0), schema now 20261211084507|173
+Switch: snapshot `01a2647e-134d-7766-aa62-04f060b7e048` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-9ffe53f.sqlite`; schema 20261211084507|173 → 20261211084507|173; sidecar code swapped (old: `/opt/orbit-agent.before-9ffe53f`); down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261211084507|173, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 112s; 3 image+smoke+sidecar dir 195s; 2+3 wall time (parallel) 195s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 24s; 7 smoke 5s; total 227s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 61f0a7f
+# = stop orbit-agent orbit; install the 61f0a7f binary and its proxy copy; /opt/orbit-agent.before-9ffe53f back; start; vm-health.conf.before-9ffe53f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-61f0a7f /usr/local/bin/orbit
+# Only for a data problem (work after 09:45 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-9ffe53f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 11, 2026 fast deploy: 61f0a7f, Merge branch 'upstream-1211-databases-scale': upstream databases at scale (#211, #212), mail SPF note; Go sync point 051fba0fa (6 migration(s): 20261211075702_pages_live_children 20261211075703_cell_keys 20261211075704_computed_values 20261211075705_value_keys_covering_index 20261211075706_computed_restore_marks_row 20261211084507_pages_parent)
 
 `deploy/fast-deploy.sh`, deploy id `20261211T093502Z-1416848`, log `/root/ops/deploy/runs/20261211T093502Z-61f0a7f/deploy.log`. `main` 274fe1c → 61f0a7f (190 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
