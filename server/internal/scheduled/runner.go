@@ -32,9 +32,9 @@ const (
 
 // Round is what one round did, for tests.
 type Round struct {
-	MessagesSent, MessagesFailed                     int
+	MessagesSent, MessagesFailed int
 	// Runs of trigger events (triggers.go): started, or not run (routine paused, no ChatGPT, …).
-	EventsStarted, EventsSkipped int
+	EventsStarted, EventsSkipped                     int
 	RoutinesStarted, RoutinesSkipped, RoutinesPaused int
 	RunsFailedStale, SandboxLost, SandboxInterrupted int64
 	// Follow-ups and heartbeats (proactive.go).

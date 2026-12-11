@@ -39,11 +39,11 @@ type RunRecord struct {
 	// EventID and EventTopic: the trigger event that started the run (triggers.go); nil for a scheduled or test run.
 	EventID    *string `json:"event_id"`
 	EventTopic *string `json:"event_topic"`
-	StartedAt      int64   `json:"started_at"`
-	FinishedAt     *int64  `json:"finished_at"`
-	Output         *string `json:"output"`
-	Error          *string `json:"error"`
-	ToolCalls      any     `json:"tool_calls"`
+	StartedAt  int64   `json:"started_at"`
+	FinishedAt *int64  `json:"finished_at"`
+	Output     *string `json:"output"`
+	Error      *string `json:"error"`
+	ToolCalls  any     `json:"tool_calls"`
 }
 
 // runScript is the saved script a run runs.
