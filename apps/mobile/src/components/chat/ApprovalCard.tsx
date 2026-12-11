@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react'
-import { View } from 'react-native'
-import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalText, riskyNote, type ApprovalButton, type ApprovalQuestion } from '@orbit/api/agentApprovals'
+import { Pressable, View } from 'react-native'
+import {
+  APPROVAL_LIFETIME_MS,
+  alwaysRecipients,
+  alwaysRecipientsButton,
+  approvalAnswerOf,
+  approvalCardState,
+  approvalText,
+  riskyNote,
+  type ApprovalButton,
+  type ApprovalQuestion,
+} from '@orbit/api/agentApprovals'
 import { ApiProblem } from '@orbit/api/problem'
 
 import { timeOfDay } from '../../data/format'
@@ -20,13 +30,16 @@ const REFUSED: Record<string, string> = {
  * The web's `ApprovalCard`: under the agent's question, its driver gets Allow · Always allow · Deny until it expires;
  * each button sends their reply through the server, which writes the answer on the question. Everyone then sees the
  * answer on every device ("Allowed once by David · 11:39"), also after a typed "yes" or "no"; a second answer is
- * refused ("Already answered."). Always allow's tip names its rule; a risky action says why it has none.
+ * refused ("Already answered."). Always allow's tip names its rule; a risky action says why it has none. An email
+ * offers Always allow per recipient: one button for one recipient, else a list to choose them (all ticked).
  */
 export function ApprovalCard({ message, question }: { message: MessageRecord; question: ApprovalQuestion }) {
   const { user } = useOrbit()
   const { colors } = useTheme()
   const answer = useAnswerApproval()
   const [refused, setRefused] = useState<{ text: string; final: boolean } | null>(null)
+  // An email's Always allow with several recipients: the ones ticked (null while the list is closed).
+  const [chosen, setChosen] = useState<string[] | null>(null)
   const askedAt = Date.parse(message.created_at)
   const now = useNow(askedAt + APPROVAL_LIFETIME_MS)
   const state = approvalCardState(question, approvalAnswerOf(message.blocks), user.id, askedAt, now)
@@ -52,10 +65,11 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
     )
   }
   const { alwaysLabel, risky } = approvalText(message.body)
-  const reply = (button: ApprovalButton) => {
+  const recipients = alwaysRecipients(alwaysLabel)
+  const reply = (button: ApprovalButton, only?: string[]) => {
     setRefused(null)
     answer.mutate(
-      { approvalId: question.approvalId, answer: button },
+      { approvalId: question.approvalId, answer: button, recipients: only },
       {
         onError: (failure) => {
           const code = failure instanceof ApiProblem ? failure.code : ''
@@ -69,17 +83,51 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
     <View className="mt-1.5 gap-2 rounded-lg border border-border bg-card p-3">
       <View className="flex-row flex-wrap items-center gap-2">
         <Button label="Allow" size="sm" variant="primary" disabled={answer.isPending} onPress={() => reply('allow')} />
-        {question.offersAlways ? <Button label="Always allow" size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('always')} /> : null}
+        {question.offersAlways && recipients.length === 1 ? (
+          <Button label={`Always allow for ${recipients[0]}`} size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('always', recipients)} />
+        ) : question.offersAlways && recipients.length > 1 ? (
+          <Button label="Always allow for…" size="sm" variant="outline" disabled={answer.isPending} onPress={() => setChosen(chosen ? null : recipients)} />
+        ) : question.offersAlways ? (
+          <Button label="Always allow" size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('always')} />
+        ) : null}
         <Button label="Deny" size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('deny')} />
         {question.offersAlways ? (
           <HelpTip
             label="About Always allow"
-            text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`}
+            text={
+              recipients.length
+                ? 'Allow sends this email once. Always allow also saves a rule per recipient: a later email from this agent goes without asking only when every recipient (To, Cc and Bcc) has one. Remove rules in Settings → Agentic → You.'
+                : `Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`
+            }
           >
             <Icon name="infoCircle" size={16} color={colors.mutedForeground} />
           </HelpTip>
         ) : null}
       </View>
+      {chosen ? (
+        <View className="gap-1.5 border-t border-border pt-2">
+          {recipients.map((address) => {
+            const ticked = chosen.includes(address)
+            return (
+              <Pressable
+                key={address}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: ticked }}
+                className="flex-row items-center gap-2 py-1"
+                onPress={() => setChosen(ticked ? chosen.filter((item) => item !== address) : [...chosen, address])}
+              >
+                <Icon name={ticked ? 'checkCircle' : 'square'} size={18} color={ticked ? colors.primary : colors.mutedForeground} />
+                <Text className="flex-1 text-[14px] leading-[19px]" numberOfLines={1}>
+                  {address}
+                </Text>
+              </Pressable>
+            )
+          })}
+          <View className="flex-row">
+            <Button label={alwaysRecipientsButton(chosen, recipients.length)} size="sm" variant="outline" disabled={answer.isPending || !chosen.length} onPress={() => reply('always', chosen)} />
+          </View>
+        </View>
+      ) : null}
       {!question.offersAlways && risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">{riskyNote(risky)}</Text> : null}
       {refused ? <Text className="text-[12px] leading-[17px] text-destructive">{refused.text}</Text> : null}
     </View>

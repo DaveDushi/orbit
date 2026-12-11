@@ -71,6 +71,8 @@ func ApprovalOf(blocks *[]MessageBlock) *ApprovalBlock {
 type ApprovalAnswer struct {
 	ApprovalID string
 	Answer     string
+	// Recipients: Always allow on an email's question, for these of its recipients (nil: all it offers).
+	Recipients []string
 }
 
 // AnsweredQuestion is a question that a reply answered: its message, its new body and its answer.

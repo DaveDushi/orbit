@@ -961,7 +961,7 @@ test("post_in_channel posts as the agent after the driver's yes, with mentions a
 	}
 });
 
-/** Orbit's mail route: mail_send asks for a yes on the whole email (risky: no Always allow), then sends. */
+/** Orbit's mail route: mail_send asks for a yes on the whole email (Always allow per recipient only), then sends. */
 class MailSendOrbit extends FakeOrbit {
 	readonly sends: any[] = [];
 	approved = false;
@@ -970,7 +970,7 @@ class MailSendOrbit extends FakeOrbit {
 		if (url.split("?")[0] === `/api/v1/workspaces/${WS}/agent-tools/mail` && body.tool === "mail_send") {
 			if (!this.approved) {
 				const action = `From: Ann <ann@mail.test>\nTo: ${"x".repeat(3_500)}@out.test\nCc: (none)\nBcc: (none)\nSubject: Hi\nAttachments: (none)\n\nHello there`;
-				return [200, { status: "approval_required", approval_id: "approval-mail", action, expires_at: Date.now() + 1e6, always_allow: null, risky: "Sending email" }];
+				return [200, { status: "approval_required", approval_id: "approval-mail", action, expires_at: Date.now() + 1e6, always_allow: "Send email to bob@out.test", always_recipients: ["bob@out.test"], risky: null }];
 			}
 			this.sends.push(body);
 			return [200, { status: "ok", label: "mail:sent", result: { outbound_id: "o-1", status: "held", undo_seconds: 10, note: "Sent from ann@mail.test. It goes out at 10:00:10 UTC (in 10 seconds); until then the driver can undo it in Mail → Outbox → Cancel." } }];
@@ -979,7 +979,7 @@ class MailSendOrbit extends FakeOrbit {
 	}
 }
 
-test("mail_send asks with the whole email (no Always allow), then sends after the driver's yes", async () => {
+test("mail_send asks with the whole email (Always allow per recipient), then sends after the driver's yes", async () => {
 	const orbit = new MailSendOrbit();
 	current = orbit;
 	await orbit.listen();
@@ -990,14 +990,13 @@ test("mail_send asks with the whole email (no Always allow), then sends after th
 	const inDm = { conversation_id: DM, conversation_kind: "dm", conversation_name: "", conversation_members: 2, root_message_id: null };
 	try {
 		orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "instruction", body: 'send mail to bob@out.test subject "Hi" text "Hello there"' });
-		// The question has no Always allow (its nonce has no ":always"), names the risk, and is not cut.
-		await until("the approval question", () => orbit.messages.has("approve:approval-mail"));
-		const question = orbit.messages.get("approve:approval-mail")!.body;
+		// The question offers Always allow for its recipient (nonce ":always") and is not cut.
+		await until("the approval question", () => orbit.messages.has("approve:approval-mail:always"));
+		const question = orbit.messages.get("approve:approval-mail:always")!.body;
 		assert.match(question, /to send this email/);
 		assert.ok(question.includes(`To: ${"x".repeat(3_500)}@out.test`));
 		assert.ok(question.includes("Hello there"));
-		assert.match(question, /This is a risky action \(sending email\): it asks every time\./);
-		assert.doesNotMatch(question, /Always allow/);
+		assert.match(question, /To stop asking for “Send email to bob@out\.test”, use \*\*Always allow\*\*/);
 		await until("waiting for Ann", () => orbit.threads.get(DM)?.status === "waiting");
 		assert.equal(orbit.sends.length, 0);
 

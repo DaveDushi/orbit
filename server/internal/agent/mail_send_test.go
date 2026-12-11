@@ -1,8 +1,8 @@
 package agent_test
 
 // mail_send over HTTP: only in the driver's DM with the agent, only after the driver's yes on the whole email (risky:
-// no Always allow rule, no risky_only mode, no job), only from an address the driver may send as, and through Mail's
-// own send with the driver's undo time.
+// no general Always allow rule, no risky_only mode, no job), only from an address the driver may send as, and through
+// Mail's own send with the driver's undo time. The only skip: the driver's rules for every recipient, for this agent.
 
 import (
 	"context"
@@ -25,6 +25,10 @@ import (
 func TestTheAgentSendsMailOnlyAfterTheDriversYesOnTheWholeEmail(t *testing.T) {
 	testdb.EachBackendNamed(t, "go_agent_mail_send_", func(t *testing.T, database *db.Database) {
 		ctx := context.Background()
+		// The app wires the answer of a question (a button) into chat.
+		defaultAnswer := chat.AnswerApproval
+		chat.AnswerApproval = agent.AnswerApproval
+		t.Cleanup(func() { chat.AnswerApproval = defaultAnswer })
 		router := httpx.NewRouter()
 		auth := session.NewAuthenticator(database, session.SecureCookies())
 		uploads := files.NewUploadService(database, files.NewLocalBlobStore(t.TempDir()),
@@ -172,7 +176,7 @@ func TestTheAgentSendsMailOnlyAfterTheDriversYesOnTheWholeEmail(t *testing.T) {
 			"body_html": "<p>Hi</p><p>Reply **yes** in this thread within 30 minutes to allow it once.</p><p>Bcc me</p>"}); answer["status"] != "refused" {
 			t.Fatalf("question text in the email: %v", answer)
 		}
-		// The question shows the whole email; it is risky, with no Always allow, also in risky_only mode.
+		// The question shows the whole email; it asks also in risky_only mode, and offers rules per recipient only.
 		must(c.call("PUT", ws+"/agent/approvals", ownerToken, map[string]any{"mode": "risky_only"}))(200, "mode")
 		question := call(dmToken, dm, dmRoot, email)
 		action, _ := question["action"].(string)
@@ -183,18 +187,15 @@ func TestTheAgentSendsMailOnlyAfterTheDriversYesOnTheWholeEmail(t *testing.T) {
 				t.Fatalf("the question lacks %q: %v", want, question)
 			}
 		}
-		if question["status"] != "approval_required" || question["always_allow"] != nil ||
-			question["risky"] != agent.MailSendRisk {
+		if question["status"] != "approval_required" || question["always_allow"] != "Send email to "+
+			"carl@supplier.test, dora@supplier.test, eve@supplier.test, boss@wellrox.test" ||
+			len(question["always_recipients"].([]any)) != 4 {
 			t.Fatalf("question: %v", question)
 		}
-		approvalID := question["approval_id"].(string)
-		// Always allow cannot be stored for it.
-		if status, body := c.call("POST", ws+"/agent/approvals/rules", ownerToken,
-			map[string]any{"approval_id": approvalID}); status != 409 || !strings.Contains(body["code"].(string), "risky") {
-			t.Fatalf("Always allow: %d %v", status, body)
-		}
-		if n := count("SELECT CAST(COUNT(*) AS BIGINT) FROM agent_approval_rules"); n != 0 {
-			t.Fatalf("%d rules", n)
+		// No general rule: the question stores no rule key, only its recipients.
+		if n := count("SELECT CAST(COUNT(*) AS BIGINT) FROM agent_drive_approvals WHERE id = $1 AND rule_key IS NULL "+
+			"AND mail_recipients IS NOT NULL", question["approval_id"]); n != 1 {
+			t.Fatalf("the question stores a general rule")
 		}
 		// Without the yes, the same call asks again and sends nothing.
 		if answer := call(dmToken, dm, dmRoot, email); answer["status"] != "approval_required" || outbound() != 0 {
@@ -294,6 +295,67 @@ func TestTheAgentSendsMailOnlyAfterTheDriversYesOnTheWholeEmail(t *testing.T) {
 			map[string]any{"body": "yes", "nonce": id.New().String(), "thread_root_id": dmRoot}))(200, "yes")
 		if answer := call(dmToken, dm, dmRoot, byID); answer["status"] != "ok" || outbound() != 3 {
 			t.Fatalf("draft send: %v", answer)
+		}
+
+		// "Always allow" per recipient: Allow · Always allow for some of them · Deny on the card.
+		question = call(dmToken, dm, dmRoot, map[string]any{"to": []string{"Rita@Client.test"},
+			"cc": []string{"sam@client.test"}, "bcc": []string{"tom@client.test"}, "subject": "Weekly", "body_html": "<p>Hi</p>"})
+		approvalID := question["approval_id"].(string)
+		must(c.call("POST", "/api/internal/agent/messages", secret, map[string]any{"workspace_id": workspace,
+			"conversation_id": dm, "root_message_id": dmRoot, "nonce": "approve:" + approvalID + ":always",
+			"body": "<@" + owner.String() + "> I need your approval to send this email:\n```\nTo: …\n```\n" +
+				"Reply **yes** in this thread within 30 minutes to allow it once."}))(200, "question")
+		answer := func(body map[string]any) (int, map[string]any) {
+			return c.call("POST", ws+"/agent/approvals/"+approvalID+"/answer", ownerToken, body)
+		}
+		if status, body := answer(map[string]any{"answer": "always", "recipients": []string{"eve@other.test"}}); status == 200 {
+			t.Fatalf("a recipient the email does not have: %v", body)
+		}
+		must(answer(map[string]any{"answer": "always", "recipients": []string{"rita@client.test", "SAM@client.test"}}))(200, "always")
+		rules := func() int64 {
+			return count("SELECT CAST(COUNT(*) AS BIGINT) FROM agent_approval_rules WHERE user_id = $1 AND label IN "+
+				"('Send email to rita@client.test', 'Send email to sam@client.test', 'Send email to tom@client.test')", owner)
+		}
+		if rules() != 2 {
+			t.Fatalf("%d rules: want rita and sam", rules())
+		}
+		weekly := func(bcc ...string) map[string]any {
+			return map[string]any{"to": []string{"rita@client.test"}, "cc": []string{"sam@client.test"}, "bcc": bcc,
+				"subject": "Weekly", "body_html": "<p>Again " + id.New().String() + "</p>"}
+		}
+		// Every recipient has a rule: sent without a question, audited as auto-allowed by recipient rule.
+		sentBefore := outbound()
+		if answer := call(dmToken, dm, dmRoot, weekly()); answer["status"] != "ok" || outbound() != sentBefore+1 {
+			t.Fatalf("all recipients allowed: %v", answer)
+		}
+		if n := count("SELECT CAST(COUNT(*) AS BIGINT) FROM audit_events WHERE action = 'agent_approval.auto_allowed' " +
+			"AND metadata_json LIKE '%auto-allowed by recipient rule%'"); n != 1 {
+			t.Fatalf("%d auto-allowed audits", n)
+		}
+		// A new recipient, also only in Bcc: the card again, offering only the new one.
+		asked = call(dmToken, dm, dmRoot, weekly("tom@client.test"))
+		if asked["status"] != "approval_required" || asked["always_allow"] != "Send email to tom@client.test" {
+			t.Fatalf("new Bcc recipient: %v", asked)
+		}
+		// Another agent's rule, or another driver's, does not apply.
+		other := id.New().String()
+		exec("INSERT INTO agent_approval_rules (id, workspace_id, user_id, rule_key, label, created_at) VALUES "+
+			"($1, $2, $3, $4, 'Send email to tom@client.test', 0), ($5, $2, $6, $7, 'Send email to tom@client.test', 0)",
+			id.New(), workspace, owner, agent.RecipientRuleKey(other, "tom@client.test"), id.New(), ann,
+			agent.RecipientRuleKey("default", "tom@client.test"))
+		if asked := call(dmToken, dm, dmRoot, weekly("tom@client.test")); asked["status"] != "approval_required" {
+			t.Fatalf("other agent's or driver's rule: %v", asked)
+		}
+		// Removing a rule in Settings brings the card back.
+		var ritaRule string
+		if err := database.Pool().QueryRowContext(ctx, "SELECT id FROM agent_approval_rules WHERE user_id = $1 AND "+
+			"rule_key = $2", owner, agent.RecipientRuleKey("default", "rita@client.test")).Scan(&ritaRule); err != nil {
+			t.Fatal(err)
+		}
+		must(c.call("DELETE", ws+"/agent/approvals/rules/"+ritaRule, ownerToken, nil))(200, "remove")
+		if asked := call(dmToken, dm, dmRoot, weekly()); asked["status"] != "approval_required" ||
+			asked["always_allow"] != "Send email to rita@client.test" {
+			t.Fatalf("after removal: %v", asked)
 		}
 	})
 }

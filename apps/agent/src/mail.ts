@@ -3,7 +3,7 @@
  * only the mailboxes the driver reads, and only in a direct message between the driver and the agent, because mail is
  * private and the thread's transcript is shared. mail_draft saves a draft after the driver's "yes". mail_send sends after
  * the driver's "yes" on a question that shows the whole email (From, To, Cc, Bcc, subject, attachments, text); it asks
- * every time.
+ * every time unless every recipient has the driver's "Always allow" rule for this agent (Orbit decides).
  */
 
 import type { Context } from "@earendil-works/chord/context";
@@ -96,7 +96,7 @@ export function mailTools(asDriver: Driver, orbit: () => OrbitClient) {
 		defineTool({
 			name: "mail_send",
 			description:
-				"Send an email for the driver from their Orbit Mail, only when they ask you to send it: a draft of theirs (draft_id alone, sent as it is), a reply to a thread (thread_id, to, body_html), or a new email (to, subject, body_html). cc, bcc and from (an address the driver can send from; default: their own mailbox, or the thread's) are optional. Every email asks the driver first and shows it whole: then stop, and after their yes call it again with exactly the same arguments. It goes out after the driver's undo time; tell them when, and that Mail → Outbox → Cancel stops it until then.",
+				"Send an email for the driver from their Orbit Mail, only when they ask you to send it: a draft of theirs (draft_id alone, sent as it is), a reply to a thread (thread_id, to, body_html), or a new email (to, subject, body_html). cc, bcc and from (an address the driver can send from; default: their own mailbox, or the thread's) are optional. An email asks the driver first and shows it whole (unless the driver chose Always allow for every one of its recipients, To, Cc and Bcc, for you): then stop, and after their yes call it again with exactly the same arguments. It goes out after the driver's undo time; tell them when, and that Mail → Outbox → Cancel stops it until then.",
 			parameters: Type.Object({
 				draft_id: Type.Optional(Type.String({ description: "Send this draft of the driver's as it is (nothing else with it)" })),
 				thread_id: Type.Optional(Type.String({ description: "Reply to this thread" })),

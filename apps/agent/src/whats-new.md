@@ -7,7 +7,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-11
-- Agents can now send email for you from Orbit Mail, in your direct message with them: "send that reply", "email Carl that it ships today", or "send my draft". Each email asks you first and shows all of it (from, to, cc, bcc, subject, attachments and the whole text); there is no Always allow for it. After your Allow it goes out after your undo time, and Mail → Outbox → Cancel stops it until then.
+- Agents can now send email for you from Orbit Mail, in your direct message with them: "send that reply", "email Carl that it ships today", or "send my draft". Each email asks you first and shows all of it (from, to, cc, bcc, subject, attachments and the whole text). "Always allow for …" on that card saves a rule per recipient address (choose which ones when there are several): later emails from that agent go without asking only when every recipient, also in Cc and Bcc, is allowed. See and remove the "Send email to …" rules in Settings → Agentic → You. The iPhone app gets the per-recipient button with its next update. After your Allow it goes out after your undo time, and Mail → Outbox → Cancel stops it until then.
 
 ## 2026-12-09
 - Voice notes in chat: when the message box is empty, tap the waveform button beside the mic to record a voice message (up to 5 minutes), listen to it, then send it. Others play it with a waveform and 1×/1.5×/2× speed, and "Show transcript" shows what was said. Search finds voice notes by their words, and agents answer them; say an agent's name in the note to ask it something. The iPhone app gets voice notes with its next update.
