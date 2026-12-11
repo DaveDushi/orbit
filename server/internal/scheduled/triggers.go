@@ -777,12 +777,13 @@ func topicOf(verify string, header http.Header, body []byte) string {
 	return ""
 }
 
-// deliveryID is the provider's id of the delivery, for dedupe: Shopify's event or webhook id, else Idempotency-Key
-// or X-Webhook-Id.
+// deliveryID is the provider's id of the delivery, for dedupe: Shopify's X-Shopify-Webhook-Id (one per delivery, the
+// same on its retries; X-Shopify-Event-Id is shared by every delivery of one merchant action, also of other topics, so
+// it is not used), else Idempotency-Key or X-Webhook-Id.
 func deliveryID(verify string, header http.Header) string {
 	names := []string{"Idempotency-Key", "X-Webhook-Id"}
 	if verify == "shopify" {
-		names = []string{"X-Shopify-Event-Id", "X-Shopify-Webhook-Id"}
+		names = []string{"X-Shopify-Webhook-Id"}
 	}
 	for _, name := range names {
 		if value := strings.TrimSpace(header.Get(name)); value != "" {

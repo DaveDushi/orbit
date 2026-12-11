@@ -3,3 +3,7 @@
 # Keyboard shortcut text, not secrets: the mail composer's Send and archive keys.
 e219aa5c576214f12fe99f34320ca90ce1a58c5b:apps/web/src/features/mail/compose/SendButton.tsx:generic-api-key:110
 e219aa5c576214f12fe99f34320ca90ce1a58c5b:apps/web/src/shortcuts/commands.ts:generic-api-key:138
+# Test fixtures, not secrets: the fake Shopify app and HMAC secrets of the routine trigger tests.
+ac7c4c88660a7121d40d3be3b04ef0d08e4134e2:server/internal/scheduled/triggers_test.go:generic-api-key:70
+ac7c4c88660a7121d40d3be3b04ef0d08e4134e2:server/internal/scheduled/triggers_test.go:generic-api-key:224
+ac7c4c88660a7121d40d3be3b04ef0d08e4134e2:server/internal/scheduled/triggers_test.go:generic-api-key:315

@@ -110,6 +110,20 @@ func TestRoutineTriggersStartRunsWithTheEvent(t *testing.T) {
 		if f.count("SELECT COUNT(*) FROM agent_routine_trigger_events WHERE status = 'queued'") != 1 {
 			t.Fatal("not one queued event")
 		}
+		// One merchant action can make deliveries of several topics with one X-Shopify-Event-Id: each is its own event.
+		sameAction := shopify(appSecret, body, "w1b", "fulfillment_orders/cancelled")
+		sameAction["X-Shopify-Event-Id"] = "action-1"
+		first := shopify(appSecret, body, "w1", topic)
+		first["X-Shopify-Event-Id"] = "action-1"
+		if _, answer := f.deliver(url, body, sameAction); answer["status"] != "accepted" {
+			t.Fatalf("same action, other delivery: %v", answer)
+		}
+		if _, answer := f.deliver(url, body, first); answer["status"] != "duplicate" {
+			t.Fatalf("retry with an event id: %v", answer)
+		}
+		if _, err := database.Pool().ExecContext(ctx, "DELETE FROM agent_routine_trigger_events WHERE delivery_id = 'w1b'"); err != nil {
+			t.Fatal(err)
+		}
 
 		// The runner starts the run, as the creator, where the routine posts, with the event on it.
 		round, err := f.runner.RunDue(ctx, time.Now().UnixMilli())
