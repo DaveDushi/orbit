@@ -73,7 +73,7 @@ var personalOperations = []string{"me", "update_me", "get_notification_preferenc
 
 // readPosts are POST operations that only read.
 var readPosts = []string{"query_tasks", "query_database", "query_database_rows", "preview_database_formula",
-	"resolve_page_drive_files", "preview_personal_mailboxes", "check_mail_draft"}
+	"resolve_page_drive_files", "preview_personal_mailboxes", "check_mail_draft", "preview_mail_workspace_signature"}
 
 // The reasons of a denied operation, as the agent reads them.
 const (
@@ -138,6 +138,10 @@ var riskyOperations = map[string]string{
 	"move_teamspace": RiskAccess, "create_teamspace": RiskAccess, "press_database_button": RiskSends,
 }
 
+// plainWrites are writes the segment rules would make risky that only change text people see (signatures): the
+// driver may "Always allow" them.
+var plainWrites = []string{"put_mailbox_signature"}
+
 // riskyMailAdmin are mail segments (second level) whose writes are workspace mail settings.
 var riskyMailAdmin = []string{"domains", "providers", "send-routes", "suppressions", "mailboxes"}
 
@@ -190,6 +194,7 @@ func (op *APIOperation) classify() {
 		return
 	}
 	switch {
+	case slices.Contains(plainWrites, op.ID):
 	case op.Method == "DELETE":
 		op.Reason = RiskDeletes
 	case riskyOperations[op.ID] != "":

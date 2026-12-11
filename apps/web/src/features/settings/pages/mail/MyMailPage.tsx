@@ -16,6 +16,9 @@ import { useCreateSnippet, useDeleteSnippet, useSaveMailSettings, useSaveSignatu
 import { useFromAddresses, useMailMe, useMailSettingsMe, useSignatures, useSnippets } from '@/features/mail/api/queries'
 import { useDeleteMyAddress, useMyAddresses, useSetTrustedSender, useTrustedSenders } from '@/features/mail/api/myAddresses'
 import { MyAddressDialog } from '@/features/mail/components/MyAddressDialog'
+import { SignatureHtmlField, SignaturePreview } from '@/features/mail/components/SignatureHtml'
+import { needsHtmlEditing } from '@/features/mail/compose/signatureHtml'
+import { useSaveSignatureFields, useSignatureFields } from '@/features/mail/api/workspaceSignature'
 import { setMailSwipes, SWIPE_ACTIONS, SWIPE_LABELS, useMailSwipes, type SwipeAction, type SwipeSettings } from '@/features/mail/mailSwipe'
 import { SettingsRow } from '@/features/settings/components/SettingsParts'
 import { mailProblem, UNDO_SECONDS } from './mailSettingsLib'
@@ -29,6 +32,7 @@ export function MyMailPage() {
   return (
     <>
       <SignaturesCard />
+      <SignatureDetailsCard />
       <UndoSendCard />
       <SwipeActionsCard />
       <SnippetsCard />
@@ -126,17 +130,27 @@ function SignaturesCard() {
             {list.map((address) => {
               const saved = savedFor(address)
               const preview = plainText(saved)
+              const shared = !saved.trim() && address.signature_html && address.signature_source !== 'own' ? address.signature_html : null
               return (
                 <li key={address.address_id} className="flex items-center gap-3 px-4 py-3">
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-[0.8125rem] font-medium text-foreground">
                       {address.display_name} <span className="font-mono text-xs font-normal text-muted-foreground">&lt;{address.address}&gt;</span>
                     </span>
-                    <span className="truncate text-xs text-muted-foreground">{preview || 'No signature'}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {shared ? (address.signature_source === 'mailbox' ? 'Using the mailbox signature' : 'Using the workspace signature') : preview || 'No signature'}
+                    </span>
                   </div>
-                  <Button type="button" variant="outline" size="sm" aria-label={`${saved.trim() ? 'Change' : 'Set'} signature for ${address.address}`} onClick={() => setEditing({ address, saved })}>
-                    {saved.trim() ? 'Change' : 'Set signature'}
-                  </Button>
+                  {shared ? (
+                    <Button type="button" variant="ghost" size="sm" aria-label={`Make my own copy of the signature for ${address.address}`} onClick={() => setEditing({ address, saved: shared })}>
+                      Make my own copy
+                    </Button>
+                  ) : null}
+                  {shared ? null : (
+                    <Button type="button" variant="outline" size="sm" aria-label={`${saved.trim() ? 'Change' : 'Set'} signature for ${address.address}`} onClick={() => setEditing({ address, saved })}>
+                      {saved.trim() ? 'Change' : 'Set signature'}
+                    </Button>
+                  )}
                 </li>
               )
             })}
@@ -150,27 +164,89 @@ function SignaturesCard() {
 
 function SignatureForm({ address, saved, onClose }: { address: MailFromAddress; saved: string; onClose: () => void }) {
   const save = useSaveSignature()
+  const fieldId = useId()
   const html = useRef(saved)
+  // a signature with a table, an image or colours is edited as HTML: the text editor would drop them
+  const [asHtml, setAsHtml] = useState(() => needsHtmlEditing(saved))
+  const [source, setSource] = useState(saved)
 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (save.isPending) return
-    save.mutate({ addressId: address.address_id, bodyHtml: html.current }, {
-      onSuccess: () => { toast(html.current.trim() ? 'Signature saved' : 'Signature removed'); onClose() },
+    const bodyHtml = asHtml ? source : html.current
+    save.mutate({ addressId: address.address_id, bodyHtml }, {
+      onSuccess: () => { toast(bodyHtml.trim() ? 'Signature saved' : 'Signature removed'); onClose() },
     })
   }
 
   return (
     <Modal title={`Signature for ${address.address}`} onClose={onClose} dismissible={!save.isPending}>
       <form className="grid gap-4" onSubmit={submit}>
-        <MailBodyField label={`Signature for ${address.address}`} placeholder="Write your signature…" initialHtml={saved} onChange={(next) => { html.current = next }} />
+        {asHtml ? (
+          <>
+            <SignatureHtmlField id={fieldId} label={`Signature for ${address.address} (HTML)`} value={source} onChange={setSource} />
+            <SignaturePreview html={source} label="Signature preview" />
+          </>
+        ) : (
+          <MailBodyField label={`Signature for ${address.address}`} placeholder="Write your signature…" initialHtml={saved} onChange={(next) => { html.current = next }} />
+        )}
         {save.error ? <p role="alert" className="text-sm text-destructive">{mailProblem(save.error, 'The signature could not be saved.')}</p> : null}
         <DialogFooter>
+          <Button
+            type="button"
+            variant="ghost"
+            className="mr-auto"
+            onClick={() => {
+              if (!asHtml) setSource(html.current)
+              else html.current = source
+              setAsHtml(!asHtml)
+            }}
+            disabled={asHtml && needsHtmlEditing(source)}
+          >
+            {asHtml ? 'Edit as text' : 'Edit as HTML'}
+          </Button>
           <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
           <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
         </DialogFooter>
       </form>
     </Modal>
+  )
+}
+
+/** The member's own title and phone, for the workspace signature's {title} and {phone}. */
+function SignatureDetailsCard() {
+  const fields = useSignatureFields('me')
+  const save = useSaveSignatureFields()
+  const [title, setTitle] = useState<string | null>(null)
+  const [phone, setPhone] = useState<string | null>(null)
+  const currentTitle = title ?? fields.data?.title ?? ''
+  const currentPhone = phone ?? fields.data?.phone ?? ''
+  const changed = fields.data !== undefined && (currentTitle.trim() !== fields.data.title || currentPhone.trim() !== fields.data.phone)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!changed || save.isPending) return
+    save.mutate({ membershipId: 'me', title: currentTitle, phone: currentPhone }, {
+      onSuccess: () => { setTitle(null); setPhone(null); toast('Signature details saved') },
+      onError: (error) => toast.error(mailProblem(error, 'The details could not be saved.')),
+    })
+  }
+
+  return (
+    <SettingsCard title="Signature details" description="Your title and phone in the workspace signature. Owners and admins can change them too.">
+      {fields.isError ? <p role="alert" className="m-0 text-sm text-destructive">{mailProblem(fields.error, 'The details could not be loaded.')}</p> : null}
+      <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
+        <Field className="w-56">
+          <FieldLabel>Title</FieldLabel>
+          <Input aria-label="Title" placeholder="Manager" maxLength={100} disabled={!fields.data} value={currentTitle} onChange={(event) => setTitle(event.target.value)} />
+        </Field>
+        <Field className="w-56">
+          <FieldLabel>Phone</FieldLabel>
+          <Input aria-label="Phone" placeholder="+1 555 0100" maxLength={100} disabled={!fields.data} value={currentPhone} onChange={(event) => setPhone(event.target.value)} />
+        </Field>
+        <Button type="submit" variant="outline" disabled={!changed || save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+      </form>
+    </SettingsCard>
   )
 }
 

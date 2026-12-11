@@ -795,6 +795,22 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
   (web, desktop app, iPhone) and adds a bell item (`mail_received`, one per thread); not for Spam/Trash, the reader's
   own sends, or bulk mail (List-Unsubscribe / Precedence: item only). Switch "New mail in my mailboxes" (`mail`). The
   iPhone app opens Home on a tap and leaves mail out of its badge until it has mail screens.
+- Styles and the workspace signature (since 2026-12-11): signatures, snippets, vacation replies and sent mail keep a
+  safe CSS subset in `style` (`mail.SafeStyle`, `server/internal/mail/safe_style.go`: an allowlist of properties, each
+  value checked, the declaration written again; no `url()`, `expression`, escapes, comments, `position`) and the
+  `width`/`height`/`align`/`valign`/`cellpadding`/`cellspacing`/`border`/`bgcolor` attributes of tables and images. The
+  quoted original of a reply keeps ammonia's defaults; received mail is shown as before. Settings → Mail → Workspace
+  signature (owners and admins): an HTML template with `{name}`, `{title}`, `{email}`, `{phone}`, `{company}` (values
+  escaped; a line only an empty value filled goes), a preview per member or shared mailbox (server-filled), each
+  member's title and phone (`mail_signature_fields`; a member sets their own in Mail preferences → Signature
+  details), and each shared mailbox's signature (`mail_mailbox_signatures`). A member's effective signature for an
+  address (`from-addresses` `signature_html` + `signature_source`): their own, else the shared mailbox's, else the
+  template filled for them (a shared mailbox: `{name}` = the mailbox name, no title or phone). Mail preferences shows
+  "Using the workspace signature" with "Make my own copy"; a styled own signature is edited as HTML. The composer puts
+  the signature in as one block (`<div class="orbit-signature">`, the only class the sanitizer keeps) that keeps its
+  HTML; the agents' `mail_draft`/`mail_send` add it too. Admin routes are in the OpenAPI contract (`orbit_api`:
+  template, titles and mailbox signatures are writes with Always allow; the preview is a read). Snippets inserted in
+  the composer still go through the text editor (styles dropped there).
 - Not yet: iPhone mail screens, mail → task.
 
 ## Chat

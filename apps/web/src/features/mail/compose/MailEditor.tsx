@@ -13,7 +13,7 @@ import { ThemedBlockNoteView } from '@/features/docs/editor/ThemedBlockNoteView'
 import { TabCompletesSuggestion } from '@/features/docs/editor/TabCompletesSuggestion'
 import { mentionTriggerAllowed } from '@/features/docs/editor/mentionItems'
 import { signatureStart } from './composeLib'
-import { blockText, htmlToMailBlocks, isBlankDocument, mailBlocksToHtml, mailEditorSchema, mailText, type MailBlock, type MailEditorInstance } from './mailEditorSchema'
+import { blockText, htmlToMailBlocks, isBlankDocument, mailBlocksToHtml, mailEditorSchema, mailText, signatureBlock, signatureBlockIndex, type MailBlock, type MailEditorInstance } from './mailEditorSchema'
 
 export interface MailEditorHandle {
   /** The body as HTML; `''` while it is blank. */
@@ -70,9 +70,13 @@ function MailFormattingToolbar() {
 function initialBlocks(html: string, signatureHtml: string | null): MailBlock[] | undefined {
   const body = htmlToMailBlocks(html)
   if (body.length > 0 && !isBlankDocument(body)) return body
-  const signature = signatureHtml ? htmlToMailBlocks(signatureHtml) : []
-  if (signature.length === 0) return undefined
-  return [{ type: 'paragraph' }, { type: 'paragraph' }, ...signature] as MailBlock[]
+  if (!signatureHtml?.trim()) return undefined
+  return [{ type: 'paragraph' }, { type: 'paragraph' }, signatureBlock(signatureHtml)] as MailBlock[]
+}
+
+/** A draft from before signature blocks: where the blocks with the signature's text start at the end, or `null`. */
+function textSignatureStart(document: readonly MailBlock[], signatureHtml: string | null): number | null {
+  return signatureHtml ? signatureStart(document.map(blockText), htmlToMailBlocks(signatureHtml).map(blockText)) : null
 }
 
 /** The body as HTML; `''` while it is blank. */
@@ -170,8 +174,9 @@ export function MailEditor({ initialHtml, signatureHtml, snippets, onChange, onP
       text: () => mailText(editor.document, { skipCode: true }),
       hasWriting: (signatureHtml) => {
         const document = editor.document
-        const lines = document.map(blockText)
-        const start = signatureHtml ? signatureStart(lines, htmlToMailBlocks(signatureHtml).map(blockText)) : null
+        const block = signatureBlockIndex(document)
+        if (block >= 0) return !isBlankDocument(document.filter((_, index) => index !== block))
+        const start = textSignatureStart(document, signatureHtml)
         return !isBlankDocument(start === null ? document : document.slice(0, start))
       },
       focus: () => editor.focus(),
@@ -179,12 +184,19 @@ export function MailEditor({ initialHtml, signatureHtml, snippets, onChange, onP
       menuOpen: () => editor.getExtension(SuggestionMenu)?.shown() ?? false,
       swapSignature: (previous, next) => {
         const document = editor.document
-        const incoming = next ? htmlToMailBlocks(next) : []
-        if (previous) {
-          const start = signatureStart(document.map(blockText), htmlToMailBlocks(previous).map(blockText))
+        const incoming = next?.trim() ? [signatureBlock(next)] : []
+        const block = signatureBlockIndex(document)
+        // the signature block follows the address; a text signature (an older draft) only when the user left it as it
+        // was. A signature the user deleted stays deleted.
+        let old: MailBlock[] = []
+        if (block >= 0) old = [document[block]!]
+        else if (previous) {
+          const start = textSignatureStart(document, previous)
           if (start === null) return false
-          const old = document.slice(start)
-          editor.replaceBlocks(old, incoming.length > 0 ? incoming : start === 0 ? [{ type: 'paragraph' }] : [])
+          old = document.slice(start)
+        }
+        if (old.length > 0) {
+          editor.replaceBlocks(old, incoming.length > 0 ? incoming : document.length === old.length ? [{ type: 'paragraph' }] : [])
           return true
         }
         const last = document.at(-1)
@@ -239,6 +251,9 @@ export function MailEditor({ initialHtml, signatureHtml, snippets, onChange, onP
         // Mail text: the app's font at 14px, no BlockNote padding or fill.
         '[&_.bn-editor]:bg-transparent! [&_.bn-editor]:px-0! [&_.bn-editor]:py-0! [&_.bn-editor]:[font-family:inherit]! [&_.bn-editor]:text-sm/[1.6]! [&_.bn-editor]:text-foreground!',
         '[&_.bn-block-content]:py-0.5! [&_.bn-editor]:min-h-full [&_.bn-editor]:outline-none',
+        // The signature keeps its own layout: BlockNote's fixed, full-width tables (unlayered CSS, so `!`) would
+        // stretch it. A table with its own width keeps it.
+        '[&_.orbit-signature_table:not([width]):not([style*=width])]:w-auto! [&_.orbit-signature_table]:table-auto!',
         '[&_.bn-editor_a[data-inline-content-type=link]]:text-primary! [&_.bn-editor_a[data-inline-content-type=link]]:underline! [&_.bn-editor_a[data-inline-content-type=link]]:underline-offset-2!',
         // Static placeholders (BlockNote's come through a runtime <style>, which the production CSP blocks).
         '[&_.bn-editor[contenteditable=true]_.bn-block-content[data-is-empty-and-focused]:not([data-is-only-empty-block]):has(.ProseMirror-trailingBreak:only-child)]:after:content-none!',

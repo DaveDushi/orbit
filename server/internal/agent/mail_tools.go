@@ -17,6 +17,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/instance"
+	"github.com/coollabsio/orbit/server/internal/mail"
 	"github.com/coollabsio/orbit/server/internal/mailroutes"
 	"github.com/coollabsio/orbit/server/internal/mailstore"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
@@ -207,6 +208,19 @@ func (s *Service) mailCall(c *httpx.Ctx) error {
 	return refusedJSON(c, "Unknown mail tool.")
 }
 
+// withSignature adds the address's effective signature under the body after an empty line, as the composer puts
+// it in a new message, unless the body has its text already (the agent wrote it).
+func withSignature(body string, from mailstore.FromAddress) string {
+	if from.SignatureHTML == nil {
+		return body
+	}
+	signature := strings.Join(strings.Fields(mail.HTMLToText(*from.SignatureHTML)), " ")
+	if signature != "" && strings.Contains(strings.Join(strings.Fields(mail.HTMLToText(body)), " "), signature) {
+		return body
+	}
+	return body + "<p><br></p>" + *from.SignatureHTML
+}
+
 // mailDraft saves a new draft (or a reply to a thread) in the driver's mailbox after the driver's yes.
 func (s *Service) mailDraft(c *httpx.Ctx, driver *Driver, body *driveCallBody, arguments map[string]any) error {
 	ctx := c.Context()
@@ -280,17 +294,40 @@ func (s *Service) mailDraft(c *httpx.Ctx, driver *Driver, body *driveCallBody, a
 		}
 		return unavailable(err)
 	}
-	if draft.ThreadID == nil {
-		// A new message leaves from the driver's first address (their own mailbox's primary address).
-		addresses, err := s.mail.FromAddresses(ctx, membership, driver.WorkspaceID, nil)
+	// A new message leaves from the driver's first address (their own mailbox's primary address); a reply from the
+	// address the parent was received at, else the thread mailbox's primary address (as CreateDraft picks it).
+	var threadMailbox, replyFrom *id.ID
+	if draft.ThreadID != nil {
+		mailbox, err := s.mail.ThreadMailbox(ctx, driver.WorkspaceID, membership, *draft.ThreadID)
 		if err != nil {
+			if text, ok := mailFailure(err); ok {
+				return driveAnswer(c, "", nil, text)
+			}
 			return unavailable(err)
 		}
-		if len(addresses) == 0 {
-			return driveAnswer(c, "", nil, "The driver has no mailbox to write from.")
+		threadMailbox = &mailbox
+		if draft.ParentMessageID != nil {
+			if replyFrom, err = s.mail.ReplyFrom(ctx, membership, *draft.ParentMessageID, mailbox); err != nil {
+				return unavailable(err)
+			}
 		}
-		draft.FromAddressID = &addresses[0].AddressID
 	}
+	addresses, err := s.mail.FromAddresses(ctx, membership, driver.WorkspaceID, threadMailbox)
+	if err != nil {
+		return unavailable(err)
+	}
+	if len(addresses) == 0 {
+		return driveAnswer(c, "", nil, "The driver has no mailbox to write from.")
+	}
+	from := addresses[0]
+	if replyFrom != nil {
+		if i := slices.IndexFunc(addresses, func(a mailstore.FromAddress) bool { return a.AddressID == *replyFrom }); i >= 0 {
+			from = addresses[i]
+		}
+	}
+	draft.FromAddressID = &from.AddressID
+	signed := withSignature(args.BodyHTML, from)
+	draft.BodyHTML = &signed
 	made, _, err := s.mail.CreateDraft(ctx, membership, driver.WorkspaceID, draft)
 	if err != nil {
 		if text, ok := mailFailure(err); ok {

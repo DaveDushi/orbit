@@ -63,6 +63,7 @@ const FailedMailPage = lazy(() => loadSettings().then((module) => ({ default: mo
 const MailSendingPage = lazy(() => loadSettings().then((module) => ({ default: module.MailSendingPage })))
 const MailSuppressionsPage = lazy(() => loadSettings().then((module) => ({ default: module.MailSuppressionsPage })))
 const MyMailPage = lazy(() => loadSettings().then((module) => ({ default: module.MyMailPage })))
+const WorkspaceSignaturePage = lazy(() => loadSettings().then((module) => ({ default: module.WorkspaceSignaturePage })))
 const MailPage = lazy(() => import('@/features/mail/pages/MailPage').then((module) => ({ default: module.MailPage })))
 const AdminJobsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminJobsPage })))
 const AdminLimitsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminLimitsPage })))
@@ -284,6 +285,7 @@ export default function App() {
                     <Route path="mail/providers" element={<MailProvidersPage />} />
                     <Route path="mail/mailboxes" element={<MailMailboxesPage />} />
                     <Route path="mail/labels" element={<MailLabelsPage />} />
+                    <Route path="mail/signature" element={<WorkspaceSignaturePage />} />
                     <Route path="mail/failed" element={<FailedMailPage />} />
                     <Route path="mail/sending" element={<MailSendingPage />} />
                     <Route path="mail/suppressions" element={<MailSuppressionsPage />} />

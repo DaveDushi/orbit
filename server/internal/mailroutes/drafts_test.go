@@ -165,7 +165,7 @@ func TestDraftRoutes(t *testing.T) {
 		}
 		status, from := ownerClient.json("GET", base+"/from-addresses", "")
 		if status != http.StatusOK || !strings.HasPrefix(draftsMasked(from), `[{"address_id":"*","mailbox_id":"*",`+
-			`"address":"owner@one.test","display_name":"Owner","signature_html":null,"ready":`) {
+			`"address":"owner@one.test","display_name":"Owner","signature_html":null,"signature_source":null,"ready":`) {
 			t.Fatal(status, from)
 		}
 		status, snippet := ownerClient.json("POST", base+"/snippets", `{"name":"Hi"}`)

@@ -159,7 +159,10 @@ func TestTheAgentReadsOnlyItsDriversMailAndOnlyInTheirDM(t *testing.T) {
 		if err := database.Pool().QueryRowContext(ctx, "SELECT COUNT(*) FROM mail_drafts").Scan(&drafts); err != nil || drafts != 0 {
 			t.Fatalf("drafts before the yes: %d %v", drafts, err)
 		}
-		// A new message, after David's yes ("yes" in the thread), is saved from his own address.
+		// A new message, after David's yes ("yes" in the thread), is saved from his own address, with the workspace
+		// signature filled for him.
+		exec("INSERT INTO mail_workspace_signatures (workspace_id, template_html, updated_at) VALUES ($1, $2, 0)",
+			workspace, `<p style="color:#00796b">{email} – {company}</p>`)
 		newDraft := map[string]any{"to": []string{"anna@supplier.test"}, "subject": "Hello", "body_html": "<p>Hi</p>"}
 		if answer := call(dmToken, dm, dmRoot, "mail_draft", newDraft); answer["status"] != "approval_required" {
 			t.Fatalf("new draft: %v", answer)
@@ -169,10 +172,11 @@ func TestTheAgentReadsOnlyItsDriversMailAndOnlyInTheirDM(t *testing.T) {
 		if answer := call(dmToken, dm, dmRoot, "mail_draft", newDraft); answer["status"] != "ok" {
 			t.Fatalf("new draft after yes: %v", answer)
 		}
-		var from string
-		if err := database.Pool().QueryRowContext(ctx, "SELECT a.local_part FROM mail_drafts d JOIN mail_addresses a "+
-			"ON a.id = d.from_address_id").Scan(&from); err != nil || from != "david" {
-			t.Fatalf("draft from %q: %v", from, err)
+		var from, body string
+		if err := database.Pool().QueryRowContext(ctx, "SELECT a.local_part, d.body_html FROM mail_drafts d "+
+			"JOIN mail_addresses a ON a.id = d.from_address_id").Scan(&from, &body); err != nil || from != "david" ||
+			body != `<p>Hi</p><p><br></p><p style="color: #00796b">david@orbit.wellrox.test – Wellrox</p>` {
+			t.Fatalf("draft from %q %q: %v", from, body, err)
 		}
 		// The agent session never reaches the web app's mail routes (send, settings).
 		if status, _ := c.call("GET", ws+"/mail/threads", dmToken, nil); status != 403 {

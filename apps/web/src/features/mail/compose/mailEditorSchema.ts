@@ -1,14 +1,42 @@
 // The mail body's BlockNote schema (§9.1 U8): only what reads well in every mail app. Paragraphs, bullet and numbered
 // lists, quotes, code blocks, images and links; bold, italic, underline and strike. No headings, colors, tables or
 // files: the server sanitizes the HTML (`clean_outgoing_html`) and the message must look the same everywhere.
+// The signature is one block that keeps its HTML as it is (its colours, table and logo), in a
+// `<div class="orbit-signature">` that the server keeps, so a saved draft opens with it again.
 // Loaded with the editor (lazily): BlockNote is about 1 MB.
-import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs, defaultStyleSpecs } from '@blocknote/core'
+import { BlockNoteEditor, BlockNoteSchema, createBlockSpec, defaultBlockSpecs, defaultInlineContentSpecs, defaultStyleSpecs } from '@blocknote/core'
+import { cleanSignatureHtml } from './signatureHtml'
 
 const { paragraph, bulletListItem, numberedListItem, quote, codeBlock, image } = defaultBlockSpecs
 const { bold, italic, underline, strike } = defaultStyleSpecs
 
+/** The class of the element around a signature, in the editor and in the mail HTML. */
+export const SIGNATURE_CLASS = 'orbit-signature'
+
+function signatureElement(html: string): HTMLElement {
+  const dom = document.createElement('div')
+  dom.className = SIGNATURE_CLASS
+  dom.innerHTML = cleanSignatureHtml(html)
+  return dom
+}
+
+/** The signature: shown as it is sent, not editable inside (it can be deleted as a whole). */
+const signature = createBlockSpec(
+  { type: 'signature', propSchema: { html: { default: '' } }, content: 'none' },
+  {
+    render: (block) => {
+      const dom = signatureElement(block.props.html)
+      dom.contentEditable = 'false'
+      return { dom }
+    },
+    toExternalHTML: (block) => ({ dom: signatureElement(block.props.html) }),
+    parse: (element) => (element.tagName === 'DIV' && element.classList.contains(SIGNATURE_CLASS) ? { html: element.innerHTML } : undefined),
+    runsBefore: ['paragraph'],
+  },
+)
+
 export const mailEditorSchema = BlockNoteSchema.create({
-  blockSpecs: { paragraph, bulletListItem, numberedListItem, quote, codeBlock, image },
+  blockSpecs: { paragraph, bulletListItem, numberedListItem, quote, codeBlock, image, signature: signature() },
   // text and links
   inlineContentSpecs: defaultInlineContentSpecs,
   styleSpecs: { bold, italic, underline, strike },
@@ -62,4 +90,10 @@ export function mailText(blocks: readonly MailBlock[], { skipCode = false } = {}
 
 /** A document with nothing in it: empty text blocks only. */
 export const isBlankDocument = (blocks: readonly MailBlock[]): boolean =>
-  blocks.every((block) => block.type !== 'image' && blockText(block).trim() === '' && isBlankDocument(block.children as MailBlock[]))
+  blocks.every((block) => block.type !== 'image' && block.type !== 'signature' && blockText(block).trim() === '' && isBlankDocument(block.children as MailBlock[]))
+
+/** The signature block of a signature's HTML. */
+export const signatureBlock = (html: string) => ({ type: 'signature', props: { html } }) as const
+
+/** Where the last signature block is, or -1. */
+export const signatureBlockIndex = (blocks: readonly MailBlock[]): number => blocks.findLastIndex((block) => block.type === 'signature')

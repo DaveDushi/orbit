@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/coollabsio/orbit/server/internal/mail/internal/sanitize"
 )
 
 type htmlGolden struct {
@@ -46,6 +48,20 @@ const (
 	goldenFrom  = "Ann <ann@x.test> & \"Co\""
 	goldenDate  = 1_794_000_000
 )
+
+// goldenOutgoingBuilder is the outgoing policy before safe styles.
+var goldenOutgoingBuilder = sanitize.Default().AddURLSchemes("cid")
+
+// hasStyleAttributes: the HTML may have an attribute that the safe-style policy treats differently.
+func hasStyleAttributes(html string) bool {
+	lower := strings.ToLower(html)
+	for _, name := range []string{"style", "width", "height", "align", "cellpadding", "cellspacing", "border", "bgcolor", "class"} {
+		if strings.Contains(lower, name) {
+			return true
+		}
+	}
+	return false
+}
 
 func goldenOptions(proxy bool, nonce string) RenderOptions {
 	opts := RenderOptions{
@@ -126,8 +142,13 @@ func TestHTMLGolden(t *testing.T) {
 		if want.Name != c.Name {
 			t.Fatalf("case %d is %q, golden %q: regenerate the goldens", i, c.Name, want.Name)
 		}
-		check("CleanHTML", c.Name, CleanHTML(c.HTML), want.CleanHTML)
-		check("CleanOutgoingHTML", c.Name, CleanOutgoingHTML(c.HTML), want.CleanOutgoingHTML)
+		// The goldens are ammonia's defaults: the sanitizer itself. CleanHTML and CleanOutgoingHTML add safe
+		// styles on top (safe_style_test.go); their output must be the defaults' for input without such attributes.
+		check("CleanHTML", c.Name, quoteHTMLBuilder.Clean(c.HTML), want.CleanHTML)
+		check("CleanOutgoingHTML", c.Name, goldenOutgoingBuilder.Clean(c.HTML), want.CleanOutgoingHTML)
+		if !hasStyleAttributes(c.HTML) {
+			check("CleanHTML(styles)", c.Name, CleanHTML(c.HTML), want.CleanHTML)
+		}
 		check("HTMLToText", c.Name, HTMLToText(c.HTML), want.HTMLToText)
 		for _, mode := range []struct {
 			function string
