@@ -11,7 +11,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 
 import { dataBlock } from "./files.ts";
-import { askForApproval, type ApprovalOffer, type Driver } from "./integrations.ts";
+import { approvalQuestion, askForApproval, type ApprovalOffer, type Driver } from "./integrations.ts";
 import type { OrbitClient } from "./orbit.ts";
 
 export const API_TOOL = "orbit_api";
@@ -39,6 +39,16 @@ export function apiResultText(answer: Exclude<ApiAnswer, { status: "approval_req
 		default:
 			return { output: [{ type: "text", text: `Refused: ${answer.detail}` }], isError: true };
 	}
+}
+
+/**
+ * The question of a write: Orbit's title line in bold, its key fields in a code block (values are never Markdown or
+ * mentions), and the offer. The exact request is on the Details card.
+ */
+export function apiQuestion(driverId: string, answer: { action: string } & ApprovalOffer): string {
+	const [title, ...fields] = answer.action.split("\n");
+	const bold = `**${title.replace(/[*_`\\]/g, "\\$&")}**`;
+	return fields.length ? approvalQuestion(driverId, fields.join("\n"), `to do this in Orbit: ${bold}`, false, answer) : approvalQuestion(driverId, title, "to do this in Orbit", false, answer);
 }
 
 const scalar = Type.Union([Type.String(), Type.Number(), Type.Boolean()]);
@@ -80,7 +90,7 @@ export function apiTools(asDriver: Driver, orbit: () => OrbitClient) {
 					root_message_id: state.rootMessageId,
 				})) as ApiAnswer;
 				if (answer.status === "approval_required") {
-					return askForApproval(api, context, orbit(), state, answer, "to do this in Orbit", `call ${API_TOOL} again with exactly the same arguments`);
+					return askForApproval(api, context, orbit(), state, answer, "to do this in Orbit", `call ${API_TOOL} again with exactly the same arguments`, apiQuestion(state.driverId as string, answer));
 				}
 				return apiResultText(answer);
 			}),

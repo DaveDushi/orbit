@@ -16,6 +16,8 @@ package agent
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -32,6 +34,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/httpx"
+	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
@@ -329,8 +332,9 @@ func buildRequest(op *APIOperation, workspaceID id.ID, body *apiCallBody) (*apiR
 	return request, ""
 }
 
-// questionText is the approval question: the operation and its key fields, secrets hidden.
-func questionText(op *APIOperation, request *apiRequest) string {
+// questionText is the approval question: a title line (the operation, and where when place is set), then its key
+// fields as "key: value" lines, secrets hidden.
+func questionText(op *APIOperation, request *apiRequest, place string) string {
 	var lines []string
 	add := func(key string, value any) {
 		if len(lines) >= 12 {
@@ -344,7 +348,7 @@ func questionText(op *APIOperation, request *apiRequest) string {
 		if secretKey(key) {
 			text = hiddenValue
 		}
-		lines = append(lines, "- "+key+": "+truncateRunes(strings.ReplaceAll(text, "\n", " "), 120))
+		lines = append(lines, key+": "+truncateRunes(strings.ReplaceAll(text, "\n", " "), 120))
 	}
 	names := make([]string, 0, len(request.params))
 	for name := range request.params {
@@ -366,11 +370,34 @@ func questionText(op *APIOperation, request *apiRequest) string {
 	} else if request.body != nil {
 		add("body", request.body)
 	}
-	text := fmt.Sprintf("Orbit: %s (`%s`), on your behalf", op.Summary, op.ID)
+	text := fmt.Sprintf("Orbit: %s (%s)%s, on your behalf", op.Summary, op.ID, place)
 	if len(lines) > 0 {
-		text += ":\n" + strings.Join(lines, "\n")
+		text += "\n" + strings.Join(lines, "\n")
 	}
 	return text
+}
+
+// conversationPlace is " in #name" (or " in a direct message") for a conversation of the workspace that the driver
+// may see (public, or a member); "" otherwise.
+func conversationPlace(ctx context.Context, q db.Querier, workspaceID, driver id.ID, conversation string) string {
+	conversationID, err := id.Parse(conversation)
+	if err != nil {
+		return ""
+	}
+	var (
+		kind string
+		name sql.NullString
+	)
+	err = q.QueryRowContext(ctx, "SELECT c.kind, c.name FROM chat_conversations c WHERE c.id = $1 AND c.workspace_id = $2 "+
+		"AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM chat_members m WHERE m.conversation_id = c.id AND m.user_id = $3))",
+		conversationID, workspaceID, driver).Scan(&kind, &name)
+	switch {
+	case err != nil:
+		return ""
+	case kind == "dm":
+		return " in a direct message"
+	}
+	return " in #" + name.String
 }
 
 func (s *Service) apiCall(c *httpx.Ctx) error {
@@ -429,7 +456,11 @@ func (s *Service) apiCall(c *httpx.Ctx) error {
 	if op.Kind != APIRead {
 		arguments := map[string]any{"operation_id": op.ID, "path": request.path, "query": request.query.Encode(),
 			"body": request.body}
-		action := questionText(op, request)
+		place := ""
+		if conversation, ok := request.params["conversation_id"]; ok {
+			place = conversationPlace(ctx, s.db.Pool(), driver.WorkspaceID, driver.UserID, conversation)
+		}
+		action := questionText(op, request, place)
 		if scope != nil && scope.DryRun {
 			return c.OK(map[string]any{"status": "dry_run", "action": action})
 		}

@@ -158,7 +158,8 @@ func TestOrbitAPICallsOperationsAsTheDriver(t *testing.T) {
 		question := call(token, root, "update_chat_channel", params, map[string]any{"topic": "Ship on Friday"})
 		if question["status"] != "approval_required" || question["risky"] != nil ||
 			question["always_allow"] != "Orbit: Update chat channel (update_chat_channel)" ||
-			!strings.Contains(question["action"].(string), "- topic: Ship on Friday") {
+			!strings.HasPrefix(question["action"].(string), "Orbit: Update chat channel (update_chat_channel) in #ops, on your behalf\n") ||
+			!strings.Contains(question["action"].(string), "\ntopic: Ship on Friday") {
 			t.Fatalf("question: %v", question)
 		}
 		if topic() != "" {

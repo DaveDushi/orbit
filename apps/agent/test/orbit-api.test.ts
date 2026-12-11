@@ -60,11 +60,11 @@ test("orbit_api sends the operation with the thread, and fences the result as da
 });
 
 test("orbit_api asks the driver for a write and stops the run", async () => {
-	const { posted, run } = harness(() => ({ status: "approval_required", approval_id: "a1", action: "Orbit: Update chat channel (`update_chat_channel`), on your behalf:\n- topic: Ship", expires_at: 1, always_allow: "Orbit: Update chat channel (update_chat_channel)", risky: null }));
+	const { posted, run } = harness(() => ({ status: "approval_required", approval_id: "a1", action: "Orbit: Update chat channel (update_chat_channel) in #ops, on your behalf\ntopic: Ship", expires_at: 1, always_allow: "Orbit: Update chat channel (update_chat_channel)", risky: null }));
 	const result = await run("orbit_api", { operation_id: "update_chat_channel", path_params: { conversation_id: "c9" }, body: { topic: "Ship" } });
 	assert.equal(posted.length, 1);
 	assert.equal(posted[0].nonce, "approve:a1:always");
-	assert.match(posted[0].body, /topic: Ship/);
+	assert.match(posted[0].body, /^<@ann> I need your approval to do this in Orbit: \*\*Orbit: Update chat channel \(update\\_chat\\_channel\) in #ops, on your behalf\*\*:\n```\ntopic: Ship\n```\n/);
 	assert.equal(result.control?.terminate, true);
 	assert.match(result.output[0].text, /call orbit_api again with exactly the same arguments/);
 });
