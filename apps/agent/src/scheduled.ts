@@ -59,6 +59,22 @@ function routineView(routine: Json): Json {
 	return { id, name, instruction: prompt, schedule, time_zone, status, paused_reason, next_run_at: iso(next_run_at), last_run_at: iso(last_run_at), last_run_status, last_error, post_in, creator: creator_name, script };
 }
 
+export function triggerView(trigger: Json): Json {
+	const { id, routine_id, name, verify, integration_name, signature_header, topics, enabled, last_event_at, events } = trigger;
+	const checked = verify === "shopify" ? `Shopify signature${integration_name ? ` (${integration_name} app secret)` : ""}` : verify === "hmac-sha256" ? `HMAC-SHA256 in ${signature_header}` : "URL token only";
+	return {
+		id,
+		routine_id,
+		name,
+		checked,
+		topics: (topics as string[] | undefined)?.length ? topics : "every topic",
+		enabled,
+		last_event_at: iso(last_event_at),
+		last_events: ((events as Json[]) ?? []).slice(0, 5).map((event) => ({ at: iso(event.received_at), topic: event.topic, status: event.status, detail: event.detail ?? undefined })),
+		manage: "Settings → Agentic → Routines → the routine → Triggers",
+	};
+}
+
 function scriptView(script: Json, withCode = false): Json {
 	const { id, name, description, code_hash, routines, owner_name, code } = script;
 	return {
@@ -129,6 +145,8 @@ type Answer =
 
 /** What the driver's yes is for, in the approval question. */
 const APPROVAL_PURPOSE: Record<string, string> = {
+	create_routine_trigger: "to make this routine's event trigger",
+	update_routine_trigger: "to change this routine trigger",
 	approve_routine_script: "to let this routine's script write",
 	set_routine_script: "to change this routine's script",
 	update_routine: "to change this routine",
@@ -439,5 +457,66 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 		execute: (args, api, context) => create("handover", { to: args.to, title: args.title, note: args.note, item: args.item }, (followup) => ({ ...followupView(followup), taken_by: followup.agent_name }))(api, context),
 	});
 
-	return [scheduleRoutine, listRoutines, remindMe, sendLater, listScripts, saveScript, testRoutine, approveRoutineScript, setRoutineScript, updateRoutine, repairRoutineScript, setFollowup, listFollowups, updateFollowup, setHeartbeat, handover];
+	const listRoutineTriggers = defineTool({
+		name: "list_routine_triggers",
+		description: "List the event triggers of the driver's routines (or of one routine): name, how deliveries are checked, topic filter, on or off, and the last events with their status. Never their URL or secret: those are shown once, when made or rotated.",
+		parameters: Type.Object({ routine: Type.Optional(routineArg) }),
+		execute: (args, api, context) =>
+			create(
+				"list_routine_triggers",
+				async (as) => {
+					if (!args.routine) return {};
+					const routine = await routineFor(as, args.routine);
+					return routine ? { routine_id: routine.id } : `I found no routine named ${args.routine}.`;
+				},
+				(result) => ((result.triggers as Json[]) ?? []).map(triggerView),
+			)(api, context),
+	});
+
+	const createRoutineTrigger = defineTool({
+		name: "create_routine_trigger",
+		description:
+			'Give one of the driver\'s routines an event trigger, for instant alerts: a public webhook URL that starts a run of the routine (as the driver, posted where the routine posts) each time an app sends an event, with the event as data. Use it when the driver wants to know AT ONCE when something happens in another app (a Shopify fulfillment request rejected, an order cancelled, a return requested), instead of waiting for the routine\'s schedule. verify "shopify" with integration (the Shopify integration\'s slug) checks Shopify\'s signature with that app\'s client secret; "hmac-sha256" gets a new secret from Orbit for the sending app; "token-only" trusts the URL alone. It needs the driver\'s yes: then stop, and after their yes call it again with exactly the same arguments. The answer has the URL (and a hmac secret) ONCE: use it at once to connect the app (for Shopify: use_integration with the Admin GraphQL mutation webhookSubscriptionCreate, topic and callbackUrl = the URL, after the driver\'s yes), and never repeat the URL or secret in chat; tell the driver it is set up and where it posts.',
+		parameters: Type.Object({
+			routine: routineArg,
+			name: Type.String({ minLength: 1, maxLength: 80, description: "A short name, e.g. Shopify fulfillment exceptions" }),
+			verify: Type.Union([Type.Literal("shopify"), Type.Literal("hmac-sha256"), Type.Literal("token-only")]),
+			integration: Type.Optional(Type.String({ description: "verify shopify: the slug of the Shopify HTTP integration whose app sends the webhooks, e.g. shopify" })),
+			signature_header: Type.Optional(Type.String({ description: "verify hmac-sha256: X-Hub-Signature-256 (default), X-Signature-256, X-Signature or X-Webhook-Signature" })),
+			topics: Type.Optional(Type.Array(Type.String({ maxLength: 120 }), { maxItems: 30, description: "Only these topics start a run (Shopify: FULFILLMENT_ORDERS_FULFILLMENT_REQUEST_REJECTED or fulfillment_orders/fulfillment_request_rejected); empty: every topic" })),
+		}),
+		execute: (args, api, context) =>
+			create(
+				"create_routine_trigger",
+				async (as) => {
+					const routine = await routineFor(as, args.routine);
+					if (!routine) return `I found no routine named ${args.routine}.`;
+					return { routine_id: routine.id, name: args.name, verify: args.verify, integration: args.integration, signature_header: args.signature_header, topics: args.topics };
+				},
+				(result) => ({ trigger: triggerView(result.trigger as Json), url: result.url, ...(result.secret ? { secret: result.secret } : {}), note: "Shown once: connect the app now, and do not post the URL or secret in chat." }),
+			)(api, context),
+	});
+
+	const updateRoutineTrigger = defineTool({
+		name: "update_routine_trigger",
+		description:
+			"Change an event trigger of the driver's routine: rename it, set its topic filter, turn it on or off, rotate it (a new URL, the old one stops at once; new_secret also renews a hmac-sha256 secret) or delete it. One of these per call. It needs the driver's yes: then stop, and after their yes call it again with exactly the same arguments. A rotation's answer has the new URL once.",
+		parameters: Type.Object({
+			trigger: Type.String({ description: "The trigger's id (list_routine_triggers)" }),
+			name: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+			topics: Type.Optional(Type.Array(Type.String({ maxLength: 120 }), { maxItems: 30, description: "The whole new topic filter; [] for every topic" })),
+			enabled: Type.Optional(Type.Boolean({ description: "false turns it off (deliveries are logged, nothing runs), true on" })),
+			rotate: Type.Optional(Type.Boolean()),
+			new_secret: Type.Optional(Type.Boolean({ description: "With rotate, for a hmac-sha256 trigger: a new secret too" })),
+			delete: Type.Optional(Type.Boolean()),
+		}),
+		execute: (args, api, context) =>
+			create(
+				"update_routine_trigger",
+				{ trigger_id: args.trigger, name: args.name, topics: args.topics, enabled: args.enabled, rotate: args.rotate || undefined, new_secret: args.new_secret || undefined, delete: args.delete || undefined },
+				(result) => (result.deleted ? { deleted: result.id } : result.url ? { trigger: triggerView(result.trigger as Json), url: result.url, ...(result.secret ? { secret: result.secret } : {}), note: "Shown once: give it to the sending app now." } : triggerView(result)),
+			)(api, context),
+	});
+
+	return [scheduleRoutine, listRoutines, remindMe, sendLater, listScripts, saveScript, testRoutine, approveRoutineScript, setRoutineScript, updateRoutine, repairRoutineScript, setFollowup, listFollowups, updateFollowup, setHeartbeat, handover, listRoutineTriggers, createRoutineTrigger, updateRoutineTrigger];
 }

@@ -87,6 +87,7 @@ func TestForkLogPathsRedactSecrets(t *testing.T) {
 	for path, logged := range map[string]string{
 		"/api/v1/hooks/support/" + mailbox + "/s3cr3t":       "/api/v1/hooks/support/" + mailbox + "/[redacted]",
 		"/api/v1/hooks/support/" + mailbox + "/s3cr3t/extra": "/api/v1/hooks/support/" + mailbox + "/[redacted]/extra",
+		"/api/v1/hooks/routines/" + mailbox + "/t0k3n":        "/api/v1/hooks/routines/" + mailbox + "/[redacted]",
 		"/api/v1/hooks/chat/hook-1/s3cr3t":                   "/api/v1/hooks/chat/hook-1/[redacted]",
 		"/api/v1/hooks/chat/hook-1/responses/t0ken":          "/api/v1/hooks/chat/hook-1/responses/[redacted]",
 		"/api/v1/public/drive/shares/t0ken":                  "/api/v1/public/drive/shares/[redacted]",

@@ -39,7 +39,8 @@ func (p *originPolicy) permits(method, path, query, host string, header http.Hea
 		return true
 	}
 	// Fork: the inbound support email hook.
-	if strings.HasPrefix(path, "/api/v1/hooks/chat/") || strings.HasPrefix(path, "/api/v1/hooks/support/") {
+	if strings.HasPrefix(path, "/api/v1/hooks/chat/") || strings.HasPrefix(path, "/api/v1/hooks/support/") ||
+		strings.HasPrefix(path, "/api/v1/hooks/routines/") {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/mail/inbound/") || strings.HasPrefix(path, "/api/v1/mail/events/") {

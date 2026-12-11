@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { heartbeatTimes, heartbeatWhy, toggleDay } from './scheduled'
+import { heartbeatTimes, heartbeatWhy, toggleDay, topicsFromText, triggerEventLabel, triggerFormProblem, triggerVerifyLabel } from './scheduled'
 
 describe('heartbeatTimes', () => {
   test('lists each beat from the first hour to the last, by the step', () => {
@@ -25,5 +25,30 @@ describe('toggleDay', () => {
     expect(toggleDay([1, 2, 3, 4, 5], 0)).toEqual([0, 1, 2, 3, 4, 5])
     expect(toggleDay([0, 1, 2, 3, 4, 5], 5)).toEqual([0, 1, 2, 3, 4])
     expect(toggleDay([3], 3)).toEqual([3])
+  })
+})
+
+describe('routine triggers', () => {
+  test('topicsFromText takes one topic per line or comma, once each', () => {
+    expect(topicsFromText(' FULFILLMENT_ORDERS_FULFILLMENT_REQUEST_REJECTED,\nRETURNS_REQUEST\n\n RETURNS_REQUEST ')).toEqual([
+      'FULFILLMENT_ORDERS_FULFILLMENT_REQUEST_REJECTED',
+      'RETURNS_REQUEST',
+    ])
+    expect(topicsFromText('  ')).toEqual([])
+  })
+
+  test('triggerFormProblem asks for what is missing', () => {
+    expect(triggerFormProblem({ name: ' ', verify: 'token-only' })).toBe('Give the trigger a name.')
+    expect(triggerFormProblem({ name: 'Shop', verify: 'shopify' })).toContain('Shopify integration')
+    expect(triggerFormProblem({ name: 'Shop', verify: 'shopify', integration_id: 'i1' })).toBeNull()
+    expect(triggerFormProblem({ name: 'Shop', verify: 'hmac-sha256', secret: 'short' })).toContain('16')
+    expect(triggerFormProblem({ name: 'Shop', verify: 'hmac-sha256' })).toBeNull()
+  })
+
+  test('labels say how a trigger checks and what happened to an event', () => {
+    expect(triggerVerifyLabel({ verify: 'shopify', integration_name: 'Shopify', signature_header: null })).toBe('Shopify signature (Shopify app secret)')
+    expect(triggerVerifyLabel({ verify: 'hmac-sha256', integration_name: null, signature_header: 'X-Signature' })).toBe('HMAC-SHA256 in X-Signature')
+    expect(triggerEventLabel('started')).toBe('Ran')
+    expect(triggerEventLabel('filtered')).toBe('Other topic')
   })
 })

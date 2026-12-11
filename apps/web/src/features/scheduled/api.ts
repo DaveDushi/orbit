@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cancelFollowup,
+  createTrigger,
   deleteRoutine,
+  deleteTrigger,
+  listTriggers,
+  rotateTrigger,
+  updateTrigger,
+  type NewTrigger,
   deleteScheduled,
   deleteScript,
   listFollowups,
@@ -207,4 +213,29 @@ export function useDeleteScheduled(workspaceId: string) {
     mutationFn: (id: string) => deleteScheduled(apiClient, workspaceId, id),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: scheduledKey(workspaceId) }),
   })
+}
+
+const triggersKey = (workspaceId: string, routineId: string) => ['workspace', workspaceId, 'routines', routineId, 'triggers'] as const
+
+/** A routine's event triggers with their last events. Events come in at any time, so the list refreshes every 15 seconds. */
+export function useRoutineTriggers(workspaceId: string, routineId: string) {
+  return useQuery({ queryKey: triggersKey(workspaceId, routineId), queryFn: () => listTriggers(apiClient, workspaceId, routineId), refetchInterval: 15_000 })
+}
+
+/** Create, change, rotate and delete a routine's triggers; each refreshes the list (and the runs an event started). */
+export function useTriggerActions(workspaceId: string, routineId: string) {
+  const queryClient = useQueryClient()
+  const onSettled = () => {
+    void queryClient.invalidateQueries({ queryKey: triggersKey(workspaceId, routineId) })
+    void queryClient.invalidateQueries({ queryKey: runsKey(workspaceId, routineId) })
+  }
+  return {
+    create: useMutation({ mutationFn: (input: NewTrigger) => createTrigger(apiClient, workspaceId, routineId, input), onSettled }),
+    update: useMutation({
+      mutationFn: ({ id, change }: { id: string; change: { name?: string; enabled?: boolean; topics?: string[] } }) => updateTrigger(apiClient, workspaceId, routineId, id, change),
+      onSettled,
+    }),
+    rotate: useMutation({ mutationFn: ({ id, newSecret }: { id: string; newSecret: boolean }) => rotateTrigger(apiClient, workspaceId, routineId, id, newSecret), onSettled }),
+    remove: useMutation({ mutationFn: (id: string) => deleteTrigger(apiClient, workspaceId, routineId, id), onSettled }),
+  }
 }

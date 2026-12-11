@@ -33,6 +33,8 @@ const (
 // Round is what one round did, for tests.
 type Round struct {
 	MessagesSent, MessagesFailed                     int
+	// Runs of trigger events (triggers.go): started, or not run (routine paused, no ChatGPT, …).
+	EventsStarted, EventsSkipped int
 	RoutinesStarted, RoutinesSkipped, RoutinesPaused int
 	RunsFailedStale, SandboxLost, SandboxInterrupted int64
 	// Follow-ups and heartbeats (proactive.go).
@@ -46,12 +48,22 @@ type Runner struct {
 	agent *agent.Service
 	// syncedAt is when this server last applied the heartbeat's default rule (SyncDefaultHeartbeats).
 	syncedAt int64
+	// wake starts a round now: a trigger event came (Wake).
+	wake chan struct{}
 }
 
 // NewRunner is the runner of store's routines and messages; agentService runs the sandbox sweep and tells whether
 // the agent is on.
 func NewRunner(store *Store, agentService *agent.Service) *Runner {
-	return &Runner{store: store, agent: agentService}
+	return &Runner{store: store, agent: agentService, wake: make(chan struct{}, 1)}
+}
+
+// Wake asks the loop for a round now (a trigger event waits); a round already asked for is enough.
+func (r *Runner) Wake() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Run is the service loop: never fatal, a locked or busy database is tried again on the next round.
@@ -63,6 +75,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+		case <-r.wake:
 		}
 		func() {
 			defer func() {
@@ -90,8 +103,14 @@ func (r *Runner) RunDue(ctx context.Context, now int64) (Round, error) {
 	if err := r.sendDueMessages(ctx, now, &round); err != nil {
 		return round, err
 	}
+	if err := PruneTriggerEvents(ctx, r.store.db, now); err != nil {
+		return round, err
+	}
 	// Without the agent, routines wait; each runs once when it is back.
 	if r.agent.Enabled() {
+		if err := r.runDueEvents(ctx, now, &round); err != nil {
+			return round, err
+		}
 		if err := r.runDueRoutines(ctx, now, &round); err != nil {
 			return round, err
 		}

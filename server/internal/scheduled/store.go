@@ -543,6 +543,9 @@ func removeRoutine(ctx context.Context, tx *sql.Tx, workspaceID, userID, routine
 type Store struct {
 	db   *db.Database
 	chat *chat.AgentChat
+	// appKey seals the triggers' secrets; hooksOrigin is the origin of their URLs (WithHooks, triggers.go).
+	appKey      *[32]byte
+	hooksOrigin string
 }
 
 // NewStore is the store on database; chatStore opens the creator's DM with the agent.

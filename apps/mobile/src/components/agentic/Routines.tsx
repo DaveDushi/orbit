@@ -13,6 +13,7 @@ import { useAgentProfiles, useAgentStatus, useCancelFollowup, useDeleteRoutine, 
 import { useOrbit } from '../../orbit-context'
 import { useConversations, usePeople } from '../../queries'
 import { Button, Input, Text } from '../../ui'
+import { RoutineTriggers } from './RoutineTriggers'
 
 /**
  * The web's Agentic → Routines: the person's routines (every routine for owners and admins), to pause, edit, test or
@@ -29,6 +30,7 @@ export function RoutinesSection() {
   const [editing, setEditing] = useState<Routine | null>(null)
   const [approving, setApproving] = useState<Routine | null>(null)
   const [history, setHistory] = useState<string | null>(null)
+  const [triggersOf, setTriggersOf] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null)
   const items = routines.data ?? []
@@ -92,6 +94,7 @@ export function RoutinesSection() {
                 {can.resume ? <Button label="Resume" variant="ghost" size="sm" onPress={() => change(routine, 'active')} /> : null}
                 {can.edit ? <Button label="Edit" variant="ghost" size="sm" onPress={() => setEditing(routine)} /> : null}
                 {can.test ? <Button label="Test run" variant="ghost" size="sm" disabled={test.isPending} onPress={() => runTest(routine)} /> : null}
+                <Button label={triggersOf === routine.id ? 'Hide triggers' : 'Triggers'} variant="ghost" size="sm" onPress={() => setTriggersOf(triggersOf === routine.id ? null : routine.id)} />
                 <Button label={history === routine.id ? 'Hide history' : 'History'} variant="ghost" size="sm" onPress={() => setHistory(history === routine.id ? null : routine.id)} />
                 {can.remove ? (
                   <Button
@@ -110,6 +113,7 @@ export function RoutinesSection() {
                   />
                 ) : null}
               </View>
+              {triggersOf === routine.id ? <RoutineTriggers routine={routine} /> : null}
               {history === routine.id ? <RunHistory routine={routine} /> : null}
             </View>
           )
@@ -212,6 +216,7 @@ function RunItem({ run }: { run: RoutineRun }) {
       <View className="flex-row flex-wrap items-center gap-1.5">
         <Text className="text-[12px]">{whenLabel(run.started_at)}</Text>
         {run.test ? <Badge label="Test run" tone="outline" /> : null}
+        {run.event_id ? <Badge label={`⚡ Event${run.event_topic ? ` · ${run.event_topic}` : ''}`} tone="outline" /> : null}
         <Badge label={status.label} tone={status.tone} />
         {run.script_name ? <Text className="text-[12px] text-muted-foreground">script “{run.script_name}”</Text> : null}
         {run.writes === 'dry' && !run.test ? <Text className="text-[12px] text-destructive">no writes (script not approved)</Text> : null}

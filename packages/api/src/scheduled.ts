@@ -84,6 +84,9 @@ export interface RoutineRun {
   message_id: string | null
   script_name: string | null
   script_hash: string | null
+  /** The trigger event that started the run, and its topic; null for a scheduled or test run. */
+  event_id?: string | null
+  event_topic?: string | null
   started_at: number
   finished_at: number | null
   output: string | null
@@ -138,6 +141,127 @@ export async function deleteRoutine(client: Client, workspaceId: string, id: str
 export async function testRoutine(client: Client, workspaceId: string, id: string): Promise<RoutineRun> {
   const { data } = await client.post({ url: `${routinesUrl(workspaceId)}/${id}/test`, throwOnError: true })
   return data as RoutineRun
+}
+
+/** How a trigger checks a delivery. */
+export type TriggerVerify = 'shopify' | 'hmac-sha256' | 'token-only'
+
+export type TriggerEventStatus = 'queued' | 'claimed' | 'started' | 'filtered' | 'ignored' | 'skipped' | 'failed'
+
+/** One delivery to a trigger, without its payload. */
+export interface TriggerEvent {
+  id: string
+  status: TriggerEventStatus
+  topic: string | null
+  detail: string | null
+  run_id: string | null
+  payload_bytes: number
+  received_at: number
+}
+
+/** An event trigger of a routine: a webhook URL (shown once) that starts a run. Never has the token or secret. */
+export interface RoutineTrigger {
+  id: string
+  routine_id: string
+  name: string
+  verify: TriggerVerify
+  signature_header: string | null
+  integration_id: string | null
+  integration_name: string | null
+  has_secret: boolean
+  topics: string[]
+  enabled: boolean
+  created_at: number
+  updated_at: number
+  last_event_at: number | null
+  events: TriggerEvent[]
+  can_edit: boolean
+  can_stop: boolean
+}
+
+export interface NewTrigger {
+  name: string
+  verify: TriggerVerify
+  signature_header?: string
+  secret?: string
+  integration_id?: string
+  topics?: string[]
+}
+
+/** A new or rotated trigger: its URL, and a secret Orbit made, are shown only in this answer. */
+export interface TriggerSecrets {
+  trigger: RoutineTrigger
+  url: string
+  secret: string | null
+}
+
+const triggersUrl = (workspaceId: string, routineId: string) => `${routinesUrl(workspaceId)}/${routineId}/triggers`
+
+export async function listTriggers(client: Client, workspaceId: string, routineId: string): Promise<{ triggers: RoutineTrigger[]; signature_headers: string[] }> {
+  const { data } = await client.get({ url: triggersUrl(workspaceId, routineId), throwOnError: true })
+  return data as { triggers: RoutineTrigger[]; signature_headers: string[] }
+}
+
+export async function createTrigger(client: Client, workspaceId: string, routineId: string, input: NewTrigger): Promise<TriggerSecrets> {
+  const { data } = await client.post({ url: triggersUrl(workspaceId, routineId), body: input, headers: json, throwOnError: true })
+  return data as TriggerSecrets
+}
+
+export async function updateTrigger(client: Client, workspaceId: string, routineId: string, id: string, change: { name?: string; enabled?: boolean; topics?: string[] }): Promise<RoutineTrigger> {
+  const { data } = await client.patch({ url: `${triggersUrl(workspaceId, routineId)}/${id}`, body: change, headers: json, throwOnError: true })
+  return data as RoutineTrigger
+}
+
+export async function rotateTrigger(client: Client, workspaceId: string, routineId: string, id: string, newSecret = false): Promise<TriggerSecrets> {
+  const { data } = await client.post({ url: `${triggersUrl(workspaceId, routineId)}/${id}/rotate`, body: { new_secret: newSecret }, headers: json, throwOnError: true })
+  return data as TriggerSecrets
+}
+
+export async function deleteTrigger(client: Client, workspaceId: string, routineId: string, id: string): Promise<void> {
+  await client.delete({ url: `${triggersUrl(workspaceId, routineId)}/${id}`, throwOnError: true })
+}
+
+/** A topic filter as typed: one topic per line or comma, without blanks and repeats. */
+export function topicsFromText(text: string): string[] {
+  const seen = new Set<string>()
+  return text
+    .split(/[\n,]/)
+    .map((topic) => topic.trim())
+    .filter((topic) => topic && !seen.has(topic) && (seen.add(topic), true))
+}
+
+/** How a trigger checks deliveries, in a few words. */
+export function triggerVerifyLabel(trigger: Pick<RoutineTrigger, 'verify' | 'integration_name' | 'signature_header'>): string {
+  if (trigger.verify === 'shopify') return trigger.integration_name ? `Shopify signature (${trigger.integration_name} app secret)` : 'Shopify signature'
+  if (trigger.verify === 'hmac-sha256') return `HMAC-SHA256 in ${trigger.signature_header ?? 'a header'}`
+  return 'URL token only'
+}
+
+/** An event's status for people: what happened to the delivery. */
+export function triggerEventLabel(status: TriggerEventStatus): string {
+  switch (status) {
+    case 'queued':
+    case 'claimed':
+      return 'Starting'
+    case 'started':
+      return 'Ran'
+    case 'filtered':
+      return 'Other topic'
+    case 'ignored':
+      return 'Ignored'
+    case 'skipped':
+      return 'Not run'
+    case 'failed':
+      return 'Failed'
+  }
+}
+
+/** The new trigger's fields are complete: a name, and for Shopify an integration or a secret. */
+export function triggerFormProblem(input: NewTrigger): string | null {
+  if (!input.name.trim()) return 'Give the trigger a name.'
+  if (input.verify === 'shopify' && !input.integration_id && !input.secret?.trim()) return 'Pick the Shopify integration or paste the app’s secret.'
+  if (input.secret !== undefined && input.secret.trim() !== '' && input.secret.trim().length < 16) return 'The secret must have at least 16 characters.'
+  return null
 }
 
 export async function listRoutineRuns(client: Client, workspaceId: string, id: string): Promise<RoutineRun[]> {

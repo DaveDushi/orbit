@@ -30,7 +30,7 @@ import {
   chooseAskAgent,
   readAskAgents,
 } from '@orbit/api/agent'
-import { cancelFollowup, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, readWorkDays, saveTeamPA, saveWorkDays, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
+import { cancelFollowup, createTrigger, deleteTrigger, listTriggers, rotateTrigger, updateTrigger, type NewTrigger, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, readWorkDays, saveTeamPA, saveWorkDays, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
 
 import { agentSave, setAgentAvatar, type AgentForm } from '../data/agentic'
 import { keys } from '../data/keys'
@@ -407,4 +407,28 @@ export function useChooseAskAgent() {
     mutationFn: (agentUserId: string | null) => chooseAskAgent(client, workspaceId, agentUserId),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: askKey(workspaceId) }),
   })
+}
+
+const triggersKey = (workspaceId: string, routineId: string) => ['workspace', workspaceId, 'routines', routineId, 'triggers'] as const
+
+/** A routine's event triggers with their last events (the web's Routines → Triggers); events come at any time. */
+export function useRoutineTriggers(routineId: string) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: triggersKey(workspaceId, routineId), queryFn: () => listTriggers(client, workspaceId, routineId), refetchInterval: 15_000 })
+}
+
+/** Create, change, rotate and delete a routine's triggers; each refreshes the list and the routine's runs. */
+export function useTriggerActions(routineId: string) {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  const onSettled = () => {
+    void queryClient.invalidateQueries({ queryKey: triggersKey(workspaceId, routineId) })
+    void queryClient.invalidateQueries({ queryKey: runsKey(workspaceId, routineId) })
+  }
+  return {
+    create: useMutation({ mutationFn: (input: NewTrigger) => createTrigger(client, workspaceId, routineId, input), onSettled }),
+    update: useMutation({ mutationFn: ({ id, change }: { id: string; change: { name?: string; enabled?: boolean; topics?: string[] } }) => updateTrigger(client, workspaceId, routineId, id, change), onSettled }),
+    rotate: useMutation({ mutationFn: ({ id, newSecret }: { id: string; newSecret: boolean }) => rotateTrigger(client, workspaceId, routineId, id, newSecret), onSettled }),
+    remove: useMutation({ mutationFn: (id: string) => deleteTrigger(client, workspaceId, routineId, id), onSettled }),
+  }
 }

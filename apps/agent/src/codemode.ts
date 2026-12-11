@@ -19,6 +19,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { Type } from "typebox";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { defineTool } from "@earendil-works/pi-durable";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { PromptSection, ToolExecutionApi } from "@earendil-works/pi-durable";
 import { createCodemodeExtension, createCodemodeTool, type CodemodeGlobal, type CodemodeToolOptions } from "@earendil-works/pi-durable/codemode";
 
@@ -62,18 +63,45 @@ const lazyOptions = new Proxy({} as CodemodeToolOptions, { get: (_target, key) =
 
 const codemode = createCodemodeTool(lazyOptions);
 
+/**
+ * `event()` in a routine's saved script: the trigger event that started the run (`{ trigger, topic, received_at,
+ * payload }`, the payload parsed when it is JSON), or `null` in a scheduled or test run.
+ */
+const EVENT_GLOBAL: CodemodeGlobal = {
+	name: "event",
+	execute: async (_args, api, context) => {
+		const event = (await api.snapshot(ThreadDoc, api.conversationId, context))?.routineRun?.event;
+		return event ? (eventValue(event) as JsonValue) : null;
+	},
+};
+
+/** The event as a script reads it. */
+export function eventValue(event: NonNullable<RoutineRunState["event"]>): Record<string, unknown> {
+	let payload: unknown = event.payload;
+	if (event.payload !== null) {
+		try {
+			payload = JSON.parse(event.payload);
+		} catch {
+			// Not JSON: the text as sent.
+		}
+	}
+	return { trigger: event.trigger, topic: event.topic, received_at: new Date(event.receivedAt).toISOString(), payload };
+}
+
+const scriptCodemode = createCodemodeTool(new Proxy({} as CodemodeToolOptions, { get: (_target, key) => (key === "globals" ? [EVENT_GLOBAL] : lazyOptions[key as keyof CodemodeToolOptions]) }));
+
 const runSavedScript = defineTool({
 	...codemode,
 	name: RUN_SCRIPT_TOOL,
 	description:
-		"Run this routine's saved script (the exact code Orbit gave this run), then answer with its result. It calls the agent's tools; in a test run, writes are not done and come back as \"would do\". When it fails, the result says whether you may repair it.",
+		"Run this routine's saved script (the exact code Orbit gave this run), then answer with its result. It calls the agent's tools; in a test run, writes are not done and come back as \"would do\". In an event run, the script reads the event with `await event()`. When it fails, the result says whether you may repair it.",
 	parameters: Type.Object({}),
 	constrainedSampling: undefined,
 	execute: async (_args: Record<string, never>, api: ToolExecutionApi, context: Context) => {
 		const state = await api.snapshot(ThreadDoc, api.conversationId, context);
 		const script = state?.routineRun?.script;
 		if (!script) return { output: [{ type: "text", text: "This run has no saved script." }], isError: true };
-		const result = await codemode.execute({ code: script.code }, api, context);
+		const result = await scriptCodemode.execute({ code: script.code }, api, context);
 		if (!result.isError || !state?.routineRun) return result;
 		return { ...result, output: [...(result.output ?? []), { type: "text", text: repairHint(state.routineRun) }] };
 	},

@@ -21,6 +21,7 @@ import { problemDetail } from '@/features/scheduled/problem'
 import { whenLabel } from '@/features/scheduled/times'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useAgentProfiles, useAgentStatus } from './api'
+import { RoutineTriggers } from './RoutineTriggers'
 
 /**
  * Settings → Agentic → Routines: the person's routines (every routine for owners and admins), to pause, edit, test or
@@ -38,6 +39,7 @@ export function RoutinesPage() {
   const [deleting, setDeleting] = useState<Routine | null>(null)
   const [approving, setApproving] = useState<Routine | null>(null)
   const [history, setHistory] = useState<string | null>(null)
+  const [triggersOf, setTriggersOf] = useState<string | null>(null)
   const items = routines.data ?? []
   const fail = (error: unknown) => toast.error(problemDetail(error, 'The routine could not be changed.'))
   const runTest = (routine: Routine) =>
@@ -134,12 +136,16 @@ export function RoutinesPage() {
                   <Button type="button" size="sm" variant="ghost" aria-expanded={history === routine.id} onClick={() => setHistory(history === routine.id ? null : routine.id)}>
                     History
                   </Button>
+                  <Button type="button" size="sm" variant="ghost" aria-expanded={triggersOf === routine.id} onClick={() => setTriggersOf(triggersOf === routine.id ? null : routine.id)}>
+                    Triggers
+                  </Button>
                   {routine.can_stop ? (
                     <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(routine)}>
                       Delete
                     </Button>
                   ) : null}
                 </div>
+                {triggersOf === routine.id ? <RoutineTriggers routine={routine} /> : null}
                 {history === routine.id ? <RunHistory routine={routine} /> : null}
               </li>
             ))}
@@ -236,6 +242,7 @@ function RunItem({ run }: { run: RoutineRun }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-foreground">{whenLabel(run.started_at)}</span>
         {run.test ? <Badge variant="outline">Test run</Badge> : null}
+        {run.event_id ? <Badge variant="outline">⚡ Event{run.event_topic ? ` · ${run.event_topic}` : ''}</Badge> : null}
         <Badge variant={status.variant}>{status.label}</Badge>
         {run.script_name ? <span className="text-muted-foreground">script “{run.script_name}”</span> : null}
         {run.writes === 'dry' && !run.test ? <span className="text-destructive">no writes (script not approved)</span> : null}

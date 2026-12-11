@@ -53,6 +53,7 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store, runner
 	r.HandleUndocumented("POST "+base+"/agent-tools/scheduled", h.agentCall)
 	r.HandleUndocumented("PUT /api/internal/agent/routine-runs/{run_id}", h.finishRun)
 	registerProactive(r, h)
+	registerTriggers(r, h)
 }
 
 func problem(status int, code, detail string) error {
@@ -413,10 +414,13 @@ func (h *Routes) approvalQuestion(c *httpx.Ctx, workspaceID, userID id.ID, conve
 	// other tools make or change routines and messages inside Orbit.
 	label, risky := tool, ""
 	deletes := false
-	if object, ok := value.(map[string]any); ok {
+	object, _ := value.(map[string]any)
+	if object != nil {
 		deletes = object["delete"] == true
 	}
 	switch {
+	case strings.HasSuffix(tool, "_routine_trigger"):
+		label, risky = triggerRisk(tool, object)
 	case tool == "approve_routine_script" || tool == "set_routine_script":
 		label, risky = "Routine scripts", agent.RiskScript
 	case tool == "update_routine" && deletes:
@@ -489,7 +493,11 @@ func (h *Routes) agentCall(c *httpx.Ctx) error {
 		}
 		return created(c, "script repaired", repaired)
 	}
-	// A test run makes nothing here: no routine, message, reminder, script or other test run.
+	if body.Tool == "list_routine_triggers" {
+		_, err := h.triggerCall(c, workspaceID, userID, body.Tool, raw, nil, at)
+		return err
+	}
+	// A test run makes nothing here: no routine, message, reminder, script, trigger or other test run.
 	if scope != nil && scope.DryRun {
 		return c.OK(map[string]any{"status": "dry_run", "action": body.Tool + " " + agent.Canonical(raw)})
 	}
@@ -504,6 +512,9 @@ func (h *Routes) agentCall(c *httpx.Ctx) error {
 		return false, nil
 	}
 	if handled, err := h.proactiveCall(c, driver, body.Tool, raw, body, at); handled {
+		return err
+	}
+	if handled, err := h.triggerCall(c, workspaceID, userID, body.Tool, raw, ask, at); handled {
 		return err
 	}
 	switch body.Tool {

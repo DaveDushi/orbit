@@ -7,6 +7,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-11
+- Instant alerts for routines: a routine can now also start the moment something happens in another app, not only on its schedule. Ask Donna ("tell #sales at once when Shopify rejects a fulfillment request"), or add a trigger in Settings → Agentic → Routines → your routine → Triggers. Each event runs the routine once and posts where it posts.
 - Agents can now send email for you from Orbit Mail, in your direct message with them: "send that reply", "email Carl that it ships today", or "send my draft". Each email asks you first and shows all of it (from, to, cc, bcc, subject, attachments and the whole text); there is no Always allow for it. After your Allow it goes out after your undo time, and Mail → Outbox → Cancel stops it until then.
 
 ## 2026-12-09

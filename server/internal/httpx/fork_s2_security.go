@@ -118,6 +118,9 @@ func redactPath(path string) string {
 	// Inbound support email: /api/v1/hooks/support/{mailbox_id}/{secret}
 	case has(7, "", "api", "v1", "hooks", "support"):
 		secret = 6
+	// Routine trigger: /api/v1/hooks/routines/{trigger_id}/{token}
+	case has(7, "", "api", "v1", "hooks", "routines"):
+		secret = 6
 	// Chat interaction response URL: /api/v1/hooks/chat/{webhook_id}/responses/{token}
 	case has(8, "", "api", "v1", "hooks", "chat") && at(6) == "responses":
 		secret = 7

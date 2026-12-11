@@ -163,6 +163,10 @@ func (l *rateLimiter) check(ctx context.Context, ip netip.Addr, method, path str
 			webhook, ok = firstSegmentAfter(path, "/api/v1/hooks/support/")
 		}
 		if !ok {
+			// Fork: a routine trigger is limited per trigger.
+			webhook, ok = firstSegmentAfter(path, "/api/v1/hooks/routines/")
+		}
+		if !ok {
 			return nil, 0, false
 		}
 		s := subject{kind: subjectWebhook, digest: digest(webhook)}
