@@ -85,7 +85,8 @@ func TestAccountAccessAndAdminRoutesAreRefused(t *testing.T) {
 func TestADryRunReadsAndReachesOnlyTheAgentToolRoutes(t *testing.T) {
 	for _, c := range [][2]string{{"GET", "/tasks"}, {"GET", "/chat/search"}, {"POST", "/agent-tools/call"},
 		{"POST", "/agent-tools/drive"}, {"POST", "/agent-tools/scheduled"}, {"POST", "/agent-tools/shopify-image"},
-		{"POST", "/agent-tools/trash"}, {"POST", "/agent-tools/mail"}, {"POST", "/databases/abc/query"}} {
+		{"POST", "/agent-tools/trash"}, {"POST", "/agent-tools/mail"}, {"POST", "/databases/abc/query"},
+		{"POST", "/databases/abc/agent-query"}} {
 		if !DryAllows(c[0], wsPath(c[1])) {
 			t.Errorf("%s %s refused", c[0], c[1])
 		}

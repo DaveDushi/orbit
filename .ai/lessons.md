@@ -105,6 +105,11 @@
 
 ## Query plans
 - A partial index (`… WHERE reply_count > 0`) is used only when the query repeats its condition: without it the unread-threads query scanned the whole conversation (134 ms → 2 ms at 500,000 messages, 2026-11-10). Check new list queries with `EXPLAIN QUERY PLAN` and the ignored `every_call_stays_fast_with_half_a_million_messages` test.
+- Check a plan through the server's driver (modernc SQLite 3.54), not the `sqlite3` CLI (3.45): the two plan the same
+  query differently. A recursive walk of a tree (`WITH RECURSIVE subtree …`) must read `FROM subtree CROSS JOIN pages
+  WHERE pages.parent_id = subtree.id` with an index on the parent column; with a plain JOIN, 3.54 put the table first
+  and read it once per row (a trash of a 20,000-row database: 53 s, 2026-12-11). On Postgres, use `NOT EXISTS`, not
+  `NOT IN (SELECT … FROM cte)`: a big CTE makes NOT IN a scan per row.
 
 ## Several servers on one Postgres database
 - Any process-local state (maps, locks, counters, caches, "running" flags, background loops) is per server. If it must hold for every server, keep it in the database (a serialized `immediate_transaction`, `Database::try_singleton`) or send it through `crate::cluster`. Test such changes with two `App`s on one database (`apps/server/tests/shared_postgres`), and prove the test fails without the fix.

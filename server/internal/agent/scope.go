@@ -113,9 +113,9 @@ func DryAllows(method, path string) bool {
 	if method != http.MethodPost {
 		return false
 	}
-	// A database query is a read sent as POST.
-	if parts := strings.Split(path, "/"); strings.HasSuffix(path, "/query") && len(parts) >= 3 &&
-		parts[len(parts)-3] == "databases" {
+	// A database query is a read sent as POST: the agent's by names (agent-query) or the web app's (query).
+	if parts := strings.Split(path, "/"); len(parts) >= 3 && parts[len(parts)-3] == "databases" &&
+		(parts[len(parts)-1] == "query" || parts[len(parts)-1] == "agent-query") {
 		return true
 	}
 	for _, tool := range []string{"/agent-tools/call", "/agent-tools/drive", "/agent-tools/scheduled",

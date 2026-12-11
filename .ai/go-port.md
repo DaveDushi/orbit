@@ -10,6 +10,8 @@ Hand-over for every session of the port. Read this file first, then the study
 - Branch base: `main` `a319ab14c` (= production `e1622cbf` + docs).
 - Upstream Go import: `9672de12a`, a path checkout (no merge) of upstream/main **`2de83b163`** (rewrite `ef3cbaad7`
   "feat(server): rewrite the server in Go (#205)" + one mail fix). This is the **upstream sync point**.
+  2026-12-11: synced to upstream **`051fba0fa`** (branch upstream-1211-databases-scale: databases at scale #211/#212,
+  the mail SPF note; the 12-08 commits were ported before). Diff later syncs from `051fba0fa`.
 - The branch holds both servers: Go in `server/` (+ `go.mod`, `go.sum` at the root, module path
   `github.com/coollabsio/orbit` kept so upstream commits apply), and our Rust server (`apps/server/src`, `crates/`) as
   the reference. Rust is removed only at the cutover.
@@ -24,7 +26,7 @@ keeps our tree. Sync later upstream Go commits like this (then fix conflicts, bu
 
 ```bash
 git fetch upstream
-git diff 2de83b163 upstream/main -- server go.mod go.sum apps/web/embed.go apps/web/embed_none.go \
+git diff 051fba0fa upstream/main -- server go.mod go.sum apps/web/embed.go apps/web/embed_none.go \
   packages/api/embed.go apps/server/migrations/embed.go | git apply -3
 # Never take upstream migration files: port an upstream migration as a new fork timestamp migration (lessons.md).
 # Write the new sync point here and in the commit message.

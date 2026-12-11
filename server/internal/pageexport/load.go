@@ -47,12 +47,14 @@ func (l *Loader) Load(ctx context.Context, workspaceID, pageID, actorID id.ID, i
 	if includeChildren {
 		children = 1
 	}
+	// Fork: subtree CROSS JOIN pages fixes the join order (index pages_parent, migration 20261211084507);
+	// SQLite 3.54 otherwise scanned pages once per row of a big database.
 	ids, err := queryIDs(ctx, pool, "WITH RECURSIVE subtree(id) AS ( "+
 		"SELECT pages.id FROM pages WHERE pages.id = $1 AND pages.workspace_id = $2 "+
 		"AND pages.deleted_at IS NULL AND "+pages.Visible(3)+" "+
 		"UNION "+
-		"SELECT pages.id FROM pages JOIN subtree ON pages.parent_id = subtree.id "+
-		"WHERE $4 = 1 AND pages.workspace_id = $5 AND pages.deleted_at IS NULL AND "+pages.Visible(6)+" "+
+		"SELECT pages.id FROM subtree CROSS JOIN pages WHERE pages.parent_id = subtree.id "+
+		"AND $4 = 1 AND pages.workspace_id = $5 AND pages.deleted_at IS NULL AND "+pages.Visible(6)+" "+
 		"AND "+pages.NotTemplate+" ) SELECT id FROM subtree LIMIT $7",
 		pageID, workspaceID, actorID, children, workspaceID, actorID, int64(maxPages)+1)
 	if err != nil {

@@ -31,9 +31,10 @@ type agentValuesBody struct {
 	Values map[string]json.RawMessage `json:"values"`
 }
 
+// Fork: the agent query is POST …/agent-query, as upstream's web app took POST …/query (upstream 227280424).
 func registerAgent(r *httpx.Router, h *routes) {
 	r.Handle("GET "+base+"/schema", h.agentSchema)
-	r.Handle("POST "+base+"/query", h.agentQuery)
+	r.Handle("POST "+base+"/agent-query", h.agentQuery)
 	r.Handle("POST "+base+"/agent-rows", h.createAgentRow)
 	r.Handle("PATCH "+base+"/agent-rows/{row_id}", h.updateAgentRow)
 }
