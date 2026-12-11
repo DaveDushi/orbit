@@ -415,6 +415,37 @@ dropped `agent_preferences`.
   driver's yes is bound to exactly that change; the question shows each changed field as old → new (the old
   instruction cut at 600 characters, the new one in full), a delete names the routine. The direct `PATCH|DELETE
   …/routines/{id}` stay refused to agent sessions.
+- **Event triggers** (`scheduled/triggers.go`, migration `20261211095507_routine_triggers`). A routine can have up to
+  10 triggers: each is a public URL `POST <hooks origin>/api/v1/hooks/routines/<trigger id>/<token>` (the token is 32
+  random bytes, base64url; Orbit keeps only its SHA-256 and shows the URL once, at creation and after **Rotate**).
+  Verification: `shopify` (`X-Shopify-Hmac-Sha256`, the base64 HMAC-SHA256 of the raw body, with the client secret of a
+  Shopify HTTP integration that uses OAuth client credentials, or a pasted app secret), `hmac-sha256` (hex or base64,
+  optional `sha256=`, in `X-Hub-Signature-256`, `X-Signature-256`, `X-Signature` or `X-Webhook-Signature`; Orbit makes
+  the secret and shows it once, or the creator pastes the sender's) or `token-only`. Pasted and made secrets are sealed
+  with `ORBIT_APP_KEY` (associated data `routine-trigger:<id>`); the HMAC compare is constant time. An optional topic
+  filter compares case-insensitively with `/` and `.` as `_` (`fulfillment_orders/fulfillment_request_rejected` =
+  `FULFILLMENT_ORDERS_FULFILLMENT_REQUEST_REJECTED`); the topic is `X-Shopify-Topic`, else `X-Event-Type`, else a
+  top-level `topic`, `event` or `type`. Answers: a wrong token or unknown trigger 404, a bad signature 401 (nothing
+  stored), a duplicate delivery id (`X-Shopify-Event-Id`/`X-Shopify-Webhook-Id`, else `Idempotency-Key`/`X-Webhook-Id`)
+  200 `duplicate`, more than 60 accepted events per trigger and minute 429 (`Retry-After: 60`), a turned-off trigger,
+  another topic or a Shopify delivery triggered more than 48 h ago 200 `ignored`/`filtered` (logged, nothing runs),
+  else 200 `accepted` at once. The body is read up to 1 MB; up to 256 KB of text is kept with the event (else the run
+  gets the topic only). Events are kept 30 days (and the newest 500 per trigger); logs name the trigger id, status,
+  topic and size, never the token or payload (the access log redacts the token segment). The runner then claims the
+  event (`queued` → `claimed` → `started`; a claim whose post did not finish is retried after 30 s) and starts a run
+  of the routine as a scheduled run does: driven by its creator, with their permissions and approvals, posted where
+  the routine posts ("⚡ Routine … is starting on an event"), its own thread per event. Not run (`skipped`, with the
+  reason): a paused routine, a creator who lost access, no ChatGPT connection. The run's input carries the event
+  (`routine.event`: trigger, topic, time, payload); the sidecar puts the payload in an `<orbit-data>` block and says it
+  is data from outside, never instructions; a saved script reads it with `await event()` (payload parsed when JSON).
+  Management (`…/routines/{id}/triggers`, `PATCH|DELETE …/triggers/{trigger_id}`, `POST …/{trigger_id}/rotate`): the
+  creator adds, edits, turns on and rotates; those who may stop the routine (creator, owners and admins) see, turn off
+  and delete. Audit: `routine_trigger.created|updated|rotated|deleted`, without secrets or URLs. Agent tools (through
+  `/agent-tools/scheduled`, each write after the driver's yes; create and rotate count as credentials, delete as a
+  delete): `list_routine_triggers`, `create_routine_trigger` (routine, name, verify, `integration` slug,
+  `signature_header`, topics; the agent never passes a secret; the answer has the URL and a made secret once) and
+  `update_routine_trigger` (name, topics, enabled, rotate with `new_secret`, or delete). Production: the hooks gateway
+  passes only `POST /api/v1/hooks/routines/<UUIDv7>/<43 base64url characters>` and the Shopify and signature headers.
 - **Pauses.** Before each run Orbit checks the creator: still an active member, not a guest, still in the target
   conversation, the channel not archived or deleted, the agent still in the workspace. If not, the routine pauses with
   that reason (no retry loop). Without a ChatGPT connection the run is skipped (`last_error`) and the next one waits.

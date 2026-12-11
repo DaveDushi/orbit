@@ -11,7 +11,8 @@ import (
 
 func init() {
 	register(func(m *Mount) error {
-		store := scheduled.NewStore(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads))
+		store := scheduled.NewStore(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads)).
+			WithHooks((*[32]byte)(m.Config.AppKey), m.Config.HTTP.HooksOrigin())
 		runner := scheduled.NewRunner(store, agentService)
 		scheduled.Register(m.Router, m.Auth, store, runner, agentService)
 		agent.ApprovedScriptRun = scheduled.ApprovedScriptRun

@@ -36,11 +36,14 @@ type RunRecord struct {
 	MessageID      *string `json:"message_id"`
 	ScriptName     *string `json:"script_name"`
 	ScriptHash     *string `json:"script_hash"`
-	StartedAt      int64   `json:"started_at"`
-	FinishedAt     *int64  `json:"finished_at"`
-	Output         *string `json:"output"`
-	Error          *string `json:"error"`
-	ToolCalls      any     `json:"tool_calls"`
+	// EventID and EventTopic: the trigger event that started the run (triggers.go); nil for a scheduled or test run.
+	EventID    *string `json:"event_id"`
+	EventTopic *string `json:"event_topic"`
+	StartedAt  int64   `json:"started_at"`
+	FinishedAt *int64  `json:"finished_at"`
+	Output     *string `json:"output"`
+	Error      *string `json:"error"`
+	ToolCalls  any     `json:"tool_calls"`
 }
 
 // runScript is the saved script a run runs.
@@ -82,6 +85,8 @@ type newRun struct {
 	script                     *runScript
 	failure                    *string
 	now                        int64
+	// event: the trigger event that started the run.
+	event *id.ID
 }
 
 func insertRun(ctx context.Context, q db.Querier, run newRun) error {
@@ -98,9 +103,9 @@ func insertRun(ctx context.Context, q db.Querier, run newRun) error {
 		test = 1
 	}
 	if _, err := q.ExecContext(ctx, "INSERT INTO agent_routine_runs (id, routine_id, workspace_id, test, status, writes, "+
-		"script_id, script_name, script_hash, script_code, started_at, finished_at, error) VALUES ($1, $2, $3, $4, $5, $6, "+
-		"$7, $8, $9, $10, $11, $12, $13)", run.id, run.routineID, run.workspaceID, test, run.status, run.writes, scriptID,
-		scriptName, scriptHash, scriptCode, run.now, finished, run.failure); err != nil {
+		"script_id, script_name, script_hash, script_code, started_at, finished_at, error, event_id) VALUES ($1, $2, $3, $4, "+
+		"$5, $6, $7, $8, $9, $10, $11, $12, $13, $14)", run.id, run.routineID, run.workspaceID, test, run.status, run.writes,
+		scriptID, scriptName, scriptHash, scriptCode, run.now, finished, run.failure, run.event); err != nil {
 		return err
 	}
 	_, err := q.ExecContext(ctx, "DELETE FROM agent_routine_runs WHERE routine_id = $1 AND id NOT IN (SELECT id FROM "+
@@ -128,17 +133,19 @@ func ApprovedScriptRun(ctx context.Context, q db.Querier, conversationID string,
 }
 
 const runSelect = "SELECT id, routine_id, test, status, writes, conversation_id, message_id, script_name, script_hash, " +
-	"started_at, finished_at, output, error, tool_calls FROM agent_routine_runs"
+	"started_at, finished_at, output, error, tool_calls, event_id, (SELECT e.topic FROM agent_routine_trigger_events e " +
+	"WHERE e.id = agent_routine_runs.event_id) AS event_topic FROM agent_routine_runs"
 
 func scanRun(row interface{ Scan(...any) error }) (*RunRecord, error) {
 	var r RunRecord
 	var test db.Flag
-	var conversation, message, scriptName, scriptHash, output, failure, calls sql.NullString
+	var conversation, message, scriptName, scriptHash, output, failure, calls, event, topic sql.NullString
 	var finished sql.NullInt64
 	if err := row.Scan(&r.ID, &r.RoutineID, &test, &r.Status, &r.Writes, &conversation, &message, &scriptName, &scriptHash,
-		&r.StartedAt, &finished, &output, &failure, &calls); err != nil {
+		&r.StartedAt, &finished, &output, &failure, &calls, &event, &topic); err != nil {
 		return nil, err
 	}
+	r.EventID, r.EventTopic = ns(event), ns(topic)
 	r.Test = bool(test)
 	r.ConversationID, r.MessageID, r.ScriptName, r.ScriptHash = ns(conversation), ns(message), ns(scriptName), ns(scriptHash)
 	r.FinishedAt, r.Output, r.Error = ni(finished), ns(output), ns(failure)

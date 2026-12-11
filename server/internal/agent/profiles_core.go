@@ -108,6 +108,10 @@ var ToolCatalog = []ToolEntry{
 	{"set_routine_script", "Routines and reminders", true},
 	{"update_routine", "Routines and reminders", true},
 	{"repair_routine_script", "Routines and reminders", true},
+	// Event triggers of routines (scheduled/triggers.go): a webhook URL that starts a run.
+	{"list_routine_triggers", "Routines and reminders", false},
+	{"create_routine_trigger", "Routines and reminders", true},
+	{"update_routine_trigger", "Routines and reminders", true},
 	// Follow-ups the agent sets for itself and the driver's heartbeat with it (scheduled/proactive.go).
 	{"set_followup", "Routines and reminders", true},
 	{"list_followups", "Routines and reminders", false},
@@ -140,7 +144,8 @@ var (
 		"update_routine"}
 	scheduledRouteTools = []string{"schedule_routine", "remind_me", "send_later", "save_script", "test_routine",
 		"approve_routine_script", "set_routine_script", "update_routine", "repair_routine_script", "set_followup",
-		"list_followups", "update_followup", "set_heartbeat", "handover"}
+		"list_followups", "update_followup", "set_heartbeat", "handover", "list_routine_triggers", "create_routine_trigger",
+		"update_routine_trigger"}
 )
 
 // routeNeed is what a workspace route needs from a custom agent's tools: always (nil, true), one of the tools

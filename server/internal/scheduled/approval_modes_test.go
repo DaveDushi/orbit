@@ -31,6 +31,9 @@ type approvalFixture struct {
 	ws         string
 	owner      id.ID
 	ownerToken string
+	runner     *scheduled.Runner
+	// appKey seals the routine triggers' secrets (triggers_test.go).
+	appKey [32]byte
 	// agentToken is the owner's agent session, driving the run in thread (their DM with the agent, no root).
 	agentToken, thread string
 }
@@ -44,12 +47,14 @@ func newApprovalFixture(t *testing.T, database *db.Database) *approvalFixture {
 	service := agent.New(database, agent.Options{Config: &agent.Config{URL: "http://127.0.0.1:1",
 		Secret: approvalSecret}, Auth: auth, Chat: chatStore})
 	agent.Register(router, service)
-	store := scheduled.NewStore(database, chatStore)
-	scheduled.Register(router, auth, store, scheduled.NewRunner(store, service), service)
+	f := &approvalFixture{t: t, database: database}
+	f.appKey[0] = 7
+	store := scheduled.NewStore(database, chatStore).WithHooks(&f.appKey, "https://hooks.test")
+	f.runner = scheduled.NewRunner(store, service)
+	scheduled.Register(router, auth, store, f.runner, service)
 	server := httptest.NewServer(agent.ScopeLayer(database)(router))
 	t.Cleanup(server.Close)
-
-	f := &approvalFixture{t: t, database: database, server: server}
+	f.server = server
 	f.owner = testdb.User(t, database, "owner@example.com")
 	workspace := testdb.Workspace(t, database, f.owner, "Acme")
 	f.ws = "/api/v1/workspaces/" + workspace.String()

@@ -1912,3 +1912,23 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 	}
 	return c.OK(outcome)
 }
+
+// ErrNoClientSecret: the integration is not an HTTP integration with an OAuth client, or its client cannot be opened.
+var ErrNoClientSecret = errors.New("this integration has no OAuth client secret")
+
+// IntegrationClientSecret is the OAuth client secret of a workspace's HTTP integration (client credentials): the key
+// Shopify signs an app's webhooks with. Only for checking signatures inside Orbit; it never leaves the server.
+func IntegrationClientSecret(ctx context.Context, q db.Querier, key *[32]byte, workspaceID, integrationID id.ID) (string, error) {
+	integration, err := LoadIntegration(ctx, q, workspaceID, "id", integrationID.String())
+	if err != nil {
+		return "", err
+	}
+	if integration == nil || integration.Kind != "http" || !integration.usesOAuth() || key == nil {
+		return "", ErrNoClientSecret
+	}
+	target, err := integration.oauth(key)
+	if err != nil || target == nil || target.client.ClientSecret == "" {
+		return "", ErrNoClientSecret
+	}
+	return target.client.ClientSecret, nil
+}

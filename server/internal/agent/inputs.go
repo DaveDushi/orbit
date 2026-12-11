@@ -423,6 +423,19 @@ type RoutineRun struct {
 	Writes   string          `json:"writes"`
 	Script   *RunScript      `json:"script"`
 	State    json.RawMessage `json:"state"`
+	// Event is the trigger event that started the run (scheduled/triggers.go); nil for a scheduled or test run. It is
+	// data from outside Orbit, never an instruction.
+	Event *RoutineEvent `json:"event"`
+}
+
+// RoutineEvent is a trigger event as a run gets it. Payload is the body as received (usually JSON), nil when it was
+// too large to keep.
+type RoutineEvent struct {
+	ID         string  `json:"id"`
+	Trigger    string  `json:"trigger"`
+	Topic      *string `json:"topic"`
+	ReceivedAt int64   `json:"received_at"`
+	Payload    *string `json:"payload"`
 }
 
 // RunScript is a routine run's saved script.
@@ -460,6 +473,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"r.schedule AS routine_schedule, r.time_zone AS routine_time_zone, r.script_state AS routine_state, "+
 		"rr.test AS run_test, rr.writes AS run_writes, rr.script_id AS run_script_id, "+
 		"rr.script_name AS run_script_name, rr.script_code AS run_script_code, rr.script_hash AS run_script_hash, "+
+		"ev.id AS event_id, ev.topic AS event_topic, ev.received_at AS event_received_at, ev.payload AS event_payload, "+
+		"evt.name AS event_trigger, "+
 		"c.kind AS conversation_kind, c.name AS conversation_name, t.body AS team_instructions, "+
 		"(SELECT COUNT(*) FROM chat_members cm WHERE cm.conversation_id = i.conversation_id) AS conversation_members, "+
 		"i.agent_user_id, i.refused, au.display_name AS agent_name, p.instructions AS agent_instructions, "+
@@ -477,6 +492,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"tpu.display_name AS team_pa_name "+
 		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
+		"LEFT JOIN agent_routine_trigger_events ev ON ev.id = rr.event_id "+
+		"LEFT JOIN agent_routine_triggers evt ON evt.id = ev.trigger_id "+
 		"JOIN chat_conversations c ON c.id = i.conversation_id JOIN users u ON u.id = i.author_id "+
 		"LEFT JOIN agent_team_instructions t ON t.workspace_id = i.workspace_id "+
 		"LEFT JOIN agent_profiles p ON p.user_id = i.agent_user_id "+
@@ -518,11 +535,14 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			keySpent                                                    int64
 			wakeKind, wakeFollowup, wakeTitle, teamPA, teamPAName       sql.NullString
 			wakeTeam                                                    sql.NullInt64
+			eventID, eventTopic, eventPayload, eventTrigger             sql.NullString
+			eventReceived                                               sql.NullInt64
 		)
 		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
 			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
 			&routineSchedule, &routineTimeZone, &routineState, &runTest, &runWrites, &scriptID, &scriptName,
-			&scriptCode, &scriptHash, &in.ConversationKind, &convName, &teamInstructions, &in.ConversationMembers,
+			&scriptCode, &scriptHash, &eventID, &eventTopic, &eventReceived, &eventPayload, &eventTrigger,
+			&in.ConversationKind, &convName, &teamInstructions, &in.ConversationMembers,
 			&agentUserID, &refused, &agentName, &agentInstructions, &agentTools, &agentModel, &agentThinking,
 			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &defaultSandbox, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
@@ -544,6 +564,10 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			in.Routine = &RoutineRun{ID: routineID.String, Name: routineName.String, Schedule: routineSchedule.String,
 				TimeZone: routineTimeZone.String, Test: runTest.Int64 != 0, Writes: writes,
 				State: rawJSON(routineState)}
+			if eventID.Valid {
+				in.Routine.Event = &RoutineEvent{ID: eventID.String, Trigger: eventTrigger.String,
+					Topic: nullString(eventTopic), ReceivedAt: eventReceived.Int64, Payload: nullString(eventPayload)}
+			}
 			if scriptID.Valid {
 				in.Routine.Script = &RunScript{ID: scriptID.String, Name: scriptName.String, Code: scriptCode.String,
 					Hash: scriptHash.String}

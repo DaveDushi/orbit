@@ -29,6 +29,8 @@ export type RoutineRunState = {
 	reported: boolean;
 	/** The script's repairs in this run (`repair_routine_script`), oldest first; at most `MAX_SCRIPT_REPAIRS`. */
 	repairs?: ScriptRepair[];
+	/** The trigger event that started the run, for the script's `event()`; absent or `null`: a scheduled run. */
+	event?: { trigger: string; topic: string | null; receivedAt: number; payload: string | null } | null;
 };
 
 /** One repair of a routine's script in a run: the version that failed, the new one, and what changed. */

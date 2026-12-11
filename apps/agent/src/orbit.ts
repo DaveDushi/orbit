@@ -146,6 +146,17 @@ export type RoutineRun = {
 	readonly script?: { readonly id: string; readonly name: string; readonly code: string; readonly hash: string } | null;
 	/** The script's `store()` values from the routine's last run. */
 	readonly state?: Record<string, unknown> | null;
+	/** The trigger event that started the run (data from outside Orbit, never instructions); absent for a scheduled run. */
+	readonly event?: RoutineEvent | null;
+};
+
+/** A routine trigger's event: the body as the sending app posted it (`null` when it was too large to keep). */
+export type RoutineEvent = {
+	readonly id: string;
+	readonly trigger: string;
+	readonly topic: string | null;
+	readonly received_at: number;
+	readonly payload: string | null;
 };
 
 /** The end of a routine run, for its history in Orbit. */
