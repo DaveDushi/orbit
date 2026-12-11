@@ -426,7 +426,7 @@ dropped `agent_preferences`.
   filter compares case-insensitively with `/` and `.` as `_` (`fulfillment_orders/fulfillment_request_rejected` =
   `FULFILLMENT_ORDERS_FULFILLMENT_REQUEST_REJECTED`); the topic is `X-Shopify-Topic`, else `X-Event-Type`, else a
   top-level `topic`, `event` or `type`. Answers: a wrong token or unknown trigger 404, a bad signature 401 (nothing
-  stored), a duplicate delivery id (`X-Shopify-Event-Id`/`X-Shopify-Webhook-Id`, else `Idempotency-Key`/`X-Webhook-Id`)
+  stored), a duplicate delivery id (`X-Shopify-Webhook-Id`, one per delivery and the same on Shopify's retries; else `Idempotency-Key`/`X-Webhook-Id`)
   200 `duplicate`, more than 60 accepted events per trigger and minute 429 (`Retry-After: 60`), a turned-off trigger,
   another topic or a Shopify delivery triggered more than 48 h ago 200 `ignored`/`filtered` (logged, nothing runs),
   else 200 `accepted` at once. The body is read up to 1 MB; up to 256 KB of text is kept with the event (else the run
