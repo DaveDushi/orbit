@@ -143,6 +143,9 @@ func TestRoutineTriggersStartRunsWithTheEvent(t *testing.T) {
 		if event == nil || event["topic"] != topic || event["payload"] != body || event["trigger"] != "Shopify exceptions" {
 			t.Fatalf("event: %v", event)
 		}
+		if _, listed := call(t, f.server, "GET", f.ws+"/routines", f.ownerToken, nil); listed["routines"].([]any)[0].(map[string]any)["last_run_at"] == nil {
+			t.Fatal("the event run is not the routine's last run")
+		}
 		status, runs := call(t, f.server, "GET", f.ws+"/routines/"+routine["id"].(string)+"/runs", f.ownerToken, nil)
 		if run := runs["runs"].([]any)[0].(map[string]any); status != 200 || run["event_topic"] != topic {
 			t.Fatalf("runs: %d %v", status, runs)

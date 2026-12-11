@@ -188,6 +188,11 @@ func (r *Runner) startEvent(ctx context.Context, eventID id.ID, workspace string
 		"AND status = 'claimed'", eventID); err != nil {
 		return err
 	}
+	// The routine's last run is this one (a scheduled run that waits to be posted keeps its own retry clock).
+	if _, err := pool.ExecContext(ctx, "UPDATE agent_routines SET last_run_at = $1, last_run_message_id = $2 "+
+		"WHERE id = $3 AND pending_run_id IS NULL", now, *posted, routineID); err != nil {
+		return err
+	}
 	round.EventsStarted++
 	return nil
 }
