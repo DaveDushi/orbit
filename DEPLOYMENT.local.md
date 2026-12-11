@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 11, 2026 fast deploy: 61f0a7f, Merge branch 'upstream-1211-databases-scale': upstream databases at scale (#211, #212), mail SPF note; Go sync point 051fba0fa (6 migration(s): 20261211075702_pages_live_children 20261211075703_cell_keys 20261211075704_computed_values 20261211075705_value_keys_covering_index 20261211075706_computed_restore_marks_row 20261211084507_pages_parent)
+
+`deploy/fast-deploy.sh`, deploy id `20261211T093502Z-1416848`, log `/root/ops/deploy/runs/20261211T093502Z-61f0a7f/deploy.log`. `main` 274fe1c → 61f0a7f (190 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 15 changed (the 63 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:61f0a7f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 6 migration(s) in 213 ms (expected 6), schema now 20261211084507|173
+Switch: snapshot `01a26479-6637-7da6-a2f5-34a83b520019` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-61f0a7f.sqlite`; schema 20261210191104|167 → 20261211084507|173; sidecar code swapped (old: `/opt/orbit-agent.before-61f0a7f`); down **24s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261211084507|173, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 147s; 3 image+smoke+sidecar dir 300s; 2+3 wall time (parallel) 300s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 27s; 7 smoke 5s; total 336s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 274fe1c
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261211084507_pages_parent.sqlite.sql scripts/rollback/20261211075706_computed_restore_marks_row.sqlite.sql scripts/rollback/20261211075705_value_keys_covering_index.sqlite.sql scripts/rollback/20261211075704_computed_values.sqlite.sql scripts/rollback/20261211075703_cell_keys.sqlite.sql scripts/rollback/20261211075702_pages_live_children.sqlite.sql newest first; install the 274fe1c binary and its proxy copy; /opt/orbit-agent.before-61f0a7f back; start; vm-health.conf.before-61f0a7f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-274fe1c /usr/local/bin/orbit
+# Only for a data problem (work after 09:40 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-61f0a7f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 10, 2026 fast deploy: 274fe1c, docs: record fast deploy c7f4f2f (production c7f4f2f) (1 migration(s): 20261210190915_mail_my_addresses)
 
 `deploy/fast-deploy.sh`, deploy id `20261210T195005Z-1282554`, log `/root/ops/deploy/runs/20261210T195005Z-274fe1c/deploy.log`. `main` c7f4f2f → 274fe1c (23 files; areas: docs migrations migrations-postgres ops packages server web).
