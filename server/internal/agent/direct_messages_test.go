@@ -180,7 +180,8 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 			t.Fatal(err)
 		}
 		bot, _ := agent.BotUserID(ctx, database.Pool())
-		if author != bot.String() || body != "Which project is late?" {
+		if author != bot.String() || body != "Which project is late?\n\n_Reply in this thread to answer David; "+
+			"other messages go to me as usual._" {
 			t.Fatalf("the DM: %q by %s", body, author)
 		}
 		if n := count("SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1 AND user_id IN ($2, $3)", annDm,
@@ -265,6 +266,98 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 		if n := count("SELECT COUNT(*) FROM agent_inputs WHERE conversation_id = $1 AND kind = 'instruction' "+
 			"AND refused IS NULL AND author_id = $2", annDm, ann); n != 1 {
 			t.Fatalf("Ann's late reply: %d", n)
+		}
+
+		// Only a reply in the thread of the relayed message goes back, once; nothing else of Ann's DM with the agent
+		// ever reaches the askers' threads (a relay once took every DM message of its target for 24 hours).
+		exec("INSERT INTO agent_approval_modes (workspace_id, user_id, mode, updated_at) VALUES ($1, $2, 'risky_only', $3)",
+			workspace, bob, timestamp.Now())
+		must(c.call("PUT", "/api/internal/agent/threads/"+root, secret, map[string]any{"workspace_id": workspace,
+			"conversation_id": channel, "root_message_id": root, "status": "running", "driver_user_id": owner,
+			"waiting_for_user_id": nil}))(204, "running again")
+		relayed := func(sent map[string]any) string {
+			t.Helper()
+			if sent["status"] != "ok" {
+				t.Fatalf("send: %v", sent)
+			}
+			return sent["result"].(map[string]any)["message_id"].(string)
+		}
+		fromDavid := relayed(send(token, root, "Ann", "Is the report done?", true))
+		fromBob := relayed(send(bobSession, bobRoot, "Ann", "Lunch on Friday?", false))
+		if n := count("SELECT COUNT(*) FROM chat_messages WHERE id = $1 AND body LIKE '%Reply in this thread to "+
+			"answer Bob; other messages go to me as usual._'", fromBob); n != 1 {
+			t.Fatalf("Bob's relayed message lacks the thread note")
+		}
+		post := func(text string, thread *string) string {
+			t.Helper()
+			payload := map[string]any{"body": text, "nonce": id.New().String()}
+			if thread != nil {
+				payload["thread_root_id"] = *thread
+			}
+			return must(c.call("POST", ws+"/chat/conversations/"+annDm+"/messages", annToken,
+				payload))(200, "Ann: "+text)["result"].(map[string]any)["id"].(string)
+		}
+		poll := func() {
+			for range 3 {
+				must(c.call("GET", "/api/internal/agent/inputs?wait=0", secret, nil))(200, "inputs")
+			}
+		}
+		inOrigin := func(text string) int64 {
+			t.Helper()
+			return count("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = $1 AND body LIKE $2", channel,
+				"%"+text+"%")
+		}
+		normal := func(message string) {
+			t.Helper()
+			if n := count("SELECT COUNT(*) FROM agent_inputs WHERE message_id = $1 AND refused IS NULL "+
+				"AND agent_user_id IS NULL", message); n != 1 {
+				t.Fatalf("message %s is not a plain input of the agent", message)
+			}
+		}
+		// A top-level message is Ann's own message to the agent: an input as usual, never relayed (the leak).
+		private := post("Please book my dentist for Tuesday.", nil)
+		poll()
+		normal(private)
+		if n := inOrigin("dentist"); n != 0 {
+			t.Fatalf("Ann's private message leaked into the askers' channel %d times", n)
+		}
+		if n := count("SELECT COUNT(*) FROM agent_relays WHERE target_user_id = $1 AND closed_at IS NULL", ann); n != 2 {
+			t.Fatalf("open relays after a top-level message: %d", n)
+		}
+		// Each thread goes back to its own asker, once.
+		post("Friday works.", &fromBob)
+		post("Yes, sent at noon.", &fromDavid)
+		poll()
+		if n := count("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = $1 AND thread_root_id = $2 "+
+			"AND body = '**Ann** replied:\n> Friday works.'", channel, bobRoot); n != 1 {
+			t.Fatalf("Bob's answer in Bob's thread: %d", n)
+		}
+		if n := count("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = $1 AND thread_root_id = $2 "+
+			"AND body = '**Ann** replied:\n> Yes, sent at noon.'", channel, root); n != 1 {
+			t.Fatalf("David's answer in David's thread: %d", n)
+		}
+		if inOrigin("Friday works") != 1 || inOrigin("sent at noon") != 1 {
+			t.Fatalf("an answer went to the wrong thread")
+		}
+		// An answered relay is closed: a second reply in its thread stays with the agent.
+		again := post("And the slides too.", &fromDavid)
+		poll()
+		normal(again)
+		if n := inOrigin("slides"); n != 0 {
+			t.Fatalf("a closed relay took a second reply")
+		}
+		// A relay that has an answer (answered_at) or has expired takes nothing, even while not yet closed.
+		answeredRelay := relayed(send(token, root, "Ann", "Budget?", false))
+		exec("UPDATE agent_relays SET answered_at = $1 WHERE sent_message_id = $2", timestamp.Now(), answeredRelay)
+		expiredRelay := relayed(send(token, root, "Ann", "Deadline?", false))
+		exec("UPDATE agent_relays SET expires_at = $1 WHERE sent_message_id = $2", int64(timestamp.Now())-1, expiredRelay)
+		late := post("Budget is 10k.", &answeredRelay)
+		later := post("Deadline is May.", &expiredRelay)
+		poll()
+		normal(late)
+		normal(later)
+		if inOrigin("10k") != 0 || inOrigin("May.") != 0 {
+			t.Fatalf("an answered or expired relay took a reply")
 		}
 	})
 }
