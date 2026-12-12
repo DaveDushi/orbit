@@ -64,7 +64,7 @@ type WorkspaceModel struct {
 }
 
 // ModelPrice is one model a workspace key may use, with Anthropic's list prices in US dollars per million tokens
-// (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-08; the same as pi-ai 1.7.0's catalog).
+// (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-08; the same as pi-ai 1.10.0's catalog).
 // CacheWrite is the 5-minute cache write. Above TierAbove prompt tokens (0: no tier) a call costs the Tier prices.
 type ModelPrice struct {
 	ID         string      `json:"id"`

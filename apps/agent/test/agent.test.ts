@@ -21,6 +21,7 @@ import { egressQuestion } from "../src/agent-sandbox.ts";
 import { actionText } from "../src/ui.ts";
 import type { Config } from "../src/config.ts";
 import { OrbitClient, type PendingInput } from "../src/orbit.ts";
+import { codexModels } from "../src/models.ts";
 
 const WS = "0199c3a0-0000-7000-8000-0000000000f0";
 const CHANNEL = "0199c3a0-0000-7000-8000-0000000000f1";
@@ -612,6 +613,10 @@ test("each new run takes the chosen model and thinking level, and an unknown mod
 		orbit.model = "gpt-6-luna";
 		orbit.thinking = "xhigh";
 		assert.equal(await ask(), "Model: gpt-6-luna, thinking: xhigh");
+		// GPT-6.3 Astra (pi-ai 1.10's catalog): listed once, and a run takes it.
+		assert.equal(codexModels().filter((model) => model.id === "gpt-6.3-astra").length, 1);
+		orbit.model = "gpt-6.3-astra";
+		assert.equal(await ask(), "Model: gpt-6.3-astra, thinking: xhigh");
 		// A model or level this sidecar does not know (another version of Orbit saved it): the defaults.
 		orbit.model = "gpt-nope";
 		orbit.thinking = "extreme";

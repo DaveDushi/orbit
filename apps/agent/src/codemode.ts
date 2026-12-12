@@ -54,8 +54,9 @@ export function readOnlySandbox(): CodemodeSandbox {
 /** One sandbox (a worker) for the process, made on first use. */
 function options(): CodemodeToolOptions {
 	sandbox ??= new CodemodeSandbox({ memoryLimitBytes: MEMORY_LIMIT_BYTES, timeoutMs: TIMEOUT_MS });
-	// No `models.*`: a script makes no model calls of its own.
-	return { sandbox, models: false };
+	// No `models.*`: a script makes no model calls of its own. `inlineBudget`: Pi 1.9 made the default 0 (names only,
+	// for hosts with `api()`); our section declares `DECLARED_TOOLS` and the model finds the others with find_tools.
+	return { sandbox, models: false, inlineBudget: 3000 };
 }
 
 /** Lazy, so importing the tools (tests, the catalog) starts no worker: only a script run reads the sandbox. */

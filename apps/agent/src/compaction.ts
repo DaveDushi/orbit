@@ -50,7 +50,7 @@ const TOOL_RESULT_CHARS = 2_000;
 const MEMO = "orbit-summary";
 const FALLBACK = "\u0000fallback";
 
-// Pi 1.7.0 does not export its summary prompt; this one asks for the same sections.
+// Pi 1.10.0 does not export its summary prompt; this one asks for the same sections.
 const SYSTEM = "You are a context summarization assistant. Read the conversation between a user and an AI assistant and write the summary in the format asked. Do not continue the conversation and do not answer its questions.";
 const FORMAT = `Summarize the conversation above as a checkpoint that another model will use to continue the work. If it starts with an earlier summary, keep that information and add the newer messages to it.
 

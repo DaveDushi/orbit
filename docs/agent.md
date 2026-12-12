@@ -621,7 +621,7 @@ onboard you" in a DM with Nora makes Nora hand the job to Donna.
 ## Code mode, saved scripts and test runs
 
 - **Code mode** (every agent, the default agent and custom ones). The `codemode` tool of Pi Durable
-  (`@earendil-works/pi-durable/codemode` 1.7.0 with `@earendil-works/pi-codemode` 1.7.0, `apps/agent/src/codemode.ts`)
+  (`@earendil-works/pi-durable/codemode` 1.10.0 with `@earendil-works/pi-codemode` 1.10.0, `apps/agent/src/codemode.ts`)
   runs a short JavaScript the model writes, in a QuickJS sandbox: no network, no files, no timers, no modules, 256 MiB
   heap, 5 minutes. The script's only power is `await tools.<name>(args)`: a nested call of one of **this agent's own
   tools**. Each nested call goes through the same hook as a call of the model (a custom agent's tool list, the run's
