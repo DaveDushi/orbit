@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 12, 2026 fast deploy: 95a848f, Merge branch 'model-gpt-6-3-astra': Pi 1.10.0 (GPT-6.3 Astra) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261212T164405Z-1697839`, log `/root/ops/deploy/runs/20261212T164405Z-95a848f/deploy.log`. `main` 4cef4c0 → 95a848f (10 files; areas: agent docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:95a848f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 46 ms (expected 0), schema now 20261211120413|178
+Switch: snapshot `01a26b27-263d-7a22-8be2-8a241457e233` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-95a848f.sqlite`; schema 20261211120413|178 → 20261211120413|178; sidecar code swapped (old: `/opt/orbit-agent.before-95a848f`); down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261211120413|178, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 118s; 3 image+smoke+sidecar dir 209s; 2+3 wall time (parallel) 209s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 22s; 7 smoke 6s; total 239s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 4cef4c0
+# = stop orbit-agent orbit; install the 4cef4c0 binary and its proxy copy; /opt/orbit-agent.before-95a848f back; start; vm-health.conf.before-95a848f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-4cef4c0 /usr/local/bin/orbit
+# Only for a data problem (work after 16:47 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-95a848f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 11, 2026 fast deploy: 4cef4c0, Merge branch 'workspace-signature-styles': safe styles in mail HTML and the workspace signature (1 migration(s): 20261211120413_mail_workspace_signatures)
 
 `deploy/fast-deploy.sh`, deploy id `20261211T124840Z-1501720`, log `/root/ops/deploy/runs/20261211T124840Z-4cef4c0/deploy.log`. `main` 5420a45 → 4cef4c0 (40 files; areas: docs migrations migrations-postgres ops packages server web).
