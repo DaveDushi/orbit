@@ -76,6 +76,22 @@ rollback_files() { # $1 base, $2 head: rollback files of the migrations between 
         sed "s|^|$R/scripts/rollback/|; s|\$|.sqlite.sql|"
 }
 
+# Puts back the sidecar's data from before release $1 (sha7), only when that release changed the durable store's
+# schema: Pi migrates it one way (pi-durable 1.8: SqliteStorage v2 -> v3, which 1.7 refuses to open). Otherwise the
+# data stays, with the runs since the deploy. The replaced data is kept as /var/lib/orbit-agent.failed-$1.
+restore_agent_data() {
+    local new=$1 tgz=/var/backups/orbit-agent/orbit-agent-before-$1.tgz t before now
+    [[ -f $tgz ]] || return 0
+    t=$(mktemp -d /var/lib/orbit-agent-restore.XXXXXX) || return 1
+    tar -C "$t" -xzf "$tgz" || { rm -rf "$t"; return 1; }
+    before=$(sqlite3 "file:$t/orbit-agent/pi.sqlite?mode=ro" 'select version from durable_schema') || { rm -rf "$t"; return 1; }
+    now=$(sqlite3 "file:/var/lib/orbit-agent/pi.sqlite?mode=ro" 'select version from durable_schema') || { rm -rf "$t"; return 1; }
+    if [[ $before == "$now" ]]; then rm -rf "$t"; return 0; fi
+    say "sidecar store schema $now -> $before: data from before $new back (now kept as /var/lib/orbit-agent.failed-$new)"
+    rm -rf "/var/lib/orbit-agent.failed-$new"; mv /var/lib/orbit-agent "/var/lib/orbit-agent.failed-$new" || return 1
+    mv "$t/orbit-agent" /var/lib/orbit-agent; rmdir "$t"
+}
+
 # Restores binary $1 (sha7) over the release $2 (sha7): optional rollback SQL files (newest first) in $4...,
 # sidecar dir back when $3 = 1. Used by the automatic rollback and by --rollback.
 restore_prod() {
@@ -92,6 +108,7 @@ restore_prod() {
     install -o root -g root -m 0755 "$BIN/orbit-$old" "$PROXY_BIN"
     if [[ $sidecar == 1 && -d $AGENT.before-$new ]]; then
         rm -rf "$AGENT.failed-$new"; mv "$AGENT" "$AGENT.failed-$new"; mv "$AGENT.before-$new" "$AGENT"
+        restore_agent_data "$new" || { say "ROLLBACK: sidecar data of $new not restored"; return 1; }
     fi
     systemctl start orbit
     wait_ready || { say "ROLLBACK: $old is not ready"; return 1; }
