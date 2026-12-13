@@ -44,7 +44,10 @@ function ThreadScreenContent() {
   const conversation = conversations.data?.find((item) => item.id === conversationId)
   const replies = useMemo(() => thread.data?.pages.flatMap((page) => page.items) ?? [], [thread.data])
   const composer = useComposer(conversationId, rootId)
-  const { sheet, handlers } = useMessageSheet({ inThread: true, composer, loaded: replies })
+  const member = conversation?.member_ids.includes(user.id) ?? false
+  // the composer shows: swipe, Reply and Edit quote or fill it
+  const canWrite = member && conversation?.archived === false && !dmWithUnavailableAgent(conversation, people, user.id)
+  const { sheet, handlers } = useMessageSheet({ inThread: true, composer: canWrite ? composer : null, loaded: replies })
   useThreadFollowsRoot(root)
 
   const state = followed.data?.find((item) => item.root.id === rootId)?.state ?? thread.data?.pages.at(-1)?.state ?? null
@@ -71,7 +74,6 @@ function ThreadScreenContent() {
   )
   const title = conversation ? conversationTitle(conversation, people, user.id) : ''
   const where = conversation ? (conversation.kind === 'dm' ? title : `#${title}`) : ''
-  const member = conversation?.member_ids.includes(user.id) ?? false
 
   return (
     <SafeAreaView edges={['top', 'left', 'right', 'bottom']} className="flex-1 bg-card">
@@ -129,7 +131,7 @@ function ThreadScreenContent() {
             }
           />
         )}
-        {root && member && conversation && !conversation.archived && !dmWithUnavailableAgent(conversation, people, user.id) ? <Composer state={composer} placeholder="Reply…" nameOf={handlers.nameOf} alsoSendTo={conversation?.kind === 'dm' ? 'this conversation' : where} /> : null}
+        {root && conversation && canWrite ? <Composer state={composer} placeholder="Reply…" nameOf={handlers.nameOf} alsoSendTo={conversation?.kind === 'dm' ? 'this conversation' : where} /> : null}
       </KeyboardView>
       {sheet}
     </SafeAreaView>

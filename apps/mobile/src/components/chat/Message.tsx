@@ -5,8 +5,8 @@ import { signInCard } from '@orbit/api/agentSignIn'
 import { getDriveDownload } from '@orbit/api/generated/sdk.gen'
 import { extractPullRefs } from '@orbit/api/github'
 import { File, Paths } from 'expo-file-system'
-import { createContext, type ReactNode, use, useRef, useState } from 'react'
-import { FlatList, Image, Modal, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
+import { createContext, type ReactNode, use, useMemo, useRef, useState } from 'react'
+import { Animated, FlatList, Image, Modal, PanResponder, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { agentCardOf } from '../../data/agent-card'
@@ -46,6 +46,8 @@ export interface MessageHandlers {
   linked: (body: string) => string
   onLongPress: (message: MessageRecord) => void
   onReact: (message: MessageRecord, emoji: string) => void
+  /** A swipe to the left quotes the message in the composer. Absent when you cannot write here. */
+  onSwipeReply?: (message: MessageRecord) => void
   onAddReaction: (message: MessageRecord) => void
   /** Absent in a thread: its replies have no thread of their own. */
   onOpenThread?: (message: MessageRecord) => void
@@ -102,7 +104,8 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
   // A working run's placeholder gives way to its live line, and a question's reply instructions to its card's buttons.
   const body = message.deleted ? 'Message deleted.' : handlers.linked(question ? approvalText(message.body).text : activityBody(message.body, activity))
   const signIn = signInCard(message.nonce, message.body)
-  return (
+  const { onSwipeReply } = handlers
+  const row = (
     <Pressable
       onLongPress={() => handlers.onLongPress(message)}
       delayLongPress={350}
@@ -195,6 +198,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
       </View>
     </Pressable>
   )
+  return onSwipeReply && !message.deleted ? <SwipeToReply onReply={() => onSwipeReply(message)}>{row}</SwipeToReply> : row
 }
 
 /** The web `MessageQuote`: a bent guide from the avatar column to the quoted author and the start of their text. */
@@ -208,6 +212,45 @@ function Quote({ author, body }: { author: string; body: string }) {
         <Text className="font-noto-medium text-[12px] text-foreground/90">{author} </Text>
         {body}
       </Text>
+    </View>
+  )
+}
+
+/** How far a row must slide to reply: past it the reply icon is fully shown. */
+const REPLY_AT = 56
+
+/**
+ * Slide a message to the left to reply, as in Telegram: a reply icon fades in at the right edge, and letting go past
+ * `REPLY_AT` replies. A swipe to the right stays free for the iOS back gesture; a vertical drag scrolls the list.
+ */
+function SwipeToReply({ onReply, children }: { onReply: () => void; children: ReactNode }) {
+  const { colors } = useTheme()
+  const offset = useRef(new Animated.Value(0)).current
+  const reply = useRef(onReply)
+  reply.current = onReply
+  const responder = useMemo(() => {
+    const settle = () => Animated.spring(offset, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start()
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) => gesture.dx < -12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, gesture) => offset.setValue(Math.min(0, Math.max(-REPLY_AT * 1.4, gesture.dx))),
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dx <= -REPLY_AT) reply.current()
+        settle()
+      },
+      onPanResponderTerminate: settle,
+    })
+  }, [offset])
+  return (
+    <View {...responder.panHandlers}>
+      <Animated.View
+        pointerEvents="none"
+        className="absolute right-3 top-0 bottom-0 justify-center"
+        style={{ opacity: offset.interpolate({ inputRange: [-REPLY_AT, -16], outputRange: [1, 0], extrapolate: 'clamp' }) }}
+      >
+        <Icon name="reply" size={20} color={colors.mutedForeground} />
+      </Animated.View>
+      <Animated.View style={{ transform: [{ translateX: offset }] }}>{children}</Animated.View>
     </View>
   )
 }

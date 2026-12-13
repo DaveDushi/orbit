@@ -56,7 +56,10 @@ function ConversationScreenContent() {
   const composer = useComposer(id, null)
   const conversation = conversations.data?.find((item) => item.id === id)
   const loaded = useMemo(() => messages.data?.pages.flatMap((page) => page.items) ?? [], [messages.data])
-  const { sheet, handlers } = useMessageSheet({ inThread: false, composer, loaded, onMarkedUnread: () => setReadPausedAt(loaded.at(-1)?.id ?? '') })
+  const member = conversation?.member_ids.includes(user.id) ?? false
+  // the composer shows: swipe, Reply and Edit quote or fill it
+  const canWrite = member && conversation?.archived === false && !dmWithUnavailableAgent(conversation, people, user.id)
+  const { sheet, handlers } = useMessageSheet({ inThread: false, composer: canWrite ? composer : null, loaded, onMarkedUnread: () => setReadPausedAt(loaded.at(-1)?.id ?? '') })
   const rows: ListRow[] = useMemo(
     () => [
       ...composer.pending
@@ -84,7 +87,6 @@ function ConversationScreenContent() {
   const name = conversation ? conversationTitle(conversation, people, user.id) : ''
   const dmPeer = conversation?.kind === 'dm' ? (conversation.member_ids.find((member) => member !== user.id) ?? user.id) : null
   const placeholder = conversation ? `Message ${conversation.kind === 'dm' ? name : `#${name}`}` : 'Message'
-  const member = conversation?.member_ids.includes(user.id) ?? false
   const permissions = conversation ? conversationPermissions(conversation, user.id, admin) : null
   const back = () => (router.canGoBack() ? router.back() : router.navigate('/chat'))
 

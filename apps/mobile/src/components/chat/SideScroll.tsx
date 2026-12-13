@@ -6,8 +6,12 @@ import { sideScroll } from '../../data/table-columns'
 import { Button, SafeAreaView, Text } from '../../ui'
 import { useNestedModal } from '../../ui/NestedModal'
 
-/** A touch that starts on the table makes this view, not the message's long-press `Pressable`, the JS responder. */
+/**
+ * A touch that starts on the table makes this view, not the message's long-press `Pressable`, the JS responder, and
+ * keeps it: a sideways drag scrolls the table, and the message's swipe to reply does not take it.
+ */
 const claimTouch = () => true
+const keepTouch = () => false
 
 /**
  * A table that scrolls sideways when it is wider than the message, with a fade at the right edge while more of it is
@@ -52,7 +56,7 @@ export function SideScroll({ fade, className, children }: { fade: string; classN
           }}
           scrollEventThrottle={32}
         >
-          <View className="grow" onStartShouldSetResponder={claimTouch}>
+          <View className="grow" onStartShouldSetResponder={claimTouch} onResponderTerminationRequest={keepTouch}>
             {children(view)}
           </View>
         </ScrollView>
