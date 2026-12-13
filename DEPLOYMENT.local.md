@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 13, 2026 fast deploy: 8078dd0, Merge branch 'upstream-1213-export-fix': fast-deploy maps testdata changes to their package (1 migration(s): 20261213114121_mail_inline_attachments)
+
+`deploy/fast-deploy.sh`, deploy id `20261213T120150Z-1842657`, log `/root/ops/deploy/runs/20261213T120150Z-8078dd0/deploy.log`. `main` c21c76f → 8078dd0 (25 files; areas: docs migrations migrations-postgres mobile ops server).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 17 direct dependents; web tsc 0, mobile tsc 1, agent tests 0. Image `orbit:8078dd0` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 53 ms (expected 1), schema now 20261213114121|179
+Switch: snapshot `01a26f4b-11ba-73b5-9ce2-8b3d220c371c` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8078dd0.sqlite`; schema 20261211120413|178 → 20261213114121|179; sidecar code unchanged; down **17s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261213114121|179, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 66s; 3 image+smoke+sidecar dir 204s; 2+3 wall time (parallel) 204s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 20s; 7 smoke 6s; total 235s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback c21c76f
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261213114121_mail_inline_attachments.sqlite.sql newest first; install the c21c76f binary and its proxy copy; start; vm-health.conf.before-8078dd0 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-c21c76f /usr/local/bin/orbit
+# Only for a data problem (work after 12:05 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8078dd0.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 13, 2026 fast deploy: c21c76f, Merge branch 'upstream-1213-export-fix': export gives each page after a database its own .blocknote.json (upstream cb1cf34f) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261213T060221Z-1794413`, log `/root/ops/deploy/runs/20261213T060221Z-c21c76f/deploy.log`. `main` 95a848f → c21c76f (6 files; areas: docs ops server).
