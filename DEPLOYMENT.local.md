@@ -344,6 +344,25 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 13, 2026 iPhone build 29: swipe to reply, agent mail_send, routine triggers, full app access (TestFlight internal; server unchanged)
+
+Built from `main` at `f3dcd1f4` (= production `8078dd0` + its record; coordinator Jean a249c63d; scheduled slot, day 13
+allowance 7). No native change since build 28 (`2c5a1e23`): `package.json` and `app.json` unchanged; swipe to reply uses
+React Native `PanResponder` + `Animated` (no gesture-handler or reanimated). No prompt in the non-interactive build.
+Checks: mobile `tsc` clean, `bun test src` 441 pass / 0 fail, iOS bundle export OK (`--clear`). No device check on the
+VM. EAS usage before: 6 of 15 iOS; after: 7 of 15, 0 cost.
+
+Changes since build 28 (`2c5a1e23`): swipe a chat message left to reply, keyboard opens at once (also after Reply/Edit in
+the menu; tables still scroll sideways); agent `mail_send` approval card shows the whole email, "Always allow" per exact
+recipient; Settings → Agentic → Routines: Triggers per routine (Shopify, HMAC, token webhooks) and an Event badge on event
+runs; Agents: "Full app access" switch and badge; Notifications: new mail for mailbox readers; docs databases load rows a
+page at a time with "Show more".
+
+EAS build `ac259a33-dc7c-4d46-8d88-f90abbf48b5e`, build number 29 (version 1.0.0, ~7 min). Submission
+`cfe46bf1-df10-440a-b700-617e5bad97b8` (~1 min in the queue; eas.json restored, temporary `AuthKey.p8` deleted). ASC
+build `da40fa45-220b-434c-91d3-b394fb961aae`: `VALID` ~3 min after, internal state `IN_BETA_TESTING`; "What to Test" set.
+Scripts: `/root/ops/iphone-build29/` (new ASC helper `asc.mjs` there; the b14 one is gone).
+
 ### December 13, 2026 fast deploy: 8078dd0, Merge branch 'upstream-1213-export-fix': fast-deploy maps testdata changes to their package (1 migration(s): 20261213114121_mail_inline_attachments)
 
 `deploy/fast-deploy.sh`, deploy id `20261213T120150Z-1842657`, log `/root/ops/deploy/runs/20261213T120150Z-8078dd0/deploy.log`. `main` c21c76f → 8078dd0 (25 files; areas: docs migrations migrations-postgres mobile ops server).
