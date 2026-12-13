@@ -28,7 +28,8 @@ fd_areas() {
 
 # stdin: changed paths. $1: repo root (the checked-out commit). stdout: "ALL" (go.mod/go.sum changed)
 # or the ./dir of each Go package that holds a changed file (a non-Go file counts for the nearest
-# parent directory with Go files: testdata, embedded SQL).
+# parent directory with Go files: testdata, embedded SQL). Go ignores testdata directories, also a
+# `//go:build ignore` generator in one, so a change there counts for the package above it.
 fd_go_packages() {
     local out
     out=$(_fd_go_dirs "$1")
@@ -45,7 +46,7 @@ _fd_go_dirs() {
         esac
         d=$(dirname "$p")
         while [[ "$d" != . ]]; do
-            if compgen -G "$root/$d/*.go" >/dev/null; then
+            if [[ /$d/ != */testdata/* ]] && compgen -G "$root/$d/*.go" >/dev/null; then
                 echo "./$d"
                 break
             fi
