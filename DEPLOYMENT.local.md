@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 13, 2026 fast deploy: c21c76f, Merge branch 'upstream-1213-export-fix': export gives each page after a database its own .blocknote.json (upstream cb1cf34f) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261213T060221Z-1794413`, log `/root/ops/deploy/runs/20261213T060221Z-c21c76f/deploy.log`. `main` 95a848f → c21c76f (6 files; areas: docs ops server).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 4 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:c21c76f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 40 ms (expected 0), schema now 20261211120413|178
+Switch: snapshot `01a26e01-b24c-76be-9e1f-be47d3037549` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-c21c76f.sqlite`; schema 20261211120413|178 → 20261211120413|178; sidecar code unchanged; down **15s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261211120413|178, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 31s; 3 image+smoke+sidecar dir 188s; 2+3 wall time (parallel) 188s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 18s; 7 smoke 6s; total 216s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 95a848f
+# = stop orbit-agent orbit; install the 95a848f binary and its proxy copy; start; vm-health.conf.before-c21c76f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-95a848f /usr/local/bin/orbit
+# Only for a data problem (work after 06:05 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-c21c76f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 12, 2026 fast deploy: 95a848f, Merge branch 'model-gpt-6-3-astra': Pi 1.10.0 (GPT-6.3 Astra) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261212T164405Z-1697839`, log `/root/ops/deploy/runs/20261212T164405Z-95a848f/deploy.log`. `main` 4cef4c0 → 95a848f (10 files; areas: agent docs server).
