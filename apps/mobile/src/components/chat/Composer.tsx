@@ -96,6 +96,9 @@ export function useComposer(conversationId: string, threadRootId: string | null,
   const allNames: Person[] = useMemo(() => (conversations ?? []).map((item) => ({ id: item.id, name: item.name })), [conversations])
   const [files, setFiles] = useState<DraftFile[]>([])
   const [mode, setMode] = useState<Mode>({ kind: 'new', replyTo: null })
+  // Reply and Edit open the keyboard; `delay` lets a closing sheet slide away first.
+  const [focusRequest, setFocusRequest] = useState({ id: 0, delay: 0 })
+  const requestFocus = (delay: number) => setFocusRequest((request) => ({ id: request.id + 1, delay }))
   const [alsoInChannel, setAlsoInChannel] = useState(false)
   const [pending, setPending] = useState<PendingMessage[]>([])
   const guest = useIsGuest()
@@ -235,11 +238,16 @@ export function useComposer(conversationId: string, threadRootId: string | null,
     addFiles,
     mode,
     conversationId,
-    reply: (message: MessageRecord) => setMode({ kind: 'new', replyTo: message }),
-    edit: (message: MessageRecord) => {
+    focusRequest,
+    reply: (message: MessageRecord, focusDelay = 0) => {
+      setMode({ kind: 'new', replyTo: message })
+      requestFocus(focusDelay)
+    },
+    edit: (message: MessageRecord, focusDelay = 0) => {
       setMode({ kind: 'edit', message })
       // the field shows names; the save turns them back into tokens
       setDraft(decodeMentions(message.body, everybody, allNames))
+      requestFocus(focusDelay)
     },
     cancelMode: () => {
       if (mode.kind === 'edit') setDraft('')
@@ -310,14 +318,12 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
   const mention = useMentionField({ text: draft, setText: setDraft, ...state.mentions })
   const focused = mention.focused
   const input = useRef<TextInputInstance>(null)
-  // Reply and Edit open the keyboard. They run from the message's action sheet, so wait until it has slid away (180ms):
-  // iOS drops a focus while a Modal is still on screen, and the web's Modal takes the focus back.
-  const target = mode.kind === 'edit' ? mode.message.id : mode.replyTo?.id
+  const { focusRequest } = state
   useEffect(() => {
-    if (!target) return
-    const timer = setTimeout(() => input.current?.focus(), 350)
+    if (focusRequest.id === 0) return
+    const timer = setTimeout(() => input.current?.focus(), focusRequest.delay)
     return () => clearTimeout(timer)
-  }, [target])
+  }, [focusRequest])
   const append = (text: string) => setDraft(`${draft}${draft && !draft.endsWith(' ') ? ' ' : ''}${text}`)
   // A pasted photo (the edit menu's Paste, or the keyboard's "Paste from Screenshots") becomes an attachment.
   const onPaste = (payload: PasteEventPayload) => {
