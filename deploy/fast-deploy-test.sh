@@ -16,9 +16,9 @@ check() {
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-mkdir -p "$root"/server/internal/tasks/testdata "$root"/server/internal/chat "$root"/server/cmd/orbit \
+mkdir -p "$root"/server/internal/tasks/testdata/parse "$root"/server/internal/chat "$root"/server/cmd/orbit \
     "$root"/apps/server/migrations/postgres "$root"/apps/web/src "$root"/scripts/rollback
-touch "$root"/server/internal/tasks/tasks.go "$root"/server/internal/chat/chat.go "$root"/server/cmd/orbit/main.go \
+touch "$root"/server/internal/tasks/tasks.go "$root"/server/internal/tasks/testdata/parse/gen_corpus.go "$root"/server/internal/chat/chat.go "$root"/server/cmd/orbit/main.go \
     "$root"/apps/server/migrations/embed.go "$root"/apps/web/embed.go \
     "$root"/scripts/rollback/20261207081621_agent_approval_modes.sqlite.sql
 
@@ -38,6 +38,7 @@ EOF
 check "go packages: go files, testdata, embedded SQL; web source is not Go" \
     "$(printf '%s\n' ./apps/server/migrations ./server/internal/chat ./server/internal/tasks)" "$(fd_go_packages "$root" <<'EOF'
 server/internal/tasks/testdata/case.json
+server/internal/tasks/testdata/parse/case.golden.json.gz
 server/internal/tasks/tasks.go
 server/internal/chat/chat_test.go
 apps/server/migrations/20261207081621_agent_approval_modes.sql
