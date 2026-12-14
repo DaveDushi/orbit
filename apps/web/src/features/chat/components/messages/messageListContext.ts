@@ -34,8 +34,8 @@ export interface MessageListContextValue {
   discard: (message: Message) => void
   /** Read receipts of a DM or group DM; absent elsewhere (channels, threads). */
   receipts?: Receipts
-  /** The user's own messages that always show their receipt: the last of each run. */
-  receiptEnds: ReadonlySet<string>
+  /** The one message that shows the receipt: the user's latest own message. */
+  receiptMessageId: string | null
 }
 
 export const MessageListContext = createContext<MessageListContextValue | null>(null)

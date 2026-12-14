@@ -58,8 +58,8 @@ export interface MessageHandlers {
   onOpenQuoted?: (message: MessageRecord) => void
   /** You blocked this person: their messages start collapsed. */
   isBlocked: (userId: string) => boolean
-  /** Read receipts of a DM or group DM, and the user's own messages that show theirs (the last of each run). */
-  receipts?: { data: Receipts; ends: ReadonlySet<string> }
+  /** Read receipts of a DM or group DM, and the one message that shows the mark (the user's latest; `null`: a pending row). */
+  receipts?: { data: Receipts; messageId: string | null }
 }
 
 /**
@@ -111,7 +111,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
   // A working run's placeholder gives way to its live line, and a question's reply instructions to its card's buttons.
   const body = message.deleted ? 'Message deleted.' : handlers.linked(question ? approvalText(message.body).text : activityBody(message.body, activity))
   const signIn = signInCard(message.nonce, message.body)
-  const receipt = handlers.receipts?.ends.has(message.id) ? receiptView(message, handlers.receipts.data) : null
+  const receipt = handlers.receipts && handlers.receipts.messageId === message.id ? receiptView(message, handlers.receipts.data) : null
   const { onSwipeReply } = handlers
   const row = (
     <Pressable
