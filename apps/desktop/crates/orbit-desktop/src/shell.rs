@@ -320,7 +320,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     Message::Badge(badge) => unread.set_web(badge),
                     Message::Open(url) => {
                         if follow(server.as_ref(), &webview, &url, !settings.links_outside) {
-                            show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, !settings.passwords_off, &url);
+                            show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url);
                         }
                     }
                     Message::Latest(json) => {
@@ -363,7 +363,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     Message::Server(_) => {}
                     Message::OpenApp { key, name, url } => {
                         if browser::navigation(&url) == Nav::Allow && url.starts_with("http")
-                            && let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, !settings.passwords_off)
+                            && let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full))
                         {
                             panel.open_app(&window, &key, &name, &url);
                             place(&window, &webview, browser_panel.as_ref());
@@ -382,7 +382,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     }
                     Message::Agent(json) => match agent::parse(&json) {
                         Some(command) => {
-                            if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, !settings.passwords_off) {
+                            if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full)) {
                                 runner.command(command, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
                             }
                             place(&window, &webview, browser_panel.as_ref());
@@ -396,7 +396,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
             }
             Event::UserEvent(UserEvent::NewWindow(url)) => {
                 if follow(server.as_ref(), &webview, &url, !settings.links_outside) {
-                    show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, !settings.passwords_off, &url);
+                    show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url);
                 }
             }
             Event::UserEvent(UserEvent::Browser(event)) => match event {
@@ -418,7 +418,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                         place(&window, &webview, browser_panel.as_ref());
                     }
                 }
-                panel::Event::NewTab(url) => show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, !settings.passwords_off, &url),
+                panel::Event::NewTab(url) => show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url),
                 panel::Event::Outside(url) => open_outside(&url),
                 panel::Event::SignIn(tab, url) => {
                     let script = format!(
@@ -515,7 +515,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                 }
                 Action::ClearPasswords => {
                     // the panel's profile: made for it when the panel never opened
-                    let cleared = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, !settings.passwords_off).map(|p| p.clear_passwords());
+                    let cleared = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full)).map(|p| p.clear_passwords());
                     let (title, body) = match cleared {
                         Some(Ok(())) => ("Saved passwords cleared", "The Orbit browser forgot its saved passwords and form entries."),
                         _ => ("Cannot clear saved passwords", "Try again, or see the diagnostics log."),
@@ -525,6 +525,18 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                 Action::TogglePanel => {
                     if let Some(panel) = browser_panel.as_mut() {
                         panel.toggle();
+                        place(&window, &webview, browser_panel.as_ref());
+                    }
+                }
+                Action::FullPanel => {
+                    if let Some(panel) = browser_panel.as_mut() {
+                        let full = !(panel.open && panel.wide);
+                        if !panel.open {
+                            panel.toggle();
+                        }
+                        if panel.open {
+                            panel.set_full(full);
+                        }
                         place(&window, &webview, browser_panel.as_ref());
                     }
                 }
@@ -580,6 +592,13 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     }
                 }
             }
+        }
+        // the view mode the person chose last is kept for the next start
+        if let Some(mode) = browser_panel.as_ref().and_then(Panel::mode)
+            && settings.browser_full != Some(mode)
+        {
+            settings.browser_full = Some(mode);
+            settings.save();
         }
         let now: BrowserState = (browser_panel.as_ref().is_some_and(|p| p.open), runner.working().map(str::to_owned));
         if now != browser_state {
@@ -782,8 +801,8 @@ fn follow(server: Option<&ServerUrl>, webview: &WebView, url: &str, in_app: bool
 }
 
 /// Opens `url` in the Orbit browser panel (made the first time); the default browser when the panel cannot open.
-fn show_in_panel(panel: &mut Option<Panel>, window: &Window, webview: &WebView, sink: &panel::Sink, orbit_origin: &str, save_passwords: bool, url: &str) {
-    match ensure_panel(panel, window, sink, orbit_origin, save_passwords) {
+fn show_in_panel(panel: &mut Option<Panel>, window: &Window, webview: &WebView, sink: &panel::Sink, orbit_origin: &str, prefs: (bool, Option<bool>), url: &str) {
+    match ensure_panel(panel, window, sink, orbit_origin, prefs) {
         Some(panel) => panel.show(window, url),
         None => return open_outside(url),
     }
@@ -792,11 +811,12 @@ fn show_in_panel(panel: &mut Option<Panel>, window: &Window, webview: &WebView, 
 }
 
 /// The Orbit browser panel, made the first time; `None` when it cannot open.
-fn ensure_panel<'a>(panel: &'a mut Option<Panel>, window: &Window, sink: &panel::Sink, orbit_origin: &str, save_passwords: bool) -> Option<&'a mut Panel> {
+fn ensure_panel<'a>(panel: &'a mut Option<Panel>, window: &Window, sink: &panel::Sink, orbit_origin: &str, (save_passwords, mode): (bool, Option<bool>)) -> Option<&'a mut Panel> {
     if panel.is_none() {
         match Panel::new(window, sink.clone(), orbit_origin) {
             Ok(mut made) => {
                 made.set_save_passwords(save_passwords);
+                made.remember_mode(mode);
                 *panel = Some(made);
             }
             Err(e) => diagnostics::log(&format!("browser: cannot open the panel: {e}")),

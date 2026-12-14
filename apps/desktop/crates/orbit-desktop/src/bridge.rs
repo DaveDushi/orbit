@@ -58,6 +58,8 @@ pub enum Action {
     ClearPasswords,
     /// Hide or show the browser panel without stopping an agent (0.1.15; also Ctrl+Shift+B).
     TogglePanel,
+    /// Full screen or the side panel again (0.1.16; Ctrl+Shift+F on the Orbit page).
+    FullPanel,
     /// Install the update (Windows) or open its download.
     Update,
     /// Check for an update now, and say so when there is none.
@@ -174,6 +176,7 @@ pub fn parse(text: &str) -> Option<Message> {
             "savePasswords" => Action::SavePasswords(on),
             "clearPasswords" => Action::ClearPasswords,
             "togglePanel" => Action::TogglePanel,
+            "fullPanel" => Action::FullPanel,
             "update" => Action::Update,
             "check" => Action::Check,
             "server" => Action::ChangeServer,
@@ -311,6 +314,7 @@ mod tests {
         );
         assert_eq!(parse(r#"{"kind":"action","name":"savePasswords","on":false}"#), Some(Message::Action(Action::SavePasswords(false))));
         assert_eq!(parse(r#"{"kind":"action","name":"togglePanel"}"#), Some(Message::Action(Action::TogglePanel)));
+        assert_eq!(parse(r#"{"kind":"action","name":"fullPanel"}"#), Some(Message::Action(Action::FullPanel)));
         assert_eq!(parse(r#"{"kind":"action","name":"update"}"#), Some(Message::Action(Action::Update)));
         assert_eq!(parse(r#"{"kind":"action","name":"home"}"#), Some(Message::Action(Action::Home)));
         assert_eq!(parse(r#"{"kind":"action","name":"format-disk"}"#), None);

@@ -183,8 +183,7 @@ impl Runner {
         job.question = Some(question);
         job.since = Instant::now();
         // the question is in the panel's agent bar: the panel shows, also when the person hid it
-        env.panel.open = true;
-        env.panel.user_hidden = false;
+        env.panel.reveal();
         crate::shell::show_window(env.window);
         tick_later(&self.sink, job.id, Duration::from_secs(1));
         self.bar(env);

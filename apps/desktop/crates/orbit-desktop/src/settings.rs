@@ -21,6 +21,8 @@ pub struct Settings {
     pub agent_browser: bool,
     /// "Save passwords" off (0.1.15, Windows): the Orbit browser's own tabs save and fill passwords by default.
     pub passwords_off: bool,
+    /// The browser panel's last view mode (0.1.16): full screen (`true`) or the side panel; absent until chosen.
+    pub browser_full: Option<bool>,
 }
 
 /// The main window in physical pixels: the outer position and the inner size.
@@ -179,7 +181,7 @@ mod tests {
         assert!(!fresh.passwords_off, "the browser saves passwords by default, as a browser does");
         assert_eq!(fresh, Settings::default());
 
-        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, links_outside: true, agent_browser: true, passwords_off: true };
+        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, links_outside: true, agent_browser: true, passwords_off: true, browser_full: Some(true) };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
 

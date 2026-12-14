@@ -122,8 +122,11 @@ pub enum Toolbar {
     NewTab,
     /// A button of the agent bar: allow, deny, once, always, take, give, stop.
     Agent(String),
-    /// ⤢: the panel covers the window, or the right half again.
+    /// Ctrl+Shift+F: full screen, or the side panel again.
     Wide,
+    /// The view-mode buttons (0.1.16): full screen (the browser covers the window) or the side panel (the right half).
+    Full,
+    Side,
 }
 
 #[derive(Deserialize)]
@@ -140,6 +143,8 @@ enum Wire {
     NewTab {},
     Agent { answer: String },
     Wide {},
+    Full {},
+    Side {},
 }
 
 pub fn toolbar(text: &str) -> Option<Toolbar> {
@@ -157,6 +162,8 @@ pub fn toolbar(text: &str) -> Option<Toolbar> {
         Wire::Agent { answer } if ["allow", "deny", "once", "always", "take", "give", "stop"].contains(&answer.as_str()) => Toolbar::Agent(answer),
         Wire::Agent { .. } => return None,
         Wire::Wide {} => Toolbar::Wide,
+        Wire::Full {} => Toolbar::Full,
+        Wire::Side {} => Toolbar::Side,
     })
 }
 
@@ -326,6 +333,9 @@ mod tests {
         assert_eq!(toolbar(r#"{"kind":"agent","answer":"always"}"#), Some(Toolbar::Agent("always".into())));
         assert_eq!(toolbar(r#"{"kind":"agent","answer":"eval"}"#), None);
         assert_eq!(toolbar(r#"{"kind":"wide"}"#), Some(Toolbar::Wide));
+        assert_eq!(toolbar(r#"{"kind":"full"}"#), Some(Toolbar::Full));
+        assert_eq!(toolbar(r#"{"kind":"side"}"#), Some(Toolbar::Side));
+        assert_eq!(toolbar(r#"{"kind":"bottom"}"#), None, "no bottom panel");
         assert_eq!(toolbar(&format!(r#"{{"kind":"go","input":"{}"}}"#, "a".repeat(MAX_INPUT + 1))), None);
         for junk in ["", "{}", r#"{"kind":"eval","code":"x"}"#, r#"{"kind":"select","id":-1}"#, r#"{"kind":"select"}"#] {
             assert_eq!(toolbar(junk), None, "{junk}");

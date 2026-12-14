@@ -104,9 +104,17 @@ impl Panel {
             }
             _ => self.add_tab(window, url),
         }
+        self.reveal();
+        self.render(false);
+    }
+
+    /// Opens the panel in the person's last view mode (the side panel until they chose one); open already: as it is.
+    pub fn reveal(&mut self) {
+        if !self.open {
+            self.wide = self.wide_choice.unwrap_or(false);
+        }
         self.open = true;
         self.user_hidden = false;
-        self.render(false);
     }
 
     fn add_tab(&mut self, window: &Window, url: &str) {
@@ -265,10 +273,9 @@ impl Panel {
             }
             // the shell gives the agent bar's buttons to the agent's runner
             Toolbar::Agent(_) => {}
-            Toolbar::Wide => {
-                self.wide = !self.wide;
-                self.wide_choice = Some(self.wide);
-            }
+            Toolbar::Wide => self.set_full(!self.wide),
+            Toolbar::Full => self.set_full(true),
+            Toolbar::Side => self.set_full(false),
             Toolbar::NewTab => {
                 if !self.tabs.full() {
                     self.add_tab(window, "about:blank");
@@ -348,10 +355,28 @@ impl Panel {
             self.tabs.select(id);
             // hidden by the person: the agent goes on behind it
             if !self.user_hidden {
-                self.open = true;
+                self.reveal();
             }
             self.render(false);
         }
+    }
+
+    /// Full screen (the browser covers the window, Orbit behind it) or the side panel (the right half); remembered
+    /// (`mode`) for the next time the panel opens.
+    pub fn set_full(&mut self, full: bool) {
+        self.wide = full;
+        self.wide_choice = Some(full);
+        self.render(false);
+    }
+
+    /// The person's last view mode: `Some(true)` full screen, `Some(false)` side panel, `None` not chosen yet.
+    pub fn mode(&self) -> Option<bool> {
+        self.wide_choice
+    }
+
+    /// The view mode saved from an earlier run of the app.
+    pub fn remember_mode(&mut self, full: Option<bool>) {
+        self.wide_choice = full;
     }
 
     /// The toggle (a button of the Orbit page, Ctrl+Shift+B): hides the panel without stopping an agent, or shows it
@@ -361,8 +386,7 @@ impl Panel {
             self.open = false;
             self.user_hidden = true;
         } else if !self.views.is_empty() {
-            self.open = true;
-            self.user_hidden = false;
+            self.reveal();
             self.render(false);
         }
     }
