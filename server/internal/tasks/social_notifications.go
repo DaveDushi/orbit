@@ -28,7 +28,13 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"AND f.voice_duration_ms IS NOT NULL ORDER BY f.created_at LIMIT 1) AS chat_voice_duration_ms, " +
 	"(SELECT substr(vn.transcript, 1, 160) FROM chat_message_files f JOIN chat_voice_notes vn " +
 	"ON vn.source_blob_id = f.blob_id WHERE f.message_id = notifications.chat_message_id " +
-	"AND f.voice_duration_ms IS NOT NULL ORDER BY f.created_at LIMIT 1) AS chat_voice_transcript"
+	"AND f.voice_duration_ms IS NOT NULL ORDER BY f.created_at LIMIT 1) AS chat_voice_transcript, " +
+	// Fork: the request of an improvement_status item, its status and note.
+	"improvement_request_id, " +
+	"(SELECT r.status FROM improvement_requests r WHERE r.id = notifications.improvement_request_id) " +
+	"AS improvement_status, " +
+	"(SELECT r.status_note FROM improvement_requests r WHERE r.id = notifications.improvement_request_id) " +
+	"AS improvement_note"
 
 // reachableDMSQL is the SQL condition that a DM conversation `c` stays readable while no guest in it lost every
 // shared non-DM conversation with the other member.
@@ -56,6 +62,24 @@ func (s *Store) Notifications(ctx context.Context, workspaceID, actorID id.ID, u
 // ask).
 func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.ID, unreadOnly, chatMessages, mail bool,
 	cursorText *string, limit int) (Page[NotificationRecord], error) {
+	return s.NotificationsOf(ctx, workspaceID, actorID, unreadOnly,
+		NotificationKinds{ChatMessages: chatMessages, Mail: mail}, cursorText, limit)
+}
+
+// NotificationKinds are the fork's kinds that only clients that show them ask for.
+type NotificationKinds struct {
+	// chat_message: direct messages and replies in followed threads.
+	ChatMessages bool
+	// mail_received: new mail.
+	Mail bool
+	// improvement_status: a status change of the user's own "Suggest a change" request.
+	Improvements bool
+}
+
+// NotificationsOf is Notifications with the opt-in kinds of include.
+func (s *Store) NotificationsOf(ctx context.Context, workspaceID, actorID id.ID, unreadOnly bool,
+	include NotificationKinds, cursorText *string, limit int) (Page[NotificationRecord], error) {
+	chatMessages, mail := include.ChatMessages, include.Mail
 	actor, err := access.Require(ctx, s.db.Pool(), workspaceID, actorID)
 	if err != nil {
 		return Page[NotificationRecord]{}, err
@@ -67,6 +91,9 @@ func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.I
 	}
 	if mail {
 		fingerprint += ":mail"
+	}
+	if include.Improvements {
+		fingerprint += ":improvements"
 	}
 	createdAt, lastID, after, err := cursorI64Pair(cursorText, fingerprint)
 	if err != nil {
@@ -100,6 +127,9 @@ func (s *Store) NotificationsWith(ctx context.Context, workspaceID, actorID id.I
 	}
 	if !mail {
 		query.Push(" AND kind <> 'mail_received'")
+	}
+	if !include.Improvements {
+		query.Push(" AND kind <> 'improvement_status'")
 	}
 	if after {
 		query.Push(" AND (created_at < ").PushBind(createdAt).
@@ -179,12 +209,13 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		createdAt                                           int64
 		voiceDuration                                       *int64
 		voiceTranscript                                     *string
+		improvementRequest, improvementStatus               *string
 	)
 	if err := scan(&idText, &workspaceText, &recipientText, &actorText, &n.Kind, &task, &comment, &page, &thread,
 		&pageComment, &n.PageBlockID, &chat, &msg, &n.ImportSource, &importID, &n.ImportStatus, &n.GithubRepository,
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
 		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot, &mailThread, &voiceDuration,
-		&voiceTranscript); err != nil {
+		&voiceTranscript, &improvementRequest, &improvementStatus, &n.ImprovementNote); err != nil {
 		return NotificationRecord{}, err
 	}
 	var err error
@@ -202,7 +233,7 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 	}{{task, &n.TaskID}, {comment, &n.CommentID}, {page, &n.PageID}, {thread, &n.PageThreadID},
 		{pageComment, &n.PageCommentID}, {chat, &n.ChatConversationID}, {msg, &n.ChatMessageID},
 		{importID, &n.ImportID}, {report, &n.ChatReportID}, {actorText, &n.ActorUserID},
-		{threadRoot, &n.ChatThreadRootID}, {mailThread, &n.MailThreadID}} {
+		{threadRoot, &n.ChatThreadRootID}, {mailThread, &n.MailThreadID}, {improvementRequest, &n.ImprovementRequestID}} {
 		if *field.dst, err = socialOptionalID(field.text); err != nil {
 			return NotificationRecord{}, err
 		}
@@ -212,5 +243,6 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 	if voiceDuration != nil {
 		n.ChatVoice = &ChatVoiceSummary{DurationMs: *voiceDuration, Transcript: voiceTranscript}
 	}
+	n.ImprovementStatus = improvementStatus
 	return n, nil
 }

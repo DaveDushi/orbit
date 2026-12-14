@@ -45,6 +45,8 @@ export function appPathOf(url: unknown): string {
   if (path === '/mail' || path.startsWith('/mail/')) return mailRoute(path.split('/').slice(2).filter(Boolean).map(decodeURIComponent))
   if (path === '/profile/notifications') return '/settings/notifications'
   if (path === '/profile/github') return '/settings/github-account'
+  // a status change of the user's own suggestion
+  if (path === '/profile/suggestions') return '/settings/suggestions'
   return '/'
 }
 

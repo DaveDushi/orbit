@@ -1,11 +1,12 @@
-// Package improvements is the fork's "Suggest a change" (apps/server/src/improvements.rs): installation admins
-// send change requests from the app, and an agent outside Orbit (on the same host) reads them with
-// `orbit improvements list` and reports back with `orbit improvements update` (docs/improvements.md). Orbit only
-// stores the requests: it never runs anything from them. The text is untrusted input; clients show it as plain
-// text.
+// Package improvements is the fork's "Suggest a change": people send change requests (a bug or an idea, with an
+// optional screenshot) from the app, and an agent outside Orbit (on the same host) reads them with
+// `orbit improvements list` and reports back with `orbit improvements update` (docs/improvements.md). A member's
+// request waits for an installation admin (pending_approval); the agent sees only approved requests and those of
+// admins. Each change of the status, note or link tells the author (an inbox item and a push). Orbit only stores
+// the requests: it never runs anything from them. The text is untrusted input; clients show it as plain text.
 //
-// The routes are for installation admins only and only while the switch in Admin → General is on (the list and the
-// switch also work while it is off). Like the agent routes, they are not in the OpenAPI contract.
+// Sending needs the switch in Admin → General (the admin list and the switch also work while it is off). Like the
+// agent routes, the routes are not in the OpenAPI contract.
 package improvements
 
 import (
@@ -18,7 +19,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/audit"
+	"github.com/coollabsio/orbit/server/internal/identity"
+	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/files"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
@@ -33,27 +37,56 @@ const (
 	WithdrawnNote = "Withdrawn"
 	// cliRequestID is the audit log's request id for changes made with the CLI.
 	cliRequestID = "operator-cli"
+	// MaxScreenshotBytes is the largest screenshot: a PNG, JPEG or WebP (never SVG).
+	MaxScreenshotBytes = 5 * 1024 * 1024
+	// MaxMemberRequestsPerDay is how many requests a member (not an installation admin) may send in 24 hours, also
+	// counting withdrawn ones, so the store cannot be filled with screenshots.
+	MaxMemberRequestsPerDay = 20
+	dayMillis               = 24 * 60 * 60 * 1000
+	// agentActor stands for the agent (the CLI has no Orbit user) in the author's inbox item.
+	agentActor = "Orbit"
 )
 
-// Status is where a request is. The agent sets every status but new; an admin can only withdraw a new request (it
-// becomes declined).
+// Status is where a request is. A member's request starts as pending_approval, an admin's as new. An admin approves
+// (new) or declines a pending request; the agent sets every other status; an author or an admin can withdraw a
+// request the agent has not picked up (it becomes declined, "Withdrawn").
 type Status string
 
 const (
-	StatusNew      Status = "new"
-	StatusBuilding Status = "building"
-	StatusReview   Status = "review"
-	StatusLive     Status = "live"
-	StatusDeclined Status = "declined"
+	StatusPendingApproval Status = "pending_approval"
+	StatusNew             Status = "new"
+	StatusBuilding        Status = "building"
+	StatusReview          Status = "review"
+	StatusLive            Status = "live"
+	StatusDeclined        Status = "declined"
 )
 
-// ParseStatus is one of the five statuses of the column's CHECK.
+// ParseStatus is one of the five statuses the agent may set (never pending_approval).
 func ParseStatus(value string) (Status, bool) {
 	switch status := Status(value); status {
 	case StatusNew, StatusBuilding, StatusReview, StatusLive, StatusDeclined:
 		return status, true
 	}
 	return "", false
+}
+
+// Category is what kind of change the author asks for.
+type Category string
+
+const (
+	CategoryBug  Category = "bug"
+	CategoryIdea Category = "idea"
+)
+
+// ParseCategory: bug or idea; empty is idea (clients built before the category).
+func ParseCategory(value string) (Category, error) {
+	switch Category(value) {
+	case CategoryBug:
+		return CategoryBug, nil
+	case CategoryIdea, "":
+		return CategoryIdea, nil
+	}
+	return "", &InvalidError{"The category must be bug or idea."}
 }
 
 // RequestContext is what the app knew when the request was sent.
@@ -72,11 +105,21 @@ type Author struct {
 	Email string `json:"email"`
 }
 
+// Screenshot is a request's image. The app reads it from URL (the author or an installation admin); the agent
+// saves it with `orbit improvements screenshot <id> --output <file>`.
+type Screenshot struct {
+	URL         string `json:"url"`
+	ContentType string `json:"content_type"`
+	Bytes       int64  `json:"bytes"`
+	blobKey     string
+}
+
 // Request is one request, as the API and `orbit improvements list --json` show it. Keep this shape stable: scripts
 // read it.
 type Request struct {
-	ID     string `json:"id"`
-	Status Status `json:"status"`
+	ID       string   `json:"id"`
+	Status   Status   `json:"status"`
+	Category Category `json:"category"`
 	// Untrusted user input.
 	Text    string         `json:"text"`
 	Context RequestContext `json:"context"`
@@ -87,6 +130,12 @@ type Request struct {
 	Link      *string          `json:"link"`
 	CreatedAt timestamp.Millis `json:"created_at"`
 	UpdatedAt timestamp.Millis `json:"updated_at"`
+	// Nil without a screenshot.
+	Screenshot *Screenshot `json:"screenshot"`
+	// The workspace the author sent it from (their inbox item goes there); nil when unknown.
+	workspaceID *string
+	// The agent may see it: an admin's request, or a member's that an admin approved.
+	forAgent bool
 }
 
 // withdrawn: withdrawn by an admin in the app, not declined by the agent.
@@ -97,7 +146,11 @@ func (r Request) withdrawn() bool {
 var (
 	ErrNotFound  = errors.New("no request with this id")
 	ErrNotNew    = errors.New("only a new request can be withdrawn")
-	ErrWithdrawn = errors.New("an admin withdrew this request: it cannot change any more")
+	ErrWithdrawn = errors.New("this request was withdrawn: it cannot change any more")
+	// ErrNotPending: only a request that waits for approval can be approved or declined.
+	ErrNotPending = errors.New("this request does not wait for approval")
+	// ErrTooManyRequests: the member sent MaxMemberRequestsPerDay requests in the last 24 hours.
+	ErrTooManyRequests = errors.New("too many requests in 24 hours")
 )
 
 // InvalidError is a text, note, link or context that is not valid; the message is for the user.
@@ -206,25 +259,44 @@ const selectRequests = "SELECT improvement_requests.id, improvement_requests.sta
 	"improvement_requests.context_path, improvement_requests.context_viewport, " +
 	"improvement_requests.context_revision, improvement_requests.status_note, improvement_requests.link, " +
 	"improvement_requests.created_at, improvement_requests.updated_at, users.id AS author_id, " +
-	"users.display_name AS author_name, users.email AS author_email " +
-	"FROM improvement_requests JOIN users ON users.id = improvement_requests.author_id "
+	"users.display_name AS author_name, users.email AS author_email, improvement_requests.category, " +
+	"improvement_requests.workspace_id, " +
+	"CASE WHEN improvement_requests.needs_approval = 0 OR improvement_requests.approved_at IS NOT NULL " +
+	"THEN 1 ELSE 0 END AS for_agent, " +
+	"improvement_screenshots.mime_type, improvement_screenshots.byte_size, attachment_blobs.storage_key " +
+	"FROM improvement_requests JOIN users ON users.id = improvement_requests.author_id " +
+	"LEFT JOIN improvement_screenshots ON improvement_screenshots.request_id = improvement_requests.id " +
+	"LEFT JOIN attachment_blobs ON attachment_blobs.id = improvement_screenshots.blob_id "
+
+// forAgentSQL: the requests the agent sees (an admin's, or a member's that an admin approved).
+const forAgentSQL = "(improvement_requests.needs_approval = 0 OR improvement_requests.approved_at IS NOT NULL)"
 
 func scanRequest(scan func(...any) error) (Request, error) {
 	var (
 		r                    Request
-		status               string
+		status, category     string
 		createdAt, updatedAt int64
+		forAgent             int64
+		mimeType, blobKey    *string
+		byteSize             *int64
 	)
 	if err := scan(&r.ID, &status, &r.Text, &r.Context.Path, &r.Context.Viewport, &r.Context.Revision, &r.Note,
-		&r.Link, &createdAt, &updatedAt, &r.Author.ID, &r.Author.Name, &r.Author.Email); err != nil {
+		&r.Link, &createdAt, &updatedAt, &r.Author.ID, &r.Author.Name, &r.Author.Email, &category, &r.workspaceID,
+		&forAgent, &mimeType, &byteSize, &blobKey); err != nil {
 		return Request{}, err
 	}
-	// The CHECK of the column allows only these.
-	parsed, ok := ParseStatus(status)
-	if !ok {
+	// The CHECKs of the columns allow only these.
+	parsed := Status(status)
+	if _, ok := ParseStatus(status); !ok && parsed != StatusPendingApproval {
 		parsed = StatusNew
 	}
 	r.Status, r.CreatedAt, r.UpdatedAt = parsed, timestamp.Millis(createdAt), timestamp.Millis(updatedAt)
+	r.Category, _ = ParseCategory(category)
+	r.forAgent = forAgent == 1
+	if mimeType != nil && byteSize != nil && blobKey != nil {
+		r.Screenshot = &Screenshot{URL: "/api/v1/improvements/" + r.ID + "/screenshot", ContentType: *mimeType,
+			Bytes: *byteSize, blobKey: *blobKey}
+	}
 	return r, nil
 }
 
@@ -258,15 +330,30 @@ func SetEnabled(ctx context.Context, database *db.Database, actorID id.ID, enabl
 	return tx.Commit()
 }
 
-// List is every request, newest first; only those with status when it is set.
-func List(ctx context.Context, database *db.Database, status *Status) ([]Request, error) {
-	query, args := selectRequests, []any{}
-	if status != nil {
-		query += "WHERE improvement_requests.status = $1 "
-		args = append(args, string(*status))
+// Filter picks requests for List.
+type Filter struct {
+	// Only those with this status.
+	Status *Status
+	// Only the requests the agent sees (`orbit improvements list`).
+	ForAgent bool
+	// Only this author's requests (My suggestions).
+	Author *id.ID
+}
+
+// List is the requests of the filter, newest first.
+func List(ctx context.Context, database *db.Database, filter Filter) ([]Request, error) {
+	query := db.NewSqlBuilder(selectRequests + "WHERE 1 = 1")
+	if filter.Status != nil {
+		query.Push(" AND improvement_requests.status = ").PushBind(string(*filter.Status))
 	}
-	rows, err := database.Pool().QueryContext(ctx, query+
-		"ORDER BY improvement_requests.created_at DESC, improvement_requests.id DESC", args...)
+	if filter.ForAgent {
+		query.Push(" AND " + forAgentSQL)
+	}
+	if filter.Author != nil {
+		query.Push(" AND improvement_requests.author_id = ").PushBind(filter.Author.String())
+	}
+	query.Push(" ORDER BY improvement_requests.created_at DESC, improvement_requests.id DESC")
+	rows, err := database.Pool().QueryContext(ctx, query.SQL(), query.Args()...)
 	if err != nil {
 		return nil, err
 	}
@@ -302,26 +389,118 @@ func optionalID(text string) *id.ID {
 	return &parsed
 }
 
-// Create stores a new request of authorID. The text and context must be checked already.
-func Create(ctx context.Context, database *db.Database, authorID id.ID, text string, context RequestContext,
+// NewRequest is a checked request to store.
+type NewRequest struct {
+	Author   id.ID
+	Text     string
+	Context  RequestContext
+	Category Category
+	// The workspace the author sent it from, when they are a member of it.
+	WorkspaceID *id.ID
+	// A member's request: it waits for an installation admin.
+	NeedsApproval bool
+}
+
+// PreparedScreenshot is a screenshot whose blob is in the store already (PrepareScreenshot); Create references it.
+type PreparedScreenshot struct {
+	finalization *files.UploadFinalization
+	prepared     *files.PreparedBlob
+	mimeType     string
+	size         int64
+}
+
+// CheckedScreenshot is the image's type: PNG, JPEG or WebP by its first bytes, at most MaxScreenshotBytes. SVG and
+// every other type are refused.
+func CheckedScreenshot(image []byte) (string, error) {
+	if len(image) == 0 {
+		return "", &InvalidError{"The screenshot is empty."}
+	}
+	if len(image) > MaxScreenshotBytes {
+		return "", &InvalidError{"A screenshot may have at most 5 MB."}
+	}
+	mimeType := identity.AvatarMimeType(image)
+	if mimeType == "" {
+		return "", &InvalidError{"A screenshot must be a PNG, JPEG or WebP image."}
+	}
+	return mimeType, nil
+}
+
+// PrepareScreenshot writes a checked image to the file store (before the write transaction: the store can be
+// slow). Close it after Create; an unused one is reclaimed by reconcile.
+func PrepareScreenshot(ctx context.Context, uploads *files.UploadService, authorID id.ID, mimeType string,
+	image []byte) (*PreparedScreenshot, error) {
+	finalization, err := uploads.BeginFinalization(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Grouped under the author, like a profile picture: no workspace's storage quota.
+	prepared, err := finalization.PrepareUnmeteredBytes(ctx, authorID, image)
+	if err != nil {
+		finalization.Close()
+		return nil, err
+	}
+	return &PreparedScreenshot{finalization: finalization, prepared: prepared, mimeType: mimeType,
+		size: int64(len(image))}, nil
+}
+
+// Close releases the store's operation lock.
+func (p *PreparedScreenshot) Close() {
+	if p != nil {
+		p.finalization.Close()
+	}
+}
+
+// Create stores a new request; screenshot may be nil. The text and context must be checked already.
+func Create(ctx context.Context, database *db.Database, request NewRequest, screenshot *PreparedScreenshot,
 	requestID string) (Request, error) {
 	now := timestamp.Now()
 	newID := id.New()
 	tx, err := database.ImmediateTransaction(ctx)
 	if err != nil {
+		if screenshot != nil {
+			screenshot.finalization.Abandon(ctx, screenshot.prepared)
+		}
 		return Request{}, err
 	}
 	defer tx.Rollback()
+	status := StatusNew
+	if request.NeedsApproval {
+		status = StatusPendingApproval
+		var recent int64
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM improvement_requests WHERE author_id = $1 "+
+			"AND created_at > $2", request.Author, int64(now)-dayMillis).Scan(&recent); err != nil {
+			return Request{}, err
+		}
+		if recent >= MaxMemberRequestsPerDay {
+			if screenshot != nil {
+				screenshot.finalization.Abandon(ctx, screenshot.prepared)
+			}
+			return Request{}, ErrTooManyRequests
+		}
+	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO improvement_requests (id, author_id, body, context_path, "+
-		"context_viewport, context_revision, status, created_at, updated_at) "+
-		"VALUES ($1, $2, $3, $4, $5, $6, 'new', $7, $7)",
-		newID, authorID, text, context.Path, context.Viewport, context.Revision, now); err != nil {
+		"context_viewport, context_revision, status, created_at, updated_at, category, workspace_id, needs_approval) "+
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11)",
+		newID, request.Author, request.Text, request.Context.Path, request.Context.Viewport, request.Context.Revision,
+		string(status), now, string(request.Category), request.WorkspaceID, db.Flag(request.NeedsApproval)); err != nil {
 		return Request{}, err
 	}
+	if screenshot != nil {
+		blob, err := screenshot.finalization.FinalizeBytesInTransaction(ctx, tx, screenshot.prepared)
+		if err != nil {
+			return Request{}, err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO improvement_screenshots (request_id, mime_type, blob_id, "+
+			"byte_size, created_at) VALUES ($1, $2, $3, $4, $5)", newID, screenshot.mimeType, blob.ID,
+			screenshot.size, now); err != nil {
+			return Request{}, err
+		}
+	}
 	// Never the text: it is untrusted and can be long.
-	if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: &authorID, Action: "improvement.created",
+	if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: &request.Author, Action: "improvement.created",
 		Outcome: audit.Success, ResourceType: "improvement_request", ResourceID: &newID, RequestID: requestID,
-		Metadata: map[string]any{}, Now: now}); err != nil {
+		Metadata: map[string]any{"category": request.Category, "status": status, "screenshot": screenshot != nil},
+		Now:      now}); err != nil {
 		return Request{}, err
 	}
 	created, err := find(ctx, tx, newID.String())
@@ -334,10 +513,17 @@ func Create(ctx context.Context, database *db.Database, authorID id.ID, text str
 	return *created, tx.Commit()
 }
 
-// Update sets the status (the agent, through the CLI). note and link, when given, replace the stored ones (an empty
-// value clears them); when not given they stay.
-func Update(ctx context.Context, database *db.Database, actorID *id.ID, requestID string, status Status,
-	note, link **string, auditRequestID string) (Request, error) {
+// change is one status change of a request, done in its own write transaction. apply checks the current request
+// and sets the new values; the author is told when the status, note or link changed and they did not do it.
+type change struct {
+	action  string
+	actorID *id.ID
+	apply   func(current Request) (Status, *string, *string, error)
+	// approve sets approved_at.
+	approve bool
+}
+
+func (c change) run(ctx context.Context, database *db.Database, requestID, auditRequestID string) (Request, error) {
 	now := timestamp.Now()
 	tx, err := database.ImmediateTransaction(ctx)
 	if err != nil {
@@ -351,72 +537,166 @@ func Update(ctx context.Context, database *db.Database, actorID *id.ID, requestI
 	if current == nil {
 		return Request{}, ErrNotFound
 	}
-	// An agent working from an older list must not bring back what an admin took back.
-	if current.withdrawn() {
-		return Request{}, ErrWithdrawn
-	}
-	newNote, newLink := current.Note, current.Link
-	if note != nil {
-		newNote = *note
-	}
-	if link != nil {
-		newLink = *link
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE improvement_requests SET status = $1, status_note = $2, link = $3, "+
-		"updated_at = $4 WHERE id = $5", string(status), newNote, newLink, now, requestID); err != nil {
+	status, note, link, err := c.apply(*current)
+	if err != nil {
 		return Request{}, err
 	}
-	if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: actorID, Action: "improvement.status_changed",
+	update := "UPDATE improvement_requests SET status = $1, status_note = $2, link = $3, updated_at = $4"
+	if c.approve {
+		update += ", approved_at = $4"
+	}
+	// The status it was read with: a parallel change makes this one a no-op (checked below).
+	if _, err := tx.ExecContext(ctx, update+" WHERE id = $5 AND status = $6", string(status), note, link, now,
+		requestID, string(current.Status)); err != nil {
+		return Request{}, err
+	}
+	if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: c.actorID, Action: c.action,
 		Outcome: audit.Success, ResourceType: "improvement_request", ResourceID: optionalID(requestID),
 		RequestID: auditRequestID, Metadata: map[string]any{"from": current.Status, "to": status}, Now: now}); err != nil {
 		return Request{}, err
 	}
+	changed := status != current.Status || !sameText(note, current.Note) || !sameText(link, current.Link)
+	var notified *id.ID
+	if changed && (c.actorID == nil || c.actorID.String() != current.Author.ID) {
+		if notified, err = notifyAuthor(ctx, tx, *current, c.actorID, now); err != nil {
+			return Request{}, err
+		}
+	}
 	updated, err := find(ctx, tx, requestID)
 	if err != nil {
 		return Request{}, err
 	}
-	if updated == nil {
+	if updated == nil || updated.Status != status {
 		return Request{}, ErrNotFound
 	}
-	return *updated, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return Request{}, err
+	}
+	if notified != nil {
+		if author, err := id.Parse(current.Author.ID); err == nil {
+			live.Of(database).Signal(*notified, live.Users(author), "inbox", map[string]any{"type": "changed"})
+		}
+	}
+	return *updated, nil
 }
 
-// Withdraw: an admin takes back a request the agent has not picked up: it becomes declined, "Withdrawn".
-func Withdraw(ctx context.Context, database *db.Database, actorID id.ID, requestID, auditRequestID string) (Request,
+func sameText(a, b *string) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+// notifyAuthor writes the author's inbox item of the request: one item for each request, moved up, unread and
+// pushed again by each change (the push reads the status and note then). It goes to the workspace the request was
+// sent from while the author is a member of it, else to their oldest workspace; none when they have none. It
+// returns the workspace.
+func notifyAuthor(ctx context.Context, tx *sql.Tx, request Request, actorID *id.ID, now timestamp.Millis) (*id.ID,
 	error) {
-	now := timestamp.Now()
-	tx, err := database.ImmediateTransaction(ctx)
+	var workspace string
+	err := tx.QueryRowContext(ctx, "SELECT m.workspace_id FROM memberships m "+
+		"JOIN workspaces w ON w.id = m.workspace_id AND w.deleted_at IS NULL WHERE m.user_id = $1 "+
+		"ORDER BY CASE WHEN m.workspace_id = $2 THEN 0 ELSE 1 END, m.created_at, m.workspace_id LIMIT 1",
+		request.Author.ID, request.workspaceID).Scan(&workspace)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		return Request{}, err
+		return nil, err
 	}
-	defer tx.Rollback()
-	current, err := find(ctx, tx, requestID)
+	workspaceID, err := id.Parse(workspace)
 	if err != nil {
-		return Request{}, err
+		return nil, err
 	}
-	if current == nil {
-		return Request{}, ErrNotFound
+	var actorUser, actorLogin *string
+	if actorID != nil {
+		text := actorID.String()
+		actorUser = &text
+	} else {
+		login := agentActor
+		actorLogin = &login
 	}
-	if current.Status != StatusNew {
-		return Request{}, ErrNotNew
+	if _, err := tx.ExecContext(ctx, "INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, "+
+		"actor_github_login, kind, improvement_request_id, dedupe_key, created_at) "+
+		"VALUES ($1, $2, $3, $4, $5, 'improvement_status', $6, $7, $8) "+
+		"ON CONFLICT (dedupe_key) DO UPDATE SET actor_user_id = excluded.actor_user_id, "+
+		"actor_github_login = excluded.actor_github_login, created_at = excluded.created_at, read_at = NULL, "+
+		"pushed_at = NULL",
+		id.New(), workspaceID, request.Author.ID, actorUser, actorLogin, request.ID,
+		"improvement_status:"+request.ID, now); err != nil {
+		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE improvement_requests SET status = 'declined', status_note = $1, "+
-		"updated_at = $2 WHERE id = $3 AND status = 'new'", WithdrawnNote, now, requestID); err != nil {
-		return Request{}, err
-	}
-	if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: &actorID, Action: "improvement.withdrawn",
-		Outcome: audit.Success, ResourceType: "improvement_request", ResourceID: optionalID(requestID),
-		RequestID: auditRequestID, Metadata: map[string]any{}, Now: now}); err != nil {
-		return Request{}, err
-	}
-	updated, err := find(ctx, tx, requestID)
-	if err != nil {
-		return Request{}, err
-	}
-	if updated == nil {
-		return Request{}, ErrNotFound
-	}
-	return *updated, tx.Commit()
+	return &workspaceID, nil
+}
+
+// Update sets the status (the agent, through the CLI). note and link, when given, replace the stored ones (an empty
+// value clears them); when not given they stay. A request that waits for approval, or that an admin declined
+// before approval, is not the agent's: it answers like an unknown one.
+func Update(ctx context.Context, database *db.Database, actorID *id.ID, requestID string, status Status,
+	note, link **string, auditRequestID string) (Request, error) {
+	return change{action: "improvement.status_changed", actorID: actorID,
+		apply: func(current Request) (Status, *string, *string, error) {
+			if !current.forAgent {
+				return "", nil, nil, ErrNotFound
+			}
+			// An agent working from an older list must not bring back what an admin took back.
+			if current.withdrawn() {
+				return "", nil, nil, ErrWithdrawn
+			}
+			newNote, newLink := current.Note, current.Link
+			if note != nil {
+				newNote = *note
+			}
+			if link != nil {
+				newLink = *link
+			}
+			return status, newNote, newLink, nil
+		}}.run(ctx, database, requestID, auditRequestID)
+}
+
+// Approve: an installation admin lets a member's request through to the agent (pending_approval → new).
+func Approve(ctx context.Context, database *db.Database, actorID id.ID, requestID, auditRequestID string) (Request,
+	error) {
+	return change{action: "improvement.approved", actorID: &actorID, approve: true,
+		apply: func(current Request) (Status, *string, *string, error) {
+			if current.Status != StatusPendingApproval {
+				return "", nil, nil, ErrNotPending
+			}
+			return StatusNew, current.Note, current.Link, nil
+		}}.run(ctx, database, requestID, auditRequestID)
+}
+
+// Decline: an installation admin refuses a member's request (pending_approval → declined), with an optional note
+// for the author. The agent never sees it.
+func Decline(ctx context.Context, database *db.Database, actorID id.ID, requestID string, note *string,
+	auditRequestID string) (Request, error) {
+	return change{action: "improvement.declined", actorID: &actorID,
+		apply: func(current Request) (Status, *string, *string, error) {
+			if current.Status != StatusPendingApproval {
+				return "", nil, nil, ErrNotPending
+			}
+			return StatusDeclined, note, current.Link, nil
+		}}.run(ctx, database, requestID, auditRequestID)
+}
+
+// Withdraw takes back a request the agent has not picked up: it becomes declined, "Withdrawn". The author may
+// withdraw their own pending or new request; an installation admin (admin) any new one.
+func Withdraw(ctx context.Context, database *db.Database, actorID id.ID, admin bool, requestID,
+	auditRequestID string) (Request, error) {
+	note := WithdrawnNote
+	return change{action: "improvement.withdrawn", actorID: &actorID,
+		apply: func(current Request) (Status, *string, *string, error) {
+			own := current.Author.ID == actorID.String()
+			if !own && !admin {
+				return "", nil, nil, ErrNotFound
+			}
+			if current.Status != StatusNew && !(own && current.Status == StatusPendingApproval) {
+				return "", nil, nil, ErrNotNew
+			}
+			return StatusDeclined, &note, current.Link, nil
+		}}.run(ctx, database, requestID, auditRequestID)
+}
+
+// Find is one request; nil when there is none.
+func Find(ctx context.Context, database *db.Database, requestID string) (*Request, error) {
+	return find(ctx, database.Pool(), requestID)
 }
 
 // summary is one line of `orbit improvements list`.
@@ -429,5 +709,10 @@ func summary(r Request) string {
 	if len(start) < len(r.Text) {
 		start += "…"
 	}
-	return fmt.Sprintf("%s  %-8s  %s  %s", r.ID, string(r.Status), r.Author.Email, start)
+	screenshot := ""
+	if r.Screenshot != nil {
+		screenshot = "  [screenshot]"
+	}
+	return fmt.Sprintf("%s  %-8s  %-4s  %s  %s%s", r.ID, string(r.Status), string(r.Category), r.Author.Email, start,
+		screenshot)
 }

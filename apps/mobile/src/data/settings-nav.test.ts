@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Permission } from '@orbit/api/generated/types.gen'
 
-import { ADMIN_NAV, allowedNav, settingsSections, WORKSPACE_NAV } from './settings-nav'
+import { ACCOUNT_NAV, ADMIN_NAV, allowedNav, settingsSections, WORKSPACE_NAV } from './settings-nav'
 
 // the server's `Policy::can` (crates/orbit/src/policy.rs), for the permissions these links use
 const ADMIN: Permission[] = ['workspace.update', 'members.manage', 'api_tokens.manage', 'integrations.manage', 'chat.manage', 'apps.manage', 'workspace.export']
@@ -33,6 +33,12 @@ describe('workspace settings links', () => {
   test('a guest sees only the Settings page itself', () => {
     expect(labels(allowedNav(WORKSPACE_NAV, [], { cloud: true, agent: true }, true))).toEqual(['General'])
   })
+})
+
+test('My suggestions shows only to people who may suggest a change', () => {
+  expect(labels(allowedNav(ACCOUNT_NAV, []))).not.toContain('My suggestions')
+  expect(labels(allowedNav(ACCOUNT_NAV, [], { suggestions: true }))).toContain('My suggestions')
+  expect(labels(allowedNav(ACCOUNT_NAV, [], { suggestions: true }, true))).not.toContain('My suggestions')
 })
 
 test('Feedback & fixes shows only while Suggest a change is on', () => {

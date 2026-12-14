@@ -8,7 +8,7 @@ import { sheetAction } from '../data/sheet-action'
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../data/legal'
 import { hasCustomStatus, PRESENCE_OPTIONS, withoutCustomStatus, withPresence } from '../data/status'
 import { useOwnStatus, useSetStatus } from '../hooks/account'
-import { useImprovementsEnabled } from '../hooks/improvements'
+import { useCanSuggest } from '../hooks/improvements'
 import { useOrbit } from '../orbit-context'
 import { errorMessage } from '../session-context'
 import { useTheme } from '../theme'
@@ -43,7 +43,7 @@ export function AccountMenu({
   const setStatus = useSetStatus()
   const [editing, setEditing] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
-  const canSuggest = useImprovementsEnabled()
+  const canSuggest = useCanSuggest()
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const custom = hasCustomStatus(status)
@@ -106,6 +106,7 @@ export function AccountMenu({
           <Row icon="user" label="Account settings" onPress={run(() => onNavigate('/settings/profile'))} />
           <Row icon="brush" label="Appearance" onPress={run(() => onNavigate('/settings/appearance'))} />
           {canSuggest ? <Row icon="lampOn" label="Suggest a change" onPress={run(() => setSuggesting(true))} /> : null}
+          {canSuggest ? <Row icon="clipboardText" label="My suggestions" onPress={run(() => onNavigate('/settings/suggestions'))} /> : null}
           <Separator />
           {PRIVACY_POLICY_URL ? <Row icon="shield" label="Privacy policy" onPress={run(() => void WebBrowser.openBrowserAsync(PRIVACY_POLICY_URL).catch(() => undefined))} /> : null}
           {TERMS_OF_SERVICE_URL ? <Row icon="docs" label="Terms of service" onPress={run(() => void WebBrowser.openBrowserAsync(TERMS_OF_SERVICE_URL).catch(() => undefined))} /> : null}

@@ -25,7 +25,7 @@ export function useNotifications(workspaceId: string, unread = false) {
         const { data } = await listNotifications({
           client: apiClient,
           path: { workspace_id: workspaceId },
-          query: { unread, chat_messages: true, mail: true, cursor, limit: 100 },
+          query: { unread, chat_messages: true, mail: true, improvements: true, cursor, limit: 100 },
           throwOnError: true,
         })
         return required(data, 'Notifications response was empty.')
@@ -45,7 +45,7 @@ export function useLatestNotifications(workspaceId: string, { unread = false, li
       const { data } = await listNotifications({
         client: apiClient,
         path: { workspace_id: workspaceId },
-        query: { unread, chat_messages: true, mail: true, limit },
+        query: { unread, chat_messages: true, mail: true, improvements: true, limit },
         throwOnError: true,
       })
       const page = required(data, 'Notifications response was empty.')
@@ -65,7 +65,7 @@ export function useHasUnreadNotifications(workspaceId: string, enabled = true) {
       const { data } = await listNotifications({
         client: apiClient,
         path: { workspace_id: workspaceId },
-        query: { unread: true, chat_messages: true, mail: true, limit: 1 },
+        query: { unread: true, chat_messages: true, mail: true, improvements: true, limit: 1 },
         throwOnError: true,
       })
       return required(data, 'Notifications response was empty.').items.length > 0
@@ -135,6 +135,7 @@ export function notificationTarget(notification: NotificationRecord): string | n
     return owner && repo && notification.github_pull_number ? pullPath({ owner, repo, number: notification.github_pull_number }) : null
   }
   if (notification.kind === 'chat_reported') return '/settings/reports'
+  if (notification.kind === 'improvement_status') return '/profile/suggestions'
   if (notification.kind === 'mail_received' && notification.mail_thread_id) return `/mail/t/${notification.mail_thread_id}`
   if ((notification.kind === 'chat_mentioned' || notification.kind === 'chat_message') && notification.chat_conversation_id) {
     const message = notification.chat_message_id ? `?m=${encodeURIComponent(notification.chat_message_id)}` : ''
@@ -157,7 +158,7 @@ export function notificationTarget(notification: NotificationRecord): string | n
 /** The second line of a notice: the actor and the body. A GitHub notice names who acted in its title, so it shows
  *  the body alone. */
 export function notificationLine(notification: NotificationRecord, body: string, actorName: string | undefined): string {
-  if (!actorName || notification.kind.startsWith('github_')) return body
+  if (!actorName || notification.kind.startsWith('github_') || notification.kind === 'improvement_status') return body
   return `${actorName} · ${body}`
 }
 
@@ -178,6 +179,8 @@ export function notificationActor(
   notification: NotificationRecord,
   members: readonly { id: string; name: string }[] | undefined,
 ): { id?: string; name: string } | undefined {
+  // the agent that builds suggestions has no Orbit user: "Orbit"
+  if (notification.kind === 'improvement_status' && notification.actor_github_login) return { name: notification.actor_github_login }
   if (notification.actor_github_login) return { name: externalActorName(notification.actor_github_login) }
   return members?.find((member) => member.id === notification.actor_user_id)
 }
@@ -207,6 +210,10 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
   if (notification.kind === 'mail_received') {
     return { title: `New email from ${notification.actor_github_login ?? 'someone'}`, body: 'Open Mail to read it.' }
   }
+  if (notification.kind === 'improvement_status') {
+    // the note is untrusted text; React shows it as plain text
+    return { title: `Your suggestion is ${improvementStatusWords(notification.improvement_status)}`, body: notification.improvement_note || 'Open My suggestions to see it.' }
+  }
   if (notification.kind === 'chat_reported') {
     return { title: `${actorName ?? 'Someone'} reported a chat message`, body: 'Open the reports to see the message.' }
   }
@@ -234,6 +241,26 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
     return { title: `${actorName ?? 'Someone'} changed the status of a task you follow`, body: 'Open the task to see its status.' }
   }
   return { title: 'You were assigned a task', body: 'A task was assigned to you.' }
+}
+
+/** How a notice names a suggestion's status ("Your suggestion is live"). */
+export function improvementStatusWords(status: string | null | undefined): string {
+  switch (status) {
+    case 'pending_approval':
+      return 'waiting for approval'
+    case 'new':
+      return 'approved'
+    case 'building':
+      return 'being built'
+    case 'review':
+      return 'in review'
+    case 'live':
+      return 'live'
+    case 'declined':
+      return 'declined'
+    default:
+      return 'updated'
+  }
 }
 
 /** "🎤 Voice note (0:42)", and the start of the transcript when it is ready. */

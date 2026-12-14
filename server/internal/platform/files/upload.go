@@ -47,13 +47,14 @@ const BlobReferenceCount = "SELECT (SELECT COUNT(*) FROM attachment_references W
 	"+ (SELECT COUNT(*) FROM chat_voice_notes WHERE blob_id = $2) " + // Fork: voice notes' M4A copies.
 	"+ (SELECT COUNT(*) FROM mail_receipts WHERE blob_id = $2) " +
 	"+ (SELECT COUNT(*) FROM mail_file_links WHERE blob_id = $2) " +
-	"+ (SELECT COUNT(*) FROM mail_draft_files WHERE blob_id = $2)"
+	"+ (SELECT COUNT(*) FROM mail_draft_files WHERE blob_id = $2) " +
+	"+ (SELECT COUNT(*) FROM improvement_screenshots WHERE blob_id = $2)" // Fork: Suggest a change.
 
 // blobReferenceTables is every table that references blobs by `blob_id`.
 var blobReferenceTables = [...]string{
 	"attachment_references", "page_files", "chat_message_files", "user_avatars", "project_icons",
 	"custom_emoji", "custom_stickers", "mail_receipts", "mail_file_links", "mail_draft_files",
-	"page_file_versions", "workspace_logos", "file_preview_outputs", "chat_voice_notes", // Fork.
+	"page_file_versions", "workspace_logos", "file_preview_outputs", "chat_voice_notes", "improvement_screenshots", // Fork.
 }
 
 // InlineImageTypes are raster image types that are served inline; everything else downloads as an attachment.
@@ -731,6 +732,7 @@ func (s *UploadService) DeleteBlob(ctx context.Context, workspaceID, blobID id.I
 		"WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL "+
 		"AND NOT EXISTS (SELECT 1 FROM user_avatars WHERE blob_id = $3) "+
 		"AND NOT EXISTS (SELECT 1 FROM workspace_logos WHERE blob_id = $3) "+ // Fork.
+		"AND NOT EXISTS (SELECT 1 FROM improvement_screenshots WHERE blob_id = $3) "+ // Fork.
 		"AND NOT EXISTS (SELECT 1 FROM project_icons WHERE blob_id = $3) "+
 		"AND NOT EXISTS (SELECT 1 FROM custom_emoji WHERE blob_id = $3) "+
 		"AND NOT EXISTS (SELECT 1 FROM custom_stickers WHERE blob_id = $3)",
@@ -876,6 +878,11 @@ func (s *UploadService) ReplaceBlob(ctx context.Context, blobID, expectedKey str
 		if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET mime_type = $1 WHERE blob_id = $2", mediaType, blobID); err != nil {
 			return false, dbError(err)
 		}
+	}
+	// Fork: Suggest a change.
+	if _, err := tx.ExecContext(ctx, "UPDATE improvement_screenshots SET mime_type = $1, byte_size = $2 WHERE blob_id = $3",
+		mediaType, size, blobID); err != nil {
+		return false, dbError(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return false, dbError(err)

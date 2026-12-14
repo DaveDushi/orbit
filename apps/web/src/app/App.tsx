@@ -71,6 +71,7 @@ const AdminStoragePage = lazy(() => loadSettings().then((module) => ({ default: 
 const AdminSettingsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminSettingsPage })))
 const AdminUsersPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminUsersPage })))
 const FeedbackPage = lazy(() => loadSettings().then((module) => ({ default: module.FeedbackPage })))
+const MySuggestionsPage = lazy(() => loadSettings().then((module) => ({ default: module.MySuggestionsPage })))
 const GeneralPage = lazy(() => loadSettings().then((module) => ({ default: module.GeneralPage })))
 const GithubPage = lazy(() => loadSettings().then((module) => ({ default: module.GithubPage })))
 const EmojiPage = lazy(() => loadSettings().then((module) => ({ default: module.EmojiPage })))
@@ -216,6 +217,7 @@ export default function App() {
                   <Route path="github" element={<GithubAccountPage />} />
                   <Route path="sessions" element={<SessionsPage />} />
                   <Route path="blocked" element={<BlockedPeoplePage />} />
+                  <Route path="suggestions" element={<MySuggestionsPage />} />
                   <Route path="agentic" element={<AgenticAccount />} />
                   <Route path="shortcuts" element={<ShortcutsPage />} />
                   <Route path="storage" element={<StoragePage />} />

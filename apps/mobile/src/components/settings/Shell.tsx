@@ -7,7 +7,7 @@ import { ACCOUNT_NAV, ADMIN_NAV, allowedNav, type NavFlags, type SettingsNavItem
 import { useAgentStatus } from '../../hooks/agent'
 import { useSectionOpen } from '../../hooks/section-open'
 import { useAuthOptions } from '../../hooks/account'
-import { useImprovementsEnabled } from '../../hooks/improvements'
+import { useCanSuggest, useImprovementsEnabled } from '../../hooks/improvements'
 import { useOrbit } from '../../orbit-context'
 import { alpha, cssColors, setSchemePreference, useLayout, useTheme } from '../../theme'
 import { HelpTip, Icon, IconButton, type IconName, KeyboardView, LabelTip, PaneHeader, PickerSheet, SafeAreaView, Spinner, Text } from '../../ui'
@@ -21,7 +21,7 @@ export type { NavFlags, SettingsNavItem }
  * until the server says it is off, so Agentic shows while that answer loads or after it failed.
  */
 export function useNavFlags(): NavFlags {
-  return { agent: useAgentStatus().data?.enabled !== false, improvements: useImprovementsEnabled(), cloud: useAuthOptions().data?.billing_enabled ?? false }
+  return { agent: useAgentStatus().data?.enabled !== false, improvements: useImprovementsEnabled(), suggestions: useCanSuggest(), cloud: useAuthOptions().data?.billing_enabled ?? false }
 }
 
 /**

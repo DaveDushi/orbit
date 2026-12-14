@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Brush, ChevronDown, Logout as LogOut, MessageEdit, Monitor, User } from 'reicon-react'
+import { Brush, ChevronDown, LampCharge, Logout as LogOut, MessageEdit, Monitor, User } from 'reicon-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,7 +22,7 @@ import { CustomStatusDialog } from '@/features/realtime/components/CustomStatusD
 import { CustomStatusText } from '@/features/realtime/components/CustomStatusText'
 import { StatusMenuItems } from '@/features/realtime/components/StatusMenuItems'
 import { useOwnStatus } from '@/features/realtime/useOwnStatus'
-import { useImprovementsEnabled } from '@/features/improvements/api'
+import { useCanSuggest } from '@/features/improvements/api'
 import { SuggestChangeDialog } from '@/features/improvements/SuggestChangeDialog'
 import { desktopAction, inDesktopApp, useDesktopApp } from '@/lib/desktopApp'
 import { LegalLinks } from '@/features/legal/LegalPage'
@@ -41,8 +41,8 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
   const status = useOwnStatus()
   const hasCustomStatus = status.emoji !== null || status.text !== null
   const [editingStatus, setEditingStatus] = useState(false)
-  // installation admins only, while the switch in Admin → General is on
-  const canSuggest = useImprovementsEnabled()
+  // installation admins and members of a workspace, while the switch in Admin → General is on
+  const canSuggest = useCanSuggest()
   const [suggesting, setSuggesting] = useState(false)
   // the desktop app's tray items, here too: Windows 11 hides new tray icons behind the ^
   const desktop = useDesktopApp()
@@ -137,10 +137,16 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
             </DropdownMenuSub>
           ) : null}
           {canSuggest ? (
-            <DropdownMenuItem onClick={() => setSuggesting(true)}>
-              <MessageEdit />
-              Suggest a change
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuItem onClick={() => setSuggesting(true)}>
+                <MessageEdit />
+                Suggest a change
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => navigate('/profile/suggestions')}>
+                <LampCharge />
+                My suggestions
+              </DropdownMenuItem>
+            </>
           ) : null}
           <LegalLinks className="px-2 py-1 text-[0.6875rem] text-muted-foreground" />
           <DropdownMenuSeparator />

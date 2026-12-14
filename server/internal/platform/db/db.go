@@ -64,6 +64,9 @@ type Access int
 const (
 	Exclusive Access = iota
 	Shared
+	// Beside: a short command next to a serving Orbit (`orbit improvements`). SQLite: no ownership lock (the server
+	// holds it; WAL and the busy timeout order the writes) and never creates the file. Postgres: as Shared.
+	Beside
 )
 
 type Config struct {
@@ -124,9 +127,15 @@ func Open(ctx context.Context, c Config) (*Database, error) {
 }
 
 func openSqlite(ctx context.Context, c Config) (*Database, error) {
-	lockFile, err := LockDatabaseOwnership(c.Path)
-	if err != nil {
-		return nil, err
+	var lockFile *os.File
+	mode := "rwc"
+	if c.Access == Beside {
+		mode = "rw"
+	} else {
+		var err error
+		if lockFile, err = LockDatabaseOwnership(c.Path); err != nil {
+			return nil, err
+		}
 	}
 	openError := func(err error) error {
 		lockFile.Close()
@@ -139,8 +148,8 @@ func openSqlite(ctx context.Context, c Config) (*Database, error) {
 	}
 	// _txlock=immediate: a write transaction (BeginTx without ReadOnly) starts with BEGIN IMMEDIATE, and
 	// Transaction asks for ReadOnly to get a plain deferred BEGIN. See Database.Transaction.
-	dsn := fmt.Sprintf("file:%s?mode=rwc&_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)&_txlock=immediate",
-		percentEncodePath(absolute), c.BusyTimeout.Milliseconds())
+	dsn := fmt.Sprintf("file:%s?mode=%s&_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)&_txlock=immediate",
+		percentEncodePath(absolute), mode, c.BusyTimeout.Milliseconds())
 	connector, err := newSqliteConnector(dsn)
 	if err != nil {
 		return nil, openError(err)
@@ -177,7 +186,7 @@ func openPostgres(ctx context.Context, c Config) (*Database, error) {
 		return nil, err
 	}
 	lock := postgresExclusiveOwnershipLock
-	if c.Access == Shared {
+	if c.Access == Shared || c.Access == Beside {
 		lock = postgresSharedOwnershipLock
 	}
 	// A closed owner's session can take a moment to end on the server, so a reopen retries briefly before it
