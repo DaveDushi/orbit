@@ -71,6 +71,11 @@ pub struct Panel {
     /// All the tabs the agent opened (its popups too), in order; `agent_tab` is the one it uses now.
     agent_tabs: Vec<u32>,
     agent_bar: Option<serde_json::Value>,
+    /// Orbit's look for the toolbar (0.1.22: the Orbit page sends it with its content area).
+    theme: Option<crate::bridge::Theme>,
+    /// The Orbit page keeps room for the panel in its content area (0.1.22; it said so since it loaded), and where.
+    pub in_page: bool,
+    pub page_area: Option<crate::browser::PageArea>,
     /// The tab of each app or bookmark (0.1.14), by the web app's key; the panel covers the window (`wide`).
     apps: HashMap<String, u32>,
     pub wide: bool,
@@ -97,7 +102,7 @@ impl Panel {
             .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let toolbar = windows_args(builder).build_as_child(window)?;
-        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, user_hidden: false, save_passwords: true, sink, declined: Rc::default(), agent_tab: None, agent_tabs: Vec::new(), agent_bar: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
+        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, user_hidden: false, save_passwords: true, sink, declined: Rc::default(), agent_tab: None, agent_tabs: Vec::new(), agent_bar: None, theme: None, in_page: false, page_area: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
     }
 
     /// Shows `url` in a new tab in front (in the front tab when `MAX_TABS` are open) and opens the panel.
@@ -495,6 +500,47 @@ impl Panel {
 
     pub fn agent_loading(&self) -> bool {
         self.agent_tab.and_then(|id| self.tabs.get(id)).is_some_and(|t| t.loading)
+    }
+
+    /// Orbit's colours and font for the toolbar, so the panel looks like a part of Orbit (0.1.22).
+    pub fn set_theme(&mut self, theme: Option<crate::bridge::Theme>) {
+        if theme.is_some() && self.theme != theme {
+            self.theme = theme;
+            let json = serde_json::to_string(&self.theme).unwrap_or_default();
+            let _ = self.toolbar.evaluate_script(&format!("window.theme && window.theme({json})"));
+        }
+    }
+
+    /// The tabs for the Orbit page's sidebar.
+    pub fn page_tabs(&self) -> Vec<serde_json::Value> {
+        self.tabs.for_page()
+    }
+
+    /// The Orbit page asks for full mode (its `/browser` page), the side of its content area, or to hide the panel.
+    pub fn show_mode(&mut self, mode: crate::bridge::PanelMode) {
+        use crate::bridge::PanelMode;
+        match mode {
+            PanelMode::Hide => {
+                if self.open {
+                    self.open = false;
+                    self.user_hidden = true;
+                }
+            }
+            PanelMode::Full | PanelMode::Side if !self.views.is_empty() => {
+                self.reveal();
+                self.set_full(mode == PanelMode::Full);
+            }
+            PanelMode::Full | PanelMode::Side => {}
+        }
+    }
+
+    /// A tab from the Orbit page's sidebar: in front, in full mode.
+    pub fn select_tab(&mut self, id: u32) {
+        if self.tabs.select(id) {
+            self.reveal();
+            self.set_full(true);
+            let _ = self.front().map(WebView::focus);
+        }
     }
 
     /// The agent bar under the toolbar: who uses the tab and the step, a question, or nothing.

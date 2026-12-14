@@ -107,6 +107,34 @@ pub fn layout(width: f64, height: f64, toolbar: f64, wide: bool) -> Layout {
     }
 }
 
+/// Where the Orbit page keeps room for the panel (0.1.22): its content area right of Orbit's sidebar (full mode, the
+/// `/browser` page under Orbit's header) or the right part of it (side mode), in the page's CSS pixels, and the page's
+/// device pixel ratio (the screen's scale times the page's zoom). The page reports it on every change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageArea {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub dpr: f64,
+}
+
+/// The panel in the Orbit page's area: CSS pixels × (device pixel ratio ÷ the window's scale) are logical pixels; each
+/// edge is rounded on its own, so the panel meets Orbit's sidebar and header without a gap. Orbit's page keeps the
+/// whole window (the panel lies over the room it keeps).
+pub fn layout_in(window: (f64, f64), area: PageArea, scale: f64, toolbar: f64) -> Layout {
+    let k = if scale > 0.0 { area.dpr / scale } else { 1.0 };
+    let (left, top) = ((area.x * k).round(), (area.y * k).round());
+    let (right, bottom) = (((area.x + area.width) * k).round().min(window.0), ((area.y + area.height) * k).round().min(window.1));
+    let (width, height) = ((right - left).max(0.0), (bottom - top).max(0.0));
+    let toolbar = toolbar.min(height);
+    Layout {
+        orbit: Area { x: 0.0, y: 0.0, width: window.0, height: window.1 },
+        toolbar: Area { x: left, y: top, width, height: toolbar },
+        page: Area { x: left, y: top + toolbar, width, height: height - toolbar },
+    }
+}
+
 /// A window size the pages can take: not the 0 × 0 of a minimized window.
 pub fn placeable(width: f64, height: f64) -> bool {
     width >= 1.0 && height >= 1.0
@@ -235,6 +263,22 @@ impl Tabs {
     }
 
     /// What the toolbar shows (`render` in `assets/browser.html`).
+    /// The tabs for the Orbit page's sidebar (0.1.22): id, title, address, the agent's, the one in front.
+    pub fn for_page(&self) -> Vec<serde_json::Value> {
+        self.list
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "id": t.id,
+                    "title": t.app.as_deref().unwrap_or(if t.title.trim().is_empty() { host(&t.url).unwrap_or(&t.url) } else { t.title.trim() }),
+                    "url": t.url,
+                    "agent": t.agent,
+                    "active": Some(t.id) == self.active,
+                })
+            })
+            .collect()
+    }
+
     pub fn state(&self, back: bool, forward: bool, agent_bar: Option<&serde_json::Value>, wide: bool) -> serde_json::Value {
         serde_json::json!({
             "tabs": self.list.iter().map(|t| serde_json::json!({
@@ -274,6 +318,22 @@ pub fn host(url: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_panel_follows_the_orbit_page_area_at_any_scale_and_zoom() {
+        // 150 % Windows scale, page zoom 100 %: CSS pixels are logical pixels
+        let area = PageArea { x: 260.0, y: 48.0, width: 1020.0, height: 752.0, dpr: 1.5 };
+        let layout = layout_in((1280.0, 800.0), area, 1.5, TOOLBAR_HEIGHT);
+        assert_eq!(layout.toolbar, Area { x: 260.0, y: 48.0, width: 1020.0, height: TOOLBAR_HEIGHT });
+        assert_eq!(layout.page, Area { x: 260.0, y: 48.0 + TOOLBAR_HEIGHT, width: 1020.0, height: 752.0 - TOOLBAR_HEIGHT });
+        assert_eq!(layout.orbit, Area { x: 0.0, y: 0.0, width: 1280.0, height: 800.0 }, "Orbit keeps the whole window");
+        // page zoom 125 % at 100 % scale: 1 CSS pixel is 1.25 logical pixels
+        let zoomed = layout_in((1600.0, 1000.0), PageArea { x: 208.0, y: 0.0, width: 1072.0, height: 800.0, dpr: 1.25 }, 1.0, TOOLBAR_HEIGHT);
+        assert_eq!((zoomed.toolbar.x, zoomed.toolbar.width, zoomed.page.y + zoomed.page.height), (260.0, 1340.0, 1000.0));
+        // never past the window
+        let wide = layout_in((800.0, 600.0), PageArea { x: 400.0, y: 0.0, width: 900.0, height: 900.0, dpr: 1.0 }, 1.0, TOOLBAR_HEIGHT);
+        assert_eq!((wide.toolbar.width, wide.page.y + wide.page.height), (400.0, 600.0));
+    }
 
     #[test]
     fn the_address_bar_loads_addresses_and_searches_the_rest() {

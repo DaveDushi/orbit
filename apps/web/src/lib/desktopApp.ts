@@ -25,6 +25,43 @@ export interface DesktopAppState {
   agentWorking?: string | null
   /** "Save passwords in Orbit browser" (0.1.15+, Windows only; absent elsewhere). */
   savePasswords?: boolean
+  /** The browser panel lives in Orbit's content area: the page keeps room for it and reports where (0.1.22+). */
+  browserArea?: boolean
+  /** Full (the `/browser` page) or the side of the content area (0.1.22+). */
+  panelMode?: 'full' | 'side'
+  /** The panel's tabs, for the sidebar and the `/browser` page (0.1.22+). */
+  browserTabs?: DesktopBrowserTab[]
+}
+
+export interface DesktopBrowserTab {
+  id: number
+  title: string
+  url: string
+  /** An agent's tab. */
+  agent: boolean
+  /** The tab in front. */
+  active: boolean
+}
+
+/** What the page tells the desktop app about its browser panel (0.1.22+, `bridge.js` `browser`). */
+export type DesktopBrowserMessage =
+  | { op: 'area'; x: number; y: number; width: number; height: number; dpr: number; theme: DesktopTheme }
+  | { op: 'none'; theme?: DesktopTheme }
+  | { op: 'mode'; mode: 'full' | 'side' | 'hide' }
+  | { op: 'select'; id: number }
+  /** A web address or a search, in a new tab in full mode. */
+  | { op: 'open'; url: string }
+
+/** Orbit's look for the panel's toolbar: CSS colours and the font. */
+export interface DesktopTheme {
+  dark: boolean
+  background: string
+  card: string
+  foreground: string
+  muted: string
+  border: string
+  accent: string
+  font: string
 }
 
 export type DesktopAction = 'autostart' | 'links' | 'agentBrowser' | 'togglePanel' | 'savePasswords' | 'clearPasswords' | 'update' | 'check' | 'server' | 'diagnostics' | 'quit'
@@ -33,6 +70,7 @@ type Bridge = {
   getState?: () => DesktopAppState | null
   action?: (name: DesktopAction, on?: boolean) => void
   openApp?: (key: string, name: string, url: string) => void
+  browser?: (message: DesktopBrowserMessage) => void
 }
 
 /** In the desktop app (any version). */
@@ -60,4 +98,14 @@ export function desktopAction(name: DesktopAction, on?: boolean) {
 /** Opens an app or bookmark in the desktop app's browser panel: one tab per `key`, which stays open. */
 export function desktopOpenApp(key: string, name: string, url: string) {
   bridge()?.openApp?.(key, name, url)
+}
+
+/** Tells the desktop app where its browser panel goes, its mode, or a tab to show (0.1.22+). */
+export function desktopBrowser(message: DesktopBrowserMessage) {
+  bridge()?.browser?.(message)
+}
+
+/** The app's state now, outside React (a page that leaves reads it in its cleanup). */
+export function desktopAppState(): DesktopAppState | null {
+  return bridge()?.getState?.() ?? null
 }

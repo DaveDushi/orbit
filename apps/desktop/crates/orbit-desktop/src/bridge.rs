@@ -17,7 +17,7 @@ pub fn script(origin: &str) -> String {
         .replace("__ORBIT_NATIVE_SPEECH__", if cfg!(windows) { "true" } else { "false" })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     /// Show an OS notification; `id` goes back to the page on a click.
     Notify { id: u64, title: String, body: String, tag: String },
@@ -42,6 +42,49 @@ pub enum Message {
     OpenApp { key: String, name: String, url: String },
     /// The page's answer to a tab's "Sign in with Orbit": the app's callback, or `None` (then `url` again, the normal way).
     SignedIn { tab: u32, location: Option<String>, url: String },
+    /// The browser panel inside Orbit's content area (0.1.22).
+    Browser(BrowserMessage),
+}
+
+/// What the Orbit page says about the browser panel (0.1.22, `apps/web/src/features/browser`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BrowserMessage {
+    /// The room the page keeps for the panel (`None`: none now), and Orbit's colours and font for its toolbar.
+    Area(Option<crate::browser::PageArea>, Option<Theme>),
+    /// Full mode (the `/browser` page), the side of the content area, or hidden.
+    Mode(PanelMode),
+    /// Bring a tab to the front (the sidebar's tab list).
+    Select(u32),
+    /// The `/browser` page's address field: a web address or a search, in a new tab in full mode.
+    Open(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelMode {
+    Full,
+    Side,
+    Hide,
+}
+
+/// Orbit's look for the panel's toolbar: CSS colours and a font, each checked (no `;`, quotes, braces or `url(`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct Theme {
+    pub dark: bool,
+    pub background: String,
+    pub card: String,
+    pub foreground: String,
+    pub muted: String,
+    pub border: String,
+    pub accent: String,
+    pub font: String,
+}
+
+impl Theme {
+    fn checked(self) -> Option<Theme> {
+        let ok = |v: &str| v.len() <= 200 && !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || " #(),.%-/_\"'".contains(c)) && !v.to_ascii_lowercase().contains("url");
+        let colors = [&self.background, &self.card, &self.foreground, &self.muted, &self.border, &self.accent];
+        (colors.iter().all(|c| ok(c) && !c.contains(['"', '\''])) && ok(&self.font)).then_some(self)
+    }
 }
 
 /// What the app's menus do, also from the page: the web app's account menu has the tray's items, because
@@ -127,6 +170,27 @@ enum Wire {
         name: String,
         url: String,
     },
+    Browser {
+        op: String,
+        #[serde(default)]
+        x: f64,
+        #[serde(default)]
+        y: f64,
+        #[serde(default)]
+        width: f64,
+        #[serde(default)]
+        height: f64,
+        #[serde(default)]
+        dpr: f64,
+        #[serde(default)]
+        theme: Option<Box<Theme>>,
+        #[serde(default)]
+        mode: String,
+        #[serde(default)]
+        id: u32,
+        #[serde(default)]
+        url: String,
+    },
     #[serde(rename = "signedIn")]
     SignedIn {
         tab: u32,
@@ -202,6 +266,24 @@ pub fn parse(text: &str) -> Option<Message> {
         Wire::SignedIn { tab, location, url } if url.len() <= MAX_URL && location.as_ref().is_none_or(|l| l.len() <= MAX_URL) => {
             Message::SignedIn { tab, location: location.filter(|l| !l.is_empty()), url }
         }
+        Wire::Browser { op, x, y, width, height, dpr, theme, mode, id, url } => Message::Browser(match op.as_str() {
+            "area" => {
+                let fine = |v: f64| v.is_finite() && (0.0..=100_000.0).contains(&v);
+                let area = (fine(x) && fine(y) && fine(width) && fine(height) && dpr.is_finite() && (0.25..=8.0).contains(&dpr) && width >= 1.0 && height >= 1.0)
+                    .then_some(crate::browser::PageArea { x, y, width, height, dpr });
+                BrowserMessage::Area(area, theme.and_then(|t| t.checked()))
+            }
+            "none" => BrowserMessage::Area(None, theme.and_then(|t| t.checked())),
+            "mode" => BrowserMessage::Mode(match mode.as_str() {
+                "full" => PanelMode::Full,
+                "side" => PanelMode::Side,
+                "hide" => PanelMode::Hide,
+                _ => return None,
+            }),
+            "select" => BrowserMessage::Select(id),
+            "open" if url.len() <= MAX_URL => BrowserMessage::Open(crate::browser::address(&url)?),
+            _ => return None,
+        }),
         Wire::Open { .. } | Wire::Latest { .. } | Wire::Server { .. } | Wire::Agent { .. } | Wire::OpenApp { .. } | Wire::SignedIn { .. } => return None,
     })
 }
@@ -260,6 +342,26 @@ impl Unread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_reports_the_panel_area_its_mode_and_orbits_look() {
+        let theme = serde_json::json!({ "dark": true, "background": "oklch(0.145 0 0)", "card": "#18181b", "foreground": "rgb(250, 250, 250)",
+            "muted": "#a1a1aa", "border": "rgba(255, 255, 255, 0.1)", "accent": "#e11d74", "font": "\"Noto Sans\", system-ui, sans-serif" });
+        let area = serde_json::json!({ "kind": "browser", "op": "area", "x": 260, "y": 48, "width": 1020, "height": 752, "dpr": 1.5, "theme": theme }).to_string();
+        let Some(Message::Browser(BrowserMessage::Area(Some(rect), Some(look)))) = parse(&area) else { panic!("{area}") };
+        assert_eq!((rect.x, rect.width, rect.dpr), (260.0, 1020.0, 1.5));
+        assert!(look.dark);
+        // a colour that could break out of the toolbar's style is dropped, the area stays
+        let bad = serde_json::json!({ "kind": "browser", "op": "area", "x": 0, "y": 0, "width": 10, "height": 10, "dpr": 1,
+            "theme": { "dark": false, "background": "red;}body{background:url(x)", "card": "", "foreground": "", "muted": "", "border": "", "accent": "", "font": "" } }).to_string();
+        assert!(matches!(parse(&bad), Some(Message::Browser(BrowserMessage::Area(Some(_), None)))));
+        assert!(matches!(parse(r#"{"kind":"browser","op":"area","x":0,"y":0,"width":10,"height":10,"dpr":99}"#), Some(Message::Browser(BrowserMessage::Area(None, None)))));
+        assert_eq!(parse(r#"{"kind":"browser","op":"mode","mode":"full"}"#), Some(Message::Browser(BrowserMessage::Mode(PanelMode::Full))));
+        assert_eq!(parse(r#"{"kind":"browser","op":"mode","mode":"wide"}"#), None);
+        assert_eq!(parse(r#"{"kind":"browser","op":"select","id":3}"#), Some(Message::Browser(BrowserMessage::Select(3))));
+        assert_eq!(parse(r#"{"kind":"browser","op":"open","url":"example.com"}"#), Some(Message::Browser(BrowserMessage::Open("https://example.com".into()))));
+        assert_eq!(parse(r#"{"kind":"browser","op":"open","url":"javascript:alert(1)"}"#), None, "never a script address");
+    }
 
     #[test]
     fn notifications_are_read_and_clipped() {

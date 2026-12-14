@@ -190,6 +190,22 @@ creator in the desktop app.
 - A page that does not load shows its real address and "Page could not load" (WebView2's error page has the address
   `chrome-error://chromewebdata/`, which neither the agent nor the preview shows any more).
 
+## The browser inside Orbit's content area (0.1.22)
+
+- The panel no longer covers the window: the Orbit page keeps room for it in its content area (right of the sidebar)
+  and reports where (`BrowserSlot`, `apps/web/src/features/browser`): its rectangle in CSS pixels, the device pixel
+  ratio and Orbit's colours and font, on every change (window size, sidebar collapse, zoom, theme). The app turns it
+  into logical pixels (× device pixel ratio ÷ window scale) and lays the toolbar and the tab there; Orbit's page keeps
+  the whole window. An older web app never reports: the app places the panel as before.
+- **Full mode** is the Orbit page `/browser` ("Browser" in the sidebar, with the open tabs under it): the browser fills
+  the content area under Orbit's header. Leaving the page hides the panel (tabs stay, an agent goes on); the panel
+  turning to full (⤢, Ctrl+Shift+F, a link, an agent's question) opens `/browser`. Without a tab, `/browser` shows
+  the open tabs, an address field and the apps and bookmarks.
+- **Side mode**: the right half of the content area, beside any page (the page column narrows); Esc or the side
+  button leaves `/browser` for the last page.
+- The toolbar takes Orbit's colours, font and light or dark theme; tabs look like Orbit's page tabs.
+- While one of Orbit's dialogs or menus (the command palette, a menu) opens over the room, the panel steps aside.
+
 ## Audit
 
 Each step is an audit row `agent_browser.<tool>` (actor: the driver; metadata: tool, status, host, agent, an "Always
