@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: 4778107, Merge branch 'upstream-1214-bottombar': pad mobile dock above Android gesture bar (upstream 532ac66e) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T060128Z-1972291`, log `/root/ops/deploy/runs/20261214T060128Z-4778107/deploy.log`. `main` 8078dd0 → 4778107 (4 files; areas: docs web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:4778107` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 49 ms (expected 0), schema now 20261213114121|179
+Switch: snapshot `01a27327-803b-7c28-bae6-cdef14edc8aa` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-4778107.sqlite`; schema 20261213114121|179 → 20261213114121|179; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261213114121|179, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 56s; 3 image+smoke+sidecar dir 209s; 2+3 wall time (parallel) 209s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 24s; 7 smoke 6s; total 239s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 8078dd0
+# = stop orbit-agent orbit; install the 8078dd0 binary and its proxy copy; start; vm-health.conf.before-4778107 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-8078dd0 /usr/local/bin/orbit
+# Only for a data problem (work after 06:04 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-4778107.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 13, 2026 iPhone build 29: swipe to reply, agent mail_send, routine triggers, full app access (TestFlight internal; server unchanged)
 
 Built from `main` at `f3dcd1f4` (= production `8078dd0` + its record; coordinator Jean a249c63d; scheduled slot, day 13
