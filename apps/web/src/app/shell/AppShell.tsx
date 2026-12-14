@@ -18,6 +18,7 @@ import { startPushWorker } from '@/features/realtime/push'
 import { preloadPageEditorWhenIdle } from '@/features/docs/editor/loadPageEditor'
 import { useUnreadFavicon } from '@/lib/favicon'
 import { chatEnabled } from './productNavigation'
+import { decideStartPage } from '@/features/home/startPage'
 import { Outlet, useLocation } from 'react-router'
 import { LoadingScreen } from '@/components/common/LoadingScreen'
 import { SidebarLeft as PanelLeft } from 'reicon-react'
@@ -103,6 +104,10 @@ function Shell() {
   // Collapsed or on a phone, the page keeps its list beside the content.
   const desktop = useSyncExternalStore(subscribeDesktop, isDesktop)
   const { pathname, search } = useLocation()
+  // Orbit opened on another page than Home: it stays there, and Home no longer sends it to the start page
+  useEffect(() => {
+    if (pathname !== '/') decideStartPage()
+  }, [pathname])
   // Any move to another page closes the mobile drawer: sidebar links, the account menu (Appearance…), Back and the rest
   const [drawerPage, setDrawerPage] = useState(pathname + search)
   if (drawerPage !== pathname + search) {

@@ -1,20 +1,25 @@
-import { useState, type DragEvent, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Add, ArrowDown2, ArrowUp2, Edit2, Menu, Trash } from 'reicon-react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Pane } from '@/components/common/Pane'
 import { Tip } from '@/components/common/Tip'
-import { useCurrentUser } from '@/features/auth/api'
+import { useAuthOptions, useCurrentUser } from '@/features/auth/api'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useIsGuest } from '@/features/workspaces/permissions'
 import { useNotifications } from '@/features/inbox/api'
 import { useTasks } from '@/features/tasks/api/tasks'
+import { cn } from 'cn'
 import { chatEnabled, docsHidden } from '@/app/shell/productNavigation'
 import { useHomeLayout, useSaveHomeLayout } from '../api'
 import { HomeCardBody } from '../components/HomeCards'
+import { decideStartPage, START_PAGE_LABELS, START_PAGES, START_PATHS, startPageDecided, startPageOf, useDeviceStartPage, type StartPage } from '../startPage'
 import { addableCards, addCard, HOME_CARDS, CARD_LIMITS, cardLimit, dropCard, removeCard, setCardLimit, type HomeCardEntry } from '../layout'
 
 function greetingFor(hour: number): string {
@@ -26,6 +31,82 @@ function greetingFor(hour: number): string {
 /** A card this build can show: known to the web, and its product is not turned off. */
 function shown(id: string) {
   return id in HOME_CARDS && !(docsHidden && id === 'recent_docs') && !(!chatEnabled && id === 'unread_chat')
+}
+
+/** Settings of the whole Home while customizing: the page Orbit opens on (for the user, or this browser only) and the
+ *  number of columns (upstream 5de2f9fe). */
+function HomeSettings({ start, startChoices, deviceStart, onDeviceStart, onStart, columns, onColumns, guest }: {
+  start: StartPage
+  startChoices: readonly StartPage[]
+  /** This browser's own start page; `null` follows the user's. */
+  deviceStart: string | null
+  onDeviceStart: (page: string | null) => void
+  /** Saves the user's start page. */
+  onStart: (page: StartPage) => void
+  columns: number
+  onColumns: (columns: number) => void
+  guest: boolean
+}) {
+  const deviceOnly = deviceStart !== null
+  const startItems = startChoices.map((page) => ({ value: page, label: START_PAGE_LABELS[page] }))
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg p-3 shadow-[0_0_0_1px_var(--border)]">
+      {/* a guest only opens Chat and Home, so it has no start page */}
+      {guest ? null : (
+        <>
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5 text-[0.8125rem] font-medium">
+              Open Orbit on <InfoTip text="The page Orbit shows when you open it. A link to another page still opens that page." />
+            </span>
+            <Select items={startItems} value={start} onValueChange={(value) => (deviceOnly ? onDeviceStart(value as StartPage) : onStart(value as StartPage))}>
+              <SelectTrigger size="sm" aria-label="Open Orbit on" className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {startItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5 text-[0.8125rem] font-medium">
+              Only on this device <InfoTip text="Off: every browser and the iPhone app open on the same page. On: this browser keeps its own choice." />
+            </span>
+            <Switch
+              aria-label="Only on this device"
+              checked={deviceOnly}
+              onCheckedChange={(checked) => {
+                if (checked) onDeviceStart(start)
+                else {
+                  // the device's page becomes the user's page on every device
+                  onDeviceStart(null)
+                  onStart(start)
+                }
+              }}
+            />
+          </div>
+        </>
+      )}
+      <div className="flex items-center gap-2">
+        <span className="flex items-center gap-1.5 text-[0.8125rem] font-medium">
+          Columns <InfoTip text="On a narrow screen, Home always shows one column." />
+        </span>
+        <ToggleGroup
+          aria-label="Columns"
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={[String(columns)]}
+          onValueChange={(value: string[]) => {
+            // pressing the active choice again empties the group: keep the columns
+            if (value[0]) onColumns(Number(value[0]))
+          }}
+        >
+          <ToggleGroupItem value="1">One</ToggleGroupItem>
+          <ToggleGroupItem value="2">Two</ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+    </div>
+  )
 }
 
 /** Tasks due this week and unread notifications, under the greeting (members only: a guest has neither). */
@@ -116,12 +197,28 @@ export function HomePage() {
   const [overId, setOverId] = useState<string | null>(null)
   const firstName = me.data?.display_name.split(' ')[0] ?? 'there'
   const now = new Date()
+  const navigate = useNavigate()
+  const options = useAuthOptions()
+  const [deviceStart, setDeviceStart] = useDeviceStartPage()
+  const mailEnabled = options.data?.mail_enabled === true
+  const startChoices = START_PAGES.filter((page) => !(page === 'chat' && !chatEnabled) && !(page === 'docs' && docsHidden) && !(page === 'mail' && !mailEnabled))
+  const start = startPageOf(deviceStart, layout.data?.start_page, startChoices)
+  // wait for the user's choice (and whether Mail is on) unless this device has its own; a guest stays on Home
+  const waiting = options.isPending || (deviceStart === null && layout.isPending)
+  const deciding = !guest && !startPageDecided() && (waiting || start !== 'home')
+  useEffect(() => {
+    if (startPageDecided() || (!guest && waiting)) return
+    decideStartPage()
+    if (!guest && start !== 'home') void navigate(START_PATHS[start], { replace: true })
+  }, [guest, waiting, start, navigate])
 
   // edits change the whole saved list; cards this build hides keep their place in it
   const saved = layout.data?.cards ?? []
   const cards = saved.filter((card) => shown(card.id))
   const addable = addableCards(saved, (layout.data?.available ?? []).filter(shown))
-  const change = (next: HomeCardEntry[]) => save.mutate(next, { onError: () => toast.error('Could not save your Home. Try again.') })
+  const saveLayout = (body: { cards: HomeCardEntry[]; columns?: number; start_page?: string }) =>
+    save.mutate(body, { onError: () => toast.error('Could not save your Home. Try again.') })
+  const change = (next: HomeCardEntry[]) => saveLayout({ cards: next })
 
   const dragProps = (id: string) =>
     customizing
@@ -150,6 +247,9 @@ export function HomePage() {
           },
         }
       : {}
+
+  // Home does not flash before Orbit moves to the start page
+  if (deciding) return null
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
@@ -191,13 +291,25 @@ export function HomePage() {
                 </div>
               ) : null}
             </div>
+            {customizing && layout.data ? (
+              <HomeSettings
+                start={start}
+                startChoices={startChoices}
+                deviceStart={deviceStart}
+                onDeviceStart={setDeviceStart}
+                onStart={(page) => saveLayout({ cards: saved, start_page: page })}
+                columns={layout.data.columns}
+                onColumns={(columns) => saveLayout({ cards: saved, columns })}
+                guest={guest}
+              />
+            ) : null}
             {layout.isError ? <p className="text-[0.8125rem] text-muted-foreground">Home could not load. Reload the page to try again.</p> : null}
             {layout.data && cards.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-[0.8125rem] text-muted-foreground">
                 {customizing ? 'Add a card to start.' : 'Your Home has no cards. Choose Customize to add some.'}
               </div>
             ) : null}
-            <div className="grid grid-cols-1 items-start gap-4 min-[900px]:grid-cols-2">
+            <div className={cn('grid grid-cols-1 items-start gap-4', layout.data?.columns !== 1 && 'min-[900px]:grid-cols-2')}>
               {cards.map((card, index) => {
                 const meta = HOME_CARDS[card.id]
                 const move = (step: -1 | 1) => change(dropCard(saved, card.id, cards[index + step].id))

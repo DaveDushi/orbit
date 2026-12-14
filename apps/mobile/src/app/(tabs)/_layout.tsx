@@ -1,6 +1,7 @@
 import { Redirect, router, usePathname } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
 import { useEffect } from 'react'
+import { View } from 'react-native'
 
 import { AskDonnaBar } from '../../components/AskDonna'
 import { BillingBanner } from '../../components/BillingBanner'
@@ -9,6 +10,7 @@ import { Dock } from '../../components/Dock'
 import { DrawerProvider } from '../../components/Drawer'
 import { MailServerBanner } from '../../components/MailServerBanner'
 import { guestHome, guestMayOpen } from '../../data/guest'
+import { useStartPage } from '../../hooks/start-page'
 import { useLiveUpdates } from '../../live'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { usePushNotifications } from '../../push'
@@ -26,6 +28,8 @@ export default function TabsLayout() {
   useEffect(() => {
     if (hasPendingShare()) router.navigate('/share')
   }, [])
+  // a guest only opens Home and Chat: it has no start page
+  const choosingStart = useStartPage(!guest)
   // a guest only opens Chat and its account settings: any other tab sends it to Chat
   if (guest && !guestMayOpen(pathname)) return <Redirect href={guestHome} />
   return (
@@ -52,6 +56,8 @@ export default function TabsLayout() {
         {/* reached from the search button of Home, Settings and the drawer: no dock item */}
         <Tabs.Screen name="search" />
       </Tabs>
+      {/* Home does not show for a moment before the app moves to the saved start page; the tabs stay mounted for the move */}
+      {choosingStart && <View className="absolute inset-0 bg-background" />}
     </DrawerProvider>
   )
 }
