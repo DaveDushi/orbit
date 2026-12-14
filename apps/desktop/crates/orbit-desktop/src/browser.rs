@@ -1,0 +1,329 @@
+//! The rules of the Orbit browser panel (0.1.12, `panel.rs` builds it): what the address bar's text means, where a
+//! tab may go, where the panel sits in the window, the toolbar's messages and the tabs. No web view here, so all of
+//! it has tests.
+
+use serde::Deserialize;
+
+/// The toolbar's height (tabs and address bar), in logical pixels.
+pub const TOOLBAR_HEIGHT: f64 = 76.0;
+/// Below twice this width the panel covers the whole window; above it, each side keeps at least this much.
+const MIN_SIDE: f64 = 380.0;
+/// Past this many tabs a new link loads in the open tab: each tab is a web view with its own renderer.
+pub const MAX_TABS: usize = 12;
+const MAX_INPUT: usize = 4_096;
+const SEARCH: &str = "https://duckduckgo.com/?q=";
+
+/// The URL for the address bar's text: a web address as is, a host name with `https://` (`http://` for this
+/// computer), anything else a search. `None`: nothing to load (empty, or a scheme the browser does not open).
+pub fn address(input: &str) -> Option<String> {
+    let text = input.trim();
+    if text.is_empty() || text.len() > MAX_INPUT {
+        return None;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return (!text.contains(char::is_whitespace)).then(|| text.to_owned());
+    }
+    // `file:`, `javascript:`, `about:` and custom schemes never load from the address bar.
+    if lower.contains("://") || ["javascript:", "file:", "about:", "data:", "blob:", "view-source:"].iter().any(|s| lower.starts_with(s)) {
+        return None;
+    }
+    let host = lower.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_name = host.rsplit_once(':').map_or(host, |(name, port)| if port.chars().all(|c| c.is_ascii_digit()) { name } else { host });
+    let local = host_name == "localhost" || host_name == "127.0.0.1" || host_name == "[::1]";
+    if !text.contains(char::is_whitespace) && (local || (host_name.contains('.') && !host_name.starts_with('.') && !host_name.ends_with('.'))) {
+        return Some(format!("{}://{text}", if local { "http" } else { "https" }));
+    }
+    Some(format!("{SEARCH}{}", query(text)))
+}
+
+/// `application/x-www-form-urlencoded` for a search query.
+fn query(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// What a tab does with a navigation.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Nav {
+    Allow,
+    /// Not a web page: hand it to the OS (mail, phone) and stay.
+    Outside,
+    /// `file:`, custom schemes (an app's protocol handler), anything else.
+    Deny,
+}
+
+pub fn navigation(url: &str) -> Nav {
+    let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase()).unwrap_or_default();
+    match scheme.as_str() {
+        "https" | "http" | "about" | "blob" | "data" => Nav::Allow,
+        "mailto" | "tel" => Nav::Outside,
+        _ => Nav::Deny,
+    }
+}
+
+/// A rectangle in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Where Orbit's page, the toolbar and the tab's page go while the panel is open.
+#[derive(Debug, PartialEq)]
+pub struct Layout {
+    pub orbit: Area,
+    pub toolbar: Area,
+    pub page: Area,
+}
+
+/// The panel takes the right half of a window of `width` × `height` (logical pixels), and the whole window when
+/// it is too narrow for two sides.
+pub fn layout(width: f64, height: f64) -> Layout {
+    let (width, height) = (width.max(0.0), height.max(0.0));
+    let panel = if width < 2.0 * MIN_SIDE { width } else { (width / 2.0).round() };
+    let left = width - panel;
+    // Orbit keeps its whole width under a panel that covers the window: its page does not reflow for nothing.
+    let orbit_width = if left > 0.0 { left } else { width };
+    let toolbar = TOOLBAR_HEIGHT.min(height);
+    Layout {
+        orbit: Area { x: 0.0, y: 0.0, width: orbit_width, height },
+        toolbar: Area { x: left, y: 0.0, width: panel, height: toolbar },
+        page: Area { x: left, y: toolbar, width: panel, height: height - toolbar },
+    }
+}
+
+/// A button or field of the toolbar (`assets/browser.html`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Toolbar {
+    /// The address bar's text.
+    Go(String),
+    Back,
+    Forward,
+    Reload,
+    /// Open the tab's page in the default browser.
+    Outside,
+    /// Close the panel (the tabs stay for the next link).
+    Close,
+    Select(u32),
+    CloseTab(u32),
+    NewTab,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Wire {
+    Go { input: String },
+    Back {},
+    Forward {},
+    Reload {},
+    Outside {},
+    Close {},
+    Select { id: u32 },
+    CloseTab { id: u32 },
+    NewTab {},
+}
+
+pub fn toolbar(text: &str) -> Option<Toolbar> {
+    Some(match serde_json::from_str::<Wire>(text).ok()? {
+        Wire::Go { input } if input.len() <= MAX_INPUT => Toolbar::Go(input),
+        Wire::Go { .. } => return None,
+        Wire::Back {} => Toolbar::Back,
+        Wire::Forward {} => Toolbar::Forward,
+        Wire::Reload {} => Toolbar::Reload,
+        Wire::Outside {} => Toolbar::Outside,
+        Wire::Close {} => Toolbar::Close,
+        Wire::Select { id } => Toolbar::Select(id),
+        Wire::CloseTab { id } => Toolbar::CloseTab(id),
+        Wire::NewTab {} => Toolbar::NewTab,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tab {
+    pub id: u32,
+    pub title: String,
+    pub url: String,
+    pub loading: bool,
+}
+
+/// The open tabs, in toolbar order, and the one in front.
+#[derive(Debug, Default)]
+pub struct Tabs {
+    pub list: Vec<Tab>,
+    pub active: Option<u32>,
+    next: u32,
+}
+
+impl Tabs {
+    /// A new tab for `url`, in front. Its id is new for the app's run.
+    pub fn add(&mut self, url: &str) -> u32 {
+        self.next += 1;
+        let id = self.next;
+        self.list.push(Tab { id, title: String::new(), url: url.to_owned(), loading: true });
+        self.active = Some(id);
+        id
+    }
+
+    pub fn full(&self) -> bool {
+        self.list.len() >= MAX_TABS
+    }
+
+    pub fn select(&mut self, id: u32) -> bool {
+        let known = self.get(id).is_some();
+        if known {
+            self.active = Some(id);
+        }
+        known
+    }
+
+    /// Removes the tab. When it was in front, the tab to its right comes to the front (the left one for the last).
+    pub fn close(&mut self, id: u32) -> bool {
+        let Some(at) = self.list.iter().position(|t| t.id == id) else { return false };
+        self.list.remove(at);
+        if self.active == Some(id) {
+            self.active = self.list.get(at).or_else(|| self.list.last()).map(|t| t.id);
+        }
+        true
+    }
+
+    pub fn get(&self, id: u32) -> Option<&Tab> {
+        self.list.iter().find(|t| t.id == id)
+    }
+
+    pub fn get_mut(&mut self, id: u32) -> Option<&mut Tab> {
+        self.list.iter_mut().find(|t| t.id == id)
+    }
+
+    /// What the toolbar shows (`render` in `assets/browser.html`).
+    pub fn state(&self, back: bool, forward: bool) -> serde_json::Value {
+        serde_json::json!({
+            "tabs": self.list.iter().map(|t| serde_json::json!({
+                "id": t.id,
+                "title": if t.title.trim().is_empty() { host(&t.url).unwrap_or(&t.url) } else { t.title.trim() },
+                "url": t.url,
+                "loading": t.loading,
+            })).collect::<Vec<_>>(),
+            "active": self.active,
+            "back": back,
+            "forward": forward,
+        })
+    }
+}
+
+/// The host of an `http(s)` URL (`example.com:8080`), for tab titles and the download question.
+pub fn host(url: &str) -> Option<&str> {
+    let rest = url.split_once("://").map(|(_, rest)| rest)?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    (!host.is_empty()).then_some(host)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_bar_loads_addresses_and_searches_the_rest() {
+        assert_eq!(address(" https://example.com/a?b=1 ").as_deref(), Some("https://example.com/a?b=1"));
+        assert_eq!(address("HTTP://Example.com").as_deref(), Some("HTTP://Example.com"));
+        assert_eq!(address("example.com").as_deref(), Some("https://example.com"));
+        assert_eq!(address("docs.rs/wry/latest").as_deref(), Some("https://docs.rs/wry/latest"));
+        assert_eq!(address("localhost:3000/app").as_deref(), Some("http://localhost:3000/app"));
+        assert_eq!(address("127.0.0.1:8080").as_deref(), Some("http://127.0.0.1:8080"));
+        assert_eq!(address("orbit release notes").as_deref(), Some("https://duckduckgo.com/?q=orbit+release+notes"));
+        assert_eq!(address("c++ & rust").as_deref(), Some("https://duckduckgo.com/?q=c%2B%2B+%26+rust"));
+        assert_eq!(address("wry").as_deref(), Some("https://duckduckgo.com/?q=wry"), "one word is a search");
+        assert_eq!(address("über.de").as_deref(), Some("https://über.de"));
+        assert_eq!(address("https://exa mple.com"), None, "an address with a space");
+        for refused in ["", "   ", "file:///C:/Windows/win.ini", "javascript:alert(1)", "JavaScript:alert(1)", "about:config", "data:text/html,x", "ftp://example.com", "ms-settings://privacy", "view-source:https://a.b"] {
+            assert_eq!(address(refused), None, "{refused}");
+        }
+        assert_eq!(address(&"a".repeat(MAX_INPUT + 1)), None);
+    }
+
+    #[test]
+    fn tabs_load_web_pages_only() {
+        assert_eq!(navigation("https://example.com"), Nav::Allow);
+        assert_eq!(navigation("http://localhost:3000"), Nav::Allow);
+        assert_eq!(navigation("about:blank"), Nav::Allow);
+        assert_eq!(navigation("blob:https://example.com/1234"), Nav::Allow, "a PDF a page made");
+        assert_eq!(navigation("mailto:ada@example.com"), Nav::Outside);
+        assert_eq!(navigation("TEL:+41"), Nav::Outside);
+        assert_eq!(navigation("file:///C:/Users/ada/secret.txt"), Nav::Deny);
+        assert_eq!(navigation("ms-settings:privacy"), Nav::Deny, "no custom scheme reaches an app");
+        assert_eq!(navigation("orbit://x"), Nav::Deny);
+        assert_eq!(navigation(""), Nav::Deny);
+    }
+
+    #[test]
+    fn the_panel_takes_the_right_half_or_the_whole_narrow_window() {
+        let wide = layout(1600.0, 900.0);
+        assert_eq!(wide.orbit, Area { x: 0.0, y: 0.0, width: 800.0, height: 900.0 });
+        assert_eq!(wide.toolbar, Area { x: 800.0, y: 0.0, width: 800.0, height: TOOLBAR_HEIGHT });
+        assert_eq!(wide.page, Area { x: 800.0, y: TOOLBAR_HEIGHT, width: 800.0, height: 900.0 - TOOLBAR_HEIGHT });
+
+        let narrow = layout(700.0, 500.0);
+        assert_eq!(narrow.toolbar.x, 0.0);
+        assert_eq!(narrow.page.width, 700.0);
+        assert_eq!(narrow.orbit.width, 700.0, "Orbit keeps its size behind the panel");
+
+        let flat = layout(800.0, 40.0);
+        assert_eq!(flat.toolbar.height, 40.0);
+        assert_eq!(flat.page.height, 0.0, "never a negative size");
+    }
+
+    #[test]
+    fn the_toolbar_sends_only_these_messages() {
+        assert_eq!(toolbar(r#"{"kind":"go","input":"example.com"}"#), Some(Toolbar::Go("example.com".into())));
+        assert_eq!(toolbar(r#"{"kind":"back"}"#), Some(Toolbar::Back));
+        assert_eq!(toolbar(r#"{"kind":"closeTab","id":3}"#), Some(Toolbar::CloseTab(3)));
+        assert_eq!(toolbar(r#"{"kind":"select","id":2}"#), Some(Toolbar::Select(2)));
+        assert_eq!(toolbar(r#"{"kind":"newTab"}"#), Some(Toolbar::NewTab));
+        assert_eq!(toolbar(&format!(r#"{{"kind":"go","input":"{}"}}"#, "a".repeat(MAX_INPUT + 1))), None);
+        for junk in ["", "{}", r#"{"kind":"eval","code":"x"}"#, r#"{"kind":"select","id":-1}"#, r#"{"kind":"select"}"#] {
+            assert_eq!(toolbar(junk), None, "{junk}");
+        }
+    }
+
+    #[test]
+    fn closing_the_front_tab_brings_its_neighbour() {
+        let mut tabs = Tabs::default();
+        let a = tabs.add("https://a.test");
+        let b = tabs.add("https://b.test");
+        let c = tabs.add("https://c.test");
+        assert_eq!(tabs.active, Some(c), "a new tab comes to the front");
+        assert!(tabs.select(b));
+        assert!(!tabs.select(99));
+        assert_eq!(tabs.active, Some(b));
+        assert!(tabs.close(b));
+        assert_eq!(tabs.active, Some(c), "the tab to the right");
+        assert!(tabs.close(c));
+        assert_eq!(tabs.active, Some(a), "the last tab: the one to the left");
+        assert!(tabs.close(a));
+        assert_eq!(tabs.active, None);
+        assert!(!tabs.close(a));
+        assert!(tabs.add("https://d.test") > c, "ids are not used again");
+    }
+
+    #[test]
+    fn the_toolbar_names_a_tab_by_its_title_or_host() {
+        let mut tabs = Tabs::default();
+        let id = tabs.add("https://user@example.com:8443/path");
+        let state = tabs.state(true, false);
+        assert_eq!(state["tabs"][0]["title"], "example.com:8443");
+        assert_eq!(state["back"], true);
+        tabs.get_mut(id).unwrap().title = " Example ".into();
+        assert_eq!(tabs.state(false, false)["tabs"][0]["title"], "Example");
+        assert_eq!(host("about:blank"), None);
+    }
+}

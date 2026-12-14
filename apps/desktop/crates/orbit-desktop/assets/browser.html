@@ -1,0 +1,105 @@
+<!doctype html>
+<!-- The Orbit browser panel's toolbar (src/panel.rs): tabs, back, forward, reload, the address bar, "open in the
+     default browser" and close. It only sends the messages in `browser::toolbar`; the app calls `render(state)`. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+  :root { color-scheme: light dark; --bg: #f4f4f5; --tab: #e4e4e7; --front: #fff; --fg: #18181b; --muted: #71717a; --line: #d4d4d8; --pink: #e11d74; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #18181b; --tab: #27272a; --front: #09090b; --fg: #fafafa; --muted: #a1a1aa; --line: #3f3f46; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 76px; overflow: hidden; background: var(--bg); color: var(--fg); font: 12.5px/1.2 system-ui, "Segoe UI", sans-serif; user-select: none; }
+  body { border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; align-items: end; gap: 2px; height: 34px; padding: 4px 6px 0; overflow: hidden; }
+  .tab { display: flex; align-items: center; gap: 4px; min-width: 60px; max-width: 200px; flex: 1 1 160px; height: 30px; padding: 0 4px 0 10px; border-radius: 8px 8px 0 0; background: var(--tab); cursor: default; }
+  .tab.front { background: var(--front); }
+  .tab span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab.loading span::before { content: "• "; color: var(--pink); }
+  .bar { display: flex; align-items: center; gap: 4px; height: 42px; padding: 0 6px; background: var(--front); }
+  button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); font: 15px/1 system-ui, "Segoe UI Symbol", sans-serif; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--tab); }
+  button:disabled { color: var(--muted); opacity: .5; cursor: default; }
+  .tab button { width: 20px; height: 20px; font-size: 11px; }
+  form { flex: 1; min-width: 0; }
+  input { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; outline: none; user-select: text; }
+  input:focus { border-color: var(--pink); }
+</style>
+</head>
+<body>
+<div class="tabs" role="tablist"></div>
+<div class="bar">
+  <button id="back" title="Back (Alt+Left)" aria-label="Back">&#x2190;</button>
+  <button id="forward" title="Forward (Alt+Right)" aria-label="Forward">&#x2192;</button>
+  <button id="reload" title="Reload (F5)" aria-label="Reload">&#x21bb;</button>
+  <form><input id="address" spellcheck="false" autocomplete="off" placeholder="Search or type a web address" aria-label="Address"></form>
+  <button id="outside" title="Open in your default browser" aria-label="Open in your default browser">&#x2197;</button>
+  <button id="close" title="Close the browser (Esc)" aria-label="Close the browser">&#x2715;</button>
+</div>
+<script>
+  const send = (message) => window.ipc.postMessage(JSON.stringify(message))
+  const $ = (id) => document.getElementById(id)
+  const address = $('address')
+  let shown = null
+  for (const name of ['back', 'forward', 'reload', 'outside', 'close']) $(name).addEventListener('click', () => send({ kind: name }))
+  document.querySelector('form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    send({ kind: 'go', input: address.value })
+    address.blur()
+  })
+  // The first click selects the whole address (the mouse-up after it would put the cursor in it instead).
+  let selectOnUp = false
+  address.addEventListener('mousedown', () => { selectOnUp = document.activeElement !== address })
+  address.addEventListener('mouseup', (event) => {
+    if (selectOnUp) { event.preventDefault(); address.select() }
+    selectOnUp = false
+  })
+  address.addEventListener('focus', () => address.select())
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && document.activeElement === address) { address.value = shown || ''; address.blur() }
+    else if (event.key === 'Escape') send({ kind: 'close' })
+    else if (event.key === 'F5') { event.preventDefault(); send({ kind: 'reload' }) }
+    else if (event.altKey && event.key === 'ArrowLeft') send({ kind: 'back' })
+    else if (event.altKey && event.key === 'ArrowRight') send({ kind: 'forward' })
+    else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 't') { event.preventDefault(); send({ kind: 'newTab' }) }
+    else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') { event.preventDefault(); address.focus() }
+  })
+
+  // The app's state: { tabs: [{ id, title, url, loading }], active, back, forward }. `focus`: put the cursor in the
+  // address bar (a new empty tab).
+  window.render = (state, focus) => {
+    const tabs = document.querySelector('.tabs')
+    tabs.replaceChildren(...state.tabs.map((tab) => {
+      const el = document.createElement('div')
+      el.className = 'tab' + (tab.id === state.active ? ' front' : '') + (tab.loading ? ' loading' : '')
+      el.setAttribute('role', 'tab')
+      el.title = tab.title + '\n' + tab.url
+      const name = document.createElement('span')
+      name.textContent = tab.title
+      const x = document.createElement('button')
+      x.textContent = '✕'
+      x.title = 'Close tab'
+      x.setAttribute('aria-label', 'Close tab')
+      x.addEventListener('click', (event) => { event.stopPropagation(); send({ kind: 'closeTab', id: tab.id }) })
+      el.addEventListener('mousedown', (event) => { if (event.button === 1) send({ kind: 'closeTab', id: tab.id }) })
+      el.addEventListener('click', () => send({ kind: 'select', id: tab.id }))
+      el.append(name, x)
+      return el
+    }))
+    const plus = document.createElement('button')
+    plus.textContent = '+'
+    plus.title = 'New tab (Ctrl+T)'
+    plus.setAttribute('aria-label', 'New tab')
+    plus.addEventListener('click', () => send({ kind: 'newTab' }))
+    tabs.append(plus)
+    const front = state.tabs.find((tab) => tab.id === state.active)
+    shown = front && front.url !== 'about:blank' ? front.url : ''
+    if (document.activeElement !== address || focus) address.value = shown
+    $('back').disabled = !state.back
+    $('forward').disabled = !state.forward
+    $('reload').disabled = $('outside').disabled = !shown
+    if (focus) address.focus()
+  }
+</script>
+</body>
+</html>
