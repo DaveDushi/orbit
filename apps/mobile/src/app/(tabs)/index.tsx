@@ -10,6 +10,9 @@ import { addableCards, addCard, CARD_LIMITS, cardLimit, cardTitle, HOME_CARDS, r
 import { keys } from '../../data/keys'
 import * as api from '../../data/orbit'
 import { useHomeLayout, useSaveHomeLayout } from '../../hooks/home'
+import { setDeviceStartPage, useDeviceStartPage, useStartChoices } from '../../hooks/start-page'
+import { START_PAGE_LABELS, startPageOf, type StartPage } from '../../data/start-page'
+import { OptionText, Select, Toggle } from '../../components/settings/Shell'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useUnreadNotifications } from '../../queries'
 import { useTheme } from '../../theme'
@@ -40,6 +43,47 @@ function MemberSummary() {
         {unread.length} unread {unread.length === 1 ? 'notification' : 'notifications'}
       </Text>
     </Text>
+  )
+}
+
+/** The page the app opens on, for the user or for this device only (upstream 5de2f9fe). The phone always shows one
+ *  column, so the web's Columns choice is not here. */
+function StartPageSettings({ saved, onSave }: { saved: string | undefined; onSave: (page: StartPage) => void }) {
+  const device = useDeviceStartPage()
+  const choices = useStartChoices()
+  // until the device's choice is read, a change could go to the wrong place (shared or this device)
+  const known = device !== undefined
+  const deviceOnly = known && device !== null
+  const start = startPageOf(device ?? null, saved, choices)
+  return (
+    <View className="gap-3 rounded-lg border border-border p-3">
+      <View className="flex-row items-center gap-3">
+        <OptionText title="Open Orbit on" help="The page the app shows when you open it. A link or a notification still opens its own page." />
+        <Select
+          label="Open Orbit on"
+          value={start}
+          disabled={!known}
+          options={choices.map((page) => ({ value: page, label: START_PAGE_LABELS[page] }))}
+          onChange={(page) => (deviceOnly ? setDeviceStartPage(page) : onSave(page))}
+        />
+      </View>
+      <View className="flex-row items-center gap-3">
+        <OptionText title="Only on this device" help="Off: the app and every browser open on the same page. On: this device keeps its own choice." />
+        <Toggle
+          label="Only on this device"
+          value={deviceOnly}
+          disabled={!known}
+          onChange={(on) => {
+            if (on) setDeviceStartPage(start)
+            else {
+              // the device's page becomes the user's page on every device
+              setDeviceStartPage(null)
+              onSave(start)
+            }
+          }}
+        />
+      </View>
+    </View>
   )
 }
 
@@ -112,6 +156,8 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
+        {customizing && layout.data && !guest ? <StartPageSettings saved={layout.data.start_page} onSave={(page) => void save({ cards: saved, start_page: page })} /> : null}
+
         {layout.isError ? <Text className="text-[13px] text-muted-foreground">Home could not load. Pull down to try again.</Text> : null}
         {layout.data && cards.length === 0 ? (
           <View className="rounded-lg border border-dashed border-border p-8">
@@ -132,8 +178,8 @@ export default function HomeScreen() {
                       last: index === cards.length - 1,
                       limit: card.id === 'ask_donna' ? null : cardLimit(card),
                       onLimit: () => setSheet({ kind: 'rows', id: card.id }),
-                      onMove: (step) => void save(stepCard(saved, cards, card.id, step)),
-                      onRemove: () => void save(removeCard(saved, card.id)),
+                      onMove: (step) => void save({ cards: stepCard(saved, cards, card.id, step) }),
+                      onRemove: () => void save({ cards: removeCard(saved, card.id) }),
                     }
                   : null
               }
@@ -150,7 +196,7 @@ export default function HomeScreen() {
         options={addable.map((id) => ({ key: id, label: cardTitle(id, agent?.name ?? null) }))}
         onSelect={(id) => {
           setSheet(null)
-          void save(addCard(saved, id))
+          void save({ cards: addCard(saved, id) })
         }}
         onClose={() => setSheet(null)}
       />
@@ -160,7 +206,7 @@ export default function HomeScreen() {
         options={CARD_LIMITS.map((limit) => ({ key: String(limit), label: `${limit} rows`, selected: rowsCard ? cardLimit(rowsCard) === limit : false }))}
         onSelect={(limit) => {
           setSheet(null)
-          if (rowsCard) void save(setCardLimit(saved, rowsCard.id, Number(limit)))
+          if (rowsCard) void save({ cards: setCardLimit(saved, rowsCard.id, Number(limit)) })
         }}
         onClose={() => setSheet(null)}
       />

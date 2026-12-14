@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getHomeLayout, putHomeLayout, queryTasks, searchDrive } from '@orbit/api/generated/sdk.gen'
 import { useCallback, useMemo, useState } from 'react'
 
-import { latestSaver, taskCardQuery, type HomeCard, type HomeLayout } from '../data/home'
+import type { HomeLayoutBody } from '@orbit/api/generated/types.gen'
+import { latestSaver, taskCardQuery, type HomeLayout } from '../data/home'
 import { keys } from '../data/keys'
 import * as api from '../data/orbit'
 import { useOrbit } from '../orbit-context'
@@ -21,22 +22,25 @@ export function useHomeLayout() {
 }
 
 /**
- * Saves the whole card list at once: Home shows it before the answer. Saves go one at a time, newest only
+ * Saves the whole card list (and the start page when given) at once: Home shows it before the answer. Saves go one at a time, newest only
  * (`latestSaver`), and the server's answer replaces the list once nothing newer waits. A failure reloads the saved list.
  */
 export function useSaveHomeLayout() {
   const { client, workspaceId } = useOrbit()
   const queryClient = useQueryClient()
   const saver = useMemo(
-    () => latestSaver(async (cards: HomeCard[]) => (await putHomeLayout({ client, path: { workspace_id: workspaceId }, body: { cards }, throwOnError: true })).data),
+    () => latestSaver(async (body: HomeLayoutBody) => (await putHomeLayout({ client, path: { workspace_id: workspaceId }, body, throwOnError: true })).data),
     [client, workspaceId],
   )
   return useCallback(
-    async (cards: HomeCard[]) => {
+    async (body: HomeLayoutBody) => {
       const key = layoutKey(workspaceId)
       void queryClient.cancelQueries({ queryKey: key, exact: true })
-      queryClient.setQueryData<HomeLayout>(key, (previous) => previous && { ...previous, cards, customized: true })
-      const outcome = await saver.save(cards)
+      queryClient.setQueryData<HomeLayout>(
+        key,
+        (previous) => previous && { ...previous, cards: body.cards, start_page: body.start_page ?? previous.start_page, customized: true },
+      )
+      const outcome = await saver.save(body)
       if (outcome.kind === 'superseded' || saver.pending()) return
       if (outcome.kind === 'saved') queryClient.setQueryData(key, outcome.result)
       else {

@@ -3317,9 +3317,17 @@ export type HomeLayout = {
      */
     cards: Array<HomeCard>;
     /**
+     * 1 or 2: the web shows the cards in one or two columns (the phone always shows one).
+     */
+    columns: number;
+    /**
      * `false` while the caller never saved a layout (the default shows).
      */
     customized: boolean;
+    /**
+     * The page the apps open on (`home`, `tasks`, `docs`, `chat`, `mail`, `inbox`). A device can keep its own choice; an app opens Home for a page it does not have.
+     */
+    start_page: string;
 };
 
 export type HomeLayoutBody = {
@@ -3327,6 +3335,14 @@ export type HomeLayoutBody = {
      * The cards in order, at most 40. Unknown, repeated and not-allowed cards are dropped.
      */
     cards: Array<HomeCard>;
+    /**
+     * 1 or 2. Missing keeps the saved value.
+     */
+    columns?: number | null;
+    /**
+     * 1 to 32 characters (a-z, 0-9 or _). Missing keeps the saved value.
+     */
+    start_page?: string | null;
 };
 
 /**

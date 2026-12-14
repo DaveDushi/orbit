@@ -70,8 +70,8 @@ func TestToolsFollowTheScopeMatrix(t *testing.T) {
 		}
 	}
 	all := names(tools.ListTools([]*apitokens.Principal{{Scopes: apitokens.AllScopes[:]}}))
-	if len(all) != 135 {
-		t.Errorf("all scopes list %d tools, want the fork's 135 (with search)", len(all))
+	if len(all) != 137 {
+		t.Errorf("all scopes list %d tools, want the fork's 137 (with search)", len(all))
 	}
 }
 
