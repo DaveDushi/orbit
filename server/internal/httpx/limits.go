@@ -81,6 +81,8 @@ func (l Limits) requestTimeout(r *http.Request, path string) time.Duration {
 		// Fork: an agent tool call can wait for a token, the API and one retry, each up to 30 seconds;
 		// installing an agent skill downloads up to 101 files from GitHub, one after the other.
 		strings.HasSuffix(path, "/agent-tools/call") ||
+		// Fork: a browser tool call waits for the driver's desktop app, and for the driver's answer there.
+		strings.HasSuffix(path, "/agent-tools/browser") ||
 		(strings.Contains(path, "/agent-integrations/") && strings.HasSuffix(path, "/test")) ||
 		strings.HasSuffix(path, "/agent-skills/install") ||
 		// Fork: a workspace agent's model answer streams for minutes.

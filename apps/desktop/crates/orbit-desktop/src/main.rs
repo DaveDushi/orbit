@@ -15,6 +15,8 @@
 
 #[cfg(windows)]
 mod app_id;
+mod agent;
+mod agent_run;
 mod autostart;
 mod bridge;
 mod browser;

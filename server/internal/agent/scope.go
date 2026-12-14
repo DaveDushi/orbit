@@ -119,7 +119,7 @@ func DryAllows(method, path string) bool {
 		return true
 	}
 	for _, tool := range []string{"/agent-tools/call", "/agent-tools/drive", "/agent-tools/scheduled",
-		"/agent-tools/shopify-image", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post", "/agent-tools/pin", "/agent-tools/mail", "/agent-tools/api"} {
+		"/agent-tools/shopify-image", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post", "/agent-tools/pin", "/agent-tools/mail", "/agent-tools/api", "/agent-tools/browser"} {
 		if strings.HasSuffix(path, tool) {
 			return true
 		}

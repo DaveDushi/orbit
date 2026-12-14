@@ -16,7 +16,7 @@ tray-icon = "0.26"
 # OS notifications: D-Bus on Linux, NSUserNotification on macOS, toasts on Windows.
 notify-rust = "4.19"
 # Decodes the embedded app icon.
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 dirs = "6"
 rpassword = "7"
 # External links in the default browser (ShellExecute, `open`, `xdg-open`).
@@ -41,6 +41,11 @@ whisper-rs = "0.16"
 ureq.workspace = true
 sha2 = "0.10"
 windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Registry", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_RestartManager", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The picture of the agent's tab (agent_run.rs): WebKitGTK's snapshot, a cairo surface; the same versions as wry's.
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+cairo-rs = "0.18"
 
 [build-dependencies]
 # Windows: the Orbit icon and version info in Orbit.exe (Explorer, taskbar, Start menu).

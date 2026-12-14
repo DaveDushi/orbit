@@ -56,6 +56,7 @@ import {
 } from '@orbit/api/generated/sdk.gen'
 import type { ChatEvent as WireEvent, ChatFileRecord } from '@orbit/api/generated/types.gen'
 import type { Notice } from '@/features/realtime/notify'
+import { AGENT_BROWSER_EVENT, applyBrowserEvent } from '../lib/agentBrowser'
 import type { PresenceEntry, PresenceMap } from '@/features/realtime/presence'
 import { shrinkUpload } from '@/lib/shrinkUpload'
 import type { ChatClient } from './client'
@@ -200,6 +201,11 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
           options.onInboxChanged?.()
         } else if (topic === 'notify') {
           options.onNotify?.(event as Notice)
+        } else if (topic === 'agent_browser') {
+          // The agent's use of the browser of the Orbit desktop app: frames for the preview; the commands go to the
+          // desktop app's bridge (assets/bridge.js) through the window event.
+          applyBrowserEvent(event)
+          window.dispatchEvent(new CustomEvent(AGENT_BROWSER_EVENT, { detail: event }))
         } else if (topic === 'mail') {
           options.onMailEvent?.(event)
         } else if (topic === 'chat') {

@@ -1,0 +1,262 @@
+package agent_test
+
+// The browser tools over HTTP: only an agent session of the run's driver calls them; without the driver's desktop
+// they refuse at once; the command goes to the driver's live tabs only; only the driver's own session answers it;
+// "Always allow" lands in the driver's site list; the frame reaches the driver (and the preview route); each step is
+// an audit row without page text.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coollabsio/orbit/server/internal/agent"
+	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/httpx"
+	"github.com/coollabsio/orbit/server/internal/live"
+	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/files"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/session"
+	"github.com/coollabsio/orbit/server/internal/testdb"
+)
+
+func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_agent_browser_", func(t *testing.T, database *db.Database) {
+		ctx := context.Background()
+		router := httpx.NewRouter()
+		auth := session.NewAuthenticator(database, session.SecureCookies())
+		uploads := files.NewUploadService(database, files.NewLocalBlobStore(t.TempDir()),
+			files.NewAttachmentMutationCoordinator(), files.DefaultUploadLimits())
+		store := chat.NewStore(database).WithUploads(uploads)
+		chat.Register(router, auth, store, chat.Services{PublicOrigin: "https://orbit.test", Development: true})
+		service := agent.New(database, agent.Options{Config: &agent.Config{URL: "http://127.0.0.1:1", Secret: secret},
+			Auth: auth, Chat: store, AppKey: &appKey, PublicOrigin: "https://orbit.test"})
+		agent.Register(router, service)
+		server := httptest.NewServer(agent.ScopeLayer(database)(router))
+		t.Cleanup(server.Close)
+		c := client{t, server}
+		must := func(status int, body map[string]any) func(int, string) map[string]any {
+			return func(want int, what string) map[string]any {
+				t.Helper()
+				if status != want {
+					t.Fatalf("%s: %d %v", what, status, body)
+				}
+				return body
+			}
+		}
+		count := func(query string, args ...any) int {
+			t.Helper()
+			var n int
+			if err := database.Pool().QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
+				t.Fatalf("%s: %v", query, err)
+			}
+			return n
+		}
+
+		owner := testdb.User(t, database, "david@example.com")
+		workspace := testdb.Workspace(t, database, owner, "Acme")
+		bob := testdb.User(t, database, "bob@example.com")
+		testdb.Member(t, database, workspace, bob, "member")
+		ownerToken, bobToken := testdb.Session(t, database, owner), testdb.Session(t, database, bob)
+		ws := "/api/v1/workspaces/" + workspace.String()
+		must(c.call("GET", "/api/internal/agent/inputs?wait=0", secret, nil))(200, "inputs")
+		ops := must(c.call("POST", ws+"/chat/conversations", ownerToken, map[string]any{"name": "ops", "kind": "public"}))(200,
+			"channel")["result"].(map[string]any)["id"].(string)
+		root := must(c.call("POST", ws+"/chat/conversations/"+ops+"/messages", ownerToken,
+			map[string]any{"body": "find the price", "nonce": id.New().String()}))(200, "root")["result"].(map[string]any)["id"].(string)
+		key := agent.AgentThreadKey(nil, id.MustParse(root))
+		must(c.call("PUT", "/api/internal/agent/threads/"+key.String(), secret, map[string]any{"workspace_id": workspace,
+			"conversation_id": ops, "root_message_id": root, "status": "running", "driver_user_id": owner,
+			"waiting_for_user_id": nil}))(204, "thread")
+		token := must(c.call("POST", "/api/internal/agent/sessions", secret, map[string]any{"user_id": owner,
+			"workspace_id": workspace, "thread_key": key}))(200, "session")["token"].(string)
+		tool := func(name string, arguments map[string]any) map[string]any {
+			t.Helper()
+			return must(c.call("POST", ws+"/agent-tools/browser", token, map[string]any{"tool": name, "arguments": arguments,
+				"conversation_id": ops, "root_message_id": root, "label": "Opening example.com"}))(200, name)
+		}
+		refused := func(answer map[string]any, why string) {
+			t.Helper()
+			if answer["status"] != "refused" || !strings.Contains(answer["detail"].(string), why) {
+				t.Fatalf("want refused %q: %v", why, answer)
+			}
+		}
+
+		// Not an agent session: refused.
+		if status, body := c.call("POST", ws+"/agent-tools/browser", bobToken, map[string]any{"tool": "browser_snapshot",
+			"arguments": map[string]any{}, "conversation_id": ops, "root_message_id": root}); status != 403 {
+			t.Fatalf("a person on the tool route: %d %v", status, body)
+		}
+		// Arguments are checked before anything goes out.
+		refused(tool("browser_open", map[string]any{"url": "file:///C:/secret.txt"}), "http(s)")
+		refused(tool("browser_open", map[string]any{"url": "https://orbit.test/chat"}), "Orbit itself")
+		refused(tool("browser_click", map[string]any{"ref": "button"}), "ref must be")
+		refused(tool("browser_scroll", map[string]any{"direction": "left"}), "up or down")
+		refused(tool("browser_eval", map[string]any{}), "Unknown browser tool")
+		// No desktop app: a clear refusal at once.
+		refused(tool("browser_open", map[string]any{"url": "example.com"}), "Orbit desktop app")
+
+		// Agent sessions cannot pose as the desktop: not on presence, results or sites.
+		for _, path := range []string{"/api/v1/agent-browser/presence", "/api/v1/agent-browser/results/x"} {
+			if status, _ := c.call("POST", path, token, map[string]any{}); status == 204 || status == 200 {
+				t.Fatalf("agent session on %s: %d", path, status)
+			}
+		}
+		if status, _ := c.call("PUT", "/api/v1/agent-browser/sites", token, map[string]any{"host": "bank.test",
+			"rule": "allow"}); status == 200 {
+			t.Fatal("an agent session allowed a site")
+		}
+
+		// David's desktop is open; his tab and Bob's tab are connected.
+		must(c.call("POST", "/api/v1/agent-browser/presence", ownerToken, nil))(204, "presence")
+		hub := live.Of(database)
+		davidTab := hub.Connect(workspace, owner, false, live.DefaultStatus())
+		bobTab := hub.Connect(workspace, bob, false, live.DefaultStatus())
+		t.Cleanup(func() {
+			hub.Disconnect(workspace, davidTab.ID, owner)
+			hub.Disconnect(workspace, bobTab.ID, bob)
+		})
+		// The next agent_browser event of a tab (presence frames pass by); nil when none comes in wait.
+		browserEvent := func(frames <-chan live.Frame, wait time.Duration) map[string]any {
+			t.Helper()
+			deadline := time.After(wait)
+			for {
+				select {
+				case frame := <-frames:
+					var decoded struct {
+						Topic string         `json:"topic"`
+						Event map[string]any `json:"event"`
+					}
+					if err := json.Unmarshal([]byte(frame.Text), &decoded); err != nil {
+						t.Fatalf("frame %s: %v", frame.Text, err)
+					}
+					if decoded.Topic == agent.BrowserTopic {
+						return decoded.Event
+					}
+				case <-deadline:
+					return nil
+				}
+			}
+		}
+		next := func(frames <-chan live.Frame) map[string]any {
+			t.Helper()
+			event := browserEvent(frames, 5*time.Second)
+			if event == nil {
+				t.Fatal("no agent_browser event")
+			}
+			return event
+		}
+		// Bob already allowed bank.test for himself; David has his own list.
+		must(c.call("PUT", "/api/v1/agent-browser/sites", bobToken, map[string]any{"host": "bank.test", "rule": "allow"}))(200, "bob site")
+		must(c.call("PUT", "/api/v1/agent-browser/sites", ownerToken, map[string]any{"host": "https://www.Ads.example", "rule": "deny"}))(200, "deny")
+
+		answers := make(chan map[string]any, 1)
+		go func() {
+			_, body := c.call("POST", ws+"/agent-tools/browser", token, map[string]any{"tool": "browser_open",
+				"arguments": map[string]any{"url": "example.com"}, "conversation_id": ops, "root_message_id": root,
+				"label": "Opening example.com", "run_id": "run-1"})
+			answers <- body
+		}()
+		command := next(davidTab.Frames)
+		if command["type"] != "command" || command["tool"] != "browser_open" ||
+			command["args"].(map[string]any)["url"] != "https://example.com" || command["run"] != ops+"/"+root+"/run-1" {
+			t.Fatalf("command: %v", command)
+		}
+		if deny := command["deny"].([]any); len(deny) != 1 || deny[0] != "ads.example" || len(command["allow"].([]any)) != 0 {
+			t.Fatalf("David's rules only: %v", command)
+		}
+		if event := browserEvent(bobTab.Frames, 200*time.Millisecond); event != nil {
+			t.Fatalf("Bob's tab got %v", event)
+		}
+		commandID := command["id"].(string)
+		// Only David's own session answers it.
+		if status, _ := c.call("POST", "/api/v1/agent-browser/results/"+commandID, bobToken, map[string]any{"status": "ok"}); status != 404 {
+			t.Fatalf("Bob answered David's command: %d", status)
+		}
+		must(c.call("POST", "/api/v1/agent-browser/results/"+commandID, ownerToken, map[string]any{"status": "ok",
+			"url": "https://example.com/", "title": "Example Domain", "frame": "AAAA", "pointer": map[string]any{"x": 0.5, "y": 0.25},
+			"always_allow": "example.com"}))(204, "result")
+		answer := <-answers
+		if answer["status"] != "ok" || answer["result"].(map[string]any)["title"] != "Example Domain" {
+			t.Fatalf("answer: %v", answer)
+		}
+		frame := next(davidTab.Frames)
+		if frame["type"] != "frame" || frame["image"] != "data:image/jpeg;base64,AAAA" || frame["conversation_id"] != ops ||
+			frame["step"] != "Opening example.com" {
+			t.Fatalf("frame: %v", frame)
+		}
+		preview := must(c.call("GET", "/api/v1/agent-browser/preview?conversation_id="+ops, ownerToken, nil))(200, "preview")
+		if preview["frame"].(map[string]any)["url"] != "https://example.com/" {
+			t.Fatalf("preview: %v", preview)
+		}
+		if bobs := must(c.call("GET", "/api/v1/agent-browser/preview?conversation_id="+ops, bobToken, nil))(200, "bob preview"); bobs["frame"] != nil {
+			t.Fatalf("Bob sees David's browser: %v", bobs)
+		}
+		// The answer is used once.
+		if status, _ := c.call("POST", "/api/v1/agent-browser/results/"+commandID, ownerToken, map[string]any{"status": "ok"}); status != 404 {
+			t.Fatalf("second answer: %d", status)
+		}
+		sites := must(c.call("GET", "/api/v1/agent-browser/sites", ownerToken, nil))(200, "sites")["sites"].([]any)
+		if len(sites) != 2 || sites[0].(map[string]any)["host"] != "ads.example" || sites[1].(map[string]any)["host"] != "example.com" ||
+			sites[1].(map[string]any)["rule"] != "allow" {
+			t.Fatalf("sites: %v", sites)
+		}
+		if n := count("SELECT COUNT(*) FROM audit_events WHERE action = 'agent_browser.open' AND actor_id = $1 AND outcome = 'success' "+
+			"AND metadata_json LIKE '%example.com%' AND metadata_json NOT LIKE '%Example Domain%'", owner); n != 1 {
+			t.Fatalf("audit rows: %d", n)
+		}
+		must(c.call("DELETE", "/api/v1/agent-browser/sites/ads.example", ownerToken, nil))(204, "delete")
+		if n := count("SELECT COUNT(*) FROM agent_browser_sites WHERE user_id = $1", owner); n != 1 {
+			t.Fatalf("after delete: %d", n)
+		}
+
+		// A desktop that never answers: the call ends with a clear failure.
+		restore := agent.SetBrowserWait(200 * time.Millisecond)
+		defer restore()
+		if late := tool("browser_snapshot", map[string]any{}); late["status"] != "failed" ||
+			!strings.Contains(late["detail"].(string), "did not answer") {
+			t.Fatalf("no answer: %v", late)
+		}
+		// Bob is not the driver: his presence does not make David's run work, and the run's tools are David's only.
+		if n := count("SELECT COUNT(*) FROM audit_events WHERE action LIKE 'agent_browser.%' AND actor_id = $1", bob); n != 0 {
+			t.Fatalf("Bob's audit rows: %d", n)
+		}
+	})
+}
+
+func TestBrowserCommandsAndSites(t *testing.T) {
+	for _, c := range []struct {
+		tool  string
+		args  map[string]any
+		want  string
+		error string
+	}{
+		{"browser_open", map[string]any{"url": "example.com/a?b=1"}, "https://example.com/a?b=1", ""},
+		{"browser_navigate", map[string]any{"url": "http://localhost:3000"}, "http://localhost:3000", ""},
+		{"browser_open", map[string]any{"url": "javascript:alert(1)"}, "", "http(s)"},
+		{"browser_open", map[string]any{"url": "https://user:pw@example.com"}, "", "http(s)"},
+		{"browser_open", map[string]any{"url": "https://ORBIT.test/x"}, "", "Orbit itself"},
+		{"browser_type", map[string]any{"ref": "e3", "text": strings.Repeat("x", 2001)}, "", "too long"},
+		{"browser_type", map[string]any{"ref": "e3"}, "", "text"},
+		{"browser_select", map[string]any{"ref": "e3", "value": "Blue"}, "", ""},
+		{"browser_click", map[string]any{"ref": "@e3"}, "", "ref must be"},
+	} {
+		command, problem := agent.CheckBrowserCommand(c.tool, c.args, "https://orbit.test")
+		if !strings.Contains(problem, c.error) || (c.error == "" && problem != "") {
+			t.Errorf("%s %v: problem %q, want %q", c.tool, c.args, problem, c.error)
+		}
+		if c.want != "" && command.Args["url"] != c.want {
+			t.Errorf("%s %v: url %v", c.tool, c.args, command.Args["url"])
+		}
+	}
+	for address, site := range map[string]string{"https://www.Example.com:8443/x": "example.com", "http://127.0.0.1:3000": "127.0.0.1",
+		"nonsense": "", "https://shop.example.co.uk": "shop.example.co.uk"} {
+		if got := agent.BrowserSite(address); got != site {
+			t.Errorf("BrowserSite(%q) = %q, want %q", address, got, site)
+		}
+	}
+}

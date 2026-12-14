@@ -106,6 +106,8 @@ type Service struct {
 	api func() http.Handler
 	// apiLimits counts orbit_api calls per driver.
 	apiLimits *apiLimiter
+	// browser relays the browser tools to the drivers' desktop apps (browser.go).
+	browser *browserRelay
 }
 
 // Options are the parts of a Service.
@@ -147,6 +149,7 @@ func New(database *db.Database, options Options) *Service {
 		appLinks:         &appLinkChecks{},
 		api:              options.API,
 		apiLimits:        &apiLimiter{},
+		browser:          newBrowserRelay(),
 		drive:            options.Drive,
 		mail:             options.Mail,
 		skillSources:     SkillSourcesFromEnv(),

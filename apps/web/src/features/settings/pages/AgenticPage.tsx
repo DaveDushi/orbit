@@ -2,6 +2,7 @@ import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AgentPage } from '@/features/agent/AgentPage'
 import { AgentsPage } from '@/features/agent/AgentsPage'
+import { BrowserSitesCard } from '@/features/agent/BrowserSitesCard'
 import { ApprovalsPage } from '@/features/agent/ApprovalsPage'
 import { AskAgentCard } from '@/features/askDonna/AskAgentCard'
 import { DefaultModelCard } from '@/features/agent/DefaultModelCard'
@@ -53,6 +54,7 @@ export function AgenticYou() {
       {agent ? <ApprovalsPage /> : null}
       {agent ? <AskAgentCard /> : null}
       {agent ? <HeartbeatCard /> : null}
+      {agent ? <BrowserSitesCard /> : null}
       {agent ? <MemoryPage /> : null}
     </>
   )

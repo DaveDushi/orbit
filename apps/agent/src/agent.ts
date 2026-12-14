@@ -36,6 +36,7 @@ import { DEFAULT_AGENT_NAME, MEMORY_CHECK } from "./prompt.ts";
 import { brokerRequest, Sandbox } from "./sandbox.ts";
 import { activityBlock, groupSteps, WORKING, type ActivityBlock, type Step } from "./steps.ts";
 import { MODEL_REGISTRATIONS, orbitExtension, REPAIR_SCRIPT, SANDBOX_TOOLS, toolRegistrations } from "./tools.ts";
+import { BROWSER_LABELS } from "./browser.ts";
 import { actionText, cardTitle, finalCard, liveCard, splitAnswer, uiBlock } from "./ui.ts";
 import type { UiSpec } from "./ui-catalog.ts";
 
@@ -343,6 +344,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	drive_rename: () => "Renaming a Drive item",
 	drive_trash: () => "Moving to the Drive trash",
 	drive_share: () => "Making a public link",
+	...BROWSER_LABELS,
 };
 
 /**

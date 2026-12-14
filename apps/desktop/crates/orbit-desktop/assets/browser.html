@@ -9,7 +9,7 @@
   :root { color-scheme: light dark; --bg: #f4f4f5; --tab: #e4e4e7; --front: #fff; --fg: #18181b; --muted: #71717a; --line: #d4d4d8; --pink: #e11d74; }
   @media (prefers-color-scheme: dark) { :root { --bg: #18181b; --tab: #27272a; --front: #09090b; --fg: #fafafa; --muted: #a1a1aa; --line: #3f3f46; } }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 76px; overflow: hidden; background: var(--bg); color: var(--fg); font: 12.5px/1.2 system-ui, "Segoe UI", sans-serif; user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 12.5px/1.2 system-ui, "Segoe UI", sans-serif; user-select: none; }
   body { border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .tabs { display: flex; align-items: end; gap: 2px; height: 34px; padding: 4px 6px 0; overflow: hidden; }
   .tab { display: flex; align-items: center; gap: 4px; min-width: 60px; max-width: 200px; flex: 1 1 160px; height: 30px; padding: 0 4px 0 10px; border-radius: 8px 8px 0 0; background: var(--tab); cursor: default; }
@@ -24,6 +24,16 @@
   form { flex: 1; min-width: 0; }
   input { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; outline: none; user-select: text; }
   input:focus { border-color: var(--pink); }
+  .tab.agent { box-shadow: inset 0 2px 0 var(--pink); }
+  .tab.agent span::after { content: " · agent"; color: var(--pink); }
+  .agent-bar { display: none; align-items: center; gap: 6px; height: 36px; padding: 0 8px; background: #e11d74; color: #fff; font-weight: 500; }
+  .agent-bar.on { display: flex; }
+  .agent-bar .text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .agent-bar .buttons { display: flex; flex: none; gap: 6px; }
+  .agent-bar button { width: auto; white-space: nowrap; height: 26px; padding: 0 10px; font-size: 12.5px; color: #e11d74; background: #fff; font-weight: 600; }
+  .agent-bar button:hover:not(:disabled) { background: #ffe4ef; }
+  .agent-bar button.quiet { color: #fff; background: transparent; border: 1px solid #ffffffaa; }
+  .agent-bar button.quiet:hover:not(:disabled) { background: #ffffff2e; }
 </style>
 </head>
 <body>
@@ -36,6 +46,7 @@
   <button id="outside" title="Open in your default browser" aria-label="Open in your default browser">&#x2197;</button>
   <button id="close" title="Close the browser (Esc)" aria-label="Close the browser">&#x2715;</button>
 </div>
+<div class="agent-bar" role="status" aria-live="polite"><span class="text"></span><span class="buttons"></span></div>
 <script>
   const send = (message) => window.ipc.postMessage(JSON.stringify(message))
   const $ = (id) => document.getElementById(id)
@@ -71,7 +82,7 @@
     const tabs = document.querySelector('.tabs')
     tabs.replaceChildren(...state.tabs.map((tab) => {
       const el = document.createElement('div')
-      el.className = 'tab' + (tab.id === state.active ? ' front' : '') + (tab.loading ? ' loading' : '')
+      el.className = 'tab' + (tab.id === state.active ? ' front' : '') + (tab.loading ? ' loading' : '') + (tab.agent ? ' agent' : '')
       el.setAttribute('role', 'tab')
       el.title = tab.title + '\n' + tab.url
       const name = document.createElement('span')
@@ -99,6 +110,31 @@
     $('forward').disabled = !state.forward
     $('reload').disabled = $('outside').disabled = !shown
     if (focus) address.focus()
+    agentBar(state.agentBar)
+  }
+
+  // The agent bar (src/agent_run.rs): a question with its buttons, or who uses the agent tab, the step, Take control
+  // (Give back) and Stop. Only the person's clicks here answer: the pages cannot reach this toolbar.
+  const bar = document.querySelector('.agent-bar')
+  const agentBar = (state) => {
+    bar.classList.toggle('on', Boolean(state))
+    if (!state) return
+    const buttons = state.question
+      ? state.buttons
+      : [{ answer: state.taken ? 'give' : 'take', label: state.taken ? 'Give back' : 'Take control', quiet: true }, { answer: 'stop', label: 'Stop' }]
+    bar.querySelector('.text').title = state.question || ''
+    bar.querySelector('.text').textContent = state.question
+      ? state.question
+      : state.taken
+        ? `You have control. ${state.agent} waits.`
+        : `${state.agent} is using this tab${state.step ? ' · ' + state.step : ''}`
+    bar.querySelector('.buttons').replaceChildren(...buttons.map((b) => {
+      const el = document.createElement('button')
+      el.textContent = b.label
+      if (b.quiet || b.answer === 'deny') el.className = 'quiet'
+      el.addEventListener('click', () => send({ kind: 'agent', answer: b.answer }))
+      return el
+    }))
   }
 </script>
 </body>

@@ -128,6 +128,18 @@ var ToolCatalog = []ToolEntry{
 	// Runs code in the agent's own gVisor sandbox: a custom agent with the tool ticked, the default agent with its
 	// Code sandbox switch on.
 	{"sandbox_shell", "Sandbox", true},
+	// The driver's Orbit desktop browser (browser.go): the driver allows each run and each new site there.
+	{"browser_open", "Browser", true},
+	{"browser_navigate", "Browser", true},
+	{"browser_snapshot", "Browser", false},
+	{"browser_click", "Browser", true},
+	{"browser_type", "Browser", true},
+	{"browser_select", "Browser", true},
+	{"browser_scroll", "Browser", false},
+	{"browser_screenshot", "Browser", false},
+	{"browser_extract", "Browser", false},
+	{"browser_back", "Browser", true},
+	{"browser_close", "Browser", true},
 	// Every documented Orbit operation as the driver, with the driver's yes for writes (api_call.go): the apps show
 	// the group as the card's "Full app access" switch.
 	{"orbit_api_search", "Full app access", false},
@@ -235,6 +247,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"orbit_api", "orbit_api_search"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "api") && method == http.MethodPost:
 		return []string{"orbit_api"}, true
+	case n == 2 && is(0, "agent-tools") && is(1, "browser") && method == http.MethodPost:
+		return BrowserTools, true
 	case n == 2 && is(0, "agent-tools") && is(1, "pin") && method == http.MethodPost:
 		return []string{"pin_message", "unpin_message"}, true
 	case n >= 2 && is(0, "agent-tools") && is(1, "jobs") && method == http.MethodPost:

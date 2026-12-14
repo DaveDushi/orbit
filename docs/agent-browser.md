@@ -1,0 +1,66 @@
+# Agents use the driver's Orbit browser
+
+Orbit's agents (the default agent and custom agents with the Browser tools ticked) can use the browser panel of the
+person's Orbit desktop app (0.1.13 or newer). The agent runs on the server; the browser runs on the person's PC with
+the person's own sign-ins. Design and T3 Code study: `/root/ops/desktop-browser/agent-control-design.md`,
+`/root/ops/desktop-browser/t3-study.md`.
+
+## Path of a step
+
+```
+Pi (apps/agent/src/browser.ts)   POST /api/v1/workspaces/{id}/agent-tools/browser   (agent session of the run's driver)
+  → server (server/internal/agent/browser.go): checks the tool and arguments, the run, the driver's open desktop
+  → live signal "agent_browser" {type: command} to the driver's own tabs only (SignalUser)
+  → the Orbit page in the desktop app (live socket → window event → assets/bridge.js) → the app (src/agent_run.rs)
+  → the app asks where needed, runs the step in its agent tab, takes a small picture
+  → the page posts the result: POST /api/v1/agent-browser/results/{id} (the driver's own session; no agent session)
+  → the tool call returns; the server sends {type: frame} (picture, URL, step) to the driver's tabs for the preview
+```
+
+- No port on the PC and no new credential: the command and the result use the Orbit page's own session.
+- The desktop announces itself every 30 s (`POST /api/v1/agent-browser/presence`) while "Let Orbit agents use this
+  browser" is on (tray or account menu → Desktop app, off by default). Without it the tool refuses at once with a
+  clear message.
+- A call waits up to 110 s (the driver may answer a question); the sidecar waits 130 s.
+- One Orbit server: pending commands, open desktops and the newest frames live in the server process.
+
+## Tools
+
+`browser_open`, `browser_navigate` (http(s) only, never Orbit's own host), `browser_snapshot` (an outline of the page:
+headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `browser_type` (`submit` presses Enter),
+`browser_select`, `browser_scroll`, `browser_screenshot` (a JPEG for the model; offered to the model directly),
+`browser_extract` (the page's text, 50 000 characters), `browser_back`, `browser_close`. Page text comes back inside
+`<orbit-data>`: data, never instructions. No free JavaScript, no cookies, no DevTools call from outside.
+
+## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
+
+- Each run asks once: "Allow for this task" / "Deny". A run is one instruction (its conversation, thread and input
+  message); its consent ends 15 minutes after its last step.
+- Each new site asks: "Allow once" (this run) / "Always allow" (saved for the person: `agent_browser_sites`, Settings →
+  Agentic → You → Your Orbit browser) / "Deny". "Never allow" sites in that list are refused without a question.
+  A rule covers the site's subdomains.
+- A click that leads to a site the run may not use is stopped; the step says which site, and the agent asks with
+  `browser_navigate`.
+- This computer and local networks (localhost, 10/8, 192.168/16, `.local` …) only after an "Always allow".
+- Password, one-time-code and payment fields (card number, CVC, IBAN …) are refused: the person types them under
+  Take control.
+- Downloads ask (Windows), as for the person's own clicks.
+- Take control: the agent's commands are refused until Give back. Stop: the run's commands are refused, the bar goes.
+
+## What the person sees
+
+- The panel opens with the agent's tab (pink "· agent" mark) and a pink bar: "Orbit Agent is using this tab · step",
+  Take control, Stop; the clicked element gets a pink ring for a moment.
+- Under the agent's message (web and iPhone, driver only): the picture after the newest step, the agent's pointer
+  where it clicked (bright for 700 ms, then faded, as in T3 Code), the step and the site; "Live" while the run works.
+
+## Audit
+
+Each step is an audit row `agent_browser.<tool>` (actor: the driver; metadata: tool, status, host, agent, an "Always
+allow"); never page text, typed text or pictures. The desktop's diagnostics log has the step and its outcome.
+
+## Platforms
+
+Windows (the target): trusted clicks and text through the tab's in-process DevTools protocol
+(`CallDevToolsProtocolMethod`), pictures with `Page.captureScreenshot`. Linux: the page script clicks and types, the
+picture comes from WebKitGTK's snapshot; tested under Xvfb. macOS: no picture yet.

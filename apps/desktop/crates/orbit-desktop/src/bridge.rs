@@ -36,6 +36,8 @@ pub enum Message {
     Ready,
     /// A button of the page (account menu, update banner) or of the app's own pages.
     Action(Action),
+    /// A command of an agent for the Orbit browser, as JSON (`agent::parse` reads it).
+    Agent(String),
 }
 
 /// What the app's menus do, also from the page: the web app's account menu has the tray's items, because
@@ -45,6 +47,8 @@ pub enum Action {
     Autostart(bool),
     /// Links to other sites open in the Orbit browser (`true`) or in the default browser.
     Links(bool),
+    /// "Let Orbit agents use this browser" (0.1.13).
+    AgentBrowser(bool),
     /// Install the update (Windows) or open its download.
     Update,
     /// Check for an update now, and say so when there is none.
@@ -103,12 +107,17 @@ enum Wire {
         #[serde(default)]
         on: bool,
     },
+    Agent {
+        command: serde_json::Value,
+    },
 }
 
 const MAX_TITLE: usize = 200;
 const MAX_BODY: usize = 1_000;
 const MAX_URL: usize = 4_096;
 const MAX_LATEST: usize = 16_384;
+/// A command with the driver's site lists.
+const MAX_AGENT: usize = 64_000;
 
 pub fn parse(text: &str) -> Option<Message> {
     let wire: Wire = serde_json::from_str(text).ok()?;
@@ -139,6 +148,7 @@ pub fn parse(text: &str) -> Option<Message> {
         Wire::Action { name, on } => Message::Action(match name.as_str() {
             "autostart" => Action::Autostart(on),
             "links" => Action::Links(on),
+            "agentBrowser" => Action::AgentBrowser(on),
             "update" => Action::Update,
             "check" => Action::Check,
             "server" => Action::ChangeServer,
@@ -147,7 +157,14 @@ pub fn parse(text: &str) -> Option<Message> {
             "quit" => Action::Quit,
             _ => return None,
         }),
-        Wire::Open { .. } | Wire::Latest { .. } | Wire::Server { .. } => return None,
+        Wire::Agent { command } if command.is_object() => {
+            let text = command.to_string();
+            if text.len() > MAX_AGENT {
+                return None;
+            }
+            Message::Agent(text)
+        }
+        Wire::Open { .. } | Wire::Latest { .. } | Wire::Server { .. } | Wire::Agent { .. } => return None,
     })
 }
 
@@ -245,6 +262,9 @@ mod tests {
         assert_eq!(parse(r#"{"kind":"action","name":"autostart","on":true}"#), Some(Message::Action(Action::Autostart(true))));
         assert_eq!(parse(r#"{"kind":"action","name":"autostart"}"#), Some(Message::Action(Action::Autostart(false))), "no `on` turns it off");
         assert_eq!(parse(r#"{"kind":"action","name":"links","on":true}"#), Some(Message::Action(Action::Links(true))));
+        assert_eq!(parse(r#"{"kind":"action","name":"agentBrowser","on":true}"#), Some(Message::Action(Action::AgentBrowser(true))));
+        assert!(matches!(parse(r#"{"kind":"agent","command":{"id":"a1","tool":"browser_snapshot"}}"#), Some(Message::Agent(json)) if json.contains("browser_snapshot")));
+        assert_eq!(parse(r#"{"kind":"agent","command":"browser_snapshot"}"#), None);
         assert_eq!(parse(r#"{"kind":"action","name":"update"}"#), Some(Message::Action(Action::Update)));
         assert_eq!(parse(r#"{"kind":"action","name":"home"}"#), Some(Message::Action(Action::Home)));
         assert_eq!(parse(r#"{"kind":"action","name":"format-disk"}"#), None);
