@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Fixture for browser_extract_table (desktop 0.1.19): a Seller Central-like business report. An ARIA grid of divs
+     with 7 rows in pages of 3, "1-3 of 7" and a Next page button that re-renders the grid (no navigation). -->
+<html lang="en"><meta charset="utf-8"><title>Seller Central · Business Reports</title>
+<style>body{font:14px system-ui;padding:16px} [role=row]{display:flex} [role=row]>*{width:160px;padding:4px;border-bottom:1px solid #ccc}</style>
+<body>
+<h1>Detail Page Sales and Traffic</h1>
+<div role="grid" aria-label="Sales by ASIN" id="grid"></div>
+<p><span id="range"></span> <button aria-label="Previous page" id="prev">‹</button> <button aria-label="Next page" id="next">›</button></p>
+<script>
+  const data = [
+    ['B0LAMP0001', 'Desk lamp, black', '$19.99', '120', 'US$2,398.80'],
+    ['B0LAMP0002', 'Desk lamp, white', '$21.99', '85', 'US$1,869.15'],
+    ['B0DESK0003', 'Standing desk', '$249.00', '12', 'US$2,988.00'],
+    ['B0CHAI0004', 'Office chair', '$129.50', '30', 'US$3,885.00'],
+    ['B0MATS0005', 'Desk mat', '$12.00', '210', 'US$2,520.00'],
+    ['B0CABL0006', 'Cable tray', '$15.49', '64', 'US$991.36'],
+    ['B0HOOK0007', 'Headphone hook', '$8.99', '0', 'US$0.00'],
+  ]
+  let page = 0
+  function render() {
+    const grid = document.getElementById('grid')
+    const head = '<div role="row"><div role="columnheader">(Child) ASIN</div><div role="columnheader">Title</div><div role="columnheader">Price</div><div role="columnheader">Units Ordered</div><div role="columnheader">Ordered Product Sales</div></div>'
+    grid.innerHTML = head + data.slice(page * 3, page * 3 + 3).map((r) => '<div role="row">' + r.map((c) => '<div role="gridcell">' + c + '</div>').join('') + '</div>').join('')
+    document.getElementById('range').textContent = `${page * 3 + 1}-${Math.min(page * 3 + 3, data.length)} of ${data.length}`
+    document.getElementById('next').disabled = page * 3 + 3 >= data.length
+    document.getElementById('prev').disabled = page === 0
+  }
+  document.getElementById('next').onclick = () => { page++; setTimeout(render, 150) }
+  document.getElementById('prev').onclick = () => { page--; render() }
+  render()
+</script>

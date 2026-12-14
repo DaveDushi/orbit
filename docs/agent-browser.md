@@ -59,6 +59,31 @@ headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `br
 - Keys never go into a password or payment field (only Tab and Escape leave it). Console text, `browser_inspect` HTML
   and the page text replace the values of the page's password and payment fields with `••••`.
 
+### Since 0.1.19 (round 2: tables)
+
+`browser_extract_table` reads a `<table>` or an ARIA grid (`role=table|grid|treegrid`, rows `role=row`) as data.
+`browser_snapshot` lists each table as one line, `- table "Caption" rows=12 [ref=e4]`, without its cells.
+
+- **Which table:** `ref`, or `index` (the n-th outer table), or none: the table with the most rows.
+- **Columns:** the last header row (`<thead>`, `<th>`, `role=columnheader`), else "Column 1…"; a column is a number
+  column when 80 % of its filled cells parse as numbers, unless its name looks like an id (ID, #, SKU, ASIN, Order,
+  ZIP, phone, EAN, UPC, code). `currency` when one currency shows, `percent` when all are percentages.
+- **Numbers:** `$1,234.50` → 1234.5, `(12.30)` → -12.3, `-$5.00` → -5, `€1.234,50` → 1234.5, `12,5 zł` → 12.5,
+  `46%` → 46, `1.2K` → 1200; US$, C$, A$, R$, $, €, £, ¥, ₪, ₹, zł and ISO codes (USD, EUR …).
+- **Pages:** `pages` (≤ 10) clicks the page's Next control (`rel=next`, or a link or button named Next, Next page,
+  ›, », >, Load more; not disabled) and reads on; a Next that loads a new page carries the rows read so far. The
+  result has `pages_read`, `page_info` ("1-25 of 340") and `next_page` (a ref) when there are more.
+- **Virtual lists:** `scroll: true` scrolls the table's scrolling box (or the page) and collects the rows that render,
+  without duplicates (`aria-rowindex`, else the row's text), until no new rows come (or 60 rounds, `max_rows`, 80 s).
+- **Expandable rows:** `expand: true` clicks the table's `aria-expanded=false` controls (≤ 50) first; a one-cell
+  detail row after a row comes as that row's `_details`; hidden rows are kept and marked `_hidden`.
+- **Output:** JSON `{columns, rows, row_count, pages_read, page_info, next_page, truncated}` (rows as objects by
+  column name), or `format: csv` (the cells as shown). `max_rows` 500 (≤ 5 000); 55 000 characters at most.
+  Password and payment values are masked as everywhere.
+- Fixtures (unit tests and the Xvfb check): `apps/web/src/test/fixtures/agent-tables/` — ETM-like profitability
+  (`<table>`, currencies, negatives, expandable rows), Seller Central-like (ARIA grid, pages of 3, "1-3 of 7", Next
+  page), TikTok Shop-like (a virtual list of 40 orders that renders only the rows in view).
+
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
 - Each run asks once: "Allow for this task" / "Deny". A run is one instruction (its conversation, thread and input

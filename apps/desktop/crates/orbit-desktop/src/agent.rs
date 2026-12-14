@@ -46,6 +46,22 @@ pub enum Tool {
     Console,
     Inspect(String),
     Performance,
+    // 0.1.19
+    ExtractTable(TableRead),
+}
+
+/// browser_extract_table: which table (a ref of the snapshot, or the n-th table; none: the one with the most rows),
+/// how many pages to follow with the page's Next control, whether to scroll a virtual list, to open rows that expand,
+/// CSV instead of JSON, and at most how many rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableRead {
+    pub target: Option<String>,
+    pub index: Option<u32>,
+    pub pages: u32,
+    pub scroll: bool,
+    pub expand: bool,
+    pub csv: bool,
+    pub max_rows: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,6 +222,23 @@ pub fn parse(text: &str) -> Option<Command> {
         "browser_console" => Tool::Console,
         "browser_inspect" => Tool::Inspect(target()?),
         "browser_performance" => Tool::Performance,
+        "browser_extract_table" => {
+            let target = match wire.args.get("ref") {
+                Some(_) => Some(target()?),
+                None => None,
+            };
+            let flag = |name: &str| wire.args.get(name).and_then(Value::as_bool).unwrap_or(false);
+            let number = |name: &str, default: u64, max: u64| wire.args.get(name).and_then(Value::as_u64).unwrap_or(default).clamp(1, max) as u32;
+            Tool::ExtractTable(TableRead {
+                target,
+                index: wire.args.get("index").and_then(Value::as_u64).and_then(|i| u32::try_from(i).ok()).filter(|i| *i < 1_000),
+                pages: number("pages", 1, 10),
+                scroll: flag("scroll"),
+                expand: flag("expand"),
+                csv: text_arg("format", 4).as_deref() == Some("csv"),
+                max_rows: number("max_rows", 500, 5_000),
+            })
+        }
         _ => return None,
     };
     let clip = |s: String, n: usize| s.chars().take(n).collect::<String>();
@@ -483,6 +516,21 @@ mod tests {
 
     fn command(tool: &str, args: Value) -> Option<Command> {
         parse(&json!({ "id": "ab12", "tool": tool, "args": args, "run": "c1/r1", "agent": "Donna", "allow": ["Example.com"], "deny": ["ads.test"] }).to_string())
+    }
+
+    #[test]
+    fn a_table_read_takes_checked_limits() {
+        let read = |args: Value| match command("browser_extract_table", args).map(|c| c.tool) {
+            Some(Tool::ExtractTable(read)) => Some(read),
+            _ => None,
+        };
+        assert_eq!(
+            read(json!({})).unwrap(),
+            TableRead { target: None, index: None, pages: 1, scroll: false, expand: false, csv: false, max_rows: 500 }
+        );
+        let wide = read(json!({ "ref": "e4", "pages": 99, "scroll": true, "format": "csv", "max_rows": 1_000_000 })).unwrap();
+        assert_eq!((wide.target.as_deref(), wide.pages, wide.scroll, wide.csv, wide.max_rows), (Some("e4"), 10, true, true, 5_000));
+        assert!(read(json!({ "ref": "table" })).is_none(), "a ref is a ref");
     }
 
     #[test]

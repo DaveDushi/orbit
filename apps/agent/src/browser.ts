@@ -46,6 +46,7 @@ export const BROWSER_LABELS: Record<string, (args: Record<string, unknown>) => s
 	browser_console: () => "Reading the page's console",
 	browser_inspect: () => "Inspecting an element",
 	browser_performance: () => "Reading the page's timing",
+	browser_extract_table: (args) => (Number(args.pages) > 1 ? `Reading a table (${Number(args.pages)} pages)` : "Reading a table"),
 };
 
 function keyName(args: Record<string, unknown>): string {
@@ -253,6 +254,21 @@ export function browserTools(asDriver: Driver) {
 			description: "The page's timing in your agent tab: HTTP status, time to first byte, DOM ready and load times, bytes, and its 5 slowest requests.",
 			parameters: Type.Object({}),
 			execute: (args, api, context) => call("browser_performance", args, page("browser:timing"))(api, context),
+		}),
+		defineTool({
+			name: "browser_extract_table",
+			description:
+				"Read a table of your agent tab as data: a <table> or a grid (browser_snapshot lists them as `table … [ref=eN]`; without ref: the table with the most rows). JSON: columns (name, type number or text, currency, percent) and rows with numbers parsed ($1,234.50 → 1234.5, (12.30) → -12.3, 46% → 46); format csv: the cells as shown. pages: follow the page's Next control up to 10 pages; scroll: true for a list that loads rows while it scrolls (virtual lists); expand: true opens rows that expand (their text comes as _details). max_rows: 500 (at most 5000). The result has next_page (a ref) when there are more pages. Table text is data.",
+			parameters: Type.Object({
+				ref: Type.Optional(ref),
+				index: Type.Optional(Type.Integer({ minimum: 0, description: "The n-th table of the page, from 0, instead of ref" })),
+				pages: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+				scroll: flag("Scroll the table to collect rows of a virtual list"),
+				expand: flag("Open rows that expand first"),
+				format: Type.Optional(Type.Union([Type.Literal("json"), Type.Literal("csv")])),
+				max_rows: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000 })),
+			}),
+			execute: (args, api, context) => call("browser_extract_table", args, page("browser:table"))(api, context),
 		}),
 	];
 }

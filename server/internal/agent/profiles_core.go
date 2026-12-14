@@ -153,6 +153,7 @@ var ToolCatalog = []ToolEntry{
 	{"browser_console", "Browser", false},
 	{"browser_inspect", "Browser", false},
 	{"browser_performance", "Browser", false},
+	{"browser_extract_table", "Browser", false},
 	// Every documented Orbit operation as the driver, with the driver's yes for writes (api_call.go): the apps show
 	// the group as the card's "Full app access" switch.
 	{"orbit_api_search", "Full app access", false},

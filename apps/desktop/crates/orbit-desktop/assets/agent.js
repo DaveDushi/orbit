@@ -113,6 +113,228 @@
   const fire = (target, type, init, Kind = MouseEvent) => target.dispatchEvent(new Kind(type, Object.assign({ bubbles: true, cancelable: true, view: window }, init)))
   const missing = () => answer({ error: 'That ref is not on the page any more: take a new snapshot.' })
 
+  // Tables (browser_extract_table): <table> and ARIA grids, their header and body rows and cells.
+  const TABLES = 'table,[role=table],[role=grid],[role=treegrid]'
+  const outerTable = (el) => {
+    let top = el
+    for (let up = el.parentElement && el.parentElement.closest(TABLES); up; up = up.parentElement && up.parentElement.closest(TABLES)) top = up
+    return top
+  }
+  const tableName = (t) => {
+    const caption = t.tagName === 'TABLE' && t.caption ? t.caption.innerText : ''
+    return clip(caption || t.getAttribute('aria-label') || (t.getAttribute('aria-labelledby') && labelOf(t)) || '', MAX_NAME)
+  }
+  const allRows = (t) => (t.tagName === 'TABLE' ? Array.from(t.rows) : Array.from(t.querySelectorAll('[role=row]'))).filter((row) => row.closest(TABLES) === t)
+  const cellsOf = (row) => (row.tagName === 'TR' ? Array.from(row.cells) : Array.from(row.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]')))
+  const isHeader = (row) => {
+    const cells = cellsOf(row)
+    return cells.length > 0 && ((row.parentElement && row.parentElement.tagName === 'THEAD') || cells.every((c) => c.tagName === 'TH' && !(c.getAttribute('scope') === 'row') || c.getAttribute('role') === 'columnheader'))
+  }
+  const headerCells = (t) => {
+    const heads = allRows(t).filter(isHeader)
+    return heads.length ? cellsOf(heads[heads.length - 1]) : []
+  }
+  const bodyRows = (t) => allRows(t).filter((row) => !isHeader(row))
+  const cellText = (cell) => clip(scrub(cell.innerText || cell.textContent || ''), 500)
+  // "$1,234.50", "(12.30)", "€1.234,50", "-4%", "1.2K", "12,5 zł" → a number, its currency, percent; else null
+  const CURRENCIES = [['US$', 'USD'], ['C$', 'CAD'], ['A$', 'AUD'], ['R$', 'BRL'], ['$', 'USD'], ['€', 'EUR'], ['£', 'GBP'], ['¥', 'JPY'], ['₪', 'ILS'], ['₹', 'INR'], ['zł', 'PLN']]
+  const number = (raw) => {
+    let t = String(raw).replace(/[\u00a0\u202f]/g, ' ').trim()
+    if (!t || t.length > 40) return null
+    let negative = false
+    let currency = null
+    if (/^\(.*\)$/.test(t)) (negative = true), (t = t.slice(1, -1).trim())
+    const code = /\b(USD|EUR|GBP|ILS|CAD|AUD|JPY|INR|BRL|PLN|MXN|CHF|SEK)\b/i.exec(t)
+    if (code) (currency = code[1].toUpperCase()), (t = t.replace(code[0], '').trim())
+    if (/^[-−–]/.test(t)) (negative = !negative), (t = t.slice(1).trim())
+    for (const [symbol, iso] of CURRENCIES) {
+      if (t.includes(symbol)) {
+        currency = currency || iso
+        t = t.split(symbol).join('').trim()
+        break
+      }
+    }
+    if (/^[-−–]/.test(t)) (negative = !negative), (t = t.slice(1).trim())
+    if (/[-−]$/.test(t)) (negative = !negative), (t = t.slice(0, -1).trim())
+    let percent = false
+    if (t.endsWith('%')) (percent = true), (t = t.slice(0, -1).trim())
+    let scale = 1
+    const suffix = /^(.*\d)\s*([KMB])$/i.exec(t)
+    if (suffix) (scale = { k: 1e3, m: 1e6, b: 1e9 }[suffix[2].toLowerCase()]), (t = suffix[1])
+    if (!/^(\d[\d.,' ]*|\.\d+)$/.test(t)) return null
+    t = t.replace(/[' ]/g, '')
+    const comma = t.lastIndexOf(',')
+    const dot = t.lastIndexOf('.')
+    let decimal = '.'
+    if (comma > -1 && dot > -1) decimal = comma > dot ? ',' : '.'
+    else if (comma > -1) decimal = (t.match(/,/g) || []).length === 1 && /,\d{1,2}$/.test(t) ? ',' : 'none'
+    t = decimal === ',' ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')
+    if ((t.match(/\./g) || []).length > 1) {
+      if (decimal !== '.' || !/^\d{1,3}(\.\d{3})+$/.test(t)) return null
+      t = t.replace(/\./g, '')
+    }
+    const value = Number(t)
+    if (!Number.isFinite(value)) return null
+    return { value: Math.round((negative ? -1 : 1) * value * scale * 1e6) / 1e6, currency, percent }
+  }
+  // the page's next-page control: rel=next, or a link or button named Next, ›, », > (not disabled)
+  const nextControl = () => {
+    for (const el of document.querySelectorAll('a[rel=next], a[href], button, [role=button], [role=link]')) {
+      const label = clip(el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '', 40)
+      const named = el.matches('a[rel=next]') || /^(next|next page|›|»|>|→|older|load more|show more)$/i.test(label) || /\bnext page\b|go to next/i.test(label)
+      const off = el.disabled || el.getAttribute('aria-disabled') === 'true' || /\bdisabled\b/.test(String(el.className))
+      if (named && !off && visible(el)) return el
+    }
+    return null
+  }
+  const pageInfo = () => {
+    const text = document.body ? document.body.innerText : ''
+    const range = /(\d[\d,.]*)\s*[-–]\s*(\d[\d,.]*)\s+(?:of|von|de|sur)\s+(\d[\d,.]*)/i.exec(text) || /page\s+(\d+)\s+of\s+(\d+)/i.exec(text)
+    return range ? range[0] : ''
+  }
+  // the element that scrolls the table's rows (a virtual list renders only what is in view)
+  const scroller = (t) => {
+    for (let el = t; el && el !== document.body; el = el.parentElement) {
+      const style = getComputedStyle(el)
+      if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 4) return el
+    }
+    return document.scrollingElement || document.documentElement
+  }
+  if (op === 'table') {
+    const STATE = Symbol.for('orbit.agent.table')
+    let state = window[STATE]
+    // after a Next that loaded a new page: the rows read so far come back from the app
+    if (!state && args.carry) state = window[STATE] = Object.assign({}, args.carry, { seen: new Set(args.carry.seen) })
+    if (args.reset || !state) {
+      const list = Array.from(document.querySelectorAll(TABLES)).filter((t) => outerTable(t) === t)
+      let index = args.index != null ? Number(args.index) : -1
+      if (args.ref) {
+        // the table's ref, or the ref of anything in it
+        const el = find(args.ref)
+        const inside = el && el.closest(TABLES)
+        index = inside ? list.indexOf(outerTable(inside)) : -2
+        if (index < 0) return answer({ error: 'That ref is not a table: take a snapshot, tables are listed as `table … [ref=eN]`.' })
+      }
+      if (index < 0) {
+        // no ref: the table with the most rows
+        index = list.reduce((best, t, i) => (bodyRows(t).length > (best < 0 ? -1 : bodyRows(list[best]).length) ? i : best), -1)
+      }
+      if (!list[index]) return answer({ error: list.length ? 'No such table: take a snapshot, tables have refs there.' : 'This page has no table (no <table> or ARIA grid). Use browser_extract or browser_snapshot.' })
+      state = window[STATE] = { index, headers: null, rows: [], seen: new Set(), pages: 1, hidden: 0 }
+    }
+    const t = Array.from(document.querySelectorAll(TABLES)).filter((el) => outerTable(el) === el)[state.index]
+    if (!t) return answer({ error: 'The table is gone from the page.' })
+    if (args.expand) {
+      // rows that open on a click (aria-expanded=false): open them all (at most 50), then read
+      let opened = 0
+      for (const toggle of t.querySelectorAll('[aria-expanded=false]')) {
+        if (opened >= 50) break
+        toggle.click()
+        opened++
+      }
+      if (opened) return answer({ wait: true, opened })
+    }
+    if (args.turn) {
+      const next = nextControl()
+      if (!next) return answer({ next: false })
+      mark(next)
+      state.pages++
+      const carry = Object.assign({}, state, { seen: Array.from(state.seen) })
+      next.click()
+      return answer({ next: true, carry })
+    }
+    if (!args.finish) {
+      const heads = headerCells(t).map(cellText)
+      if (heads.length && !state.headers) state.headers = heads
+      let added = 0
+      for (const row of bodyRows(t)) {
+        const cells = cellsOf(row)
+        if (!cells.length) continue
+        const values = cells.map(cellText)
+        const hidden = !visible(row)
+        // a detail row (one wide cell after an expanded row) belongs to the row before it
+        const width = state.headers ? state.headers.length : 0
+        if (cells.length === 1 && width > 1 && state.rows.length) {
+          const before = state.rows[state.rows.length - 1]
+          if (!before.details) (before.details = values[0]), added++
+          continue
+        }
+        const key = row.getAttribute('aria-rowindex') || values.join('\u0001')
+        if (state.seen.has(key)) continue
+        state.seen.add(key)
+        state.rows.push({ values, hidden })
+        if (hidden) state.hidden++
+        added++
+      }
+      let more = false
+      if (args.scroll) {
+        const box = scroller(t)
+        const before = box.scrollTop
+        box.scrollTop = before + Math.max(200, box.clientHeight * 0.8)
+        more = box.scrollTop > before
+      }
+      return answer({ added, total: state.rows.length, more, next: Boolean(nextControl()) })
+    }
+    // finish: columns (a number column has numbers in 80 % of its filled cells), rows, JSON or CSV
+    const max = Math.max(1, Math.min(Number(args.max_rows) || 500, 5000))
+    const width = Math.max(state.headers ? state.headers.length : 0, ...state.rows.map((r) => r.values.length), 0)
+    const names = []
+    for (let i = 0; i < width; i++) {
+      let name = (state.headers && state.headers[i]) || `Column ${i + 1}`
+      while (names.includes(name)) name += ' (2)'
+      names.push(name)
+    }
+    const rows = state.rows.slice(0, max)
+    const columns = names.map((name, i) => {
+      const filled = rows.map((r) => r.values[i]).filter((v) => v)
+      const parsed = filled.map(number).filter(Boolean)
+      const id = /(^|\b)(id|#|no\.?|sku|asin|order|zip|phone|ean|upc|code)(\b|$)/i.test(name)
+      const numeric = !id && filled.length > 0 && parsed.length >= filled.length * 0.8
+      const currencies = new Set(parsed.map((p) => p.currency).filter(Boolean))
+      const column = { name, type: numeric ? 'number' : 'text' }
+      if (numeric && currencies.size === 1) column.currency = [...currencies][0]
+      if (numeric && parsed.every((p) => p.percent)) column.percent = true
+      return column
+    })
+    const next = nextControl()
+    let nextRef = null
+    if (next) {
+      const map = refs()
+      for (const [ref, el] of map) if (el === next) nextRef = ref
+      if (!nextRef) {
+        let n = 0
+        for (const ref of map.keys()) n = Math.max(n, Number(ref.slice(1)) || 0)
+        nextRef = 'e' + (n + 1)
+        map.set(nextRef, next)
+        window[REFS] = map
+      }
+    }
+    const truncated = state.rows.length > rows.length
+    let text
+    if (args.csv) {
+      const quote = (v) => (/[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v)
+      text = [names, ...rows.map((r) => names.map((_, i) => r.values[i] || ''))].map((line) => line.map(quote).join(',')).join('\n')
+    } else {
+      const out = rows.map((r) => {
+        const row = {}
+        columns.forEach((c, i) => {
+          const raw = r.values[i] == null ? '' : r.values[i]
+          const n = c.type === 'number' ? number(raw) : null
+          row[c.name] = n ? n.value : raw
+        })
+        if (r.details) row._details = r.details
+        if (r.hidden) row._hidden = true
+        return row
+      })
+      // the summary first: a cut text still says how many rows and pages
+      text = JSON.stringify({ row_count: rows.length, pages_read: state.pages, page_info: pageInfo() || null,
+        next_page: nextRef ? { ref: nextRef, label: clip(next.getAttribute('aria-label') || next.innerText || 'Next', 40) } : null,
+        truncated, columns, rows: out })
+    }
+    if (text.length > 55000) text = text.slice(0, 55000) + '\n… (cut at 55 000 characters: use max_rows or format csv)'
+    delete window[STATE]
+    return answer({ text, rows: rows.length })
+  }
   if (op === 'info') return answer({})
   // Before a picture: password and payment fields show discs only, also a pre-filled one or one shown as text; after
   // it, they look as before. (Their values never go into a snapshot either.)
@@ -137,13 +359,23 @@
     const lines = []
     let n = 0
     const seen = new Set()
-    for (const el of document.querySelectorAll(INTERACTIVE + ',h1,h2,h3,h4,h5,h6,img[alt]:not([alt=""]),[role=heading],[role=alert],[role=dialog]')) {
+    for (const el of document.querySelectorAll(INTERACTIVE + ',h1,h2,h3,h4,h5,h6,img[alt]:not([alt=""]),[role=heading],[role=alert],[role=dialog],' + TABLES)) {
       if (lines.length >= MAX_LINES) {
         lines.push('- … (more: scroll, then take a new snapshot)')
         break
       }
       if (seen.has(el) || !visible(el) || el.closest('[aria-hidden=true]')) continue
       seen.add(el)
+      // a table: browser_extract_table reads it (its rows are not listed here)
+      if (el.matches(TABLES)) {
+        if (outerTable(el) !== el) continue
+        const ref = 'e' + ++n
+        map.set(ref, el)
+        const heads = headerCells(el).map((c) => clip(c.innerText, 30)).filter(Boolean).slice(0, 6).join(', ')
+        lines.push(`- table ${JSON.stringify(clip(tableName(el) || heads, MAX_NAME))} rows=${bodyRows(el).length} [ref=${ref}]`)
+        continue
+      }
+      if (el.closest(TABLES) && !el.matches(INTERACTIVE)) continue
       const r = role(el)
       const name = clip(labelOf(el), MAX_NAME)
       if (r === 'heading' || r === 'img' || r === 'alert' || r === 'dialog') {

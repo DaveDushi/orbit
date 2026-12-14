@@ -282,6 +282,11 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		{"browser_downloads", map[string]any{"read": "report.csv"}, "", ""},
 		{"browser_inspect", map[string]any{}, "", "ref must be"},
 		{"browser_eval", map[string]any{"code": "1"}, "", "Unknown browser tool"},
+		// 0.1.19
+		{"browser_extract_table", map[string]any{}, "", ""},
+		{"browser_extract_table", map[string]any{"ref": "e2", "pages": json.Number("40"), "scroll": true, "format": "csv"}, "", ""},
+		{"browser_extract_table", map[string]any{"pages": 1.5}, "", "whole number"},
+		{"browser_extract_table", map[string]any{"format": "xlsx"}, "", "json or csv"},
 	} {
 		command, problem := agent.CheckBrowserCommand(c.tool, c.args, "https://orbit.test")
 		if !strings.Contains(problem, c.error) || (c.error == "" && problem != "") {
@@ -294,6 +299,10 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 	if command, _ := agent.CheckBrowserCommand("browser_wait_for", map[string]any{"state": "idle", "timeout_ms": 99_000.0},
 		""); command.Args["timeout_ms"] != int64(30_000) {
 		t.Errorf("a wait is at most 30 s: %v", command.Args)
+	}
+	if command, _ := agent.CheckBrowserCommand("browser_extract_table", map[string]any{"pages": json.Number("40"),
+		"max_rows": 9_999_999.0}, ""); command.Args["pages"] != int64(10) || command.Args["max_rows"] != int64(5_000) {
+		t.Errorf("table limits: %v", command.Args)
 	}
 	// the tool route decodes numbers as json.Number
 	if command, problem := agent.CheckBrowserCommand("browser_click_at", map[string]any{"x": json.Number("12.5"),

@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- Fixture for browser_extract_table (desktop 0.1.19): a TikTok Shop-like order list. A virtual list: 40 orders,
+     but only the rows in view of its scrolling box are in the page, as React virtual lists do. -->
+<html lang="en"><meta charset="utf-8"><title>TikTok Shop · Orders</title>
+<style>body{font:14px system-ui;padding:16px} #box{height:240px;overflow:auto;border:1px solid #ccc;position:relative}
+  [role=row]{display:flex;height:40px;align-items:center} [role=row]>*{width:150px;padding:0 4px}</style>
+<body>
+<h1>Orders</h1>
+<div id="box"><div role="table" aria-label="Orders" id="list" style="position:relative"></div></div>
+<script>
+  const ROW = 40
+  const orders = Array.from({ length: 40 }, (_, i) => [`5770${1000 + i}`, ['Awaiting shipment', 'Shipped', 'Delivered'][i % 3], `$${(9.99 + i * 2.5).toFixed(2)}`, String(1 + (i % 4))])
+  const box = document.getElementById('box')
+  const list = document.getElementById('list')
+  list.style.height = orders.length * ROW + ROW + 'px'
+  function render() {
+    const first = Math.max(0, Math.floor(box.scrollTop / ROW) - 1)
+    const rows = orders.slice(first, first + Math.ceil(box.clientHeight / ROW) + 2)
+    list.innerHTML = '<div role="row" style="position:sticky;top:0;background:#fff"><div role="columnheader">Order ID</div><div role="columnheader">Status</div><div role="columnheader">Total</div><div role="columnheader">Items</div></div>' +
+      rows.map((r, i) => `<div role="row" aria-rowindex="${first + i + 2}" style="position:absolute;top:${(first + i + 1) * ROW}px">` + r.map((c) => `<div role="cell">${c}</div>`).join('') + '</div>').join('')
+  }
+  box.addEventListener('scroll', render)
+  render()
+</script>
