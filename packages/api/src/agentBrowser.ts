@@ -36,6 +36,8 @@ export interface BrowserSite {
   host: string
   rule: 'allow' | 'deny'
   created_at: number
+  /** "Let agents read this site's data responses" (desktop 0.1.20): an allowed site only. */
+  read_data: boolean
 }
 
 /** A live `agent_browser` event that is a frame (a command event is for the desktop app only). */
@@ -84,8 +86,10 @@ export async function readBrowserSites(client: Client): Promise<BrowserSite[]> {
   return (data as { sites: BrowserSite[] }).sites
 }
 
-export async function saveBrowserSite(client: Client, host: string, rule: 'allow' | 'deny'): Promise<BrowserSite> {
-  const { data } = await client.put({ url: '/api/v1/agent-browser/sites', body: { host, rule }, throwOnError: true })
+/** `readData` left out keeps the site's "read data" switch. */
+export async function saveBrowserSite(client: Client, host: string, rule: 'allow' | 'deny', readData?: boolean): Promise<BrowserSite> {
+  const body = readData === undefined ? { host, rule } : { host, rule, read_data: readData }
+  const { data } = await client.put({ url: '/api/v1/agent-browser/sites', body, throwOnError: true })
   return data as BrowserSite
 }
 

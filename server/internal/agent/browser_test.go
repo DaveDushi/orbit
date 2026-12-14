@@ -96,7 +96,7 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		refused(tool("browser_open", map[string]any{"url": "https://orbit.test/chat"}), "Orbit itself")
 		refused(tool("browser_click", map[string]any{"ref": "button"}), "ref must be")
 		refused(tool("browser_scroll", map[string]any{"direction": "left"}), "up or down")
-		refused(tool("browser_eval", map[string]any{}), "Unknown browser tool")
+		refused(tool("browser_eval", map[string]any{}), "code must be a text")
 		// An app or bookmark by name: only what the driver may open (his role's apps, his own bookmarks).
 		exec := func(query string, args ...any) {
 			t.Helper()
@@ -230,6 +230,16 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 			"AND metadata_json LIKE '%example.com%' AND metadata_json NOT LIKE '%Example Domain%'", owner); n != 1 {
 			t.Fatalf("audit rows: %d", n)
 		}
+		// "Let agents read this site's data responses": an allowed site only; an "Always allow" keeps it.
+		must(c.call("PUT", "/api/v1/agent-browser/sites", ownerToken, map[string]any{"host": "example.com", "rule": "allow",
+			"read_data": true}))(200, "read data")
+		must(c.call("PUT", "/api/v1/agent-browser/sites", ownerToken, map[string]any{"host": "ads.example", "rule": "deny",
+			"read_data": true}))(200, "deny stays without data")
+		must(c.call("PUT", "/api/v1/agent-browser/sites", ownerToken, map[string]any{"host": "example.com", "rule": "allow"}))(200, "again")
+		sites = must(c.call("GET", "/api/v1/agent-browser/sites", ownerToken, nil))(200, "sites")["sites"].([]any)
+		if sites[0].(map[string]any)["read_data"] != false || sites[1].(map[string]any)["read_data"] != true {
+			t.Fatalf("read data: %v", sites)
+		}
 		must(c.call("DELETE", "/api/v1/agent-browser/sites/ads.example", ownerToken, nil))(204, "delete")
 		if n := count("SELECT COUNT(*) FROM agent_browser_sites WHERE user_id = $1", owner); n != 1 {
 			t.Fatalf("after delete: %d", n)
@@ -241,6 +251,10 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		if late := tool("browser_snapshot", map[string]any{}); late["status"] != "failed" ||
 			!strings.Contains(late["detail"].(string), "did not answer") {
 			t.Fatalf("no answer: %v", late)
+		}
+		// the command says which sites' data the agent may read
+		if data := next(davidTab.Frames)["data"].([]any); len(data) != 1 || data[0] != "example.com" {
+			t.Fatalf("data sites: %v", data)
 		}
 		// Bob is not the driver: his presence does not make David's run work, and the run's tools are David's only.
 		if n := count("SELECT COUNT(*) FROM audit_events WHERE action LIKE 'agent_browser.%' AND actor_id = $1", bob); n != 0 {
@@ -281,12 +295,19 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		{"browser_upload", map[string]any{"ref": "e4", "source": "disk"}, "", "source must be"},
 		{"browser_downloads", map[string]any{"read": "report.csv"}, "", ""},
 		{"browser_inspect", map[string]any{}, "", "ref must be"},
-		{"browser_eval", map[string]any{"code": "1"}, "", "Unknown browser tool"},
+		{"browser_evaluate", map[string]any{"code": "1"}, "", "Unknown browser tool"},
 		// 0.1.19
 		{"browser_extract_table", map[string]any{}, "", ""},
 		{"browser_extract_table", map[string]any{"ref": "e2", "pages": json.Number("40"), "scroll": true, "format": "csv"}, "", ""},
 		{"browser_extract_table", map[string]any{"pages": 1.5}, "", "whole number"},
 		{"browser_extract_table", map[string]any{"format": "xlsx"}, "", "json or csv"},
+		// 0.1.20
+		{"browser_eval", map[string]any{"code": "return document.title"}, "", ""},
+		{"browser_eval", map[string]any{"code": strings.Repeat("x", 10_001)}, "", "too long"},
+		{"browser_eval", map[string]any{}, "", "code"},
+		{"browser_network_response", map[string]any{"id": json.Number("3")}, "", ""},
+		{"browser_network_response", map[string]any{"id": 0.0}, "", "request id"},
+		{"browser_network_requests", map[string]any{"filter": "/api/"}, "", ""},
 	} {
 		command, problem := agent.CheckBrowserCommand(c.tool, c.args, "https://orbit.test")
 		if !strings.Contains(problem, c.error) || (c.error == "" && problem != "") {

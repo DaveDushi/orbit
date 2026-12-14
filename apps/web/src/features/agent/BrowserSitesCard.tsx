@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { type BrowserSite, deleteBrowserSite, readBrowserSites, saveBrowserSite } from '@orbit/api/agentBrowser'
 import { apiClient } from '@/api/client'
+import { InfoTip } from '@/components/common/InfoTip'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { useIsGuest } from '@/features/workspaces/permissions'
 import { useAgentStatus } from './api'
 
@@ -23,7 +25,7 @@ export function BrowserSitesCard() {
   const sites = useQuery({ queryKey: key, queryFn: () => readBrowserSites(apiClient), enabled: agent && !guest })
   const [host, setHost] = useState('')
   const save = useMutation({
-    mutationFn: ({ host, rule }: { host: string; rule: BrowserSite['rule'] }) => saveBrowserSite(apiClient, host, rule),
+    mutationFn: ({ host, rule, readData }: { host: string; rule: BrowserSite['rule']; readData?: boolean }) => saveBrowserSite(apiClient, host, rule, readData),
     onSuccess: () => {
       setHost('')
       return client.invalidateQueries({ queryKey: key })
@@ -60,6 +62,19 @@ export function BrowserSitesCard() {
           {sites.data.map((site) => (
             <li key={site.host} className="flex items-center gap-3 rounded-md px-2 py-2 text-sm not-last:border-b not-last:border-border">
               <span className="min-w-0 flex-1 truncate font-medium text-foreground">{site.host}</span>
+              {site.rule === 'allow' ? (
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Switch
+                    size="sm"
+                    checked={site.read_data}
+                    disabled={save.isPending}
+                    onCheckedChange={(on) => save.mutate({ host: site.host, rule: 'allow', readData: on })}
+                    aria-label={`Let agents read the data responses of ${site.host}`}
+                  />
+                  Read data
+                  <InfoTip text="Let agents read this site's data responses: they may list the site's requests and read its JSON and text answers (passwords, tokens, keys, card numbers and cookies are removed), and ask you to run JavaScript there (you see the code and say yes each time)." />
+                </label>
+              ) : null}
               <span className={site.rule === 'allow' ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>{site.rule === 'allow' ? 'Always allowed' : 'Never allowed'}</span>
               <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${site.host}`} disabled={remove.isPending} onClick={() => remove.mutate(site.host)}>
                 Remove

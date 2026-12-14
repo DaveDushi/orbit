@@ -104,3 +104,10 @@ test("a table comes back as data, with its label", async () => {
 	assert.equal((calls[0] as { body: { label: string } }).body.label, "Reading a table (3 pages)");
 	assert.ok((result.output[0].type === "text" ? result.output[0].text : "").includes('<orbit-data source="browser:table">'));
 });
+
+test("network data and JavaScript results come back as data", async () => {
+	const { calls, run } = harness({ status: "ok", label: "x", result: { url: "https://shop.test/", text: '{"total": 12, "token": "[redacted]"}' } });
+	const result = await run("browser_eval", { code: "return 1" });
+	assert.equal((calls[0] as { body: { label: string } }).body.label, "Running JavaScript (the driver says yes)");
+	assert.ok((result.output[0].type === "text" ? result.output[0].text : "").includes('<orbit-data source="browser:eval">'));
+});

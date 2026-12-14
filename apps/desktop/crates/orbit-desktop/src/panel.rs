@@ -342,6 +342,11 @@ impl Panel {
     }
 
     /// The agent's tab, if it is open.
+    /// The agent tab the agent uses now.
+    pub fn agent_tab(&self) -> Option<u32> {
+        self.agent_tab
+    }
+
     pub fn agent_view(&self) -> Option<&WebView> {
         self.agent_tab.and_then(|id| self.view(id))
     }
@@ -501,7 +506,8 @@ impl Panel {
     }
 
     pub fn toolbar_height(&self) -> f64 {
-        browser::TOOLBAR_HEIGHT + if self.agent_bar.is_some() { browser::AGENT_BAR_HEIGHT } else { 0.0 }
+        let code = self.agent_bar.as_ref().is_some_and(|bar| bar["code"].is_string());
+        browser::TOOLBAR_HEIGHT + if self.agent_bar.is_some() { browser::AGENT_BAR_HEIGHT } else { 0.0 } + if code { browser::AGENT_CODE_HEIGHT } else { 0.0 }
     }
 
     /// A tab's title or load state changed.

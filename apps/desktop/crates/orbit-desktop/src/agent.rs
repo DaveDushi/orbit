@@ -48,6 +48,11 @@ pub enum Tool {
     Performance,
     // 0.1.19
     ExtractTable(TableRead),
+    // 0.1.20: only on sites the driver lets agents read ("data" in the command)
+    NetworkRequests { filter: Option<String>, limit: u32 },
+    NetworkResponse(u32),
+    /// JavaScript for the page, the body of an async function; the driver says yes each time, seeing the code.
+    Eval(String),
 }
 
 /// browser_extract_table: which table (a ref of the snapshot, or the n-th table; none: the one with the most rows),
@@ -100,6 +105,9 @@ pub enum UploadSource {
 /// Keys an agent may press: these named keys, or one character (with modifiers: a shortcut such as Ctrl+A).
 const KEYS: &[&str] = &["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Space", "F5"];
 
+/// The longest JavaScript an agent may run (browser_eval).
+pub const MAX_CODE: usize = 10_000;
+
 /// A wait gives up after this long at most.
 pub const MAX_WAIT_MS: u64 = 30_000;
 
@@ -125,6 +133,8 @@ pub struct Command {
     pub label: String,
     pub allow: Vec<String>,
     pub deny: Vec<String>,
+    /// Sites whose data responses agents may read and where they may run JavaScript (with a yes each time).
+    pub data: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -143,6 +153,8 @@ struct Wire {
     allow: Vec<String>,
     #[serde(default)]
     deny: Vec<String>,
+    #[serde(default)]
+    data: Vec<String>,
 }
 
 /// A command from the bridge; `None` for anything else (the app checks again what the server checked).
@@ -222,6 +234,12 @@ pub fn parse(text: &str) -> Option<Command> {
         "browser_console" => Tool::Console,
         "browser_inspect" => Tool::Inspect(target()?),
         "browser_performance" => Tool::Performance,
+        "browser_network_requests" => Tool::NetworkRequests {
+            filter: text_arg("filter", 200),
+            limit: wire.args.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as u32,
+        },
+        "browser_network_response" => Tool::NetworkResponse(u32::try_from(wire.args.get("id")?.as_u64()?).ok()?),
+        "browser_eval" => Tool::Eval(text_arg("code", MAX_CODE).filter(|c| !c.trim().is_empty())?),
         "browser_extract_table" => {
             let target = match wire.args.get("ref") {
                 Some(_) => Some(target()?),
@@ -251,6 +269,7 @@ pub fn parse(text: &str) -> Option<Command> {
         label: clip(wire.label, 200),
         allow: hosts(wire.allow),
         deny: hosts(wire.deny),
+        data: hosts(wire.data),
     })
 }
 
@@ -317,6 +336,12 @@ pub fn gate(host: &str, command: &Command, run_sites: &HashSet<String>, orbit: &
         return Gate::Refuse(format!("{host} is on this computer or a local network: agents go there only after the driver adds it to their allowed sites (Settings → Agentic → Your Orbit browser)."));
     }
     Gate::Ask
+}
+
+/// Whether the driver lets agents read the data responses of a site and run JavaScript there (a rule covers its
+/// subdomains, as for allowed sites).
+pub fn reads_data(host: &str, command: &Command) -> bool {
+    !host.is_empty() && !listed(&command.deny, host) && listed(&command.data, host)
 }
 
 /// The person's consent for each run, and the sites allowed once in it.
@@ -434,6 +459,8 @@ pub enum Question {
     Upload { site: String, drive_file: Option<String> },
     /// Read a file the agent downloaded in this run.
     ReadDownload(String),
+    /// Run JavaScript on a site: the code shows in the question.
+    Eval { site: String, code: String },
 }
 
 impl Question {
@@ -444,6 +471,16 @@ impl Question {
             Question::Upload { site, drive_file: None } => format!("{agent} wants to upload a file of your PC to {site}."),
             Question::Upload { site, drive_file: Some(name) } => format!("{agent} wants to upload {name} from Orbit Drive to {site}."),
             Question::ReadDownload(name) => format!("{agent} wants to read the download {name}."),
+            // the code itself shows in a box under the question (`code`)
+            Question::Eval { site, .. } => format!("{agent} wants to run this JavaScript on {site}:"),
+        }
+    }
+
+    /// Code the person must see to answer (browser_eval): the panel shows all of it under the question.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Question::Eval { code, .. } => Some(code),
+            _ => None,
         }
     }
 
@@ -454,6 +491,7 @@ impl Question {
             Question::Site(_) => &[("once", "Allow once"), ("always", "Always allow"), ("deny", "Deny")],
             Question::Upload { drive_file: None, .. } => &[("choose", "Choose a file…"), ("deny", "Deny")],
             Question::Upload { drive_file: Some(_), .. } | Question::ReadDownload(_) => &[("allow", "Allow"), ("deny", "Deny")],
+            Question::Eval { .. } => &[("allow", "Run it"), ("deny", "Deny")],
         }
     }
 }
@@ -516,6 +554,24 @@ mod tests {
 
     fn command(tool: &str, args: Value) -> Option<Command> {
         parse(&json!({ "id": "ab12", "tool": tool, "args": args, "run": "c1/r1", "agent": "Donna", "allow": ["Example.com"], "deny": ["ads.test"] }).to_string())
+    }
+
+    #[test]
+    fn data_reads_and_javascript_only_on_sites_the_driver_lets_agents_read() {
+        let mut eval = command("browser_eval", json!({ "code": "return document.title" })).unwrap();
+        assert_eq!(eval.tool, Tool::Eval("return document.title".into()));
+        assert!(command("browser_eval", json!({ "code": "  " })).is_none());
+        assert!(command("browser_eval", json!({ "code": "x".repeat(MAX_CODE + 1) })).is_none());
+        assert_eq!(command("browser_network_response", json!({ "id": 7 })).unwrap().tool, Tool::NetworkResponse(7));
+        assert_eq!(command("browser_network_requests", json!({ "limit": 9_999 })).unwrap().tool, Tool::NetworkRequests { filter: None, limit: 200 });
+        eval.data = vec!["shop.example".into(), "ads.test".into()];
+        assert!(reads_data("shop.example", &eval) && reads_data("eu.shop.example", &eval));
+        assert!(!reads_data("example.com", &eval) && !reads_data("", &eval));
+        assert!(!reads_data("ads.test", &eval), "a denied site never");
+        let code = format!("return 1;\n{}", "x".repeat(400));
+        let question = Question::Eval { site: "shop.example".into(), code: code.clone() };
+        assert_eq!(question.text("Donna"), "Donna wants to run this JavaScript on shop.example:");
+        assert_eq!(question.code(), Some(code.as_str()), "all of the code, in the box under the question");
     }
 
     #[test]

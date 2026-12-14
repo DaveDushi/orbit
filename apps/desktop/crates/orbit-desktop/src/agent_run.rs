@@ -43,6 +43,8 @@ const MAX_READ: usize = 2 * 1024 * 1024;
 const MAX_DOCUMENT: u64 = 1_400_000;
 /// A table read stops scrolling and paging after this long and returns what it has (the server waits 110 s).
 const TABLE_DEADLINE: Duration = Duration::from_secs(80);
+/// How long browser_eval's code may run.
+const EVAL_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Answers of web views and timers, back on the event loop.
 #[derive(Debug)]
@@ -86,6 +88,8 @@ enum Phase {
     Uploading,
     /// browser_extract_table reads a table: rounds of the page script, with scrolls and Next pages between them.
     Table,
+    /// browser_eval's code runs in the page; its result is asked for until it is there.
+    Evaluating,
 }
 
 /// A table read in rounds (0.1.19): what the page script was last asked, and what comes next.
@@ -170,6 +174,8 @@ pub struct Runner {
     last_status: u16,
     popup: Option<String>,
     downloads: Vec<Download>,
+    /// Agent tabs the person had control of: no browser_eval there (they may have typed a password).
+    touched: std::collections::HashSet<u32>,
 }
 
 /// What a runner step needs of the app.
@@ -206,6 +212,7 @@ impl Runner {
             last_status: 0,
             popup: None,
             downloads: Vec::new(),
+            touched: std::collections::HashSet::new(),
         }
     }
 
@@ -296,6 +303,7 @@ impl Runner {
         match answer {
             "take" => {
                 self.taken = true;
+                self.touched.extend(env.panel.agent_tab());
                 agent_saves_passwords(env, true);
             }
             "give" => {
@@ -346,6 +354,8 @@ impl Runner {
                         self.finish(env, result);
                     }
                     (Question::ReadDownload(name), _) => self.finish(env, agent::refused(&format!("The driver did not allow reading {name}."))),
+                    (Question::Eval { .. }, "allow") => self.run_code(env),
+                    (Question::Eval { .. }, _) => self.finish(env, agent::refused("The driver did not let the code run.")),
                 }
             }
         }
@@ -479,6 +489,21 @@ impl Runner {
                 page("mark_upload", json!({ "ref": target }))
             }
             Tool::Downloads(read) => return self.downloads_step(env, read),
+            Tool::NetworkRequests { .. } | Tool::NetworkResponse(_) | Tool::Eval(_) => {
+                let site = env.panel.agent_url().and_then(|u| agent::site(&u)).unwrap_or_default();
+                if !agent::reads_data(&site, &job.command) {
+                    let why = format!("The driver has not let agents read {}'s data: they turn on \"Let agents read this site's data responses\" for it in Settings → Agentic → You → Your Orbit browser. Meanwhile use browser_extract_table or browser_extract.", if site.is_empty() { "this page" } else { &site });
+                    return self.finish(env, agent::refused(&why));
+                }
+                match &tool {
+                    Tool::NetworkRequests { filter, limit } => page("requests", json!({ "filter": filter, "limit": limit })),
+                    Tool::NetworkResponse(request) => page("response", json!({ "id": request })),
+                    _ if env.panel.agent_tab().is_some_and(|tab| self.touched.contains(&tab)) => {
+                        return self.finish(env, agent::refused("The driver had control of this tab (they may have typed a password there): browser_eval is off in it. Close this tab (browser_tabs close) and open the page again with browser_open, or use browser_extract_table or the network tools."));
+                    }
+                    _ => page("eval_check", json!({})),
+                }
+            }
             Tool::Console => page("console", json!({})),
             Tool::Inspect(target) => page("inspect", json!({ "ref": target })),
             Tool::Performance => page("performance", json!({})),
@@ -518,6 +543,25 @@ impl Runner {
             Some(view) => self.page(view, id, "wait", json!({ "ref": target, "text": text, "state": state })),
             None => self.finish(env, agent::failed("The agent's tab is closed.")),
         }
+    }
+
+    /// browser_eval after the driver's yes: the code runs as the body of an async function in the page (scripts the app
+    /// injects are not bound by the page's CSP); its value is read in rounds (`eval_result`).
+    fn run_code(&mut self, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        let Tool::Eval(code) = job.command.tool.clone() else { return };
+        let Some(view) = env.panel.agent_view() else {
+            return self.finish(env, agent::failed("The agent's tab is closed."));
+        };
+        diagnostics::log("agent browser: the driver let JavaScript run");
+        job.phase = Phase::Evaluating;
+        job.since = Instant::now();
+        let id = job.id;
+        // first a "does not parse" result: code that does not parse runs nothing of the second script
+        let _ = view.evaluate_script("window[Symbol.for('orbit.agent.eval')] = { done: true, error: 'SyntaxError: the code does not parse' }");
+        let _ = view.evaluate_script(&eval_script(&code));
+        tick_later(&self.sink, id, Duration::from_millis(300));
+        self.bar(env);
     }
 
     /// An answer of a table round: read more (scroll), follow Next, or finish.
@@ -807,6 +851,15 @@ impl Runner {
             Phase::Info => return self.picture(env),
             Phase::Masking => return self.capture_now(env),
             Phase::Table => return self.table_answer(&answer, env),
+            Phase::Evaluating => {
+                if answer["done"] != true {
+                    return;
+                }
+                return match answer["error"].as_str() {
+                    Some(error) => self.finish(env, agent::failed(error)),
+                    None => self.finish(env, json!({ "status": "ok", "text": answer["text"], "url": answer["url"], "title": answer["title"] })),
+                };
+            }
             Phase::Waiting => {
                 if answer["met"].as_bool() == Some(true) {
                     let text = format!("Done after {:.1} s.", job.since.elapsed().as_secs_f64());
@@ -875,8 +928,17 @@ impl Runner {
                 };
                 self.ask(env, Question::Upload { site: site.to_owned(), drive_file })
             }
-            // read-only DevTools steps and the dialog answer: no picture
-            Tool::Console | Tool::Inspect(_) | Tool::Performance => self.finish(env, json!({ "status": "ok", "text": answer["text"], "url": answer["url"], "title": answer["title"] })),
+            Tool::Eval(code) => {
+                if answer["filled"] == true {
+                    return self.finish(env, agent::refused("A password field on this page has a value (the driver typed it or the browser filled it): browser_eval is off here."));
+                }
+                let site = agent::site(answer["url"].as_str().unwrap_or_default()).unwrap_or_default();
+                self.ask(env, Question::Eval { site, code })
+            }
+            // read-only DevTools steps, network data and the dialog answer: no picture
+            Tool::Console | Tool::Inspect(_) | Tool::Performance | Tool::NetworkRequests { .. } | Tool::NetworkResponse(_) => {
+                self.finish(env, json!({ "status": "ok", "text": answer["text"], "url": answer["url"], "title": answer["title"] }))
+            }
             Tool::Dialog { accept, .. } => {
                 let text = format!("The page's next confirm or prompt dialog will be {}.", if accept { "accepted" } else { "dismissed" });
                 self.finish(env, json!({ "status": "ok", "text": text, "url": answer["url"], "title": answer["title"] }))
@@ -923,6 +985,15 @@ impl Runner {
             }
             Phase::Waiting => self.wait_step(env),
             Phase::Table => self.table_tick(env),
+            Phase::Evaluating if waited >= EVAL_DEADLINE => self.finish(env, agent::failed("The code did not finish in 20 s.")),
+            Phase::Evaluating => {
+                let id = job.id;
+                tick_later(&self.sink, id, Duration::from_millis(300));
+                match env.panel.agent_view() {
+                    Some(view) => self.page(view, id, "eval_result", json!({})),
+                    None => self.finish(env, agent::failed("The agent's tab is closed.")),
+                }
+            }
             Phase::Fetching if waited >= FETCH_DEADLINE => self.finish(env, agent::failed("The Drive file did not download in time.")),
             Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture | Phase::Uploading if waited >= PAGE_DEADLINE => {
                 let why = format!("The step did not finish in {} s. {}", PAGE_DEADLINE.as_secs(), self.diagnosis(env));
@@ -1023,6 +1094,7 @@ impl Runner {
             (Some((question, agent)), _) => Some(json!({
                 "agent": agent,
                 "question": question.text(agent),
+                "code": question.code(),
                 "buttons": question.buttons().iter().map(|(answer, label)| json!({ "answer": answer, "label": label })).collect::<Vec<_>>(),
             })),
             (None, Some((_, agent, step))) => Some(json!({ "agent": agent, "step": step, "taken": self.taken, "working": self.job.is_some() })),
@@ -1043,6 +1115,13 @@ impl Runner {
         self.taken = false;
         self.bar(env);
     }
+}
+
+/// The script that runs an agent's code (browser_eval) and keeps its value for `eval_result`.
+fn eval_script(code: &str) -> String {
+    format!(
+        "(function () {{ const S = Symbol.for('orbit.agent.eval'); window[S] = {{ done: false }}; Promise.resolve().then(async () => {{\n{code}\n}}).then((value) => {{ window[S] = {{ done: true, value }} }}, (e) => {{ window[S] = {{ done: true, error: String(e && e.message ? e.message : e) }} }}); return 0 }})()"
+    )
 }
 
 /// The thread of a run key ("conversation/root/run"): the agent's downloads stay readable in its later runs there.
@@ -1135,6 +1214,9 @@ fn step_name(tool: &Tool) -> &'static str {
         Tool::Inspect(_) => "inspect",
         Tool::Performance => "performance",
         Tool::ExtractTable(_) => "extract_table",
+        Tool::NetworkRequests { .. } => "network_requests",
+        Tool::NetworkResponse(_) => "network_response",
+        Tool::Eval(_) => "eval",
     }
 }
 
