@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: 5da53a1, Merge branch 'feedback-flow': members suggest changes with approval, screenshots, categories, author notices; CLI works next to a serving Orbit (migration 20261214093952) (1 migration(s): 20261214093952_improvement_feedback_flow)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T102004Z-2103234`, log `/root/ops/deploy/runs/20261214T102004Z-5da53a1/deploy.log`. `main` ec6d06f → 5da53a1 (52 files; areas: docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 8 changed (the 72 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:5da53a1` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 97 ms (expected 1), schema now 20261214093952|183
+Switch: snapshot `01a27414-fc46-7df4-9f16-78bde784f8fd` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-5da53a1.sqlite`; schema 20261214091623|182 → 20261214093952|183; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214093952|183, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 85s; 3 image+smoke+sidecar dir 252s; 2+3 wall time (parallel) 252s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 20s; 7 smoke 6s; total 283s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback ec6d06f
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261214093952_improvement_feedback_flow.sqlite.sql newest first; install the ec6d06f binary and its proxy copy; start; vm-health.conf.before-5da53a1 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-ec6d06f /usr/local/bin/orbit
+# Only for a data problem (work after 10:24 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-5da53a1.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: ec6d06f, Merge branch 'chat-reply-jump-image-annotate': reply quote jumps to the original (iPhone + web), image editor before send (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T100944Z-2099451`, log `/root/ops/deploy/runs/20261214T100944Z-ec6d06f/deploy.log`. `main` 091840c → ec6d06f (22 files; areas: docs mobile packages web).
