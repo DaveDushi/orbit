@@ -6,27 +6,30 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <style>
-  :root { color-scheme: light dark; --bg: #f4f4f5; --tab: #e4e4e7; --front: #fff; --fg: #18181b; --muted: #71717a; --line: #d4d4d8; --pink: #e11d74; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #18181b; --tab: #27272a; --front: #09090b; --fg: #fafafa; --muted: #a1a1aa; --line: #3f3f46; } }
+  /* Orbit's own look: the Orbit page sends its colours and font (window.theme, 0.1.22); these are the defaults */
+  :root { color-scheme: light dark; --bg: #fff; --card: #fafafa; --tab: #f4f4f5; --front: #fff; --fg: #18181b; --muted: #71717a; --line: #e4e4e7; --pink: #e11d74; --font: system-ui, "Segoe UI", sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --card: #18181b; --tab: #27272a; --front: #0a0a0a; --fg: #fafafa; --muted: #a1a1aa; --line: #27272a; } }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 12.5px/1.2 system-ui, "Segoe UI", sans-serif; user-select: none; }
-  body { border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .tabs { display: flex; align-items: end; gap: 2px; height: 34px; padding: 4px 6px 0; overflow: hidden; }
-  .tab { display: flex; align-items: center; gap: 4px; min-width: 60px; max-width: 200px; flex: 1 1 160px; height: 30px; padding: 0 4px 0 10px; border-radius: 8px 8px 0 0; background: var(--tab); cursor: default; }
-  .tab.front { background: var(--front); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 12.5px/1.2 var(--font); user-select: none; }
+  body { border-left: 1px solid var(--line); }
+  /* tabs like Orbit's page tabs: text, the one in front underlined in Orbit's colour */
+  .tabs { display: flex; align-items: stretch; gap: 2px; height: 34px; padding: 0 8px; overflow: hidden; border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: center; gap: 4px; min-width: 60px; max-width: 200px; flex: 0 1 180px; height: 100%; padding: 0 2px 0 8px; color: var(--muted); border-bottom: 2px solid transparent; cursor: default; font-weight: 500; }
+  .tab:hover { color: var(--fg); }
+  .tab.front { color: var(--fg); border-bottom-color: var(--pink); }
   .tab span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tab.loading span::before { content: "• "; color: var(--pink); }
-  .bar { display: flex; align-items: center; gap: 4px; height: 42px; padding: 0 6px; background: var(--front); }
+  .bar { display: flex; align-items: center; gap: 4px; height: 42px; padding: 0 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
   button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); font: 15px/1 system-ui, "Segoe UI Symbol", sans-serif; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--tab); }
   button:disabled { color: var(--muted); opacity: .5; cursor: default; }
   .tab button { width: 20px; height: 20px; font-size: 11px; }
   form { flex: 1; min-width: 0; }
-  input { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; outline: none; user-select: text; }
+  input { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font: inherit; outline: none; user-select: text; }
   input:focus { border-color: var(--pink); }
   .tab.agent { box-shadow: inset 0 2px 0 var(--pink); }
   .tab.app span { font-weight: 600; }
-  .modes { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--bg); }
+  .modes { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--card); }
   .modes button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .modes button svg .fill { fill: currentColor; stroke: none; opacity: .28; }
   .modes button[aria-pressed="true"] { background: var(--front); color: var(--pink); box-shadow: 0 0 0 1px var(--line); }
@@ -92,6 +95,15 @@
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 't') { event.preventDefault(); send({ kind: 'newTab' }) }
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') { event.preventDefault(); address.focus() }
   })
+
+  // Orbit's colours and font (the Orbit page sends them with its content area, 0.1.22), and its light or dark theme.
+  window.theme = (t) => {
+    if (!t) return
+    const root = document.documentElement.style
+    root.setProperty('color-scheme', t.dark ? 'dark' : 'light')
+    const set = { '--bg': t.background, '--card': t.card, '--front': t.background, '--tab': t.card, '--fg': t.foreground, '--muted': t.muted, '--line': t.border, '--pink': t.accent, '--font': t.font }
+    for (const [name, value] of Object.entries(set)) if (value) root.setProperty(name, value)
+  }
 
   // The app's state: { tabs: [{ id, title, url, loading }], active, back, forward }. `focus`: put the cursor in the
   // address bar (a new empty tab).

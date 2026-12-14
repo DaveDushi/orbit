@@ -1,3 +1,5 @@
+import { BrowserSlot } from '@/features/browser/BrowserSlot'
+import { useBrowserRoute } from '@/features/browser/useBrowserRoute'
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider'
 import { useShortcutBindings } from '@/shortcuts/useShortcutBindings'
 import { SequenceHint } from '@/shortcuts/SequenceHint'
@@ -161,6 +163,7 @@ function Shell() {
     }
   }, [])
 
+  const browser = useBrowserRoute()
   useCommand('palette.open', () => setPaletteOpen((open) => !open))
   const [helpOpen, setHelpOpen] = useState(false)
   useGlobalCommands({ openPalette: () => setPaletteOpen(true), openHelp: () => setHelpOpen(true) })
@@ -237,15 +240,19 @@ function Shell() {
         <MailServerBanner />
         <ReadOnlyBanner />
         <Topbar onOpenDrawer={() => setDrawerOpen(true)} inboxUnread={inboxUnread} />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <ErrorBoundary resetKey={pathname}>
-            {/* a page's code loads on first use (App.tsx); the shell stays while it does */}
-            <Suspense fallback={<LoadingScreen />}>
-              <AskDonnaContext value={askContext}>
-                <Outlet />
-              </AskDonnaContext>
-            </Suspense>
-          </ErrorBoundary>
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', browser.side && 'max-[899px]:hidden')}>
+            <ErrorBoundary resetKey={pathname}>
+              {/* a page's code loads on first use (App.tsx); the shell stays while it does */}
+              <Suspense fallback={<LoadingScreen />}>
+                <AskDonnaContext value={askContext}>
+                  <Outlet />
+                </AskDonnaContext>
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+          {/* the desktop app's browser beside the page (side mode, 0.1.22): its panel lies on this room */}
+          {browser.side ? <BrowserSlot className="w-1/2 shrink-0 border-l border-border max-[899px]:w-full" /> : null}
         </div>
         <MobileDock chatBadge={chatBadge} chatUnread={chatUnread} />
         {ask && !askConversation ? <AskDonnaBar ask={ask} /> : null}

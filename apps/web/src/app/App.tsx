@@ -47,6 +47,7 @@ const TrashedTaskPage = lazy(() => loadTasks().then((module) => ({ default: modu
 const TrashedProjectPage = lazy(() => loadTasks().then((module) => ({ default: module.TrashedProjectPage })))
 const DocsPage = lazy(() => loadDocs().then((module) => ({ default: module.DocsPage })))
 const DrivePage = lazy(() => loadDrive().then((module) => ({ default: module.DrivePage })))
+const BrowserPage = lazy(() => import('@/features/browser/BrowserPage').then((module) => ({ default: module.BrowserPage })))
 const AccountLayout = lazy(() => loadSettings().then((module) => ({ default: module.AccountLayout })))
 const AdminLayout = lazy(() => loadSettings().then((module) => ({ default: module.AdminLayout })))
 const SettingsLayout = lazy(() => loadSettings().then((module) => ({ default: module.SettingsLayout })))
@@ -189,6 +190,7 @@ export default function App() {
                 <Route path="docs/:pageId?" element={<DocsPage />} />
                 <Route path="mail/*" element={<MailGate fallback="/"><MailPage /></MailGate>} />
                 <Route path="drive" element={<DrivePage />} />
+                <Route path="browser" element={<BrowserPage />} />
                 <Route path="drive/trash" element={<DrivePage view="trash" />} />
                 <Route path="drive/:folderId" element={<DrivePage />} />
                 <Route path="mail/*" element={<Navigate to="/tasks" replace />} />

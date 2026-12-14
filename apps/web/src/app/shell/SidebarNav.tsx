@@ -4,7 +4,7 @@ import { useBindings } from '@/shortcuts/useCommand'
 import { createContext, Fragment, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link, useLocation, useMatch, useNavigate, useResolvedPath, type LinkProps } from 'react-router'
 import { cva, type VariantProps } from 'class-variance-authority'
-import { Calendar, ChevronDown, CalendarTick, Danger, SecurityUser, Home2 as Home, Layer, Message as MessageSquare, DocumentText as FileText, Search4 as Search, Setting2 as Settings, Sms as Mail, Star, TaskSquare as SquareCheck, Timer, Folder, Add as Plus, Trash } from 'reicon-react'
+import { Calendar, ChevronDown, CalendarTick, Danger, SecurityUser, Home2 as Home, Layer, Message as MessageSquare, DocumentText as FileText, Search4 as Search, Setting2 as Settings, Sms as Mail, Star, TaskSquare as SquareCheck, Timer, Folder, Add as Plus, Trash, Global } from 'reicon-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -23,6 +23,7 @@ import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useApps, useBookmarks } from '@/features/apps/api'
 import { AddBookmarkDialog } from '@/features/apps/AddBookmarkDialog'
 import { type OpenItem, useOpenItem } from '@/features/apps/openItem'
+import { desktopBrowser, useDesktopApp } from '@/lib/desktopApp'
 import { appIcon } from '@/features/apps/appIcons'
 import { useIsGuest } from '@/features/workspaces/permissions'
 import { phonePath, settingsAreaOf, useSettingsArea, type SettingsAreaName } from '@/features/settings/settingsNav'
@@ -478,6 +479,41 @@ function SettingsAreaNav({ area, onNavigate, onBack }: { area: SettingsAreaName;
 }
 
 /**
+ * The desktop app's browser (0.1.22): "Browser" opens it as an Orbit page (`/browser`), and its open tabs follow, each
+ * a click away. Only in the desktop app.
+ */
+function BrowserLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const collapsed = useContext(SidebarNavCollapsed)
+  const desktop = useDesktopApp()
+  if (!desktop?.browserArea) return null
+  const tabs = (desktop.browserTabs ?? []).slice(0, 8)
+  return (
+    <>
+      <SidebarNavItem to="/browser" icon={Global} label="Browser" onClick={onNavigate} />
+      {collapsed
+        ? null
+        : tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              data-slot="sidebar-browser-tab"
+              data-active={tab.active && desktop.panelOpen === true}
+              title={`${tab.title}\n${tab.url}`}
+              className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md pr-2 pl-10 text-left text-xs text-sidebar-nav transition-colors outline-none hover:bg-sidebar-foreground/5 hover:text-sidebar-nav-active focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-primary data-[active=true]:text-sidebar-nav-active"
+              onClick={() => {
+                desktopBrowser({ op: 'select', id: tab.id })
+                onNavigate?.()
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+              {tab.agent ? <span className="shrink-0 text-[0.625rem] text-primary">agent</span> : null}
+            </button>
+          ))}
+    </>
+  )
+}
+
+/**
  * The workspace's apps this person may open and their own bookmarks (docs/apps.md), with "Add bookmark". The desktop
  * app opens them in its browser panel; a browser frames them when the site allows it, else opens a new tab.
  */
@@ -674,6 +710,7 @@ export function SidebarNav({
                   ) : (
                     <SidebarNavComingSoon key={link.to} icon={link.icon} label={link.label} />
                   ))}
+                  <BrowserLinks onNavigate={onNavigate} />
                   {workspaceId ? <AppLinks workspaceId={workspaceId} onNavigate={onNavigate} /> : null}
                   <SidebarSection label="Manage" collapsed={collapsed} />
                   <SidebarNavItem to="/settings" icon={Settings} label="Settings" onClick={onNavigate} />

@@ -192,7 +192,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
     let orbit_origin = server.as_ref().map(|s| s.origin().to_owned()).unwrap_or_default();
     let mut runner = agent_run::Runner::new(agent_run::sink(proxy.clone(), UserEvent::Agent), &orbit_host);
     // What the Orbit page last heard of the panel (open, the agent working in it): it updates when that changes.
-    let mut browser_state: BrowserState = (false, None);
+    let mut browser_state: BrowserState = (false, None, serde_json::Value::Null);
     let sink: panel::Sink = {
         let proxy = proxy.clone();
         Rc::new(move |event| {
@@ -309,6 +309,12 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     _ if !from_orbit => {}
                     Message::Action(a) => action = Some(a),
                     Message::Ready => {
+                        // a new page: it reports its room for the panel again (an older web app never does)
+                        if let Some(panel) = browser_panel.as_mut() {
+                            panel.in_page = false;
+                            panel.page_area = None;
+                        }
+                        place(&window, &webview, browser_panel.as_ref());
                         // A download keeps the page; a new page means the installer link showed a page instead
                         // (the gateway's sign-in after its cookie expired): the button works again.
                         updating = false;
@@ -379,6 +385,29 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                                 diagnostics::log(if location.is_some() { "browser: an app signed in with Orbit" } else { "browser: an app's sign-in goes the normal way" });
                                 panel.signed_in(tab, location.as_deref(), &url);
                             }
+                        }
+                    }
+                    Message::Browser(bridge::BrowserMessage::Open(url)) => {
+                        // the /browser page's address field: a new tab, in full mode (the page stays /browser)
+                        show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url);
+                        if let Some(panel) = browser_panel.as_mut() {
+                            panel.show_mode(bridge::PanelMode::Full);
+                        }
+                        place(&window, &webview, browser_panel.as_ref());
+                    }
+                    Message::Browser(message) => {
+                        if let Some(panel) = browser_panel.as_mut() {
+                            match message {
+                                bridge::BrowserMessage::Area(area, theme) => {
+                                    panel.in_page = true;
+                                    panel.page_area = area;
+                                    panel.set_theme(theme);
+                                }
+                                bridge::BrowserMessage::Mode(mode) => panel.show_mode(mode),
+                                bridge::BrowserMessage::Select(id) => panel.select_tab(id),
+                                bridge::BrowserMessage::Open(_) => {}
+                            }
+                            place(&window, &webview, browser_panel.as_ref());
                         }
                     }
                     Message::Agent(json) => match agent::parse(&json) {
@@ -611,7 +640,14 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
             settings.browser_full = Some(mode);
             settings.save();
         }
-        let now: BrowserState = (browser_panel.as_ref().is_some_and(|p| p.open), runner.working().map(str::to_owned));
+        let now: BrowserState = (
+            browser_panel.as_ref().is_some_and(|p| p.open),
+            runner.working().map(str::to_owned),
+            serde_json::json!({
+                "mode": if browser_panel.as_ref().is_some_and(|p| p.wide) { "full" } else { "side" },
+                "tabs": browser_panel.as_ref().map(Panel::page_tabs).unwrap_or_default(),
+            }),
+        );
         if now != browser_state {
             diagnostics::log(&format!("browser: panel {}, agent working: {}", if now.0 { "open" } else { "hidden" }, now.1.is_some()));
             browser_state = now;
@@ -631,7 +667,8 @@ const CLOSE_HINT: &str = if cfg!(windows) {
 
 /// Sends the app's state to the page (the account menu's "Desktop app" items and the update banner).
 /// What the Orbit page shows of the browser panel: whether it is open, and the agent that works in it.
-type BrowserState = (bool, Option<String>);
+/// 0.1.22: also its mode (full or side) and its tabs, for the page's `/browser` page and sidebar.
+type BrowserState = (bool, Option<String>, serde_json::Value);
 
 fn push_state(webview: &WebView, settings: &Settings, update: Option<&Update>, updating: bool, browser: &BrowserState) {
     let state = serde_json::json!({
@@ -648,6 +685,10 @@ fn push_state(webview: &WebView, settings: &Settings, update: Option<&Update>, u
         // 0.1.15: the panel's toggle and "still working" note; "Save passwords" (WebView2 only)
         "panelOpen": browser.0,
         "agentWorking": browser.1,
+        // 0.1.22: the panel lives in the page's content area (the page keeps room for it and reports where)
+        "browserArea": true,
+        "panelMode": browser.2["mode"],
+        "browserTabs": browser.2["tabs"],
         "savePasswords": cfg!(windows).then_some(!settings.passwords_off),
         "update": update.map(|u| &u.version),
         "updating": updating,
@@ -842,6 +883,15 @@ fn place(window: &Window, webview: &WebView, panel: Option<&Panel>) {
     // A minimized window reports 0 × 0 (Windows): the pages keep their size. Squeezing Orbit's page to 1 px made the
     // web app measure what it showed meanwhile at that width (a "New version available" toast 400 px tall, 0.1.17).
     if !browser::placeable(size.width, size.height) || window.is_minimized() {
+        return;
+    }
+    // 0.1.22: the Orbit page keeps room for the panel in its content area; Orbit keeps the whole window
+    if let Some(panel) = panel.filter(|p| p.in_page) {
+        if !cfg!(target_os = "linux") {
+            let _ = webview.set_bounds(panel::rect(browser::Area { x: 0.0, y: 0.0, width: size.width, height: size.height }));
+        }
+        let layout = panel.page_area.map(|area| browser::layout_in((size.width, size.height), area, window.scale_factor(), panel.toolbar_height()));
+        panel.place(layout.as_ref());
         return;
     }
     let open = panel.is_some_and(|p| p.open);

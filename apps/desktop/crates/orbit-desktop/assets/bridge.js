@@ -311,6 +311,13 @@
       agentResult,
       // 0.1.14: apps and bookmarks open in the Orbit browser panel (apps/web/src/features/apps/openItem.ts)
       openApp: (key, name, url) => post({ kind: 'openApp', key: String(key), name: String(name), url: String(url) }),
+      // 0.1.22: the browser panel inside Orbit's content area (apps/web/src/features/browser): the room the page keeps
+      // for it and Orbit's look, its mode, a tab to show
+      browser: (message) => {
+        const m = message || {}
+        const number = (v) => (typeof v === 'number' && isFinite(v) ? v : 0)
+        post({ kind: 'browser', op: String(m.op || ''), x: number(m.x), y: number(m.y), width: number(m.width), height: number(m.height), dpr: number(m.dpr), mode: String(m.mode || ''), id: number(m.id), url: String(m.url || ''), theme: m.theme || null })
+      },
       signIn,
     }),
   })
