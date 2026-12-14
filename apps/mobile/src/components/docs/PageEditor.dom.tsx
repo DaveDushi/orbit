@@ -18,6 +18,7 @@ import { ticketWebSocket, type TicketResult } from '@orbit/editor/collab/ticketS
 import { watchDeletedFiles } from '@orbit/editor/deletedFiles'
 import { isSafeLinkHref } from '@orbit/editor/links'
 import { selectBlockExtension } from '@orbit/editor/selectBlock'
+import { textDirectionExtension } from '@orbit/editor/textDirection'
 import { CALLOUT_DEFAULT_EMOJI, createEditorSchemas, type PageEditorInstance } from '@orbit/editor/schema'
 import { type DOMImperativeFactory, useDOMImperativeHandle } from 'expo/dom'
 import katex from 'katex'
@@ -386,7 +387,7 @@ function Editor({ kind, connection, editable, theme, server, actions, editorRef 
       // a task's description has the task schema: the page schema would keep blocks the server's sanitizer drops
       schema: (kind === 'tasks' ? taskEditorSchema : pageEditorSchema) as typeof pageEditorSchema,
       // Without the comment mark, y-prosemirror would drop the text of anchored comments for everyone.
-      extensions: [commentMarks(), selectBlockExtension()],
+      extensions: [commentMarks(), selectBlockExtension(), textDirectionExtension()],
       collaboration: {
         provider: connection.provider,
         fragment: connection.fragment,
