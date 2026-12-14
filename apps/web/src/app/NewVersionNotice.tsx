@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { showWhenWide } from './newVersionToast'
 
 /** Set by `vite.config.ts` from `ORBIT_BUILD_REVISION`; `'development'` for local builds. */
 declare const __ORBIT_BUILD_REVISION__: string
@@ -8,6 +9,10 @@ declare const __ORBIT_BUILD_REVISION__: string
 const CHECK_INTERVAL_MS = 5 * 60_000
 
 function showNewVersionToast() {
+  showWhenWide(window, newVersionToast)
+}
+
+function newVersionToast() {
   toast('New version available', {
     id: 'orbit-new-version',
     duration: Infinity,

@@ -828,6 +828,11 @@ fn ensure_panel<'a>(panel: &'a mut Option<Panel>, window: &Window, sink: &panel:
 /// Orbit's page beside the open browser panel, or alone in the window.
 fn place(window: &Window, webview: &WebView, panel: Option<&Panel>) {
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    // A minimized window reports 0 × 0 (Windows): the pages keep their size. Squeezing Orbit's page to 1 px made the
+    // web app measure what it showed meanwhile at that width (a "New version available" toast 400 px tall, 0.1.17).
+    if !browser::placeable(size.width, size.height) || window.is_minimized() {
+        return;
+    }
     let open = panel.is_some_and(|p| p.open);
     let layout = browser::layout(size.width, size.height, panel.map_or(browser::TOOLBAR_HEIGHT, Panel::toolbar_height), panel.is_some_and(|p| p.wide));
     let orbit = if open { layout.orbit } else { browser::Area { x: 0.0, y: 0.0, width: size.width, height: size.height } };
