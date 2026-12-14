@@ -454,6 +454,9 @@ func (s *Store) SendMessage(ctx context.Context, workspaceID, actorID id.ID, inp
 		if marked {
 			e.inbox = append(e.inbox, actorID)
 		}
+		if err := recordSeen(ctx, tx, e, conversationID, actorID, &message.ID); err != nil {
+			return nil, err
+		}
 	}
 	if root != nil {
 		e.replied = &root.ID
@@ -609,6 +612,9 @@ func (s *Store) ForwardMessage(ctx context.Context, workspaceID, actorID id.ID, 
 	}
 	if marked {
 		e.inbox = append(e.inbox, actorID)
+	}
+	if err := recordSeen(ctx, tx, e, conversationID, actorID, &message.ID); err != nil {
+		return nil, err
 	}
 	state, err := currentState(ctx, tx, workspaceID, conversationID, actorID)
 	if err != nil {

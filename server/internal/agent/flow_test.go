@@ -143,6 +143,13 @@ func TestTheSidecarAPI(t *testing.T) {
 		if status, _ = c.call("POST", "/api/internal/agent/inputs/"+messageID.String()+"/ack", secret, nil); status != 204 {
 			t.Fatalf("ack: %d", status)
 		}
+		// Fork (read receipts): the agent took the message, so in the DM it shows as seen by the agent.
+		var seen *string
+		if err := database.Pool().QueryRowContext(ctx, "SELECT seen_message_id FROM chat_members "+
+			"WHERE conversation_id = $1 AND user_id = $2", dmID, bot).Scan(&seen); err != nil || seen == nil ||
+			*seen != messageID.String() {
+			t.Fatalf("agent seen position after the ack: %v %v", seen, err)
+		}
 		stranger := testdb.User(t, database, "stranger@example.com")
 		if status, body = c.call("POST", "/api/internal/agent/sessions", secret,
 			map[string]any{"user_id": stranger, "workspace_id": workspace}); status != 403 ||

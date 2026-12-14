@@ -175,6 +175,7 @@ func publish[T any](ctx context.Context, h *routes, workspaceID, actorID id.ID, 
 	if _, err := h.hub.Publish(ctx, workspaceID, states); err != nil {
 		slog.Warn("chat states for the live socket", "error", err.Error())
 	}
+	h.store.signalReceipts(ctx, workspaceID, written.Receipts)
 	return written, seq, nil
 }
 

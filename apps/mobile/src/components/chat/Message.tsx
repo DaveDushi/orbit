@@ -4,6 +4,7 @@ import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
 import { getDriveDownload } from '@orbit/api/generated/sdk.gen'
 import { extractPullRefs } from '@orbit/api/github'
+import { receiptView, type Receipts } from '@orbit/api/readReceipts'
 import { File, Paths } from 'expo-file-system'
 import { createContext, type ReactNode, use, useMemo, useRef, useState } from 'react'
 import { Animated, FlatList, Image, Modal, PanResponder, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
@@ -34,6 +35,7 @@ import { BotAvatar, BotBadge } from './BotAvatar'
 import { GithubPullCard } from '../pulls/GithubPullCard'
 import { Emoji } from './EmojiPicker'
 import { VoiceNoteCard } from './VoiceNote'
+import { ReceiptMark } from './ReceiptMark'
 import { expoAudio } from '../../hooks/voice-note'
 
 /** What a message row needs from the screen: names, the shown text of a body, and what a tap does. */
@@ -56,6 +58,8 @@ export interface MessageHandlers {
   onOpenQuoted?: (message: MessageRecord) => void
   /** You blocked this person: their messages start collapsed. */
   isBlocked: (userId: string) => boolean
+  /** Read receipts of a DM or group DM, and the user's own messages that show theirs (the last of each run). */
+  receipts?: { data: Receipts; ends: ReadonlySet<string> }
 }
 
 /**
@@ -107,6 +111,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
   // A working run's placeholder gives way to its live line, and a question's reply instructions to its card's buttons.
   const body = message.deleted ? 'Message deleted.' : handlers.linked(question ? approvalText(message.body).text : activityBody(message.body, activity))
   const signIn = signInCard(message.nonce, message.body)
+  const receipt = handlers.receipts?.ends.has(message.id) ? receiptView(message, handlers.receipts.data) : null
   const { onSwipeReply } = handlers
   const row = (
     <Pressable
@@ -204,6 +209,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           ) : null}
           {message.reply_count > 0 && handlers.onOpenThread ? <ReplySummary message={message} handlers={handlers} /> : null}
         </View>
+        {receipt ? <ReceiptMark view={receipt} nameOf={handlers.nameOf} /> : null}
       </View>
     </Pressable>
   )

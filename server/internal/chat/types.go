@@ -566,6 +566,8 @@ type Written[T any] struct {
 	Inbox []id.ID
 	// Fork: a send tried again with its nonce: Value is the first message, which notified already (no second push).
 	Repeat bool
+	// Fork: members whose seen position moved; the publisher signals them to the other members.
+	Receipts []receiptChange
 }
 
 // EventsFor is the events the caller itself sees. Only managers write workspace-wide events and guests only
@@ -591,6 +593,8 @@ type events struct {
 	counted *id.ID
 	replied *id.ID
 	inbox   []id.ID
+	// Fork: members whose seen position moved (read receipts, signalReceipts).
+	receipts []receiptChange
 }
 
 func (e *events) conversation(conversationID id.ID, event ChatEvent) {

@@ -862,6 +862,17 @@ turns its routes, navigation and shortcuts off.
   `chat_thread_members` row, the replies after the later of `chat_members.joined_at` and `threads_read_to` (migration
   `20261113100300_chat_thread_unreads`: the newest message at upgrade) are unread; reading the thread or "Mark all as read" writes a row that does not
   follow. A reply also sent to the channel shows in the channel's group only.
+- Read receipts (fork, 2026-12-14, like Microsoft Teams) in DMs and group DMs only (no channel, no self DM, no thread):
+  the last of each run of your own messages ends in a mark (web: also on hover of the others; iPhone: tap for the text):
+  hollow circle Sending, circle with check Sent, filled circle with check Delivered (every other member's client got
+  it), eye Seen (every other member read it; group: "Seen by 2 of 3: names, times"). Two positions per member, not
+  rows per message: `chat_members.delivered_message_id/_at` (a client calls `POST …/chat/delivered` after each live
+  `hello` and, throttled, after a message of someone else) and `seen_message_id/_at` (a read, a message the member
+  sent, or an agent that took the message for a run: `SeenByAgent` from the sidecar's input ack); both only move
+  forward. Changes go to the other members as `receipts` live signals; `GET …/chat/conversations/{id}/receipts`
+  on open. "Send read receipts" (`users.chat_read_receipts`, Account → Notifications): off records no seen position
+  and hides the Seen of others (Teams' rule); Delivered always shows. Server `chat/fork_receipts.go`, shared logic
+  `packages/api/src/readReceipts.ts`.
 - Search (`GET …/chat/search`, `repositories/chat/search.rs`; FTS5 on SQLite, `tsvector` on Postgres) opens in the
   right pane (`panes/SearchPane.tsx`) with the matched words marked from server offsets (`ranges`, never HTML).
   Filters are SQL `AND`s, so they combine: conversation, author, has file, mentions me (a `chat_message_mentions` row,

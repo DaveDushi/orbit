@@ -1,5 +1,6 @@
 import type { FilePreview, MessageBlock } from '@orbit/api/generated/types.gen'
 import type { PresenceEntry } from '@/features/realtime/presence'
+import type { ReceiptSignal } from '@orbit/api/readReceipts'
 
 /** Ids are opaque strings; message ids sort by creation time. Times are integer milliseconds. */
 
@@ -349,6 +350,8 @@ export type ChatEvent =
   /** An integration's reply that only the current user sees, until the page reloads. It is not stored. */
   | { type: 'message.ephemeral'; message: Message }
   | { type: 'connection'; status: ConnectionStatus }
+  /** A member of a DM got or read further (read receipts). */
+  | { type: 'receipt'; signal: ReceiptSignal }
   /** The client missed events: refetch every chat query. */
   | { type: 'resync' }
 

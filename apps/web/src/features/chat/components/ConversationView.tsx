@@ -6,7 +6,7 @@ import { useItemVisit } from '@/features/search/api'
 import { useChatContext } from '../api/chatContext'
 import { chatKeys } from '../api/keys'
 import { useJoinChannel, useMarkRead } from '../api/mutations'
-import { flattenMessages, useConversation, useConversationState, useMessages, useUnconfirmedMessages } from '../api/queries'
+import { flattenMessages, useConversation, useConversationState, useMessages, useReceipts, useUnconfirmedMessages } from '../api/queries'
 import type { Conversation, ConversationState } from '../api/types'
 import { useChatLocation, useChatNavigation } from '../useChatNavigation'
 import { Composer, type ComposerHandle } from './composer/Composer'
@@ -86,6 +86,7 @@ function ConversationColumn({ conversation, state, focusMessageId, pageContext, 
   const [replyTo, setReplyTo] = useReplyTarget()
 
   const query = useMessages(conversationId, { around: view.around })
+  const receipts = useReceipts(conversationId, conversation.kind === 'dm' && !conversation.selfDm).data
   const messages = [...flattenMessages(query.data), ...useUnconfirmedMessages(conversationId)]
 
   /** Shows the newest messages. The list of the newest messages loads again if a long scroll back made it drop them. */
@@ -187,6 +188,7 @@ function ConversationColumn({ conversation, state, focusMessageId, pageContext, 
           onLoadOlder={() => void query.fetchPreviousPage({ cancelRefetch: false })}
           onLoadNewer={() => void query.fetchNextPage({ cancelRefetch: false })}
           lastReadMessageId={cursor}
+          receipts={receipts}
           openAt={view.openAt}
           focusMessageId={focusMessageId}
           start={<ConversationStart conversation={conversation} />}

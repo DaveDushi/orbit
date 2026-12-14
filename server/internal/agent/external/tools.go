@@ -240,6 +240,12 @@ func (s *Service) acknowledge(ctx context.Context, agentUserID, messageID id.ID)
 	if err != nil {
 		return err
 	}
+	// Fork: the agent took the message: in a DM it shows as seen (read receipts).
+	if s.chat != nil {
+		if err := s.chat.SeenByAgent(ctx, agentUserID, messageID); err != nil {
+			slog.Warn("agent seen receipt", "error", err.Error())
+		}
+	}
 	if threadKey != nil && s.Hooks.ThreadReported != nil {
 		if key, err := id.Parse(*threadKey); err == nil {
 			return s.Hooks.ThreadReported(ctx, key)

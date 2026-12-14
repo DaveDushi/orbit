@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -332,10 +333,34 @@ func (s *Service) acknowledgeInput(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := acknowledge(c.Context(), s.db.Pool(), messageID); err != nil {
+	acked, err := acknowledge(c.Context(), s.db.Pool(), messageID)
+	if err != nil {
 		return unavailable(err)
 	}
+	if acked {
+		s.seenByAgent(c.Context(), messageID)
+	}
 	return c.NoContent()
+}
+
+// seenByAgent (fork): the sidecar took the input for a run or a steer, so in a DM the message shows as seen by the
+// agent (read receipts). The default agent's inputs have no agent_user_id: its bot user is the one.
+func (s *Service) seenByAgent(ctx context.Context, messageID id.ID) {
+	if s.chat == nil {
+		return
+	}
+	var agentUserID *id.ID
+	err := s.db.Pool().QueryRowContext(ctx, "SELECT agent_user_id FROM agent_inputs WHERE message_id = $1",
+		messageID).Scan(&agentUserID)
+	if err == nil && agentUserID == nil {
+		agentUserID, err = BotUserID(ctx, s.db.Pool())
+	}
+	if err == nil && agentUserID != nil {
+		err = s.chat.Store().SeenByAgent(ctx, *agentUserID, messageID)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		slog.Warn("agent seen receipt", "error", err.Error())
+	}
 }
 
 func (s *Service) updateThread(c *httpx.Ctx) error {

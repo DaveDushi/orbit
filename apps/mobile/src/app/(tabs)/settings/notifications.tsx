@@ -5,6 +5,8 @@ import { ACCOUNT_NAV, Note, RowIcon, RowText, SettingsCard, SettingsRow, Setting
 import { NOTIFICATION_CHOICES } from '../../../data/account-api'
 import { shortDate } from '../../../data/format'
 import { useNotificationPrefs, useSaveNotificationPrefs } from '../../../hooks/account'
+import { useReadReceiptsSetting, useSaveReadReceiptsSetting } from '../../../hooks/receipts'
+import { LabelTip } from '../../../ui/LabelTip'
 import { usePushBrowsers, useRemovePushBrowser, useSendTestPush } from '../../../hooks/settings'
 import { useIsGuest, useOrbit } from '../../../orbit-context'
 import { useThisDevice } from '../../../push'
@@ -54,7 +56,34 @@ export default function NotificationsScreen() {
           </View>
         )}
       </SettingsCard>
+      <ReadReceipts />
     </SettingsShell>
+  )
+}
+
+/** "Send read receipts", as on the web: Seen in DMs and group DMs. Off also hides the Seen of others (Teams' rule). */
+function ReadReceipts() {
+  const setting = useReadReceiptsSetting()
+  const save = useSaveReadReceiptsSetting()
+  return (
+    <SettingsCard title="Read receipts" description="Sent, Delivered and Seen under your own messages in direct messages.">
+      {setting.data === undefined ? (
+        setting.isError ? <Note error>Your choice could not be loaded.</Note> : <Note loading>Loading…</Note>
+      ) : (
+        <View className="gap-3">
+          <View className="flex-row items-center justify-between gap-4">
+            <View className="flex-1">
+              <LabelTip
+                label="Send read receipts"
+                text="People in your direct messages see an eye under their message when you have read it. When you turn this off, you do not see when others read your messages either. Delivered always shows."
+              />
+            </View>
+            <Toggle label="Send read receipts" value={setting.data} onChange={(checked) => save.mutate(checked)} />
+          </View>
+          {save.isError ? <Note error>Could not save your choice. {errorMessage(save.error)}</Note> : null}
+        </View>
+      )}
+    </SettingsCard>
   )
 }
 

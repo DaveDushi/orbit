@@ -16,8 +16,10 @@ import {
   useEnablePush,
   useNotificationPreferences,
   usePushDevices,
+  useReadReceiptsSetting,
   useRemovePushDevice,
   useSaveNotificationPreferences,
+  useSaveReadReceiptsSetting,
   useSendTestPush,
   useThisDeviceEndpoint,
 } from '@/features/settings/api/notifications'
@@ -26,6 +28,7 @@ import { shortDate } from '@/lib/format'
 import { MIN_VOLUME, playSound, SOUND_SETS, type SoundSet, useSoundSettings } from '@/lib/sounds'
 import { LoadingText } from '@/components/ui/spinner'
 import { useIsGuest } from '@/features/workspaces/permissions'
+import { useWorkspace } from '@/features/workspaces/workspaceContext'
 
 /** `chat`: also shown to a guest, who has only chat. */
 const PREFERENCES: { field: keyof NotificationPrefs; label: string; chat?: true }[] = [
@@ -164,6 +167,28 @@ function Preferences() {
   )
 }
 
+/** "Send read receipts": Seen in DMs and group DMs. As in Teams, turning it off also hides the Seen of others. */
+function ReadReceipts() {
+  const workspaceId = useWorkspace().workspace.id
+  const setting = useReadReceiptsSetting(workspaceId)
+  const save = useSaveReadReceiptsSetting(workspaceId)
+  if (setting.isPending) return <LoadingText>Loading…</LoadingText>
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+        Send read receipts
+        <InfoTip text="People in your direct messages see an eye under their message when you have read it. When you turn this off, you do not see when others read your messages either. Delivered always shows." />
+      </span>
+      <Switch
+        aria-label="Send read receipts"
+        checked={setting.data ?? true}
+        disabled={save.isPending}
+        onCheckedChange={(checked: boolean) => save.mutate(checked, { onError: () => toast.error('Could not save your choice. Try again.') })}
+      />
+    </div>
+  )
+}
+
 const AWAY_OPTIONS = AWAY_MINUTES.map((minutes) => ({ value: String(minutes), label: minutes === 1 ? '1 minute' : `${minutes} minutes` }))
 
 function OtherDevices() {
@@ -249,6 +274,9 @@ export function NotificationsPage() {
       </SettingsCard>
       <SettingsCard title="Sounds" description="The sound of a new message or mention on this device.">
         <Sounds />
+      </SettingsCard>
+      <SettingsCard title="Read receipts" description="Sent, Delivered and Seen under your own messages in direct messages.">
+        <ReadReceipts />
       </SettingsCard>
     </>
   )

@@ -63,7 +63,8 @@ func finish[T any](ctx context.Context, tx *sql.Tx, e *events, value T) (*Writte
 	if inbox == nil {
 		inbox = []id.ID{}
 	}
-	return &Written[T]{Value: value, Events: emitted, Counted: e.counted, Replied: e.replied, Inbox: inbox}, nil
+	return &Written[T]{Value: value, Events: emitted, Counted: e.counted, Replied: e.replied, Inbox: inbox,
+		Receipts: e.receipts}, nil
 }
 
 type readers struct {

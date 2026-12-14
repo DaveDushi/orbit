@@ -22,7 +22,9 @@ import {
 } from './data/live'
 import { currentUser } from './data/orbit'
 import { reconnectingSocket, type SocketLike } from './data/socket'
+import { applyReceiptSignal, isReceiptSignal, markDelivered, type Receipts } from '@orbit/api/readReceipts'
 import { applyChatEvents } from './chat-cache'
+import { deliveredScheduler } from './data/delivered'
 import { applyBrowserEvent } from './data/agent-browser'
 import { useOrbit } from './orbit-context'
 
@@ -44,6 +46,7 @@ export type LiveStatus = 'live' | 'connecting'
  */
 export function useLiveUpdates(): LiveStatus {
   const { client, session, workspaceId, setUser } = useOrbit()
+  const userId = useOrbit().user.id
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<LiveStatus>('live')
 
@@ -91,6 +94,8 @@ export function useLiveUpdates(): LiveStatus {
       },
     })
 
+    // read receipts: this phone has the messages of the user's DMs
+    const delivered = deliveredScheduler(() => markDelivered(client, workspaceId))
     const cursor = new LiveCursor()
     const live = reconnectingSocket({
       url: () => socketUrl(server, `/api/v1/workspaces/${workspaceId}/live`, cursor.query()),
@@ -107,7 +112,14 @@ export function useLiveUpdates(): LiveStatus {
         if (!frame) return
         cursor.read(frame)
         // who is online: the whole list with each `hello`, then one member per signal
-        if (frame.type === 'hello') setPresenceMap(presenceFromHello(frame.presence))
+        if (frame.type === 'hello') {
+          setPresenceMap(presenceFromHello(frame.presence))
+          delivered.schedule()
+        }
+        if (frame.type === 'event' && frame.topic === 'receipts' && isReceiptSignal(frame.event)) {
+          const signal = frame.event
+          queryClient.setQueryData<Receipts>(keys.chatReceipts(workspaceId, signal.conversation_id), (receipts) => applyReceiptSignal(receipts, signal))
+        }
         if (frame.type === 'event' && frame.topic === 'presence') setPresenceMap(withPresenceSignal(currentPresence(), frame.event))
         // mail has its own topic, as on the web: after a gap everything of mail is read again (not the message frames)
         if (frame.type === 'resync') queue.add([...chatResyncKeys(workspaceId), mailKeys.all(workspaceId)])
@@ -115,6 +127,7 @@ export function useLiveUpdates(): LiveStatus {
         // the agent's use of the driver's Orbit desktop browser: the preview under its message
         if (frame.type === 'event' && frame.topic === 'agent_browser') applyBrowserEvent(frame.event)
         if (frame.type === 'event' && frame.topic === 'chat' && isChatEvent(frame.event)) {
+          if (frame.event.type === 'message.created' && frame.event.message.author_id !== userId) delivered.schedule()
           applyChatEvents(queryClient, workspaceId, [frame.event])
         }
       },
@@ -147,9 +160,10 @@ export function useLiveUpdates(): LiveStatus {
       queue.dispose()
       events.close()
       live.close()
+      delivered.cancel()
       resetPresence()
     }
-  }, [client, queryClient, session, workspaceId])
+  }, [client, queryClient, session, userId, workspaceId])
 
   return status
 }

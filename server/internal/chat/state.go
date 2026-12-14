@@ -129,6 +129,9 @@ func (s *Store) MarkRead(ctx context.Context, workspaceID, actorID, conversation
 	if marked {
 		e.inbox = append(e.inbox, actorID)
 	}
+	if err := recordSeen(ctx, tx, e, conversationID, actorID, cursor); err != nil {
+		return nil, err
+	}
 	state, err := emitState(ctx, tx, workspaceID, conversationID, actorID, e)
 	if err != nil {
 		return nil, err
@@ -319,6 +322,9 @@ func (s *Store) MarkAllRead(ctx context.Context, workspaceID, actorID id.ID) (*W
 		}
 		if marked && !containsID(e.inbox, actorID) {
 			e.inbox = append(e.inbox, actorID)
+		}
+		if err := recordSeen(ctx, tx, e, state.ConversationID, actorID, cursor); err != nil {
+			return nil, err
 		}
 		if _, err := emitState(ctx, tx, workspaceID, state.ConversationID, actorID, e); err != nil {
 			return nil, err

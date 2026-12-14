@@ -1,4 +1,5 @@
 import type { PresenceMap } from '@/features/realtime/presence'
+import type { Receipts } from '@orbit/api/readReceipts'
 import type { SentAction } from '../lib/agentCard'
 import type { PageContext } from '@/features/askDonna/pageContext'
 import type {
@@ -199,6 +200,9 @@ export interface ChatClient {
   setIdle(idle: boolean): void
   /** The window has been out of focus for a while, or has the focus again. Only a change is sent. */
   setAway(away: boolean): void
+
+  /** Read receipts of a DM or group DM: how far the other members got. */
+  getReceipts(conversationId: string): Promise<Receipts>
 
   subscribe(listener: (event: ChatEvent) => void): () => void
 }
