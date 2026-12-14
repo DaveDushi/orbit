@@ -96,3 +96,36 @@ export async function saveBrowserSite(client: Client, host: string, rule: 'allow
 export async function deleteBrowserSite(client: Client, host: string): Promise<void> {
   await client.delete({ url: `/api/v1/agent-browser/sites/${encodeURIComponent(host)}`, throwOnError: true })
 }
+
+/** A routine's browser access (desktop 0.1.21): read-only steps on these sites go without a question. */
+export interface RoutineBrowserGrant {
+  sites: string[]
+  created_at?: number
+}
+
+const grantUrl = (workspaceId: string, routineId: string) =>
+  `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/agent-browser/routines/${encodeURIComponent(routineId)}/grant`
+
+export async function readRoutineBrowserGrant(client: Client, workspaceId: string, routineId: string): Promise<RoutineBrowserGrant | null> {
+  const { data } = await client.get({ url: grantUrl(workspaceId, routineId), throwOnError: true })
+  return (data as { grant: RoutineBrowserGrant | null }).grant
+}
+
+export async function saveRoutineBrowserGrant(client: Client, workspaceId: string, routineId: string, sites: string[]): Promise<RoutineBrowserGrant> {
+  const { data } = await client.put({ url: grantUrl(workspaceId, routineId), body: { sites }, throwOnError: true })
+  return (data as { grant: RoutineBrowserGrant }).grant
+}
+
+export async function deleteRoutineBrowserGrant(client: Client, workspaceId: string, routineId: string): Promise<void> {
+  await client.delete({ url: grantUrl(workspaceId, routineId), throwOnError: true })
+}
+
+/** The sites of a grant as the person types them: one per line or comma-separated, without "https://" and paths. */
+export function grantSitesFromText(text: string): string[] {
+  const sites: string[] = []
+  for (const part of text.split(/[\s,]+/)) {
+    const host = part.trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0].toLowerCase().replace(/^www\./, '')
+    if (host && !sites.includes(host)) sites.push(host)
+  }
+  return sites
+}

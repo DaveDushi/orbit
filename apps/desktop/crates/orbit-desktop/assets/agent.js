@@ -540,6 +540,16 @@
   }
   const el = find(args.ref)
   if (!el) return missing()
+  // a routine's unattended click (0.1.21): links, tabs and page controls only; anything else asks the driver
+  if (args.readonly && (op === 'locate' || op === 'click')) {
+    const target = el.closest('a[href], [role=tab], [role=link], summary, [aria-expanded], button, [role=button], input') || el
+    const label = clip(target.getAttribute('aria-label') || target.getAttribute('title') || target.innerText || target.value || '', 40)
+    const control = target.matches('a[href]')
+      ? !/^\s*javascript:/i.test(target.getAttribute('href'))
+      : target.matches('[role=tab], [role=link], summary, [aria-expanded]') ||
+        (/^(next|previous|prev|next page|previous page|first|last|›|‹|»|«|>|<|→|←|\d{1,4}|load more|show more|more)$/i.test(label) && !(target.form && target.type === 'submit'))
+    if (!control) return answer({ blocked: 'A button or field that may change something: the routine\'s browser access covers links, tabs and page controls.' })
+  }
   // a click on a file field opens the computer's file picker, which the agent cannot use
   if (['locate', 'click', 'dblclick'].includes(op) && el.tagName === 'INPUT' && el.type === 'file') {
     return answer({ error: 'That is a file field: use browser_upload (the driver chooses the file or allows a Drive file).' })

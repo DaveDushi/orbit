@@ -106,6 +106,41 @@ its subdomains; a denied site never). Without it the tools refuse and point to `
   session. The value comes back redacted (as above), 50 000 characters. The app injects the code as its own script,
   so the page's CSP does not block it; code that does not parse says so.
 
+### Since 0.1.21 (round 4: unattended read-only routines)
+
+A routine's creator can give it **browser access** for a list of sites (Settings → Agentic → Routines → a routine's
+**Browser** → **Give browser access…**: a card says what it may and may never do; 1–20 sites; only the creator sees,
+changes or removes it; `agent_routine_browser_grants`, migration `20261214162718`; audit rows
+`agent_browser.routine_grant` / `agent_browser.routine_revoke`).
+
+- **Which runs:** the routine's own runs (the run's input names the routine) whose driver is the creator. The server
+  sends `routine: {name, sites}` with the command only for read-only tools: `browser_open`, `navigate`, `snapshot`,
+  `extract`, `extract_table` (its Next and expand clicks included), `network_requests` / `network_response` (still
+  only with Read data), `wait_for`, `tabs`, `scroll`, `screenshot`, `back`, `close`, `click`, `hover`, `console`,
+  `inspect`, `performance`.
+- **No question** when the step's site (the address, or the agent tab's site) is one of the grant's sites (subdomains
+  included; a "Never allow" site never). Anything else asks as usual: another site, typing, `press`, `select`,
+  `drag`, uploads, downloads, `browser_eval`, dialogs.
+- **Clicks:** only links (`a[href]`, not `javascript:`), tabs, `summary`, `aria-expanded` toggles and page controls
+  (Next, Previous, page numbers, ›, », Load more; never a form's submit button). Another click asks the driver.
+- **Desktop offline:** without the driver's open desktop app with "Let Orbit agents use this browser" on, a routine
+  run's browser call answers `desktop offline: …` at once, and the agent reports it and skips the browser part.
+- **Visible:** the panel's bar says "Routine “Name” is using your browser · step" with Take control and Stop; the
+  Orbit page shows its "still working in the browser" note while the panel is hidden.
+- **Audit:** every step's row has `routine_id` and `unattended` (true when the grant let it go without a question).
+
+**Example: the ETM morning profitability check.** A routine "ETM morning check", every weekday at 8:00, posting in
+#ops, with browser access for `etm.example` (and Read data on for it, if the report loads from JSON):
+
+> Open https://etm.example/reports/profitability?day=yesterday. Read the table "Daily profitability by SKU" with
+> browser_extract_table (expand: true, pages: 5). Post in #ops only the exceptions: SKUs with a negative profit or a
+> margin under 10 %, as a short table (SKU, revenue, profit, margin) with the total profit of the day. If the browser
+> answers "desktop offline", post "ETM check skipped: desktop offline" instead.
+
+Each morning the run opens the page in the creator's Orbit browser (bar: "Routine “ETM morning check” is using your
+browser"), reads the table without a question, and posts the exceptions; a step outside the grant would ask the
+creator in the desktop app.
+
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
 - Each run asks once: "Allow for this task" / "Deny". A run is one instruction (its conversation, thread and input

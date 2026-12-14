@@ -151,7 +151,7 @@
       ? state.question
       : state.taken
         ? `You have control. ${state.agent} waits.`
-        : `${state.agent} is using this tab${state.step ? ' · ' + state.step : ''}`
+        : `${state.agent} is using ${state.routine ? 'your browser' : 'this tab'}${state.step ? ' · ' + state.step : ''}`
     bar.querySelector('.buttons').replaceChildren(...buttons.map((b) => {
       const el = document.createElement('button')
       el.textContent = b.label

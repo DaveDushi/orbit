@@ -15,12 +15,14 @@ import { useChatContext } from '@/features/chat/api/chatContext'
 import { useConversations } from '@/features/chat/api/queries'
 import { conversationPath } from '@/features/chat/chatRoutes'
 import { conversationTitle, useChatPeople } from '@/features/chat/components/messages/people'
+import { useCurrentUser } from '@/features/auth/api'
 import { TimeZonePicker } from '@/features/profile/components/TimeZonePicker'
 import { useCancelFollowup, useDeleteRoutine, useDeleteScript, useFollowups, useRoutineRuns, useRoutines, useScripts, useTestRoutine, useUpdateRoutine, useUpdateScript } from '@/features/scheduled/api'
 import { problemDetail } from '@/features/scheduled/problem'
 import { whenLabel } from '@/features/scheduled/times'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useAgentProfiles, useAgentStatus } from './api'
+import { RoutineBrowserAccess } from './RoutineBrowserAccess'
 import { RoutineTriggers } from './RoutineTriggers'
 
 /**
@@ -40,6 +42,8 @@ export function RoutinesPage() {
   const [approving, setApproving] = useState<Routine | null>(null)
   const [history, setHistory] = useState<string | null>(null)
   const [triggersOf, setTriggersOf] = useState<string | null>(null)
+  const [browserOf, setBrowserOf] = useState<string | null>(null)
+  const me = useCurrentUser().data?.id
   const items = routines.data ?? []
   const fail = (error: unknown) => toast.error(problemDetail(error, 'The routine could not be changed.'))
   const runTest = (routine: Routine) =>
@@ -139,6 +143,11 @@ export function RoutinesPage() {
                   <Button type="button" size="sm" variant="ghost" aria-expanded={triggersOf === routine.id} onClick={() => setTriggersOf(triggersOf === routine.id ? null : routine.id)}>
                     Triggers
                   </Button>
+                  {routine.creator_id === me ? (
+                    <Button type="button" size="sm" variant="ghost" aria-expanded={browserOf === routine.id} onClick={() => setBrowserOf(browserOf === routine.id ? null : routine.id)}>
+                      Browser
+                    </Button>
+                  ) : null}
                   {routine.can_stop ? (
                     <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(routine)}>
                       Delete
@@ -146,6 +155,7 @@ export function RoutinesPage() {
                   ) : null}
                 </div>
                 {triggersOf === routine.id ? <RoutineTriggers routine={routine} /> : null}
+                {browserOf === routine.id && routine.creator_id === me ? <RoutineBrowserAccess routine={routine} /> : null}
                 {history === routine.id ? <RunHistory routine={routine} /> : null}
               </li>
             ))}

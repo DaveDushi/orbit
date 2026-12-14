@@ -132,3 +132,16 @@ test('0.1.20: network answers and JavaScript results never carry secrets', () =>
   expect(result).not.toContain('hunter2')
   expect(step('eval_result').done).toBe(false)
 })
+
+test('0.1.21: a routine clicks links, tabs and page controls only; a submit button needs the driver', () => {
+  document.body.innerHTML = `
+    <a href="/orders?page=2">Orders</a>
+    <div role="tablist"><button role="tab">Returns</button></div>
+    <form><input name="q"><button type="submit">Delete all</button></form>
+    <button aria-label="Next page">›</button>
+    <button>Refund</button>`
+  const lines = String(step('snapshot').text).split('\n')
+  const ref = (name: string) => /\[ref=(e\d+)\]/.exec(lines.find((line) => line.includes(name)) ?? '')?.[1]
+  for (const name of ['"Orders"', '"Returns"', '"Next page"']) expect(step('locate', { ref: ref(name), readonly: true }).blocked).toBeUndefined()
+  for (const name of ['"Delete all"', '"Refund"']) expect(String(step('click', { ref: ref(name), readonly: true }).blocked)).toContain('links, tabs and page controls')
+})

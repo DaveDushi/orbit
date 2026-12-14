@@ -245,6 +245,61 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 			t.Fatalf("after delete: %d", n)
 		}
 
+		// A routine's browser access (0.1.21): only its creator gives it, for its sites; Orbit itself never.
+		routineID := id.New()
+		exec("INSERT INTO agent_routines (id, workspace_id, agent_user_id, creator_id, name, prompt, schedule, time_zone, status, "+
+			"created_at, updated_at) VALUES ($1, $2, $3, $3, 'Morning check', 'Check the shop', '0 9 * * *', 'UTC', 'paused', 1, 1)",
+			routineID, workspace, owner)
+		grantPath := ws + "/agent-browser/routines/" + routineID.String() + "/grant"
+		if status, _ := c.call("PUT", grantPath, bobToken, map[string]any{"sites": []string{"shop.example"}}); status != 404 {
+			t.Fatalf("Bob gave David's routine browser access: %d", status)
+		}
+		if status, _ := c.call("PUT", grantPath, token, map[string]any{"sites": []string{"shop.example"}}); status == 200 {
+			t.Fatal("an agent session gave a routine browser access")
+		}
+		must(c.call("PUT", grantPath, ownerToken, map[string]any{"sites": []string{"https://orbit.test"}}))(422, "Orbit itself")
+		must(c.call("PUT", grantPath, ownerToken, map[string]any{"sites": []string{"https://www.Shop.example/orders", "shop.example", "sellercentral.example"}}))(200, "grant")
+		if grant := must(c.call("GET", grantPath, ownerToken, nil))(200, "grant")["grant"].(map[string]any); len(grant["sites"].([]any)) != 2 {
+			t.Fatalf("grant: %v", grant)
+		}
+		// the routine's run in this thread: read-only steps carry the grant to the desktop, typing does not
+		exec("INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, thread_key, root_message_id, author_id, kind, "+
+			"created_at, routine_id) VALUES ($1, $2, $3, $4, $1, $5, 'instruction', 1, $6) ON CONFLICT (message_id) DO UPDATE SET "+
+			"routine_id = excluded.routine_id", root, workspace, ops, key.String(), owner, routineID)
+		routineCall := func(tool string, arguments map[string]any) chan map[string]any {
+			done := make(chan map[string]any, 1)
+			go func() {
+				_, body := c.call("POST", ws+"/agent-tools/browser", token, map[string]any{"tool": tool, "arguments": arguments,
+					"conversation_id": ops, "root_message_id": root, "label": "Reading the page", "run_id": root})
+				done <- body
+			}()
+			return done
+		}
+		done := routineCall("browser_snapshot", map[string]any{})
+		command = next(davidTab.Frames)
+		if grant, _ := command["routine"].(map[string]any); grant["name"] != "Morning check" || len(grant["sites"].([]any)) != 2 {
+			t.Fatalf("routine command: %v", command)
+		}
+		must(c.call("POST", "/api/v1/agent-browser/results/"+command["id"].(string), ownerToken, map[string]any{"status": "ok",
+			"url": "https://shop.example/orders", "title": "Orders"}))(204, "routine result")
+		<-done
+		if n := count("SELECT COUNT(*) FROM audit_events WHERE action = 'agent_browser.snapshot' AND metadata_json LIKE '%\"unattended\":true%' "+
+			"AND metadata_json LIKE $1", "%"+routineID.String()+"%"); n != 1 {
+			t.Fatalf("unattended audit rows: %d", n)
+		}
+		done = routineCall("browser_type", map[string]any{"ref": "e1", "text": "x"})
+		if command = next(davidTab.Frames); command["routine"] != nil {
+			t.Fatalf("typing went as unattended: %v", command)
+		}
+		must(c.call("POST", "/api/v1/agent-browser/results/"+command["id"].(string), ownerToken, map[string]any{"status": "refused",
+			"detail": "The driver did not allow the browser for this task."}))(204, "typing result")
+		<-done
+		next(davidTab.Frames)
+		must(c.call("DELETE", grantPath, ownerToken, nil))(204, "revoke")
+		if n := count("SELECT COUNT(*) FROM audit_events WHERE action IN ('agent_browser.routine_grant', 'agent_browser.routine_revoke')"); n != 2 {
+			t.Fatalf("grant audit rows: %d", n)
+		}
+
 		// A desktop that never answers: the call ends with a clear failure.
 		restore := agent.SetBrowserWait(200 * time.Millisecond)
 		defer restore()
