@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- Fixture for browser_extract_table (desktop 0.1.19): an ETM-like daily profitability report. A <table> with a
+     caption, currency and percent columns, negative values in parentheses, and rows that expand to details. -->
+<html lang="en"><meta charset="utf-8"><title>ETM · Profitability</title>
+<body style="font:14px system-ui;padding:16px">
+<h1>Profitability · Dec 13</h1>
+<table id="profit" border="1" cellpadding="4">
+  <caption>Daily profitability by SKU</caption>
+  <thead><tr><th></th><th>SKU</th><th>Units</th><th>Revenue</th><th>COGS</th><th>Fees</th><th>Profit</th><th>Margin</th></tr></thead>
+  <tbody>
+    <tr><td><button aria-expanded="false" onclick="toggle(this)">▸</button></td><td>LAMP-01</td><td>12</td><td>$1,234.50</td><td>$480.00</td><td>$185.18</td><td>$569.32</td><td>46.1%</td></tr>
+    <tr class="detail" style="display:none"><td colspan="8">Orders: 112-001, 112-002 · Ads $40.00</td></tr>
+    <tr><td><button aria-expanded="false" onclick="toggle(this)">▸</button></td><td>DESK-02</td><td>3</td><td>$450.00</td><td>$390.00</td><td>$72.30</td><td>($12.30)</td><td>-2.7%</td></tr>
+    <tr class="detail" style="display:none"><td colspan="8">Orders: 112-003 · Return fee $9.00</td></tr>
+    <tr><td></td><td>CHAIR-03</td><td>1,050</td><td>$21,000.00</td><td>$9,450.00</td><td>$3,150.00</td><td>$8,400.00</td><td>40%</td></tr>
+  </tbody>
+</table>
+<script>
+  function toggle(button) {
+    const detail = button.closest('tr').nextElementSibling
+    const open = button.getAttribute('aria-expanded') === 'true'
+    button.setAttribute('aria-expanded', String(!open))
+    detail.style.display = open ? 'none' : ''
+  }
+</script>

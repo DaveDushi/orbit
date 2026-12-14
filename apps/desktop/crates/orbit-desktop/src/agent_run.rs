@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use tao::window::Window;
 use wry::WebView;
 
-use crate::agent::{self, Command, Consent, Gate, Guard, Question, Readable, RunState, TabsAction, Tool, UploadSource, WaitState};
+use crate::agent::{self, Command, Consent, Gate, Guard, Question, Readable, RunState, TableRead, TabsAction, Tool, UploadSource, WaitState};
 use crate::diagnostics;
 use crate::panel::Panel;
 
@@ -41,6 +41,8 @@ const MAX_UPLOAD: u64 = 50 * 1024 * 1024;
 /// A download the agent reads: text up to 2 MB (then 50 000 characters), a document Orbit reads up to 1.4 MB.
 const MAX_READ: usize = 2 * 1024 * 1024;
 const MAX_DOCUMENT: u64 = 1_400_000;
+/// A table read stops scrolling and paging after this long and returns what it has (the server waits 110 s).
+const TABLE_DEADLINE: Duration = Duration::from_secs(80);
 
 /// Answers of web views and timers, back on the event loop.
 #[derive(Debug)]
@@ -82,6 +84,33 @@ enum Phase {
     Fetching,
     /// The chosen file goes into the page's file field (DevTools: find the field, set its files).
     Uploading,
+    /// browser_extract_table reads a table: rounds of the page script, with scrolls and Next pages between them.
+    Table,
+}
+
+/// A table read in rounds (0.1.19): what the page script was last asked, and what comes next.
+#[derive(Default)]
+struct TableRun {
+    stage: TableStage,
+    /// Scroll rounds of a virtual list, and rounds in a row that brought no new row.
+    rounds: u32,
+    idle: u32,
+    /// Next pages followed.
+    turns: u32,
+    /// When to ask the page next (a scroll or a Next settles first); `None` while an answer is awaited.
+    next_at: Option<Instant>,
+    /// When the last Next was clicked.
+    turned: Option<Instant>,
+    /// The rows read so far, for a Next that loads a new page.
+    carry: Option<Value>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum TableStage {
+    #[default]
+    Collect,
+    Turn,
+    Finish,
 }
 
 struct Job {
@@ -107,6 +136,9 @@ struct Job {
     upload: Option<(String, PathBuf)>,
     /// The step of the upload's DevTools calls.
     cdp_step: u8,
+    table: TableRun,
+    /// When the page was last asked something (a table read takes many rounds).
+    since_answer: Instant,
 }
 
 /// A file the agent's tab downloaded (the driver said yes in Windows' question), for browser_downloads.
@@ -213,6 +245,8 @@ impl Runner {
                 waiting: String::new(),
                 upload: None,
                 cdp_step: 0,
+                table: TableRun::default(),
+                since_answer: Instant::now(),
             };
             self.job = Some(job);
             self.consent_step(env);
@@ -448,6 +482,13 @@ impl Runner {
             Tool::Console => page("console", json!({})),
             Tool::Inspect(target) => page("inspect", json!({ "ref": target })),
             Tool::Performance => page("performance", json!({})),
+            Tool::ExtractTable(read) => {
+                job.phase = Phase::Table;
+                job.table.stage = TableStage::Collect;
+                page("table", json!({ "reset": true, "ref": read.target, "index": read.index, "expand": read.expand, "scroll": read.scroll }));
+                tick_later(&self.sink, id, Duration::from_millis(200));
+                return;
+            }
             Tool::Open(_) | Tool::Navigate(_) => unreachable!("handled above"),
         }
         tick_later(&self.sink, id, Duration::from_secs(1));
@@ -477,6 +518,84 @@ impl Runner {
             Some(view) => self.page(view, id, "wait", json!({ "ref": target, "text": text, "state": state })),
             None => self.finish(env, agent::failed("The agent's tab is closed.")),
         }
+    }
+
+    /// An answer of a table round: read more (scroll), follow Next, or finish.
+    fn table_answer(&mut self, answer: &Value, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        let Tool::ExtractTable(read) = job.command.tool.clone() else { return };
+        let late = job.since.elapsed() >= TABLE_DEADLINE;
+        let run = &mut job.table;
+        match run.stage {
+            TableStage::Finish => {
+                let text = answer["text"].clone();
+                return self.finish(env, json!({ "status": "ok", "text": text, "url": answer["url"], "title": answer["title"] }));
+            }
+            TableStage::Turn if answer["next"] == true => {
+                run.turns += 1;
+                run.carry = Some(answer["carry"].clone());
+                run.turned = Some(Instant::now());
+                run.next_at = Some(Instant::now() + Duration::from_millis(800));
+                run.stage = TableStage::Collect;
+                return;
+            }
+            TableStage::Turn => run.stage = TableStage::Finish,
+            TableStage::Collect if answer["wait"] == true => {
+                // rows opened: they render first
+                run.next_at = Some(Instant::now() + Duration::from_millis(700));
+                return;
+            }
+            TableStage::Collect => {
+                let added = answer["added"].as_u64().unwrap_or(0);
+                let total = answer["total"].as_u64().unwrap_or(0);
+                run.idle = if added == 0 { run.idle + 1 } else { 0 };
+                let full = total >= u64::from(read.max_rows);
+                if read.scroll && answer["more"] == true && run.rounds < 60 && run.idle < 3 && !full && !late {
+                    run.rounds += 1;
+                    run.next_at = Some(Instant::now() + Duration::from_millis(400));
+                    return;
+                }
+                run.stage = if run.turns + 1 < read.pages && answer["next"] == true && !full && !late { TableStage::Turn } else { TableStage::Finish };
+            }
+        }
+        self.table_ask(env, &read);
+    }
+
+    /// Asks the page for the table's current stage.
+    fn table_ask(&mut self, env: &mut Env, read: &TableRead) {
+        let Some(job) = &mut self.job else { return };
+        job.since_answer = Instant::now();
+        let run = &mut job.table;
+        run.next_at = None;
+        let args = match run.stage {
+            TableStage::Collect => json!({ "scroll": read.scroll, "carry": run.carry.take() }),
+            TableStage::Turn => json!({ "turn": true }),
+            TableStage::Finish => json!({ "finish": true, "csv": read.csv, "max_rows": read.max_rows }),
+        };
+        let id = job.id;
+        match env.panel.agent_view() {
+            Some(view) => self.page(view, id, "table", args),
+            None => self.finish(env, agent::failed("The agent's tab is closed.")),
+        }
+    }
+
+    /// The table's timer: the next round when it is due; a page that does not answer ends the step.
+    fn table_tick(&mut self, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        let Tool::ExtractTable(read) = job.command.tool.clone() else { return };
+        let id = job.id;
+        match job.table.next_at {
+            None if job.since_answer.elapsed() >= PAGE_DEADLINE => {
+                let why = format!("The page did not answer while reading the table. {}", self.diagnosis(env));
+                return self.finish(env, agent::failed(&why));
+            }
+            None => {}
+            // a Next that loads a page: wait for it (10 s at most)
+            Some(_) if env.panel.agent_loading() && job.table.turned.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) => {}
+            Some(at) if Instant::now() >= at => self.table_ask(env, &read),
+            Some(_) => {}
+        }
+        tick_later(&self.sink, id, Duration::from_millis(200));
     }
 
     /// What the agent's tab shows, for a step that did not finish.
@@ -687,6 +806,7 @@ impl Runner {
             Phase::Acting => {}
             Phase::Info => return self.picture(env),
             Phase::Masking => return self.capture_now(env),
+            Phase::Table => return self.table_answer(&answer, env),
             Phase::Waiting => {
                 if answer["met"].as_bool() == Some(true) {
                     let text = format!("Done after {:.1} s.", job.since.elapsed().as_secs_f64());
@@ -802,6 +922,7 @@ impl Runner {
                 }
             }
             Phase::Waiting => self.wait_step(env),
+            Phase::Table => self.table_tick(env),
             Phase::Fetching if waited >= FETCH_DEADLINE => self.finish(env, agent::failed("The Drive file did not download in time.")),
             Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture | Phase::Uploading if waited >= PAGE_DEADLINE => {
                 let why = format!("The step did not finish in {} s. {}", PAGE_DEADLINE.as_secs(), self.diagnosis(env));
@@ -1013,6 +1134,7 @@ fn step_name(tool: &Tool) -> &'static str {
         Tool::Console => "console",
         Tool::Inspect(_) => "inspect",
         Tool::Performance => "performance",
+        Tool::ExtractTable(_) => "extract_table",
     }
 }
 

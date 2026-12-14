@@ -62,7 +62,9 @@ var BrowserTools = []string{"browser_open", "browser_navigate", "browser_snapsho
 	// desktop 0.1.18
 	"browser_wait_for", "browser_tabs", "browser_dialog", "browser_hover", "browser_double_click", "browser_press",
 	"browser_drag", "browser_click_at", "browser_upload", "browser_downloads", "browser_console", "browser_inspect",
-	"browser_performance"}
+	"browser_performance",
+	// desktop 0.1.19
+	"browser_extract_table"}
 
 // browserKeys are the named keys browser_press takes (or one character); the desktop checks the same list.
 var browserKeys = []string{"Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft",
@@ -335,6 +337,33 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 			return command, "source must be pc (the driver chooses a file) or drive (with file_id)"
 		}
 		command.Args["source"] = source
+	case "browser_extract_table":
+		if _, ok := arguments["ref"]; ok {
+			if problem := ref("ref"); problem != "" {
+				return command, problem
+			}
+		}
+		for name, limit := range map[string]float64{"index": 999, "pages": 10, "max_rows": 5_000} {
+			if _, given := arguments[name]; !given {
+				continue
+			}
+			value, ok := number(name)
+			if !ok || value < 0 || value != float64(int64(value)) {
+				return command, name + " must be a whole number"
+			}
+			command.Args[name] = int64(min(value, limit))
+		}
+		for _, name := range []string{"scroll", "expand"} {
+			if on, ok := arguments[name].(bool); ok && on {
+				command.Args[name] = true
+			}
+		}
+		if format, ok := arguments["format"]; ok {
+			if format != "json" && format != "csv" {
+				return command, "format must be json or csv"
+			}
+			command.Args["format"] = format
+		}
 	case "browser_downloads":
 		name, problem := text("read", 255, false)
 		if problem != "" {

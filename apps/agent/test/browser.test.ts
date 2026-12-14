@@ -97,3 +97,10 @@ test("dialogs, new tabs and downloads beside a step come back as data", async ()
 	assert.equal(BROWSER_LABELS.browser_press({ key: "a", ctrl: true }), "Pressing Ctrl+a");
 	assert.equal(BROWSER_LABELS.browser_tabs({ action: "switch", tab: 2 }), "Switching tabs");
 });
+
+test("a table comes back as data, with its label", async () => {
+	const { calls, run } = harness({ status: "ok", label: "x", result: { url: "https://sellercentral.test/", text: '{"columns":[],"rows":[]}' } });
+	const result = await run("browser_extract_table", { pages: 3, scroll: true });
+	assert.equal((calls[0] as { body: { label: string } }).body.label, "Reading a table (3 pages)");
+	assert.ok((result.output[0].type === "text" ? result.output[0].text : "").includes('<orbit-data source="browser:table">'));
+});
