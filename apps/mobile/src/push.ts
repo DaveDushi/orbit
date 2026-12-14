@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react'
 import { Keyboard, Linking, Platform } from 'react-native'
 
 import { chatQueryKeys } from './chat-cache'
-import { keys } from './data/keys'
+import { keys, mailKeys } from './data/keys'
 import type { OrbitClient } from './data/orbit'
 import { appBadge, appPathOf, isOpenOnScreen, notificationUrl, PUSH_OFF_KEY, registerDevice, shouldRegister, thisDeviceState, type ThisDevice, unregisterDevice, workspaceOf } from './data/push'
 import { useIsGuest, useOrbit } from './orbit-context'
@@ -99,8 +99,11 @@ export function usePushNotifications(client: OrbitClient) {
     const conversation = /^\/chat\/([\w-]+)$/.exec(tapped.path)?.[1]
     if (thread) void queryClient.invalidateQueries({ queryKey: chatQueryKeys.thread(workspaceId, thread) })
     else if (conversation) void queryClient.invalidateQueries({ queryKey: keys.messages(workspaceId, conversation) })
-    if (tapped.path.startsWith('/chat/')) {
-      router.navigate('/chat')
+    // a mail thread opens over the Mail list, so Back goes to the list; its copy is read again (a new message)
+    const mailThread = /^\/mail\/([^/?]+)$/.exec(tapped.path)?.[1]
+    if (mailThread) void queryClient.invalidateQueries({ queryKey: mailKeys.thread(workspaceId, decodeURIComponent(mailThread)) })
+    if (tapped.path.startsWith('/chat/') || mailThread) {
+      router.navigate(mailThread ? '/mail' : '/chat')
       router.push(tapped.path as never)
     } else router.navigate(tapped.path as never)
     setTapped(null)

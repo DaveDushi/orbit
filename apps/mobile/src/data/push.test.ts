@@ -15,12 +15,17 @@ describe('appPathOf', () => {
 
   test('anything else, or no url, opens Home', () => {
     expect(appPathOf('/tasks/1')).toBe('/')
-    // the app has no mail screens yet: a mail push opens Home, in the mail's workspace
-    expect(appPathOf('/mail/t/0193c?workspace=w-9')).toBe('/')
     expect(workspaceOf('/mail/t/0193c?workspace=w-9')).toBe('w-9')
     expect(appPathOf('https://evil.example/chat/1')).toBe('/')
     expect(appPathOf('/chat/../settings')).toBe('/')
     expect(appPathOf(undefined)).toBe('/')
+  })
+
+  test('a mail push opens its thread; another mail path its folder', () => {
+    expect(appPathOf('/mail/t/0193b?workspace=w1')).toBe('/mail/0193b')
+    expect(appPathOf('/mail/m1/spam/t/0193c')).toBe('/mail/0193c')
+    expect(appPathOf('/mail/archive')).toBe('/mail?tab=archive')
+    expect(appPathOf('/mail')).toBe('/mail')
   })
 })
 

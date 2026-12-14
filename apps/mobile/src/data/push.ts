@@ -6,6 +6,7 @@ import { getPushBadge, registerPushDevice, unregisterPushDeviceByBody } from '@o
 
 import type { OrbitClient } from './orbit'
 import { parsePullParam } from '@orbit/api/github'
+import { mailRoute } from './mail'
 import { pullRoute } from './pull-route'
 
 /** Registers this phone's APNs token for the signed-in session; signing out (or the session ending) stops it. */
@@ -24,8 +25,8 @@ export async function appBadge(client: OrbitClient): Promise<number> {
 }
 
 /**
- * The app screen for a notification's `url` (a path of the web app): a conversation, a thread reply in it, or the
- * Activity list; anything else opens Home.
+ * The app screen for a notification's `url` (a path of the web app): a conversation, a thread reply in it, a mail
+ * thread, or the Activity list; anything else opens Home.
  */
 export function appPathOf(url: unknown): string {
   if (typeof url !== 'string' || !url.startsWith('/')) return '/'
@@ -40,6 +41,8 @@ export function appPathOf(url: unknown): string {
     const pull = parsePullParam(new URLSearchParams(query).get('pr'))
     return pull ? pullRoute(pull) : '/activity'
   }
+  // a mail push (`/mail/t/<thread>`) opens the thread; another mail path its folder
+  if (path === '/mail' || path.startsWith('/mail/')) return mailRoute(path.split('/').slice(2).filter(Boolean).map(decodeURIComponent))
   if (path === '/profile/notifications') return '/settings/notifications'
   if (path === '/profile/github') return '/settings/github-account'
   return '/'

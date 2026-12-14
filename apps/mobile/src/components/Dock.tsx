@@ -3,12 +3,13 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { Pressable, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { useMailBadge, useMailEnabled } from '../hooks/mail'
 import { useIsGuest } from '../orbit-context'
 import { useChatBadge } from '../queries'
 import { useTheme } from '../theme'
 import { CountBadge, Icon, type IconName, Text } from '../ui'
 
-/** The web `MobileDock`: the tab routes in its order (Drive takes Mail's place on the phone). */
+/** The web `MobileDock`: the tab routes in its order. Drive sits where Mail goes when the server has mail on. */
 const ITEMS: { route: string; href: Href; label: string; icon: IconName }[] = [
   { route: 'index', href: '/', label: 'Home', icon: 'home' },
   { route: 'tasks', href: '/tasks', label: 'Tasks', icon: 'tasks' },
@@ -20,10 +21,15 @@ const ITEMS: { route: string; href: Href; label: string; icon: IconName }[] = [
 
 /** A guest's dock: Home, Chat and Settings, which shows a guest its own account settings (the web's `/profile`). */
 const GUEST_ITEMS = ITEMS.filter((item) => item.route === 'index' || item.route === 'chat' || item.route === 'settings')
+/** With mail on, Mail takes Drive's place (Drive stays in the drawer): six items fit the phone's width. */
+const MAIL_ITEMS = ITEMS.map((item): (typeof ITEMS)[number] => (item.route === 'drive' ? { route: 'mail', href: '/mail', label: 'Mail', icon: 'mail' } : item))
 
 export function Dock({ state }: BottomTabBarProps) {
   const { colors } = useTheme()
-  const items = useIsGuest() ? GUEST_ITEMS : ITEMS
+  const guest = useIsGuest()
+  const mailOn = useMailEnabled() && !guest
+  const items = guest ? GUEST_ITEMS : mailOn ? MAIL_ITEMS : ITEMS
+  const mailBadge = useMailBadge(mailOn)
   const insets = useSafeAreaInsets()
   const chatBadge = useChatBadge()
   const current = state.routes[state.index]?.name
@@ -31,7 +37,7 @@ export function Dock({ state }: BottomTabBarProps) {
     <View accessibilityRole="tablist" className="flex-row min-h-14 pt-3 bg-background" style={{ paddingBottom: insets.bottom }}>
       {items.map((item) => {
         const active = item.route === current
-        const count = item.route === 'chat' ? chatBadge.count : 0
+        const count = item.route === 'chat' ? chatBadge.count : item.route === 'mail' ? mailBadge : 0
         // a dot when chat is unread but nothing counts, like a channel message that does not mention you
         const dot = item.route === 'chat' && count === 0 && chatBadge.unread
         const color = active ? colors.primary : colors.mutedForeground

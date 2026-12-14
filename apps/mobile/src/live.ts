@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import { AppState, Platform } from 'react-native'
 
 import { currentPresence, presenceFromHello, resetPresence, setPresenceMap, withPresenceSignal } from './data/chat-presence'
-import { chatKeys, keys, workspaceDataKeys } from './data/keys'
+import { chatKeys, keys, mailKeys, workspaceDataKeys } from './data/keys'
+import { mailEventKeys } from './data/mail'
 import {
   chatResyncKeys,
   createRefreshQueue,
@@ -97,7 +98,7 @@ export function useLiveUpdates(): LiveStatus {
       silenceMs: 45_000,
       onOpen: (resumed) => {
         opened('live')
-        if (resumed) queue.add(chatKeys(workspaceId))
+        if (resumed) queue.add([...chatKeys(workspaceId), mailKeys.all(workspaceId)])
       },
       onDrop: () => dropped('live'),
       onMessage: (raw) => {
@@ -107,7 +108,9 @@ export function useLiveUpdates(): LiveStatus {
         // who is online: the whole list with each `hello`, then one member per signal
         if (frame.type === 'hello') setPresenceMap(presenceFromHello(frame.presence))
         if (frame.type === 'event' && frame.topic === 'presence') setPresenceMap(withPresenceSignal(currentPresence(), frame.event))
-        if (frame.type === 'resync') queue.add(chatResyncKeys(workspaceId))
+        // mail has its own topic, as on the web: after a gap everything of mail is read again (not the message frames)
+        if (frame.type === 'resync') queue.add([...chatResyncKeys(workspaceId), mailKeys.all(workspaceId)])
+        if (frame.type === 'event' && frame.topic === 'mail') queue.add(mailEventKeys(frame.event, workspaceId))
         if (frame.type === 'event' && frame.topic === 'chat' && isChatEvent(frame.event)) {
           applyChatEvents(queryClient, workspaceId, [frame.event])
         }
