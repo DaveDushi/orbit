@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: ec7e909, style: gofmt agent/browser.go (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T153920Z-2280345`, log `/root/ops/deploy/runs/20261214T153921Z-ec7e909/deploy.log`. `main` f669c84 → ec7e909 (22 files; areas: agent desktop docs server web).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 1, mobile tsc 0, agent tests 1. Image `orbit:ec7e909` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 48 ms (expected 0), schema now 20261214113531|185
+Switch: snapshot `01a27537-555d-72de-a784-091d1a33b7fa` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-ec7e909.sqlite`; schema 20261214113531|185 → 20261214113531|185; sidecar code swapped (old: `/opt/orbit-agent.before-ec7e909`); down **24s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214113531|185, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 125s; 3 image+smoke+sidecar dir 17s; 2+3 wall time (parallel) 125s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 27s; 7 smoke 5s; total 161s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback f669c84
+# = stop orbit-agent orbit; install the f669c84 binary and its proxy copy; /opt/orbit-agent.before-ec7e909 back; start; vm-health.conf.before-ec7e909 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-f669c84 /usr/local/bin/orbit
+# Only for a data problem (work after 15:41 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-ec7e909.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: f669c84, Merge branch 'desktop-browser': toast hover fix, desktop 0.1.17 (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T142659Z-2216542`, log `/root/ops/deploy/runs/20261214T142659Z-f669c84/deploy.log`. `main` c166dcd → f669c84 (15 files; areas: desktop docs web).
