@@ -19,6 +19,8 @@ pub struct Settings {
     pub links_outside: bool,
     /// "Let Orbit agents use this browser" (0.1.13): off until the person turns it on.
     pub agent_browser: bool,
+    /// "Save passwords" off (0.1.15, Windows): the Orbit browser's own tabs save and fill passwords by default.
+    pub passwords_off: bool,
 }
 
 /// The main window in physical pixels: the outer position and the inner size.
@@ -174,9 +176,10 @@ mod tests {
         assert!(!fresh.start_with_os, "off by default");
         assert!(!fresh.links_outside, "links open in the Orbit browser by default");
         assert!(!fresh.agent_browser, "agents need the person's yes");
+        assert!(!fresh.passwords_off, "the browser saves passwords by default, as a browser does");
         assert_eq!(fresh, Settings::default());
 
-        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, links_outside: true, agent_browser: true };
+        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, links_outside: true, agent_browser: true, passwords_off: true };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
 

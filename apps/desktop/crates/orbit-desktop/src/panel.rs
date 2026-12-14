@@ -55,6 +55,11 @@ pub struct Panel {
     views: Vec<(u32, WebView)>,
     pub tabs: Tabs,
     pub open: bool,
+    /// The person hid the panel (✕, the toggle, Ctrl+Shift+B): an agent's steps go on without showing it (0.1.15).
+    pub user_hidden: bool,
+    /// "Save passwords" (Windows, 0.1.15): the person's tabs save and fill passwords; the agent's tab only while the
+    /// person has control.
+    save_passwords: bool,
     sink: Sink,
     /// Downloads the person said no to: their "failed" end is not news.
     declined: Rc<RefCell<HashSet<String>>>,
@@ -87,7 +92,7 @@ impl Panel {
             .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let toolbar = windows_args(builder).build_as_child(window)?;
-        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, sink, declined: Rc::default(), agent_tab: None, agent_bar: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
+        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, user_hidden: false, save_passwords: true, sink, declined: Rc::default(), agent_tab: None, agent_bar: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
     }
 
     /// Shows `url` in a new tab in front (in the front tab when `MAX_TABS` are open) and opens the panel.
@@ -100,6 +105,7 @@ impl Panel {
             _ => self.add_tab(window, url),
         }
         self.open = true;
+        self.user_hidden = false;
         self.render(false);
     }
 
@@ -135,6 +141,8 @@ impl Panel {
         let done = self.sink.clone();
         let (declined, ask_declined) = (self.declined.clone(), self.declined.clone());
         let (sign_in, orbit, bypass) = (self.sink.clone(), self.orbit_origin.clone(), self.sign_in_bypass.clone());
+        // the agent's tab never saves passwords while the agent drives it
+        let saves = self.save_passwords && guard.is_none();
         #[cfg(windows)]
         let owner = {
             use tao::platform::windows::WindowExtWindows;
@@ -194,6 +202,7 @@ impl Panel {
         let view = windows_args(builder).build_as_child(window)?;
         #[cfg(windows)]
         no_web_messages(&view);
+        password_saving(&view, saves);
         Ok(view)
     }
 
@@ -232,7 +241,10 @@ impl Panel {
                 }
                 return url;
             }
-            Toolbar::Close => self.open = false,
+            Toolbar::Close => {
+                self.open = false;
+                self.user_hidden = true;
+            }
             Toolbar::Select(id) => {
                 if self.tabs.select(id) {
                     let _ = self.front().map(WebView::focus);
@@ -291,6 +303,7 @@ impl Panel {
         self.tabs.select(id);
         let _ = self.view(id).map(WebView::focus);
         self.open = true;
+        self.user_hidden = false;
         self.wide = self.wide_choice.unwrap_or(true);
         self.render(false);
     }
@@ -333,9 +346,52 @@ impl Panel {
     pub fn front_agent(&mut self) {
         if let Some(id) = self.agent_tab {
             self.tabs.select(id);
-            self.open = true;
+            // hidden by the person: the agent goes on behind it
+            if !self.user_hidden {
+                self.open = true;
+            }
             self.render(false);
         }
+    }
+
+    /// The toggle (a button of the Orbit page, Ctrl+Shift+B): hides the panel without stopping an agent, or shows it
+    /// again. Nothing to show without a tab.
+    pub fn toggle(&mut self) {
+        if self.open {
+            self.open = false;
+            self.user_hidden = true;
+        } else if !self.views.is_empty() {
+            self.open = true;
+            self.user_hidden = false;
+            self.render(false);
+        }
+    }
+
+    /// The address the agent's tab shows (or was asked to load).
+    pub fn agent_url(&self) -> Option<String> {
+        self.agent_tab.and_then(|id| self.tabs.get(id)).map(|t| t.url.clone())
+    }
+
+    /// "Save passwords" on or off for the person's tabs (the agent's tab follows `set_agent_password_saving`).
+    pub fn set_save_passwords(&mut self, on: bool) {
+        self.save_passwords = on;
+        for (id, view) in &self.views {
+            if Some(*id) != self.agent_tab {
+                password_saving(view, on);
+            }
+        }
+    }
+
+    /// The agent's tab saves passwords only while the person has control of it (`taken`).
+    pub fn set_agent_password_saving(&self, taken: bool) {
+        if let Some(view) = self.agent_view() {
+            password_saving(view, taken && self.save_passwords);
+        }
+    }
+
+    /// "Clear saved passwords": the browser profile's saved passwords and form entries (Windows).
+    pub fn clear_passwords(&self) -> Result<(), String> {
+        clear_passwords(&self.toolbar)
     }
 
     pub fn close_agent(&mut self) {
@@ -450,6 +506,53 @@ fn no_web_messages(view: &WebView) {
     if let Err(e) = done {
         diagnostics::log(&format!("browser: cannot turn off web messages: {e}"));
     }
+}
+
+/// Windows: WebView2 saves and fills passwords (and other form entries) in this tab, or not.
+#[cfg(windows)]
+fn password_saving(view: &WebView, on: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+    use windows::core::Interface;
+    use wry::WebViewExtWindows;
+    let done = unsafe {
+        view.webview().Settings().and_then(|settings| settings.cast::<ICoreWebView2Settings4>()).and_then(|settings| {
+            settings.SetIsPasswordAutosaveEnabled(on)?;
+            settings.SetIsGeneralAutofillEnabled(on)
+        })
+    };
+    if let Err(e) = done {
+        diagnostics::log(&format!("browser: cannot set password saving: {e}"));
+    }
+}
+
+/// WebKitGTK and WKWebView keep no passwords for the app: nothing to switch.
+#[cfg(not(windows))]
+fn password_saving(_view: &WebView, _on: bool) {}
+
+#[cfg(windows)]
+fn clear_passwords(view: &WebView) -> Result<(), String> {
+    use webview2_com::ClearBrowsingDataCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL, COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE, ICoreWebView2_13,
+        ICoreWebView2Profile2,
+    };
+    use windows::core::Interface;
+    use wry::WebViewExtWindows;
+    unsafe {
+        let profile = view.webview().cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>()).map_err(|e| e.to_string())?;
+        let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE | COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL;
+        profile
+            .ClearBrowsingData(kinds, &ClearBrowsingDataCompletedHandler::create(Box::new(|result| {
+                diagnostics::log(&format!("browser: saved passwords cleared: {}", if result.is_ok() { "ok" } else { "failed" }));
+                Ok(())
+            })))
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(not(windows))]
+fn clear_passwords(_view: &WebView) -> Result<(), String> {
+    Ok(())
 }
 
 /// Windows: "Save <name> from <host> to your Downloads folder?" (Yes / No), over the Orbit window.

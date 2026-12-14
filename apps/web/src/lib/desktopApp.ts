@@ -19,9 +19,15 @@ export interface DesktopAppState {
   agentBrowser?: boolean
   /** Opens apps and bookmarks in its browser panel (0.1.14+; absent before). */
   apps?: boolean
+  /** The browser panel shows (0.1.15+; absent before). */
+  panelOpen?: boolean
+  /** The agent that works in the browser panel now, or null (0.1.15+). */
+  agentWorking?: string | null
+  /** "Save passwords in Orbit browser" (0.1.15+, Windows only; absent elsewhere). */
+  savePasswords?: boolean
 }
 
-export type DesktopAction = 'autostart' | 'links' | 'agentBrowser' | 'update' | 'check' | 'server' | 'diagnostics' | 'quit'
+export type DesktopAction = 'autostart' | 'links' | 'agentBrowser' | 'togglePanel' | 'savePasswords' | 'clearPasswords' | 'update' | 'check' | 'server' | 'diagnostics' | 'quit'
 
 type Bridge = {
   getState?: () => DesktopAppState | null
@@ -32,8 +38,9 @@ type Bridge = {
 /** In the desktop app (any version). */
 export const inDesktopApp = typeof window !== 'undefined' && '__orbitDesktop' in window
 
+/** The bridge, read when asked (the desktop app adds it before the page's scripts run). */
 function bridge(): Bridge | null {
-  return inDesktopApp ? ((window as { __orbitDesktop?: Bridge }).__orbitDesktop ?? null) : null
+  return typeof window !== 'undefined' ? ((window as { __orbitDesktop?: Bridge }).__orbitDesktop ?? null) : null
 }
 
 function subscribe(onChange: () => void) {

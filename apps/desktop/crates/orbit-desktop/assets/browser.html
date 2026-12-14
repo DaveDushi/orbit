@@ -46,7 +46,7 @@
   <form><input id="address" spellcheck="false" autocomplete="off" placeholder="Search or type a web address" aria-label="Address"></form>
   <button id="wide" title="Cover the window" aria-label="Cover the window">&#x2922;</button>
   <button id="outside" title="Open in your default browser" aria-label="Open in your default browser">&#x2197;</button>
-  <button id="close" title="Close the browser (Esc)" aria-label="Close the browser">&#x2715;</button>
+  <button id="close" title="Hide the browser (Esc, Ctrl+Shift+B): an agent goes on" aria-label="Hide the browser">&#x2715;</button>
 </div>
 <div class="agent-bar" role="status" aria-live="polite"><span class="text"></span><span class="buttons"></span></div>
 <script>
@@ -71,6 +71,7 @@
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && document.activeElement === address) { address.value = shown || ''; address.blur() }
     else if (event.key === 'Escape') send({ kind: 'close' })
+    else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); send({ kind: 'close' }) }
     else if (event.key === 'F5') { event.preventDefault(); send({ kind: 'reload' }) }
     else if (event.altKey && event.key === 'ArrowLeft') send({ kind: 'back' })
     else if (event.altKey && event.key === 'ArrowRight') send({ kind: 'forward' })

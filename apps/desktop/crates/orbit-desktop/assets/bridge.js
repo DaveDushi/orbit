@@ -22,6 +22,20 @@
       window.ipc.postMessage(JSON.stringify(message))
     } catch {}
   }
+  // A shadow root with its own styles. Orbit's CSP refuses inline <style> (style-src 'self'), but not a constructed
+  // style sheet (the CSS object model), so the styles go in as one; a <style> only where that does not exist.
+  const shadow = (host, css, html) => {
+    const root = host.attachShadow({ mode: 'open' })
+    if ('adoptedStyleSheets' in root && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync(css)
+      root.adoptedStyleSheets = [sheet]
+      root.innerHTML = html
+    } else {
+      root.innerHTML = `<style>${css}</style>${html}`
+    }
+    return root
+  }
   const shown = new Map()
   let next = 1
 
@@ -133,11 +147,11 @@
     }
     if (!voiceHost) {
       voiceHost = document.createElement('orbit-desktop-voice')
-      voiceHost.attachShadow({ mode: 'open' }).innerHTML = `<style>
+      shadow(voiceHost, `
         :host { all: initial; position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 2147483647; }
         div { padding: 8px 14px; border-radius: 999px; font: 13px/1.3 system-ui, "Segoe UI", sans-serif;
           background: #18181b; color: #fafafa; box-shadow: 0 8px 24px #0004; }
-      </style><div role="status" aria-live="polite"></div>`
+      `, `<div role="status" aria-live="polite"></div>`)
       document.body.append(voiceHost)
     }
     voiceHost.shadowRoot.querySelector('div').textContent = text
@@ -167,6 +181,41 @@
     window.dispatchEvent(new CustomEvent('orbit-desktop', { detail: state }))
     banner()
     presence()
+    working()
+  }
+
+  // 0.1.15: Ctrl+Shift+B hides or shows the browser panel (an agent goes on). While it is hidden and an agent works in
+  // it, a pulsing note at the top of the page says so, with Show browser (a shadow root: the page's styles do not reach it).
+  document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'B' || event.key === 'b')) {
+      event.preventDefault()
+      action('togglePanel')
+    }
+  }, true)
+  let pill = null
+  const working = () => {
+    const show = state && state.panelOpen === false && typeof state.agentWorking === 'string'
+    if (!show) {
+      if (pill) pill.remove()
+      pill = null
+      return
+    }
+    if (!document.body) return document.addEventListener('DOMContentLoaded', working, { once: true })
+    if (!pill) {
+      pill = document.createElement('orbit-desktop-agent')
+      const root = shadow(pill, `
+        :host { all: initial; position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 2147483647; }
+        div { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-radius: 999px;
+          font: 13px/1.3 system-ui, "Segoe UI", sans-serif; background: #18181b; color: #fafafa; box-shadow: 0 8px 24px #0004; }
+        i { width: 8px; height: 8px; border-radius: 50%; background: #e11d74; animation: p 1.2s ease-in-out infinite; }
+        @keyframes p { 50% { opacity: .25; transform: scale(.7); } }
+        @media (prefers-reduced-motion: reduce) { i { animation: none; } }
+        button { font: inherit; border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; background: #e11d74; color: #fff; font-weight: 600; }
+      `, `<div role="status" aria-live="polite"><i aria-hidden="true"></i><span></span><button>Show browser</button></div>`)
+      root.querySelector('button').addEventListener('click', () => action('togglePanel'))
+      document.body.append(pill)
+    }
+    pill.shadowRoot.querySelector('span').textContent = `${state.agentWorking} is still working in the browser`
   }
 
   // Agents and the Orbit browser (0.1.13; src/agent_run.rs). While "Let Orbit agents use this browser" is on, the page
@@ -219,8 +268,7 @@
     if (!document.body) return document.addEventListener('DOMContentLoaded', banner, { once: true })
     if (!host) {
       host = document.createElement('orbit-desktop-update')
-      const root = host.attachShadow({ mode: 'open' })
-      root.innerHTML = `<style>
+      const root = shadow(host, `
         :host { all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; }
         div { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 10px;
           font: 13px/1.3 system-ui, "Segoe UI", sans-serif; background: #18181b; color: #fafafa; box-shadow: 0 8px 24px #0004; }
@@ -228,7 +276,7 @@
         .go { background: #e11d74; color: #fff; font-weight: 600; }
         .x { background: transparent; color: #a1a1aa; padding: 6px 8px; }
         .go:disabled { opacity: .6; cursor: default; }
-      </style><div role="status"><span></span><button class="go"></button><button class="x" aria-label="Later" title="Later">✕</button></div>`
+      `, `<div role="status"><span></span><button class="go"></button><button class="x" aria-label="Later" title="Later">✕</button></div>`)
       root.querySelector('.go').addEventListener('click', () => action('update'))
       root.querySelector('.x').addEventListener('click', () => {
         try {

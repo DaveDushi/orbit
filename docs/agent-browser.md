@@ -54,6 +54,31 @@ headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `br
 - Under the agent's message (web and iPhone, driver only): the picture after the newest step, the agent's pointer
   where it clicked (bright for 700 ms, then faded, as in T3 Code), the step and the site; "Live" while the run works.
 
+## Passwords (0.1.15)
+
+- The Orbit browser's own tabs save and fill passwords like a browser (WebView2 password autosave and autofill, in
+  the panel's own profile only). Desktop menu: **Save passwords in Orbit browser** (on by default) and **Clear saved
+  passwords**. WebKitGTK and WKWebView keep no passwords for the app (Linux, macOS: no switch).
+- The agent's tab never saves or fills passwords while the agent drives it; under **Take control** it does (with the
+  switch on), and again not after **Give back**.
+- An agent never reads a password or payment field: a snapshot names the field without its value (also a pre-filled
+  or autofilled one, and a password shown as text), the page's text has no field values, and before each picture
+  (the preview, `browser_screenshot`) the app masks those fields with discs and unmasks them after. Typing into them
+  stays refused.
+
+## The preview and the panel (0.1.15)
+
+- Under the agent's message: a compact chip (the site's icon, its host, the step, a Live dot). A click opens the
+  picture and closes it again; the choice is remembered on that device for that person. While the desktop app shows
+  the panel, only the chip (the page is beside it).
+- **Hide browser** on the chip, ✕ / Esc in the panel or **Ctrl+Shift+B** (on the Orbit page or in the panel's
+  toolbar, not inside a web page) hides the panel without stopping the agent; a question shows it again. While it is
+  hidden and an agent works, a pulsing "… is still working in the browser" note with **Show browser** stays at the
+  bottom left of the Orbit page, and the chip says "still working". Hidden, the page paints no pictures: steps go on
+  without one, clicks and typing go through the page script, and `browser_screenshot` says to show the browser.
+- A page that does not load shows its real address and "Page could not load" (WebView2's error page has the address
+  `chrome-error://chromewebdata/`, which neither the agent nor the preview shows any more).
+
 ## Audit
 
 Each step is an audit row `agent_browser.<tool>` (actor: the driver; metadata: tool, status, host, agent, an "Always
