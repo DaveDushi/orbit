@@ -114,6 +114,12 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   password and payment fields (`mask`/`unmask`). The panel hides without stopping an agent (✕, Esc, Ctrl+Shift+B,
   the chat chip's Hide browser: `Panel::user_hidden`); the bridge shows a pulsing "still working" note meanwhile
   (state `panelOpen`, `agentWorking`). An error page reports the address that failed (`agent::load_failed`).
+- **View modes** (0.1.16): the panel toolbar has **Full screen** (the browser covers the window, Orbit behind it;
+  Esc or the side-panel button goes back; Ctrl+Shift+F on the Orbit page or in the toolbar switches) and **Side
+  panel** (the right half), the active one highlighted, plus ✕ **Hide** (Ctrl+Shift+B; an agent goes on). The tabs and
+  the agent bar show in both modes. The last mode is kept in `settings.json` (`browser_full`) and used each time the
+  panel opens (`Panel::reveal`); until the person chooses, links open in the side panel and apps in full screen.
+  No bottom panel; no draggable divider (the toolbar and the page are separate web views).
 - **Voice input** (the mic in the chat composer). Windows: WebView2's `webkitSpeechRecognition` does not work in the
   app. Up to 0.1.4 it failed with `network` (runtime 153+ sends speech to a service that answers 403,
   [WebView2Feedback#5724](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5724); 0.1.5 turned that off with

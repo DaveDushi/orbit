@@ -190,6 +190,10 @@
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'B' || event.key === 'b')) {
       event.preventDefault()
       action('togglePanel')
+    } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'F' || event.key === 'f')) {
+      // 0.1.16: full screen, or the side panel again
+      event.preventDefault()
+      action('fullPanel')
     }
   }, true)
   let pill = null
