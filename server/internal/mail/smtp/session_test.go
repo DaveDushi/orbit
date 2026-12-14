@@ -72,12 +72,15 @@ func startSession(t *testing.T, limits SessionLimits, tls StartTls) *testClient 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	// Fork: the listener closes after Accept, not when startSession returns: a close before the server accepted
+	// resets the client's queued connection ("connection reset by peer" on a busy machine).
+	t.Cleanup(func() { _ = ln.Close() })
 	handler := &fakeHandler{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		conn, err := ln.Accept()
+		_ = ln.Close()
 		if err != nil {
 			done <- err
 			return
