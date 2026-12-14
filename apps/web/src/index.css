@@ -702,3 +702,14 @@ html .bn-mobile-formatting-toolbar {
   margin: revert-layer;
   padding: revert-layer;
 }
+
+/* Room for the floating Ask bar after the last item of a page's main scroll area, so the item can scroll above the
+   bar. The bar sets `--ask-bar-space` on the content column while it shows (`features/askDonna/AskDonnaBar.tsx`). */
+@utility ask-bar-room {
+  &::after {
+    content: '';
+    display: block;
+    flex-shrink: 0;
+    height: var(--ask-bar-space, 0px);
+  }
+}

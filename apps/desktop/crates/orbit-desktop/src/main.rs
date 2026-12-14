@@ -17,7 +17,9 @@
 mod app_id;
 mod autostart;
 mod bridge;
+mod browser;
 mod check;
+mod control;
 mod diagnostics;
 mod instance;
 #[cfg(windows)]
@@ -25,6 +27,7 @@ mod microphone;
 // The taskbar overlay is a Windows thing; its tests run everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod overlay;
+mod panel;
 // The page's hang recovery is a Windows thing too (WebView2); its limit's tests run everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod recover;

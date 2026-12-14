@@ -233,11 +233,11 @@ export function ThreadList({
           <MailEmptyState icon={empty.icon} title={empty.title} description={empty.description} action={empty.action} />
         </div>
       ) : rows ? (
-        <div data-slot="mail-send-list" className="min-h-0 flex-1 overflow-y-auto">
+        <div data-slot="mail-send-list" className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
           {rows.content}
         </div>
       ) : (
-        <div ref={scroller} data-slot="mail-thread-list" className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scroller} data-slot="mail-thread-list" className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
           <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
             {items.map((item) => {
               const entry = entries[item.index]
