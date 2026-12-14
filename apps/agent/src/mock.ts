@@ -20,7 +20,7 @@
  *   remember "Fact"                 remember privately "Fact"             recall "words"
  *   recall privately "words"        what do you remember about "word"
  *   use <integration>__<tool> with {"json": "arguments"}
- *   browser open <url>   browser navigate <url>   browser snapshot   browser click <ref>   browser type <ref> "Text" [submit]
+ *   browser open <url>   browser open app "Name"   browser navigate <url>   browser snapshot   browser click <ref>   browser type <ref> "Text" [submit]
  *   browser screenshot   browser extract   browser back   browser close   browser <tool> with {"json": "arguments"}
  *   plan job {"json": "arguments of plan_job"} (a yes to its question calls run_job with the job's id)
  *   send drive image <id|it> to shopify <integration> [as image|body of article <id>] [alt "Text"]
@@ -441,6 +441,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 			args: { integration: match[2], node_id: target(match[1], "drive"), ...(match[3] ? { article_id: match[4], place: match[3].toLowerCase() } : {}), ...(match[5] ? { alt: match[5] } : {}) },
 		};
 	// browser open example.com   browser snapshot   browser click e3   browser type e2 "text" [submit]   browser <tool> with {…}
+	if ((match = /\bbrowser open app "([^"]+)"\s*$/i.exec(instruction))) return { name: "browser_open", args: { app: match[1] } };
 	if ((match = /\bbrowser (open|navigate) (\S+)\s*$/i.exec(instruction))) return { name: `browser_${match[1].toLowerCase()}`, args: { url: match[2] } };
 	if ((match = /\bbrowser (click) (e\d+)\s*$/i.exec(instruction))) return { name: "browser_click", args: { ref: match[2] } };
 	if ((match = /\bbrowser type (e\d+) "([^"]*)"( submit)?\s*$/i.exec(instruction))) return { name: "browser_type", args: { ref: match[1], text: match[2], ...(match[3] ? { submit: true } : {}) } };

@@ -17,11 +17,17 @@ export interface DesktopAppState {
   links?: boolean
   /** "Let Orbit agents use this browser" (0.1.13+; absent before). */
   agentBrowser?: boolean
+  /** Opens apps and bookmarks in its browser panel (0.1.14+; absent before). */
+  apps?: boolean
 }
 
 export type DesktopAction = 'autostart' | 'links' | 'agentBrowser' | 'update' | 'check' | 'server' | 'diagnostics' | 'quit'
 
-type Bridge = { getState?: () => DesktopAppState | null; action?: (name: DesktopAction, on?: boolean) => void }
+type Bridge = {
+  getState?: () => DesktopAppState | null
+  action?: (name: DesktopAction, on?: boolean) => void
+  openApp?: (key: string, name: string, url: string) => void
+}
 
 /** In the desktop app (any version). */
 export const inDesktopApp = typeof window !== 'undefined' && '__orbitDesktop' in window
@@ -42,4 +48,9 @@ export function useDesktopApp(): DesktopAppState | null {
 
 export function desktopAction(name: DesktopAction, on?: boolean) {
   bridge()?.action?.(name, on)
+}
+
+/** Opens an app or bookmark in the desktop app's browser panel: one tab per `key`, which stays open. */
+export function desktopOpenApp(key: string, name: string, url: string) {
+  bridge()?.openApp?.(key, name, url)
 }

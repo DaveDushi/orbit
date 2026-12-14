@@ -18,7 +18,7 @@
 //! move it, so the panel covers its right half there.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -44,6 +44,8 @@ pub enum Event {
     /// `mailto:` / `tel:` from a page.
     Outside(String),
     Downloaded { url: String, path: Option<PathBuf>, ok: bool },
+    /// An app's "Sign in with Orbit" in a tab: the Orbit page signs in for it (0.1.14, `browser::app_sign_in`).
+    SignIn(u32, String),
 }
 
 pub type Sink = Rc<dyn Fn(Event)>;
@@ -59,12 +61,21 @@ pub struct Panel {
     /// The tab an agent uses, and its bar's content (`agent_run.rs`, 0.1.13).
     agent_tab: Option<u32>,
     agent_bar: Option<serde_json::Value>,
+    /// The tab of each app or bookmark (0.1.14), by the web app's key; the panel covers the window (`wide`).
+    apps: HashMap<String, u32>,
+    pub wide: bool,
+    /// The person's ⤢/⤡: apps open full width until they choose otherwise.
+    wide_choice: Option<bool>,
+    /// The Orbit server's origin (its apps' sign-in), and tabs whose next sign-in goes the normal way (the hand-off
+    /// failed).
+    orbit_origin: String,
+    sign_in_bypass: Rc<RefCell<HashSet<u32>>>,
     /// The tabs' profile. Last: it must outlive the web views.
     context: WebContext,
 }
 
 impl Panel {
-    pub fn new(window: &Window, sink: Sink) -> wry::Result<Panel> {
+    pub fn new(window: &Window, sink: Sink, orbit_origin: &str) -> wry::Result<Panel> {
         let mut context = WebContext::new(profile_dir());
         let ipc = sink.clone();
         let builder = WebViewBuilder::new_with_web_context(&mut context)
@@ -76,7 +87,7 @@ impl Panel {
             .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let toolbar = windows_args(builder).build_as_child(window)?;
-        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, sink, declined: Rc::default(), agent_tab: None, agent_bar: None, context })
+        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, sink, declined: Rc::default(), agent_tab: None, agent_bar: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
     }
 
     /// Shows `url` in a new tab in front (in the front tab when `MAX_TABS` are open) and opens the panel.
@@ -123,6 +134,7 @@ impl Panel {
         let (navigate, new_window, title, load) = (self.sink.clone(), self.sink.clone(), self.sink.clone(), self.sink.clone());
         let done = self.sink.clone();
         let (declined, ask_declined) = (self.declined.clone(), self.declined.clone());
+        let (sign_in, orbit, bypass) = (self.sink.clone(), self.orbit_origin.clone(), self.sign_in_bypass.clone());
         #[cfg(windows)]
         let owner = {
             use tao::platform::windows::WindowExtWindows;
@@ -133,6 +145,11 @@ impl Panel {
             .with_bounds(rect(Area { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }))
             .with_hotkeys_zoom(true)
             .with_navigation_handler(move |url| match browser::navigation(&url) {
+                // an Orbit app's sign-in: the Orbit page signs in for this tab, unless that failed just now
+                Nav::Allow if browser::app_sign_in(&url, &orbit) && !bypass.borrow_mut().remove(&id) => {
+                    sign_in(Event::SignIn(id, url));
+                    false
+                }
                 // the agent's tab while the agent drives: only the sites its run may use
                 Nav::Allow => guard.as_ref().is_none_or(|g| g.borrow_mut().allows(&url)),
                 Nav::Outside => {
@@ -225,6 +242,7 @@ impl Panel {
                 if self.agent_tab == Some(id) {
                     self.agent_tab = None;
                 }
+                self.apps.retain(|_, tab| *tab != id);
                 if self.tabs.close(id) {
                     // dropping the web view ends its page
                     self.views.retain(|(i, _)| *i != id);
@@ -235,6 +253,10 @@ impl Panel {
             }
             // the shell gives the agent bar's buttons to the agent's runner
             Toolbar::Agent(_) => {}
+            Toolbar::Wide => {
+                self.wide = !self.wide;
+                self.wide_choice = Some(self.wide);
+            }
             Toolbar::NewTab => {
                 if !self.tabs.full() {
                     self.add_tab(window, "about:blank");
@@ -245,6 +267,47 @@ impl Panel {
         }
         self.render(false);
         None
+    }
+
+    /// Shows an app or bookmark in its own tab (made the first time, then brought to the front), the panel over the
+    /// whole window: an app is a place to work in. Its sign-ins stay in the panel's profile.
+    pub fn open_app(&mut self, window: &Window, key: &str, name: &str, url: &str) {
+        let existing = self.apps.get(key).copied().filter(|id| self.view(*id).is_some());
+        let id = match existing {
+            Some(id) => Some(id),
+            None if !self.tabs.full() => {
+                let id = self.add_tab_for(window, url, None);
+                if let Some(id) = id {
+                    self.apps.insert(key.to_owned(), id);
+                }
+                id
+            }
+            None => None,
+        };
+        let Some(id) = id else { return };
+        if let Some(tab) = self.tabs.get_mut(id) {
+            tab.app = Some(name.chars().take(80).collect());
+        }
+        self.tabs.select(id);
+        let _ = self.view(id).map(WebView::focus);
+        self.open = true;
+        self.wide = self.wide_choice.unwrap_or(true);
+        self.render(false);
+    }
+
+    /// The Orbit page's answer to a tab's app sign-in: the app's callback with a code, or `None` (the hand-off failed:
+    /// the tab goes to `fallback`, Orbit's own sign-in, this once).
+    pub fn signed_in(&mut self, tab: u32, location: Option<&str>, fallback: &str) {
+        let Some(view) = self.view(tab) else { return };
+        match location {
+            Some(location) => {
+                let _ = view.load_url(location);
+            }
+            None => {
+                self.sign_in_bypass.borrow_mut().insert(tab);
+                let _ = view.load_url(fallback);
+            }
+        }
     }
 
     /// The agent's tab, if it is open.
@@ -346,7 +409,7 @@ impl Panel {
         let front = self.front();
         let back = front.and_then(|v| v.can_go_back().ok()).unwrap_or(false);
         let forward = front.and_then(|v| v.can_go_forward().ok()).unwrap_or(false);
-        let _ = self.toolbar.evaluate_script(&format!("render({}, {focus})", self.tabs.state(back, forward, self.agent_bar.as_ref())));
+        let _ = self.toolbar.evaluate_script(&format!("render({}, {focus})", self.tabs.state(back, forward, self.agent_bar.as_ref(), self.wide)));
         if focus {
             let _ = self.toolbar.focus();
         }

@@ -12,6 +12,8 @@ import { useApps } from './api'
 import { type AppCard, appBarView, initialAppFrame, nextAppFrame, readAppBarClosed, readAppKnownReady, rememberAppBarClosed, rememberAppKnownReady } from './appBar'
 import { type AppWatch, startAppFrame, watchAppReady } from './appReady'
 import { openSignInPopup, watchSignInPopup } from './signInPopup'
+import { OpenedElsewhere } from './OpenedElsewhere'
+import { useOpenItem } from './openItem'
 
 /** `/apps/:slug`: one workspace app in a full-size frame, or a link when the app opens in its own tab. */
 export function AppPage() {
@@ -29,7 +31,15 @@ export function AppPage() {
       </Pane>
     )
   }
-  return <AppView key={`${workspace.id}:${app.slug}`} app={app} workspaceId={workspace.id} />
+  return <AppOrElsewhere key={`${workspace.id}:${app.slug}`} app={app} workspaceId={workspace.id} />
+}
+
+/** The desktop app's browser panel, a new tab when the site refuses frames, or the frame here (docs/apps.md). */
+function AppOrElsewhere({ app, workspaceId }: { app: WorkspaceApp; workspaceId: string }) {
+  const item = { ...app, key: `app:${workspaceId}:${app.slug}` }
+  const { plan } = useOpenItem(item)
+  if (plan === 'desktop' || plan === 'blocked') return <OpenedElsewhere item={item} where={plan} />
+  return <AppView app={app} workspaceId={workspaceId} />
 }
 
 function AppView({ app, workspaceId }: { app: WorkspaceApp; workspaceId: string }) {

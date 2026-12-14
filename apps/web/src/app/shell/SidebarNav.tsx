@@ -20,7 +20,9 @@ import { ProviderMark } from '@/components/common/icons/ProviderMark'
 import { NewProjectModal } from '@/features/tasks/components/NewProjectModal'
 import { savedViewsQueryOptions } from '@/features/views/api/views'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
-import { useApps } from '@/features/apps/api'
+import { useApps, useBookmarks } from '@/features/apps/api'
+import { AddBookmarkDialog } from '@/features/apps/AddBookmarkDialog'
+import { type OpenItem, useOpenItem } from '@/features/apps/openItem'
 import { appIcon } from '@/features/apps/appIcons'
 import { useIsGuest } from '@/features/workspaces/permissions'
 import { phonePath, settingsAreaOf, useSettingsArea, type SettingsAreaName } from '@/features/settings/settingsNav'
@@ -475,19 +477,49 @@ function SettingsAreaNav({ area, onNavigate, onBack }: { area: SettingsAreaName;
   )
 }
 
-/** The workspace's custom apps this person may open. Shows nothing while there are none. */
+/**
+ * The workspace's apps this person may open and their own bookmarks (docs/apps.md), with "Add bookmark". The desktop
+ * app opens them in its browser panel; a browser frames them when the site allows it, else opens a new tab.
+ */
 function AppLinks({ workspaceId, onNavigate }: { workspaceId: string; onNavigate?: () => void }) {
   const collapsed = useContext(SidebarNavCollapsed)
+  const guest = useIsGuest()
   const apps = useApps(workspaceId).data ?? []
-  if (apps.length === 0) return null
+  const bookmarks = useBookmarks(workspaceId).data ?? []
+  const [adding, setAdding] = useState(false)
+  if (guest && apps.length === 0) return null
   return (
     <>
       <SidebarSection label="Apps" collapsed={collapsed} />
-      {apps.map((app) => app.open_mode === 'new_tab'
-        ? <SidebarNavItem key={app.slug} to={app.url} target="_blank" rel="noopener noreferrer" active={false} icon={appIcon(app.icon)} label={app.name} aria-label={`${app.name}, opens in a new tab`} onClick={onNavigate} />
-        : <SidebarNavItem key={app.slug} to={`/apps/${app.slug}`} icon={appIcon(app.icon)} label={app.name} onClick={onNavigate} />)}
+      {apps.map((app) => (
+        <AppLink key={app.slug} item={{ ...app, key: `app:${workspaceId}:${app.slug}` }} to={`/apps/${app.slug}`} icon={app.icon} onNavigate={onNavigate} />
+      ))}
+      {bookmarks.map((bookmark) => (
+        <AppLink key={bookmark.id} item={{ ...bookmark, key: `bookmark:${bookmark.id}` }} to={`/bookmarks/${bookmark.id}`} icon={bookmark.icon} onNavigate={onNavigate} />
+      ))}
+      {guest ? null : (
+        <Tip label={collapsed ? 'Add bookmark' : undefined} side="right">
+          <button type="button" data-slot="sidebar-nav-item" className={sidebarNavItemVariants()} aria-label="Add bookmark" onClick={() => setAdding(true)}>
+            <SidebarNavTile icon={Plus} />
+            <SidebarNavLabel>Add bookmark</SidebarNavLabel>
+          </button>
+        </Tip>
+      )}
+      {adding ? <AddBookmarkDialog workspaceId={workspaceId} onClose={() => setAdding(false)} /> : null}
     </>
   )
+}
+
+/** One app or bookmark: a new tab, the desktop app's panel, or the frame page (`openItem.ts`). */
+function AppLink({ item, to, icon, onNavigate }: { item: OpenItem; to: string; icon: string; onNavigate?: () => void }) {
+  const { plan, onClick } = useOpenItem(item)
+  const click = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    onClick(event)
+    onNavigate?.()
+  }
+  return plan === 'tab'
+    ? <SidebarNavItem to={item.url} target="_blank" rel="noopener noreferrer" active={false} icon={appIcon(icon)} label={item.name} aria-label={`${item.name}, opens in a new tab`} onClick={click} />
+    : <SidebarNavItem to={to} active={plan === 'frame' ? undefined : false} icon={appIcon(icon)} label={item.name} aria-label={plan === 'blocked' ? `${item.name}, opens in a new tab` : plan === 'desktop' ? `${item.name}, opens in the Orbit browser` : item.name} onClick={click} />
 }
 
 /** A settings area's sections and links. `NoWorkspaceShell` shows them without Back: there is no app to go back to. */

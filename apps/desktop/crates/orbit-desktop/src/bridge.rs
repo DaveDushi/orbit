@@ -38,6 +38,10 @@ pub enum Message {
     Action(Action),
     /// A command of an agent for the Orbit browser, as JSON (`agent::parse` reads it).
     Agent(String),
+    /// Open an app or bookmark in its own tab of the browser panel (0.1.14).
+    OpenApp { key: String, name: String, url: String },
+    /// The page's answer to a tab's "Sign in with Orbit": the app's callback, or `None` (then `url` again, the normal way).
+    SignedIn { tab: u32, location: Option<String>, url: String },
 }
 
 /// What the app's menus do, also from the page: the web app's account menu has the tray's items, because
@@ -110,6 +114,19 @@ enum Wire {
     Agent {
         command: serde_json::Value,
     },
+    #[serde(rename = "openApp")]
+    OpenApp {
+        key: String,
+        name: String,
+        url: String,
+    },
+    #[serde(rename = "signedIn")]
+    SignedIn {
+        tab: u32,
+        #[serde(default)]
+        location: Option<String>,
+        url: String,
+    },
 }
 
 const MAX_TITLE: usize = 200;
@@ -164,7 +181,17 @@ pub fn parse(text: &str) -> Option<Message> {
             }
             Message::Agent(text)
         }
-        Wire::Open { .. } | Wire::Latest { .. } | Wire::Server { .. } | Wire::Agent { .. } => return None,
+        Wire::OpenApp { key, name, url } if key.len() <= 200 && url.len() <= MAX_URL && !key.is_empty() => {
+            let name = clip(name.trim(), 80);
+            if name.is_empty() {
+                return None;
+            }
+            Message::OpenApp { key, name, url }
+        }
+        Wire::SignedIn { tab, location, url } if url.len() <= MAX_URL && location.as_ref().is_none_or(|l| l.len() <= MAX_URL) => {
+            Message::SignedIn { tab, location: location.filter(|l| !l.is_empty()), url }
+        }
+        Wire::Open { .. } | Wire::Latest { .. } | Wire::Server { .. } | Wire::Agent { .. } | Wire::OpenApp { .. } | Wire::SignedIn { .. } => return None,
     })
 }
 
@@ -265,6 +292,15 @@ mod tests {
         assert_eq!(parse(r#"{"kind":"action","name":"agentBrowser","on":true}"#), Some(Message::Action(Action::AgentBrowser(true))));
         assert!(matches!(parse(r#"{"kind":"agent","command":{"id":"a1","tool":"browser_snapshot"}}"#), Some(Message::Agent(json)) if json.contains("browser_snapshot")));
         assert_eq!(parse(r#"{"kind":"agent","command":"browser_snapshot"}"#), None);
+        assert_eq!(
+            parse(r#"{"kind":"openApp","key":"app:w1:shop","name":" Shop ","url":"https://shop.example/admin"}"#),
+            Some(Message::OpenApp { key: "app:w1:shop".into(), name: "Shop".into(), url: "https://shop.example/admin".into() })
+        );
+        assert_eq!(parse(r#"{"kind":"openApp","key":"","name":"Shop","url":"https://shop.example/"}"#), None);
+        assert_eq!(
+            parse(r#"{"kind":"signedIn","tab":3,"location":"","url":"https://o.test/oauth/authorize?x"}"#),
+            Some(Message::SignedIn { tab: 3, location: None, url: "https://o.test/oauth/authorize?x".into() })
+        );
         assert_eq!(parse(r#"{"kind":"action","name":"update"}"#), Some(Message::Action(Action::Update)));
         assert_eq!(parse(r#"{"kind":"action","name":"home"}"#), Some(Message::Action(Action::Home)));
         assert_eq!(parse(r#"{"kind":"action","name":"format-disk"}"#), None);

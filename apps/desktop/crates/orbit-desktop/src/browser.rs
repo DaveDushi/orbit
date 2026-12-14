@@ -89,10 +89,11 @@ pub struct Layout {
 }
 
 /// The panel takes the right half of a window of `width` × `height` (logical pixels), and the whole window when
-/// it is too narrow for two sides. `toolbar`: the toolbar's height (with the agent bar or without).
-pub fn layout(width: f64, height: f64, toolbar: f64) -> Layout {
+/// it is too narrow for two sides. `toolbar`: the toolbar's height (with the agent bar or without). `wide`: the panel
+/// covers the window (an app opens so; the toolbar's ⤢ switches).
+pub fn layout(width: f64, height: f64, toolbar: f64, wide: bool) -> Layout {
     let (width, height) = (width.max(0.0), height.max(0.0));
-    let panel = if width < 2.0 * MIN_SIDE { width } else { (width / 2.0).round() };
+    let panel = if wide || width < 2.0 * MIN_SIDE { width } else { (width / 2.0).round() };
     let left = width - panel;
     // Orbit keeps its whole width under a panel that covers the window: its page does not reflow for nothing.
     let orbit_width = if left > 0.0 { left } else { width };
@@ -121,6 +122,8 @@ pub enum Toolbar {
     NewTab,
     /// A button of the agent bar: allow, deny, once, always, take, give, stop.
     Agent(String),
+    /// ⤢: the panel covers the window, or the right half again.
+    Wide,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +139,7 @@ enum Wire {
     CloseTab { id: u32 },
     NewTab {},
     Agent { answer: String },
+    Wide {},
 }
 
 pub fn toolbar(text: &str) -> Option<Toolbar> {
@@ -152,6 +156,7 @@ pub fn toolbar(text: &str) -> Option<Toolbar> {
         Wire::NewTab {} => Toolbar::NewTab,
         Wire::Agent { answer } if ["allow", "deny", "once", "always", "take", "give", "stop"].contains(&answer.as_str()) => Toolbar::Agent(answer),
         Wire::Agent { .. } => return None,
+        Wire::Wide {} => Toolbar::Wide,
     })
 }
 
@@ -163,6 +168,8 @@ pub struct Tab {
     pub loading: bool,
     /// The tab an agent uses (0.1.13).
     pub agent: bool,
+    /// The app or bookmark the tab shows (0.1.14): its name stays the tab's title.
+    pub app: Option<String>,
 }
 
 /// The open tabs, in toolbar order, and the one in front.
@@ -178,7 +185,7 @@ impl Tabs {
     pub fn add(&mut self, url: &str) -> u32 {
         self.next += 1;
         let id = self.next;
-        self.list.push(Tab { id, title: String::new(), url: url.to_owned(), loading: true, agent: false });
+        self.list.push(Tab { id, title: String::new(), url: url.to_owned(), loading: true, agent: false, app: None });
         self.active = Some(id);
         id
     }
@@ -214,21 +221,32 @@ impl Tabs {
     }
 
     /// What the toolbar shows (`render` in `assets/browser.html`).
-    pub fn state(&self, back: bool, forward: bool, agent_bar: Option<&serde_json::Value>) -> serde_json::Value {
+    pub fn state(&self, back: bool, forward: bool, agent_bar: Option<&serde_json::Value>, wide: bool) -> serde_json::Value {
         serde_json::json!({
             "tabs": self.list.iter().map(|t| serde_json::json!({
                 "id": t.id,
-                "title": if t.title.trim().is_empty() { host(&t.url).unwrap_or(&t.url) } else { t.title.trim() },
+                "title": t.app.as_deref().unwrap_or(if t.title.trim().is_empty() { host(&t.url).unwrap_or(&t.url) } else { t.title.trim() }),
+                "app": t.app.is_some(),
                 "url": t.url,
                 "loading": t.loading,
                 "agent": t.agent,
             })).collect::<Vec<_>>(),
             "agentBar": agent_bar,
+            "wide": wide,
             "active": self.active,
             "back": back,
             "forward": forward,
         })
     }
+}
+
+/// An Orbit app's "Sign in with Orbit" on this Orbit server (`<origin>/oauth/authorize?…client_id=orbit-app-…`): the
+/// panel has no Orbit session, so the Orbit page signs in for it (`POST /api/v1/apps/sign-in`).
+pub fn app_sign_in(url: &str, orbit_origin: &str) -> bool {
+    !orbit_origin.is_empty()
+        && url.strip_prefix(orbit_origin).and_then(|rest| rest.strip_prefix("/oauth/authorize?")).is_some_and(|query| {
+            query.split('&').any(|pair| pair.strip_prefix("client_id=").is_some_and(|id| id.starts_with("orbit-app-")))
+        })
 }
 
 /// The host of an `http(s)` URL (`example.com:8080`), for tab titles and the download question.
@@ -278,20 +296,24 @@ mod tests {
 
     #[test]
     fn the_panel_takes_the_right_half_or_the_whole_narrow_window() {
-        let wide = layout(1600.0, 900.0, TOOLBAR_HEIGHT);
+        let wide = layout(1600.0, 900.0, TOOLBAR_HEIGHT, false);
         assert_eq!(wide.orbit, Area { x: 0.0, y: 0.0, width: 800.0, height: 900.0 });
         assert_eq!(wide.toolbar, Area { x: 800.0, y: 0.0, width: 800.0, height: TOOLBAR_HEIGHT });
         assert_eq!(wide.page, Area { x: 800.0, y: TOOLBAR_HEIGHT, width: 800.0, height: 900.0 - TOOLBAR_HEIGHT });
 
-        let narrow = layout(700.0, 500.0, TOOLBAR_HEIGHT);
+        let narrow = layout(700.0, 500.0, TOOLBAR_HEIGHT, false);
         assert_eq!(narrow.toolbar.x, 0.0);
         assert_eq!(narrow.page.width, 700.0);
         assert_eq!(narrow.orbit.width, 700.0, "Orbit keeps its size behind the panel");
 
-        let flat = layout(800.0, 40.0, TOOLBAR_HEIGHT);
-        assert_eq!(layout(1600.0, 900.0, TOOLBAR_HEIGHT + AGENT_BAR_HEIGHT).page.y, TOOLBAR_HEIGHT + AGENT_BAR_HEIGHT, "the agent bar pushes the page down");
+        let flat = layout(800.0, 40.0, TOOLBAR_HEIGHT, false);
+        assert_eq!(layout(1600.0, 900.0, TOOLBAR_HEIGHT + AGENT_BAR_HEIGHT, false).page.y, TOOLBAR_HEIGHT + AGENT_BAR_HEIGHT, "the agent bar pushes the page down");
         assert_eq!(flat.toolbar.height, 40.0);
         assert_eq!(flat.page.height, 0.0, "never a negative size");
+
+        let wide = layout(1600.0, 900.0, TOOLBAR_HEIGHT, true);
+        assert_eq!((wide.toolbar.x, wide.page.width), (0.0, 1600.0), "an app covers the window");
+        assert_eq!(wide.orbit.width, 1600.0, "Orbit keeps its size behind it");
     }
 
     #[test]
@@ -303,6 +325,7 @@ mod tests {
         assert_eq!(toolbar(r#"{"kind":"newTab"}"#), Some(Toolbar::NewTab));
         assert_eq!(toolbar(r#"{"kind":"agent","answer":"always"}"#), Some(Toolbar::Agent("always".into())));
         assert_eq!(toolbar(r#"{"kind":"agent","answer":"eval"}"#), None);
+        assert_eq!(toolbar(r#"{"kind":"wide"}"#), Some(Toolbar::Wide));
         assert_eq!(toolbar(&format!(r#"{{"kind":"go","input":"{}"}}"#, "a".repeat(MAX_INPUT + 1))), None);
         for junk in ["", "{}", r#"{"kind":"eval","code":"x"}"#, r#"{"kind":"select","id":-1}"#, r#"{"kind":"select"}"#] {
             assert_eq!(toolbar(junk), None, "{junk}");
@@ -333,11 +356,24 @@ mod tests {
     fn the_toolbar_names_a_tab_by_its_title_or_host() {
         let mut tabs = Tabs::default();
         let id = tabs.add("https://user@example.com:8443/path");
-        let state = tabs.state(true, false, None);
+        let state = tabs.state(true, false, None, false);
         assert_eq!(state["tabs"][0]["title"], "example.com:8443");
         assert_eq!(state["back"], true);
         tabs.get_mut(id).unwrap().title = " Example ".into();
-        assert_eq!(tabs.state(false, false, None)["tabs"][0]["title"], "Example");
+        assert_eq!(tabs.state(false, false, None, false)["tabs"][0]["title"], "Example");
         assert_eq!(host("about:blank"), None);
+        tabs.get_mut(id).unwrap().app = Some("Shop".into());
+        assert_eq!(tabs.state(false, false, None, true)["tabs"][0]["title"], "Shop", "an app's tab keeps its name");
+    }
+
+    #[test]
+    fn an_apps_sign_in_with_orbit_goes_to_the_orbit_page() {
+        let orbit = "https://orbit.example.com";
+        assert!(app_sign_in("https://orbit.example.com/oauth/authorize?response_type=code&client_id=orbit-app-1a2b&state=x", orbit));
+        assert!(!app_sign_in("https://orbit.example.com/oauth/authorize?client_id=claude-desktop", orbit), "only Orbit apps");
+        assert!(!app_sign_in("https://orbit.example.com.evil.test/oauth/authorize?client_id=orbit-app-1", orbit));
+        assert!(!app_sign_in("https://evil.test/oauth/authorize?client_id=orbit-app-1", orbit));
+        assert!(!app_sign_in("https://orbit.example.com/login?return_to=/oauth/authorize%3Fclient_id%3Dorbit-app-1", orbit));
+        assert!(!app_sign_in("https://orbit.example.com/oauth/authorize?client_id=orbit-app-1", ""));
     }
 }

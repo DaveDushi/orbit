@@ -97,6 +97,23 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		refused(tool("browser_click", map[string]any{"ref": "button"}), "ref must be")
 		refused(tool("browser_scroll", map[string]any{"direction": "left"}), "up or down")
 		refused(tool("browser_eval", map[string]any{}), "Unknown browser tool")
+		// An app or bookmark by name: only what the driver may open (his role's apps, his own bookmarks).
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := database.Pool().ExecContext(ctx, query, args...); err != nil {
+				t.Fatalf("%s: %v", query, err)
+			}
+		}
+		exec("INSERT INTO workspace_apps (id, workspace_id, slug, name, icon, url, allowed_roles, open_mode, oidc_redirect_uris, "+
+			"created_by, created_at, updated_at) VALUES ($1, $2, 'shop', 'Shop admin', 'shop', 'https://shop.example/admin', "+
+			"'[\"owner\"]', 'embed', '[]', $3, 1, 1)", id.New(), workspace, owner)
+		exec("INSERT INTO personal_bookmarks (id, workspace_id, user_id, name, icon, url, created_at) VALUES ($1, $2, $3, 'Bank', "+
+			"'link', 'https://bank.example/', 1), ($4, $2, $5, 'Bobs notes', 'link', 'https://notes.example/', 1)",
+			id.New(), workspace, owner, id.New(), bob)
+		refused(tool("browser_open", map[string]any{"app": "nothing"}), "The driver's apps and bookmarks: Bank, Shop admin.")
+		// Found: it goes on like any address (here: no desktop yet).
+		refused(tool("browser_open", map[string]any{"app": "shop"}), "Orbit desktop app")
+		refused(tool("browser_open", map[string]any{"app": "Bobs notes"}), "No app or bookmark by that name")
 		// No desktop app: a clear refusal at once.
 		refused(tool("browser_open", map[string]any{"url": "example.com"}), "Orbit desktop app")
 

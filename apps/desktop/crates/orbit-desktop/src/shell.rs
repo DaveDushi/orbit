@@ -184,6 +184,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
     let mut browser_panel: Option<Panel> = None;
     // An agent's commands for the panel's agent tab (`agent_run.rs`).
     let orbit_host = server.as_ref().and_then(|s| agent::site(s.origin())).unwrap_or_default();
+    let orbit_origin = server.as_ref().map(|s| s.origin().to_owned()).unwrap_or_default();
     let mut runner = agent_run::Runner::new(agent_run::sink(proxy.clone(), UserEvent::Agent), &orbit_host);
     let sink: panel::Sink = {
         let proxy = proxy.clone();
@@ -309,7 +310,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     Message::Badge(badge) => unread.set_web(badge),
                     Message::Open(url) => {
                         if follow(server.as_ref(), &webview, &url, !settings.links_outside) {
-                            show_in_panel(&mut browser_panel, &window, &webview, &sink, &url);
+                            show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, &url);
                         }
                     }
                     Message::Latest(json) => {
@@ -350,9 +351,28 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     #[cfg(not(windows))]
                     Message::Speech(_) => {}
                     Message::Server(_) => {}
+                    Message::OpenApp { key, name, url } => {
+                        if browser::navigation(&url) == Nav::Allow && url.starts_with("http")
+                            && let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin)
+                        {
+                            panel.open_app(&window, &key, &name, &url);
+                            place(&window, &webview, browser_panel.as_ref());
+                            show(&window);
+                        }
+                    }
+                    Message::SignedIn { tab, location, url } => {
+                        if let Some(panel) = browser_panel.as_mut() {
+                            // only to the app's site (never Orbit itself), else the normal sign-in of that one app
+                            let location = location.filter(|l| browser::navigation(l) == Nav::Allow && l.starts_with("http") && !route::same_origin_str(&orbit_origin, l));
+                            if location.is_some() || browser::app_sign_in(&url, &orbit_origin) {
+                                diagnostics::log(if location.is_some() { "browser: an app signed in with Orbit" } else { "browser: an app's sign-in goes the normal way" });
+                                panel.signed_in(tab, location.as_deref(), &url);
+                            }
+                        }
+                    }
                     Message::Agent(json) => match agent::parse(&json) {
                         Some(command) => {
-                            if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink) {
+                            if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin) {
                                 runner.command(command, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
                             }
                             place(&window, &webview, browser_panel.as_ref());
@@ -366,7 +386,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
             }
             Event::UserEvent(UserEvent::NewWindow(url)) => {
                 if follow(server.as_ref(), &webview, &url, !settings.links_outside) {
-                    show_in_panel(&mut browser_panel, &window, &webview, &sink, &url);
+                    show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, &url);
                 }
             }
             Event::UserEvent(UserEvent::Browser(event)) => match event {
@@ -388,8 +408,15 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                         place(&window, &webview, browser_panel.as_ref());
                     }
                 }
-                panel::Event::NewTab(url) => show_in_panel(&mut browser_panel, &window, &webview, &sink, &url),
+                panel::Event::NewTab(url) => show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, &url),
                 panel::Event::Outside(url) => open_outside(&url),
+                panel::Event::SignIn(tab, url) => {
+                    let script = format!(
+                        "window.__orbitDesktop && window.__orbitDesktop.signIn && window.__orbitDesktop.signIn({tab}, {})",
+                        serde_json::to_string(&url).expect("a string")
+                    );
+                    let _ = webview.evaluate_script(&script);
+                }
                 event => {
                     if let Some(panel) = browser_panel.as_mut() {
                         panel.event(event);
@@ -542,6 +569,8 @@ fn push_state(webview: &WebView, settings: &Settings, update: Option<&Update>, u
         "links": !settings.links_outside,
         // 0.1.13: "Let Orbit agents use this browser"; on, the page announces this desktop to the server
         "agentBrowser": settings.agent_browser,
+        // 0.1.14: apps and bookmarks open in the browser panel
+        "apps": true,
         "update": update.map(|u| &u.version),
         "updating": updating,
         "install": INSTALLS_UPDATES,
@@ -698,8 +727,8 @@ fn follow(server: Option<&ServerUrl>, webview: &WebView, url: &str, in_app: bool
 }
 
 /// Opens `url` in the Orbit browser panel (made the first time); the default browser when the panel cannot open.
-fn show_in_panel(panel: &mut Option<Panel>, window: &Window, webview: &WebView, sink: &panel::Sink, url: &str) {
-    match ensure_panel(panel, window, sink) {
+fn show_in_panel(panel: &mut Option<Panel>, window: &Window, webview: &WebView, sink: &panel::Sink, orbit_origin: &str, url: &str) {
+    match ensure_panel(panel, window, sink, orbit_origin) {
         Some(panel) => panel.show(window, url),
         None => return open_outside(url),
     }
@@ -708,9 +737,9 @@ fn show_in_panel(panel: &mut Option<Panel>, window: &Window, webview: &WebView, 
 }
 
 /// The Orbit browser panel, made the first time; `None` when it cannot open.
-fn ensure_panel<'a>(panel: &'a mut Option<Panel>, window: &Window, sink: &panel::Sink) -> Option<&'a mut Panel> {
+fn ensure_panel<'a>(panel: &'a mut Option<Panel>, window: &Window, sink: &panel::Sink, orbit_origin: &str) -> Option<&'a mut Panel> {
     if panel.is_none() {
-        match Panel::new(window, sink.clone()) {
+        match Panel::new(window, sink.clone(), orbit_origin) {
             Ok(made) => *panel = Some(made),
             Err(e) => diagnostics::log(&format!("browser: cannot open the panel: {e}")),
         }
@@ -722,7 +751,7 @@ fn ensure_panel<'a>(panel: &'a mut Option<Panel>, window: &Window, sink: &panel:
 fn place(window: &Window, webview: &WebView, panel: Option<&Panel>) {
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     let open = panel.is_some_and(|p| p.open);
-    let layout = browser::layout(size.width, size.height, panel.map_or(browser::TOOLBAR_HEIGHT, Panel::toolbar_height));
+    let layout = browser::layout(size.width, size.height, panel.map_or(browser::TOOLBAR_HEIGHT, Panel::toolbar_height), panel.is_some_and(|p| p.wide));
     let orbit = if open { layout.orbit } else { browser::Area { x: 0.0, y: 0.0, width: size.width, height: size.height } };
     // Linux: Orbit's page is packed in the window's box and keeps its place (the panel covers its right half).
     if !cfg!(target_os = "linux") {

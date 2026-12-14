@@ -100,6 +100,13 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   JPEG of the tab goes with the result: the chat shows it under the agent's message. Windows: trusted clicks and text and
   the pictures through the tab's in-process DevTools protocol (`src/control.rs`); Linux: the page script clicks and types
   and WebKitGTK takes the picture; macOS: no picture.
+- **Apps and bookmarks** (0.1.14, `docs/apps.md`). The web app's Apps (workspace apps and the person's own bookmarks)
+  open in the browser panel (`openApp` from the bridge): one tab per app (`Panel::open_app`, by the web app's key; the
+  tab keeps the app's name), the panel covering the window (⤢/⤡ in the toolbar switches, `browser::layout` `wide`).
+  "Sign in with Orbit" in a panel tab (`browser::app_sign_in`: `<server>/oauth/authorize?…client_id=orbit-app-…`) is
+  handed to the Orbit page (`__orbitDesktop.signIn` → `POST /api/v1/apps/sign-in` with the page's session → `signedIn`
+  with the app's callback), because the panel's profile has no Orbit session; when that fails, the tab goes to
+  Orbit's own sign-in once.
 - **Voice input** (the mic in the chat composer). Windows: WebView2's `webkitSpeechRecognition` does not work in the
   app. Up to 0.1.4 it failed with `network` (runtime 153+ sends speech to a service that answers 403,
   [WebView2Feedback#5724](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5724); 0.1.5 turned that off with
