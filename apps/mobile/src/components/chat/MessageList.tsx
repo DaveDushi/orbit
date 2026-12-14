@@ -301,6 +301,7 @@ export function MessageList({
     const timer = setTimeout(() => setFlash(null), 2000)
     return () => clearTimeout(timer)
   }, [flash])
+  const newestPendingKey = rows.find((row) => row.type === 'pending')?.key
   const shownHandlers: MessageHandlers = {
     ...handlers,
     onOpenQuoted: handlers.onOpenQuoted
@@ -350,7 +351,8 @@ export function MessageList({
         ListFooterComponent={loadingOlder ? <View className="p-4"><Spinner /></View> : start}
         renderItem={({ item }) => {
           if (item.type === 'day') return <DayChip label={dayLabel(item.at)} />
-          if (item.type === 'pending') return <PendingRow pending={item.pending} text={handlers.text} sending={handlers.receipts !== undefined} />
+          // the list is inverted: the first pending row is the newest message, the only one with the Sending circle
+          if (item.type === 'pending') return <PendingRow pending={item.pending} text={handlers.text} sending={handlers.receipts !== undefined && item.key === newestPendingKey} />
           return <MessageItem message={item.message} groupStart={item.groupStart} highlighted={item.message.id === highlightedId || item.message.id === flash} handlers={shownHandlers} />
         }}
       />

@@ -1,5 +1,5 @@
 /**
- * Read receipts in DMs and group DMs, as in Microsoft Teams: under the user's own messages a small icon shows Sending,
+ * Read receipts in DMs and group DMs, as in Microsoft Teams: at the user's latest own message a small icon shows Sending,
  * Sent (stored), Delivered (a client of every other member received it) or Seen (every other member read it). The
  * server keeps two positions per member (the newest message delivered, the newest message seen), so a message is
  * delivered or seen when the position is at or after it (message ids sort by time). Channels have none. These
@@ -124,16 +124,13 @@ export function receiptView(
 }
 
 /**
- * The ids of the messages that always show their receipt: the last of each run of the user's own messages (as in
- * Teams). `messages` ascending; `own` tells the user's own plain messages (not a system row, a bot's or a deleted one).
+ * The one message that shows the receipt: the user's latest own message in the list (as in Teams). It keeps the mark
+ * when others write after it. `messages` ascending; `own` tells the user's own plain messages (not a system row, a
+ * bot's or a deleted one). `null` when the user wrote nothing here.
  */
-export function receiptRunEnds<T extends { id: string }>(messages: readonly T[], own: (message: T) => boolean): Set<string> {
-  const ends = new Set<string>()
-  messages.forEach((message, index) => {
-    const next = messages[index + 1]
-    if (own(message) && (next === undefined || !own(next))) ends.add(message.id)
-  })
-  return ends
+export function latestOwnMessageId<T extends { id: string }>(messages: readonly T[], own: (message: T) => boolean): string | null {
+  for (let index = messages.length - 1; index >= 0; index--) if (own(messages[index])) return messages[index].id
+  return null
 }
 
 export const RECEIPT_LABELS: Record<ReceiptStatus, string> = {

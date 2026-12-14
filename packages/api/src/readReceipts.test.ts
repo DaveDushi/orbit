@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { applyReceiptSignal, isReceiptSignal, receiptRunEnds, receiptText, receiptView, type ReceiptRecord, type Receipts } from './readReceipts'
+import { applyReceiptSignal, isReceiptSignal, latestOwnMessageId, receiptText, receiptView, type ReceiptRecord, type Receipts } from './readReceipts'
 
 const member = (user_id: string, delivered: string | null, seen: string | null): ReceiptRecord => ({
   user_id,
@@ -66,15 +66,12 @@ describe('applyReceiptSignal', () => {
   })
 })
 
-test('receiptRunEnds: the last of each run of own messages', () => {
-  const list = [
-    { id: '1', mine: true },
-    { id: '2', mine: true },
-    { id: '3', mine: false },
-    { id: '4', mine: true },
-  ]
-  expect([...receiptRunEnds(list, (message) => message.mine)]).toEqual(['2', '4'])
-  expect(receiptRunEnds([], () => true).size).toBe(0)
+test('latestOwnMessageId: only the latest own message, also when others wrote after it', () => {
+  const mine = (message: { mine: boolean }) => message.mine
+  expect(latestOwnMessageId([{ id: '1', mine: true }, { id: '2', mine: true }, { id: '3', mine: false }, { id: '4', mine: true }], mine)).toBe('4')
+  expect(latestOwnMessageId([{ id: '1', mine: true }, { id: '2', mine: true }, { id: '3', mine: false }], mine)).toBe('2')
+  expect(latestOwnMessageId([{ id: '1', mine: false }], mine)).toBeNull()
+  expect(latestOwnMessageId([], mine)).toBeNull()
 })
 
 test('receiptText', () => {

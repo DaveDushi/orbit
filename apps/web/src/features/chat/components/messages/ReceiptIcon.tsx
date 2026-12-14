@@ -30,11 +30,8 @@ function Mark({ status }: { status: ReceiptView['status'] }) {
   )
 }
 
-/**
- * The read receipt of one of the user's own messages, at the end of its row. `always`: the last message of a run of
- * the user's messages (as in Teams); the others show it on hover or focus.
- */
-export function ReceiptIcon({ view, always }: { view: ReceiptView; always: boolean }) {
+/** The read receipt at the end of the row of the user's latest own message (only that one, as in Teams). */
+export function ReceiptIcon({ view }: { view: ReceiptView }) {
   const { people } = useMessageList()
   const text = receiptText(view, (userId) => people.byId.get(userId)?.name ?? 'Someone', messageTime)
   return (
@@ -46,7 +43,7 @@ export function ReceiptIcon({ view, always }: { view: ReceiptView; always: boole
             data-status={view.status}
             tabIndex={-1}
             aria-label={text}
-            className={`absolute right-0.5 bottom-1 flex size-3.5 items-center justify-center max-[899px]:right-0 ${always ? '' : 'opacity-0 group-focus-visible/message:opacity-100 hover-fine:group-hover/message:opacity-100'}`}
+            className="absolute right-0.5 bottom-1 flex size-3.5 items-center justify-center max-[899px]:right-0"
           />
         }
       >

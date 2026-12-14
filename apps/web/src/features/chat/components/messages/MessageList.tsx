@@ -30,7 +30,7 @@ import { dayChip, isSameDay } from '../../lib/time'
 import { useDelayed, useIsPhone } from './environment'
 import { ForwardDialog } from '../dialogs/ForwardDialog'
 import { ReportDialog } from '../dialogs/ReportDialog'
-import { receiptRunEnds, type Receipts } from '@orbit/api/readReceipts'
+import { latestOwnMessageId, type Receipts } from '@orbit/api/readReceipts'
 import { isOwnMessage } from '../../lib/bot'
 import { MessageItem } from './MessageItem'
 import { MessageListContext, type MessageListContextValue } from './messageListContext'
@@ -101,8 +101,6 @@ interface MessageListProps {
   /** Focus leaves the list for the composer (an edit that started there ends, or `↓` past the latest message). */
   onFocusComposer: () => void
 }
-
-const NO_ENDS: ReadonlySet<string> = new Set()
 
 type Overlay = { kind: 'menu' | 'picker' | 'sheet'; messageId: string; anchor: MenuAnchor; align: 'start' | 'end' }
 
@@ -385,7 +383,7 @@ export function MessageList({
     },
     endEdit,
     receipts,
-    receiptEnds: receipts?.enabled ? receiptRunEnds(messages, (message) => message.kind === 'message' && !message.deleted && isOwnMessage(message, currentUserId)) : NO_ENDS,
+    receiptMessageId: receipts?.enabled && !inThread ? latestOwnMessageId(messages, (message) => message.kind === 'message' && !message.deleted && isOwnMessage(message, currentUserId)) : null,
     retry,
     discard,
   }
