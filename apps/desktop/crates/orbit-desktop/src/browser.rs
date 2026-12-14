@@ -8,6 +8,8 @@ use serde::Deserialize;
 pub const TOOLBAR_HEIGHT: f64 = 76.0;
 /// The agent bar under it, while an agent uses the browser (0.1.13).
 pub const AGENT_BAR_HEIGHT: f64 = 36.0;
+/// The box with browser_eval's code under the question (0.1.20).
+pub const AGENT_CODE_HEIGHT: f64 = 140.0;
 /// Below twice this width the panel covers the whole window; above it, each side keeps at least this much.
 const MIN_SIDE: f64 = 380.0;
 /// Past this many tabs a new link loads in the open tab: each tab is a web view with its own renderer.

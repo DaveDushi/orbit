@@ -101,3 +101,34 @@ test('0.1.18: the agent tab answers dialogs itself and never answers a prompt fo
     Object.assign(window, { alert, confirm, prompt })
   }
 })
+
+test('0.1.20: network answers and JavaScript results never carry secrets', () => {
+  const NET = Symbol.for('orbit.agent.network')
+  // the agent tab's init script made it (an earlier test ran it): replace it
+  Object.defineProperty(window, NET, { configurable: true, writable: true, value: {
+    next: 3,
+    list: [
+      { id: 1, type: 'fetch', method: 'GET', status: 200, url: 'https://shop.test/api/orders?page=2&access_token=abc123&apiKey=k', ms: 40, size: 90, content_type: 'application/json',
+        body: JSON.stringify({ orders: [{ id: 7, total: '$12.00', customer: { name: 'Ada', card_number: '4111', sessionId: 's' } }], refreshToken: 'r', author: 'Bo', note: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig' }) },
+      { id: 2, type: 'xhr', method: 'POST', status: 0, url: 'https://shop.test/api/slow', ms: null, size: null, content_type: '', body: null },
+    ],
+  } })
+  const list = String(step('requests').text)
+  expect(list).toContain('access_token=redacted')
+  expect(list).toContain('apiKey=redacted')
+  expect(list).not.toContain('abc123')
+  const body = String(step('response', { id: 1 }).text)
+  expect(body).toContain('"total": "$12.00"')
+  expect(body).toContain('"author": "Bo"')
+  for (const secret of ['4111', '"s"', '"r"', 'eyJzdWIi']) expect(body).not.toContain(secret)
+  expect(body).toContain('"card_number": "[redacted]"')
+  expect(step('response', { id: 2 }).error).toContain('no answer yet')
+  expect(step('response', { id: 9 }).error).toContain('No such request')
+  // browser_eval: off while a password field has a value; its value comes back redacted
+  expect(step('eval_check').filled).toBe(true)
+  ;(window as unknown as Record<symbol, unknown>)[Symbol.for('orbit.agent.eval')] = { done: true, value: { rows: 3, password: 'hunter2-secret', apiKey: 'x' } }
+  const result = String(step('eval_result').text)
+  expect(result).toContain('"rows": 3')
+  expect(result).not.toContain('hunter2')
+  expect(step('eval_result').done).toBe(false)
+})

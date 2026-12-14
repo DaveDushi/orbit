@@ -84,6 +84,28 @@ headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `br
   (`<table>`, currencies, negatives, expandable rows), Seller Central-like (ARIA grid, pages of 3, "1-3 of 7", Next
   page), TikTok Shop-like (a virtual list of 40 orders that renders only the rows in view).
 
+### Since 0.1.20 (round 3: network data and JavaScript)
+
+Only on sites where the driver turned on **Read data** ("Let agents read this site's data responses": Settings →
+Agentic → You → Your Orbit browser, per allowed site; `agent_browser_sites.read_data`, migration
+`20261214155442`). Each command carries the driver's list (`data`); the app checks the agent tab's site (a rule covers
+its subdomains; a denied site never). Without it the tools refuse and point to `browser_extract_table`.
+
+- `browser_network_requests` (`filter`, `limit` ≤ 200): the page's fetch/XHR calls (id, method, status, address, ms,
+  size, content type, whether a body can be read) and its other loads (scripts, images … from the Performance API).
+- `browser_network_response` (`id`): the JSON or text answer, 50 000 characters.
+- How: the agent tab's init script wraps `fetch` and `XMLHttpRequest` (all platforms, no DevTools): the last 100 calls,
+  JSON/text bodies ≤ 256 KB each and 4 MB in all, kept in the page only. **No request or response headers** are kept
+  (no Authorization, Cookie, Set-Cookie). Redaction before anything leaves the page: JSON keys and query parameters
+  with a secret word (token, secret, password, key, session, auth, card, ssn, cvv, iban, cookie, otp, pin, jwt,
+  signature … also in camelCase or snake_case) → `[redacted]`; Bearer tokens and JWTs in text; the values of the
+  page's password and payment fields.
+- `browser_eval` (`code` ≤ 10 000 characters, the body of an async function; 20 s): **asks every time**. The panel
+  shows all of the code in a box under the question ("Run it" / "Deny"). Refused on sites without Read data, while a
+  password field of the page has a value, and in an agent tab the driver had control of (Take control) in this app
+  session. The value comes back redacted (as above), 50 000 characters. The app injects the code as its own script,
+  so the page's CSP does not block it; code that does not parse says so.
+
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
 - Each run asks once: "Allow for this task" / "Deny". A run is one instruction (its conversation, thread and input
@@ -98,6 +120,7 @@ headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `br
   Take control.
 - Downloads ask (Windows), as for the person's own clicks; they go to the Downloads folder. Reading one asks again.
 - Uploads ask: the driver picks the PC file, or allows the Drive file.
+- JavaScript (`browser_eval`) asks every time, with all of the code shown.
 - Take control: the agent's commands are refused until Give back. Stop: the run's commands are refused, the bar goes.
 
 ## What the person sees

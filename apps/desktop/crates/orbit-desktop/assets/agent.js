@@ -335,6 +335,82 @@
     delete window[STATE]
     return answer({ text, rows: rows.length })
   }
+  // Network data and JavaScript results (0.1.20; only on sites the driver lets agents read): secrets redacted. A key or
+  // query parameter is secret when one of its words is (accessToken, api_key, session-id, card_number …).
+  const SECRET_WORDS = new Set(['token', 'secret', 'password', 'passwd', 'pwd', 'key', 'apikey', 'session', 'sessionid', 'auth', 'authorization', 'card', 'cardnumber', 'ssn', 'cvv', 'cvc', 'iban', 'cookie', 'otp', 'pin', 'jwt', 'bearer', 'credential', 'credentials', 'signature', 'sig'])
+  const secretKey = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).some((word) => SECRET_WORDS.has(word))
+  const redactValue = (value, depth = 0) => {
+    if (depth > 30) return '…'
+    if (Array.isArray(value)) return value.map((v) => redactValue(v, depth + 1))
+    if (value && typeof value === 'object') {
+      const out = {}
+      for (const [k, v] of Object.entries(value)) out[k] = secretKey(k) ? '[redacted]' : redactValue(v, depth + 1)
+      return out
+    }
+    return typeof value === 'string' ? redactText(value) : value
+  }
+  const redactText = (text) => scrub(String(text)).replace(/\bBearer\s+[\w.~+/-]+=*/gi, 'Bearer [redacted]').replace(/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+/g, '[redacted jwt]')
+  const redactUrl = (raw) => {
+    try {
+      const url = new URL(raw, location.href)
+      for (const name of Array.from(url.searchParams.keys())) if (secretKey(name)) url.searchParams.set(name, 'redacted')
+      url.username = ''
+      url.password = ''
+      return redactText(url.href)
+    } catch {
+      return redactText(raw)
+    }
+  }
+  const redactBody = (body, type) => {
+    if (/json/i.test(type || '') || /^\s*[[{]/.test(body)) {
+      try {
+        return JSON.stringify(redactValue(JSON.parse(body)), null, 1)
+      } catch {}
+    }
+    return redactText(body)
+  }
+  const NET = Symbol.for('orbit.agent.network')
+  if (op === 'requests') {
+    const recorded = (window[NET] || { list: [] }).list
+    const seen = new Set(recorded.map((r) => r.url))
+    const filter = String(args.filter || '').toLowerCase()
+    const rows = recorded.map((r) => ({ id: r.id, type: r.type, method: r.method, status: r.status, url: redactUrl(r.url), ms: r.ms, size: r.size, content_type: r.content_type, body: r.body != null, error: r.error }))
+    // the page's other loads (scripts, images, styles): no id, no body
+    for (const entry of performance.getEntriesByType('resource')) {
+      if (seen.has(entry.name) || entry.initiatorType === 'fetch' || entry.initiatorType === 'xmlhttprequest') continue
+      rows.push({ type: entry.initiatorType, method: 'GET', status: entry.responseStatus || null, url: redactUrl(entry.name), ms: Math.round(entry.duration), size: entry.transferSize || null })
+    }
+    const shown = rows.filter((r) => !filter || r.url.toLowerCase().includes(filter) || String(r.type).includes(filter)).slice(-Math.min(Number(args.limit) || 50, 200))
+    return answer({ text: shown.length ? shown.map((r) => JSON.stringify(r)).join('\n') : 'No requests recorded yet (since the agent tab opened this page).' })
+  }
+  if (op === 'response') {
+    const entry = ((window[NET] || { list: [] }).list).find((r) => r.id === Number(args.id))
+    if (!entry) return answer({ error: 'No such request: browser_network_requests lists them (the last 100 of this page).' })
+    if (entry.body == null) return answer({ error: entry.status ? `That answer has no text to read (${entry.content_type || 'no type'}).` : 'That request has no answer yet.' })
+    const text = redactBody(entry.body, entry.content_type)
+    const max = 50000
+    return answer({ text: `${entry.method} ${redactUrl(entry.url)} → ${entry.status} ${entry.content_type}\n` + (text.length > max ? text.slice(0, max) + `\n… (cut at ${max} of ${text.length} characters)` : text) })
+  }
+  // browser_eval: may it run here? Not while a password field has a value (the driver typed or the browser filled it).
+  if (op === 'eval_check') {
+    const filled = Array.from(document.querySelectorAll('input, textarea')).some((field) => secret(field) && field.value)
+    return answer({ filled })
+  }
+  if (op === 'eval_result') {
+    const result = window[Symbol.for('orbit.agent.eval')]
+    if (!result || !result.done) return answer({ done: false })
+    delete window[Symbol.for('orbit.agent.eval')]
+    if (result.error) return answer({ done: true, error: 'The code failed: ' + redactText(result.error).slice(0, 1000) })
+    let text
+    try {
+      const value = result.value
+      text = value === undefined ? 'undefined (use return to give a value)' : value instanceof Node ? clip(value.outerHTML || value.textContent, 4000) : JSON.stringify(redactValue(value), null, 1)
+    } catch (error) {
+      text = 'The value cannot be shown as JSON: ' + String(error)
+    }
+    text = redactText(String(text))
+    return answer({ done: true, text: text.length > 50000 ? text.slice(0, 50000) + '\n… (cut at 50 000 characters)' : text })
+  }
   if (op === 'info') return answer({})
   // Before a picture: password and payment fields show discs only, also a pre-filled one or one shown as text; after
   // it, they look as before. (Their values never go into a snapshot either.)

@@ -64,7 +64,12 @@ var BrowserTools = []string{"browser_open", "browser_navigate", "browser_snapsho
 	"browser_drag", "browser_click_at", "browser_upload", "browser_downloads", "browser_console", "browser_inspect",
 	"browser_performance",
 	// desktop 0.1.19
-	"browser_extract_table"}
+	"browser_extract_table",
+	// desktop 0.1.20: only on sites the driver lets agents read; browser_eval asks each time
+	"browser_network_requests", "browser_network_response", "browser_eval"}
+
+// maxBrowserCode is the longest JavaScript browser_eval takes (the desktop checks the same).
+const maxBrowserCode = 10_000
 
 // browserKeys are the named keys browser_press takes (or one character); the desktop checks the same list.
 var browserKeys = []string{"Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft",
@@ -364,6 +369,29 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 			}
 			command.Args["format"] = format
 		}
+	case "browser_network_requests":
+		value, problem := text("filter", 200, false)
+		if problem != "" {
+			return command, problem
+		}
+		if value != "" {
+			command.Args["filter"] = value
+		}
+		if limit, ok := number("limit"); ok {
+			command.Args["limit"] = int64(min(max(limit, 1), 200))
+		}
+	case "browser_network_response":
+		request, ok := number("id")
+		if !ok || request < 1 || request != float64(int64(request)) || request > 1<<31 {
+			return command, "id must be a request id of browser_network_requests"
+		}
+		command.Args["id"] = int64(request)
+	case "browser_eval":
+		code, problem := text("code", maxBrowserCode, true)
+		if problem != "" {
+			return command, problem
+		}
+		command.Args["code"] = code
 	case "browser_downloads":
 		name, problem := text("read", 255, false)
 		if problem != "" {
@@ -470,7 +498,7 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 			"must be open, with \"Let Orbit agents use this browser\" on in its menu. Tell the driver, or do the task "+
 			"without the browser.")
 	}
-	allow, deny, err := s.browserRules(ctx, driver.UserID)
+	allow, deny, data, err := s.browserRules(ctx, driver.UserID)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -494,7 +522,7 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		"workspace_id": driver.WorkspaceID, "conversation_id": body.ConversationID, "root_message_id": root,
 		// Consent is per run of this thread.
 		"run":   body.ConversationID + "/" + root + "/" + clipText(body.RunID, 64),
-		"agent": agentName, "label": clipText(body.Label, 200), "allow": allow, "deny": deny,
+		"agent": agentName, "label": clipText(body.Label, 200), "allow": allow, "deny": deny, "data": data,
 	})
 	var result BrowserResult
 	select {
@@ -571,7 +599,7 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	command BrowserCommand, label string, result *BrowserResult) {
 	if result.Allow != "" {
 		if site := BrowserSite("https://" + result.Allow); site != "" {
-			if err := s.writeBrowserSite(ctx, driver.UserID, site, "allow"); err != nil {
+			if err := s.writeBrowserSite(ctx, driver.UserID, site, "allow", nil); err != nil {
 				slog.Warn("agent browser site", "error", err.Error())
 			}
 		}
@@ -801,25 +829,30 @@ func (s *Service) browserPreview(c *httpx.Ctx) error {
 }
 
 // browserRules is the driver's allowed and denied sites.
-func (s *Service) browserRules(ctx context.Context, user id.ID) (allow, deny []string, err error) {
-	allow, deny = []string{}, []string{}
-	rows, err := s.db.Pool().QueryContext(ctx, "SELECT host, rule FROM agent_browser_sites WHERE user_id = $1 ORDER BY host", user)
+// browserRules are the driver's sites: allowed, denied, and the allowed ones whose data agents may read.
+func (s *Service) browserRules(ctx context.Context, user id.ID) (allow, deny, data []string, err error) {
+	allow, deny, data = []string{}, []string{}, []string{}
+	rows, err := s.db.Pool().QueryContext(ctx, "SELECT host, rule, read_data FROM agent_browser_sites WHERE user_id = $1 ORDER BY host", user)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var host, rule string
-		if err := rows.Scan(&host, &rule); err != nil {
-			return nil, nil, err
+		var readData int64
+		if err := rows.Scan(&host, &rule, &readData); err != nil {
+			return nil, nil, nil, err
 		}
 		if rule == "allow" {
 			allow = append(allow, host)
+			if readData == 1 {
+				data = append(data, host)
+			}
 		} else {
 			deny = append(deny, host)
 		}
 	}
-	return allow, deny, rows.Err()
+	return allow, deny, data, rows.Err()
 }
 
 func (s *Service) browserSites(c *httpx.Ctx) error {
@@ -827,7 +860,7 @@ func (s *Service) browserSites(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.Pool().QueryContext(c.Context(), "SELECT host, rule, created_at FROM agent_browser_sites "+
+	rows, err := s.db.Pool().QueryContext(c.Context(), "SELECT host, rule, created_at, read_data FROM agent_browser_sites "+
 		"WHERE user_id = $1 ORDER BY host", user)
 	if err != nil {
 		return unavailable(err)
@@ -836,11 +869,11 @@ func (s *Service) browserSites(c *httpx.Ctx) error {
 	sites := []map[string]any{}
 	for rows.Next() {
 		var host, rule string
-		var created int64
-		if err := rows.Scan(&host, &rule, &created); err != nil {
+		var created, readData int64
+		if err := rows.Scan(&host, &rule, &created, &readData); err != nil {
 			return unavailable(err)
 		}
-		sites = append(sites, map[string]any{"host": host, "rule": rule, "created_at": created})
+		sites = append(sites, map[string]any{"host": host, "rule": rule, "created_at": created, "read_data": readData == 1})
 	}
 	if err := rows.Err(); err != nil {
 		return unavailable(err)
@@ -856,6 +889,8 @@ func (s *Service) saveBrowserSite(c *httpx.Ctx) error {
 	var body struct {
 		Host string `json:"host"`
 		Rule string `json:"rule"`
+		// "Let agents read this site's data responses": an allowed site only; left out: unchanged.
+		ReadData *bool `json:"read_data"`
 	}
 	if !axumJSON(c, &body) {
 		return nil
@@ -864,7 +899,15 @@ func (s *Service) saveBrowserSite(c *httpx.Ctx) error {
 	if site == "" || len(site) > 253 || strings.ContainsAny(site, " /") || (body.Rule != "allow" && body.Rule != "deny") {
 		return apiError(http.StatusUnprocessableEntity, "invalid_site", "Give a host such as example.com and allow or deny.")
 	}
-	if err := s.writeBrowserSite(c.Context(), user, site, body.Rule); err != nil {
+	var readData *int64
+	if body.ReadData != nil || body.Rule == "deny" {
+		flag := int64(0)
+		if body.ReadData != nil && *body.ReadData && body.Rule == "allow" {
+			flag = 1
+		}
+		readData = &flag
+	}
+	if err := s.writeBrowserSite(c.Context(), user, site, body.Rule, readData); err != nil {
 		return unavailable(err)
 	}
 	return c.OK(map[string]any{"host": site, "rule": body.Rule})
@@ -883,11 +926,12 @@ func (s *Service) deleteBrowserSite(c *httpx.Ctx) error {
 	return c.NoContent()
 }
 
-// writeBrowserSite: one atomic upsert of the person's own row.
-func (s *Service) writeBrowserSite(ctx context.Context, user id.ID, host, rule string) error {
-	_, err := s.db.Pool().ExecContext(ctx, "INSERT INTO agent_browser_sites (user_id, host, rule, created_at) "+
-		"VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, host) DO UPDATE SET rule = excluded.rule, created_at = excluded.created_at",
-		user, host, rule, timestamp.Now())
+// writeBrowserSite: one atomic upsert of the person's own row; readData nil keeps the row's "read data" switch.
+func (s *Service) writeBrowserSite(ctx context.Context, user id.ID, host, rule string, readData *int64) error {
+	_, err := s.db.Pool().ExecContext(ctx, "INSERT INTO agent_browser_sites (user_id, host, rule, created_at, read_data) "+
+		"VALUES ($1, $2, $3, $4, COALESCE(CAST($5 AS BIGINT), 0)) ON CONFLICT (user_id, host) DO UPDATE SET rule = excluded.rule, "+
+		"created_at = excluded.created_at, read_data = COALESCE(CAST($5 AS BIGINT), agent_browser_sites.read_data)",
+		user, host, rule, timestamp.Now(), readData)
 	return err
 }
 

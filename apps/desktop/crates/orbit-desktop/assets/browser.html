@@ -39,6 +39,9 @@
   .agent-bar button:hover:not(:disabled) { background: #ffe4ef; }
   .agent-bar button.quiet { color: #fff; background: transparent; border: 1px solid #ffffffaa; }
   .agent-bar button.quiet:hover:not(:disabled) { background: #ffffff2e; }
+  /* browser_eval: all of the code, under the question, before the person says yes (0.1.20) */
+  .agent-code { display: none; height: 140px; margin: 0; padding: 8px 10px; overflow: auto; background: #18181b; color: #fafafa; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; user-select: text; border-bottom: 2px solid #e11d74; }
+  .agent-code.on { display: block; }
 </style>
 </head>
 <body>
@@ -56,6 +59,7 @@
   <button id="close" title="Hide (Esc, Ctrl+Shift+B): an agent goes on" aria-label="Hide the browser">&#x2715;</button>
 </div>
 <div class="agent-bar" role="status" aria-live="polite"><span class="text"></span><span class="buttons"></span></div>
+<pre class="agent-code" aria-label="The code"></pre>
 <script>
   const send = (message) => window.ipc.postMessage(JSON.stringify(message))
   const $ = (id) => document.getElementById(id)
@@ -133,7 +137,10 @@
   // The agent bar (src/agent_run.rs): a question with its buttons, or who uses the agent tab, the step, Take control
   // (Give back) and Stop. Only the person's clicks here answer: the pages cannot reach this toolbar.
   const bar = document.querySelector('.agent-bar')
+  const code = document.querySelector('.agent-code')
   const agentBar = (state) => {
+    code.classList.toggle('on', Boolean(state && state.code))
+    code.textContent = (state && state.code) || ''
     bar.classList.toggle('on', Boolean(state))
     if (!state) return
     const buttons = state.question
