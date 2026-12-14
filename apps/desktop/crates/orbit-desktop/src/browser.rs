@@ -105,6 +105,11 @@ pub fn layout(width: f64, height: f64, toolbar: f64, wide: bool) -> Layout {
     }
 }
 
+/// A window size the pages can take: not the 0 × 0 of a minimized window.
+pub fn placeable(width: f64, height: f64) -> bool {
+    width >= 1.0 && height >= 1.0
+}
+
 /// A button or field of the toolbar (`assets/browser.html`).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Toolbar {
@@ -321,6 +326,13 @@ mod tests {
         let wide = layout(1600.0, 900.0, TOOLBAR_HEIGHT, true);
         assert_eq!((wide.toolbar.x, wide.page.width), (0.0, 1600.0), "an app covers the window");
         assert_eq!(wide.orbit.width, 1600.0, "Orbit keeps its size behind it");
+    }
+
+    #[test]
+    fn a_minimized_window_moves_no_page() {
+        assert!(!placeable(0.0, 0.0), "Windows reports 0 × 0 for a minimized window");
+        assert!(!placeable(1200.0, 0.0));
+        assert!(placeable(480.0, 360.0));
     }
 
     #[test]
