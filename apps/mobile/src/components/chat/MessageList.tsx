@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { applyChatActions, applyChatEvents, chatQueryKeys } from '../../chat-cache'
 import { router } from 'expo-router'
-import { type ReactElement, useMemo, useRef, useState } from 'react'
+import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Platform, Pressable, Share, View } from 'react-native'
 
-import { authorName, decodeMentions, hasReaction, isImage, type MessageAction, messageActions, type MessageRow, type Person, quickReactions, type ThreadPages, toggleReaction, upsertThreadMessage } from '../../data/chat'
+import { authorName, decodeMentions, hasReaction, isImage, type MessageAction, messageActions, type MessageRow, type Person, quickReactions, type ThreadPages, quoteJump, toggleReaction, upsertThreadMessage } from '../../data/chat'
 import * as chat from '../../data/chat-api'
 import { dayLabel } from '../../data/format'
 import { markdownToText } from '../../data/markdown'
@@ -208,6 +208,14 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
     onSwipeReply: composer ? (message) => composer.reply(message) : undefined,
     onAddReaction: setPicking,
     onOpenThread: inThread ? undefined : (message) => router.push(`/chat/thread/${message.id}`),
+    // `MessageList` scrolls to a loaded message itself; this loads around one that is not (or opens its thread)
+    onOpenQuoted: (message) => {
+      const jump = quoteJump(message, inThread)
+      if (!jump) return
+      if (jump.threadRootId) router.push(`/chat/thread/${jump.threadRootId}?message=${jump.messageId}`)
+      else if (inThread) router.setParams({ message: jump.messageId })
+      else router.setParams({ message: jump.messageId, m: undefined })
+    },
     isBlocked,
   }
 
@@ -252,6 +260,7 @@ export function MessageList({
   onOlder,
   onNewer,
   start,
+  startId,
   end,
   fromTop = false,
 }: {
@@ -264,6 +273,8 @@ export function MessageList({
   onNewer?: () => void
   /** Above the oldest message: the conversation start or the thread root. */
   start?: ReactElement
+  /** The message that `start` shows (the thread root), so a jump to it scrolls to the top. */
+  startId?: string
   /** Under the newest message. */
   end?: ReactElement
   /** A short list sits at the top (a thread), not at the composer. */
@@ -271,6 +282,40 @@ export function MessageList({
 }) {
   const list = useRef<FlatList<ListRow>>(null)
   const highlightIndex = highlightedId ? rows.findIndex((row) => row.type === 'message' && row.message.id === highlightedId) : -1
+  // A new `highlightedId` while the list is open (a tapped quote, a pin): bring it into view. The one it opens with is
+  // `initialScrollIndex`.
+  const shown = useRef(highlightIndex > 0 ? highlightedId : undefined)
+  useEffect(() => {
+    if (!highlightedId || shown.current === highlightedId) return
+    if (highlightIndex >= 0) list.current?.scrollToIndex({ index: highlightIndex, viewPosition: 0.5, animated: true })
+    // the list is flipped: its end is the top, where `start` is
+    else if (highlightedId === startId) setTimeout(() => list.current?.scrollToEnd({ animated: true }), 50)
+    else return
+    shown.current = highlightedId
+  }, [highlightedId, highlightIndex, startId])
+  // A quoted message that is already loaded: scroll to it and mark it for a moment.
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const timer = setTimeout(() => setFlash(null), 2000)
+    return () => clearTimeout(timer)
+  }, [flash])
+  const shownHandlers: MessageHandlers = {
+    ...handlers,
+    onOpenQuoted: handlers.onOpenQuoted
+      ? (message) => {
+          const index = rows.findIndex((row) => row.type === 'message' && row.message.id === message.reply_to_id)
+          if (index >= 0) {
+            list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true })
+            setFlash(message.reply_to_id)
+            return
+          }
+          // not loaded here: the screen loads around it (or opens its thread); the thread root is `start`
+          handlers.onOpenQuoted?.(message)
+          if (message.reply_to_id === startId && start) list.current?.scrollToEnd({ animated: true })
+        }
+      : undefined,
+  }
   // The images the viewer swipes through: those of the loaded messages, oldest first (`rows` come newest first).
   const images = [...rows]
     .reverse()
@@ -285,6 +330,7 @@ export function MessageList({
         ref={list}
         inverted
         data={rows}
+        extraData={flash}
         keyExtractor={(row) => row.key}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
@@ -304,7 +350,7 @@ export function MessageList({
         renderItem={({ item }) => {
           if (item.type === 'day') return <DayChip label={dayLabel(item.at)} />
           if (item.type === 'pending') return <PendingRow pending={item.pending} text={handlers.text} />
-          return <MessageItem message={item.message} groupStart={item.groupStart} highlighted={item.message.id === highlightedId} handlers={handlers} />
+          return <MessageItem message={item.message} groupStart={item.groupStart} highlighted={item.message.id === highlightedId || item.message.id === flash} handlers={shownHandlers} />
         }}
       />
     </ImageGallery>

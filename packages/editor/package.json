@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ImageEditor": "./src/ImageEditor.tsx",
     "./*": "./src/*.ts"
   },
   "scripts": {

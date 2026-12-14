@@ -9,10 +9,13 @@ export function ComposerUploads({
   uploads,
   onRemove,
   onRetry,
+  onEdit,
 }: {
   uploads: Upload[]
   onRemove: (id: string) => void
   onRetry: (id: string) => void
+  /** Opens the image editor for an uploaded image. */
+  onEdit?: (id: string) => void
 }) {
   if (uploads.length === 0) return null
   const done = uploads.flatMap((upload) => (upload.attachment ? [upload.attachment] : []))
@@ -27,6 +30,14 @@ export function ComposerUploads({
           const upload = uploads.find((candidate) => candidate.attachment?.id === attachmentId)
           if (upload) onRemove(upload.id)
         }}
+        onEdit={
+          onEdit
+            ? (attachmentId) => {
+                const upload = uploads.find((candidate) => candidate.attachment?.id === attachmentId)
+                if (upload) onEdit(upload.id)
+              }
+            : undefined
+        }
       />
       {pending.map((upload) => (
         <div

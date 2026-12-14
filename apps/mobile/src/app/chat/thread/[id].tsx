@@ -44,8 +44,8 @@ function ThreadScreenContent() {
   const conversationId = root?.conversation_id ?? ''
   const conversation = conversations.data?.find((item) => item.id === conversationId)
   const replies = useMemo(() => thread.data?.pages.flatMap((page) => page.items) ?? [], [thread.data])
-  // the thread loads its newest replies: older pages come until the reply to show is there
-  const targetLoaded = !target || replies.some((reply) => reply.id === target)
+  // the thread loads its newest replies: older pages come until the reply to show is there (the root: all of them)
+  const targetLoaded = !target || (target === rootId ? !thread.hasPreviousPage : replies.some((reply) => reply.id === target))
   const seeking = !targetLoaded && thread.hasPreviousPage && !thread.isFetchPreviousPageError
   useEffect(() => {
     if (seeking && !thread.isFetchingPreviousPage) void thread.fetchPreviousPage()
@@ -119,6 +119,7 @@ function ThreadScreenContent() {
             rows={rows}
             handlers={handlers}
             highlightedId={target}
+            startId={rootId}
             fromTop
             loadingOlder={thread.isFetchingPreviousPage}
             onOlder={() => {
@@ -127,7 +128,7 @@ function ThreadScreenContent() {
             start={
               thread.hasPreviousPage ? undefined : (
                 <View className="pt-2">
-                  <MessageItem message={root} groupStart handlers={handlers} />
+                  <MessageItem message={root} groupStart highlighted={target === rootId} handlers={handlers} />
                   <View className="flex-row items-center gap-2 px-3 pt-3 pb-1">
                     <Text className="font-noto-medium text-[12px] text-muted-foreground">
                       {root.reply_count} {root.reply_count === 1 ? 'reply' : 'replies'}
