@@ -18,6 +18,8 @@ export interface SettingsNavItem {
   agent?: boolean
   /** Shown only while Suggest a change is on (Admin → General). */
   improvements?: boolean
+  /** Shown only to people who may suggest a change (My suggestions). */
+  suggestions?: boolean
   /** Shown only in Orbit Cloud (billing on). */
   cloud?: boolean
 }
@@ -26,6 +28,7 @@ export interface SettingsNavItem {
 export interface NavFlags {
   agent: boolean
   improvements: boolean
+  suggestions: boolean
   cloud: boolean
 }
 
@@ -65,6 +68,7 @@ export function allowedNav<T extends SettingsNavItem>(nav: readonly T[], permiss
       (!item.permission || permissions.includes(item.permission)) &&
       (!item.agent || !!flags.agent) &&
       (!item.improvements || !!flags.improvements) &&
+      (!item.suggestions || !!flags.suggestions) &&
       (!item.cloud || !!flags.cloud) &&
       (!guest || guestMayOpen(item.href)),
   )
@@ -76,6 +80,7 @@ export const ACCOUNT_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/sessions', label: 'Sessions', icon: 'shield' },
   { href: '/settings/github-account', label: 'GitHub', icon: 'link2' },
   { href: '/settings/blocked-people', label: 'Blocked people', icon: 'shieldCross' },
+  { href: '/settings/suggestions', label: 'My suggestions', icon: 'lampOn', suggestions: true },
   { href: '/settings/appearance', label: 'Appearance', icon: 'brush' },
   { href: '/settings/notifications', label: 'Notifications', icon: 'bell' },
 ]

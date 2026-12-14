@@ -60803,6 +60803,15 @@
             }
           },
           {
+            "name": "improvements",
+            "in": "query",
+            "description": "Also the `improvement_status` items (a status change of the user's own \"Suggest a change\" request).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -118004,6 +118013,27 @@
               "null"
             ],
             "description": "The mail thread of a `mail_received` notification (new mail in a mailbox the user reads);\n`actor_github_login` is then the sender's address."
+          },
+          "improvement_request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The \"Suggest a change\" request of an `improvement_status` notification."
+          },
+          "improvement_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request's current status, for an `improvement_status` notification."
+          },
+          "improvement_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request's current note (untrusted text), for an `improvement_status` notification."
           },
           "page_block_id": {
             "type": [

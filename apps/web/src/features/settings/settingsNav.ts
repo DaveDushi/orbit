@@ -3,7 +3,7 @@ import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category,
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
-import { useImprovementsEnabled } from '@/features/improvements/api'
+import { useCanSuggest, useImprovementsEnabled } from '@/features/improvements/api'
 import { guestMayOpen } from '@/app/shell/productNavigation'
 import { useAgentStatus } from '@/features/agent/api'
 import { useMailEnabled } from '@/features/mail/enabled'
@@ -22,6 +22,8 @@ export interface SettingsNavItem {
   cloud?: boolean
   /** Shown only while Suggest a change is on (Admin → General). */
   improvements?: boolean
+  /** Shown only to people who may suggest a change (My suggestions). */
+  suggestions?: boolean
   /** Hidden when the server says that it does not run the team agent (shown while that answer loads or fails). */
   agent?: boolean
   /** Shown only while Mail is on for the server. */
@@ -119,6 +121,7 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/profile/sessions', label: 'Sessions', icon: ShieldCheck },
           { to: '/profile/github', label: 'GitHub', icon: Link2 },
           { to: '/profile/blocked', label: 'Blocked people', icon: UserBlock },
+          { to: '/profile/suggestions', label: 'My suggestions', icon: LampCharge, suggestions: true },
         ],
       },
       {
@@ -235,6 +238,7 @@ export function useSettingsArea(name: SettingsAreaName, profileOnly = false): Se
   const guest = workspace?.role === 'guest'
   const cloud = useBillingEnabled()
   const improvements = useImprovementsEnabled()
+  const suggestions = useCanSuggest()
   const agentOff = useAgentStatus().data?.enabled === false
   const mail = useMailEnabled()
   const mailManager = workspace?.role === 'owner' || workspace?.role === 'admin'
@@ -242,7 +246,7 @@ export function useSettingsArea(name: SettingsAreaName, profileOnly = false): Se
   const sections = area.sections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.agent || !agentOff) && (!item.mail || mail) && (!item.mailManage || mailManager) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
+      items: section.items.filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.suggestions || suggestions) && (!item.agent || !agentOff) && (!item.mail || mail) && (!item.mailManage || mailManager) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
     }))
     .filter((section) => section.items.length > 0)
   return { ...area, sections }

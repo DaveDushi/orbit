@@ -1,5 +1,6 @@
 import { toast } from 'sonner'
 import { ApiProblem } from '@orbit/api/problem'
+import { InfoTip } from '@/components/common/InfoTip'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { Switch } from '@/components/ui/switch'
 import { SettingsRow } from '@/features/settings/components/SettingsParts'
@@ -10,13 +11,11 @@ export function ImprovementsCard() {
   const settings = useImprovementSettings()
   const save = useSaveImprovementSettings()
   return (
-    <SettingsCard title="Suggest a change" description="Change requests from the admins of this Orbit, for an agent on this server." flush>
+    <SettingsCard title="Suggest a change" description="Bug reports and ideas from the people of this Orbit, for an agent on this server." flush>
       <SettingsRow className="flex-nowrap">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[0.8125rem]">
+        <div className="flex min-w-0 flex-1 items-center gap-1 text-[0.8125rem]">
           <span className="font-medium text-foreground">Suggest a change</span>
-          <span className="text-xs text-muted-foreground">
-            On: instance admins find Suggest a change in their account menu, and the requests under Feedback &amp; fixes. An agent on this server reads them with <code className="font-mono">orbit improvements</code>. Members never see it.
-          </span>
+          <InfoTip text="On: everyone who is a member of a workspace finds Suggest a change and My suggestions in their account menu. A member's suggestion waits under Feedback & fixes until an instance admin approves it; only then does the agent on this server read it with orbit improvements. Authors get a notification at each status change." />
         </div>
         <Switch
           aria-label="Suggest a change"

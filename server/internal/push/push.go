@@ -94,6 +94,9 @@ const (
 	Github Kind = "github"
 	// Mail is new mail in the Inbox of a mailbox the user reads (Fork, mail.go).
 	Mail Kind = "mail"
+	// Improvements is a status change of the user's own "Suggest a change" request (Fork). It has no switch: it
+	// answers what the user asked for.
+	Improvements Kind = "improvements"
 )
 
 // sound is the sound an open tab plays: mention for what is addressed to the user.
@@ -673,8 +676,12 @@ func flag(on bool) int64 {
 func (s *Service) heldBack(ctx context.Context, userID id.ID, kind Kind) (string, error) {
 	var wanted int64
 	var presence string
+	wantedSQL := "COALESCE(prefs." + string(kind) + ", 1)"
+	if kind == Improvements {
+		wantedSQL = "1"
+	}
 	err := s.database.Pool().QueryRowContext(ctx,
-		"SELECT COALESCE(prefs."+string(kind)+", 1) AS wanted, COALESCE(status.presence, 'online') AS presence "+
+		"SELECT "+wantedSQL+" AS wanted, COALESCE(status.presence, 'online') AS presence "+
 			"FROM users LEFT JOIN notification_prefs AS prefs ON prefs.user_id = users.id "+
 			"LEFT JOIN user_status AS status ON status.user_id = users.id "+
 			"WHERE users.id = $1 AND users.suspended_at IS NULL", userID).Scan(&wanted, &presence)

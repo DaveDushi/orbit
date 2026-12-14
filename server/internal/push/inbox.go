@@ -25,6 +25,8 @@ type inboxRow struct {
 	githubPullNumber               *int64
 	githubActorLogin, githubReview *string
 	visible                        int64
+	// Fork: the status and note of an improvement_status item's request.
+	improvementStatus, improvementNote *string
 }
 
 // PushInbox notifies the recipients of the inbox notifications that were not pushed yet; it returns how many
@@ -37,7 +39,8 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 		"notifications.actor_user_id, user_avatars.updated_at AS avatar_updated_at, "+
 		"users.display_name AS actor, tasks.title AS task_title, pages.title AS page_title, "+
 		"notifications.github_repository, notifications.github_pull_number, notifications.actor_github_login, "+
-		"notifications.github_review_state, "+
+		"notifications.github_review_state, improvement_requests.status AS improvement_status, "+
+		"improvement_requests.status_note AS improvement_note, "+
 		"CASE WHEN (notifications.task_id IS NULL OR "+
 		access.UserSeesProjectSQL("tasks.project_id", "notifications.recipient_user_id")+") AND "+
 		githubNoticeVisibleSQL("notifications")+" THEN 1 ELSE 0 END AS visible "+
@@ -45,6 +48,7 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 		"LEFT JOIN user_avatars ON user_avatars.user_id = users.id "+
 		"LEFT JOIN tasks ON tasks.id = notifications.task_id "+
 		"LEFT JOIN pages ON pages.id = notifications.page_id "+
+		"LEFT JOIN improvement_requests ON improvement_requests.id = notifications.improvement_request_id "+
 		"WHERE notifications.pushed_at IS NULL ORDER BY notifications.id LIMIT 100")
 	if err != nil {
 		return 0, err
@@ -54,7 +58,7 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 		var r inboxRow
 		if err := rows.Scan(&r.id, &r.workspace, &r.recipient, &r.kind, &r.actorID, &r.avatarUpdatedAt, &r.actor,
 			&r.taskTitle, &r.pageTitle, &r.githubRepository, &r.githubPullNumber, &r.githubActorLogin,
-			&r.githubReview, &r.visible); err != nil {
+			&r.githubReview, &r.improvementStatus, &r.improvementNote, &r.visible); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -171,6 +175,15 @@ func inboxNotice(r inboxRow) (Kind, Notice, bool) {
 			number = *r.githubPullNumber
 		}
 		kind, body = Github, fmt.Sprintf("%s#%d", text(r.githubRepository), number)
+	case "improvement_status":
+		// "Your suggestion is live: Deployed on Monday." The note is the agent's or an admin's text.
+		status := improvementStatusWords(text(r.improvementStatus))
+		kind, title, body = Improvements, "Your suggestion is "+status, text(r.improvementNote)
+		if body == "" {
+			body = "Open My suggestions to see it."
+		}
+		return kind, Notice{Title: title, Body: body, URL: "/profile/suggestions", Tag: "inbox:" + r.id,
+			Sound: kind.sound()}, true
 	default:
 		return "", Notice{}, false
 	}
@@ -202,4 +215,23 @@ func (s *Service) RunInboxService(ctx context.Context) error {
 		case <-time.After(inboxInterval):
 		}
 	}
+}
+
+// improvementStatusWords is how a notice names a request's status.
+func improvementStatusWords(status string) string {
+	switch status {
+	case "pending_approval":
+		return "waiting for approval"
+	case "new":
+		return "approved"
+	case "building":
+		return "being built"
+	case "review":
+		return "in review"
+	case "live":
+		return "live"
+	case "declined":
+		return "declined"
+	}
+	return "updated"
 }

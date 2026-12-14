@@ -9,3 +9,21 @@ test('the context passes the server check: no space in the revision, a whole-num
   expect(odd.path).toBe('/ab')
   expect(odd.revision).toMatch(/^[\w.-]+$/)
 })
+
+test('admins see the requests that wait for approval first; authors may withdraw until the agent starts', async () => {
+  const { adminOrder, mayWithdraw } = await import('./improvements')
+  const request = (id: string, status: 'pending_approval' | 'new' | 'live') => ({ id, status }) as Parameters<typeof adminOrder>[0][number]
+  expect(adminOrder([request('a', 'live'), request('b', 'pending_approval'), request('c', 'new')]).map((item) => item.id)).toEqual(['b', 'a', 'c'])
+  expect((['pending_approval', 'new', 'building', 'review', 'live', 'declined'] as const).map((status) => mayWithdraw({ status }))).toEqual([true, true, false, false, false, false])
+})
+
+test('a status change notice names the status, shows the note and opens My suggestions', async () => {
+  const { notificationCopy, notificationTarget, notificationActor, notificationLine } = await import('./inbox')
+  const { appPathOf } = await import('./push')
+  const notice = { kind: 'improvement_status', improvement_status: 'review', improvement_note: 'Screenshots sent', actor_github_login: 'Orbit' } as Parameters<typeof notificationCopy>[0]
+  expect(notificationCopy(notice, undefined, 'Orbit')).toEqual({ title: 'Your suggestion is in review', body: 'Screenshots sent' })
+  expect(notificationTarget(notice)).toBe('/settings/suggestions')
+  expect(notificationActor(notice, [])).toEqual({ name: 'Orbit' })
+  expect(notificationLine(notice, 'Screenshots sent', 'Orbit')).toBe('Screenshots sent')
+  expect(appPathOf('/profile/suggestions')).toBe('/settings/suggestions')
+})

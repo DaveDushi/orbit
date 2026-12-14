@@ -15,6 +15,7 @@ export function notificationTarget(notification: NotificationRecord): string | n
     return `/chat/${notification.chat_conversation_id}${message}`
   }
   if (notification.kind === 'chat_reported') return '/settings/reports'
+  if (notification.kind === 'improvement_status') return '/settings/suggestions'
   if (notification.page_id) return `/docs/${notification.page_id}`
   return notification.task_id ? `/tasks/${notification.task_id}` : null
 }
@@ -22,7 +23,7 @@ export function notificationTarget(notification: NotificationRecord): string | n
 /** The second line of a notice (the web's `notificationLine`): the actor and the body, except for GitHub notices
  *  (their title names who acted). */
 export function notificationLine(notification: NotificationRecord, body: string, actorName: string | undefined): string {
-  if (!actorName || notification.kind.startsWith('github_')) return body
+  if (!actorName || notification.kind.startsWith('github_') || notification.kind === 'improvement_status') return body
   return `${actorName} · ${body}`
 }
 
@@ -35,6 +36,8 @@ export function notificationActor(
   notification: NotificationRecord,
   people: readonly { id: string; name: string }[],
 ): { id?: string; name: string } | undefined {
+  // the agent that builds suggestions has no Orbit user: "Orbit"
+  if (notification.kind === 'improvement_status' && notification.actor_github_login) return { name: notification.actor_github_login }
   if (notification.actor_github_login) return { name: `${notification.actor_github_login} (GitHub)` }
   return people.find((person) => person.id === notification.actor_user_id)
 }
@@ -76,7 +79,30 @@ export function notificationCopy(notification: NotificationRecord, pageTitle: st
       return { title: `${actor} commented on a task you follow`, body: 'Open the task to read the comment.' }
     case 'task_status_changed':
       return { title: `${actor} changed the status of a task you follow`, body: 'Open the task to see its status.' }
+    case 'improvement_status':
+      // the note is untrusted text, shown as plain text
+      return { title: `Your suggestion is ${improvementStatusWords(notification.improvement_status)}`, body: notification.improvement_note || 'Open My suggestions to see it.' }
     default:
       return { title: 'You were assigned a task', body: 'A task was assigned to you.' }
+  }
+}
+
+/** How a notice names a suggestion's status ("Your suggestion is live"), as on the web. */
+export function improvementStatusWords(status: string | null | undefined): string {
+  switch (status) {
+    case 'pending_approval':
+      return 'waiting for approval'
+    case 'new':
+      return 'approved'
+    case 'building':
+      return 'being built'
+    case 'review':
+      return 'in review'
+    case 'live':
+      return 'live'
+    case 'declined':
+      return 'declined'
+    default:
+      return 'updated'
   }
 }

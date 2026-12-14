@@ -22,9 +22,11 @@ export function useNotificationRows(notifications: NotificationRecord[]) {
   return {
     /** A member, or an author who is not one (as `notificationActor`). */
     actor: (notification: NotificationRecord): { id?: string; name: string } | undefined =>
-      notification.actor_github_login
-        ? { name: externalActorName(notification.actor_github_login) }
-        : memberById.get(notification.actor_user_id ?? ''),
+      notification.kind === 'improvement_status' && notification.actor_github_login
+        ? { name: notification.actor_github_login }
+        : notification.actor_github_login
+          ? { name: externalActorName(notification.actor_github_login) }
+          : memberById.get(notification.actor_user_id ?? ''),
     pageTitle: (notification: NotificationRecord) => (notification.page_id ? titleById.get(notification.page_id) : undefined),
     markRead: (notification: NotificationRecord) => {
       if (!notification.read_at) markRead.mutate(notification.id)
@@ -41,7 +43,7 @@ export function useNotificationRows(notifications: NotificationRecord[]) {
       }
       const target = notificationTarget(notification)
       if (!target) return
-      if (notification.page_id || notification.chat_conversation_id || notification.kind === 'chat_reported') {
+      if (notification.page_id || notification.chat_conversation_id || notification.kind === 'chat_reported' || notification.kind === 'improvement_status') {
         navigate(target)
         return
       }

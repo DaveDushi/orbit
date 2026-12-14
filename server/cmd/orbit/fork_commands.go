@@ -8,12 +8,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/improvements"
 	"github.com/coollabsio/orbit/server/internal/pages"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/files"
+	"github.com/coollabsio/orbit/server/internal/platform/objectstorage"
 )
 
 // forkCommand runs a fork command on the database with its own arguments and returns what to print.
@@ -28,7 +31,7 @@ type forkSpec struct {
 
 // forkCommands are the fork commands by name; other areas add theirs in an init().
 var forkCommands = map[string]forkSpec{
-	"improvements": {run: improvements.RunCommand},
+	"improvements": {run: runImprovementsCommand},
 	"pages":        {run: runPagesCommand, exclusive: true},
 }
 
@@ -85,9 +88,10 @@ func runForkOnDatabase(c *cli, command forkSpec, args []string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	// A shared command runs next to a serving Orbit, also on SQLite, so it never migrates.
+	// A shared command runs next to a serving Orbit, also on SQLite (without its ownership lock), so it never
+	// migrates.
 	dbConfig := db.ForData(cfg.Data)
-	dbConfig.Access = db.Shared
+	dbConfig.Access = db.Beside
 	if command.exclusive {
 		dbConfig.Access = db.Exclusive
 	}
@@ -112,6 +116,32 @@ func runForkOnDatabase(c *cli, command forkSpec, args []string) (string, error) 
 	}
 	output, err := command.run(ctx, database, args)
 	return strings.TrimRight(output, "\n"), err
+}
+
+// runImprovementsCommand is `orbit improvements …`; `screenshot` reads the file store (this server's disk or the
+// installation's S3 bucket of Admin → Storage).
+func runImprovementsCommand(ctx context.Context, database *db.Database, args []string) (string, error) {
+	return improvements.RunCommand(ctx, database, args, func(ctx context.Context) (improvements.BlobOpener, error) {
+		global, err := parseArgs(globalArgs(os.Args[1:]))
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := effectiveConfig(global)
+		if err != nil {
+			return nil, err
+		}
+		storage, err := objectstorage.LoadStorage(ctx, database, &cfg.Instance, cfg.AppKey)
+		if err != nil {
+			return nil, err
+		}
+		return blobOpener{files.NewTieredBlobStore(files.NewLocalBlobStore(cfg.Data.Attachments), storage, nil)}, nil
+	})
+}
+
+type blobOpener struct{ store files.BlobStore }
+
+func (b blobOpener) OpenBlob(ctx context.Context, storageKey string) (io.ReadCloser, error) {
+	return b.store.Open(ctx, storageKey)
 }
 
 // runPagesCommand is `orbit pages repair-markdown [--dry-run]`: turns the GFM tables and Markdown links that the

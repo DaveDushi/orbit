@@ -208,7 +208,8 @@ type NotificationRecord struct {
 	// task_assigned, comment_mentioned, description_mentioned, page_comment_mentioned, page_mentioned,
 	// chat_mentioned, import_finished, chat_reported, github_review_requested, github_review, github_merged;
 	// fork: task_commented, task_status_changed, chat_message (a direct message or a reply in a followed thread),
-	// mail_received (new mail in a mailbox the user reads).
+	// mail_received (new mail in a mailbox the user reads), improvement_status (a status change of the user's own
+	// "Suggest a change" request).
 	Kind               string  `json:"kind"`
 	TaskID             *id.ID  `json:"task_id"`
 	CommentID          *id.ID  `json:"comment_id"`
@@ -237,6 +238,11 @@ type NotificationRecord struct {
 	CreatedAt          timestamp.Millis  `json:"created_at"`
 	// Fork: the voice note of a chat item's message; nil when it has none.
 	ChatVoice *ChatVoiceSummary `json:"chat_voice"`
+	// Fork: the "Suggest a change" request of an improvement_status item, with its current status and note (the
+	// note is untrusted text: show it as plain text).
+	ImprovementRequestID *id.ID  `json:"improvement_request_id"`
+	ImprovementStatus    *string `json:"improvement_status"`
+	ImprovementNote      *string `json:"improvement_note"`
 }
 
 // ChatVoiceSummary is a voice note as a notice shows it: "🎤 Voice note (0:42)" and the start of its transcript.

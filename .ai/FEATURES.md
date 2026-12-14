@@ -1052,14 +1052,17 @@ turns its routes, navigation and shortcuts off.
   `docs/operations.md` → Workspace export. The iPhone has Settings → Export too.
 - Settings → Import (web `ImportPage`, iPhone `settings/import.tsx`) lists the in-app importers: only Notion (Docs →
   Import) today. The wellrox-cloud Drive import is an operator CLI (`orbit drive import-wellrox-cloud`).
-- Admin → General → Suggest a change (off by default; `docs/improvements.md`): installation admins send change
-  requests from the account menu (dialog, at most 4,000 characters, with page path, window size and build revision)
-  and follow them on Admin → Feedback & fixes (`/admin/feedback`, `features/improvements/`), where a `new` one can be
-  withdrawn. Routes `/api/v1/admin/improvements*` (`apps/server/src/improvements.rs`, not in the OpenAPI contract;
-  client `packages/api/src/improvements.ts`): admins only, agent sessions and tokens refused, sending answers 404
-  `improvements_disabled` while off. An agent on the host reads and updates them with `orbit improvements list|update`
-  (statuses `new`, `building`, `review`, `live`, `declined`). The text is untrusted and shown as plain text only. The
-  iPhone has the page (Admin → Feedback & fixes) and Suggest a change in the account menu.
+- Admin → General → Suggest a change (off by default; `docs/improvements.md`): installation admins and members of a
+  workspace send a bug or an idea from the account menu (dialog: category, at most 4,000 characters, optional
+  PNG/JPEG/WebP screenshot up to 5 MB, page path, window size, build revision, workspace). A member's request is
+  `pending_approval` until an installation admin approves (`new`) or declines it on Admin → Feedback & fixes
+  (`/admin/feedback`); authors follow theirs on My suggestions (`/profile/suggestions`) and get an inbox item and a
+  push (kind `improvement_status`, opt-in list flag `improvements=true`) at each status/note/link change. Routes
+  `/api/v1/improvements*` (senders) and `/api/v1/admin/improvements*` (admins) in `server/internal/improvements`
+  (not in the OpenAPI contract; client `packages/api/src/improvements.ts`). An agent on the host reads approved
+  requests with `orbit improvements list|update|screenshot` (works next to a serving Orbit: `db.Beside`). The text and
+  note are untrusted and shown as plain text only. The iPhone has Suggest a change, My suggestions and Feedback &
+  fixes with Approve/Decline.
 
 ## Drive
 

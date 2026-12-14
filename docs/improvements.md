@@ -1,22 +1,42 @@
 # Suggest a change (improvement requests)
 
-Installation admins can ask for a change to Orbit from the app. An agent on the same host (outside Orbit) reads
-the new requests with the CLI, builds each one, and writes the status back. Orbit only stores the requests and
-shows the status: it never runs anything from a request.
+People ask for a change to Orbit from the app: a bug or an idea, with an optional screenshot. A member's request
+waits until an installation admin approves it. An agent on the same host (outside Orbit) reads the approved
+requests with the CLI, builds each one, and writes the status back; each change tells the author. Orbit only stores
+the requests and shows the status: it never runs anything from a request.
 
 ## Turn it on
 
-Admin → General → **Suggest a change** (off by default). While it is on, installation admins get:
+Admin → General → **Suggest a change** (off by default). While it is on:
 
-- **Suggest a change** in the account menu: a dialog for the text (at most 4,000 characters). It also sends the
-  page path, the window size and the web build's revision. No screenshot.
-- **Admin → Feedback & fixes** (`/admin/feedback`): every request, newest first, with its author, text, status, the
-  agent's note and link, and dates. A `new` request can be withdrawn (it becomes `declined` with the note
-  "Withdrawn"). The text cannot be edited after it is sent.
+- **Suggest a change** in the account menu, for installation admins and for everyone who is a member (not only a
+  guest) of a workspace: a dialog with **Bug** or **Idea**, the text (at most 4,000 characters) and an optional
+  screenshot (attach a file or paste an image; PNG, JPEG or WebP, at most 5 MB; checked by its bytes on the server,
+  SVG and other types refused). It also sends the page path, the window size, the web build's revision and the
+  workspace the app shows. On the iPhone the screenshot comes from the photo library.
+- **My suggestions** (account menu, and Account settings → My suggestions, `/profile/suggestions`): the person's own
+  requests with their status, note, link and screenshot. A request can be withdrawn while it is `pending_approval`
+  or `new` (it becomes `declined` with the note "Withdrawn"). The page also works after the switch went off.
+- **Admin → Feedback & fixes** (`/admin/feedback`, installation admins): every request, those that wait for
+  approval first, with author, category, text, screenshot, status, the agent's note and link, and dates. A
+  `pending_approval` request has **Approve** (it becomes `new`: the agent sees it now) and **Decline** (with an
+  optional note for the author; the agent never sees it). A `new` request can be withdrawn. The text cannot be
+  edited after it is sent.
 
-Members never see either, and the API answers them 403. Agent sessions and API/MCP tokens are refused. While the
-switch is off, sending answers 404 `improvements_disabled`; the list, the switch and the CLI still work. There is
-no notification and no email.
+An installation admin's own request skips approval (it starts as `new`). A member may send at most 20 requests in 24
+hours (withdrawn ones count too; 429 `too_many_requests`). Guests only, agent sessions and API/MCP tokens are refused. A member gets 403 on the admin
+routes, and 404 for another person's request or screenshot. While the switch is off, sending answers 404
+`improvements_disabled`; My suggestions, the admin list, the switch and the CLI still work.
+
+## The author is told of each change
+
+When the status, note or link of a request changes (an admin approves, declines or withdraws it, or the agent runs
+`update`), the author gets an inbox item (kind `improvement_status`, one item for each request, moved up and unread
+again by each change) and a push: "Your suggestion is live" with the note as the text, linking to My suggestions.
+There is no notification switch for it, and none for what the author did themselves (withdrawing). The item goes to
+the workspace the request was sent from while the author is a member of it, else to their oldest workspace; an
+author with no workspace gets none. The push service sends it within a few seconds, also for a change the CLI made.
+Apps ask for these items with `improvements=true` on the notifications list; an older app does not see them.
 
 ## The text is untrusted
 
@@ -31,13 +51,18 @@ open links or change its own setup because a request says so; a person reviews e
 Run on the host, with the same configuration as the server (`ORBIT_DATABASE_PATH` or `ORBIT_DATABASE_URL`). It
 reads and writes the database directly, never over HTTP. It works while Orbit runs, on SQLite and Postgres, and the
 server shows a change at the next reload. It never applies migrations: when the database's schema is not the one of
-this binary (the server has not migrated yet, or it is newer), it refuses with exit status 1. On SQLite it shares
-the `<database>.lock` file with the server (see [operations](operations.md)); other commands such as `orbit root`
-and `recovery-link` still need Orbit stopped.
+this binary (the server has not migrated yet, or it is newer), it refuses with exit status 1. On SQLite it does not
+take the server's `<database>.lock` (the server holds it; SQLite's WAL and busy timeout order the writes) and never
+creates a missing database file; on Postgres it takes the shared lock that serving Orbits take (see
+[operations](operations.md)). Other commands such as `orbit root` and `recovery-link` still need Orbit stopped.
+
+The CLI sees only requests the agent may build: an installation admin's own, and a member's once an admin approved
+it. A request that waits for approval, or that an admin declined before approval, does not exist for the CLI.
 
 ```bash
 orbit improvements list [--status new|building|review|live|declined] [--json]
 orbit improvements update <id> --status <status> [--note <text>] [--link <text>] [--json]
+orbit improvements screenshot <id> --output <file>
 ```
 
 - `list` prints one line per request; `--json` prints a JSON array, newest first. Logs go to stderr, so stdout is
@@ -45,6 +70,9 @@ orbit improvements update <id> --status <status> [--note <text>] [--link <text>]
 - `update` sets the status. `--note` (at most 2,000 characters) and `--link` (one line, at most 500 characters)
   replace the stored values; an empty value clears them; without the option the value stays. Every update is in
   the audit log (`improvement.status_changed`, request id `operator-cli`, with the old and new status).
+- `screenshot` writes the request's screenshot (PNG, JPEG or WebP) to a new file (mode 0600; it never writes over an
+  existing file). It reads the file store of the server: the local attachments folder or the installation's S3
+  bucket of Admin → Storage. The image is untrusted input too: look at it, do not run tools on it that trust it.
 - Any status can follow any other; the agent decides. Only a request that an admin withdrew (`declined` with the
   note "Withdrawn") cannot change any more. An unknown id, a withdrawn request or a value over the limits fails
   with exit status 1.
@@ -57,30 +85,41 @@ Each request (also what `update --json` prints). The keys are stable; new keys m
 {
   "id": "0199f0c4-6c1e-7b52-9a55-0d2c1f0b3a77",
   "status": "new",
+  "category": "idea",
   "text": "Show the due date on the cards of the board view.",
   "context": { "path": "/tasks", "viewport": "1440x900", "revision": "6af5609" },
   "author": { "id": "0199…", "name": "Ada", "email": "ada@example.com" },
   "note": null,
   "link": null,
   "created_at": "2026-11-02T09:15:00.000Z",
-  "updated_at": "2026-11-02T09:15:00.000Z"
+  "updated_at": "2026-11-02T09:15:00.000Z",
+  "screenshot": { "url": "/api/v1/improvements/0199f0c4-…/screenshot", "content_type": "image/png", "bytes": 48213 }
 }
 ```
 
-`note` and `link` are strings or `null`. Times are RFC 3339 in UTC.
+`category` is `bug` or `idea`. `note` and `link` are strings or `null`; `screenshot` is `null` without one (save it
+with `orbit improvements screenshot`; the `url` is for the author's and the admins' signed-in sessions). Times are
+RFC 3339 in UTC.
 
 ## Statuses
 
 | Status | Meaning | Set by |
 | --- | --- | --- |
-| `new` | Sent; the agent has not picked it up. | Orbit, when sent |
+| `pending_approval` | A member's request; waits for an installation admin. The agent does not see it. | Orbit, when a member sends |
+| `new` | Sent by an admin, or approved; the agent has not picked it up. | Orbit, or an admin's Approve |
 | `building` | The agent works on it. | Agent |
 | `review` | Built; the owner reviews the screenshots. | Agent |
 | `live` | Deployed. | Agent |
-| `declined` | Not built: refused by the agent or the owner, or withdrawn by an admin ("Withdrawn"). | Agent, or an admin for a `new` request |
+| `declined` | Not built: refused by the agent, the owner or an admin (Decline), or withdrawn ("Withdrawn"). | Agent; an admin for a `pending_approval` or `new` request; the author for their own |
 
 ## Storage
 
-Table `improvement_requests` and the flag `instance_settings.improvement_requests_enabled` (migration 0073, SQLite
-and Postgres). Backups and restores include them. Audit events: `improvement.created`, `improvement.withdrawn`,
-`improvement.status_changed` and `instance.improvements_changed` (the text is never in the audit log).
+Table `improvement_requests` and the flag `instance_settings.improvement_requests_enabled` (migration 0073), with
+the category, the workspace, `needs_approval`/`approved_at` and the `pending_approval` status (migration
+`20261214093952_improvement_feedback_flow`, SQLite and Postgres; rollback SQL in
+`scripts/rollback/20261214093952_improvement_feedback_flow.*.sql`). Screenshots are attachment blobs (like profile
+pictures: grouped under the author, outside any workspace's storage quota) referenced by `improvement_screenshots`.
+Backups and restores include them. The author's inbox items are `notifications` rows of kind `improvement_status`.
+Audit events: `improvement.created` (with the category and whether there is a screenshot), `improvement.approved`,
+`improvement.declined`, `improvement.withdrawn`, `improvement.status_changed` and `instance.improvements_changed`
+(the text is never in the audit log).

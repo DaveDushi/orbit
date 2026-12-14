@@ -4877,6 +4877,19 @@ export type NotificationRecord = {
      */
     mail_thread_id?: string | null;
     /**
+     * The "Suggest a change" request of an `improvement_status` notification (a status change of the user's own
+     * request).
+     */
+    improvement_request_id?: string | null;
+    /**
+     * The request's current status, for an `improvement_status` notification.
+     */
+    improvement_status?: string | null;
+    /**
+     * The request's current note (untrusted text: show it as plain text), for an `improvement_status` notification.
+     */
+    improvement_note?: string | null;
+    /**
      * The block with the mention of a `page_mentioned` notification (a deep link anchor).
      */
     page_block_id?: string | null;
@@ -40123,6 +40136,10 @@ export type ListNotificationsData = {
          * Also the `mail_received` items (new mail in a mailbox the user reads).
          */
         mail?: boolean;
+        /**
+         * Also the `improvement_status` items (a status change of the user's own "Suggest a change" request).
+         */
+        improvements?: boolean;
         cursor?: string;
         limit?: number;
     };
