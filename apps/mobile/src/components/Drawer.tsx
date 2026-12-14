@@ -8,6 +8,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { useIsGuest, useOrbit } from '../orbit-context'
 import { useChatBadge, useProjects, useUnreadNotifications } from '../queries'
 import { useGithubSettings } from '../hooks/github'
+import { useMailBadge, useMailEnabled } from '../hooks/mail'
 import { splitAlpha } from '../data/color'
 import { customSidebarTheme } from '../data/custom-theme'
 import { alpha, cssColors, mix, useAppCustomTheme, useButtonStyle, useLayout, useOpenSection, useTheme } from '../theme'
@@ -58,7 +59,7 @@ export function MenuButton() {
 }
 
 /** The tab roots: on a pushed screen the same edge swipe is iOS's back gesture. */
-const SWIPE_ROOTS = new Set(['/', '/tasks', '/docs', '/chat', '/drive', '/settings', '/activity', '/search'])
+const SWIPE_ROOTS = new Set(['/', '/tasks', '/docs', '/chat', '/mail', '/drive', '/settings', '/activity', '/search'])
 /** A swipe opens the drawer only when it starts this close to the left edge. */
 const EDGE = 24
 
@@ -216,6 +217,8 @@ function DrawerPanel({ mounted, width, onClose }: { mounted: boolean; width: num
   const pathname = usePathname()
   const { view, project } = useGlobalSearchParams<{ view?: string; project?: string }>()
   const chatBadge = useChatBadge()
+  const mailOn = useMailEnabled() && !isGuestRole(workspace.role)
+  const mailBadge = useMailBadge(mailOn)
   // a guest has Chat and its account settings only: no Activity, Search, tasks or workspace settings
   const guest = isGuestRole(workspace.role)
   const inboxUnread = (useUnreadNotifications(!guest).data?.length ?? 0) > 0
@@ -341,6 +344,7 @@ function DrawerPanel({ mounted, width, onClose }: { mounted: boolean; width: num
               {newUi ? null : <SubRow label="Trash" a11yLabel="Task trash" onPress={() => go('/tasks/trash')} />}
               <NavRow link={{ label: 'Docs', icon: 'docs', href: '/docs', active: pathname.startsWith('/docs') }} onPress={() => go('/docs')} />
               <NavRow link={{ label: 'Chat', icon: 'chat', href: '/chat', active: pathname.startsWith('/chat'), badge: chatBadge.count, dot: chatBadge.unread }} onPress={() => go('/chat')} />
+              {mailOn ? <NavRow link={{ label: 'Mail', icon: 'mail', href: '/mail', active: pathname.startsWith('/mail'), badge: mailBadge }} onPress={() => go('/mail')} /> : null}
               <NavRow link={{ label: 'Drive', icon: 'folder', href: '/drive', active: pathname.startsWith('/drive') }} onPress={() => go('/drive')} />
               {apps.map((app) => (
                 <NavRow key={app.slug} link={{ label: app.name, icon: appIconName(app.icon), href: app.url, active: false }} onPress={() => void openApp(app)} />

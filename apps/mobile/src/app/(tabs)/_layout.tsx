@@ -44,6 +44,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="tasks" />
         <Tabs.Screen name="docs" />
         <Tabs.Screen name="chat" />
+        <Tabs.Screen name="mail" />
         <Tabs.Screen name="drive" />
         <Tabs.Screen name="settings" />
         {/* reached from the bell of every tab header, like the web's Activity: no dock item */}

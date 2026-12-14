@@ -14,6 +14,7 @@ const ICONS = {
   docs: 'DocumentText',
   chat: 'Message',
   mail: 'Sms',
+  camera: 'Camera',
   inbox: 'Notification',
   directInbox: 'DirectInbox',
   settings: 'Setting2',

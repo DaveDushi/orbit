@@ -1,3 +1,5 @@
+import type { MailFolder } from '@orbit/api/generated/types.gen'
+
 /**
  * Every TanStack Query key of the app. The resource comes first and the workspace second, so a prefix such as
  * `['task', workspaceId]` reaches every task detail of one workspace.
@@ -43,6 +45,44 @@ export const keys = {
   teamspaces: (workspaceId: string) => ['teamspaces', workspaceId] as const,
   /** A docs database: its properties, views and rows. */
   database: (workspaceId: string, databaseId: string) => ['database', workspaceId, databaseId] as const,
+}
+
+/**
+ * Which threads a mail list shows (the web's `ThreadFilter`). Without `folder`: the inbox, or with `labelId` or
+ * `starred` the inbox and the archive, or with `sent` every folder but the trash. Without `mailboxId`: every mailbox.
+ */
+export interface ThreadFilter {
+  mailboxId?: string
+  folder?: MailFolder
+  labelId?: string
+  starred?: boolean
+  sent?: boolean
+  unread?: boolean
+}
+
+/**
+ * The mail keys, as the web's: outside `workspaceDataKeys`, since mail has its own live topic (`mail`), so a task or
+ * page change does not read the mail again.
+ */
+export const mailKeys = {
+  all: (workspaceId: string) => ['mail', workspaceId] as const,
+  me: (workspaceId: string) => ['mail', workspaceId, 'me'] as const,
+  counts: (workspaceId: string) => ['mail', workspaceId, 'counts'] as const,
+  /** Prefix of every thread list: the folder and label lists and the searches. */
+  lists: (workspaceId: string) => ['mail', workspaceId, 'list'] as const,
+  threads: (workspaceId: string, filter: ThreadFilter) => ['mail', workspaceId, 'list', 'threads', filter] as const,
+  search: (workspaceId: string, query: string) => ['mail', workspaceId, 'list', 'search', query] as const,
+  threadDetails: (workspaceId: string) => ['mail', workspaceId, 'thread'] as const,
+  thread: (workspaceId: string, threadId: string) => ['mail', workspaceId, 'thread', threadId] as const,
+  drafts: (workspaceId: string) => ['mail', workspaceId, 'drafts'] as const,
+  draft: (workspaceId: string, draftId: string) => ['mail', workspaceId, 'draft', draftId] as const,
+  outbound: (workspaceId: string, view: 'scheduled' | 'outbox') => ['mail', workspaceId, 'outbound', view] as const,
+  outboundAll: (workspaceId: string) => ['mail', workspaceId, 'outbound'] as const,
+  fromAddresses: (workspaceId: string, threadId?: string) => ['mail', workspaceId, 'from-addresses', threadId ?? null] as const,
+  contacts: (workspaceId: string, query: string) => ['mail', workspaceId, 'contacts', query] as const,
+  sendPolicy: (workspaceId: string) => ['mail', workspaceId, 'send-policy'] as const,
+  /** Outside `all`: a resync must not fetch a new document for a message on screen. */
+  view: (workspaceId: string, messageId: string, loadImages: boolean) => ['mail-view', workspaceId, messageId, loadImages ? 'images' : 'blocked'] as const,
 }
 
 export type QueryKey = readonly string[]

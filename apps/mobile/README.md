@@ -2,16 +2,17 @@
 
 The iOS and Android app for Orbit, in `apps/mobile` of the Orbit monorepo. Built with Expo and React Native.
 
-The app signs in to an Orbit server and works in one workspace at a time. It follows the web app's phone layout: the same bottom dock (Home, Tasks, Docs, Chat, Mail as "coming soon", Settings) and the ☰ drawer (workspace switcher, Activity, the task views, Settings).
+The app signs in to an Orbit server and works in one workspace at a time. It follows the web app's phone layout: the same bottom dock (Home, Tasks, Docs, Chat, Mail, Settings; Drive takes Mail's place when the server has mail off) and the ☰ drawer (workspace switcher, Activity, the task views, Settings).
 
 - Home: greeting, Due this week, Unread in Inbox, Recently updated docs.
 - Tasks: project picker, filter, search, status groups; task detail with every property (status, priority, assignees, labels, due date, parent, source), relations, sub-issues, activity and comments with attachments; New task dialog.
 - Docs: teamspaces, private pages and favorites; create, rename, icon, cover, comment, trash and restore. The page body is BlockNote in a DOM component (a web view) that co-edits the page live with the web, with a formatting bar above the keyboard.
 - Chat: channels and DMs, new channel/DM, browse, unreads, threads, search, members, pins, files, reactions, emoji, attachments and message actions.
+- Mail (when the server has mail on; the web's mail page at phone size): all mailboxes or one (personal or shared), the folders, labels, search with operators, Unread, paging and pull to refresh; swipe right for read or unread, left to archive, long press for every action. A thread shows its messages with the safety banners (failed DMARC, lookalike name with "Add as my address" or "Hide for this sender"), remote images blocked until "Load images", delivery status and files (Quick Look). Compose, reply, reply all and forward edit plain text with the From address's styled signature below it (`<div class="orbit-signature">`, as the web composer); drafts save themselves, files come from Photos, the camera or Files, and Send has the undo bar and Send later. The live `mail` topic keeps it current, and a mail push opens its thread.
 - Activity (from the drawer): notifications with All, Unread and Mentions.
 - Settings: workspace General and Members, the account pages (Profile, Notifications, Security, Sessions), and Admin for instance admins.
 - Ask Donna: an "Ask Donna…" bar above the dock on every tab but Chat opens a sheet with the person's DM with the agent. Each message carries the page context (the area, and the open task or Docs page). Same rule as the web's Ask bar: not for guests, and only while the person's ChatGPT is connected (`src/data/ask-donna.ts`).
-- Push notifications (iPhone): after sign-in the app asks for permission and registers its APNs device token (`POST /api/v1/push/devices`); sign-out removes it first. The server pushes through APNs itself (`apps/server/src/push/apns.rs`, settings in `docs/operations.md`). A tap opens the conversation, the thread or Activity (`src/push.ts`, `src/data/push.ts`). The icon badge is the unread count: each push carries it, the server sends it alone after a read, and the app sets it itself when it opens and when its counts change.
+- Push notifications (iPhone): after sign-in the app asks for permission and registers its APNs device token (`POST /api/v1/push/devices`); sign-out removes it first. The server pushes through APNs itself (`apps/server/src/push/apns.rs`, settings in `docs/operations.md`). A tap opens the conversation, the thread, the mail thread or Activity (`src/push.ts`, `src/data/push.ts`). The icon badge is the unread count: each push carries it, the server sends it alone after a read, and the app sets it itself when it opens and when its counts change.
 
 Every action runs in the app; nothing opens the web.
 
