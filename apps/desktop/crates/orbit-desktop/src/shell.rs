@@ -51,7 +51,8 @@ enum UserEvent {
     NotificationClicked(Click),
     /// A second start of the app (see `instance.rs`).
     Show,
-    Downloaded { url: String, path: Option<PathBuf>, ok: bool },
+    /// `tab`: the panel tab that downloaded (the main window's downloads have none).
+    Downloaded { url: String, path: Option<PathBuf>, ok: bool, tab: Option<u32> },
     /// The status, text, error or end of a local dictation (`speech.rs`), as JSON for the page.
     #[cfg_attr(not(windows), allow(dead_code))]
     Speech(String),
@@ -196,7 +197,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
         let proxy = proxy.clone();
         Rc::new(move |event| {
             let _ = proxy.send_event(match event {
-                panel::Event::Downloaded { url, path, ok } => UserEvent::Downloaded { url, path, ok },
+                panel::Event::Downloaded { url, path, ok, tab } => UserEvent::Downloaded { url, path, ok, tab: Some(tab) },
                 event => UserEvent::Browser(event),
             });
         })
@@ -420,6 +421,12 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                 }
                 panel::Event::NewTab(url) => show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url),
                 panel::Event::Outside(url) => open_outside(&url),
+                panel::Event::AgentPopup(url) => {
+                    if let Some(panel) = browser_panel.as_mut() {
+                        runner.popup(&url, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                        place(&window, &webview, browser_panel.as_ref());
+                    }
+                }
                 panel::Event::SignIn(tab, url) => {
                     let script = format!(
                         "window.__orbitDesktop && window.__orbitDesktop.signIn && window.__orbitDesktop.signIn({tab}, {})",
@@ -452,7 +459,11 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                 Click::Reveal(path) => reveal(&path),
                 Click::Update => action = Some(Action::Update),
             },
-            Event::UserEvent(UserEvent::Downloaded { url, path, ok }) => {
+            Event::UserEvent(UserEvent::Downloaded { url, path, ok, tab }) => {
+                // the agent's downloads: names and sizes for browser_downloads
+                if let (Some(tab), Some(panel)) = (tab, browser_panel.as_mut()) {
+                    runner.downloaded(tab, path.clone(), ok, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                }
                 let is_update = pending.lock().map(|mut p| if p.as_deref() == Some(url.as_str()) { p.take() } else { None }).ok().flatten().is_some();
                 if is_update {
                     updating = false;
@@ -724,7 +735,7 @@ fn build_webview(window: &Window, context: &mut WebContext, server: Option<&Serv
             true
         })
         .with_download_completed_handler(move |url, path, ok| {
-            let _ = downloaded.send_event(UserEvent::Downloaded { url, path, ok });
+            let _ = downloaded.send_event(UserEvent::Downloaded { url, path, ok, tab: None });
         });
     #[cfg(windows)]
     {

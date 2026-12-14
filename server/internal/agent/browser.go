@@ -21,6 +21,7 @@ package agent
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -29,12 +30,16 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/audit"
+	"github.com/coollabsio/orbit/server/internal/drive"
+	"github.com/coollabsio/orbit/server/internal/fileparse"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -53,7 +58,18 @@ const (
 
 // BrowserTools are the sidecar's browser tools (ToolCatalog group Browser, apps/agent/src/browser.ts).
 var BrowserTools = []string{"browser_open", "browser_navigate", "browser_snapshot", "browser_click", "browser_type",
-	"browser_select", "browser_scroll", "browser_screenshot", "browser_extract", "browser_back", "browser_close"}
+	"browser_select", "browser_scroll", "browser_screenshot", "browser_extract", "browser_back", "browser_close",
+	// desktop 0.1.18
+	"browser_wait_for", "browser_tabs", "browser_dialog", "browser_hover", "browser_double_click", "browser_press",
+	"browser_drag", "browser_click_at", "browser_upload", "browser_downloads", "browser_console", "browser_inspect",
+	"browser_performance"}
+
+// browserKeys are the named keys browser_press takes (or one character); the desktop checks the same list.
+var browserKeys = []string{"Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft",
+	"ArrowRight", "Home", "End", "PageUp", "PageDown", "Space", "F5"}
+
+// maxUploadBytes: a Drive file an agent uploads to a site (the desktop downloads it first).
+const maxUploadBytes = 50 << 20
 
 // browserWait is how long a tool call waits for the desktop: the driver may answer a question first.
 var browserWait = 110 * time.Second
@@ -116,6 +132,17 @@ type BrowserResult struct {
 	Frame   string        `json:"frame" default:""`
 	Pointer *BrowserPoint `json:"pointer"`
 	Allow   string        `json:"always_allow" default:""`
+	// What happened beside the step: dialogs, new tabs, downloads (0.1.18; untrusted, the page wrote some of it).
+	Notes []string `json:"notes" default:""`
+	// browser_downloads read of a PDF, Word or Excel file: the server reads its text (fileparse), never stores it.
+	Document *BrowserDocument `json:"document"`
+}
+
+// BrowserDocument is a downloaded file the desktop sends for reading (base64, at most 1.4 MB).
+type BrowserDocument struct {
+	Name string `json:"name"`
+	Mime string `json:"mime" default:""`
+	Data string `json:"data"`
 }
 
 type BrowserPoint struct {
@@ -145,6 +172,25 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 		return s, ""
 	}
 	command := BrowserCommand{Tool: tool, Args: map[string]any{}}
+	// numbers come as json.Number from the tool route (jsonx), as float64 from elsewhere
+	number := func(name string) (float64, bool) {
+		switch value := arguments[name].(type) {
+		case float64:
+			return value, true
+		case json.Number:
+			parsed, err := value.Float64()
+			return parsed, err == nil
+		}
+		return 0, false
+	}
+	ref := func(name string) string {
+		value, problem := text(name, 8, true)
+		if problem != "" || !browserRef.MatchString(value) {
+			return name + " must be a ref of the last snapshot, like e12"
+		}
+		command.Args[name] = value
+		return ""
+	}
 	switch tool {
 	case "browser_open", "browser_navigate":
 		raw, problem := text("url", maxBrowserURL, true)
@@ -185,7 +231,118 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 			return command, "direction must be up or down"
 		}
 		command.Args["direction"] = direction
-	case "browser_snapshot", "browser_screenshot", "browser_extract", "browser_back", "browser_close":
+	case "browser_snapshot", "browser_screenshot", "browser_extract", "browser_back", "browser_close",
+		"browser_console", "browser_performance":
+	case "browser_hover", "browser_double_click", "browser_inspect":
+		if problem := ref("ref"); problem != "" {
+			return command, problem
+		}
+	case "browser_drag":
+		if problem := ref("ref"); problem != "" {
+			return command, problem
+		}
+		if problem := ref("to"); problem != "" {
+			return command, problem
+		}
+	case "browser_wait_for":
+		if _, ok := arguments["ref"]; ok {
+			if problem := ref("ref"); problem != "" {
+				return command, problem
+			}
+		}
+		value, problem := text("text", maxBrowserValue, false)
+		if problem != "" {
+			return command, problem
+		}
+		if value != "" {
+			command.Args["text"] = value
+		}
+		if state, ok := arguments["state"]; ok {
+			if state != "load" && state != "idle" {
+				return command, "state must be load or idle"
+			}
+			command.Args["state"] = state
+		}
+		if command.Args["ref"] == nil && command.Args["text"] == nil && command.Args["state"] == nil {
+			return command, "Give ref, text or state: what to wait for."
+		}
+		if timeout, ok := number("timeout_ms"); ok {
+			command.Args["timeout_ms"] = int64(min(max(timeout, 500), 30_000))
+		}
+	case "browser_tabs":
+		action, _ := arguments["action"].(string)
+		switch action {
+		case "list":
+		case "switch", "close":
+			tab, ok := number("tab")
+			if !ok || tab < 0 || tab != float64(int64(tab)) || tab > 1<<31 {
+				return command, "tab must be a tab number of browser_tabs list"
+			}
+			command.Args["tab"] = int64(tab)
+		default:
+			return command, "action must be list, switch or close"
+		}
+		command.Args["action"] = action
+	case "browser_dialog":
+		accept, ok := arguments["accept"].(bool)
+		if !ok {
+			return command, "accept must be true or false"
+		}
+		command.Args["accept"] = accept
+		value, problem := text("text", maxBrowserValue, false)
+		if problem != "" {
+			return command, problem
+		}
+		if _, given := arguments["text"]; given {
+			command.Args["text"] = value
+		}
+	case "browser_press":
+		key, problem := text("key", 12, true)
+		if problem != "" || (!slices.Contains(browserKeys, key) && utf8.RuneCountInString(key) != 1) {
+			return command, "key must be one character or one of " + strings.Join(browserKeys, ", ")
+		}
+		command.Args["key"] = key
+		for _, name := range []string{"ctrl", "shift", "alt", "meta"} {
+			if on, ok := arguments[name].(bool); ok && on {
+				command.Args[name] = true
+			}
+		}
+	case "browser_click_at":
+		for _, name := range []string{"x", "y"} {
+			value, ok := number(name)
+			if !ok || value < 0 || value > 20_000 {
+				return command, "x and y must be page points (CSS pixels from the top left of the visible page)"
+			}
+			command.Args[name] = value
+		}
+	case "browser_upload":
+		if problem := ref("ref"); problem != "" {
+			return command, problem
+		}
+		source, _ := arguments["source"].(string)
+		switch source {
+		case "pc":
+		case "drive":
+			// set by the server from file_id (browserCall), never by the agent
+			address, _ := arguments["file_url"].(string)
+			name, _ := arguments["file_name"].(string)
+			if !strings.HasPrefix(address, "https://") && !strings.HasPrefix(address, "http://") || name == "" {
+				return command, "Give file_id: the id of a Drive file you may read."
+			}
+			command.Args["file_url"] = address
+			command.Args["file_name"] = name
+		default:
+			return command, "source must be pc (the driver chooses a file) or drive (with file_id)"
+		}
+		command.Args["source"] = source
+	case "browser_downloads":
+		name, problem := text("read", 255, false)
+		if problem != "" {
+			return command, problem
+		}
+		if name != "" {
+			command.Args["read"] = name
+		}
 	default:
 		return command, "Unknown browser tool."
 	}
@@ -260,6 +417,18 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		arguments["url"] = address
 	}
 	delete(arguments, "app")
+	// a Drive file for an upload: its short-lived download address, if the driver may read it
+	delete(arguments, "file_url")
+	delete(arguments, "file_name")
+	if body.Tool == "browser_upload" && arguments["source"] == "drive" {
+		problem, err := s.browserUploadFile(ctx, driver, arguments)
+		if err != nil {
+			return unavailable(err)
+		}
+		if problem != "" {
+			return refusedJSON(c, problem)
+		}
+	}
 	command, problem := CheckBrowserCommand(body.Tool, arguments, s.publicOrigin)
 	if problem != "" {
 		return refusedJSON(c, problem)
@@ -310,8 +479,14 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	s.afterBrowserStep(ctx, driver, body.ConversationID, root, command, body.Label, &result)
 	switch result.Status {
 	case "ok":
-		answer := map[string]any{"status": "ok", "label": "browser:" + command.Tool,
-			"result": map[string]any{"url": result.URL, "title": result.Title, "text": result.Text}}
+		if result.Document != nil {
+			result.Text = readBrowserDocument(ctx, result.Document)
+		}
+		out := map[string]any{"url": result.URL, "title": result.Title, "text": result.Text}
+		if len(result.Notes) > 0 {
+			out["notes"] = result.Notes
+		}
+		answer := map[string]any{"status": "ok", "label": "browser:" + command.Tool, "result": out}
 		if result.Image != "" {
 			answer["image"] = result.Image
 		}
@@ -433,6 +608,66 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	}
 }
 
+// browserUploadFile sets file_url and file_name of a Drive upload from file_id: a file the driver may read, signed
+// for a short time. The desktop downloads it after the driver's yes.
+func (s *Service) browserUploadFile(ctx context.Context, driver *Driver, arguments map[string]any) (string, error) {
+	if s.drive == nil {
+		return "Orbit Drive is not available on this server.", nil
+	}
+	raw, _ := arguments["file_id"].(string)
+	delete(arguments, "file_id")
+	nodeID, err := id.Parse(raw)
+	if err != nil {
+		return "Give file_id: the id of a Drive file you may read.", nil
+	}
+	detail, err := s.drive.Repository().Node(ctx, driver.WorkspaceID, driver.UserID, nodeID)
+	if err != nil {
+		return drive.FailureText(err), nil
+	}
+	if detail.Node.Kind != drive.File {
+		return "That is a folder, not a file.", nil
+	}
+	if detail.Node.Size != nil && *detail.Node.Size > maxUploadBytes {
+		return "The file is larger than 50 MB.", nil
+	}
+	urls, err := s.drive.DownloadURLs(ctx, driver.WorkspaceID, driver.UserID, []id.ID{nodeID}, true)
+	if err != nil {
+		return drive.FailureText(err), nil
+	}
+	if len(urls) == 0 {
+		return "No such Drive file.", nil
+	}
+	arguments["file_url"] = urls[0].URL
+	arguments["file_name"] = detail.Node.Name
+	return "", nil
+}
+
+// readBrowserDocument is the text of a downloaded PDF, Word or Excel file (fileparse, as for Drive files).
+func readBrowserDocument(ctx context.Context, document *BrowserDocument) string {
+	data, err := base64.StdEncoding.DecodeString(document.Data)
+	if err != nil {
+		return "The file could not be read."
+	}
+	kind := fileparse.Classify(document.Name, document.Mime)
+	parsed, err := fileparse.Shared().Read(ctx, kind, document.Name, uint64(len(data)), fileparse.TextQuery(0, 50_000, nil),
+		func(context.Context) ([]byte, error) { return data, nil })
+	switch {
+	case err != nil || parsed == nil:
+		return "The file could not be read."
+	case parsed.NoText:
+		return "The file has no text (a scan?)."
+	case parsed.Text != nil:
+		return *parsed.Text
+	case parsed.Rows != nil:
+		lines := make([]string, 0, len(*parsed.Rows))
+		for _, row := range *parsed.Rows {
+			lines = append(lines, strings.Join(row, "\t"))
+		}
+		return clipText(strings.Join(lines, "\n"), 60_000)
+	}
+	return ""
+}
+
 // BrowserStopped is the desktop's answer after the driver pressed Stop.
 const BrowserStopped = "The driver stopped the agent's use of the browser for this run."
 
@@ -507,6 +742,16 @@ func (s *Service) browserResult(c *httpx.Ctx) error {
 	result.URL = clipText(result.URL, maxBrowserURL)
 	if len(result.Image) > 1_400_000 {
 		result.Image = ""
+	}
+	if len(result.Notes) > 20 {
+		result.Notes = result.Notes[len(result.Notes)-20:]
+	}
+	for i, note := range result.Notes {
+		result.Notes[i] = clipText(note, 600)
+	}
+	if result.Document != nil && (len(result.Document.Data) > 1_900_000 || result.Document.Name == "") {
+		result.Document = nil
+		result.Status, result.Detail = "failed", "The file is too large to read."
 	}
 	pending.done <- result
 	return c.NoContent()

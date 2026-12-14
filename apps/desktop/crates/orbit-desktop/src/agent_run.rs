@@ -10,6 +10,7 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ use serde_json::{Map, Value, json};
 use tao::window::Window;
 use wry::WebView;
 
-use crate::agent::{self, Command, Consent, Gate, Guard, Question, RunState, Tool};
+use crate::agent::{self, Command, Consent, Gate, Guard, Question, Readable, RunState, TabsAction, Tool, UploadSource, WaitState};
 use crate::diagnostics;
 use crate::panel::Panel;
 
@@ -33,6 +34,13 @@ const SETTLE: Duration = Duration::from_secs(8);
 const PAGE_DEADLINE: Duration = Duration::from_secs(30);
 /// How long a question waits (the server gives up at 110 s).
 const QUESTION_DEADLINE: Duration = Duration::from_secs(100);
+/// How long a Drive file for an upload may download, and its size at most.
+const FETCH_DEADLINE: Duration = Duration::from_secs(60);
+#[cfg_attr(not(windows), allow(dead_code))]
+const MAX_UPLOAD: u64 = 50 * 1024 * 1024;
+/// A download the agent reads: text up to 2 MB (then 50 000 characters), a document Orbit reads up to 1.4 MB.
+const MAX_READ: usize = 2 * 1024 * 1024;
+const MAX_DOCUMENT: u64 = 1_400_000;
 
 /// Answers of web views and timers, back on the event loop.
 #[derive(Debug)]
@@ -40,6 +48,10 @@ pub enum AgentEvent {
     Page { job: u64, json: String },
     Tick { job: u64 },
     Shot { job: u64, jpeg: Option<String> },
+    /// A Drive file for an upload is in the temp folder (`None`: it did not download).
+    Fetched { job: u64, path: Option<PathBuf> },
+    /// The answer of a DevTools call of the upload (`None`: it failed).
+    Cdp { job: u64, answer: Option<String> },
 }
 
 pub type Sink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
@@ -64,6 +76,12 @@ enum Phase {
     /// Password and payment fields show discs only, for the picture.
     Masking,
     Picture,
+    /// browser_wait_for asks the page again until its conditions hold or its time is up.
+    Waiting,
+    /// A Drive file for an upload downloads.
+    Fetching,
+    /// The chosen file goes into the page's file field (DevTools: find the field, set its files).
+    Uploading,
 }
 
 struct Job {
@@ -83,6 +101,21 @@ struct Job {
     /// Windows clicks and types through the DevTools protocol (trusted input), while the panel shows the tab; with the
     /// panel hidden the page script does it (a hidden page paints no frames, and input that needs one would stall).
     trusted: bool,
+    /// browser_wait_for: what the page still misses.
+    waiting: String,
+    /// The file field of an upload (`data-orbit-upload`), and the file for it.
+    upload: Option<(String, PathBuf)>,
+    /// The step of the upload's DevTools calls.
+    cdp_step: u8,
+}
+
+/// A file the agent's tab downloaded (the driver said yes in Windows' question), for browser_downloads.
+struct Download {
+    /// The thread (conversation and root message) it was downloaded in.
+    run: String,
+    name: String,
+    path: PathBuf,
+    size: u64,
 }
 
 pub struct Runner {
@@ -99,6 +132,12 @@ pub struct Runner {
     last_url: String,
     /// When the last step ended: between steps the agent still works (its model thinks).
     last_step: Option<Instant>,
+    /// What happened beside the steps (dialogs, new tabs, downloads): the next result tells the agent.
+    notes: Vec<String>,
+    /// The HTTP status of the agent page's last load, and its newest popup: for the diagnosis of a step that stalls.
+    last_status: u16,
+    popup: Option<String>,
+    downloads: Vec<Download>,
 }
 
 /// What a runner step needs of the app.
@@ -120,7 +159,22 @@ fn agent_saves_passwords(env: &Env, taken: bool) {
 impl Runner {
     pub fn new(sink: Sink, orbit_host: &str) -> Runner {
         let guard = Rc::new(RefCell::new(Guard { orbit: orbit_host.to_owned(), ..Guard::default() }));
-        Runner { queue: VecDeque::new(), job: None, consent: Consent::default(), taken: false, next: 0, shown: None, guard, sink, last_url: String::new(), last_step: None }
+        Runner {
+            queue: VecDeque::new(),
+            job: None,
+            consent: Consent::default(),
+            taken: false,
+            next: 0,
+            shown: None,
+            guard,
+            sink,
+            last_url: String::new(),
+            last_step: None,
+            notes: Vec::new(),
+            last_status: 0,
+            popup: None,
+            downloads: Vec::new(),
+        }
     }
 
     /// A command from the Orbit page.
@@ -145,7 +199,21 @@ impl Runner {
                 continue;
             }
             self.next += 1;
-            let job = Job { id: self.next, command, phase: Phase::Asking, question: None, since: Instant::now(), result: Map::new(), point: None, size: (0.0, 0.0), screenshot: false, trusted: false };
+            let job = Job {
+                id: self.next,
+                command,
+                phase: Phase::Asking,
+                question: None,
+                since: Instant::now(),
+                result: Map::new(),
+                point: None,
+                size: (0.0, 0.0),
+                screenshot: false,
+                trusted: false,
+                waiting: String::new(),
+                upload: None,
+                cdp_step: 0,
+            };
             self.job = Some(job);
             self.consent_step(env);
         }
@@ -226,6 +294,24 @@ impl Runner {
                         self.act(env);
                     }
                     (Question::Site(host), _) => self.finish(env, agent::refused(&format!("The driver did not allow {host}."))),
+                    (Question::Upload { site, drive_file: None }, "choose") => match choose_file(env.window, &job.command.agent, &site) {
+                        Some(path) => self.set_files(env, path),
+                        None => self.finish(env, agent::refused("The driver did not choose a file.")),
+                    },
+                    (Question::Upload { drive_file: Some(_), .. }, "allow") => {
+                        let Tool::Upload { source: UploadSource::Drive { url, name }, .. } = job.command.tool.clone() else { return };
+                        job.phase = Phase::Fetching;
+                        job.since = Instant::now();
+                        fetch(url, name, job.id, self.sink.clone());
+                        tick_later(&self.sink, job.id, Duration::from_secs(1));
+                    }
+                    (Question::Upload { .. }, _) => self.finish(env, agent::refused("The driver did not allow the upload.")),
+                    (Question::ReadDownload(name), "allow") => {
+                        let run = thread_of(&job.command.run).to_owned();
+                        let result = self.read_download(&run, &name);
+                        self.finish(env, result);
+                    }
+                    (Question::ReadDownload(name), _) => self.finish(env, agent::refused(&format!("The driver did not allow reading {name}."))),
                 }
             }
         }
@@ -280,7 +366,9 @@ impl Runner {
             return self.finish(env, agent::refused("Open a page first with browser_open."));
         };
         self.shown = shown;
-        let page = |op: &str, args: Value| self.page(view, id, op, args);
+        let sink = self.sink.clone();
+        let page = |op: &str, args: Value| page_step(&sink, view, id, op, args);
+        let Some(job) = &mut self.job else { return };
         match tool {
             Tool::Snapshot => page("snapshot", json!({})),
             Tool::Extract => page("extract", json!({})),
@@ -302,25 +390,240 @@ impl Runner {
             Tool::Close => {
                 env.panel.close_agent();
                 self.guard.borrow_mut().active = false;
-                self.shown = None;
+                if env.panel.agent_view().is_none() {
+                    self.shown = None;
+                }
                 return self.finish(env, json!({ "status": "ok" }));
             }
+            Tool::WaitFor { .. } => {
+                job.phase = Phase::Waiting;
+                return self.wait_step(env);
+            }
+            Tool::Tabs(action) => {
+                let done = match action {
+                    TabsAction::List => true,
+                    TabsAction::Switch(tab) => env.panel.switch_agent(tab),
+                    TabsAction::Close(tab) => env.panel.close_agent_tab(tab),
+                };
+                if !done {
+                    return self.finish(env, agent::refused("No such tab of yours: browser_tabs with action \"list\" lists your tabs (never the driver's)."));
+                }
+                if env.panel.agent_view().is_none() {
+                    self.shown = None;
+                }
+                let list = env.panel.agent_tab_list();
+                let current = list.iter().find(|t| t["current"] == true).cloned().unwrap_or_default();
+                let text = serde_json::to_string_pretty(&list).unwrap_or_default();
+                return match action {
+                    TabsAction::Switch(_) => {
+                        job.result.insert("text".into(), Value::String(text));
+                        self.settle(env)
+                    }
+                    _ => self.finish(env, json!({ "status": "ok", "text": text, "url": current["url"], "title": current["title"] })),
+                };
+            }
+            Tool::Dialog { accept, text } => page("dialog", json!({ "accept": accept, "text": text })),
+            Tool::Hover(target) => page(if trusted { "locate" } else { "hover" }, json!({ "ref": target })),
+            Tool::DoubleClick(target) => page(if trusted { "locate" } else { "dblclick" }, json!({ "ref": target })),
+            Tool::Press(keys) => page(if trusted { "focused" } else { "press" }, json!({ "key": keys.key, "ctrl": keys.ctrl, "shift": keys.shift, "alt": keys.alt, "meta": keys.meta })),
+            Tool::Drag { from, to } => page("drag", json!({ "ref": from, "to": to })),
+            Tool::ClickAt { x, y } => {
+                if trusted {
+                    #[cfg(windows)]
+                    for (method, params) in crate::control::click_at_point(x, y) {
+                        let _ = crate::control::call(view, method, &params, |_| {});
+                    }
+                    job.point = Some((x, y));
+                    return self.settle(env);
+                }
+                page("click_at", json!({ "x": x, "y": y }))
+            }
+            Tool::Upload { target, .. } => {
+                if !cfg!(windows) {
+                    return self.finish(env, agent::refused("File uploads work in the Orbit desktop app for Windows only."));
+                }
+                page("mark_upload", json!({ "ref": target }))
+            }
+            Tool::Downloads(read) => return self.downloads_step(env, read),
+            Tool::Console => page("console", json!({})),
+            Tool::Inspect(target) => page("inspect", json!({ "ref": target })),
+            Tool::Performance => page("performance", json!({})),
             Tool::Open(_) | Tool::Navigate(_) => unreachable!("handled above"),
         }
         tick_later(&self.sink, id, Duration::from_secs(1));
     }
 
     fn page(&self, view: &WebView, job: u64, op: &str, args: Value) {
-        let sink = self.sink.clone();
-        if view.evaluate_script_with_callback(&agent::script(op, &args), move |json| sink(AgentEvent::Page { job, json })).is_err() {
-            (self.sink)(AgentEvent::Page { job, json: String::new() });
+        page_step(&self.sink, view, job, op, args);
+    }
+
+    /// browser_wait_for: asks the page whether its conditions hold, every 300 ms until its time is up.
+    fn wait_step(&mut self, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        let Tool::WaitFor { target, text, state, timeout_ms } = job.command.tool.clone() else { return };
+        let id = job.id;
+        if job.since.elapsed() >= Duration::from_millis(timeout_ms) {
+            let missing = if job.waiting.is_empty() { "the page did not answer".to_owned() } else { format!("still missing: {}", job.waiting) };
+            let why = format!("Waited {} s, {missing}. {}", timeout_ms / 1000, self.diagnosis(env));
+            return self.finish(env, agent::failed(&why));
+        }
+        tick_later(&self.sink, id, Duration::from_millis(300));
+        if state.is_some() && env.panel.agent_loading() {
+            job.waiting = "the page loaded".into();
+            return;
+        }
+        let state = state.map(|s| if s == WaitState::Idle { "idle" } else { "load" });
+        match env.panel.agent_view() {
+            Some(view) => self.page(view, id, "wait", json!({ "ref": target, "text": text, "state": state })),
+            None => self.finish(env, agent::failed("The agent's tab is closed.")),
+        }
+    }
+
+    /// What the agent's tab shows, for a step that did not finish.
+    fn diagnosis(&self, env: &Env) -> String {
+        let url = env.panel.agent_url();
+        let url = url.map(|u| if agent::load_failed(&u) && !self.last_url.is_empty() { format!("{} (error page)", self.last_url) } else { u });
+        agent::diagnosis(env.panel.agent_loading(), url.as_deref(), self.last_status, self.popup.as_deref())
+    }
+
+    /// The run's downloads, or one of them read (after the driver's yes).
+    fn downloads_step(&mut self, env: &mut Env, read: Option<String>) {
+        let Some(job) = &self.job else { return };
+        let run = thread_of(&job.command.run).to_owned();
+        let mine = self.downloads.iter().filter(|d| d.run == run);
+        let Some(name) = read else {
+            let list: Vec<Value> = mine.map(|d| json!({ "name": d.name, "size_bytes": d.size, "readable": agent::readable(&d.name).is_some() })).collect();
+            let text = if list.is_empty() { "No downloads in this conversation yet.".to_owned() } else { serde_json::to_string_pretty(&list).unwrap_or_default() };
+            return self.finish(env, json!({ "status": "ok", "text": text }));
+        };
+        if !self.downloads.iter().any(|d| d.run == run && d.name == name) {
+            return self.finish(env, agent::refused("No download of this conversation has that name: browser_downloads without \"read\" lists them."));
+        }
+        if agent::readable(&name).is_none() {
+            return self.finish(env, agent::refused("Orbit reads only text, CSV, JSON, PDF, Word (.docx) and Excel (.xlsx) downloads."));
+        }
+        self.ask(env, Question::ReadDownload(name));
+    }
+
+    fn read_download(&self, run: &str, name: &str) -> Value {
+        let Some(download) = self.downloads.iter().find(|d| d.run == run && d.name == name) else {
+            return agent::failed("The download is gone.");
+        };
+        match agent::readable(name) {
+            Some(Readable::Text) => match std::fs::read(&download.path) {
+                Ok(bytes) => {
+                    let text: String = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_READ)]).chars().take(50_000).collect();
+                    json!({ "status": "ok", "text": text })
+                }
+                Err(_) => agent::failed("The download could not be read: it was moved or deleted."),
+            },
+            // Orbit's server reads PDF, Word and Excel (the same reader as for Drive files)
+            Some(Readable::Document(mime)) if download.size <= MAX_DOCUMENT => match std::fs::read(&download.path) {
+                Ok(bytes) => json!({ "status": "ok", "document": { "name": name, "mime": mime, "data": crate::control::base64(&bytes) } }),
+                Err(_) => agent::failed("The download could not be read: it was moved or deleted."),
+            },
+            Some(Readable::Document(_)) => agent::refused("The file is larger than 1.4 MB: ask the driver to put it in Orbit Drive, then read it there."),
+            None => agent::refused("Orbit cannot read that kind of file."),
+        }
+    }
+
+    /// A download of a panel tab finished: the agent's ones are kept for browser_downloads (names and sizes only).
+    pub fn downloaded(&mut self, tab: u32, path: Option<PathBuf>, ok: bool, env: &mut Env) {
+        if !env.panel.is_agent_tab(tab) {
+            return;
+        }
+        let Some(run) = self.guard.borrow().command.as_ref().map(|c| thread_of(&c.run).to_owned()) else { return };
+        match path.filter(|_| ok) {
+            Some(path) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                self.notes.push(format!("Download finished: {name} ({size} bytes), saved in the driver's Downloads folder. browser_downloads reads it (the driver says yes)."));
+                self.downloads.retain(|d| d.name != name || d.run != run);
+                self.downloads.push(Download { run, name, path, size });
+                if self.downloads.len() > 50 {
+                    self.downloads.remove(0);
+                }
+            }
+            None => self.notes.push("A download did not finish (the driver said no, or it failed).".into()),
+        }
+    }
+
+    /// A page of the agent's tab opened a window: the agent follows it in a new tab, if the run may use that site.
+    pub fn popup(&mut self, url: &str, env: &mut Env) {
+        let command = self.guard.borrow().command.clone();
+        let Some(command) = command else { return };
+        let host = agent::site(url).unwrap_or_default();
+        let orbit = self.guard.borrow().orbit.clone();
+        if agent::gate(&host, &command, &self.consent.sites(&command.run), &orbit) != Gate::Go {
+            self.notes.push(format!("The page opened a new window at {host}, which the driver has not allowed for this task: open it with browser_navigate to ask them."));
+            return;
+        }
+        if env.panel.open_agent_popup(env.window, url, self.guard.clone()).is_some() {
+            diagnostics::log("agent browser: a popup opened in a new agent tab");
+            self.notes.push(format!("The page opened a new tab at {url}: you use it now (browser_tabs lists and switches your tabs)."));
+            self.popup = Some(url.to_owned());
+        }
+    }
+
+    /// The chosen file goes into the page's file field: DevTools finds the field by its mark, then sets the file.
+    fn set_files(&mut self, env: &mut Env, path: PathBuf) {
+        let Some(job) = &mut self.job else { return };
+        let Some((token, _)) = job.upload.take() else { return };
+        job.upload = Some((token, path));
+        job.phase = Phase::Uploading;
+        job.since = Instant::now();
+        job.cdp_step = 0;
+        let id = job.id;
+        tick_later(&self.sink, id, Duration::from_secs(1));
+        self.cdp_call(env, "DOM.getDocument", json!({ "depth": 0 }));
+    }
+
+    fn cdp_call(&mut self, env: &mut Env, method: &str, params: Value) {
+        let Some(job) = &self.job else { return };
+        let (id, sink) = (job.id, self.sink.clone());
+        #[cfg(windows)]
+        if let Some(view) = env.panel.agent_view() {
+            let done = sink.clone();
+            if crate::control::call(view, method, &params, move |answer| done(AgentEvent::Cdp { job: id, answer: answer.ok() })).is_ok() {
+                return;
+            }
+        }
+        let _ = (env, method, params);
+        sink(AgentEvent::Cdp { job: id, answer: None });
+    }
+
+    fn cdp_answer(&mut self, answer: Option<String>, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        if job.phase != Phase::Uploading {
+            return;
+        }
+        let value = answer.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let Some((token, path)) = job.upload.clone() else { return };
+        job.cdp_step += 1;
+        match (job.cdp_step, value) {
+            (1, Some(v)) if v["root"]["nodeId"].is_u64() => {
+                let root = v["root"]["nodeId"].clone();
+                self.cdp_call(env, "DOM.querySelector", json!({ "nodeId": root, "selector": format!("[data-orbit-upload=\"{token}\"]") }));
+            }
+            (2, Some(v)) if v["nodeId"].as_u64().is_some_and(|n| n > 0) => {
+                let node = v["nodeId"].clone();
+                self.cdp_call(env, "DOM.setFileInputFiles", json!({ "files": [path.to_string_lossy()], "nodeId": node }));
+            }
+            (3, Some(_)) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                diagnostics::log("agent browser: a file was uploaded");
+                job.result.insert("text".into(), Value::String(format!("The file field now has {name}. Submit the form if the task needs it.")));
+                self.settle(env)
+            }
+            (2, Some(_)) => self.finish(env, agent::failed("The file field is gone (the page changed): take a new snapshot.")),
+            _ => self.finish(env, agent::failed("The file could not be put into the field.")),
         }
     }
 
     /// An answer of the web views or a timer.
     pub fn event(&mut self, event: AgentEvent, env: &mut Env) {
         let id = match &event {
-            AgentEvent::Page { job, .. } | AgentEvent::Tick { job } | AgentEvent::Shot { job, .. } => *job,
+            AgentEvent::Page { job, .. } | AgentEvent::Tick { job } | AgentEvent::Shot { job, .. } | AgentEvent::Fetched { job, .. } | AgentEvent::Cdp { job, .. } => *job,
         };
         if self.job.as_ref().is_none_or(|j| j.id != id) {
             return;
@@ -329,14 +632,36 @@ impl Runner {
             AgentEvent::Page { json, .. } => self.page_answer(&json, env),
             AgentEvent::Tick { .. } => self.tick(env),
             AgentEvent::Shot { jpeg, .. } => self.shot(jpeg, env),
+            AgentEvent::Cdp { answer, .. } => self.cdp_answer(answer, env),
+            AgentEvent::Fetched { path, .. } => match (self.job.as_ref().map(|j| j.phase), path) {
+                (Some(Phase::Fetching), Some(path)) => self.set_files(env, path),
+                (Some(Phase::Fetching), None) => self.finish(env, agent::failed("The Drive file did not download to this PC.")),
+                _ => {}
+            },
         }
     }
 
     fn page_answer(&mut self, raw: &str, env: &mut Env) {
-        let Some(job) = &mut self.job else { return };
+        if self.job.is_none() {
+            return;
+        }
         let Some(answer) = agent::page_answer(raw) else {
-            return self.finish(env, agent::failed("The page did not answer the step."));
+            let why = format!("The page did not answer the step. {}", self.diagnosis(env));
+            return self.finish(env, agent::failed(&why));
         };
+        // what happened beside the step: the page's dialogs, its HTTP status
+        for dialog in answer["dialogs"].as_array().into_iter().flatten() {
+            self.notes.push(format!(
+                "The page showed a {} dialog: {} → {}.",
+                dialog["type"].as_str().unwrap_or("?"),
+                serde_json::to_string(&dialog["message"]).unwrap_or_default(),
+                dialog["answer"].as_str().unwrap_or("?")
+            ));
+        }
+        if let Some(status) = answer["status"].as_u64().filter(|s| *s > 0) {
+            self.last_status = u16::try_from(status).unwrap_or(0);
+        }
+        let Some(job) = &mut self.job else { return };
         if let Some(error) = answer["error"].as_str() {
             return self.finish(env, agent::failed(error));
         }
@@ -362,12 +687,20 @@ impl Runner {
             Phase::Acting => {}
             Phase::Info => return self.picture(env),
             Phase::Masking => return self.capture_now(env),
+            Phase::Waiting => {
+                if answer["met"].as_bool() == Some(true) {
+                    let text = format!("Done after {:.1} s.", job.since.elapsed().as_secs_f64());
+                    return self.finish(env, json!({ "status": "ok", "text": text, "url": answer["url"], "title": answer["title"] }));
+                }
+                job.waiting = answer["waiting"].as_str().unwrap_or_default().to_owned();
+                return;
+            }
             _ => return,
         }
         // The step's own work, after the page script found the element.
         let tool = job.command.tool.clone();
         if let Some(kind) = answer["secret"].as_str().filter(|k| !k.is_empty())
-            && matches!(tool, Tool::Type { .. })
+            && matches!(tool, Tool::Type { .. } | Tool::Press(_))
         {
             diagnostics::log(&format!("agent browser: typing into a {kind} field refused"));
             return self.finish(env, agent::refused(&format!("That is a {kind} field: agents never type there. Ask the driver to type it (Take control in the Orbit browser), then continue.")));
@@ -390,6 +723,19 @@ impl Runner {
                         }
                     }
                 }
+                Tool::Hover(_) | Tool::DoubleClick(_) => {
+                    if let Some((x, y)) = job.point {
+                        let events = if matches!(tool, Tool::Hover(_)) { crate::control::move_to(x, y) } else { crate::control::double_click_at(x, y) };
+                        for (method, params) in events {
+                            let _ = crate::control::call(view, method, &params, |_| {});
+                        }
+                    }
+                }
+                Tool::Press(keys) => {
+                    for (method, params) in crate::control::key_events(keys) {
+                        let _ = crate::control::call(view, method, &params, |_| {});
+                    }
+                }
                 _ => {}
             }
         }
@@ -398,7 +744,24 @@ impl Runner {
                 job.screenshot = true;
                 self.picture(env)
             }
-            Tool::Click(_) | Tool::Type { .. } | Tool::Select { .. } => self.settle(env),
+            Tool::Upload { source, .. } => {
+                let (Some(token), Some(site)) = (answer["token"].as_str(), answer["site"].as_str()) else {
+                    return self.finish(env, agent::failed("The page did not mark the file field."));
+                };
+                job.upload = Some((token.to_owned(), PathBuf::new()));
+                let drive_file = match source {
+                    UploadSource::Pc => None,
+                    UploadSource::Drive { name, .. } => Some(name),
+                };
+                self.ask(env, Question::Upload { site: site.to_owned(), drive_file })
+            }
+            // read-only DevTools steps and the dialog answer: no picture
+            Tool::Console | Tool::Inspect(_) | Tool::Performance => self.finish(env, json!({ "status": "ok", "text": answer["text"], "url": answer["url"], "title": answer["title"] })),
+            Tool::Dialog { accept, .. } => {
+                let text = format!("The page's next confirm or prompt dialog will be {}.", if accept { "accepted" } else { "dismissed" });
+                self.finish(env, json!({ "status": "ok", "text": text, "url": answer["url"], "title": answer["title"] }))
+            }
+            Tool::Click(_) | Tool::Type { .. } | Tool::Select { .. } | Tool::Hover(_) | Tool::DoubleClick(_) | Tool::Press(_) | Tool::Drag { .. } | Tool::ClickAt { .. } => self.settle(env),
             _ => self.picture(env),
         }
     }
@@ -438,8 +801,13 @@ impl Runner {
                     None => self.finish(env, agent::failed("The agent's tab is closed.")),
                 }
             }
-            Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture if waited >= PAGE_DEADLINE => self.finish(env, agent::failed("The page did not answer in time.")),
-            Phase::Asking | Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture => tick_later(&self.sink, job.id, Duration::from_secs(1)),
+            Phase::Waiting => self.wait_step(env),
+            Phase::Fetching if waited >= FETCH_DEADLINE => self.finish(env, agent::failed("The Drive file did not download in time.")),
+            Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture | Phase::Uploading if waited >= PAGE_DEADLINE => {
+                let why = format!("The step did not finish in {} s. {}", PAGE_DEADLINE.as_secs(), self.diagnosis(env));
+                self.finish(env, agent::failed(&why))
+            }
+            Phase::Asking | Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture | Phase::Uploading | Phase::Fetching => tick_later(&self.sink, job.id, Duration::from_secs(1)),
         }
     }
 
@@ -509,6 +877,17 @@ impl Runner {
         if let (Some(site), Some(object)) = (job.result.get("always_allow"), result.as_object_mut()) {
             object.insert("always_allow".into(), site.clone());
         }
+        // a step without its own page answer still says where the agent's tab is
+        if let (Some(object), Some(url)) = (result.as_object_mut(), env.panel.agent_url())
+            && object.get("status").and_then(Value::as_str) == Some("ok")
+            && object.get("url").and_then(Value::as_str).is_none_or(str::is_empty)
+        {
+            object.insert("url".into(), Value::String(url));
+        }
+        // dialogs, new tabs and downloads since the last result
+        if let (false, Some(object)) = (self.notes.is_empty(), result.as_object_mut()) {
+            object.insert("notes".into(), json!(std::mem::take(&mut self.notes)));
+        }
         self.guard.borrow_mut().active = false;
         diagnostics::log(&format!("agent browser: {:?} {}", step_name(&job.command.tool), result["status"].as_str().unwrap_or("?")));
         post(env.orbit, &job.command.id, result);
@@ -545,6 +924,60 @@ impl Runner {
     }
 }
 
+/// The thread of a run key ("conversation/root/run"): the agent's downloads stay readable in its later runs there.
+fn thread_of(run: &str) -> &str {
+    run.rsplit_once('/').map_or(run, |(thread, _)| thread)
+}
+
+/// Runs one op of `assets/agent.js` in a tab; the answer comes back as `AgentEvent::Page`.
+fn page_step(sink: &Sink, view: &WebView, job: u64, op: &str, args: Value) {
+    let done = sink.clone();
+    if view.evaluate_script_with_callback(&agent::script(op, &args), move |json| done(AgentEvent::Page { job, json })).is_err() {
+        sink(AgentEvent::Page { job, json: String::new() });
+    }
+}
+
+/// Windows: the person chooses the file in the open-file dialog over the Orbit window.
+fn choose_file(window: &Window, agent: &str, site: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        crate::filepick::choose(window.hwnd(), &format!("Choose a file for {agent} to upload to {site}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, agent, site);
+        None
+    }
+}
+
+/// Downloads a Drive file (a short-lived signed address from Orbit's server) to a temp folder, for an upload.
+fn fetch(url: String, name: String, job: u64, sink: Sink) {
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        let path = (|| {
+            use std::io::Read;
+            let dir = std::env::temp_dir().join(format!("orbit-upload-{}-{job}", std::process::id()));
+            std::fs::create_dir_all(&dir).ok()?;
+            let response = ureq::get(&url).call().ok()?;
+            let mut bytes = Vec::new();
+            response.into_body().into_reader().take(MAX_UPLOAD + 1).read_to_end(&mut bytes).ok()?;
+            if bytes.len() as u64 > MAX_UPLOAD {
+                return None;
+            }
+            let path = dir.join(agent::file_name(&name));
+            std::fs::write(&path, bytes).ok()?;
+            Some(path)
+        })();
+        #[cfg(not(windows))]
+        let path = {
+            let _ = (url, name);
+            None
+        };
+        sink(AgentEvent::Fetched { job, path });
+    });
+}
+
 /// A timer for a job (a page that loads, a question that waits, a page script that does not answer).
 fn tick_later(sink: &Sink, job: u64, after: Duration) {
     let sink = sink.clone();
@@ -567,6 +1000,19 @@ fn step_name(tool: &Tool) -> &'static str {
         Tool::Extract => "extract",
         Tool::Back => "back",
         Tool::Close => "close",
+        Tool::WaitFor { .. } => "wait_for",
+        Tool::Tabs(_) => "tabs",
+        Tool::Dialog { .. } => "dialog",
+        Tool::Hover(_) => "hover",
+        Tool::DoubleClick(_) => "double_click",
+        Tool::Press(_) => "press",
+        Tool::Drag { .. } => "drag",
+        Tool::ClickAt { .. } => "click_at",
+        Tool::Upload { .. } => "upload",
+        Tool::Downloads(_) => "downloads",
+        Tool::Console => "console",
+        Tool::Inspect(_) => "inspect",
+        Tool::Performance => "performance",
     }
 }
 

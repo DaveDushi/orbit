@@ -31,6 +31,7 @@ use crate::browser::{self, Area, Layout, Nav, Tabs, Toolbar};
 use crate::{diagnostics, route};
 
 const TOOLBAR_HTML: &str = include_str!("../assets/browser.html");
+const AGENT_INIT: &str = include_str!("../assets/agent_init.js");
 
 /// What the panel's web views report; the shell sends it back to `Panel::event` (downloads to its own handler).
 pub enum Event {
@@ -43,7 +44,9 @@ pub enum Event {
     NewTab(String),
     /// `mailto:` / `tel:` from a page.
     Outside(String),
-    Downloaded { url: String, path: Option<PathBuf>, ok: bool },
+    Downloaded { url: String, path: Option<PathBuf>, ok: bool, tab: u32 },
+    /// A page of the agent's tab opened a new window (`target="_blank"`, a popup): the agent's next tab (0.1.18).
+    AgentPopup(String),
     /// An app's "Sign in with Orbit" in a tab: the Orbit page signs in for it (0.1.14, `browser::app_sign_in`).
     SignIn(u32, String),
 }
@@ -65,6 +68,8 @@ pub struct Panel {
     declined: Rc<RefCell<HashSet<String>>>,
     /// The tab an agent uses, and its bar's content (`agent_run.rs`, 0.1.13).
     agent_tab: Option<u32>,
+    /// All the tabs the agent opened (its popups too), in order; `agent_tab` is the one it uses now.
+    agent_tabs: Vec<u32>,
     agent_bar: Option<serde_json::Value>,
     /// The tab of each app or bookmark (0.1.14), by the web app's key; the panel covers the window (`wide`).
     apps: HashMap<String, u32>,
@@ -92,7 +97,7 @@ impl Panel {
             .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let toolbar = windows_args(builder).build_as_child(window)?;
-        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, user_hidden: false, save_passwords: true, sink, declined: Rc::default(), agent_tab: None, agent_bar: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
+        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, user_hidden: false, save_passwords: true, sink, declined: Rc::default(), agent_tab: None, agent_tabs: Vec::new(), agent_bar: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
     }
 
     /// Shows `url` in a new tab in front (in the front tab when `MAX_TABS` are open) and opens the panel.
@@ -150,7 +155,8 @@ impl Panel {
         let (declined, ask_declined) = (self.declined.clone(), self.declined.clone());
         let (sign_in, orbit, bypass) = (self.sink.clone(), self.orbit_origin.clone(), self.sign_in_bypass.clone());
         // the agent's tab never saves passwords while the agent drives it
-        let saves = self.save_passwords && guard.is_none();
+        let agent = guard.is_some();
+        let saves = self.save_passwords && !agent;
         #[cfg(windows)]
         let owner = {
             use tao::platform::windows::WindowExtWindows;
@@ -179,6 +185,8 @@ impl Panel {
             })
             .with_new_window_req_handler(move |url, _| {
                 match browser::navigation(&url) {
+                    // the agent follows its popups in its own next tab
+                    Nav::Allow if url != "about:blank" && !url.is_empty() && agent => new_window(Event::AgentPopup(url)),
                     Nav::Allow if url != "about:blank" && !url.is_empty() => new_window(Event::NewTab(url)),
                     Nav::Outside => new_window(Event::Outside(url)),
                     _ => {}
@@ -204,9 +212,11 @@ impl Panel {
             })
             .with_download_completed_handler(move |url, path, ok| {
                 if !declined.borrow_mut().remove(&url) {
-                    done(Event::Downloaded { url, path, ok });
+                    done(Event::Downloaded { url, path, ok, tab: id });
                 }
             });
+        // the agent's tabs answer dialogs and keep the console for it (assets/agent_init.js)
+        let builder = if agent { builder.with_initialization_script_for_main_only(AGENT_INIT, true) } else { builder };
         let view = windows_args(builder).build_as_child(window)?;
         #[cfg(windows)]
         no_web_messages(&view);
@@ -259,8 +269,9 @@ impl Panel {
                 }
             }
             Toolbar::CloseTab(id) => {
+                self.agent_tabs.retain(|tab| *tab != id);
                 if self.agent_tab == Some(id) {
-                    self.agent_tab = None;
+                    self.agent_tab = self.agent_tabs.last().copied();
                 }
                 self.apps.retain(|_, tab| *tab != id);
                 if self.tabs.close(id) {
@@ -344,9 +355,62 @@ impl Panel {
                     tab.loading = true;
                 }
             }
-            None => self.agent_tab = self.add_tab_for(window, url, Some(guard)),
+            None => {
+                self.agent_tab = self.add_tab_for(window, url, Some(guard));
+                self.agent_tabs.extend(self.agent_tab);
+            }
         }
         self.front_agent();
+    }
+
+    /// A popup of the agent's page: a new tab of the agent, which it uses from now on.
+    pub fn open_agent_popup(&mut self, window: &Window, url: &str, guard: Rc<RefCell<Guard>>) -> Option<u32> {
+        let id = self.add_tab_for(window, url, Some(guard))?;
+        self.agent_tabs.push(id);
+        self.agent_tab = Some(id);
+        self.front_agent();
+        Some(id)
+    }
+
+    /// The agent's tabs (never the person's): id, title, address, and whether it is the one the agent uses.
+    pub fn agent_tab_list(&self) -> Vec<serde_json::Value> {
+        self.agent_tabs
+            .iter()
+            .filter_map(|id| self.tabs.get(*id))
+            .map(|t| serde_json::json!({ "tab": t.id, "title": t.title, "url": t.url, "current": Some(t.id) == self.agent_tab }))
+            .collect()
+    }
+
+    /// The agent uses another of its tabs.
+    pub fn switch_agent(&mut self, id: u32) -> bool {
+        if !self.agent_tabs.contains(&id) {
+            return false;
+        }
+        self.agent_tab = Some(id);
+        self.front_agent();
+        true
+    }
+
+    /// Closes one of the agent's tabs; the agent then uses its newest other tab.
+    pub fn close_agent_tab(&mut self, id: u32) -> bool {
+        if !self.agent_tabs.contains(&id) {
+            return false;
+        }
+        self.agent_tabs.retain(|tab| *tab != id);
+        if self.agent_tab == Some(id) {
+            self.agent_tab = self.agent_tabs.last().copied();
+        }
+        self.tabs.close(id);
+        self.views.retain(|(i, _)| *i != id);
+        if self.tabs.active.is_none() {
+            self.open = false;
+        }
+        self.render(false);
+        true
+    }
+
+    pub fn is_agent_tab(&self, id: u32) -> bool {
+        self.agent_tabs.contains(&id)
     }
 
     /// The agent's tab in front, the panel open: Chromium does not paint a hidden page, and the person sees it work.
@@ -400,7 +464,7 @@ impl Panel {
     pub fn set_save_passwords(&mut self, on: bool) {
         self.save_passwords = on;
         for (id, view) in &self.views {
-            if Some(*id) != self.agent_tab {
+            if !self.agent_tabs.contains(id) {
                 password_saving(view, on);
             }
         }
@@ -419,13 +483,8 @@ impl Panel {
     }
 
     pub fn close_agent(&mut self) {
-        if let Some(id) = self.agent_tab.take() {
-            self.tabs.close(id);
-            self.views.retain(|(i, _)| *i != id);
-            if self.tabs.active.is_none() {
-                self.open = false;
-            }
-            self.render(false);
+        if let Some(id) = self.agent_tab {
+            self.close_agent_tab(id);
         }
     }
 

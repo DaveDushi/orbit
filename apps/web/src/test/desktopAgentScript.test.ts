@@ -60,3 +60,44 @@ test('before a picture the secret fields show discs, after it they look as befor
     CSSStyleDeclaration.prototype.setProperty = real
   }
 })
+
+test('0.1.18: keys never go into a secret field; inspect and the console never show secret values', () => {
+  const lines = String(step('snapshot').text).split('\n')
+  const ref = (name: string) => /\[ref=(e\d+)\]/.exec(lines.find((line) => line.includes(name)) ?? '')?.[1]
+  ;(document.getElementById('pw') as HTMLInputElement).focus()
+  expect(step('press', { key: 'v', ctrl: true }).secret).toBe('password')
+  expect(step('focused', { key: 'a' }).secret).toBe('password')
+  expect(step('press', { key: 'Tab' }).secret).toBeUndefined()
+  const inspected = String(step('inspect', { ref: ref('"Password"') }).text)
+  expect(inspected).toContain('"role"')
+  expect(inspected).not.toContain('hunter2')
+  // the agent tab's init script keeps the console; a logged secret value is scrubbed
+  ;(window as unknown as Record<symbol, unknown>)[Symbol.for('orbit.agent.console')] = [{ level: 'log', text: 'pw is hunter2-secret', at: 1 }]
+  expect(String(step('console').text)).toBe('[log] pw is ••••')
+})
+
+test('0.1.18: browser_wait_for says what is still missing', () => {
+  expect(step('wait', { text: 'Sign in' }).met).toBe(true)
+  const missing = step('wait', { text: 'Order placed' })
+  expect(missing.met).toBe(false)
+  expect(missing.waiting).toBe('the text "Order placed"')
+})
+
+test('0.1.18: the agent tab answers dialogs itself and never answers a prompt for a password', () => {
+  const init = readFileSync(new URL('../../../desktop/crates/orbit-desktop/assets/agent_init.js', import.meta.url), 'utf8')
+  const [alert, confirm, prompt] = [window.alert, window.confirm, window.prompt]
+  try {
+    new Function(init)()
+    expect(window.confirm('Delete the order?')).toBe(false)
+    step('dialog', { accept: true, text: 'Q4' })
+    expect(window.prompt('Report name?')).toBe('Q4')
+    step('dialog', { accept: true, text: '1234' })
+    expect(window.prompt('Enter your PIN')).toBe(null)
+    expect(window.prompt('Anything?')).toBe(null)
+    // each step's answer takes the dialogs since the last one (here the second browser_dialog took the first two)
+    const dialogs = step('snapshot').dialogs as { type: string; answer: string }[]
+    expect(dialogs.map((d) => d.answer.split(':')[0])).toEqual(['refused', 'dismissed'])
+  } finally {
+    Object.assign(window, { alert, confirm, prompt })
+  }
+})
