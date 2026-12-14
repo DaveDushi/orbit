@@ -170,7 +170,7 @@ function PreviewPane({ title, banner, error, children }: { title: string; banner
         </PaneHeader>
         {banner}
         {error ? <p role="alert" className="px-4 pt-2 text-sm text-destructive">{error}</p> : null}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl px-6 py-8 max-[899px]:px-4">{children}</div>
         </div>
       </Pane>

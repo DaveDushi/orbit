@@ -30,7 +30,7 @@ export function ImportHeader({ title, detail, actions }: { title: string; detail
 
 export function ImportBody({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-6 max-[899px]:p-4">{children}</div>
     </div>
   )

@@ -288,7 +288,7 @@ export function TaskBoard({ tasks, users, labels, statuses, projects, taskFields
   if (!lanes) {
     return (
       <div ref={attachScroller} data-slot="task-board" data-virtual-scroller className="h-full overflow-auto" onFocus={onFocus}>
-        <div className="relative grid min-h-full min-w-max gap-3 p-3" aria-busy={saving} style={gridStyle}>
+        <div className="relative grid min-h-full min-w-max gap-3 p-3 pb-[calc(0.75rem+var(--ask-bar-space,0px))]" aria-busy={saving} style={gridStyle}>
           {columns.map((column) => {
             const values = valuesOf(column)
             return renderZone({ variant: 'column', zone: zoneIdOf(values), values, cell: column.tasks, header: columnHeader(column) })
@@ -302,7 +302,7 @@ export function TaskBoard({ tasks, users, labels, statuses, projects, taskFields
   return (
     // a card brought into view (keyboard) stops below the sticky column and lane headers
     <div ref={attachScroller} data-slot="task-board" data-virtual-scroller className="h-full scroll-pt-[86px] overflow-auto" onFocus={onFocus}>
-    <div className="relative grid min-h-full min-w-max content-start gap-x-3 px-3 pb-3" aria-busy={saving} style={gridStyle}>
+    <div className="relative grid min-h-full min-w-max content-start gap-x-3 px-3 pb-[calc(0.75rem+var(--ask-bar-space,0px))]" aria-busy={saving} style={gridStyle}>
       <div className="sticky top-0 z-20 col-span-full grid grid-cols-subgrid bg-background pt-3">
         {columns.map((column) => <div key={column.key} className="min-w-0 rounded-t-md bg-muted/40">{columnHeader(column)}</div>)}
       </div>

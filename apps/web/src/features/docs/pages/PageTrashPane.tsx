@@ -120,7 +120,7 @@ export function PageTrashPane({ workspaceId }: { workspaceId: string }) {
     )
   } else {
     body = (
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
         {shown.map((page) => (
           <div key={page.id} className="flex min-h-10 w-full min-w-0 items-center gap-2.5 border-b border-border px-3 py-1.5 hover:bg-accent/40">
             <button

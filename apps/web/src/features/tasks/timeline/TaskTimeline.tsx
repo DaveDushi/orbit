@@ -260,7 +260,7 @@ export function TaskTimeline({ tasks, projects, statuses, users, groupBy, proper
         lastScroll.current = { start: range.start.toISOString(), left: scrollLeft, top: scrollTop, px: pxPerDay }
       }}
     >
-      <div className="relative flex min-h-full flex-col" style={{ width: `calc(var(--timeline-left) + ${trackWidth}px)` }}>
+      <div className="relative flex min-h-full flex-col pb-[var(--ask-bar-space,0px)]" style={{ width: `calc(var(--timeline-left) + ${trackWidth}px)` }}>
         {/* grid layer behind the rows; its left edge is the track origin for pointer maths */}
         <div
           ref={trackRef}

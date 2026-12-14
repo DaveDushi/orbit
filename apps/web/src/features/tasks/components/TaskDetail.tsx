@@ -217,7 +217,7 @@ export function TaskDetail({ task, project, state, onClose, onOpenTask, onOpenPr
       ) : (
         // the content sits centered in the space left of the properties column, which runs down the right edge;
         // the first row is as tall as its content, so a short task leaves no gap above the activity
-        <div className="grid min-h-0 flex-1 overflow-y-auto min-[900px]:grid-cols-[minmax(0,1fr)_280px] min-[900px]:grid-rows-[auto_1fr] max-[899px]:grid-cols-1 max-[899px]:content-start max-[899px]:gap-[14px] max-[899px]:px-3.5 max-[899px]:pt-4 max-[899px]:pb-7">
+        <div className="ask-bar-room grid min-h-0 flex-1 overflow-y-auto min-[900px]:grid-cols-[minmax(0,1fr)_280px] min-[900px]:grid-rows-[auto_1fr] max-[899px]:grid-cols-1 max-[899px]:content-start max-[899px]:gap-[14px] max-[899px]:px-3.5 max-[899px]:pt-4 max-[899px]:pb-7">
           <div className="min-w-0 min-[900px]:mx-auto min-[900px]:w-full min-[900px]:max-w-[840px] min-[900px]:px-10 min-[900px]:pt-8">
             {task.duplicateOf ? (
               <DuplicateBanner

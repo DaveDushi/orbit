@@ -18,6 +18,7 @@ import { dockCapacity, layoutDock, type ComposerDockStore, type DockWindow } fro
 import { useAnnounceSent, useUndoSendShortcut } from './undoSend'
 import { useArchiveAfterSend, useComposerDock, useNewEmail } from './useComposerDock'
 import type { SentHandler } from './useComposerSend'
+import { useAskBarCover } from '@/features/askDonna/askBarState'
 
 const subscribeResize = (onChange: () => void) => {
   window.addEventListener('resize', onChange)
@@ -75,6 +76,8 @@ export function ComposerDock() {
 
   // windows opened before this dock mounted (a reload) do not take the focus from the page; any opened since do
   const [mountSequence] = useState(() => Math.max(0, ...store.getSnapshot().windows.map((entry) => entry.openedAt)))
+  // the composers sit where the Ask bar would
+  useAskBarCover(state.windows.length > 0)
   if (state.windows.length === 0) return null
   return (
     <div data-slot="composer-dock" className="pointer-events-none fixed right-4 bottom-4 z-40 flex items-end justify-end gap-3 max-[899px]:right-2 max-[899px]:bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]">

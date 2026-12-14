@@ -485,7 +485,7 @@ export function DrivePage({ view }: { view?: 'trash' }) {
             </Button>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
           {body}
           {list.hasNextPage ? (
             <div className="flex justify-center p-3">
@@ -621,7 +621,7 @@ function DriveFolders({ workspaceId, selected, trash = false, onSelect, onDropNo
             <PaneTitle>Drive</PaneTitle>
           </PaneHeader>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto px-2">
+        <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto px-2">
           <FolderTree workspaceId={workspaceId} selected={selected} onSelect={onSelect} onDropNodes={onDropNodes} />
         </div>
         <div className="shrink-0 border-t p-2">

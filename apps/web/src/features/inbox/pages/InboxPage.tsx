@@ -82,7 +82,7 @@ export function InboxPage() {
             )}
           </div>
         ) : (
-          <VirtualList className="min-h-0 flex-1" count={items.length} rowHeight={56} rowKey={(index) => items[index].id}>
+          <VirtualList className="ask-bar-room min-h-0 flex-1" count={items.length} rowHeight={56} rowKey={(index) => items[index].id}>
             {(index) => <NotificationRow notification={items[index]} rows={rows} />}
           </VirtualList>
         )}

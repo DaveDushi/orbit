@@ -135,14 +135,15 @@ function AppView({ app, workspaceId }: { app: WorkspaceApp; workspaceId: string 
               {notice === 'popup-blocked' ? 'Your browser blocked the sign-in window. Allow pop-ups for Orbit, then try again.' : 'If the app stays empty, use Sign in to app. Sign in once in the window that opens, then close it: the app reloads here.'}
             </p>
           ) : null}
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* the app cannot keep room for the Ask bar itself: the frame ends above it */}
+          <div className="ask-bar-room relative flex min-h-0 flex-1 flex-col">
             <iframe ref={frameRef} key={reloads} data-slot="app-frame" className="min-h-0 w-full flex-1 border-0" src={appFrameUrl(workspaceId, app.slug)} title={app.name} allow="fullscreen; clipboard-write" onLoad={startFrame} />
             {card ? <SignInCard name={app.name} url={app.url} reason={card} popupBlocked={state.popupBlocked} onSignIn={signIn} onReload={reload} onShowApp={() => dispatch({ type: 'show-app' })} /> : null}
           </div>
           {/* with the bar hidden the actions stay one tap away, and on a phone also the navigation drawer */}
           {showBar ? null : (
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button type="button" variant="outline" size="icon-sm" className="absolute right-5 bottom-3 z-10 bg-background text-foreground shadow-md hover:bg-muted dark:bg-background dark:hover:bg-muted" aria-label="App actions" />}>
+              <DropdownMenuTrigger render={<Button type="button" variant="outline" size="icon-sm" className="absolute right-5 bottom-[calc(0.75rem+var(--ask-bar-space,0px))] z-10 bg-background text-foreground shadow-md hover:bg-muted dark:bg-background dark:hover:bg-muted" aria-label="App actions" />}>
                 <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top" className="min-w-44">

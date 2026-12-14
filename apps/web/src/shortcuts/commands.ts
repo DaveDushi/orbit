@@ -32,6 +32,7 @@ const REGISTRY = [
   { id: 'task.create', title: 'Create task', group: 'General', keys: 'C', context: 'global' },
   { id: 'settings.open', title: 'Open settings', group: 'General', keys: 'Mod+,', context: 'global', inInputs: true },
   { id: 'theme.toggle', title: 'Change theme', group: 'General', keys: 'Mod+Shift+L', context: 'global', inInputs: true },
+  { id: 'ask.open', title: 'Ask the agent', group: 'General', keys: 'Mod+J', context: 'global', inInputs: true },
 
   { id: 'nav.inbox', title: 'Go to activity', group: 'Navigation', keys: 'G A', context: 'global' },
   { id: 'nav.tasks', title: 'Go to all tasks', group: 'Navigation', keys: 'G T', context: 'global' },
