@@ -143,6 +143,9 @@ type BrowserResult struct {
 	Notes []string `json:"notes" default:""`
 	// browser_downloads read of a PDF, Word or Excel file: the server reads its text (fileparse), never stores it.
 	Document *BrowserDocument `json:"document"`
+	// For the audit row: the routine of the run, and whether its grant let the step go without a question.
+	routine    string
+	unattended bool
 }
 
 // BrowserDocument is a downloaded file the desktop sends for reading (base64, at most 1.4 MB).
@@ -493,7 +496,18 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	if scope != nil && scope.DryRun {
 		return c.OK(map[string]any{"status": "dry_run", "action": "Browser: " + body.Tool + " " + Canonical(command.Args)})
 	}
+	// a routine's run: its browser access, if its creator (the driver) gave it one
+	routine, granted, err := s.runRoutine(ctx, driver, body.ConversationID, body.RunID)
+	if err != nil {
+		return unavailable(err)
+	}
 	if !s.browser.open(driver.UserID, time.Now()) {
+		if routine != nil {
+			// audited like any step of a routine's run
+			s.afterBrowserStep(ctx, driver, body.ConversationID, rootOf(body.RootMessageID), command, body.Label,
+				&BrowserResult{Status: "refused", Detail: browserDesktopOffline, routine: routine.RoutineID})
+			return refusedJSON(c, browserDesktopOffline)
+		}
 		return refusedJSON(c, "The driver's Orbit browser is not available: the Orbit desktop app (0.1.13 or newer) "+
 			"must be open, with \"Let Orbit agents use this browser\" on in its menu. Tell the driver, or do the task "+
 			"without the browser.")
@@ -517,13 +531,19 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		root = *body.RootMessageID
 	}
 	agentName := s.browserAgentName(ctx, driver)
-	live.Of(s.db).SignalUser(driver.UserID, false, BrowserTopic, map[string]any{
+	signal := map[string]any{
 		"type": "command", "id": commandID, "tool": command.Tool, "args": command.Args,
 		"workspace_id": driver.WorkspaceID, "conversation_id": body.ConversationID, "root_message_id": root,
 		// Consent is per run of this thread.
 		"run":   body.ConversationID + "/" + root + "/" + clipText(body.RunID, 64),
 		"agent": agentName, "label": clipText(body.Label, 200), "allow": allow, "deny": deny, "data": data,
-	})
+	}
+	// read-only steps of a routine with browser access: no question on its sites (the desktop checks again)
+	unattended := granted && slices.Contains(routineBrowserTools, command.Tool)
+	if unattended {
+		signal["routine"] = map[string]any{"name": routine.Name, "sites": routine.Sites}
+	}
+	live.Of(s.db).SignalUser(driver.UserID, false, BrowserTopic, signal)
 	var result BrowserResult
 	select {
 	case result = <-pending.done:
@@ -532,6 +552,10 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 			"question in the Orbit browser was not answered. Ask the driver before you try again."}
 	case <-ctx.Done():
 		return nil
+	}
+	if routine != nil {
+		result.routine = routine.RoutineID
+		result.unattended = unattended
 	}
 	s.afterBrowserStep(ctx, driver, body.ConversationID, root, command, body.Label, &result)
 	switch result.Status {
@@ -647,6 +671,10 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	if result.Allow != "" {
 		metadata["always_allowed"] = BrowserSite("https://" + result.Allow)
 	}
+	if result.routine != "" {
+		metadata["routine_id"] = result.routine
+		metadata["unattended"] = result.unattended
+	}
 	err := func() error {
 		tx, err := s.db.WorkspaceTransaction(ctx, driver.WorkspaceID.String())
 		if err != nil {
@@ -723,6 +751,13 @@ func readBrowserDocument(ctx context.Context, document *BrowserDocument) string 
 		return clipText(strings.Join(lines, "\n"), 60_000)
 	}
 	return ""
+}
+
+func rootOf(root *string) string {
+	if root == nil {
+		return ""
+	}
+	return *root
 }
 
 // BrowserStopped is the desktop's answer after the driver pressed Stop.

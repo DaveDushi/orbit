@@ -143,6 +143,8 @@ struct Job {
     table: TableRun,
     /// When the page was last asked something (a table read takes many rounds).
     since_answer: Instant,
+    /// A read-only step of a routine with browser access on one of its sites: no question (0.1.21).
+    unattended: bool,
 }
 
 /// A file the agent's tab downloaded (the driver said yes in Windows' question), for browser_downloads.
@@ -176,6 +178,8 @@ pub struct Runner {
     downloads: Vec<Download>,
     /// Agent tabs the person had control of: no browser_eval there (they may have typed a password).
     touched: std::collections::HashSet<u32>,
+    /// The bar shows a routine's unattended run ("… is using your browser").
+    shown_routine: bool,
 }
 
 /// What a runner step needs of the app.
@@ -213,6 +217,7 @@ impl Runner {
             popup: None,
             downloads: Vec::new(),
             touched: std::collections::HashSet::new(),
+            shown_routine: false,
         }
     }
 
@@ -254,6 +259,7 @@ impl Runner {
                 cdp_step: 0,
                 table: TableRun::default(),
                 since_answer: Instant::now(),
+                unattended: false,
             };
             self.job = Some(job);
             self.consent_step(env);
@@ -262,6 +268,27 @@ impl Runner {
     }
 
     fn consent_step(&mut self, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        // a routine's read-only step on one of its granted sites goes without a question
+        if job.command.routine.is_some() && agent::unattended(&job.command.tool) {
+            let site = match job.command.tool.url() {
+                Some(url) => agent::site(url),
+                None => env.panel.agent_url().and_then(|u| agent::site(&u)),
+            };
+            job.unattended = site.is_some_and(|site| agent::granted(&site, &job.command));
+            if job.unattended {
+                return self.act(env);
+            }
+        }
+        match self.consent.state(&job.command.run, Instant::now()) {
+            RunState::Allowed => self.site_step(env),
+            RunState::Denied => self.finish(env, agent::refused(STOPPED)),
+            RunState::Unknown => self.ask(env, Question::Run),
+        }
+    }
+
+    /// The usual consent, without the routine's grant.
+    fn consent_ask(&mut self, env: &mut Env) {
         let Some(job) = &mut self.job else { return };
         match self.consent.state(&job.command.run, Instant::now()) {
             RunState::Allowed => self.site_step(env),
@@ -386,12 +413,21 @@ impl Runner {
         job.phase = Phase::Acting;
         job.since = Instant::now();
         // the bar shows the run while its steps run (not for a refused command)
-        let shown = Some((job.command.run.clone(), job.command.agent.clone(), job.command.label.clone()));
+        // a routine's unattended step: "Routine “Morning check” is using your browser"
+        let who = match (&job.command.routine, job.unattended) {
+            (Some(routine), true) => format!("Routine “{}”", routine.name),
+            _ => job.command.agent.clone(),
+        };
+        self.shown_routine = job.unattended;
+        let shown = Some((job.command.run.clone(), who, job.command.label.clone()));
         {
             let mut guard = self.guard.borrow_mut();
             guard.active = true;
             guard.command = Some(job.command.clone());
             guard.sites = self.consent.sites(&job.command.run);
+            if job.unattended {
+                guard.sites.extend(job.command.routine.iter().flat_map(|r| r.sites.iter().cloned()));
+            }
             guard.blocked = None;
         }
         let id = job.id;
@@ -418,7 +454,8 @@ impl Runner {
             Tool::Extract => page("extract", json!({})),
             Tool::Scroll { up } => page("scroll", json!({ "direction": if up { "up" } else { "down" } })),
             Tool::Screenshot => page("info", json!({})),
-            Tool::Click(target) => page(if trusted { "locate" } else { "click" }, json!({ "ref": target })),
+            // a routine's click: links, tabs and page controls only (the page checks; else it asks as usual)
+            Tool::Click(target) => page(if trusted { "locate" } else { "click" }, json!({ "ref": target, "readonly": job.unattended })),
             Tool::Type { target, text, submit } => {
                 if trusted {
                     page("focus", json!({ "ref": target }))
@@ -828,6 +865,12 @@ impl Runner {
         if let Some(error) = answer["error"].as_str() {
             return self.finish(env, agent::failed(error));
         }
+        // a routine's click on something that may change the page: the driver answers as usual
+        if job.unattended && job.phase == Phase::Acting && answer["blocked"].is_string() {
+            diagnostics::log("agent browser: a routine's click needs the driver");
+            job.unattended = false;
+            return self.consent_ask(env);
+        }
         job.size = (answer["w"].as_f64().unwrap_or(0.0), answer["h"].as_f64().unwrap_or(0.0));
         for key in ["url", "title", "text"] {
             if let Some(value) = answer.get(key) {
@@ -1097,7 +1140,7 @@ impl Runner {
                 "code": question.code(),
                 "buttons": question.buttons().iter().map(|(answer, label)| json!({ "answer": answer, "label": label })).collect::<Vec<_>>(),
             })),
-            (None, Some((_, agent, step))) => Some(json!({ "agent": agent, "step": step, "taken": self.taken, "working": self.job.is_some() })),
+            (None, Some((_, agent, step))) => Some(json!({ "agent": agent, "step": step, "taken": self.taken, "working": self.job.is_some(), "routine": self.shown_routine })),
             (None, None) => None,
         };
         env.panel.set_agent_bar(bar);

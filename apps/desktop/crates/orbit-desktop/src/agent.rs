@@ -135,6 +135,16 @@ pub struct Command {
     pub deny: Vec<String>,
     /// Sites whose data responses agents may read and where they may run JavaScript (with a yes each time).
     pub data: Vec<String>,
+    /// A routine's browser access (0.1.21): the server sends it for read-only steps of the routine's runs only.
+    pub routine: Option<RoutineGrant>,
+}
+
+/// A routine the driver gave browser access: its name (for the bar) and the sites its read-only steps may use without
+/// a question.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RoutineGrant {
+    pub name: String,
+    pub sites: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -155,6 +165,8 @@ struct Wire {
     deny: Vec<String>,
     #[serde(default)]
     data: Vec<String>,
+    #[serde(default)]
+    routine: Option<RoutineGrant>,
 }
 
 /// A command from the bridge; `None` for anything else (the app checks again what the server checked).
@@ -270,6 +282,7 @@ pub fn parse(text: &str) -> Option<Command> {
         allow: hosts(wire.allow),
         deny: hosts(wire.deny),
         data: hosts(wire.data),
+        routine: wire.routine.map(|r| RoutineGrant { name: clip(r.name, 80), sites: hosts(r.sites) }),
     })
 }
 
@@ -336,6 +349,38 @@ pub fn gate(host: &str, command: &Command, run_sites: &HashSet<String>, orbit: &
         return Gate::Refuse(format!("{host} is on this computer or a local network: agents go there only after the driver adds it to their allowed sites (Settings → Agentic → Your Orbit browser)."));
     }
     Gate::Ask
+}
+
+/// The steps a routine's browser access covers (the server's `routineBrowserTools`): reading, waiting, tabs, and clicks
+/// on links, tabs and page controls (the page script checks the target). No typing, uploads or JavaScript.
+pub fn unattended(tool: &Tool) -> bool {
+    matches!(
+        tool,
+        Tool::Open(_)
+            | Tool::Navigate(_)
+            | Tool::Snapshot
+            | Tool::Extract
+            | Tool::ExtractTable(_)
+            | Tool::NetworkRequests { .. }
+            | Tool::NetworkResponse(_)
+            | Tool::WaitFor { .. }
+            | Tool::Tabs(_)
+            | Tool::Scroll { .. }
+            | Tool::Screenshot
+            | Tool::Back
+            | Tool::Close
+            | Tool::Click(_)
+            | Tool::Hover(_)
+            | Tool::Console
+            | Tool::Inspect(_)
+            | Tool::Performance
+    )
+}
+
+/// Whether a routine's grant covers a site (a rule covers its subdomains; a denied site never).
+pub fn granted(host: &str, command: &Command) -> bool {
+    let Some(routine) = &command.routine else { return false };
+    !host.is_empty() && !listed(&command.deny, host) && listed(&routine.sites, host)
 }
 
 /// Whether the driver lets agents read the data responses of a site and run JavaScript there (a rule covers its
@@ -554,6 +599,24 @@ mod tests {
 
     fn command(tool: &str, args: Value) -> Option<Command> {
         parse(&json!({ "id": "ab12", "tool": tool, "args": args, "run": "c1/r1", "agent": "Donna", "allow": ["Example.com"], "deny": ["ads.test"] }).to_string())
+    }
+
+    #[test]
+    fn a_routine_grant_covers_its_sites_and_read_only_steps() {
+        let wire = |tool: &str, args: Value| {
+            parse(&json!({ "id": "ab12", "tool": tool, "args": args, "run": "c1/r1", "agent": "Donna", "deny": ["ads.shop.example"],
+                "routine": { "name": "Morning check", "sites": ["Shop.example"] } }).to_string()).unwrap()
+        };
+        let snapshot = wire("browser_snapshot", json!({}));
+        assert_eq!(snapshot.routine, Some(RoutineGrant { name: "Morning check".into(), sites: vec!["shop.example".into()] }));
+        assert!(granted("shop.example", &snapshot) && granted("eu.shop.example", &snapshot));
+        assert!(!granted("ads.shop.example", &snapshot), "a denied site never");
+        assert!(!granted("bank.example", &snapshot));
+        assert!(unattended(&snapshot.tool) && unattended(&wire("browser_click", json!({ "ref": "e1" })).tool));
+        for tool in [wire("browser_type", json!({ "ref": "e1", "text": "x" })), wire("browser_eval", json!({ "code": "1" })), wire("browser_press", json!({ "key": "a" }))] {
+            assert!(!unattended(&tool.tool), "{:?} asks as usual", tool.tool);
+        }
+        assert!(!granted("shop.example", &command("browser_snapshot", json!({})).unwrap()), "no routine, no grant");
     }
 
     #[test]
