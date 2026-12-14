@@ -48,7 +48,7 @@ function ProjectPulls({ projectId }: { projectId: string }) {
       <PaneTitle className="min-w-0 flex-1">{project ? `${project.name} · Pull requests` : 'Pull requests'}</PaneTitle>
       <TaskSearchBox value={search} onChange={(value) => { setSearch(value); setPages([]) }} label="Search pull requests" />
     </PaneHeader>
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-4 py-4">
         <Tabs value={filter} onValueChange={(value) => changeFilter(value as PullFilter)}>
           <TabsList>{FILTERS.map((item) => <TabsTrigger key={item.value} value={item.value}>{item.label}</TabsTrigger>)}</TabsList>

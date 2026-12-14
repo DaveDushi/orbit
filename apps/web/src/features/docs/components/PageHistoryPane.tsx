@@ -165,7 +165,7 @@ export function PageHistoryPane({ workspaceId, pageId, readCurrent, resolvePage,
               Restore this version
             </Button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-16 max-[899px]:px-3" aria-label="Version preview" role="region">
+          <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-16 max-[899px]:px-3" aria-label="Version preview" role="region">
             {preview ? (
               <div className="mx-auto max-w-[680px]">
                 {preview.icon ? (

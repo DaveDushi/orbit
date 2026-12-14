@@ -180,7 +180,7 @@ export function PageTrashPreview({ workspaceId, pageId }: { workspaceId: string;
           ) : null}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-16" aria-label="Page preview" role="region">
+      <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto pb-16" aria-label="Page preview" role="region">
         {page.cover_url ? <CoverBanner url={page.cover_url} position={page.cover_position} onChange={noop} readOnly /> : null}
         <div className="mx-auto max-w-[708px] px-6 pt-10 max-[899px]:px-3 max-[899px]:pt-6">
           {page.icon ? (

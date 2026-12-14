@@ -30,6 +30,7 @@
 - Modals stay centered on both axes at every viewport size; do not switch mobile dialogs to top alignment.
 - Clicking outside and Escape close menus/dialogs where appropriate.
 - Destructive page/project/message operations need confirmation based on impact.
+- The floating Ask bar sits over the bottom of every desktop page but Chat. A page's main scroll area gets the `ask-bar-room` class, so its last item can scroll above the bar. A part that uses the bottom of the page itself (a composer, an action bar, an upload panel) calls `useAskBarCover(active)` (`features/askDonna/askBarState.ts`), and the bar hides while it shows.
 
 ## Motion
 

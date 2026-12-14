@@ -85,7 +85,7 @@ export function ViewsPage() {
           </>
         ) : null}
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroller} className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
         {viewsQuery.isPending ? (
           <p className="p-4 text-[0.8125rem] text-muted-foreground"><LoadingText>Loading views…</LoadingText></p>
         ) : loadFailed(viewsQuery) ? (

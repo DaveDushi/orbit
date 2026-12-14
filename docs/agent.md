@@ -116,6 +116,10 @@ reasons: `.ai/agent-design.md`.
   right panel (the chat list, cards, approvals and composer of Chat), so the person stays on the page; closing and
   opening the panel keeps the conversation, and "Open in Chat" opens the DM. Each message from the bar or the panel
   carries `page_context`: the area of the app and the open task, Docs page or Drive folder (`{ kind, id, title }`).
+  The bar never covers the end of a page: the main lists and pages keep room for it after their last item. The chevron
+  collapses it to a round button at the bottom right (remembered per person in the browser). It hides while a mail
+  composer, the task selection bar or the Drive uploads use the bottom of the page, and while the person types in
+  another field. Ctrl+J (⌘J on a Mac) opens it from any of these states.
   Orbit checks its shape, keeps it only on the agent's input (`agent_inputs.page_context`, never on the chat message)
   and looks nothing up for it. The agent gets it after the message in an `<orbit-data source="page context">` block, as
   data, and reads the item with its tools as the driver, so the context names nothing the driver cannot read.

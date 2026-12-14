@@ -254,7 +254,7 @@ export function HomePage() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
       <Pane>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex max-w-[960px] flex-col gap-6 px-6 pt-12 pb-8 max-[599px]:px-4 max-[599px]:pt-8 max-[599px]:pb-6">
             <div className="flex flex-wrap items-start gap-3">
               <div className="min-w-0 flex-1">
