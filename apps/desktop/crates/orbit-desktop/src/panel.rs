@@ -1,0 +1,324 @@
+//! The Orbit browser panel (0.1.12): links to other sites open beside Orbit, in the right half of the main window,
+//! instead of in the default browser (the setting "Open links in Orbit browser"). A toolbar web view (tabs, back,
+//! forward, reload, address bar, open in the default browser, close; `assets/browser.html`) sits above one web view
+//! per tab. The rules are in `browser.rs`.
+//!
+//! The pages are strangers to Orbit:
+//! - Their own web view profile (`<data dir>/orbit-desktop/browser`): their cookies and sign-ins are not Orbit's, and
+//!   Orbit's session cookie is not theirs.
+//! - No bridge script and no IPC handler on the tabs (Windows: web messages are off too). Only the toolbar, the app's
+//!   own page, has IPC, and each web view has its own handler, so the sender is known.
+//! - Tabs load `http(s)`, `about:`, `blob:` and `data:` pages only: no `file:`, no custom scheme (an app's protocol
+//!   handler). `mailto:` and `tel:` go to the OS. A new window (`target="_blank"`, `window.open`) becomes a tab; a
+//!   blank popup is refused (a sign-in that needs its opener: "Open in your default browser").
+//! - Downloads go to the Downloads folder (" (2)" when the name is taken), after a question (Windows).
+//! - No remote debugging port. The agent control of phase 3 will use the in-process CDP of one tab (`control.rs`).
+//!
+//! Windows and macOS shrink Orbit's page to the left half; Linux (WebKitGTK) packs Orbit's page in a box and cannot
+//! move it, so the panel covers its right half there.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use tao::window::Window;
+use wry::dpi::{LogicalPosition, LogicalSize};
+use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
+
+use crate::browser::{self, Area, Layout, Nav, Tabs, Toolbar};
+use crate::{diagnostics, route};
+
+const TOOLBAR_HTML: &str = include_str!("../assets/browser.html");
+
+/// What the panel's web views report; the shell sends it back to `Panel::event` (downloads to its own handler).
+pub enum Event {
+    /// A message of the toolbar page (`browser::toolbar`).
+    Toolbar(String),
+    Title(u32, String),
+    /// A tab's page started (`false`) or finished (`true`) loading.
+    Load(u32, bool, String),
+    /// A page asked for a new window.
+    NewTab(String),
+    /// `mailto:` / `tel:` from a page.
+    Outside(String),
+    Downloaded { url: String, path: Option<PathBuf>, ok: bool },
+}
+
+pub type Sink = Rc<dyn Fn(Event)>;
+
+pub struct Panel {
+    toolbar: WebView,
+    views: Vec<(u32, WebView)>,
+    pub tabs: Tabs,
+    pub open: bool,
+    sink: Sink,
+    /// Downloads the person said no to: their "failed" end is not news.
+    declined: Rc<RefCell<HashSet<String>>>,
+    /// The tabs' profile. Last: it must outlive the web views.
+    context: WebContext,
+}
+
+impl Panel {
+    pub fn new(window: &Window, sink: Sink) -> wry::Result<Panel> {
+        let mut context = WebContext::new(profile_dir());
+        let ipc = sink.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
+            .with_html(TOOLBAR_HTML)
+            .with_visible(false)
+            .with_bounds(rect(Area { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }))
+            .with_ipc_handler(move |request| ipc(Event::Toolbar(request.into_body())))
+            // the toolbar is the app's own page and never goes anywhere
+            .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
+        let toolbar = windows_args(builder).build_as_child(window)?;
+        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, sink, declined: Rc::default(), context })
+    }
+
+    /// Shows `url` in a new tab in front (in the front tab when `MAX_TABS` are open) and opens the panel.
+    pub fn show(&mut self, window: &Window, url: &str) {
+        let front = self.tabs.active.and_then(|id| self.view(id));
+        match front {
+            Some(view) if self.tabs.full() => {
+                let _ = view.load_url(url);
+            }
+            _ => self.add_tab(window, url),
+        }
+        self.open = true;
+        self.render(false);
+    }
+
+    fn add_tab(&mut self, window: &Window, url: &str) {
+        let id = self.tabs.add(url);
+        match self.build_tab(window, id, url) {
+            Ok(view) => {
+                let _ = view.focus();
+                self.views.push((id, view));
+                diagnostics::log(&format!("browser: tab opened ({} open)", self.views.len()));
+            }
+            Err(e) => {
+                diagnostics::log(&format!("browser: cannot open a tab: {e}"));
+                self.tabs.close(id);
+            }
+        }
+    }
+
+    fn build_tab(&mut self, window: &Window, id: u32, url: &str) -> wry::Result<WebView> {
+        let (navigate, new_window, title, load) = (self.sink.clone(), self.sink.clone(), self.sink.clone(), self.sink.clone());
+        let done = self.sink.clone();
+        let (declined, ask_declined) = (self.declined.clone(), self.declined.clone());
+        #[cfg(windows)]
+        let owner = {
+            use tao::platform::windows::WindowExtWindows;
+            window.hwnd()
+        };
+        let builder = WebViewBuilder::new_with_web_context(&mut self.context)
+            .with_url(url)
+            .with_bounds(rect(Area { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }))
+            .with_hotkeys_zoom(true)
+            .with_navigation_handler(move |url| match browser::navigation(&url) {
+                Nav::Allow => true,
+                Nav::Outside => {
+                    navigate(Event::Outside(url));
+                    false
+                }
+                Nav::Deny => {
+                    diagnostics::log("browser: a navigation to a file or another app was refused");
+                    false
+                }
+            })
+            .with_new_window_req_handler(move |url, _| {
+                match browser::navigation(&url) {
+                    Nav::Allow if url != "about:blank" && !url.is_empty() => new_window(Event::NewTab(url)),
+                    Nav::Outside => new_window(Event::Outside(url)),
+                    _ => {}
+                }
+                NewWindowResponse::Deny
+            })
+            .with_document_title_changed_handler(move |text| title(Event::Title(id, text)))
+            .with_on_page_load_handler(move |event, url| load(Event::Load(id, matches!(event, PageLoadEvent::Finished), url)))
+            .with_download_started_handler(move |url, path| {
+                let suggested = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let target = route::download_path(&dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default(), &suggested, |p| p.exists());
+                #[cfg(windows)]
+                let yes = ask_download(owner, target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), browser::host(&url).unwrap_or("a page"));
+                #[cfg(not(windows))]
+                let yes = true;
+                diagnostics::log(if yes { "browser: download saved to Downloads" } else { "browser: download declined" });
+                if !yes {
+                    ask_declined.borrow_mut().insert(url);
+                    return false;
+                }
+                *path = target;
+                true
+            })
+            .with_download_completed_handler(move |url, path, ok| {
+                if !declined.borrow_mut().remove(&url) {
+                    done(Event::Downloaded { url, path, ok });
+                }
+            });
+        let view = windows_args(builder).build_as_child(window)?;
+        #[cfg(windows)]
+        no_web_messages(&view);
+        Ok(view)
+    }
+
+    fn view(&self, id: u32) -> Option<&WebView> {
+        self.views.iter().find(|(i, _)| *i == id).map(|(_, v)| v)
+    }
+
+    fn front(&self) -> Option<&WebView> {
+        self.tabs.active.and_then(|id| self.view(id))
+    }
+
+    /// A toolbar button. Returns the URL to open in the default browser, if any.
+    pub fn toolbar(&mut self, window: &Window, message: Toolbar) -> Option<String> {
+        match message {
+            Toolbar::Go(input) => match (browser::address(&input), self.front()) {
+                (Some(url), Some(view)) => {
+                    let _ = view.load_url(&url);
+                    let _ = view.focus();
+                }
+                (Some(url), None) => self.add_tab(window, &url),
+                (None, _) => {}
+            },
+            Toolbar::Back => {
+                let _ = self.front().map(WebView::go_back);
+            }
+            Toolbar::Forward => {
+                let _ = self.front().map(WebView::go_forward);
+            }
+            Toolbar::Reload => {
+                let _ = self.front().map(WebView::reload);
+            }
+            Toolbar::Outside => {
+                let url = self.front().and_then(|v| v.url().ok()).filter(|u| u.starts_with("http"));
+                if url.is_some() {
+                    self.open = false;
+                }
+                return url;
+            }
+            Toolbar::Close => self.open = false,
+            Toolbar::Select(id) => {
+                if self.tabs.select(id) {
+                    let _ = self.front().map(WebView::focus);
+                }
+            }
+            Toolbar::CloseTab(id) => {
+                if self.tabs.close(id) {
+                    // dropping the web view ends its page
+                    self.views.retain(|(i, _)| *i != id);
+                }
+                if self.tabs.active.is_none() {
+                    self.open = false;
+                }
+            }
+            Toolbar::NewTab => {
+                if !self.tabs.full() {
+                    self.add_tab(window, "about:blank");
+                    self.render(true);
+                    return None;
+                }
+            }
+        }
+        self.render(false);
+        None
+    }
+
+    /// A tab's title or load state changed.
+    pub fn event(&mut self, event: Event) {
+        match event {
+            Event::Title(id, text) => {
+                // a page that changes its address by script (`history.pushState`) changes its title too
+                let url = self.view(id).and_then(|v| v.url().ok());
+                if let Some(tab) = self.tabs.get_mut(id) {
+                    tab.title = text;
+                    if let Some(url) = url {
+                        tab.url = url;
+                    }
+                }
+            }
+            Event::Load(id, finished, url) => {
+                if let Some(tab) = self.tabs.get_mut(id) {
+                    tab.loading = !finished;
+                    tab.url = url;
+                }
+            }
+            _ => return,
+        }
+        self.render(false);
+    }
+
+    /// Puts the toolbar and the front tab in their places, hides the other tabs, or hides it all when closed.
+    pub fn place(&self, layout: Option<&Layout>) {
+        let shown = layout.filter(|_| self.open);
+        let _ = self.toolbar.set_visible(shown.is_some());
+        if let Some(layout) = shown {
+            let _ = self.toolbar.set_bounds(rect(layout.toolbar));
+        }
+        for (id, view) in &self.views {
+            let front = shown.is_some() && self.tabs.active == Some(*id);
+            if let (true, Some(layout)) = (front, shown) {
+                let _ = view.set_bounds(rect(layout.page));
+            }
+            let _ = view.set_visible(front);
+        }
+    }
+
+    fn render(&self, focus: bool) {
+        let front = self.front();
+        let back = front.and_then(|v| v.can_go_back().ok()).unwrap_or(false);
+        let forward = front.and_then(|v| v.can_go_forward().ok()).unwrap_or(false);
+        let _ = self.toolbar.evaluate_script(&format!("render({}, {focus})", self.tabs.state(back, forward)));
+        if focus {
+            let _ = self.toolbar.focus();
+        }
+    }
+}
+
+/// At least 1 × 1: X11 refuses a window without a size (the first place of a new web view, a flat window).
+pub fn rect(area: Area) -> Rect {
+    Rect { position: LogicalPosition::new(area.x, area.y).into(), size: LogicalSize::new(area.width.max(1.0), area.height.max(1.0)).into() }
+}
+
+/// The browser's own profile: never the Orbit server's.
+fn profile_dir() -> Option<PathBuf> {
+    Some(dirs::data_dir()?.join("orbit-desktop").join("browser"))
+}
+
+/// Every web view of one profile must start with the same browser arguments (WebView2 shares one browser process).
+fn windows_args(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
+    #[cfg(windows)]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder.with_additional_browser_args(crate::signin::WEBVIEW2_ARGS)
+    }
+    #[cfg(not(windows))]
+    builder
+}
+
+/// Windows: `window.chrome.webview.postMessage` throws on the tabs' pages, and no host object is reachable.
+#[cfg(windows)]
+fn no_web_messages(view: &WebView) {
+    use wry::WebViewExtWindows;
+    let done = unsafe {
+        view.webview().Settings().and_then(|settings| {
+            settings.SetIsWebMessageEnabled(false)?;
+            settings.SetAreHostObjectsAllowed(false)
+        })
+    };
+    if let Err(e) = done {
+        diagnostics::log(&format!("browser: cannot turn off web messages: {e}"));
+    }
+}
+
+/// Windows: "Save <name> from <host> to your Downloads folder?" (Yes / No), over the Orbit window.
+#[cfg(windows)]
+fn ask_download(owner: isize, name: String, host: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON1, MB_ICONQUESTION, MB_YESNO, MessageBoxW};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let text = wide(&format!("Save \"{name}\" from {host} to your Downloads folder?"));
+    let caption = wide("Orbit browser");
+    // SAFETY: two NUL-terminated UTF-16 strings that live for the call; `owner` is the main window's handle.
+    unsafe { MessageBoxW(owner as _, text.as_ptr(), caption.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1) == IDYES }
+}

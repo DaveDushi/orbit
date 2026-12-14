@@ -18,7 +18,7 @@ Home, Profile and webhooks still use isolated frontend seed data. Their routes s
 - User menu provides Account settings and a link to Account settings → Appearance (`/profile/appearance`).
 - Mobile uses a bottom dock and a full navigation drawer.
 - Topbar breadcrumbs are route-derived in `Topbar.tsx`.
-- Ask bar (`features/askDonna`, desktop widths only, members with the agent on and their ChatGPT connected; losing the connection closes the panel): an "Ask <agent>…" box at the bottom center of every page but Chat; Enter sends to the person's DM with the agent and opens a 400px right panel (`ConversationView` of that DM, lazy chunk) beside the page; Esc/× closes it, the bar opens it again with the same conversation (`panelState.ts`), "Open in Chat" goes to the DM. Tasks, Docs and Drive publish their open task/page/folder (`usePublishPageItem`), sent as `page_context` with each message (`pageContextFor`); see `docs/agent.md`.
+- Ask bar (`features/askDonna`, desktop widths only, members with the agent on and their ChatGPT connected; losing the connection closes the panel): an "Ask <agent>…" box at the bottom center of every page but Chat; Enter sends to the person's DM with the agent and opens a 400px right panel (`ConversationView` of that DM, lazy chunk) beside the page; Esc/× closes it, the bar opens it again with the same conversation (`panelState.ts`), "Open in Chat" goes to the DM. The bar sets `--ask-bar-space` on the content column and the main scroll areas end with that room (`ask-bar-room` utility in `index.css`); the chevron collapses it to a round button (`orbit:ask_bar_collapsed:<user>`); it hides while a part that uses the page bottom calls `useAskBarCover` (mail composer dock, task selection bar, Drive uploads) or the focus is in another text field (`askBarState.ts`); Mod+J (`ask.open`) shows and focuses it. Tasks, Docs and Drive publish their open task/page/folder (`usePublishPageItem`), sent as `page_context` with each message (`pageContextFor`); see `docs/agent.md`.
 - Appearance (port of Coolify's Profile → Appearance, `lib/theme.tsx`): one layout: the contextual sidebar (settings areas, the Tasks area, the docs, chat and drive lists in the sidebar, Back), with the custom theme on the sidebar, its menus (`MenuSurfaceContext`) and ⌘K (the Classic layout, `orbit:layout`, was removed on 2026-11-18; `ThemeProvider` deletes the old key). Color theme Light/System/Dark (default dark, `localStorage.theme`), the custom theme (`lib/customTheme.ts`, `CustomThemeDialog`; replaces Light/System/Dark while set: `ThemeProvider` puts `customThemeVariables` on `<html>` and picks `.dark` from the message colour; picking a base theme clears it; the app sidebar uses `appSidebarTheme`, which puts `.dark` or `.light` on the sidebar so its `dark:` styles follow the sidebar colour), Navigation style Default/Floating (`orbit:nav-style`, `[data-floating]` on `<html>`, `floating:` variant, desktop only) and Style 3D/Flat (`orbit:style`, `[data-flat]`, `flat:` variant on buttons and sidebar items), Per app colours (Custom → Per app: own colours for Docs, Chat and Tasks, Notion/Slack/Linear presets; `setOpenPage` in `AppShell`), Font (`orbit:font`, `[data-font]` sets `--font-ui`, which `--font-sans` reads; Noto Sans default, Geist, Inter, IBM Plex Sans, System, Literata, Mono = Geist Mono; self-hosted `@fontsource-variable/*`, the browser downloads a face only when text uses it) and Text size Small/Compact/Default/Large/Extra large (`orbit:text-size`, `[data-text-size]` sets the root font size to 87.5/93.75/100/112.5/125%, so every rem size, text and spacing, follows; px sizes do not). The iPhone app has the same choices and values, saved on the device (`orbit.font`, `orbit.textSize`); neither is synced to the server. `index.html` applies all of them before first paint. Coolify's Page width and Chart times are not ported.
 
 ## Home
@@ -887,9 +887,19 @@ turns its routes, navigation and shortcuts off.
   the newest messages in IndexedDB (shown at once, then confirmed by the server), images of messages in
   the service worker's cache (`public/sw.js`). Account settings > Storage shows it, limits the images
   and clears it; sign-out clears it.
-- Messages: an inline reply quotes a message of the same conversation (`reply_to_id`); a forward is a
-  copy of the text and files in another conversation (`POST …/messages/{id}/forward`) and cannot be
-  edited. Emoticons (`:D`) become emoji, a typed task ID (`GEN-1`) of a real project shows as a chip
+- Messages: an inline reply quotes a message of the same conversation (`reply_to_id`). A click (tap on the
+  iPhone) on the quote shows the quoted message: a loaded one scrolls into view and is marked for a moment, an
+  older one loads around it (`?m=`, iPhone `?message=`), a thread reply that is also in the channel opens its
+  thread at the quoted reply; a deleted original shows "Original message was deleted" and does nothing. A forward
+  is a copy of the text and files in another conversation (`POST …/messages/{id}/forward`) and cannot be
+  edited.
+- Image editor: an image picked or pasted into the composer has Edit (web: the pencil beside × on the preview;
+  iPhone: a tap on the file's picture) before it is sent: crop, rotate, freehand drawing, arrows, rectangles and
+  text (6 colours, 3 sizes), blur boxes (pixelated), undo/redo (Ctrl/⌘ Z). Save uploads the edit in place of the
+  original (PNG stays PNG, the rest becomes JPEG); Cancel keeps the original. One editor for both: own canvas code
+  in `@orbit/editor/imageEdit` (model, painting) and `@orbit/editor/ImageEditor` (screen; inline styles), loaded on
+  the first Edit on the web and run in an Expo DOM component (`ImageEditor.dom.tsx`) on the iPhone, so no new
+  native module. Emoticons (`:D`) become emoji, a typed task ID (`GEN-1`) of a real project shows as a chip
   and a card, a message of only emoji (1 to 30) shows them large, and `<https://…>` is a link with no
   card. A backslash keeps `\:D`, `\:name:` and `\GEN-1` as text.
 - Incoming webhooks (`docs/chat-webhooks.md`): a tool posts JSON to a secret URL

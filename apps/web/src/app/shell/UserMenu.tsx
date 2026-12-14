@@ -128,6 +128,11 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
                 <DropdownMenuCheckboxItem checked={desktop.autostart} onCheckedChange={(on) => desktopAction('autostart', on)}>
                   {desktop.autostartLabel}
                 </DropdownMenuCheckboxItem>
+                {desktop.links === undefined ? null : (
+                  <DropdownMenuCheckboxItem checked={desktop.links} onCheckedChange={(on) => desktopAction('links', on)}>
+                    Open links in Orbit browser
+                  </DropdownMenuCheckboxItem>
+                )}
                 <DropdownMenuItem onClick={() => desktopAction('server')}>Change server…</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => desktopAction('diagnostics')}>Open diagnostics log</DropdownMenuItem>
                 <DropdownMenuSeparator />

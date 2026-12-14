@@ -92,10 +92,14 @@ export function useMessageActions({ inThread, onReply, onForward, onAddReaction,
     else openThreadPane(message.conversationId, message.id)
   }
 
-  /** Jumps to the message that a reply quotes: in the open thread for one of its replies, else in the conversation. */
+  /**
+   * Jumps to the message that a reply quotes: in the open thread for one of its replies, in the thread for a thread
+   * reply also shown in the conversation, else in the conversation.
+   */
   function openQuoted(message: Message) {
     if (!message.replyToId) return
     if (inThread && message.threadRootId) showInThread(message.threadRootId, message.replyToId)
+    else if (message.threadRootId) openThreadPane(message.conversationId, message.threadRootId, message.replyToId)
     else openConversation(message.conversationId, message.replyToId)
   }
 

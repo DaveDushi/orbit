@@ -84,7 +84,7 @@ export function TaskTrashPage() {
       {restoring ? <p role="status">Restoring deleted record…</p> : null}
       {deleting ? <p role="status">Deleting forever…</p> : null}
       {total === 0 ? <div className="min-h-0 flex-1 overflow-y-auto"><EmptyState icon={Trash2} title="Trash is empty" description="Deleted projects and tasks appear here until restored." /></div> : count === 0 ? <div className="min-h-0 flex-1 overflow-y-auto"><EmptyState icon={Search} title="No results" description="No deleted project or task matches your search." /></div> : (
-        <VirtualList className="min-h-0 flex-1" count={count} rowHeight={45} rowKey={(index) => (shown.projects[index] ?? shown.tasks[index - shown.projects.length]).id}>
+        <VirtualList className="ask-bar-room min-h-0 flex-1" count={count} rowHeight={45} rowKey={(index) => (shown.projects[index] ?? shown.tasks[index - shown.projects.length]).id}>
           {(index) => {
             const project = shown.projects[index]
             if (project) return <TrashRow><Link to={`/tasks-trash/project/${project.id}`} className="min-w-0 flex-1 truncate hover:underline">Project: {project.name}</Link>{canIn(workspace, 'projects.manage', project.id) ? <Button variant="outline" disabled={busy} onClick={() => restoreProject.mutate({ projectId: project.id, version: project.version })}><RotateCcw className="size-3.5" />Restore project</Button> : null}{canPurgeTask(workspace, project.id) ? <Button variant="outline" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => void requestPurge(project)}><Trash2 className="size-3.5" />Delete forever</Button> : null}</TrashRow>

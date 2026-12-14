@@ -51,6 +51,8 @@ export interface MessageHandlers {
   onAddReaction: (message: MessageRecord) => void
   /** Absent in a thread: its replies have no thread of their own. */
   onOpenThread?: (message: MessageRecord) => void
+  /** A tap on a reply's quote: shows the quoted message. */
+  onOpenQuoted?: (message: MessageRecord) => void
   /** You blocked this person: their messages start collapsed. */
   isBlocked: (userId: string) => boolean
 }
@@ -112,7 +114,12 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
       accessibilityHint="Long press for actions"
       className={`${highlighted ? 'bg-primary/12' : mentionsYou(message, user.id) ? 'bg-primary/8' : ''} ${groupStart ? 'mt-2' : 'mt-0'}`}
     >
-      {message.reply_to ? <Quote author={authorName(message.reply_to, handlers.nameOf)} body={message.reply_to.sticker && !message.reply_to.body ? 'Sticker' : handlers.text(message.reply_to.body)} /> : null}
+      {message.reply_to_id && !message.deleted ? (
+        <Quote
+          quote={message.reply_to ? { author: authorName(message.reply_to, handlers.nameOf), body: message.reply_to.sticker && !message.reply_to.body ? 'Sticker' : handlers.text(message.reply_to.body) } : null}
+          onPress={handlers.onOpenQuoted ? () => handlers.onOpenQuoted?.(message) : undefined}
+        />
+      ) : null}
       <View className={`flex-row gap-2 px-3 pb-0.5 ${groupStart ? 'pt-1' : 'pt-0.5'}`}>
         <View className="w-7.5 pt-0.5">
           {groupStart ? (
@@ -201,17 +208,28 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
   return onSwipeReply && !message.deleted ? <SwipeToReply onReply={() => onSwipeReply(message)}>{row}</SwipeToReply> : row
 }
 
-/** The web `MessageQuote`: a bent guide from the avatar column to the quoted author and the start of their text. */
-function Quote({ author, body }: { author: string; body: string }) {
+/**
+ * The web `MessageQuote`: a bent guide from the avatar column to the quoted author and the start of their text. A tap
+ * shows the quoted message; when it was deleted (`quote` is `null`) the line says so and does nothing.
+ */
+function Quote({ quote, onPress }: { quote: { author: string; body: string } | null; onPress?: () => void }) {
   return (
     <View className="flex-row items-center gap-2 px-3 pt-1">
       <View className="w-7.5 items-end self-end">
         <View className="w-[19px] h-2.5 -mr-1 rounded-tl-sm border-t-2 border-l-2 border-border" />
       </View>
-      <Text numberOfLines={1} className="text-[12px] flex-1 leading-[20px] text-muted-foreground">
-        <Text className="font-noto-medium text-[12px] text-foreground/90">{author} </Text>
-        {body}
-      </Text>
+      {quote ? (
+        <Pressable accessibilityRole="button" accessibilityHint="Shows the original message" disabled={!onPress} onPress={onPress} hitSlop={{ top: 6, bottom: 6 }} className="flex-1 min-w-0 rounded-sm active:opacity-60">
+          <Text numberOfLines={1} className="text-[12px] leading-[20px] text-muted-foreground">
+            <Text className="font-noto-medium text-[12px] text-foreground/90">{quote.author} </Text>
+            {quote.body}
+          </Text>
+        </Pressable>
+      ) : (
+        <Text numberOfLines={1} className="text-[12px] flex-1 leading-[20px] italic text-muted-foreground">
+          Original message was deleted
+        </Text>
+      )}
     </View>
   )
 }

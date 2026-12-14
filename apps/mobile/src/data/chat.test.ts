@@ -16,6 +16,7 @@ import {
   customEmojiName,
   decodeMentions,
   mentionsYou,
+  quoteJump,
   splitMentions,
   unmarkMentions,
   emojiGroups,
@@ -495,4 +496,12 @@ test('a row is tinted when someone else names you, @channel or @here; not your o
   expect(mentionsYou({ ...message, mentions: { user_ids: ['u3'], channel: false, here: false } }, 'u1')).toBe(false)
   expect(mentionsYou({ ...message, author_id: 'u1', mentions: { user_ids: [], channel: true, here: false } }, 'u1')).toBe(false)
   expect(mentionsYou({ ...message, deleted: true }, 'u1')).toBe(false)
+})
+
+test('a tap on a quote goes to the quoted message, in the thread of a thread reply shown in the conversation', () => {
+  expect(quoteJump(message('m2', {}), false)).toBeNull()
+  expect(quoteJump(message('m2', { reply_to_id: 'm1' }), false)).toEqual({ threadRootId: null, messageId: 'm1' })
+  expect(quoteJump(message('r2', { reply_to_id: 'r1', thread_root_id: 'root' }), false)).toEqual({ threadRootId: 'root', messageId: 'r1' })
+  // in the thread itself the quoted reply (or the root) is in the same list
+  expect(quoteJump(message('r2', { reply_to_id: 'root', thread_root_id: 'root' }), true)).toEqual({ threadRootId: null, messageId: 'root' })
 })

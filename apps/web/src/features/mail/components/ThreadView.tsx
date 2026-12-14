@@ -298,7 +298,7 @@ export function ThreadView({ detail, status, onRetry, labels, labelsById, canMan
         </div>
         <PhoneThreadMenu thread={thread} labels={labels} canManage={canManage} actions={actions} />
       </PaneHeader>
-      <div data-print-root="" className="min-h-0 flex-1 overflow-y-auto">
+      <div data-print-root="" className="ask-bar-room min-h-0 flex-1 overflow-y-auto">
         <div ref={messagesRef} className="mx-auto flex max-w-[800px] flex-col px-5 pt-6 pb-8 max-[899px]:pt-3">
           <div className={cn('flex flex-wrap items-center gap-2.5 pb-2', chips.length === 0 && 'max-[899px]:hidden')}>
             <h1 className="m-0 text-xl font-semibold break-words text-foreground max-[899px]:hidden">{subject}</h1>

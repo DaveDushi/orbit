@@ -10,6 +10,7 @@ import { Progress } from '@/components/ui/progress'
 import { formatBytes } from '@/lib/formatBytes'
 import { useDriveUploads, useRefreshDrive } from '../api'
 import { uploadQueue, useUploads, type UploadItem } from '../uploads'
+import { useAskBarCover } from '@/features/askDonna/askBarState'
 
 /** The uploads of this tab, and the caller's unfinished uploads from earlier (resume with the same file). */
 export function UploadPanel({ workspaceId }: { workspaceId: string }) {
@@ -19,6 +20,8 @@ export function UploadPanel({ workspaceId }: { workspaceId: string }) {
   const active = new Set(items.filter((item) => item.status === 'queued' || item.status === 'uploading').map((item) => item.uploadId))
   const paused = (unfinished.data ?? []).filter((upload) => !active.has(upload.id))
   const [collapsed, setCollapsed] = useState(false)
+  // the panel sits where the Ask bar would
+  useAskBarCover(items.length > 0 || paused.length > 0)
   if (items.length === 0 && paused.length === 0) return null
 
   const running = items.filter((item) => item.status === 'uploading' || item.status === 'queued').length

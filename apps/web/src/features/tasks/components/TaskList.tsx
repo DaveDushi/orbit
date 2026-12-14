@@ -47,6 +47,7 @@ import { useParentActions } from '@/features/tasks/useParentActions'
 import { parentPickerTitle } from '@/features/tasks/subIssuesLib'
 import { TaskPickerDialog } from './TaskPickerDialog'
 import { useSlowPending } from '@/lib/useDebouncedValue'
+import { useAskBarCover } from '@/features/askDonna/askBarState'
 
 export interface TaskListProps {
   tasks: Task[]
@@ -397,7 +398,7 @@ export function TaskList({ tasks, users, labels, statuses, projects, taskFields,
         data-slot="task-list"
         data-virtual-scroller
         // a row brought into view (keyboard) stops below the sticky group and sub-group headers
-        className={cn('h-full overflow-y-auto', display.group_by !== 'none' && (display.sub_group_by !== 'none' ? 'scroll-pt-[68px]' : 'scroll-pt-9'))}
+        className={cn('ask-bar-room h-full overflow-y-auto', display.group_by !== 'none' && (display.sub_group_by !== 'none' ? 'scroll-pt-[68px]' : 'scroll-pt-9'))}
         onFocus={onFocus}
       >
         <div ref={content} className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -487,6 +488,8 @@ function BulkBar({
   const bulkTasks = useBulkTasks(workspace.id)
   const bulkSlow = useSlowPending(bulkTasks.isPending)
   const limitError = bulkTasks.error instanceof BulkTaskLimitError ? bulkTasks.error : null
+  // the bar takes the Ask bar's place
+  useAskBarCover(true)
 
   // Esc clears the selection, unless it belongs to a field, an open menu or a dialog
   useCommand('list.clearSelection', onClear)

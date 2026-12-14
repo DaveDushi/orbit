@@ -1,7 +1,8 @@
 // Port of the chat reference Attachments: image grid (1 / 2 / 3-hero / 4+N) that opens the ImageViewer,
 // plus file cards for non-images (paperclip, name, size, download on hover). Self-contained Tailwind styling.
 import { useContext, useState } from 'react'
-import { Download, Expand, Paperclip2 as Paperclip, Play, Xmark as X } from 'reicon-react'
+import { isEditableImage } from '@orbit/editor/imageEdit'
+import { Download, Edit, Expand, Paperclip2 as Paperclip, Play, Xmark as X } from 'reicon-react'
 import { formatSize, isImage, type Attachment } from '@/lib/attachmentLib'
 import { hasViewer, isSheetFile, isVideoFile, previewView, useFilePreview } from '@/lib/filePreview'
 import { FileViewer, PreviewBody } from './FileViewer'
@@ -34,16 +35,37 @@ function RemoveAttachmentButton({ attachment, onRemove }: { attachment: Attachme
   )
 }
 
+/** Dark round pencil over an image of the composer, beside the ×: opens the image editor. */
+function EditAttachmentButton({ attachment, onEdit }: { attachment: Attachment; onEdit: (attachmentId: string) => void }) {
+  return (
+    <Tip label="Edit">
+      <Button
+        data-slot="attachment-edit"
+        variant="ghost"
+        size="icon-xs"
+        className="absolute top-1.5 right-9 z-[2] size-[22px] rounded-full bg-black/60 text-white transition-[opacity,background-color] duration-150 after:absolute after:-inset-1 hover:bg-black/80 hover:text-white focus-visible:opacity-100 hover-fine:opacity-0 hover-fine:group-hover:opacity-100"
+        aria-label={`Edit ${attachment.fileName}`}
+        onClick={() => onEdit(attachment.id)}
+      >
+        <Edit className="size-3" />
+      </Button>
+    </Tip>
+  )
+}
+
 export function Attachments({
   attachments,
   hasTextContent = true,
   onRemove,
+  onEdit,
   previews = false,
 }: {
   attachments: Attachment[]
   hasTextContent?: boolean
   /** When given, every attachment gets a remove button. */
   onRemove?: (attachmentId: string) => void
+  /** When given, every image that a canvas can read gets an edit button (crop, draw, text before it is sent). */
+  onEdit?: (attachmentId: string) => void
   /**
    * Chat files: videos play in the list (the server's playable copy once it is made), and PDFs, office files and
    * videos open in the full-screen viewer.
@@ -99,6 +121,7 @@ export function Attachments({
                 {images.length > 4 && index === 3 ? (
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60 text-lg font-semibold text-white">+{images.length - 4}</div>
                 ) : null}
+                {onEdit && isEditableImage(att.mimeType) ? <EditAttachmentButton attachment={att} onEdit={onEdit} /> : null}
                 {onRemove ? (
                   <RemoveAttachmentButton attachment={att} onRemove={onRemove} />
                 ) : null}
