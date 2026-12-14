@@ -12,6 +12,9 @@ Hand-over for every session of the port. Read this file first, then the study
   "feat(server): rewrite the server in Go (#205)" + one mail fix). This is the **upstream sync point**.
   2026-12-11: synced to upstream **`051fba0fa`** (branch upstream-1211-databases-scale: databases at scale #211/#212,
   the mail SPF note; the 12-08 commits were ported before). Diff later syncs from `051fba0fa`.
+  Commits taken one by one after it (by `git show <sha> | git apply -3`, not a range): 82bb3145, cb1cf34f,
+  532ac66e, 5de2f9fe (fork form), af12e7d9, 928c5e11, e925d126, 41c8a339, and 2026-12-14 the search 95ee425f +
+  e21868fd (branch upstream-1214-search). A later range sync from `051fba0fa` must skip their hunks.
 - The branch holds both servers: Go in `server/` (+ `go.mod`, `go.sum` at the root, module path
   `github.com/coollabsio/orbit` kept so upstream commits apply), and our Rust server (`apps/server/src`, `crates/`) as
   the reference. Rust is removed only at the cutover.

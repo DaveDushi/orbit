@@ -30,25 +30,33 @@ func TestSearchFiltersOfTheWebApp(t *testing.T) {
 			}
 			return out
 		}
-		for query, want := range map[string][]any{
-			"mentions_me=true":  {mention},
-			"has_link=true":     {link},
-			"threads_only=true": {reply},
-		} {
-			if got := ids(query); len(got) != 1 || got[0] != want[0] {
-				t.Errorf("%s: %v, want %v", query, got, want)
+		// The unified index (filled) and the older chat_search (until the fill job is done) apply the same filters.
+		for _, done := range []int{1, 0} {
+			a2Exec(t, database, "UPDATE search_fill SET done = $1 WHERE source = 'chat'", done)
+			for query, want := range map[string][]any{
+				"mentions_me=true":  {mention},
+				"has_link=true":     {link},
+				"threads_only=true": {reply},
+			} {
+				if got := ids(query); len(got) != 1 || got[0] != want[0] {
+					t.Errorf("%s: %v, want %v", query, got, want)
+				}
 			}
-		}
-		newest := ids("conversation_id=" + room)
-		oldest := ids("conversation_id=" + room + "&sort=oldest")
-		if len(newest) != 4 || len(oldest) != 4 || newest[0] != reply || oldest[0] != link {
-			t.Errorf("sort: newest %v, oldest %v", newest, oldest)
-		}
-		if status, _ := member.call("GET", "/chat/search?has_link=true&sort=sideways", nil); status != http.StatusBadRequest {
-			t.Errorf("bad sort: %d", status)
-		}
-		if got := ids("query="); len(got) != 0 {
-			t.Errorf("no words, no filter: %v", got)
+			newest := ids("conversation_id=" + room)
+			oldest := ids("conversation_id=" + room + "&sort=oldest")
+			if len(newest) != 4 || len(oldest) != 4 || newest[0] != reply || oldest[0] != link {
+				t.Errorf("sort: newest %v, oldest %v", newest, oldest)
+			}
+			if status, _ := member.call("GET", "/chat/search?has_link=true&sort=sideways", nil); status != http.StatusBadRequest {
+				t.Errorf("bad sort: %d", status)
+			}
+			if got := ids("query="); len(got) != 0 {
+				t.Errorf("no words, no filter: %v", got)
+			}
+			// Words with a filter and the oldest first.
+			if got := ids("query=a&threads_only=true&sort=oldest"); len(got) != 1 || got[0] != reply {
+				t.Errorf("done=%d: words and a filter: %v", done, got)
+			}
 		}
 	})
 }

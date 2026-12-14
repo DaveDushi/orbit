@@ -11,6 +11,8 @@ export const keys = {
   tasks: (workspaceId: string) => ['tasks', workspaceId] as const,
   /** A server view (`mine`, `my_week` …) or a Home card query, under the `tasks` prefix so task changes reach it. */
   taskView: (workspaceId: string, view: string) => ['tasks', workspaceId, view] as const,
+  /** The task list's quick search (ids that match), under the `tasks` prefix so task changes refresh it. */
+  taskSearchIds: (workspaceId: string) => ['tasks', workspaceId, 'search-ids'] as const,
   taskActivity: (workspaceId: string, taskId: string) => ['task-activity', workspaceId, taskId] as const,
   /** A filter's tasks (`POST /tasks/query`, the body as JSON) and the task trash, under `tasks` so task changes reach them. */
   taskQuery: (workspaceId: string, body: string) => ['tasks', workspaceId, 'query', body] as const,

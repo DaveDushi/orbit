@@ -278,6 +278,8 @@ export interface SearchQuery {
   /** Newest first unless `oldest`. */
   sort?: 'newest' | 'oldest'
   cursor?: string
+  /** Most relevant first (one page, no cursor) instead of newest first. */
+  relevant?: boolean
 }
 
 /** Search waits for a query or a filter, like the web. */
@@ -294,6 +296,7 @@ export async function search(client: OrbitClient, workspaceId: string, input: Se
     threads_only: input.threadsOnly,
     sort: input.sort === 'oldest' ? input.sort : undefined,
     cursor: input.cursor,
+    relevant: input.relevant,
   }
   return (await listChatSearch({ ...at(client, workspaceId), query })).data
 }

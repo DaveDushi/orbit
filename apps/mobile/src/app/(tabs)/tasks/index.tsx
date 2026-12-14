@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
@@ -12,6 +13,8 @@ import { TASK_PRESETS } from '../../../components/drawerAreas'
 import { groupTasksByStatus } from '../../../data/tasks'
 import { DEFAULT_DISPLAY, defaultViewState, EMPTY_QUICK, type FilterNode, filterFromQuick, groupViewTasks, PRESET_FILTERS, type QuickFilter, quickCount, type TaskSection, type ViewState } from '../../../data/views'
 import { useViewTasks, useViewWrites } from '../../../hooks/views'
+import { keys } from '../../../data/keys'
+import { useMatchingTaskIds } from '../../../hooks/search'
 import { useOrbit } from '../../../orbit-context'
 import { useLabels, usePeople, useProjects, useStatuses, useTasks } from '../../../queries'
 import { useTheme } from '../../../theme'
@@ -41,7 +44,8 @@ const isDefaultDisplay = (display: ViewState['display']) =>
 export default function TasksScreen() {
   const { view: viewParam, project: projectParam } = useLocalSearchParams<{ view?: string; project?: string }>()
   const view = viewParam && viewParam in PRESET_TITLE ? viewParam : undefined
-  const { user } = useOrbit()
+  const { user, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
   const { colors } = useTheme()
   const statuses = useStatuses()
   const projects = useProjects()
@@ -53,6 +57,7 @@ export default function TasksScreen() {
   const [quick, setQuick] = useState<QuickFilter>(EMPTY_QUICK)
   const [display, setDisplay] = useState(DEFAULT_DISPLAY)
   const [search, setSearch] = useState('')
+  const matchingIds = useMatchingTaskIds(search)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [creating, setCreating] = useState<NewTaskDefaults | null>(null)
   const [saving, setSaving] = useState<ViewDialogRequest | null>(null)
@@ -71,12 +76,16 @@ export default function TasksScreen() {
   const sections = useMemo((): TaskSection[] => {
     if (!tasks.data || !statuses.data) return []
     const needle = search.trim().toLowerCase()
-    const visible = tasks.data.filter((task) => (!simple || !projectId || task.project_id === projectId) && (!needle || task.title.toLowerCase().includes(needle)))
+    // the server matches words in any order, word forms and comments; until it answers, the title filter stands in,
+    // and past the server's cap it still keeps a loaded task the server left out
+    const local = (task: { title: string }) => task.title.toLowerCase().includes(needle)
+    const found = (task: { id: string; title: string }) => (matchingIds ? matchingIds.ids.has(task.id) || (!matchingIds.complete && local(task)) : !needle || local(task))
+    const visible = tasks.data.filter((task) => (!simple || !projectId || task.project_id === projectId) && found(task))
     if (simple) return groupTasksByStatus(visible, statuses.data).map((group) => ({ key: group.key, label: group.name, status: group.status, tasks: group.tasks }))
     return groupViewTasks(visible, display.group_by, { statuses: statuses.data, people, labels: labels.data ?? [], projects: projects.data ?? [], userId: user.id })
-  }, [display.group_by, labels.data, people, projectId, projects.data, search, simple, statuses.data, tasks.data, user.id])
+  }, [display.group_by, labels.data, matchingIds, people, projectId, projects.data, search, simple, statuses.data, tasks.data, user.id])
 
-  const refresh = () => Promise.all([tasks.refetch(), statuses.refetch(), projects.refetch()])
+  const refresh = () => Promise.all([tasks.refetch(), statuses.refetch(), projects.refetch(), queryClient.invalidateQueries({ queryKey: keys.taskSearchIds(workspaceId) })])
   const newTask = (section?: TaskSection) => setCreating({ projectId: projectId ?? undefined, statusId: section?.status && section.status.project_id === projectId ? section.status.id : undefined })
   const filters = quickCount(quick)
   const changed = filters > 0 || !isDefaultDisplay(display)

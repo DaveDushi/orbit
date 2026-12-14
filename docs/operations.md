@@ -180,6 +180,9 @@ Files and backups still go to `ORBIT_ATTACHMENTS_PATH` and `ORBIT_BACKUPS_PATH` 
 
 Several servers can share one Postgres database; see [Orbit Cloud](#orbit-cloud-one-postgres-several-orbit-servers).
 
+Orbit enables the extensions `unaccent` and `btree_gin` (for search) in this database. Both are trusted: the
+database's owner can enable them, without a superuser. Another role needs the `CREATE` privilege on the database.
+
 **TLS.** Set `sslmode` in `ORBIT_DATABASE_URL`: `prefer` (the default: TLS when the server offers it), `require` (TLS or no connection; the certificate is not checked), `verify-ca` (also a trusted CA) or `verify-full` (also the host name; use it on a network that you do not control). Orbit trusts the public web CAs built into the binary, not the system CA store. For a private CA, set `sslrootcert` to its PEM file; for a client certificate, `sslcert` and an unencrypted `sslkey`. `orbit db` gives the same URL to `psql`, which does not trust the public web CAs: with `verify-ca` or `verify-full` and no `sslrootcert`, Orbit connects but `orbit db` does not.
 
 ## Orbit Cloud: one Postgres, several Orbit servers

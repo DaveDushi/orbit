@@ -29,7 +29,8 @@ export default function ThreadScreen() {
 }
 
 function ThreadScreenContent() {
-  const { id: rootId } = useLocalSearchParams<{ id: string }>()
+  // `?message=`: a reply to show (a search result), loaded and highlighted
+  const { id: rootId, message: target } = useLocalSearchParams<{ id: string; message?: string }>()
   const { client, workspaceId, user } = useOrbit()
   const queryClient = useQueryClient()
   const { colors } = useTheme()
@@ -43,6 +44,12 @@ function ThreadScreenContent() {
   const conversationId = root?.conversation_id ?? ''
   const conversation = conversations.data?.find((item) => item.id === conversationId)
   const replies = useMemo(() => thread.data?.pages.flatMap((page) => page.items) ?? [], [thread.data])
+  // the thread loads its newest replies: older pages come until the reply to show is there
+  const targetLoaded = !target || replies.some((reply) => reply.id === target)
+  const seeking = !targetLoaded && thread.hasPreviousPage && !thread.isFetchPreviousPageError
+  useEffect(() => {
+    if (seeking && !thread.isFetchingPreviousPage) void thread.fetchPreviousPage()
+  }, [seeking, thread])
   const composer = useComposer(conversationId, rootId)
   const member = conversation?.member_ids.includes(user.id) ?? false
   // the composer shows: swipe, Reply and Edit quote or fill it
@@ -101,7 +108,7 @@ function ThreadScreenContent() {
         {conversationId ? <IconButton icon="chat" label={`Open ${where}`} size={32} iconSize={20} color={colors.mutedForeground} onPress={() => router.push(`/chat/${conversationId}?message=${rootId}`)} /> : null}
       </View>
       <KeyboardView className="flex-1">
-        {!thread.data || !root ? (
+        {!thread.data || !root || seeking ? (
           thread.isError ? (
             <ErrorView error={thread.error} onRetry={() => void thread.refetch()} />
           ) : (
@@ -111,6 +118,7 @@ function ThreadScreenContent() {
           <MessageList
             rows={rows}
             handlers={handlers}
+            highlightedId={target}
             fromTop
             loadingOlder={thread.isFetchingPreviousPage}
             onOlder={() => {

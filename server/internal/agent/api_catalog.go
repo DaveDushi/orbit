@@ -84,6 +84,7 @@ const (
 	denyFiles     = "File uploads and downloads do not go through orbit_api: use the Drive, Docs and chat file tools."
 	denyAgent     = "The agent's own settings, tools, approvals and memory are for people only."
 	denyGitHubKey = "A person's own GitHub connection and the workspace's GitHub app are for people only."
+	denyVisits    = "Recent items are what the person opened in the app: the agent does not record visits."
 )
 
 // deniedOperations are workspace operations no agent may call, with their reason.
@@ -103,6 +104,7 @@ var deniedOperations = map[string]string{
 	"github_workspace_settings": denyGitHubKey, "save_github_app_client": denyGitHubKey,
 	"start_github_manifest": denyGitHubKey, "github_connection": denyGitHubKey, "start_github_connection": denyGitHubKey,
 	"delete_github_connection": denyGitHubKey, "finish_github_connection": denyGitHubKey,
+	"record_visit": denyVisits,
 }
 
 // deniedSegments are first path segments (after the workspace) that no agent reaches.
@@ -112,6 +114,10 @@ var deniedSegments = []string{"agent", "agents", "agent-integrations", "agent-sk
 
 // privateSegments are first path segments of the driver's private areas.
 var privateSegments = []string{"mail", "notifications"}
+
+// privateOperations are other operations whose answer can show a private area: the search over everything and
+// the recent items list the driver's mail.
+var privateOperations = []string{"list_search_results", "list_recent_items"}
 
 // riskyBySegment: a write under these first path segments is risky, for this reason.
 var riskyBySegment = map[string]string{
@@ -189,7 +195,7 @@ func (op *APIOperation) classify() {
 		op.Kind, op.Reason = APIDenied, denyFiles
 		return
 	}
-	op.Private = slices.Contains(privateSegments, segment)
+	op.Private = slices.Contains(privateSegments, segment) || slices.Contains(privateOperations, op.ID)
 	if op.Kind == APIRead {
 		return
 	}

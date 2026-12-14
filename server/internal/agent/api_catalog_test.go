@@ -29,6 +29,8 @@ func TestAPICatalogKinds(t *testing.T) {
 		"get_mail_workspace_signature": APIRead, "preview_mail_workspace_signature": APIRead,
 		"put_mail_workspace_signature": APIWrite, "put_mail_signature_fields": APIWrite,
 		"put_mailbox_signature": APIWrite, "update_mailbox": APIRisky,
+		"list_search_results": APIRead, "list_recent_items": APIRead, "list_matching_task_ids": APIRead,
+		"record_visit": APIDenied,
 	}
 	for id, kind := range want {
 		op := catalog.Operation(id)
@@ -40,13 +42,16 @@ func TestAPICatalogKinds(t *testing.T) {
 			t.Errorf("%s: %s (%s), want %s", id, op.Kind, op.Reason, kind)
 		}
 	}
-	for _, id := range []string{"me", "update_me", "list_mail_threads", "list_notifications"} {
+	for _, id := range []string{"me", "update_me", "list_mail_threads", "list_notifications",
+		"list_search_results", "list_recent_items"} {
 		if !catalog.Operation(id).Private {
 			t.Errorf("%s is not private", id)
 		}
 	}
-	if catalog.Operation("update_chat_channel").Private {
-		t.Error("update_chat_channel is private")
+	for _, id := range []string{"update_chat_channel", "list_matching_task_ids", "list_chat_search"} {
+		if catalog.Operation(id).Private {
+			t.Errorf("%s is private", id)
+		}
 	}
 	// Nothing of the agent's own settings or approvals is in the contract, so no id reaches them.
 	for _, op := range catalog.Operations() {

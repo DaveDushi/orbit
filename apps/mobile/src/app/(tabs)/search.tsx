@@ -1,153 +1,280 @@
+import type { SearchItem, SearchResults, Suggestion } from '@orbit/api/generated/types.gen'
+import { SCOPES, SCOPE_LABEL, type ScopeTarget, scopeHint, searchText, takeScope, targetHint, targetQuery, type SearchScope } from '@orbit/api/searchScopes'
 import { useQuery } from '@tanstack/react-query'
 import { type Href, router } from 'expo-router'
-import { type ReactNode, useDeferredValue, useMemo, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
-import { TextInput } from '../../ui/scaled'
+import { useMemo, useState } from 'react'
+import { Pressable, ScrollView, SectionList, View } from 'react-native'
 
-import { conversationTitle, isVisible } from '../../data/chat'
-import { pageTitle } from '../../data/docs'
+import { useOpenProfile } from '../../components/ProfileSheet'
+import { Highlighted } from '../../components/search/Highlighted'
+import { decodeMentions } from '../../data/chat'
 import { searchNodes } from '../../data/drive'
 import { keys } from '../../data/keys'
-import { searchAll } from '../../data/search'
-import { identifier } from '../../data/tasks'
-import { useOrbit } from '../../orbit-context'
-import { useConversations, usePages, usePeople, useProjects, useStatuses, useTasks } from '../../queries'
-import { useTheme } from '../../theme'
-import { EmptyState, Icon, type IconName, ListRow, PaneHeader, SafeAreaView, Spinner, StatusIcon, Text } from '../../ui'
+import { itemHref, itemKey, itemScope, rowOf } from '../../data/search'
+import { useMailEnabled } from '../../hooks/mail'
+import { useRecentItems, useSearchEverything } from '../../hooks/search'
+import { useIsGuest, useOrbit } from '../../orbit-context'
+import { useConversations, usePeople, useProjects } from '../../queries'
+import { alpha, useTheme } from '../../theme'
+import { Button, EmptyState, ErrorView, Icon, IconButton, LoadingView, PaneHeader, SafeAreaView, Text } from '../../ui'
+import { TextInput } from '../../ui/scaled'
+
+const SECTION_TITLE: Record<SearchScope, string> = SCOPE_LABEL
 
 /**
- * The app's one Search (the web's command palette search): tasks, docs and chats by name from the loaded lists, Drive
- * from the server, and a link to search the messages. Home, the drawer and Settings open it; a guest has none.
+ * The web's ⌘K at phone size: one search over tasks, docs, chat, mail and people, with the same tabs. A tab word with
+ * a colon (`mail:`) or a tap on the offered tab searches that tab only; `#general` or a project's name offers that
+ * channel or project. Filters the words may mean ("from sam", "last week") are offered as chips, applied when tapped.
+ * A result opens where it lives. Fork: Drive files by name follow the All tab's results (Home, the drawer and Settings
+ * open this tab).
  */
 export default function SearchScreen() {
-  const { client, workspaceId, user } = useOrbit()
-  const { colors } = useTheme()
-  const [input, setInput] = useState('')
-  const query = useDeferredValue(input.trim())
-  const tasks = useTasks()
-  const projects = useProjects()
-  const statuses = useStatuses()
-  const pages = usePages()
-  const conversations = useConversations()
+  const { colors, scheme } = useTheme()
+  const guest = useIsGuest()
+  const mailEnabled = useMailEnabled()
   const people = usePeople()
-  const drive = useQuery({ queryKey: [...keys.drive(workspaceId), 'search', query], queryFn: () => searchNodes(client, workspaceId, query), enabled: query.length > 0 })
+  const conversations = useConversations().data ?? []
+  const available = useMemo(() => SCOPES.filter((scope) => (guest ? scope === 'chat' : scope !== 'mail' || mailEnabled)), [guest, mailEnabled])
+  const [query, setQuery] = useState('')
+  const [scope, setScope] = useState<SearchScope | null>(null)
+  // a tab narrowed to one channel or project: its filter goes with the query
+  const [target, setTarget] = useState<ScopeTarget | null>(null)
+  // Fork: a person opens the fork's profile card (upstream's PersonSheet comes with chat reports, not taken)
+  const openProfile = useOpenProfile()
+  const projects = useProjects(!guest).data
+  const { search, sent, searchable } = useSearchEverything(targetQuery(target, query), scope, target?.token ?? null)
+  const recentItems = useRecentItems()
+  const searching = query.trim() !== '' || target !== null
+  // before typing: what was opened last (in a tab, of that kind)
+  const recent = searching ? [] : (recentItems.data ?? []).filter((item) => !scope || itemScope(item) === scope)
+  const results: SearchResults | undefined = searching ? search.data : undefined
+  const hint = scope ? null : scopeHint(query, available)
+  const targetHinted = scope || hint ? null : targetHint(query, available, conversations.filter((conversation) => conversation.kind !== 'dm'), projects ?? [])
+  // only while the results answer what is typed: their ranges point into it
+  const suggestions = results && !search.isPlaceholderData && sent === searchText(targetQuery(target, query)) ? results.suggestions : []
+  const chooseScope = (next: SearchScope | null) => {
+    setScope(next)
+    setTarget(null)
+  }
+  const narrow = (next: ScopeTarget) => {
+    setScope(next.scope)
+    setTarget(next)
+    setQuery('')
+  }
+  /** Puts the filter word in place of the phrase it was offered for; the search then applies it. */
+  const takeSuggestion = (suggestion: Suggestion) => {
+    const offset = query.length - query.trimStart().length - (target ? target.token.length + 1 : 0)
+    const start = suggestion.replace.start + offset
+    const end = suggestion.replace.end + offset
+    if (start < 0 || end > query.length) return
+    const after = query.slice(end)
+    setQuery(`${query.slice(0, start)}${suggestion.token}${after.startsWith(' ') ? '' : ' '}${after}`)
+  }
+  const muted = alpha(colors.mutedForeground, 0.7)
+  // Fork: Drive is not in the server's search; its own search by name, on the All tab
+  const { client, workspaceId } = useOrbit()
+  const driveQuery = !guest && !scope && !target ? query.trim() : ''
+  const drive = useQuery({ queryKey: [...keys.drive(workspaceId), 'search', driveQuery], queryFn: () => searchNodes(client, workspaceId, driveQuery), enabled: driveQuery.length > 0 })
+  const files = driveQuery ? (drive.data ?? []).slice(0, 5) : []
+  const driveRows = files.length ? (
+    <View className="pt-3">
+      <Text className="px-2 pb-1 font-noto-medium text-[12px] text-muted-foreground">Drive</Text>
+      {files.map(({ node, folder_path }) => (
+        <Pressable
+          key={node.id}
+          accessibilityRole="link"
+          accessibilityLabel={node.name}
+          // a file opens in its folder, where its menu is
+          onPress={() => router.push((node.kind === 'folder' ? `/drive/${node.id}` : node.parent_id ? `/drive/${node.parent_id}` : '/drive') as Href)}
+          className="flex-row items-center gap-2.5 px-2.5 py-2 rounded-md active:bg-muted"
+        >
+          <Icon name={node.kind === 'folder' ? 'folder' : 'note2'} size={16} color={node.kind === 'folder' ? colors.primary : muted} />
+          <View className="flex-1 min-w-0">
+            <Text numberOfLines={1} className="font-noto-medium text-[14px] leading-[19px]">{node.name}</Text>
+            <Text numberOfLines={1} className="text-[12px] leading-[16px] text-muted-foreground">{folder_path || 'Drive'}</Text>
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  ) : null
 
-  const found = useMemo(
-    () =>
-      searchAll(query, {
-        tasks: tasks.data ?? [],
-        projects: projects.data ?? [],
-        pages: pages.data ?? [],
-        conversations: (conversations.data ?? []).filter((conversation) => isVisible(conversation, user.id)).map((conversation) => ({ conversation, title: conversationTitle(conversation, people, user.id) })),
-      }),
-    [conversations.data, pages.data, people, projects.data, query, tasks.data, user.id],
-  )
-  const files = (drive.data ?? []).slice(0, 8)
-  const nothing = found.tasks.length + found.pages.length + found.conversations.length + files.length === 0
-  const muted = colors.mutedForeground
-  const close = () => (router.canGoBack() ? router.back() : router.navigate('/'))
+  const change = (value: string) => {
+    const taken = scope ? null : takeScope(value, available)
+    if (taken) {
+      setScope(taken.scope)
+      setQuery(taken.rest)
+    } else setQuery(value)
+  }
+
+  const names = {
+    person: (id: string | null | undefined) => people.find((candidate) => candidate.id === id)?.name ?? 'Someone',
+    channel: (id: string) => {
+      const conversation = conversations.find((candidate) => candidate.id === id)
+      return conversation ? (conversation.kind === 'dm' ? 'Direct message' : `#${conversation.name}`) : ''
+    },
+    decode: (body: string) => decodeMentions(body, people, conversations.map((conversation) => ({ id: conversation.id, name: conversation.name }))),
+  }
+
+  const sections = [
+    ...(recent.length ? [{ key: 'recent', title: 'Recent', more: null as SearchScope | null, data: recent }] : []),
+    ...(results?.top.length ? [{ key: 'top', title: 'Top results', more: null as SearchScope | null, data: results.top }] : []),
+    ...(results?.sections ?? []).map((section) => {
+      // a count only says something when the section holds more than it shows (its Top results count as shown)
+      const shown = section.items.length + (results?.top.filter((item) => itemScope(item) === section.kind).length ?? 0)
+      const more = !scope && (section.total > shown || section.more)
+      return {
+        key: section.kind,
+        title: `${SECTION_TITLE[section.kind]}${more ? ` · ${section.more ? `${section.total}+` : section.total}` : ''}`,
+        more: more ? section.kind : null,
+        data: section.items,
+      }
+    }),
+  ]
+
+  const open = (item: SearchItem) => {
+    if (item.kind === 'person') {
+      openProfile(item.id, item.display_name)
+      return
+    }
+    const href = itemHref(item)
+    if (href) router.push(href)
+  }
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-background">
-      <PaneHeader className="gap-2 px-3">
-        <View className="h-8.5 flex-1 flex-row items-center border border-input rounded-lg bg-input/30">
-          <View className="w-5.5 items-end">
-            <Icon name="search" size={14} color={muted} />
-          </View>
-          <TextInput
-            accessibilityLabel="Search"
-            placeholder="Search tasks, docs, chat and Drive"
-            placeholderTextColor={muted}
-            selectionColor={colors.primary}
-            autoFocus
-            value={input}
-            onChangeText={setInput}
-            returnKeyType="search"
-            autoCorrect={false}
-            className="flex-1 h-8 pl-2 pr-2.5 font-noto text-[16px] text-foreground"
-          />
-        </View>
-        <Pressable accessibilityRole="button" onPress={close} hitSlop={6} className="h-8 justify-center px-1">
-          <Text className="font-noto-medium text-[14px] text-primary">Cancel</Text>
-        </Pressable>
-      </PaneHeader>
-      {!query ? (
-        <EmptyState icon="search" title="Search Orbit" description="Find tasks, docs, chats and Drive files by name." />
-      ) : (
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerClassName="pb-6">
-          <Group label="Tasks" show={found.tasks.length > 0}>
-            {found.tasks.map((task) => (
-              <ListRow
-                key={task.id}
-                title={task.title || 'Untitled'}
-                subtitle={identifier(task, projects.data ?? [])}
-                leading={<StatusIcon status={statuses.data?.find((status) => status.id === task.status_id)} size={16} />}
-                onPress={() => router.push(`/tasks/${task.id}`)}
-              />
-            ))}
-          </Group>
-          <Group label="Docs" show={found.pages.length > 0}>
-            {found.pages.map((page) => (
-              <ListRow key={page.id} title={pageTitle(page)} leading={page.icon ? <Text className="w-4 text-center text-[14px]">{page.icon}</Text> : <Icon name="docs" size={16} color={muted} />} onPress={() => router.push(`/docs/${page.id}`)} />
-            ))}
-          </Group>
-          <Group label="Chat" show={found.conversations.length > 0}>
-            {found.conversations.map(({ conversation, title }) => (
-              <ListRow
-                key={conversation.id}
-                title={title}
-                leading={<Icon name={conversation.kind === 'dm' ? 'messages2' : conversation.kind === 'private' ? 'lock' : 'hashtag'} size={16} color={muted} />}
-                onPress={() => router.push(`/chat/${conversation.id}`)}
-              />
-            ))}
-          </Group>
-          <Group label="Drive" show={files.length > 0}>
-            {files.map(({ node, folder_path }) => (
-              <ListRow
-                key={node.id}
-                title={node.name}
-                subtitle={folder_path || 'Drive'}
-                leading={<Icon name={node.kind === 'folder' ? 'folder' : 'note2'} size={16} color={node.kind === 'folder' ? colors.primary : muted} />}
-                // a file opens in its folder, where its menu is
-                onPress={() => router.push((node.kind === 'folder' ? `/drive/${node.id}` : node.parent_id ? `/drive/${node.parent_id}` : '/drive') as Href)}
-              />
-            ))}
-          </Group>
-          {nothing ? (
-            <View className="items-center gap-1 px-6 pt-10 pb-4">
-              {drive.isFetching ? <Spinner /> : <Text className="text-[14px] text-muted-foreground">{`No task, doc, chat or file is called “${query}”.`}</Text>}
-            </View>
+      <PaneHeader className="min-h-12 px-3">
+        <IconButton icon="back" label="Back" color={muted} onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))} />
+        <View className="flex-1 h-9 flex-row items-center gap-2 px-2.5 rounded-lg bg-secondary/60">
+          <Icon name="search" size={16} color={colors.mutedForeground} />
+          {/* a tab alone needs no chip (the selected tab says it); a channel or project the search is narrowed to does */}
+          {scope && target ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Searching ${target.label} only. Remove`} onPress={() => setTarget(null)} className="h-6 max-w-[40%] flex-row items-center gap-1 rounded-md bg-primary/14 px-2 active:opacity-80">
+              <Text numberOfLines={1} className="shrink font-noto-medium text-[12px]">{target.label}</Text>
+              <Icon name="close" size={12} color={colors.mutedForeground} />
+            </Pressable>
           ) : null}
-          <View className="mt-4 border-t border-border">
-            <MoreRow icon="chat" label={`Search messages for “${query}”`} onPress={() => router.push({ pathname: '/chat/search', params: { q: query } })} />
-          </View>
+          <TextInput
+            autoFocus
+            value={query}
+            onChangeText={change}
+            returnKeyType="search"
+            placeholder={target ? `Search ${target.label}` : scope ? `Search ${SCOPE_LABEL[scope].toLowerCase()}` : 'Search everything'}
+            accessibilityLabel="Search"
+            placeholderTextColor={colors.mutedForeground}
+            selectionColor={colors.primary}
+            keyboardAppearance={scheme}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onKeyPress={(event) => {
+              // Backspace on an empty field removes the tab
+              if (event.nativeEvent.key === 'Backspace' && query === '' && scope) chooseScope(null)
+            }}
+            className="font-noto text-[16px] leading-[1.45] flex-1 py-0 text-foreground"
+          />
+          {hint ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Search ${SCOPE_LABEL[hint]} only`} onPress={() => { setScope(hint); setQuery('') }} className="h-6 justify-center rounded-md border border-border px-2 active:bg-muted">
+              <Text className="text-[12px] text-muted-foreground">Search {SCOPE_LABEL[hint]}</Text>
+            </Pressable>
+          ) : targetHinted ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Search ${targetHinted.label} only`} onPress={() => narrow(targetHinted)} className="h-6 max-w-[45%] justify-center rounded-md border border-border px-2 active:bg-muted">
+              <Text numberOfLines={1} className="text-[12px] text-muted-foreground">Search {targetHinted.label}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </PaneHeader>
+      {available.length > 1 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerClassName="gap-1 px-3 py-1.5" className="grow-0">
+          {[null, ...available].map((tab) => (
+            <Pressable
+              key={tab ?? 'all'}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: scope === tab }}
+              onPress={() => chooseScope(tab)}
+              className={`h-7 justify-center rounded-md px-2.5 ${scope === tab ? 'bg-muted' : 'active:bg-muted'}`}
+            >
+              <Text className={`text-[13px] ${scope === tab ? 'font-noto-medium text-foreground' : 'text-muted-foreground'}`}>{tab ? SCOPE_LABEL[tab] : 'All'}</Text>
+            </Pressable>
+          ))}
         </ScrollView>
+      ) : null}
+      {suggestions.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerClassName="gap-1.5 px-3 pb-1.5" className="grow-0">
+          {suggestions.map((suggestion) => (
+            <Pressable
+              key={`${suggestion.token}:${suggestion.replace.start}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Filter: ${suggestion.label}`}
+              accessibilityHint={`Replaces the words with ${suggestion.token}`}
+              onPress={() => takeSuggestion(suggestion)}
+              className="h-7 flex-row items-center gap-1.5 rounded-full border border-border px-2.5 active:bg-muted"
+            >
+              <Icon name="filter" size={12} color={muted} />
+              <Text className="text-[12px] text-foreground">{suggestion.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+      {searching && searchable && search.isPending ? (
+        <LoadingView />
+      ) : searching && search.isError && !results ? (
+        <ErrorView error={search.error} onRetry={() => void search.refetch()} />
+      ) : !searching && recent.length === 0 ? (
+        <EmptyState icon="search" title={scope ? `Search ${SCOPE_LABEL[scope].toLowerCase()}` : 'Search everything'} description="Tasks, docs, chats, mail and people. Type a tab name with a colon, such as mail:, to search one tab." />
+      ) : sections.length === 0 && results?.partial ? (
+        // a source timed out: nothing found is not the same as no matches
+        <EmptyState icon="search" title="The search took too long" description="Some results could not be loaded in time." action={<Button label="Try again" variant="outline" size="sm" loading={search.isFetching} onPress={() => void search.refetch()} />} />
+      ) : sections.length === 0 && driveRows ? (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="p-2 pb-8">{driveRows}</ScrollView>
+      ) : sections.length === 0 ? (
+        <EmptyState icon="search" title={query.trim() ? `No results for "${query.trim()}"` : `Nothing in ${target?.label ?? 'this tab'} yet`} description="Try other words or another tab." />
+      ) : (
+        <SectionList
+          sections={sections}
+          keyExtractor={(item) => itemKey(item)}
+          keyboardShouldPersistTaps="handled"
+          stickySectionHeadersEnabled={false}
+          contentContainerClassName="p-2 pb-8"
+          ListHeaderComponent={
+            results?.corrected ? (
+              <Text className="px-2 pb-1 text-[12px] text-muted-foreground">
+                Showing results for <Text className="font-noto-semibold text-[12px] text-foreground">{results.corrected}</Text>
+              </Text>
+            ) : undefined
+          }
+          ListFooterComponent={
+            <>
+              {driveRows}
+              {results?.partial ? (
+                <Pressable accessibilityRole="button" accessibilityHint="Searches again" disabled={search.isFetching} onPress={() => void search.refetch()} className="px-2.5 py-2 rounded-md active:bg-muted">
+                  <Text className="text-[12px] text-muted-foreground">Some results took too long and are left out. <Text className="font-noto-medium text-[12px] text-foreground">Try again</Text></Text>
+                </Pressable>
+              ) : null}
+            </>
+          }
+          // in a tab, its one section's heading would only repeat the tab
+          renderSectionHeader={({ section }) => (scope && section.key !== 'recent' ? null : <Text className="px-2 pt-3 pb-1 font-noto-medium text-[12px] text-muted-foreground">{section.title}</Text>)}
+          renderSectionFooter={({ section }) =>
+            section.more ? (
+              <Pressable accessibilityRole="button" onPress={() => chooseScope(section.more)} className="px-2.5 py-2 rounded-md active:bg-muted">
+                <Text className="text-[12px] text-muted-foreground">Show all {SCOPE_LABEL[section.more].toLowerCase()}</Text>
+              </Pressable>
+            ) : null
+          }
+          renderItem={({ item }) => {
+            const row = rowOf(item, names)
+            return (
+              <Pressable accessibilityRole="link" accessibilityLabel={row.title} onPress={() => open(item)} className="flex-row items-center gap-2.5 px-2.5 py-2 rounded-md active:bg-muted">
+                <Icon name={row.icon} size={16} color={muted} />
+                <View className="flex-1 min-w-0">
+                  <Highlighted text={row.title} marks={row.titleRanges} className="font-noto-medium text-[14px] leading-[19px]" matchClassName="font-noto-semibold text-[14px] leading-[19px]" />
+                  {row.detail ? <Highlighted text={row.detail} marks={row.detailRanges} className="text-[12px] leading-[16px] text-muted-foreground" matchClassName="font-noto-semibold text-[12px] leading-[16px] text-foreground" /> : null}
+                </View>
+                {row.meta ? <Text numberOfLines={1} className="max-w-[35%] text-[11px] text-muted-foreground/70">{row.meta}</Text> : null}
+              </Pressable>
+            )
+          }}
+        />
       )}
     </SafeAreaView>
-  )
-}
-
-function Group({ label, show, children }: { label: string; show: boolean; children: ReactNode }) {
-  if (!show) return null
-  return (
-    <View className="pt-3">
-      <Text accessibilityRole="header" className="px-4 pb-1 font-noto-medium text-[12px] text-muted-foreground">
-        {label}
-      </Text>
-      {children}
-    </View>
-  )
-}
-
-function MoreRow({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const { colors } = useTheme()
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} className="h-12 flex-row items-center gap-3 px-4 active:bg-accent">
-      <Icon name={icon} size={16} color={colors.mutedForeground} />
-      <Text numberOfLines={1} className="flex-1 text-[14px]">
-        {label}
-      </Text>
-      <Icon name="chevronRight" size={14} color={colors.mutedForeground} />
-    </Pressable>
   )
 }

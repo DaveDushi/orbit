@@ -334,6 +334,8 @@ type searchQuery struct {
 	Sort searchSort `json:"sort" default:""`
 	// The cursor of the page before.
 	Cursor *string `json:"cursor"`
+	// Most relevant first (one page, no cursor) instead of newest first.
+	Relevant bool `json:"relevant" default:""`
 }
 
 // searchSort is newest or oldest; any other value is an invalid query (Fork, Rust SearchSort). A struct, so the
@@ -360,7 +362,7 @@ func (h *routes) search(c *httpx.Ctx) error {
 		return err
 	}
 	input := SearchInput{Query: query.Query, HasFile: query.HasFile, MentionsMe: query.MentionsMe,
-		HasLink: query.HasLink, ThreadsOnly: query.ThreadsOnly, OldestFirst: query.Sort.oldest}
+		HasLink: query.HasLink, ThreadsOnly: query.ThreadsOnly, OldestFirst: query.Sort.oldest, Relevant: query.Relevant}
 	if input.ConversationID, err = optionalBodyID(query.ConversationID, "conversation_id"); err != nil {
 		return err
 	}

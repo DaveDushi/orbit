@@ -71,6 +71,8 @@ export interface SearchInput {
   /** Newest first when not set. */
   sort?: SearchSort
   cursor?: string
+  /** Most relevant first (one page, no cursor) instead of newest first. */
+  relevant?: boolean
 }
 
 export type SearchSort = 'newest' | 'oldest'
