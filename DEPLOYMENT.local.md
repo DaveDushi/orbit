@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: c166dcd, Merge branch 'desktop-browser': desktop 0.1.15 (saved passwords with agent protections, compact browser preview, hideable panel, no more chromewebdata) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T123916Z-2180143`, log `/root/ops/deploy/runs/20261214T123916Z-c166dcd/deploy.log`. `main` 7e54da0 → c166dcd (24 files; areas: agent desktop docs mobile packages web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:c166dcd` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 63 ms (expected 0), schema now 20261214113531|185
+Switch: snapshot `01a27494-a787-7985-b3ac-5c4a6b43b4ac` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-c166dcd.sqlite`; schema 20261214113531|185 → 20261214113531|185; sidecar code swapped (old: `/opt/orbit-agent.before-c166dcd`); down **23s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214113531|185, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 133s; 3 image+smoke+sidecar dir 271s; 2+3 wall time (parallel) 271s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 25s; 7 smoke 6s; total 303s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 7e54da0
+# = stop orbit-agent orbit; install the 7e54da0 binary and its proxy copy; /opt/orbit-agent.before-c166dcd back; start; vm-health.conf.before-c166dcd back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-7e54da0 /usr/local/bin/orbit
+# Only for a data problem (work after 12:43 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-c166dcd.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: 7e54da0, Merge branch 'desktop-browser': apps as bookmarks, apps in the desktop browser panel, desktop 0.1.14 (migration 20261214113531) (1 migration(s): 20261214113531_app_bookmarks)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T120304Z-2154227`, log `/root/ops/deploy/runs/20261214T120304Z-7e54da0/deploy.log`. `main` 7807bbc → 7e54da0 (40 files; areas: agent desktop docs migrations migrations-postgres ops packages server web).
