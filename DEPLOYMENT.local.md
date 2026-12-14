@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: 60678f6, Merge branch 'upstream-1214-search': SMTP test listener fix (flaky connection reset) (1 migration(s): 20261214074332_search_indexes)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T085826Z-2044241`, log `/root/ops/deploy/runs/20261214T085826Z-60678f6/deploy.log`. `main` 9a8727e → 60678f6 (135 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on all (go.mod/go.sum changed); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:60678f6` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 57 ms (expected 1), schema now 20261214074332|181
+Switch: snapshot `01a273c8-d8e3-774c-8d87-903cc08d4ee8` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-60678f6.sqlite`; schema 20261214074023|180 → 20261214074332|181; sidecar code swapped (old: `/opt/orbit-agent.before-60678f6`); down **20s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214074332|181, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 163s; 3 image+smoke+sidecar dir 20s; 2+3 wall time (parallel) 163s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 6s; total 194s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 9a8727e
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261214074332_search_indexes.sqlite.sql newest first; install the 9a8727e binary and its proxy copy; /opt/orbit-agent.before-60678f6 back; start; vm-health.conf.before-60678f6 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-9a8727e /usr/local/bin/orbit
+# Only for a data problem (work after 09:01 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-60678f6.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: 9a8727e, Merge branch 'upstream-1214-batch': Home columns + start page (upstream 5de2f9fe, migration 20261214074023), Docs import + RTL + justify (upstream af12e7d9, 928c5e11), MCP image tools (upstream e925d126), Expo 58.1 / RN 0.88.2 (upstream 41c8a339) (1 migration(s): 20261214074023_home_layout_columns_start_page)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T080029Z-2002887`, log `/root/ops/deploy/runs/20261214T080029Z-9a8727e/deploy.log`. `main` 4778107 → 9a8727e (83 files; areas: docs js-deps migrations migrations-postgres mobile ops packages server web).
