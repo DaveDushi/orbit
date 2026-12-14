@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: 7807bbc, Merge branch 'desktop-browser': agents use the driver's Orbit desktop browser, desktop 0.1.13 (migration 20261214103800) (1 migration(s): 20261214103800_agent_browser_sites)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T112137Z-2125471`, log `/root/ops/deploy/runs/20261214T112137Z-7807bbc/deploy.log`. `main` 5da53a1 → 7807bbc (56 files; areas: agent desktop docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed (the 50 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:7807bbc` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 48 ms (expected 1), schema now 20261214103800|184
+Switch: snapshot `01a2744e-1b07-7572-a821-f07724a6f3da` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-7807bbc.sqlite`; schema 20261214093952|183 → 20261214103800|184; sidecar code swapped (old: `/opt/orbit-agent.before-7807bbc`); down **24s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214103800|184, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 145s; 3 image+smoke+sidecar dir 304s; 2+3 wall time (parallel) 304s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 26s; 7 smoke 6s; total 340s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 5da53a1
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261214103800_agent_browser_sites.sqlite.sql newest first; install the 5da53a1 binary and its proxy copy; /opt/orbit-agent.before-7807bbc back; start; vm-health.conf.before-7807bbc back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-5da53a1 /usr/local/bin/orbit
+# Only for a data problem (work after 11:26 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-7807bbc.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: 5da53a1, Merge branch 'feedback-flow': members suggest changes with approval, screenshots, categories, author notices; CLI works next to a serving Orbit (migration 20261214093952) (1 migration(s): 20261214093952_improvement_feedback_flow)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T102004Z-2103234`, log `/root/ops/deploy/runs/20261214T102004Z-5da53a1/deploy.log`. `main` ec6d06f → 5da53a1 (52 files; areas: docs migrations migrations-postgres mobile ops packages server web).
