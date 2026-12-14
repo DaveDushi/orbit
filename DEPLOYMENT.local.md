@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: 9a8727e, Merge branch 'upstream-1214-batch': Home columns + start page (upstream 5de2f9fe, migration 20261214074023), Docs import + RTL + justify (upstream af12e7d9, 928c5e11), MCP image tools (upstream e925d126), Expo 58.1 / RN 0.88.2 (upstream 41c8a339) (1 migration(s): 20261214074023_home_layout_columns_start_page)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T080029Z-2002887`, log `/root/ops/deploy/runs/20261214T080029Z-9a8727e/deploy.log`. `main` 4778107 → 9a8727e (83 files; areas: docs js-deps migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 9 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:9a8727e` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 105 ms (expected 1), schema now 20261214074023|180
+Switch: snapshot `01a273a3-ae56-7a8a-b7e1-66af0a062fba` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-9a8727e.sqlite`; schema 20261213114121|179 → 20261214074023|180; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214074023|180, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 6s; 2 checks 102s; 3 image+smoke+sidecar dir 1199s; 2+3 wall time (parallel) 1199s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 21s; 7 smoke 6s; total 1233s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 4778107
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261214074023_home_layout_columns_start_page.sqlite.sql newest first; install the 4778107 binary and its proxy copy; start; vm-health.conf.before-9a8727e back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-4778107 /usr/local/bin/orbit
+# Only for a data problem (work after 08:20 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-9a8727e.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: 4778107, Merge branch 'upstream-1214-bottombar': pad mobile dock above Android gesture bar (upstream 532ac66e) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T060128Z-1972291`, log `/root/ops/deploy/runs/20261214T060128Z-4778107/deploy.log`. `main` 8078dd0 → 4778107 (4 files; areas: docs web).
