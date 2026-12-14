@@ -2,7 +2,8 @@
 
 The app shows the team's real Orbit web UI (the server's own pages) in a system web view, and adds what a
 browser tab cannot do well: a tray icon, OS notifications, an unread badge on the taskbar or Dock icon,
-downloads to the Downloads folder, links to other sites in the default browser, and "Start with Windows".
+downloads to the Downloads folder, links to other sites in its own browser panel (or the default browser), and
+"Start with Windows".
 Windows is the main target, macOS second. Design history: `/root/orbit-designs/desktop-rune.md` (native
 Rune, then GPUI chat screens until 2026-11-09; both are gone, see git history before this change).
 
@@ -11,7 +12,7 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
 
 | Crate | What |
 |---|---|
-| `orbit-desktop` | The app. `shell.rs`: the main window (tao + wry), tray (`tray-icon`), notifications (`notify-rust`), badge, downloads. `instance.rs`: one app per person. `app_id.rs`: the Windows AppUserModelID. `build.rs`: the icon in `Orbit.exe`. `bridge.rs` + `assets/bridge.js`: the script the web view runs on the server's pages and the messages it sends. `route.rs`: links and download names. `settings.rs`: server, autostart flag, window place. `autostart.rs`: the OS entries. `signin.rs` + `check.rs`: the gateway sign-in window and `--check-gateway`. |
+| `orbit-desktop` | The app. `shell.rs`: the main window (tao + wry), tray (`tray-icon`), notifications (`notify-rust`), badge, downloads. `instance.rs`: one app per person. `app_id.rs`: the Windows AppUserModelID. `build.rs`: the icon in `Orbit.exe`. `bridge.rs` + `assets/bridge.js`: the script the web view runs on the server's pages and the messages it sends. `route.rs`: links and download names. `browser.rs` + `panel.rs` + `assets/browser.html`: the Orbit browser panel (0.1.12). `control.rs`: the agent control of phase 3, prepared, not wired. `settings.rs`: server, autostart flag, window place. `autostart.rs`: the OS entries. `signin.rs` + `check.rs`: the gateway sign-in window and `--check-gateway`. |
 | `orbit-client` | `/api/v1` types, the blocking HTTP client and sockets, the gateway rules, the hand-off of gateway cookies (`cookies.rs`), the update check (`update.rs`), the fixture backend and the contract test against `packages/api/src/generated/openapi.json`. The app uses `update.rs` and the server address rules; `--check-gateway` uses the rest. |
 
 ## How it works
@@ -51,8 +52,8 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
     Windows: an overlay on the taskbar button, a red circle with the number (1 to 9, then 9+; a small red dot for
     `setAppBadge()` without a number), drawn at 16 px × the display scale (`src/overlay.rs`); macOS: the Dock
     badge; Linux: the Unity launcher count where there is one. The tray icon gets a red dot and its tooltip says the count.
-  - Links: a click on a link to another site goes to the default browser; `target="_blank"` and `window.open`
-    too (`route.rs`). `mailto:` and `tel:` go to their OS apps; `javascript:`, `file:` and others do nothing.
+  - Links: a click on a link to another site opens in the **Orbit browser** panel (0.1.12, below) or, with the
+    setting off, in the default browser; `target="_blank"` and `window.open` too (`route.rs`). `mailto:` and `tel:` go to their OS apps; `javascript:`, `file:` and others do nothing.
     A blank popup (`window.open('about:blank')`) is the exception: it opens as the web view's own window, in the
     same profile, because the web app loads an embedded app's sign-in in it ("Sign in to app"), and the app in
     the frame reads that sign-in's cookies from this web view, not from the browser (until 0.1.2 it was refused,
@@ -73,6 +74,22 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
     only `server` and `home`. It works only on the saved server's own
     pages: `orbit.wellrox.com` redirects to `orbit.easytomanage.com` since 2026-11-12, so 0.1.4 loads that saved
     server as the new one (`settings.rs` `MOVED`); before, those apps saw no update, notification or badge.
+- **Orbit browser** (0.1.12, `src/panel.rs`, rules in `src/browser.rs`). Links to other sites open in a panel in the
+  right half of the main window (the whole window below 760 logical px): tabs (at most 12; then a link loads in the
+  front tab), back, forward, reload, an address bar (an address, a host name, or a DuckDuckGo search), "Open in your
+  default browser" (closes the panel) and close (Esc; the tabs stay for the next link). Keys in the toolbar: Ctrl+L,
+  Ctrl+T, F5, Alt+Left/Right. The setting "Open links in Orbit browser" (tray, and the web app's account menu →
+  Desktop app, state field `links`, action `links`) is on by default; off, links go to the default browser as before
+  (`links_outside` in `settings.json`). The pages are strangers to Orbit: their own web view profile
+  (`<data dir>/orbit-desktop/browser`, own cookies and sign-ins, never Orbit's session), no bridge script, no IPC
+  handler (Windows: web messages and host objects off), only `http(s)`, `about:`, `blob:` and `data:` pages (no `file:`,
+  no custom scheme; `mailto:`/`tel:` go to the OS), a new window becomes a tab and a blank popup is refused (a
+  sign-in that needs its opener: use "Open in your default browser"). Downloads go to the Downloads folder after a
+  Yes/No question (Windows; macOS and Linux save without one). Windows and macOS shrink Orbit's page to the left half;
+  on Linux Orbit's page is packed in a GTK box and cannot move, so the panel covers its right half. No remote
+  debugging port: agent control (phase 3) will use the in-process DevTools protocol of one tab (`src/control.rs`,
+  `ICoreWebView2::CallDevToolsProtocolMethod`), relayed through the Orbit page's own live socket; a CDP port has no
+  authentication and would give any local process the whole profile.
 - **Voice input** (the mic in the chat composer). Windows: WebView2's `webkitSpeechRecognition` does not work in the
   app. Up to 0.1.4 it failed with `network` (runtime 153+ sends speech to a service that answers 403,
   [WebView2Feedback#5724](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5724); 0.1.5 turned that off with

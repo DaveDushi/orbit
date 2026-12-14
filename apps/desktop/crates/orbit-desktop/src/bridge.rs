@@ -43,6 +43,8 @@ pub enum Message {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Autostart(bool),
+    /// Links to other sites open in the Orbit browser (`true`) or in the default browser.
+    Links(bool),
     /// Install the update (Windows) or open its download.
     Update,
     /// Check for an update now, and say so when there is none.
@@ -136,6 +138,7 @@ pub fn parse(text: &str) -> Option<Message> {
         Wire::Ready {} => Message::Ready,
         Wire::Action { name, on } => Message::Action(match name.as_str() {
             "autostart" => Action::Autostart(on),
+            "links" => Action::Links(on),
             "update" => Action::Update,
             "check" => Action::Check,
             "server" => Action::ChangeServer,
@@ -241,6 +244,7 @@ mod tests {
         assert_eq!(parse(r#"{"kind":"ready"}"#), Some(Message::Ready));
         assert_eq!(parse(r#"{"kind":"action","name":"autostart","on":true}"#), Some(Message::Action(Action::Autostart(true))));
         assert_eq!(parse(r#"{"kind":"action","name":"autostart"}"#), Some(Message::Action(Action::Autostart(false))), "no `on` turns it off");
+        assert_eq!(parse(r#"{"kind":"action","name":"links","on":true}"#), Some(Message::Action(Action::Links(true))));
         assert_eq!(parse(r#"{"kind":"action","name":"update"}"#), Some(Message::Action(Action::Update)));
         assert_eq!(parse(r#"{"kind":"action","name":"home"}"#), Some(Message::Action(Action::Home)));
         assert_eq!(parse(r#"{"kind":"action","name":"format-disk"}"#), None);

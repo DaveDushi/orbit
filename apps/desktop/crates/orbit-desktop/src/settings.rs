@@ -15,6 +15,8 @@ pub struct Settings {
     pub window: Option<WindowState>,
     /// The first close said once that Orbit keeps running in the background.
     pub close_hint_shown: bool,
+    /// "Open links in: my default browser". Off: links to other sites open in the Orbit browser panel (0.1.12).
+    pub links_outside: bool,
 }
 
 /// The main window in physical pixels: the outer position and the inner size.
@@ -168,9 +170,10 @@ mod tests {
         let path = dir.path().join("orbit-desktop").join("settings.json");
         let fresh = Settings::load_from(&path);
         assert!(!fresh.start_with_os, "off by default");
+        assert!(!fresh.links_outside, "links open in the Orbit browser by default");
         assert_eq!(fresh, Settings::default());
 
-        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true };
+        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, links_outside: true };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
 
