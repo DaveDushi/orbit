@@ -8,6 +8,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 
@@ -106,6 +107,15 @@ func (s *Service) signInRequired(c *httpx.Ctx, driver *Driver, i *Integration) e
 	}
 	can := actor != nil && actor.Can(policy.AgentsManage)
 	detail := "The sign-in to " + i.Name + " is missing or has ended."
+	// Read now: this call's refresh may have marked it after i was loaded.
+	var reason *string
+	if err := s.db.Pool().QueryRowContext(c.Context(), "SELECT oauth_invalid_reason FROM agent_integrations "+
+		"WHERE id = $1 AND oauth_invalid_at IS NOT NULL", i.ID).Scan(&reason); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return unavailable(err)
+	}
+	if reason != nil {
+		detail = "The sign-in to " + i.Name + " has ended. The service said: " + *reason + "."
+	}
 	return c.OK(map[string]any{"status": "sign_in_required", "integration_id": i.ID, "integration": i.Name,
-		"can_sign_in": can, "detail": detail})
+		"can_sign_in": can, "detail": detail, "reason": reason})
 }
