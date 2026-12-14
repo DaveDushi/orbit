@@ -15,9 +15,11 @@ export interface DesktopAppState {
   install: boolean
   /** Links to other sites open in the app's own browser panel, not the default browser (0.1.12+; absent before). */
   links?: boolean
+  /** "Let Orbit agents use this browser" (0.1.13+; absent before). */
+  agentBrowser?: boolean
 }
 
-export type DesktopAction = 'autostart' | 'links' | 'update' | 'check' | 'server' | 'diagnostics' | 'quit'
+export type DesktopAction = 'autostart' | 'links' | 'agentBrowser' | 'update' | 'check' | 'server' | 'diagnostics' | 'quit'
 
 type Bridge = { getState?: () => DesktopAppState | null; action?: (name: DesktopAction, on?: boolean) => void }
 

@@ -23,6 +23,7 @@ import {
 import { currentUser } from './data/orbit'
 import { reconnectingSocket, type SocketLike } from './data/socket'
 import { applyChatEvents } from './chat-cache'
+import { applyBrowserEvent } from './data/agent-browser'
 import { useOrbit } from './orbit-context'
 
 /** React Native's `WebSocket` takes the upgrade headers as a third argument. The DOM typings in scope do not know it. */
@@ -111,6 +112,8 @@ export function useLiveUpdates(): LiveStatus {
         // mail has its own topic, as on the web: after a gap everything of mail is read again (not the message frames)
         if (frame.type === 'resync') queue.add([...chatResyncKeys(workspaceId), mailKeys.all(workspaceId)])
         if (frame.type === 'event' && frame.topic === 'mail') queue.add(mailEventKeys(frame.event, workspaceId))
+        // the agent's use of the driver's Orbit desktop browser: the preview under its message
+        if (frame.type === 'event' && frame.topic === 'agent_browser') applyBrowserEvent(frame.event)
         if (frame.type === 'event' && frame.topic === 'chat' && isChatEvent(frame.event)) {
           applyChatEvents(queryClient, workspaceId, [frame.event])
         }

@@ -22,6 +22,7 @@ import { Avatar, Icon, IconButton, Spinner, Text } from '../../ui'
 import { useOpenProfile } from '../ProfileSheet'
 import { ProfilePicture } from '../settings/ProfilePicture'
 import { AgentActivity } from './AgentActivity'
+import { AgentBrowserPreview } from './AgentBrowserPreview'
 import { AgentCard } from './AgentCard'
 import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
@@ -170,6 +171,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           {message.sticker ? <Sticker url={message.sticker.url} name={message.sticker.name} /> : message.sticker_id && !message.deleted ? <Text className="text-[12px] text-muted-foreground">Sticker was deleted</Text> : null}
           {!message.deleted && message.attachments.length > 0 ? <Attachments files={message.attachments} hasText={body !== ''} /> : null}
           {!message.deleted && !card ? <LinkCards body={message.body} /> : null}
+          {activity ? <AgentBrowserPreview conversationId={message.conversation_id} threadRootId={message.thread_root_id} activity={activity} /> : null}
           {activity ? <AgentActivity activity={activity} /> : null}
           {!message.deleted && message.reactions.length > 0 ? (
             <View className="flex-row flex-wrap gap-1 mt-1">

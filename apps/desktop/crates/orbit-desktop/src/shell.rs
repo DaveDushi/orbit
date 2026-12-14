@@ -30,7 +30,7 @@ use crate::instance::Instance;
 use crate::panel::{self, Panel};
 use crate::route::{self, Route};
 use crate::settings::{Area, MIN_HEIGHT, MIN_WIDTH, Settings, WindowState};
-use crate::{autostart, diagnostics, signin};
+use crate::{agent, agent_run, autostart, diagnostics, signin};
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/orbit-64.png");
 const PICK_HTML: &str = include_str!("../assets/pick.html");
@@ -57,6 +57,8 @@ enum UserEvent {
     Speech(String),
     /// The Orbit browser panel's toolbar or tabs.
     Browser(panel::Event),
+    /// An agent's step in the Orbit browser: a page's answer, a timer, a picture (`agent_run.rs`).
+    Agent(agent_run::AgentEvent),
 }
 
 /// What a click on an OS notification does.
@@ -79,6 +81,7 @@ struct TrayMenu {
     open: MenuItem,
     autostart: CheckMenuItem,
     links: CheckMenuItem,
+    agent_browser: CheckMenuItem,
     update: MenuItem,
     server: MenuItem,
     diagnostics: MenuItem,
@@ -160,6 +163,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
         open: MenuItem::new("Open Orbit", true, None),
         autostart: CheckMenuItem::new(autostart::label(), true, settings.start_with_os, None),
         links: CheckMenuItem::new("Open links in Orbit browser", true, !settings.links_outside, None),
+        agent_browser: CheckMenuItem::new("Let Orbit agents use this browser", true, settings.agent_browser, None),
         update: MenuItem::new("Check for updates", true, None),
         server: MenuItem::new("Change server…", true, None),
         diagnostics: MenuItem::new("Open diagnostics log", true, None),
@@ -178,6 +182,9 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
     let mut picking = server.is_none();
     // The Orbit browser panel, made at the first link (`panel.rs`).
     let mut browser_panel: Option<Panel> = None;
+    // An agent's commands for the panel's agent tab (`agent_run.rs`).
+    let orbit_host = server.as_ref().and_then(|s| agent::site(s.origin())).unwrap_or_default();
+    let mut runner = agent_run::Runner::new(agent_run::sink(proxy.clone(), UserEvent::Agent), &orbit_host);
     let sink: panel::Sink = {
         let proxy = proxy.clone();
         Rc::new(move |event| {
@@ -255,6 +262,8 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     action = Some(Action::Autostart(menu.autostart.is_checked()));
                 } else if id == menu.links.id() {
                     action = Some(Action::Links(menu.links.is_checked()));
+                } else if id == menu.agent_browser.id() {
+                    action = Some(Action::AgentBrowser(menu.agent_browser.is_checked()));
                 } else if id == menu.update.id() {
                     action = Some(if update.is_some() { Action::Update } else { Action::Check });
                 } else if id == menu.diagnostics.id() {
@@ -341,6 +350,15 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     #[cfg(not(windows))]
                     Message::Speech(_) => {}
                     Message::Server(_) => {}
+                    Message::Agent(json) => match agent::parse(&json) {
+                        Some(command) => {
+                            if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink) {
+                                runner.command(command, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                            }
+                            place(&window, &webview, browser_panel.as_ref());
+                        }
+                        None => diagnostics::log("agent browser: a command the app does not take"),
+                    },
                 }
             }
             Event::UserEvent(UserEvent::Speech(json)) => {
@@ -354,8 +372,18 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
             Event::UserEvent(UserEvent::Browser(event)) => match event {
                 panel::Event::Toolbar(body) => {
                     if let (Some(message), Some(panel)) = (browser::toolbar(&body), browser_panel.as_mut()) {
-                        if let Some(url) = panel.toolbar(&window, message) {
-                            open_outside(&url);
+                        let had_agent = panel.agent_view().is_some();
+                        let mut env = agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser };
+                        match message {
+                            browser::Toolbar::Agent(answer) => runner.answer(&answer, &mut env),
+                            message => {
+                                if let Some(url) = env.panel.toolbar(&window, message) {
+                                    open_outside(&url);
+                                }
+                                if had_agent && env.panel.agent_view().is_none() {
+                                    runner.tab_closed(&mut env);
+                                }
+                            }
                         }
                         place(&window, &webview, browser_panel.as_ref());
                     }
@@ -368,6 +396,12 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     }
                 }
             },
+            Event::UserEvent(UserEvent::Agent(event)) => {
+                if let Some(panel) = browser_panel.as_mut() {
+                    runner.event(event, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                    place(&window, &webview, browser_panel.as_ref());
+                }
+            }
             Event::UserEvent(UserEvent::Title(title)) => {
                 let title = title.trim();
                 window.set_title(if title.is_empty() { "Orbit" } else { title });
@@ -430,6 +464,13 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                         Err(e) => diagnostics::log(&format!("autostart: {e}")),
                     }
                     menu.autostart.set_checked(settings.start_with_os);
+                    push_state(&webview, &settings, update.as_ref(), updating);
+                }
+                Action::AgentBrowser(on) => {
+                    settings.agent_browser = on;
+                    settings.save();
+                    diagnostics::log(&format!("agent browser: {}", if on { "on" } else { "off" }));
+                    menu.agent_browser.set_checked(on);
                     push_state(&webview, &settings, update.as_ref(), updating);
                 }
                 Action::Links(in_app) => {
@@ -499,6 +540,8 @@ fn push_state(webview: &WebView, settings: &Settings, update: Option<&Update>, u
         "autostartLabel": autostart::label(),
         // 0.1.12: "Open links in Orbit browser"
         "links": !settings.links_outside,
+        // 0.1.13: "Let Orbit agents use this browser"; on, the page announces this desktop to the server
+        "agentBrowser": settings.agent_browser,
         "update": update.map(|u| &u.version),
         "updating": updating,
         "install": INSTALLS_UPDATES,
@@ -624,7 +667,7 @@ fn build_webview(window: &Window, context: &mut WebContext, server: Option<&Serv
 fn build_tray(menu: &TrayMenu, rgba: &[u8], size: u32) -> Option<TrayIcon> {
     let items = Menu::new();
     let separator = PredefinedMenuItem::separator();
-    let added = items.append_items(&[&menu.open, &separator, &menu.autostart, &menu.links, &menu.update, &menu.server, &menu.diagnostics, &PredefinedMenuItem::separator(), &menu.quit]);
+    let added = items.append_items(&[&menu.open, &separator, &menu.autostart, &menu.links, &menu.agent_browser, &menu.update, &menu.server, &menu.diagnostics, &PredefinedMenuItem::separator(), &menu.quit]);
     let icon = tray_icon::Icon::from_rgba(rgba.to_vec(), size, size).ok()?;
     let built = added.map_err(|e| e.to_string()).and_then(|()| {
         TrayIconBuilder::new()
@@ -656,27 +699,30 @@ fn follow(server: Option<&ServerUrl>, webview: &WebView, url: &str, in_app: bool
 
 /// Opens `url` in the Orbit browser panel (made the first time); the default browser when the panel cannot open.
 fn show_in_panel(panel: &mut Option<Panel>, window: &Window, webview: &WebView, sink: &panel::Sink, url: &str) {
-    if panel.is_none() {
-        match Panel::new(window, sink.clone()) {
-            Ok(made) => *panel = Some(made),
-            Err(e) => {
-                diagnostics::log(&format!("browser: cannot open the panel, the link opens in the default browser: {e}"));
-                return open_outside(url);
-            }
-        }
-    }
-    if let Some(panel) = panel {
-        panel.show(window, url);
+    match ensure_panel(panel, window, sink) {
+        Some(panel) => panel.show(window, url),
+        None => return open_outside(url),
     }
     place(window, webview, panel.as_ref());
     show(window);
+}
+
+/// The Orbit browser panel, made the first time; `None` when it cannot open.
+fn ensure_panel<'a>(panel: &'a mut Option<Panel>, window: &Window, sink: &panel::Sink) -> Option<&'a mut Panel> {
+    if panel.is_none() {
+        match Panel::new(window, sink.clone()) {
+            Ok(made) => *panel = Some(made),
+            Err(e) => diagnostics::log(&format!("browser: cannot open the panel: {e}")),
+        }
+    }
+    panel.as_mut()
 }
 
 /// Orbit's page beside the open browser panel, or alone in the window.
 fn place(window: &Window, webview: &WebView, panel: Option<&Panel>) {
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     let open = panel.is_some_and(|p| p.open);
-    let layout = browser::layout(size.width, size.height);
+    let layout = browser::layout(size.width, size.height, panel.map_or(browser::TOOLBAR_HEIGHT, Panel::toolbar_height));
     let orbit = if open { layout.orbit } else { browser::Area { x: 0.0, y: 0.0, width: size.width, height: size.height } };
     // Linux: Orbit's page is packed in the window's box and keeps its place (the panel covers its right half).
     if !cfg!(target_os = "linux") {
@@ -766,6 +812,10 @@ fn show_badge(window: &Window, tray: Option<&TrayIcon>, unread: &Unread, icon: &
         window.set_badge_count((count > 0).then_some(count), Some("orbit-desktop.desktop".into()));
         let _ = label;
     }
+}
+
+pub(crate) fn show_window(window: &Window) {
+    show(window);
 }
 
 fn show(window: &Window) {

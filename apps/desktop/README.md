@@ -12,7 +12,7 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
 
 | Crate | What |
 |---|---|
-| `orbit-desktop` | The app. `shell.rs`: the main window (tao + wry), tray (`tray-icon`), notifications (`notify-rust`), badge, downloads. `instance.rs`: one app per person. `app_id.rs`: the Windows AppUserModelID. `build.rs`: the icon in `Orbit.exe`. `bridge.rs` + `assets/bridge.js`: the script the web view runs on the server's pages and the messages it sends. `route.rs`: links and download names. `browser.rs` + `panel.rs` + `assets/browser.html`: the Orbit browser panel (0.1.12). `control.rs`: the agent control of phase 3, prepared, not wired. `settings.rs`: server, autostart flag, window place. `autostart.rs`: the OS entries. `signin.rs` + `check.rs`: the gateway sign-in window and `--check-gateway`. |
+| `orbit-desktop` | The app. `shell.rs`: the main window (tao + wry), tray (`tray-icon`), notifications (`notify-rust`), badge, downloads. `instance.rs`: one app per person. `app_id.rs`: the Windows AppUserModelID. `build.rs`: the icon in `Orbit.exe`. `bridge.rs` + `assets/bridge.js`: the script the web view runs on the server's pages and the messages it sends. `route.rs`: links and download names. `browser.rs` + `panel.rs` + `assets/browser.html`: the Orbit browser panel (0.1.12). `agent.rs` + `agent_run.rs` + `control.rs` + `assets/agent.js`: agents use the Orbit browser (0.1.13). `settings.rs`: server, autostart flag, window place. `autostart.rs`: the OS entries. `signin.rs` + `check.rs`: the gateway sign-in window and `--check-gateway`. |
 | `orbit-client` | `/api/v1` types, the blocking HTTP client and sockets, the gateway rules, the hand-off of gateway cookies (`cookies.rs`), the update check (`update.rs`), the fixture backend and the contract test against `packages/api/src/generated/openapi.json`. The app uses `update.rs` and the server address rules; `--check-gateway` uses the rest. |
 
 ## How it works
@@ -90,6 +90,16 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   debugging port: agent control (phase 3) will use the in-process DevTools protocol of one tab (`src/control.rs`,
   `ICoreWebView2::CallDevToolsProtocolMethod`), relayed through the Orbit page's own live socket; a CDP port has no
   authentication and would give any local process the whole profile.
+- **Agents use the Orbit browser** (0.1.13, `src/agent.rs` rules, `src/agent_run.rs` runner, `assets/agent.js` page
+  script; whole path in `docs/agent-browser.md`). With "Let Orbit agents use this browser" on (tray and account menu;
+  off by default) the Orbit page announces the desktop to the server every 30 s and relays the server's commands to the
+  app and the results back (`bridge.js`). The app asks in the panel's pink agent bar: each run ("Allow for this task"),
+  each new site ("Allow once", "Always allow", "Deny"); it refuses password and payment fields, local networks without an
+  "Always allow", Orbit's own host, and a click that leads to a site the run may not use. The agent's tab is marked
+  "· agent"; the bar shows the step, Take control (commands refused until Give back) and Stop. After each step a small
+  JPEG of the tab goes with the result: the chat shows it under the agent's message. Windows: trusted clicks and text and
+  the pictures through the tab's in-process DevTools protocol (`src/control.rs`); Linux: the page script clicks and types
+  and WebKitGTK takes the picture; macOS: no picture.
 - **Voice input** (the mic in the chat composer). Windows: WebView2's `webkitSpeechRecognition` does not work in the
   app. Up to 0.1.4 it failed with `network` (runtime 153+ sends speech to a service that answers 403,
   [WebView2Feedback#5724](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5724); 0.1.5 turned that off with

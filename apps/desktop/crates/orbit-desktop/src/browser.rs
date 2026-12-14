@@ -6,6 +6,8 @@ use serde::Deserialize;
 
 /// The toolbar's height (tabs and address bar), in logical pixels.
 pub const TOOLBAR_HEIGHT: f64 = 76.0;
+/// The agent bar under it, while an agent uses the browser (0.1.13).
+pub const AGENT_BAR_HEIGHT: f64 = 36.0;
 /// Below twice this width the panel covers the whole window; above it, each side keeps at least this much.
 const MIN_SIDE: f64 = 380.0;
 /// Past this many tabs a new link loads in the open tab: each tab is a web view with its own renderer.
@@ -87,14 +89,14 @@ pub struct Layout {
 }
 
 /// The panel takes the right half of a window of `width` × `height` (logical pixels), and the whole window when
-/// it is too narrow for two sides.
-pub fn layout(width: f64, height: f64) -> Layout {
+/// it is too narrow for two sides. `toolbar`: the toolbar's height (with the agent bar or without).
+pub fn layout(width: f64, height: f64, toolbar: f64) -> Layout {
     let (width, height) = (width.max(0.0), height.max(0.0));
     let panel = if width < 2.0 * MIN_SIDE { width } else { (width / 2.0).round() };
     let left = width - panel;
     // Orbit keeps its whole width under a panel that covers the window: its page does not reflow for nothing.
     let orbit_width = if left > 0.0 { left } else { width };
-    let toolbar = TOOLBAR_HEIGHT.min(height);
+    let toolbar = toolbar.min(height);
     Layout {
         orbit: Area { x: 0.0, y: 0.0, width: orbit_width, height },
         toolbar: Area { x: left, y: 0.0, width: panel, height: toolbar },
@@ -117,6 +119,8 @@ pub enum Toolbar {
     Select(u32),
     CloseTab(u32),
     NewTab,
+    /// A button of the agent bar: allow, deny, once, always, take, give, stop.
+    Agent(String),
 }
 
 #[derive(Deserialize)]
@@ -131,6 +135,7 @@ enum Wire {
     Select { id: u32 },
     CloseTab { id: u32 },
     NewTab {},
+    Agent { answer: String },
 }
 
 pub fn toolbar(text: &str) -> Option<Toolbar> {
@@ -145,6 +150,8 @@ pub fn toolbar(text: &str) -> Option<Toolbar> {
         Wire::Select { id } => Toolbar::Select(id),
         Wire::CloseTab { id } => Toolbar::CloseTab(id),
         Wire::NewTab {} => Toolbar::NewTab,
+        Wire::Agent { answer } if ["allow", "deny", "once", "always", "take", "give", "stop"].contains(&answer.as_str()) => Toolbar::Agent(answer),
+        Wire::Agent { .. } => return None,
     })
 }
 
@@ -154,6 +161,8 @@ pub struct Tab {
     pub title: String,
     pub url: String,
     pub loading: bool,
+    /// The tab an agent uses (0.1.13).
+    pub agent: bool,
 }
 
 /// The open tabs, in toolbar order, and the one in front.
@@ -169,7 +178,7 @@ impl Tabs {
     pub fn add(&mut self, url: &str) -> u32 {
         self.next += 1;
         let id = self.next;
-        self.list.push(Tab { id, title: String::new(), url: url.to_owned(), loading: true });
+        self.list.push(Tab { id, title: String::new(), url: url.to_owned(), loading: true, agent: false });
         self.active = Some(id);
         id
     }
@@ -205,14 +214,16 @@ impl Tabs {
     }
 
     /// What the toolbar shows (`render` in `assets/browser.html`).
-    pub fn state(&self, back: bool, forward: bool) -> serde_json::Value {
+    pub fn state(&self, back: bool, forward: bool, agent_bar: Option<&serde_json::Value>) -> serde_json::Value {
         serde_json::json!({
             "tabs": self.list.iter().map(|t| serde_json::json!({
                 "id": t.id,
                 "title": if t.title.trim().is_empty() { host(&t.url).unwrap_or(&t.url) } else { t.title.trim() },
                 "url": t.url,
                 "loading": t.loading,
+                "agent": t.agent,
             })).collect::<Vec<_>>(),
+            "agentBar": agent_bar,
             "active": self.active,
             "back": back,
             "forward": forward,
@@ -267,17 +278,18 @@ mod tests {
 
     #[test]
     fn the_panel_takes_the_right_half_or_the_whole_narrow_window() {
-        let wide = layout(1600.0, 900.0);
+        let wide = layout(1600.0, 900.0, TOOLBAR_HEIGHT);
         assert_eq!(wide.orbit, Area { x: 0.0, y: 0.0, width: 800.0, height: 900.0 });
         assert_eq!(wide.toolbar, Area { x: 800.0, y: 0.0, width: 800.0, height: TOOLBAR_HEIGHT });
         assert_eq!(wide.page, Area { x: 800.0, y: TOOLBAR_HEIGHT, width: 800.0, height: 900.0 - TOOLBAR_HEIGHT });
 
-        let narrow = layout(700.0, 500.0);
+        let narrow = layout(700.0, 500.0, TOOLBAR_HEIGHT);
         assert_eq!(narrow.toolbar.x, 0.0);
         assert_eq!(narrow.page.width, 700.0);
         assert_eq!(narrow.orbit.width, 700.0, "Orbit keeps its size behind the panel");
 
-        let flat = layout(800.0, 40.0);
+        let flat = layout(800.0, 40.0, TOOLBAR_HEIGHT);
+        assert_eq!(layout(1600.0, 900.0, TOOLBAR_HEIGHT + AGENT_BAR_HEIGHT).page.y, TOOLBAR_HEIGHT + AGENT_BAR_HEIGHT, "the agent bar pushes the page down");
         assert_eq!(flat.toolbar.height, 40.0);
         assert_eq!(flat.page.height, 0.0, "never a negative size");
     }
@@ -289,6 +301,8 @@ mod tests {
         assert_eq!(toolbar(r#"{"kind":"closeTab","id":3}"#), Some(Toolbar::CloseTab(3)));
         assert_eq!(toolbar(r#"{"kind":"select","id":2}"#), Some(Toolbar::Select(2)));
         assert_eq!(toolbar(r#"{"kind":"newTab"}"#), Some(Toolbar::NewTab));
+        assert_eq!(toolbar(r#"{"kind":"agent","answer":"always"}"#), Some(Toolbar::Agent("always".into())));
+        assert_eq!(toolbar(r#"{"kind":"agent","answer":"eval"}"#), None);
         assert_eq!(toolbar(&format!(r#"{{"kind":"go","input":"{}"}}"#, "a".repeat(MAX_INPUT + 1))), None);
         for junk in ["", "{}", r#"{"kind":"eval","code":"x"}"#, r#"{"kind":"select","id":-1}"#, r#"{"kind":"select"}"#] {
             assert_eq!(toolbar(junk), None, "{junk}");
@@ -319,11 +333,11 @@ mod tests {
     fn the_toolbar_names_a_tab_by_its_title_or_host() {
         let mut tabs = Tabs::default();
         let id = tabs.add("https://user@example.com:8443/path");
-        let state = tabs.state(true, false);
+        let state = tabs.state(true, false, None);
         assert_eq!(state["tabs"][0]["title"], "example.com:8443");
         assert_eq!(state["back"], true);
         tabs.get_mut(id).unwrap().title = " Example ".into();
-        assert_eq!(tabs.state(false, false)["tabs"][0]["title"], "Example");
+        assert_eq!(tabs.state(false, false, None)["tabs"][0]["title"], "Example");
         assert_eq!(host("about:blank"), None);
     }
 }

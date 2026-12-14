@@ -6,6 +6,11 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-14
+- Agents can now use the browser of the Orbit desktop app for you (desktop app 0.1.13 for Windows, it updates itself): ask Donna to look something up on a site, fill in a search or read a page. Turn it on in the desktop app's menu ("Let Orbit agents use this browser"). You allow each task, and the agent asks before each new site (Allow once, Always allow, Deny); manage those sites in Settings → Agentic → You → Your Orbit browser. Agents never type passwords or card details and never see Orbit's own sign-in.
+- While an agent works in your browser, its message shows a live picture of the page with the step and the site, and the browser shows a pink bar with Take control and Stop. The iPhone app shows the picture with its next update.
+- Links you click in the desktop app now open in its own browser beside Orbit (desktop 0.1.12); "Open links in Orbit browser" in its menu switches back to your default browser.
+
 ## 2026-12-11
 - Agents can now do almost everything you can do in Orbit: change a channel's topic, add labels or statuses, manage views, databases, members and settings, and more, with your permissions and never more (a member's agent cannot do admin things). Each change asks you first ("Always allow" per kind of change); deletes and changes to access, settings, money or sending outside Orbit ask every time. Sign-in, tokens and secrets and the agent's own settings stay yours only. Owners and admins turn it on or off per agent with the "Full app access" switch on its card; Donna always has it.
 - Instant alerts for routines: a routine can now also start the moment something happens in another app, not only on its schedule. Ask Donna ("tell #sales at once when Shopify rejects a fulfillment request"), or add a trigger in Settings → Agentic → Routines → your routine → Triggers. Each event runs the routine once and posts where it posts.
@@ -59,8 +64,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Docs databases (web; read-only in the iPhone app with its next update): "+" → New database, or /database in a page. Table, board, list, calendar, gallery, timeline and form views, filters, sorts, templates, relations and formulas; agents read and add rows.
 - Chat: "Hide conversation" in a DM's … menu hides it until the next message. When everyone else in a DM is removed or suspended, an owner or admin can delete it for everyone.
 - Agents can send you files in chat: Donna posts a Drive file or a chart she made, and external agents send and receive files.
-
-## 2026-12-02
-- External agents (Settings → Agents, an external agent's card → Push): the push can now start a LogicPair routine. Choose **LogicPair routine trigger**, paste the routine's trigger URL and LogicPair's event signing secret, and each message for the agent starts the routine, which reads it with wait_for_messages.
-- Members: you can no longer change a project's settings, icon, access and member list, statuses and labels, or delete or restore it, unless an owner or admin gives you that right (Settings → Roles → Project access). You still work in your projects as before. If you created a project, you get the right to it back after the owner confirms. Owners and admins see no change.
-- Owners and admins: new page Settings → Roles. Make a custom role with extra permissions (for example manage projects, see private projects, moderate comments) and give it to a member in Members, or give one member rights in one project. In the iPhone app, the page comes with its next update.

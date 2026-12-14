@@ -26,6 +26,7 @@ use tao::window::Window;
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
+use crate::agent::Guard;
 use crate::browser::{self, Area, Layout, Nav, Tabs, Toolbar};
 use crate::{diagnostics, route};
 
@@ -55,6 +56,9 @@ pub struct Panel {
     sink: Sink,
     /// Downloads the person said no to: their "failed" end is not news.
     declined: Rc<RefCell<HashSet<String>>>,
+    /// The tab an agent uses, and its bar's content (`agent_run.rs`, 0.1.13).
+    agent_tab: Option<u32>,
+    agent_bar: Option<serde_json::Value>,
     /// The tabs' profile. Last: it must outlive the web views.
     context: WebContext,
 }
@@ -72,7 +76,7 @@ impl Panel {
             .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let toolbar = windows_args(builder).build_as_child(window)?;
-        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, sink, declined: Rc::default(), context })
+        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, sink, declined: Rc::default(), agent_tab: None, agent_bar: None, context })
     }
 
     /// Shows `url` in a new tab in front (in the front tab when `MAX_TABS` are open) and opens the panel.
@@ -89,21 +93,33 @@ impl Panel {
     }
 
     fn add_tab(&mut self, window: &Window, url: &str) {
+        self.add_tab_for(window, url, None);
+    }
+
+    /// `guard`: the agent's tab, whose navigations the agent's run decides while it drives (`agent::Guard`).
+    fn add_tab_for(&mut self, window: &Window, url: &str, guard: Option<Rc<RefCell<Guard>>>) -> Option<u32> {
         let id = self.tabs.add(url);
-        match self.build_tab(window, id, url) {
+        let agent = guard.is_some();
+        match self.build_tab(window, id, url, guard) {
             Ok(view) => {
-                let _ = view.focus();
+                if agent {
+                    self.tabs.get_mut(id).expect("just added").agent = true;
+                } else {
+                    let _ = view.focus();
+                }
                 self.views.push((id, view));
                 diagnostics::log(&format!("browser: tab opened ({} open)", self.views.len()));
+                Some(id)
             }
             Err(e) => {
                 diagnostics::log(&format!("browser: cannot open a tab: {e}"));
                 self.tabs.close(id);
+                None
             }
         }
     }
 
-    fn build_tab(&mut self, window: &Window, id: u32, url: &str) -> wry::Result<WebView> {
+    fn build_tab(&mut self, window: &Window, id: u32, url: &str, guard: Option<Rc<RefCell<Guard>>>) -> wry::Result<WebView> {
         let (navigate, new_window, title, load) = (self.sink.clone(), self.sink.clone(), self.sink.clone(), self.sink.clone());
         let done = self.sink.clone();
         let (declined, ask_declined) = (self.declined.clone(), self.declined.clone());
@@ -117,7 +133,8 @@ impl Panel {
             .with_bounds(rect(Area { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }))
             .with_hotkeys_zoom(true)
             .with_navigation_handler(move |url| match browser::navigation(&url) {
-                Nav::Allow => true,
+                // the agent's tab while the agent drives: only the sites its run may use
+                Nav::Allow => guard.as_ref().is_none_or(|g| g.borrow_mut().allows(&url)),
                 Nav::Outside => {
                     navigate(Event::Outside(url));
                     false
@@ -205,6 +222,9 @@ impl Panel {
                 }
             }
             Toolbar::CloseTab(id) => {
+                if self.agent_tab == Some(id) {
+                    self.agent_tab = None;
+                }
                 if self.tabs.close(id) {
                     // dropping the web view ends its page
                     self.views.retain(|(i, _)| *i != id);
@@ -213,6 +233,8 @@ impl Panel {
                     self.open = false;
                 }
             }
+            // the shell gives the agent bar's buttons to the agent's runner
+            Toolbar::Agent(_) => {}
             Toolbar::NewTab => {
                 if !self.tabs.full() {
                     self.add_tab(window, "about:blank");
@@ -223,6 +245,61 @@ impl Panel {
         }
         self.render(false);
         None
+    }
+
+    /// The agent's tab, if it is open.
+    pub fn agent_view(&self) -> Option<&WebView> {
+        self.agent_tab.and_then(|id| self.view(id))
+    }
+
+    /// Loads `url` in the agent's tab (made the first time, marked in the tab bar) and brings it to the front.
+    pub fn open_agent(&mut self, window: &Window, url: &str, guard: Rc<RefCell<Guard>>) {
+        match self.agent_view() {
+            Some(view) => {
+                let _ = view.load_url(url);
+                if let Some(tab) = self.agent_tab.and_then(|id| self.tabs.get_mut(id)) {
+                    tab.loading = true;
+                }
+            }
+            None => self.agent_tab = self.add_tab_for(window, url, Some(guard)),
+        }
+        self.front_agent();
+    }
+
+    /// The agent's tab in front, the panel open: Chromium does not paint a hidden page, and the person sees it work.
+    pub fn front_agent(&mut self) {
+        if let Some(id) = self.agent_tab {
+            self.tabs.select(id);
+            self.open = true;
+            self.render(false);
+        }
+    }
+
+    pub fn close_agent(&mut self) {
+        if let Some(id) = self.agent_tab.take() {
+            self.tabs.close(id);
+            self.views.retain(|(i, _)| *i != id);
+            if self.tabs.active.is_none() {
+                self.open = false;
+            }
+            self.render(false);
+        }
+    }
+
+    pub fn agent_loading(&self) -> bool {
+        self.agent_tab.and_then(|id| self.tabs.get(id)).is_some_and(|t| t.loading)
+    }
+
+    /// The agent bar under the toolbar: who uses the tab and the step, a question, or nothing.
+    pub fn set_agent_bar(&mut self, bar: Option<serde_json::Value>) {
+        if self.agent_bar != bar {
+            self.agent_bar = bar;
+            self.render(false);
+        }
+    }
+
+    pub fn toolbar_height(&self) -> f64 {
+        browser::TOOLBAR_HEIGHT + if self.agent_bar.is_some() { browser::AGENT_BAR_HEIGHT } else { 0.0 }
     }
 
     /// A tab's title or load state changed.
@@ -269,7 +346,7 @@ impl Panel {
         let front = self.front();
         let back = front.and_then(|v| v.can_go_back().ok()).unwrap_or(false);
         let forward = front.and_then(|v| v.can_go_forward().ok()).unwrap_or(false);
-        let _ = self.toolbar.evaluate_script(&format!("render({}, {focus})", self.tabs.state(back, forward)));
+        let _ = self.toolbar.evaluate_script(&format!("render({}, {focus})", self.tabs.state(back, forward, self.agent_bar.as_ref())));
         if focus {
             let _ = self.toolbar.focus();
         }

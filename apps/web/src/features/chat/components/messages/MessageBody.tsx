@@ -1,5 +1,6 @@
 import { Fragment, useContext, useState, type ReactNode } from 'react'
-import { activityBody, activityOf, isActivityBlock } from '@orbit/api/agentActivity'
+import { type AgentActivity as Activity, activityBody, activityOf, isActivityBlock } from '@orbit/api/agentActivity'
+import { usedBrowser } from '@orbit/api/agentBrowser'
 import { approvalQuestion, approvalText, isApprovalBlock } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
@@ -12,8 +13,10 @@ import { MarkdownTextContext } from '@/lib/markdownTextContext'
 import type { Message } from '../../api/types'
 import { useChatHost } from '../../chatHost'
 import { agentCardOf } from '../../lib/agentCard'
+import { useBrowserFrame } from '../../lib/agentBrowser'
 import { decodeMentions } from '../../lib/mentionTokens'
 import { AgentActivity } from './AgentActivity'
+import { AgentBrowserPreview } from './AgentBrowserPreview'
 import { AgentCard } from './AgentCard'
 import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
@@ -177,7 +180,15 @@ export function MessageBody({ message }: { message: Message }) {
       ))}
       <Attachments attachments={message.attachments.filter((attachment) => !attachment.voice)} hasTextContent={text !== ''} previews />
       {apps.length > 0 ? null : <LinkCards body={linkBody} />}
+      {activity ? <AgentBrowser message={message} activity={activity} /> : null}
       {activity ? <AgentActivity activity={activity} /> : null}
     </div>
   )
+}
+
+/** The run's browser preview, for a run that used the driver's Orbit browser (only the driver gets its frames). */
+function AgentBrowser({ message, activity }: { message: Message; activity: Activity }) {
+  const used = usedBrowser(activity.steps)
+  const frame = useBrowserFrame(message.conversationId, message.threadRootId, used)
+  return frame ? <AgentBrowserPreview frame={frame} working={activity.status === 'working'} /> : null
 }

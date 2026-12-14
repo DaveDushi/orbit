@@ -166,7 +166,38 @@
     state = next
     window.dispatchEvent(new CustomEvent('orbit-desktop', { detail: state }))
     banner()
+    presence()
   }
+
+  // Agents and the Orbit browser (0.1.13; src/agent_run.rs). While "Let Orbit agents use this browser" is on, the page
+  // tells the server every 30 s that this desktop is open; the server's commands come on the live socket (the web
+  // app hands them over as the `orbit-agent-browser` event) and go to the app; the app's result is posted back with
+  // the page's own session.
+  const API = { 'content-type': 'application/json', 'x-orbit-contract': 'orbit-api-v1' }
+  let beat = null
+  const announce = () =>
+    fetch('/api/v1/agent-browser/presence', { method: 'POST', credentials: 'same-origin', headers: API }).catch(() => {})
+  const presence = () => {
+    const on = Boolean(state && state.agentBrowser)
+    if (on && !beat) {
+      announce()
+      beat = setInterval(announce, 30 * 1000)
+    } else if (!on && beat) {
+      clearInterval(beat)
+      beat = null
+    }
+  }
+  window.addEventListener('orbit-agent-browser', (event) => {
+    const command = event.detail
+    if (command && command.type === 'command' && typeof command.id === 'string') post({ kind: 'agent', command })
+  })
+  const agentResult = (id, result) =>
+    fetch('/api/v1/agent-browser/results/' + encodeURIComponent(id), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: API,
+      body: JSON.stringify(result),
+    }).catch(() => {})
   const action = (name, on) => post({ kind: 'action', name: String(name), on: Boolean(on) })
 
   // The update banner, in a shadow root so the page's styles do not reach it. "×" (Later) hides it for this version.
@@ -218,6 +249,7 @@
       setState,
       action,
       checkUpdate: () => checkUpdate(),
+      agentResult,
     }),
   })
 

@@ -7,7 +7,8 @@ import type { PageContext } from "./page.ts";
  * How long a request to Orbit may take. A tool call may wait for a token, the API, a new token and one retry, each up
  * to 30 seconds on Orbit's side, and Orbit does not time it out; the rest answer well within 40 seconds.
  */
-export const requestTimeoutMs = (path: string) => (path.endsWith("/agent-tools/call") ? 130_000 : 40_000);
+// A browser call waits for the driver's desktop app and their answer there (the server gives up after 110 s).
+export const requestTimeoutMs = (path: string) => (path.endsWith("/agent-tools/call") || path.endsWith("/agent-tools/browser") ? 130_000 : 40_000);
 
 export class OrbitError extends Error {
 	readonly status: number;

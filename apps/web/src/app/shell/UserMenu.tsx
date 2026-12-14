@@ -133,6 +133,11 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
                     Open links in Orbit browser
                   </DropdownMenuCheckboxItem>
                 )}
+                {desktop.agentBrowser === undefined ? null : (
+                  <DropdownMenuCheckboxItem checked={desktop.agentBrowser} onCheckedChange={(on) => desktopAction('agentBrowser', on)}>
+                    Let Orbit agents use this browser
+                  </DropdownMenuCheckboxItem>
+                )}
                 <DropdownMenuItem onClick={() => desktopAction('server')}>Change server…</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => desktopAction('diagnostics')}>Open diagnostics log</DropdownMenuItem>
                 <DropdownMenuSeparator />
