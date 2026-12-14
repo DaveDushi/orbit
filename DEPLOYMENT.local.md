@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: 286492e, Merge branch 'desktop-browser': agent browser round 2, tables (desktop 0.1.19) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T155353Z-2288854`, log `/root/ops/deploy/runs/20261214T155353Z-286492e/deploy.log`. `main` ec7e909 → 286492e (17 files; areas: agent desktop docs server web).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 1, mobile tsc 0, agent tests 1. Image `orbit:286492e` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 43 ms (expected 0), schema now 20261214113531|185
+Switch: snapshot `01a27546-f86f-74f9-9403-53231fa20302` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-286492e.sqlite`; schema 20261214113531|185 → 20261214113531|185; sidecar code swapped (old: `/opt/orbit-agent.before-286492e`); down **25s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214113531|185, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 143s; 3 image+smoke+sidecar dir 277s; 2+3 wall time (parallel) 277s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 27s; 7 smoke 6s; total 314s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback ec7e909
+# = stop orbit-agent orbit; install the ec7e909 binary and its proxy copy; /opt/orbit-agent.before-286492e back; start; vm-health.conf.before-286492e back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-ec7e909 /usr/local/bin/orbit
+# Only for a data problem (work after 15:58 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-286492e.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: ec7e909, style: gofmt agent/browser.go (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T153920Z-2280345`, log `/root/ops/deploy/runs/20261214T153921Z-ec7e909/deploy.log`. `main` f669c84 → ec7e909 (22 files; areas: agent desktop docs server web).
