@@ -31,6 +31,10 @@ export const keys = {
   conversations: (workspaceId: string) => ['conversations', workspaceId] as const,
   chatCategories: (workspaceId: string) => ['chat-categories', workspaceId] as const,
   chatStates: (workspaceId: string) => ['chat-states', workspaceId] as const,
+  /** Read receipts of one DM or group DM: how far its other members got. */
+  chatReceipts: (workspaceId: string, conversationId: string) => ['chat-receipts', workspaceId, conversationId] as const,
+  /** The user's "Send read receipts". */
+  readReceipts: (workspaceId: string) => ['chat-read-receipts', workspaceId] as const,
   /** The workspace's custom emoji, which chat events change. */
   chatEmoji: (workspaceId: string) => ['chat-emoji', workspaceId] as const,
   messages: (workspaceId: string, conversationId: string) => ['messages', workspaceId, conversationId] as const,
@@ -106,5 +110,5 @@ export function workspaceDataKeys(workspaceId: string): QueryKey[] {
 
 /** What a chat resync refetches. */
 export function chatKeys(workspaceId: string): QueryKey[] {
-  return [keys.conversations(workspaceId), keys.chatCategories(workspaceId), keys.chatStates(workspaceId), keys.chatEmoji(workspaceId), ['chat-stickers', workspaceId], ['messages', workspaceId]]
+  return [keys.conversations(workspaceId), keys.chatCategories(workspaceId), keys.chatStates(workspaceId), keys.chatEmoji(workspaceId), ['chat-stickers', workspaceId], ['messages', workspaceId], ['chat-receipts', workspaceId]]
 }

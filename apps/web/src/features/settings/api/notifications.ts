@@ -4,6 +4,8 @@ import { queryKeys } from '@/api/queryKeys'
 import { deletePushSubscription, getNotificationPreferences, listPushSubscriptions, putNotificationPreferences, sendTestPush } from '@orbit/api/generated/sdk.gen'
 import type { NotificationPrefs, PushSubscriptionRecord } from '@orbit/api/generated/types.gen'
 import { currentSubscription, disablePush, enablePush } from '@/features/realtime/push'
+import { chatKeys } from '@/features/chat/api/keys'
+import { readReceiptsSetting, saveReadReceiptsSetting } from '@orbit/api/readReceipts'
 
 /** The browsers the user gets notifications on. */
 export function usePushDevices() {
@@ -80,5 +82,25 @@ export function useSaveNotificationPreferences() {
       if (context?.previous) queryClient.setQueryData(key, context.previous)
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: key }),
+  })
+}
+
+/** "Send read receipts" (chat DMs): one setting of the user's, the same in every workspace. */
+export function useReadReceiptsSetting(workspaceId: string) {
+  return useQuery({
+    queryKey: ['chat-read-receipts', workspaceId],
+    queryFn: () => readReceiptsSetting(apiClient, workspaceId),
+  })
+}
+
+/** Saves it; the open DMs read their receipts again (the user sees Seen only while theirs are on). */
+export function useSaveReadReceiptsSetting(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) => saveReadReceiptsSetting(apiClient, workspaceId, enabled),
+    onSuccess: (enabled) => {
+      queryClient.setQueryData(['chat-read-receipts', workspaceId], enabled)
+      void queryClient.invalidateQueries({ queryKey: [...chatKeys.all(workspaceId), 'receipts'] })
+    },
   })
 }

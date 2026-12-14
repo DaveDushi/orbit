@@ -20,6 +20,7 @@ import { NewTaskDialog, type NewTaskDefaults } from '../NewTaskDialog'
 import type { ComposerState, PendingMessage } from './Composer'
 import { Emoji, EmojiPicker } from './EmojiPicker'
 import { ForwardSheet } from './ForwardSheet'
+import { ReceiptMark } from './ReceiptMark'
 import { ImageGallery, type MessageHandlers, MessageItem } from './Message'
 import { ReportSheet } from './Safety'
 import { ActionSheet, type SheetItem } from './Sheet'
@@ -349,7 +350,7 @@ export function MessageList({
         ListFooterComponent={loadingOlder ? <View className="p-4"><Spinner /></View> : start}
         renderItem={({ item }) => {
           if (item.type === 'day') return <DayChip label={dayLabel(item.at)} />
-          if (item.type === 'pending') return <PendingRow pending={item.pending} text={handlers.text} />
+          if (item.type === 'pending') return <PendingRow pending={item.pending} text={handlers.text} sending={handlers.receipts !== undefined} />
           return <MessageItem message={item.message} groupStart={item.groupStart} highlighted={item.message.id === highlightedId || item.message.id === flash} handlers={shownHandlers} />
         }}
       />
@@ -357,11 +358,15 @@ export function MessageList({
   )
 }
 
-function PendingRow({ pending, text }: { pending: PendingMessage; text: (body: string) => string }) {
+/** `sending`: the conversation shows read receipts, so the row ends in the hollow "Sending" circle. */
+function PendingRow({ pending, text, sending }: { pending: PendingMessage; text: (body: string) => string; sending: boolean }) {
   return (
-    <View className="pr-3 pl-12.5 py-0.5 opacity-50">
-      {pending.body ? <Text className="text-[14px] leading-[21px]">{text(pending.body)}</Text> : null}
-      {pending.files > 0 ? <Text className="text-[12px] text-muted-foreground">Sending {pending.files === 1 ? '1 file' : `${pending.files} files`}…</Text> : null}
+    <View className="flex-row gap-2 pr-3 pl-12.5 py-0.5">
+      <View className="flex-1 min-w-0 opacity-50">
+        {pending.body ? <Text className="text-[14px] leading-[21px]">{text(pending.body)}</Text> : null}
+        {pending.files > 0 ? <Text className="text-[12px] text-muted-foreground">Sending {pending.files === 1 ? '1 file' : `${pending.files} files`}…</Text> : null}
+      </View>
+      {sending ? <ReceiptMark view={{ status: 'sending', seenBy: [], total: 1 }} nameOf={() => ''} /> : null}
     </View>
   )
 }

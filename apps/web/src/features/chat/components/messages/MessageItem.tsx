@@ -14,6 +14,8 @@ import { useMessageList } from './messageListContext'
 import { MessageQuote } from './MessageQuote'
 import { MessageReactions } from './MessageReactions'
 import { MessageToolbar } from './MessageToolbar'
+import { ReceiptIcon } from './ReceiptIcon'
+import { receiptView } from '@orbit/api/readReceipts'
 import { ReplySummary } from './ReplySummary'
 import { pointAnchor } from './useMessageActions'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
@@ -59,7 +61,7 @@ interface MessageItemProps {
 
 /** One message row. Keyboard actions on the focused row (`E`, `T`, `R`, the Menu key) are handled by `MessageList`. */
 export function MessageItem({ message, groupStart, editing, active, tone, menuOpen }: MessageItemProps) {
-  const { currentUserId, inThread, phone, people, openThread, openMenu, openSheet } = useMessageList()
+  const { currentUserId, inThread, phone, people, openThread, openMenu, openSheet, receipts, receiptEnds } = useMessageList()
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
   const bot = message.bot ?? null
   const author = people.byId.get(message.authorId)
@@ -69,6 +71,7 @@ export function MessageItem({ message, groupStart, editing, active, tone, menuOp
     !own &&
     ((currentUserId !== null && message.mentions.userIds.includes(currentUserId)) || message.mentions.channel || message.mentions.here)
   const confirmed = !message.sendState
+  const receipt = own && !inThread && !message.deleted && message.threadRootId === null ? receiptView(message, receipts) : null
   const iso = new Date(message.createdAt).toISOString()
 
   function cancelPress() {
@@ -129,8 +132,9 @@ export function MessageItem({ message, groupStart, editing, active, tone, menuOp
     >
       {confirmed && !editing && !message.deleted ? <MessageToolbar message={message} /> : null}
       {message.replyToId && !message.deleted ? <MessageQuote message={message} active={active} /> : null}
+      {receipt ? <ReceiptIcon view={receipt} always={receiptEnds.has(message.id) || receipt.status === 'sending'} /> : null}
       {/* The measure: at most 90 characters of text beside the avatar column. */}
-      <div className="relative flex max-w-[calc(90ch+3rem)] gap-3 text-[0.9375rem] max-[899px]:gap-2 max-[899px]:text-sm">
+      <div data-receipt={receipt ? '' : undefined} className="relative flex max-w-[calc(90ch+3rem)] gap-3 data-receipt:pr-5 text-[0.9375rem] max-[899px]:gap-2 max-[899px]:text-sm">
         <div className="flex w-9 shrink-0 justify-center max-[899px]:w-[30px]">
           {groupStart && bot ? (
             <span className="mt-0.5 flex self-start">

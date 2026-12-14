@@ -1,4 +1,5 @@
 import { apiClient, CONTRACT_ID, type createApiClient } from '@/api/client'
+import { isReceiptSignal, markDelivered, readReceipts } from '@orbit/api/readReceipts'
 import {
   addChatMembers,
   addChatReaction,
@@ -86,6 +87,8 @@ export interface HttpChatClientOptions {
   client?: ApiClient
   /** A "mark as read" for one conversation goes out at most once in this time; default 1000. `0` turns it off. */
   readIntervalMs?: number
+  /** Read receipts: the "delivered" call waits this long to take several messages at once; default 1500. */
+  deliveredDelayMs?: number
   /** The user's inbox changed on the server (a chat mention arrived, or reading a conversation read one). */
   onInboxChanged?: () => void
   /** Something the user asked to be notified about happened, and the server chose this tab over a push. */
@@ -161,6 +164,20 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
   let idle = false
   let away = false
 
+  /**
+   * Read receipts: this client has the messages of the user's DMs. Sent after each `hello` and after a message of
+   * someone else, at most once per `deliveredDelayMs`; the server moves only DMs with something new.
+   */
+  const deliveredDelayMs = options.deliveredDelayMs ?? 1500
+  let deliveredTimer: ReturnType<typeof setTimeout> | null = null
+  function scheduleDelivered() {
+    if (deliveredTimer) return
+    deliveredTimer = setTimeout(() => {
+      deliveredTimer = null
+      void markDelivered(client, workspaceId).catch(() => {})
+    }, deliveredDelayMs)
+  }
+
   function openSocket() {
     const url = `${(globalThis.location?.origin ?? 'http://localhost').replace(/^http/, 'ws')}/api/v1/workspaces/${workspaceId}/live`
     return (options.openSocket ?? openLiveSocket)({
@@ -184,6 +201,7 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
           }
         }
         for (const resolve of presenceWaiters.splice(0)) resolve(new Map(next))
+        scheduleDelivered()
         if (idle || away) socket?.send({ type: 'activity', idle, away })
       },
       onEvent(topic, event) {
@@ -208,11 +226,14 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
           window.dispatchEvent(new CustomEvent(AGENT_BROWSER_EVENT, { detail: event }))
         } else if (topic === 'mail') {
           options.onMailEvent?.(event)
+        } else if (topic === 'receipts') {
+          if (isReceiptSignal(event)) emit({ type: 'receipt', signal: event })
         } else if (topic === 'chat') {
           const wire = event as WireEvent | WireTyping
           if (wire.type === 'typing') {
             emit({ type: 'typing', conversationId: wire.conversation_id, threadRootId: wire.thread_root_id, userId: wire.user_id })
           } else {
+            if (wire.type === 'message.created' && wire.message.author_id !== me) scheduleDelivered()
             emit(toEvent(wire, me))
           }
         }
@@ -398,6 +419,14 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
     },
     async setPinned(messageId, pinned) {
       return toMessage((await write(pinChatMessage({ ...at({ message_id: messageId }), body: { pinned } }))).result)
+    },
+
+    async getReceipts(conversationId) {
+      try {
+        return await readReceipts(client, workspaceId, conversationId)
+      } catch (error) {
+        throw toChatError(error)
+      }
     },
 
     markRead(conversationId) {

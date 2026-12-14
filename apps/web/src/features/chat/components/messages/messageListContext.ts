@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { Receipts } from '@orbit/api/readReceipts'
 import type { Message } from '../../api/types'
 import type { ChatPeople } from './people'
 import type { MenuAnchor } from './useMessageActions'
@@ -31,6 +32,10 @@ export interface MessageListContextValue {
   endEdit: () => void
   retry: (message: Message) => void
   discard: (message: Message) => void
+  /** Read receipts of a DM or group DM; absent elsewhere (channels, threads). */
+  receipts?: Receipts
+  /** The user's own messages that always show their receipt: the last of each run. */
+  receiptEnds: ReadonlySet<string>
 }
 
 export const MessageListContext = createContext<MessageListContextValue | null>(null)

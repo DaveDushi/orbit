@@ -3,6 +3,7 @@ import { queryKeys } from '@/api/queryKeys'
 import { quoteOf } from '../lib/quote'
 import { sortFollowedThreads } from '../lib/sidebar'
 import type { MessageCursor } from './client'
+import { applyReceiptSignal, type Receipts } from '@orbit/api/readReceipts'
 import { chatKeys } from './keys'
 import type { ChatEvent, Conversation, ConversationState, FollowedThread, Message, MessagePage, ReplyQuote, ThreadPage } from './types'
 
@@ -411,6 +412,11 @@ function applyEvent(queryClient: QueryClient, workspaceId: string, event: ChatEv
       // the custom emoji and stickers are the workspace's (outside the chat prefix), and their events may be among the missed ones
       void queryClient.invalidateQueries({ queryKey: queryKeys.customEmoji(workspaceId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.customStickers(workspaceId) })
+      break
+    case 'receipt':
+      queryClient.setQueryData<Receipts>(chatKeys.receipts(workspaceId, event.signal.conversation_id), (receipts) =>
+        applyReceiptSignal(receipts, event.signal),
+      )
       break
     case 'typing':
     case 'presence':

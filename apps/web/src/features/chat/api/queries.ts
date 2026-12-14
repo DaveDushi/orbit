@@ -101,6 +101,20 @@ export function useSentActions(messageId: string, enabled: boolean) {
   })
 }
 
+/**
+ * Read receipts of a DM or group DM (`enabled` false elsewhere). Read when the conversation opens; the `receipts`
+ * signals of the live socket keep it current, and a resync reads it again.
+ */
+export function useReceipts(conversationId: string, enabled: boolean) {
+  const { client, workspaceId } = useChatContext()
+  return useQuery({
+    queryKey: chatKeys.receipts(workspaceId, conversationId),
+    queryFn: () => requireClient(client).getReceipts(conversationId),
+    enabled: client !== null && enabled,
+    staleTime: 0,
+  })
+}
+
 const NO_EPHEMERAL: Message[] = []
 
 /** Integration replies only the user sees in a conversation. They live in this tab's memory until a reload. */

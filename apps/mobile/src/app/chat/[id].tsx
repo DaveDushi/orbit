@@ -1,3 +1,4 @@
+import { receiptRunEnds } from '@orbit/api/readReceipts'
 import { useQueryClient } from '@tanstack/react-query'
 import { applyChatEvents } from '../../chat-cache'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -16,6 +17,7 @@ import type { ConversationRecord } from '../../data/orbit'
 import { useChatWrite, useIsChatAdmin, useMessages } from '../../hooks/chat'
 import { useItemVisit } from '../../hooks/search'
 import { useIsGuest, useOrbit } from '../../orbit-context'
+import { useReceipts } from '../../hooks/receipts'
 import { useChatStates, useConversations, useMembers, usePeople } from '../../queries'
 import { useTheme } from '../../theme'
 import { Avatar, Button, ErrorView, Icon, IconButton, KeyboardView, LoadingView, SafeAreaView, Text } from '../../ui'
@@ -61,7 +63,14 @@ function ConversationScreenContent() {
   const member = conversation?.member_ids.includes(user.id) ?? false
   // the composer shows: swipe, Reply and Edit quote or fill it
   const canWrite = member && conversation?.archived === false && !dmWithUnavailableAgent(conversation, people, user.id)
-  const { sheet, handlers } = useMessageSheet({ inThread: false, composer: canWrite ? composer : null, loaded, onMarkedUnread: () => setReadPausedAt(loaded.at(-1)?.id ?? '') })
+  const { sheet, handlers: sheetHandlers } = useMessageSheet({ inThread: false, composer: canWrite ? composer : null, loaded, onMarkedUnread: () => setReadPausedAt(loaded.at(-1)?.id ?? '') })
+  // Read receipts (DMs and group DMs): the last of each run of the user's own messages shows Sent, Delivered or Seen.
+  const receipts = useReceipts(id, conversation?.kind === 'dm' && !conversation.self_dm).data
+  const receiptEnds = useMemo(
+    () => receiptRunEnds(loaded, (message) => message.kind === 'message' && !message.deleted && !message.bot && message.author_id === user.id),
+    [loaded, user.id],
+  )
+  const handlers = receipts?.enabled ? { ...sheetHandlers, receipts: { data: receipts, ends: receiptEnds } } : sheetHandlers
   const rows: ListRow[] = useMemo(
     () => [
       ...composer.pending
