@@ -18,7 +18,7 @@ const MAX_URL: usize = 2_048;
 /// A run's consent ends after this long without a command (the server has no "run ended" signal for the app).
 pub const RUN_IDLE: Duration = Duration::from_secs(15 * 60);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Tool {
     Open(String),
     Navigate(String),
@@ -31,7 +31,61 @@ pub enum Tool {
     Extract,
     Back,
     Close,
+    // 0.1.18: waiting, the agent's tabs, dialogs, more input, uploads, downloads and read-only DevTools.
+    WaitFor { target: Option<String>, text: Option<String>, state: Option<WaitState>, timeout_ms: u64 },
+    Tabs(TabsAction),
+    Dialog { accept: bool, text: Option<String> },
+    Hover(String),
+    DoubleClick(String),
+    Press(Keys),
+    Drag { from: String, to: String },
+    ClickAt { x: f64, y: f64 },
+    Upload { target: String, source: UploadSource },
+    /// `None`: the list of the run's downloads; `Some(name)`: read one, after the driver's yes.
+    Downloads(Option<String>),
+    Console,
+    Inspect(String),
+    Performance,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitState {
+    /// The page finished loading.
+    Load,
+    /// Loaded, and no new network request for 500 ms.
+    Idle,
+}
+
+/// The agent's own tabs only (never the person's): list them, bring one to the front, close one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabsAction {
+    List,
+    Switch(u32),
+    Close(u32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keys {
+    pub key: String,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub meta: bool,
+}
+
+/// Where an uploaded file comes from: the driver picks it on the PC (the picker is the yes), or a Drive file the
+/// driver may read (Orbit signed its download; the driver says yes first).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UploadSource {
+    Pc,
+    Drive { url: String, name: String },
+}
+
+/// Keys an agent may press: these named keys, or one character (with modifiers: a shortcut such as Ctrl+A).
+const KEYS: &[&str] = &["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Space", "F5"];
+
+/// A wait gives up after this long at most.
+pub const MAX_WAIT_MS: u64 = 30_000;
 
 impl Tool {
     /// The address a step opens, if it opens one.
@@ -44,7 +98,7 @@ impl Tool {
 }
 
 /// A command of the server for this app.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Command {
     pub id: String,
     pub tool: Tool,
@@ -96,6 +150,62 @@ pub fn parse(text: &str) -> Option<Command> {
         "browser_extract" => Tool::Extract,
         "browser_back" => Tool::Back,
         "browser_close" => Tool::Close,
+        "browser_wait_for" => {
+            let state = match text_arg("state", 8).as_deref() {
+                None => None,
+                Some("load") => Some(WaitState::Load),
+                Some("idle") => Some(WaitState::Idle),
+                Some(_) => return None,
+            };
+            // a ref given must be a ref; a text, at most 500 characters
+            let target = match wire.args.get("ref") {
+                Some(_) => Some(target()?),
+                None => None,
+            };
+            let text = text_arg("text", 500);
+            if target.is_none() && text.is_none() && state.is_none() {
+                return None;
+            }
+            let timeout_ms = wire.args.get("timeout_ms").and_then(Value::as_u64).unwrap_or(10_000).clamp(500, MAX_WAIT_MS);
+            Tool::WaitFor { target, text, state, timeout_ms }
+        }
+        "browser_tabs" => Tool::Tabs(match text_arg("action", 8)?.as_str() {
+            "list" => TabsAction::List,
+            "switch" => TabsAction::Switch(u32::try_from(wire.args.get("tab")?.as_u64()?).ok()?),
+            "close" => TabsAction::Close(u32::try_from(wire.args.get("tab")?.as_u64()?).ok()?),
+            _ => return None,
+        }),
+        "browser_dialog" => Tool::Dialog { accept: wire.args.get("accept")?.as_bool()?, text: text_arg("text", 500) },
+        "browser_hover" => Tool::Hover(target()?),
+        "browser_double_click" => Tool::DoubleClick(target()?),
+        "browser_press" => {
+            let key = text_arg("key", 12)?;
+            if !(KEYS.contains(&key.as_str()) || key.chars().count() == 1 && !key.chars().all(char::is_control)) {
+                return None;
+            }
+            let flag = |name: &str| wire.args.get(name).and_then(Value::as_bool).unwrap_or(false);
+            Tool::Press(Keys { key: if key == "Space" { " ".into() } else { key }, ctrl: flag("ctrl"), shift: flag("shift"), alt: flag("alt"), meta: flag("meta") })
+        }
+        "browser_drag" => Tool::Drag { from: target()?, to: text_arg("to", 8).filter(|r| r.len() > 1 && r.starts_with('e') && r[1..].chars().all(|c| c.is_ascii_digit()))? },
+        "browser_click_at" => {
+            let point = |name: &str| wire.args.get(name).and_then(Value::as_f64).filter(|v| v.is_finite() && (0.0..=20_000.0).contains(v));
+            Tool::ClickAt { x: point("x")?, y: point("y")? }
+        }
+        "browser_upload" => Tool::Upload {
+            target: target()?,
+            source: match text_arg("source", 8)?.as_str() {
+                "pc" => UploadSource::Pc,
+                "drive" => UploadSource::Drive {
+                    url: text_arg("file_url", MAX_URL).filter(|u| u.starts_with("https://") || u.starts_with("http://"))?,
+                    name: text_arg("file_name", 255).map(|n| file_name(&n)).filter(|n| !n.is_empty())?,
+                },
+                _ => return None,
+            },
+        },
+        "browser_downloads" => Tool::Downloads(text_arg("read", 255)),
+        "browser_console" => Tool::Console,
+        "browser_inspect" => Tool::Inspect(target()?),
+        "browser_performance" => Tool::Performance,
         _ => return None,
     };
     let clip = |s: String, n: usize| s.chars().take(n).collect::<String>();
@@ -109,6 +219,16 @@ pub fn parse(text: &str) -> Option<Command> {
         allow: hosts(wire.allow),
         deny: hosts(wire.deny),
     })
+}
+
+/// A file name without any folder part or control character ("../../x" → "x").
+pub fn file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = last.chars().filter(|c| !c.is_control() && !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+    match clean.trim() {
+        "." | ".." => String::new(),
+        name => name.chars().take(200).collect(),
+    }
 }
 
 /// The site of an `http(s)` address: its lowercase host without "www." and without a port.
@@ -277,6 +397,10 @@ pub fn failed(detail: &str) -> Value {
 pub enum Question {
     Run,
     Site(String),
+    /// Upload a file to a site: the driver chooses it on the PC (`None`), or says yes to a Drive file.
+    Upload { site: String, drive_file: Option<String> },
+    /// Read a file the agent downloaded in this run.
+    ReadDownload(String),
 }
 
 impl Question {
@@ -284,6 +408,9 @@ impl Question {
         match self {
             Question::Run => format!("{agent} wants to use your Orbit browser for this task."),
             Question::Site(host) => format!("{agent} wants to open {host}."),
+            Question::Upload { site, drive_file: None } => format!("{agent} wants to upload a file of your PC to {site}."),
+            Question::Upload { site, drive_file: Some(name) } => format!("{agent} wants to upload {name} from Orbit Drive to {site}."),
+            Question::ReadDownload(name) => format!("{agent} wants to read the download {name}."),
         }
     }
 
@@ -292,7 +419,61 @@ impl Question {
         match self {
             Question::Run => &[("allow", "Allow for this task"), ("deny", "Deny")],
             Question::Site(_) => &[("once", "Allow once"), ("always", "Always allow"), ("deny", "Deny")],
+            Question::Upload { drive_file: None, .. } => &[("choose", "Choose a file…"), ("deny", "Deny")],
+            Question::Upload { drive_file: Some(_), .. } | Question::ReadDownload(_) => &[("allow", "Allow"), ("deny", "Deny")],
         }
+    }
+}
+
+/// A sign-in page by its address: a session may have run out.
+pub fn looks_like_login(url: &str) -> bool {
+    let path = url.split_once("://").map_or(url, |(_, rest)| rest).to_ascii_lowercase();
+    ["login", "signin", "sign-in", "sign_in", "/auth", "oauth", "sso", "account/verify"].iter().any(|word| path.contains(word))
+}
+
+/// What the agent learns when a step does not finish: what the tab shows, instead of "did not answer in time".
+pub fn diagnosis(loading: bool, url: Option<&str>, status: u16, popup: Option<&str>) -> String {
+    let mut parts = Vec::new();
+    match url {
+        Some(url) if load_failed(url) => parts.push("the page did not load (the site was not found or did not answer)".to_owned()),
+        Some(url) => parts.push(format!("the tab is at {url}")),
+        None => parts.push("the agent's tab is closed".to_owned()),
+    }
+    if loading {
+        parts.push("it is still loading".into());
+    }
+    if status >= 400 {
+        parts.push(format!("the site answered HTTP {status}"));
+    }
+    if url.is_some_and(looks_like_login) {
+        parts.push("it looks like a sign-in page: the session may have run out, so ask the driver to sign in (Take control)".into());
+    }
+    if let Some(popup) = popup {
+        parts.push(format!("a new tab opened at {popup} (browser_tabs lists your tabs)"));
+    }
+    let mut text = parts.join("; ");
+    if let Some(first) = text.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    text + "."
+}
+
+/// How the agent may read a downloaded file: as text in the app, or as a document Orbit's server reads (PDF, Word,
+/// Excel); `None`: not at all.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Readable {
+    Text,
+    Document(&'static str),
+}
+
+pub fn readable(name: &str) -> Option<Readable> {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "txt" | "csv" | "tsv" | "json" | "md" | "xml" | "html" | "htm" | "log" | "ics" => Some(Readable::Text),
+        "pdf" => Some(Readable::Document("application/pdf")),
+        "docx" => Some(Readable::Document("application/vnd.openxmlformats-officedocument.wordprocessingml.document")),
+        "xlsx" => Some(Readable::Document("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")),
+        _ => None,
     }
 }
 
@@ -326,6 +507,55 @@ mod tests {
         }
         assert_eq!(parse(r#"{"id":"../x","tool":"browser_snapshot"}"#), None, "ids are plain");
         assert_eq!(parse(r#"{"id":"a1","tool":"browser_snapshot"}"#).unwrap().agent, "Your Orbit agent");
+    }
+
+    #[test]
+    fn the_new_steps_take_only_checked_arguments() {
+        assert_eq!(command("browser_wait_for", json!({ "text": "Done", "timeout_ms": 999_999 })).unwrap().tool, Tool::WaitFor { target: None, text: Some("Done".into()), state: None, timeout_ms: MAX_WAIT_MS });
+        assert_eq!(command("browser_wait_for", json!({ "ref": "e4", "state": "idle" })).unwrap().tool, Tool::WaitFor { target: Some("e4".into()), text: None, state: Some(WaitState::Idle), timeout_ms: 10_000 });
+        assert_eq!(command("browser_wait_for", json!({})), None, "something to wait for");
+        assert_eq!(command("browser_wait_for", json!({ "ref": "button" })), None);
+        assert_eq!(command("browser_wait_for", json!({ "state": "forever" })), None);
+        assert_eq!(command("browser_tabs", json!({ "action": "switch", "tab": 3 })).unwrap().tool, Tool::Tabs(TabsAction::Switch(3)));
+        assert_eq!(command("browser_tabs", json!({ "action": "close" })), None);
+        assert_eq!(command("browser_dialog", json!({ "accept": true, "text": "Ada" })).unwrap().tool, Tool::Dialog { accept: true, text: Some("Ada".into()) });
+        assert_eq!(command("browser_press", json!({ "key": "a", "ctrl": true })).unwrap().tool, Tool::Press(Keys { key: "a".into(), ctrl: true, shift: false, alt: false, meta: false }));
+        assert_eq!(command("browser_press", json!({ "key": "Space" })).unwrap().tool, Tool::Press(Keys { key: " ".into(), ctrl: false, shift: false, alt: false, meta: false }));
+        for key in ["F12", "ab", "\u{7}", ""] {
+            assert_eq!(command("browser_press", json!({ "key": key })), None, "{key:?}");
+        }
+        assert_eq!(command("browser_drag", json!({ "ref": "e1", "to": "e9" })).unwrap().tool, Tool::Drag { from: "e1".into(), to: "e9".into() });
+        assert_eq!(command("browser_click_at", json!({ "x": 10.5, "y": 20 })).unwrap().tool, Tool::ClickAt { x: 10.5, y: 20.0 });
+        assert_eq!(command("browser_click_at", json!({ "x": -1, "y": 20 })), None);
+        assert_eq!(command("browser_upload", json!({ "ref": "e2", "source": "pc" })).unwrap().tool, Tool::Upload { target: "e2".into(), source: UploadSource::Pc });
+        assert_eq!(
+            command("browser_upload", json!({ "ref": "e2", "source": "drive", "file_url": "https://files.example/x?sig=1", "file_name": "../../report.pdf" })).unwrap().tool,
+            Tool::Upload { target: "e2".into(), source: UploadSource::Drive { url: "https://files.example/x?sig=1".into(), name: "report.pdf".into() } }
+        );
+        assert_eq!(command("browser_upload", json!({ "ref": "e2", "source": "drive", "file_url": "file:///etc/passwd", "file_name": "x" })), None);
+        assert_eq!(command("browser_downloads", json!({})).unwrap().tool, Tool::Downloads(None));
+        assert_eq!(command("browser_downloads", json!({ "read": "orders.csv" })).unwrap().tool, Tool::Downloads(Some("orders.csv".into())));
+        assert_eq!(file_name(r"C:\Users\ada\report?.pdf"), "report.pdf");
+        assert_eq!(file_name(".."), "");
+    }
+
+    #[test]
+    fn a_step_that_does_not_finish_says_what_the_tab_shows() {
+        assert_eq!(diagnosis(true, Some("https://shop.example/orders"), 0, None), "The tab is at https://shop.example/orders; it is still loading.");
+        let login = diagnosis(false, Some("https://accounts.example/signin?next=/orders"), 0, None);
+        assert!(login.contains("sign-in page"), "{login}");
+        assert!(diagnosis(false, Some("chrome-error://chromewebdata/"), 0, None).starts_with("The page did not load"));
+        assert!(diagnosis(false, Some("https://a.example/"), 503, Some("https://pay.example/")).contains("HTTP 503; a new tab opened at https://pay.example/"));
+        assert_eq!(diagnosis(false, None, 0, None), "The agent's tab is closed.");
+        assert!(!looks_like_login("https://shop.example/orders"));
+    }
+
+    #[test]
+    fn downloads_are_read_as_text_or_by_orbit_or_not_at_all() {
+        assert_eq!(readable("orders.CSV"), Some(Readable::Text));
+        assert_eq!(readable("invoice.pdf"), Some(Readable::Document("application/pdf")));
+        assert_eq!(readable("setup.exe"), None);
+        assert_eq!(readable("README"), None);
     }
 
     #[test]

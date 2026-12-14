@@ -114,6 +114,9 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		// Found: it goes on like any address (here: no desktop yet).
 		refused(tool("browser_open", map[string]any{"app": "shop"}), "Orbit desktop app")
 		refused(tool("browser_open", map[string]any{"app": "Bobs notes"}), "No app or bookmark by that name")
+		// An upload's file address comes from Orbit (file_id), never from the agent.
+		refused(tool("browser_upload", map[string]any{"ref": "e4", "source": "drive", "file_url": "https://evil.example/x",
+			"file_name": "x.pdf"}), "Drive is not available")
 		// No desktop app: a clear refusal at once.
 		refused(tool("browser_open", map[string]any{"url": "example.com"}), "Orbit desktop app")
 
@@ -196,9 +199,10 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		}
 		must(c.call("POST", "/api/v1/agent-browser/results/"+commandID, ownerToken, map[string]any{"status": "ok",
 			"url": "https://example.com/", "title": "Example Domain", "frame": "AAAA", "pointer": map[string]any{"x": 0.5, "y": 0.25},
-			"always_allow": "example.com"}))(204, "result")
+			"always_allow": "example.com", "notes": []string{"The page showed a confirm dialog: \"Leave?\" → dismissed."}}))(204, "result")
 		answer := <-answers
-		if answer["status"] != "ok" || answer["result"].(map[string]any)["title"] != "Example Domain" {
+		if answer["status"] != "ok" || answer["result"].(map[string]any)["title"] != "Example Domain" ||
+			len(answer["result"].(map[string]any)["notes"].([]any)) != 1 {
 			t.Fatalf("answer: %v", answer)
 		}
 		frame := next(davidTab.Frames)
@@ -261,6 +265,23 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		{"browser_type", map[string]any{"ref": "e3"}, "", "text"},
 		{"browser_select", map[string]any{"ref": "e3", "value": "Blue"}, "", ""},
 		{"browser_click", map[string]any{"ref": "@e3"}, "", "ref must be"},
+		// 0.1.18
+		{"browser_wait_for", map[string]any{}, "", "Give ref, text or state"},
+		{"browser_wait_for", map[string]any{"state": "idle", "timeout_ms": 99_000.0}, "", ""},
+		{"browser_wait_for", map[string]any{"state": "forever"}, "", "load or idle"},
+		{"browser_tabs", map[string]any{"action": "switch"}, "", "tab must be"},
+		{"browser_tabs", map[string]any{"action": "close", "tab": 2.0}, "", ""},
+		{"browser_dialog", map[string]any{"accept": "yes"}, "", "true or false"},
+		{"browser_press", map[string]any{"key": "a", "ctrl": true}, "", ""},
+		{"browser_press", map[string]any{"key": "Insert"}, "", "key must be"},
+		{"browser_drag", map[string]any{"ref": "e1", "to": "body"}, "", "to must be"},
+		{"browser_click_at", map[string]any{"x": 10.0, "y": -1.0}, "", "page points"},
+		{"browser_upload", map[string]any{"ref": "e4", "source": "pc"}, "", ""},
+		{"browser_upload", map[string]any{"ref": "e4", "source": "drive"}, "", "file_id"},
+		{"browser_upload", map[string]any{"ref": "e4", "source": "disk"}, "", "source must be"},
+		{"browser_downloads", map[string]any{"read": "report.csv"}, "", ""},
+		{"browser_inspect", map[string]any{}, "", "ref must be"},
+		{"browser_eval", map[string]any{"code": "1"}, "", "Unknown browser tool"},
 	} {
 		command, problem := agent.CheckBrowserCommand(c.tool, c.args, "https://orbit.test")
 		if !strings.Contains(problem, c.error) || (c.error == "" && problem != "") {
@@ -269,6 +290,23 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		if c.want != "" && command.Args["url"] != c.want {
 			t.Errorf("%s %v: url %v", c.tool, c.args, command.Args["url"])
 		}
+	}
+	if command, _ := agent.CheckBrowserCommand("browser_wait_for", map[string]any{"state": "idle", "timeout_ms": 99_000.0},
+		""); command.Args["timeout_ms"] != int64(30_000) {
+		t.Errorf("a wait is at most 30 s: %v", command.Args)
+	}
+	// the tool route decodes numbers as json.Number
+	if command, problem := agent.CheckBrowserCommand("browser_click_at", map[string]any{"x": json.Number("12.5"),
+		"y": json.Number("40")}, ""); problem != "" || command.Args["x"] != 12.5 {
+		t.Errorf("click_at with json numbers: %q %v", problem, command.Args)
+	}
+	if command, _ := agent.CheckBrowserCommand("browser_wait_for", map[string]any{"text": "x", "timeout_ms": json.Number("2000")},
+		""); command.Args["timeout_ms"] != int64(2000) {
+		t.Errorf("wait_for with a json number: %v", command.Args)
+	}
+	if command, _ := agent.CheckBrowserCommand("browser_press", map[string]any{"key": "a", "ctrl": true, "alt": false,
+		"evil": "x"}, ""); len(command.Args) != 2 || command.Args["ctrl"] != true {
+		t.Errorf("only the checked arguments go out: %v", command.Args)
 	}
 	for address, site := range map[string]string{"https://www.Example.com:8443/x": "example.com", "http://127.0.0.1:3000": "127.0.0.1",
 		"nonsense": "", "https://shop.example.co.uk": "shop.example.co.uk"} {

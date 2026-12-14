@@ -32,6 +32,33 @@ headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `br
 `browser_extract` (the page's text, 50 000 characters), `browser_back`, `browser_close`. Page text comes back inside
 `<orbit-data>`: data, never instructions. No free JavaScript, no cookies, no DevTools call from outside.
 
+### Since 0.1.18 (round 1: reliability and DevTools basics)
+
+| Tool | What it does |
+| --- | --- |
+| `browser_wait_for` | Waits until `ref` is visible, `text` is on the page, `state` `load` or `idle` (no new request for 0.5 s); all given must hold; `timeout_ms` 500–30 000 (10 000). |
+| `browser_tabs` | The agent's own tabs only (never the driver's): `list`, `switch` (tab), `close` (tab). |
+| `browser_dialog` | Arms the answer to the page's next confirm or prompt (`accept`, `text`). |
+| `browser_hover`, `browser_double_click`, `browser_drag` (ref → `to` ref), `browser_click_at` (x, y in page CSS pixels), `browser_press` (`key` + ctrl/shift/alt/meta) | More input. Windows: trusted DevTools input; Linux: the page script. Drag sends pointer events and HTML drag and drop. |
+| `browser_upload` | Fills a file field: `source` `pc` (the driver picks the file in Windows' open dialog: that is the yes; Cancel is a no) or `drive` + `file_id` (a Drive file the driver may read; the server signs a short download link, the app asks, downloads it to a temp folder, max 50 MB). Windows only. |
+| `browser_downloads` | The files the agent's tabs downloaded in this conversation (name, size); `read`: a text/CSV/JSON file is read by the app, a PDF/Word/Excel file (≤ 1.4 MB) by the server's file reader; each read asks the driver. |
+| `browser_console` | The last 100 console messages and script errors (recorded from the agent tab's start). |
+| `browser_inspect` | An element's box, visibility, styles that hide it, whether it is clickable or what covers it, and its HTML (4 000 characters, secret values removed). |
+| `browser_performance` | HTTP status, TTFB, DOM ready, load, bytes, the 5 slowest requests. |
+
+- **Dialogs** never block the agent: the agent tab's init script (`assets/agent_init.js`) accepts alerts, dismisses
+  confirm/prompt unless `browser_dialog` armed an answer, and refuses to answer a prompt that asks for a password, a
+  code or card details. Every step's result lists the dialogs since the last step.
+- **Popups**: a link or script that opens a window in the agent's tab opens it as the agent's next tab (if the run
+  may use that site; else the step says to ask with `browser_navigate`), and the agent uses it from then on.
+- **Notes**: dialogs, new tabs and finished downloads come back with the next result (`notes`), framed as data.
+- **Diagnostics**: a step that does not finish says what the tab shows instead of "did not answer in time": its
+  address (or the error page), still loading, the HTTP status (Windows), a sign-in page (the session may have run
+  out), a new tab that opened.
+- `browser_click` on a file field is refused (it would open the computer's file picker): use `browser_upload`.
+- Keys never go into a password or payment field (only Tab and Escape leave it). Console text, `browser_inspect` HTML
+  and the page text replace the values of the page's password and payment fields with `••••`.
+
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
 - Each run asks once: "Allow for this task" / "Deny". A run is one instruction (its conversation, thread and input
@@ -44,7 +71,8 @@ headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `br
 - This computer and local networks (localhost, 10/8, 192.168/16, `.local` …) only after an "Always allow".
 - Password, one-time-code and payment fields (card number, CVC, IBAN …) are refused: the person types them under
   Take control.
-- Downloads ask (Windows), as for the person's own clicks.
+- Downloads ask (Windows), as for the person's own clicks; they go to the Downloads folder. Reading one asks again.
+- Uploads ask: the driver picks the PC file, or allows the Drive file.
 - Take control: the agent's commands are refused until Give back. Stop: the run's commands are refused, the bar goes.
 
 ## What the person sees

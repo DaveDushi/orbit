@@ -23,6 +23,8 @@ mod browser;
 mod check;
 mod control;
 mod diagnostics;
+#[cfg(windows)]
+mod filepick;
 mod instance;
 #[cfg(windows)]
 mod microphone;

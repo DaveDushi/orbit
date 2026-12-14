@@ -164,7 +164,7 @@ pub fn toolbar(text: &str) -> Option<Toolbar> {
         Wire::Select { id } => Toolbar::Select(id),
         Wire::CloseTab { id } => Toolbar::CloseTab(id),
         Wire::NewTab {} => Toolbar::NewTab,
-        Wire::Agent { answer } if ["allow", "deny", "once", "always", "take", "give", "stop"].contains(&answer.as_str()) => Toolbar::Agent(answer),
+        Wire::Agent { answer } if ["allow", "deny", "once", "always", "choose", "take", "give", "stop"].contains(&answer.as_str()) => Toolbar::Agent(answer),
         Wire::Agent { .. } => return None,
         Wire::Wide {} => Toolbar::Wide,
         Wire::Full {} => Toolbar::Full,

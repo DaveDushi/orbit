@@ -40,7 +40,7 @@ cpal = "0.18"
 whisper-rs = "0.16"
 ureq.workspace = true
 sha2 = "0.10"
-windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Registry", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_RestartManager", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Registry", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_RestartManager", "Win32_System_Threading", "Win32_UI_Controls_Dialogs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The picture of the agent's tab (agent_run.rs): WebKitGTK's snapshot, a cairo surface; the same versions as wry's.
