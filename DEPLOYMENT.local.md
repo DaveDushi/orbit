@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: ec6d06f, Merge branch 'chat-reply-jump-image-annotate': reply quote jumps to the original (iPhone + web), image editor before send (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T100944Z-2099451`, log `/root/ops/deploy/runs/20261214T100944Z-ec6d06f/deploy.log`. `main` 091840c → ec6d06f (22 files; areas: docs mobile packages web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:ec6d06f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 38 ms (expected 0), schema now 20261214091623|182
+Switch: snapshot `01a2740a-d988-7144-8580-24d9642677c0` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-ec6d06f.sqlite`; schema 20261214091623|182 → 20261214091623|182; sidecar code unchanged; down **17s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214091623|182, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 57s; 3 image+smoke+sidecar dir 212s; 2+3 wall time (parallel) 212s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 19s; 7 smoke 5s; total 237s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 091840c
+# = stop orbit-agent orbit; install the 091840c binary and its proxy copy; start; vm-health.conf.before-ec6d06f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-091840c /usr/local/bin/orbit
+# Only for a data problem (work after 10:13 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-ec6d06f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: 091840c, Merge branch 'ask-bar-overlap': the Ask bar no longer covers page ends, composers or action bars (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T095755Z-2092960`, log `/root/ops/deploy/runs/20261214T095755Z-091840c/deploy.log`. `main` 35bb424 → 091840c (46 files; areas: desktop docs web).
