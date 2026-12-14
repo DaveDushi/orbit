@@ -249,6 +249,7 @@ scripts, CI jobs and the Orbit CLI. That API serves tasks, docs and chat reads. 
 | `list_views`, `get_view`, `create_view`, `update_view`, `delete_view` | `view_id`, `expected_version`, `name`, `visibility`, `state`, … | Saved task views. |
 | `set_view_favorite`, `reorder_view_favorites` | `view_id`, `favorite`; `view_ids` | The person's favorites. |
 | `list_task_attachments`, `download_task_attachment`, `upload_task_attachment`, `delete_task_attachment` | `task_id`, optional `comment_id`; `attachment_id`; `filename` and `content_base64` | The files of a task or of one of its comments. |
+| `read_task_attachment`, `read_doc_file` | `task_id`, `attachment_id`, optional `comment_id`; or `page_id`, `file_id` | One MCP `image` content block (`data`, `mimeType`) that the model can see: PNG, JPEG, GIF or WebP, at most 3 MiB. |
 | `update_time_entry` | Required `entry_id` (from `list_time_entries`); optional `expected_version`, `minutes`, `worked_on`, `note`, `billable`, `user_id` | The entry with its new `version`. Your own entry, or any entry with the `time.manage` permission. A missing field keeps its value; with `expected_version`, a changed entry is refused. |
 | `delete_time_entry` | Required `entry_id` | `{"deleted": true}`. Needs `tasks:manage`. Your own entry, or any entry with the `time.manage` permission. |
 | `list_task_fields` | Optional `project_id` | With `project_id`, the custom fields that the approved project shows, in its order; without it, the workspace's whole field gallery by name. Each field: `id`, `name`, `kind`, `options` (`id`, `name`, `color`), `project_count`, `can_manage`, `version`. |
@@ -323,6 +324,16 @@ the workspace's storage quota apply. A download returns the bytes up to 64 KiB; 
 `null` and `download_path` is the REST path that streams it with the same API token. Upload larger files through the
 REST API (multipart). Orbit never fetches a file by URL.
 
+To let the model see an image, such as a screenshot that a task description embeds, use
+`read_task_attachment` (`read_doc_file` for an image in a doc: its `file_id` is the last segment
+of the doc's file URL, and the doc must be readable with docs access). The task's Markdown links the image with a web URL
+(`/api/v1/workspaces/…/tasks/…/attachments/<attachment_id>/download`) that needs a browser
+session; take the `attachment_id` from it, or from `list_task_attachments`. The tool checks the
+same access as `download_task_attachment`: the task must be in an approved project, and the file
+must belong to that task (or to the given comment), or to the given doc. The server detects the type from the bytes.
+It refuses a deleted file, a file that is not a PNG, JPEG, GIF or WebP image, and a file larger
+than 3 MiB (its base64 stays below the 5 MB image limit of common model APIs).
+
 ## Deployment
 
 Set `ORBIT_PUBLIC_ORIGIN` to the public HTTPS origin. The reverse proxy must keep
@@ -395,11 +406,11 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 
 | Permission | Tools |
 | --- | --- |
-| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment`, `list_task_fields`, `get_task_field_values` |
+| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment`, `read_task_attachment`, `list_task_fields`, `get_task_field_values` |
 | Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment`, `create_task_field`, `set_project_task_fields`, `set_task_field_value`, `update_time_entry`, `update_task_field` |
 | Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view`, `delete_time_entry`, `delete_task_field` |
 | None | `get_me` |
-| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `get_database_view`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
+| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `get_database_view`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file`, `read_doc_file` |
 | Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
 | Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
 | Chat read | `list_conversations`, `list_messages`, `get_thread`, `search_messages` |
@@ -610,7 +621,8 @@ channel that is not on its card answers "Resource is not available".
 
 Limits per agent: 60 `send_message` and 600 tool calls a minute (on each server); `/mcp/files` requests count as calls. The agent gets only the shared tools
 that existed before the wider tool set: reading projects, tasks, statuses, labels, milestones, cycles, members,
-comments, time entries, docs (also `search_docs`, `get_database` and `query_database`) and chat, the Drive tools except
+comments, time entries, docs (also `search_docs`, `get_database` and `query_database`), task and doc images
+(`read_task_attachment`, `read_doc_file`) and chat, the Drive tools except
 `drive_trash` (with `drive_download` and the upload tools), and `create_task`, `update_task`, `create_comment`, `log_time`, `create_doc`, `update_doc`,
 `create_database_row` and `update_database_row`, as its card allows. Databases follow its docs: only those in the
 teamspaces of its card. Related pages in other teamspaces count in `hidden_links`, the rollups of such a relation and the

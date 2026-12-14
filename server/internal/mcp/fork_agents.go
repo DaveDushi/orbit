@@ -70,7 +70,9 @@ func agentAllowed(name string) bool {
 	case "get_me", "list_projects", "list_tasks", "get_task", "list_task_statuses", "list_labels",
 		"list_milestones", "list_cycles", "list_members", "list_comments", "list_time_entries", "list_docs",
 		"get_doc", "search_docs", "get_database", "query_database", "drive_list", "drive_search", "drive_info",
-		"drive_read", "drive_download", "list_conversations", "list_messages", "get_thread", "search_messages":
+		"drive_read", "drive_download", "list_conversations", "list_messages", "get_thread", "search_messages",
+		// Fork: upstream e925d126's image reads (the card's tasks:read / docs:read and the same access checks).
+		"read_task_attachment", "read_doc_file":
 		return true
 	}
 	return false

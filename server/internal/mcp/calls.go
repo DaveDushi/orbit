@@ -3,11 +3,14 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 
 	"github.com/coollabsio/orbit/server/internal/apitokens"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/jsonx"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 	"github.com/coollabsio/orbit/server/internal/tokenapi"
 )
@@ -110,6 +113,11 @@ func result(value any, err error) (json.RawMessage, *RPCError) {
 	// Fork (S5): a Drive tool's answer is a complete result already (one text block, no structuredContent).
 	if drive, ok := value.(driveToolResult); ok {
 		return json.RawMessage(drive), nil
+	}
+	if img, ok := value.(image); ok {
+		mimeType, _ := jsonx.Marshal(img.mimeType)
+		return json.RawMessage(fmt.Sprintf(`{"content":[{"type":"image","data":"%s","mimeType":%s}],"isError":false}`,
+			base64.StdEncoding.EncodeToString(img.data), mimeType)), nil
 	}
 	out, err := structured(value)
 	if err != nil {

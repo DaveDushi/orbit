@@ -294,6 +294,10 @@ const (
 	minCardLimit = 3
 	maxCardLimit = 20
 	maxHomeCards = 40
+	// Upstream 5de2f9fe: the web shows the cards in 1 or 2 columns, and Orbit opens on the start page.
+	defaultHomeColumns = 2
+	defaultStartPage   = "home"
+	maxStartPage       = 32
 )
 
 // HomeCard is one card of a Home layout.
@@ -308,6 +312,33 @@ type HomeLayout struct {
 	Available []string   `json:"available"`
 	// false while the caller never saved a layout (the default shows).
 	Customized bool `json:"customized"`
+	// 1 or 2 (the web; the phone always shows one).
+	Columns int64 `json:"columns"`
+	// The page the apps open on (home, tasks, docs, chat, mail, inbox); a device can keep its own choice.
+	StartPage string `json:"start_page"`
+}
+
+// homeSettings is the part of a saved layout that is not the cards.
+type homeSettings struct {
+	columns   int64
+	startPage string
+}
+
+func defaultHomeSettings() homeSettings {
+	return homeSettings{columns: defaultHomeColumns, startPage: defaultStartPage}
+}
+
+// validStartPage: 1 to 32 characters, a-z, 0-9 or _. The apps own the page ids and open Home for one they lack.
+func validStartPage(value string) bool {
+	if len(value) == 0 || len(value) > maxStartPage {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // chatCard: whether the card shows chat data; ok is false for an unknown card.
@@ -358,7 +389,7 @@ func decodeCards(cardsJSON string) []HomeCard {
 	return cards
 }
 
-func layoutFor(stored []HomeCard, customized bool, actor *policy.Actor) HomeLayout {
+func layoutFor(stored []HomeCard, settings homeSettings, customized bool, actor *policy.Actor) HomeLayout {
 	cards := stored
 	if !customized {
 		cards = make([]HomeCard, 0, len(defaultHomeCards))
@@ -372,19 +403,22 @@ func layoutFor(stored []HomeCard, customized bool, actor *policy.Actor) HomeLayo
 			available = append(available, card.id)
 		}
 	}
-	return HomeLayout{Cards: allowedCards(cards, actor), Available: available, Customized: customized}
+	return HomeLayout{Cards: allowedCards(cards, actor), Available: available, Customized: customized,
+		Columns: settings.columns, StartPage: settings.startPage}
 }
 
-func storedCards(ctx context.Context, q db.Querier, userID id.ID) ([]HomeCard, bool, error) {
+func storedCards(ctx context.Context, q db.Querier, userID id.ID) ([]HomeCard, homeSettings, bool, error) {
 	var cardsJSON string
-	err := q.QueryRowContext(ctx, "SELECT cards_json FROM home_layouts WHERE user_id = $1", userID).Scan(&cardsJSON)
+	settings := defaultHomeSettings()
+	err := q.QueryRowContext(ctx, "SELECT cards_json, column_count, start_page FROM home_layouts WHERE user_id = $1",
+		userID).Scan(&cardsJSON, &settings.columns, &settings.startPage)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
+		return nil, defaultHomeSettings(), false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, homeSettings{}, false, err
 	}
-	return decodeCards(cardsJSON), true, nil
+	return decodeCards(cardsJSON), settings, true, nil
 }
 
 // HomeLayout is the caller's layout as workspaceID lets them see it; the default when none was saved.
@@ -393,17 +427,18 @@ func (s *Store) HomeLayout(ctx context.Context, workspaceID, actorID id.ID) (Hom
 	if err != nil {
 		return HomeLayout{}, err
 	}
-	stored, customized, err := storedCards(ctx, s.db.Pool(), actorID)
+	stored, settings, customized, err := storedCards(ctx, s.db.Pool(), actorID)
 	if err != nil {
 		return HomeLayout{}, err
 	}
-	return layoutFor(stored, customized, actor), nil
+	return layoutFor(stored, settings, customized, actor), nil
 }
 
 // SaveHomeLayout saves the caller's layout from workspaceID and returns it as read back. Cards the caller may not
 // use here are dropped; saved cards that another workspace allows but this one does not stay, after the new ones.
-func (s *Store) SaveHomeLayout(ctx context.Context, workspaceID, actorID id.ID, cards []HomeCard,
-	now timestamp.Millis) (HomeLayout, error) {
+// A nil columns or startPage keeps the saved value (an older app sends only the cards).
+func (s *Store) SaveHomeLayout(ctx context.Context, workspaceID, actorID id.ID, cards []HomeCard, columns *int64,
+	startPage *string, now timestamp.Millis) (HomeLayout, error) {
 	tx, err := s.db.ImmediateTransaction(ctx)
 	if err != nil {
 		return HomeLayout{}, err
@@ -414,9 +449,15 @@ func (s *Store) SaveHomeLayout(ctx context.Context, workspaceID, actorID id.ID, 
 		return HomeLayout{}, err
 	}
 	kept := allowedCards(cards, actor)
-	stored, _, err := storedCards(ctx, tx, actorID)
+	stored, settings, _, err := storedCards(ctx, tx, actorID)
 	if err != nil {
 		return HomeLayout{}, err
+	}
+	if columns != nil {
+		settings.columns = *columns
+	}
+	if startPage != nil {
+		settings.startPage = *startPage
 	}
 	for _, card := range stored {
 		chat, known := chatCard(card.ID)
@@ -428,15 +469,16 @@ func (s *Store) SaveHomeLayout(ctx context.Context, workspaceID, actorID id.ID, 
 	if err != nil {
 		return HomeLayout{}, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO home_layouts (user_id, cards_json, updated_at) VALUES ($1, $2, $3) "+
-		"ON CONFLICT (user_id) DO UPDATE SET cards_json = excluded.cards_json, updated_at = excluded.updated_at",
-		actorID, string(cardsJSON), now); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO home_layouts (user_id, cards_json, column_count, start_page, updated_at) "+
+		"VALUES ($1, $2, $3, $4, $5) ON CONFLICT (user_id) DO UPDATE SET cards_json = excluded.cards_json, "+
+		"column_count = excluded.column_count, start_page = excluded.start_page, updated_at = excluded.updated_at",
+		actorID, string(cardsJSON), settings.columns, settings.startPage, now); err != nil {
 		return HomeLayout{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return HomeLayout{}, err
 	}
-	return layoutFor(kept, true, actor), nil
+	return layoutFor(kept, settings, true, actor), nil
 }
 
 func (h *Routes) getHomeLayout(c *httpx.Ctx) error {
@@ -453,6 +495,10 @@ func (h *Routes) getHomeLayout(c *httpx.Ctx) error {
 
 type homeLayoutBody struct {
 	Cards []HomeCard `json:"cards"`
+	// Optional: 1 or 2. Missing keeps the saved value.
+	Columns *int64 `json:"columns"`
+	// Optional: 1 to 32 characters, a-z, 0-9 or _. Missing keeps the saved value.
+	StartPage *string `json:"start_page"`
 }
 
 func (h *Routes) putHomeLayout(c *httpx.Ctx) error {
@@ -468,7 +514,13 @@ func (h *Routes) putHomeLayout(c *httpx.Ctx) error {
 		return httpx.NewError(http.StatusUnprocessableEntity, "invalid_home_layout", "Invalid Home layout",
 			"A Home layout may have 40 cards.")
 	}
-	layout, err := h.Store.SaveHomeLayout(c.Context(), workspaceID, actorID, body.Cards, timestamp.Now())
+	if body.Columns != nil && *body.Columns != 1 && *body.Columns != 2 ||
+		body.StartPage != nil && !validStartPage(*body.StartPage) {
+		return httpx.NewError(http.StatusUnprocessableEntity, "invalid_home_layout", "Invalid Home layout",
+			"Send 1 or 2 columns and a start page id of 1 to 32 characters (a-z, 0-9 or _).")
+	}
+	layout, err := h.Store.SaveHomeLayout(c.Context(), workspaceID, actorID, body.Cards, body.Columns, body.StartPage,
+		timestamp.Now())
 	if err != nil {
 		return h.problem(c, err)
 	}
