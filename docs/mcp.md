@@ -399,6 +399,7 @@ Service-account tokens support task reads and writes only, without Manage; docs,
 | Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment`, `create_task_field`, `set_project_task_fields`, `set_task_field_value`, `update_time_entry`, `update_task_field` |
 | Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view`, `delete_time_entry`, `delete_task_field` |
 | None | `get_me` |
+| Any of task, docs or chat read (not external agents) | `search` |
 | Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `get_database_view`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file` |
 | Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
 | Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
@@ -558,6 +559,12 @@ Chat message and thread tools accept `before` and `limit` (1–100) for paginati
 prefix) and optional `conversation_id`, `author_id`, `has_file` and `cursor` filters. It returns
 20 hits per page, newest first, from conversations the user can read. Copy `cursor` from the
 result into the next request to get older hits. An empty query needs at least one filter.
+
+`search` searches everything the connection may read at once, best match first: tasks and
+people (task read), docs, chat and mail (each with its read permission). It takes `query` (up to
+200 characters, with the filter words of the [public API search](public-api.md#search), such as
+`from:me` or `in:#general`), an optional `section` (`tasks`, `docs`, `chat`, `mail` or `people`:
+up to 30 results of that kind) and `utc_offset` (minutes ahead of UTC, for date filters).
 
 Tool annotations describe operations; server-side grants enforce access.
 See the [MCP tools specification](https://modelcontextprotocol.io/specification/2025-06-18/server/tools).

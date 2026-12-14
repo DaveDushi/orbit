@@ -126,21 +126,27 @@ func TestVoiceNotesAreCheckedStoredAndReadOnlyByTheConversation(t *testing.T) {
 			http.StatusNotFound)
 
 		// Search finds the transcript for the conversation's members only.
-		search := func(u user, query string) []map[string]any {
+		search := func(u user, query string, more ...string) []map[string]any {
 			t.Helper()
-			status, decoded := u.call("GET", "/chat/search?query="+url.QueryEscape(query), nil)
+			status, decoded := u.call("GET", "/chat/search?query="+url.QueryEscape(query)+strings.Join(more, ""), nil)
 			if status != http.StatusOK {
 				t.Fatalf("search %q: %d %v", query, status, decoded)
 			}
 			return objects(decoded.(map[string]any)["items"])
 		}
-		hits := search(owner, "quarterly REPORT")
-		if len(hits) != 1 || hits[0]["message"].(map[string]any)["id"] != sent["id"] {
-			t.Fatalf("transcript search: %v", hits)
+		// On the unified index, on the older chat_search (until the fill job is done), and most relevant first.
+		for _, done := range []int{1, 0} {
+			c2Exec(t, database, "UPDATE search_fill SET done = $1 WHERE source = 'chat'", done)
+			for _, more := range []string{"", "&relevant=true"} {
+				hits := search(owner, "quarterly REPORT", more)
+				if len(hits) != 1 || hits[0]["message"].(map[string]any)["id"] != sent["id"] {
+					t.Fatalf("done=%d: transcript search%s: %v", done, more, hits)
+				}
+			}
+			a1Eq(t, "outsider search", len(search(bob, "quarterly")), 0)
+			a1Eq(t, "other words", len(search(owner, "quarterly invoice")), 0)
+			a1Eq(t, "wildcards are text", len(search(owner, "quar%ly")), 0)
 		}
-		a1Eq(t, "outsider search", len(search(bob, "quarterly")), 0)
-		a1Eq(t, "other words", len(search(owner, "quarterly invoice")), 0)
-		a1Eq(t, "wildcards are text", len(search(owner, "quar%ly")), 0)
 
 		// A forward to a channel bob reads carries the voice note, with its transcript.
 		open := owner.channel("open", "public")

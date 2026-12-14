@@ -62,6 +62,9 @@ func (c *calls) execute(ctx context.Context, principals []*apitokens.Principal, 
 				". An owner or admin can turn it on in Settings → Agentic → Agents."), nil
 		}
 	}
+	if name == "search" {
+		return c.search(ctx, principal, args)
+	}
 	scope := requiredScope(name)
 	if scope == nil {
 		var empty struct{}

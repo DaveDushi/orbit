@@ -291,6 +291,7 @@ export function useSearchMessages(input: Omit<SearchInput, 'cursor'>) {
     hasLink: input.hasLink,
     threadsOnly: input.threadsOnly,
     sort: input.sort,
+    relevant: input.relevant,
   }
   return useInfiniteQuery({
     queryKey: chatKeys.search(workspaceId, filters),

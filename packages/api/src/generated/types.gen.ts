@@ -12460,6 +12460,255 @@ export type MailMailboxSignature = {
     mailbox_id: string;
 };
 
+/**
+ * A channel or direct message whose name, topic or (for a DM) member names matched.
+ */
+export type ConversationHit = {
+    /**
+     * `public`, `private` or `dm` (not `kind`: ⌘K results use that name for the kind of result).
+     */
+    conversation_kind: string;
+    id: string;
+    last_message_at: number | null;
+    /**
+     * A DM's other members.
+     */
+    member_ids: Array<string>;
+    /**
+     * Names of `member_ids`, in order.
+     */
+    member_names: Array<string>;
+    /**
+     * Empty for a DM.
+     */
+    name: string;
+    topic: string;
+};
+
+export type MatchingTaskIds = {
+    /**
+     * Ids of the live tasks the caller sees that match, at most 1000, in no order.
+     */
+    ids: Array<string>;
+    /**
+     * False when more tasks matched than `ids` holds (it keeps the newest matches of the workspace): a task that is not in `ids` may still match.
+     */
+    complete: boolean;
+};
+
+/**
+ * A comment on a page that matched.
+ */
+export type PageCommentHit = {
+    author_id: string;
+    comment_id: string;
+    created_at: number;
+    page_icon: string | null;
+    page_id: string;
+    page_title: string;
+    /**
+     * The comment text around the match.
+     */
+    snippet: string;
+    snippet_highlights: Array<TextRange>;
+    thread_id: string;
+};
+
+/**
+ * A member of the workspace.
+ */
+export type PersonHit = {
+    display_name: string;
+    email: string;
+    id: string;
+    title: string | null;
+    title_highlights: Array<TextRange>;
+};
+
+/**
+ * A project whose name or key matched.
+ */
+export type ProjectHit = {
+    color: string;
+    id: string;
+    name: string;
+    private: boolean;
+    project_key: string;
+    title_highlights: Array<TextRange>;
+};
+
+/**
+ * A GitHub pull request linked to a task the caller sees.
+ */
+export type PullHit = {
+    number: number;
+    /**
+     * `owner/repo`.
+     */
+    repository: string;
+    /**
+     * `open`, `closed` or `merged`.
+     */
+    state: string;
+    task_id: string;
+    title: string;
+    title_highlights: Array<TextRange>;
+    updated_at: number;
+    url: string;
+};
+
+/**
+ * What the caller opened recently, newest first.
+ */
+export type RecentItems = {
+    /**
+     * Tasks, docs, conversations and mail threads the caller may still open.
+     */
+    items: Array<SearchItem>;
+};
+
+/**
+ * One result.
+ */
+export type SearchItem = (TaskHit & {
+    kind: 'task';
+}) | (TaskCommentHit & {
+    kind: 'task_comment';
+}) | (ProjectHit & {
+    kind: 'project';
+}) | (PullHit & {
+    kind: 'pull';
+}) | (PageSearchResult & {
+    kind: 'page';
+}) | (PageCommentHit & {
+    kind: 'page_comment';
+}) | (ConversationHit & {
+    kind: 'conversation';
+}) | (SearchHitRecord & {
+    kind: 'message';
+}) | (MailThreadSummary & {
+    kind: 'mail';
+}) | (PersonHit & {
+    kind: 'person';
+});
+
+export type SearchResults = {
+    /**
+     * The words searched for after typo correction, when only they found something.
+     */
+    corrected: string | null;
+    /**
+     * A source took too long or failed and is left out.
+     */
+    partial: boolean;
+    /**
+     * Sections with results, in a fixed order (the client puts the part of the app in view
+     * first).
+     */
+    sections: Array<SearchSection>;
+    /**
+     * Filters the query's words may mean ("from Sam", "last week"), for the user to take.
+     */
+    suggestions: Array<Suggestion>;
+    /**
+     * The best few results across sections (All tab only); they are not repeated below.
+     */
+    top: Array<SearchItem>;
+};
+
+export type SearchSection = {
+    items: Array<SearchItem>;
+    kind: SearchSectionKind;
+    /**
+     * More matched than `total` counts.
+     */
+    more: boolean;
+    /**
+     * Matches found (within the candidate cap of each source).
+     */
+    total: number;
+};
+
+/**
+ * The tabs of ⌘K, and the sections of its All tab.
+ */
+export type SearchSectionKind = 'tasks' | 'docs' | 'chat' | 'mail' | 'people';
+
+/**
+ * A filter the query's words may mean.
+ */
+export type Suggestion = {
+    /**
+     * What the chip says: `From Sam Lee`, `Last 7 days`.
+     */
+    label: string;
+    /**
+     * The phrase of the query it replaces (UTF-16).
+     */
+    replace: TextRange;
+    /**
+     * The filter words that replace the phrase when the user takes the suggestion
+     * (`from:sam@example.com`, `after:2026-11-30`).
+     */
+    token: string;
+};
+
+/**
+ * A task comment that matched.
+ */
+export type TaskCommentHit = {
+    author_id: string | null;
+    comment_id: string;
+    created_at: number;
+    number: number | null;
+    project_id: string;
+    project_key: string;
+    snippet: string;
+    snippet_highlights: Array<TextRange>;
+    task_id: string;
+    task_title: string;
+};
+
+/**
+ * A task that matched.
+ */
+export type TaskHit = {
+    id: string;
+    /**
+     * The task's number in its project (`ENG-12`); `null` for an older task without one.
+     */
+    number: number | null;
+    project_id: string;
+    project_key: string;
+    project_name: string;
+    /**
+     * Description text around the match; empty when only the title or ID matched.
+     */
+    snippet: string;
+    snippet_highlights: Array<TextRange>;
+    status_id: string;
+    title: string;
+    title_highlights: Array<TextRange>;
+    updated_at: number;
+};
+
+/**
+ * An item the caller opened.
+ */
+export type VisitBody = {
+    /**
+     * The task, conversation or mail thread.
+     */
+    id: string;
+    kind: VisitKind;
+};
+
+/**
+ * The kinds of item whose opening a client records for ⌘K's recent items (docs record theirs
+ * with `POST /pages/{page_id}/visit`).
+ */
+export type VisitKind = 'task' | 'conversation' | 'mail';
+
 export type CreateDiscordEventData = {
     body: DiscordEventBody;
     headers?: {
@@ -32799,6 +33048,10 @@ export type ListChatSearchData = {
          * The `cursor` of the page before.
          */
         cursor?: string;
+        /**
+         * Most relevant first (one page, no cursor) instead of newest first.
+         */
+        relevant?: boolean;
     };
     url: '/api/v1/workspaces/{workspace_id}/chat/search';
 };
@@ -56911,6 +57164,10 @@ export type SearchMailData = {
          * 1–100; default 50.
          */
         limit?: number;
+        /**
+         * Most relevant first (one page, no cursor) instead of newest first.
+         */
+        relevant?: boolean;
     };
     url: '/api/v1/workspaces/{workspace_id}/mail/search';
 };
@@ -59240,3 +59497,332 @@ export type PutMailboxSignatureResponses = {
 };
 
 export type PutMailboxSignatureResponse = PutMailboxSignatureResponses[keyof PutMailboxSignatureResponses];
+
+export type PublicSearchData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        /**
+         * The token's workspace, from `GET /me`.
+         */
+        workspace_id: string;
+    };
+    query: {
+        /**
+         * Words to find, ignoring case and diacritics; the last word matches as a prefix. Every word
+         * must match first; when that finds little, any word, then typo-corrected words.
+         * `"quoted phrases"` match exactly. Filter words narrow the search: `from:`, `to:`,
+         * `subject:`, `in:` (a channel, a project or a mail folder), `project:`, `assignee:`,
+         * `status:`, `label:`, `is:` (`open`, `done`, `closed`, `mine`, `unread`, `starred`),
+         * `has:file`, `due:` (`overdue`, `today`, `week`), `before:` and `after:` (`YYYY-MM-DD`). A
+         * section that cannot apply a filter is left out. Up to 200 characters.
+         */
+        q: string;
+        /**
+         * One section: up to 30 results of that kind. Without it, up to 5 of each.
+         */
+        section?: SearchSectionKind;
+        /**
+         * The caller's clock in minutes ahead of UTC, for the days of `before:`, `after:`, `due:`
+         * and the suggestions. Default 0.
+         */
+        utc_offset?: number;
+    };
+    url: '/api/public/v1/workspaces/{workspace_id}/search';
+};
+
+export type PublicSearchErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: Problem;
+    /**
+     * unauthorized
+     */
+    401: Problem;
+    /**
+     * insufficient_scope
+     */
+    403: Problem;
+    /**
+     * not_found
+     */
+    404: Problem;
+    /**
+     * contract_mismatch
+     */
+    409: Problem;
+    /**
+     * request_too_large
+     */
+    413: Problem;
+    /**
+     * rate_limit_exceeded
+     */
+    429: Problem;
+    /**
+     * internal_error
+     */
+    500: Problem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: Problem;
+};
+
+export type PublicSearchError = PublicSearchErrors[keyof PublicSearchErrors];
+
+export type PublicSearchResponses = {
+    /**
+     * The best results, then each section with its count
+     */
+    200: SearchResults;
+};
+
+export type PublicSearchResponse = PublicSearchResponses[keyof PublicSearchResponses];
+
+export type ListSearchResultsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query: {
+        /**
+         * Words to find, ignoring case and diacritics; the last word matches as a prefix. Every
+         * word must match first; when that finds little, any word, then typo-corrected words.
+         * `"quoted phrases"` match exactly. Filter words narrow the search: `from:` (a member, `me`,
+         * or for mail a sender), `to:`, `subject:`, `in:` (a channel, a project or a mail folder),
+         * `project:`, `assignee:`, `status:`, `label:`, `is:` (`open`, `done`, `closed`, `mine`,
+         * `unread`, `starred`), `has:file`, `due:` (`overdue`, `today`, `week`), `before:` and
+         * `after:` (`YYYY-MM-DD`). A kind that cannot apply a filter is left out. At most 200
+         * characters.
+         */
+        q: string;
+        /**
+         * One tab: more results of that kind only. Without it, every kind (the All tab).
+         */
+        section?: SearchSectionKind;
+        /**
+         * Tasks only in the Tasks section (no comments, projects or pull requests), kept before the
+         * section's limit. Default false.
+         */
+        tasks_only?: boolean;
+        /**
+         * The caller's clock in minutes ahead of UTC (`120` in Berlin's summer), for the days of
+         * `before:`, `after:`, `due:` and the suggestions. Default 0.
+         */
+        utc_offset?: number;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/search';
+};
+
+export type ListSearchResultsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListSearchResultsError = ListSearchResultsErrors[keyof ListSearchResultsErrors];
+
+export type ListSearchResultsResponses = {
+    200: SearchResults;
+};
+
+export type ListSearchResultsResponse = ListSearchResultsResponses[keyof ListSearchResultsResponses];
+
+export type ListRecentItemsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * At most this many items, from 1 to 30 (default 10).
+         */
+        limit?: number;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/search/recent';
+};
+
+export type ListRecentItemsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListRecentItemsError = ListRecentItemsErrors[keyof ListRecentItemsErrors];
+
+export type ListRecentItemsResponses = {
+    200: RecentItems;
+};
+
+export type ListRecentItemsResponse = ListRecentItemsResponses[keyof ListRecentItemsResponses];
+
+export type ListMatchingTaskIdsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query: {
+        /**
+         * Words to find in task titles, descriptions and comments: every word (word forms too, the
+         * last as a prefix), or an identifier (`ENG-12`) or number. At most 200 characters.
+         */
+        q: string;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/search/task-ids';
+};
+
+export type ListMatchingTaskIdsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ListMatchingTaskIdsError = ListMatchingTaskIdsErrors[keyof ListMatchingTaskIdsErrors];
+
+export type ListMatchingTaskIdsResponses = {
+    200: MatchingTaskIds;
+};
+
+export type ListMatchingTaskIdsResponse = ListMatchingTaskIdsResponses[keyof ListMatchingTaskIdsResponses];
+
+export type RecordVisitData = {
+    body: VisitBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/search/visits';
+};
+
+export type RecordVisitErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type RecordVisitError = RecordVisitErrors[keyof RecordVisitErrors];
+
+export type RecordVisitResponses = {
+    204: void;
+};
+
+export type RecordVisitResponse = RecordVisitResponses[keyof RecordVisitResponses];

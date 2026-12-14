@@ -22,7 +22,7 @@ func init() {
 			version = m.Backups.AppVersion()
 		}
 		server := mcp.NewServer(apitokens.NewStore(m.DB), oauth.New(m.DB, m.Config.HTTP.PublicOrigin).WithMCPOrigin(m.Config.HTTP.MCPOrigin()),
-			mcp.NewTools(mcp.NewCalls(withPublicMail(m, tokenapi.New(m.DB, m.Config.HTTP.PublicOrigin).WithUploads(m.Uploads)))),
+			mcp.NewTools(mcp.NewCalls(withPublicMail(m, tokenapi.New(m.DB, m.Config.HTTP.PublicOrigin).WithUploads(m.Uploads).WithSearch(SearchService(m))))),
 			m.Config.HTTP.PublicOrigin, version)
 		// Fork (S8): external agents: orb_agent_ tokens, their tools and /mcp/files, and their push loop.
 		agents := external.New(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads))

@@ -289,6 +289,7 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
         threads_only: input.threadsOnly,
         sort: input.sort,
         cursor: input.cursor,
+        relevant: input.relevant,
       }
       const page = await call(listChatSearch({ ...at({}), query }))
       return {

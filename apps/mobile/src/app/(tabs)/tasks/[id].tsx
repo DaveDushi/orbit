@@ -72,6 +72,7 @@ import {
   splitInlineFiles,
   subIssueBody,
 } from '../../../data/tasks'
+import { useItemVisit } from '../../../hooks/search'
 import { useAdoptSubIssue, useCommentAttachments, useCreateTask, useDocLinkWrites, useLinkedDocs, useRelationWrites, useSetFollowing, useSubIssues, useTaskAttachments, useTaskFollowers, useTaskGithubLinks, useTaskRelations, useTaskTime, useTaskWrite, useTimeEntryWrites, taskKeys } from '../../../hooks/tasks'
 import { useOrbit } from '../../../orbit-context'
 import { useCycles, useLabels, useMentionPeople, useMilestones, usePeople, useProjects, useStatuses } from '../../../queries'
@@ -167,6 +168,8 @@ export default function TaskScreen() {
     placeholderData: () => queryClient.getQueryData<api.TaskRecord[]>(keys.tasks(workspaceId))?.find((item) => item.id === id),
   })
   usePublishPageItem('task', id, task.data?.title)
+  // the search screen's recent items: a task that opened (not one that failed to load)
+  useItemVisit('task', task.data ? id : null)
   const comments = useQuery({ queryKey: keys.comments(workspaceId, id), queryFn: () => api.comments(client, workspaceId, id) })
   const activity = useQuery({ queryKey: keys.taskActivity(workspaceId, id), queryFn: () => api.taskActivity(client, workspaceId, id) })
   const relations = useTaskRelations(id)
