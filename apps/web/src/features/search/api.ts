@@ -20,7 +20,8 @@ export function useUnifiedSearch(workspaceId: string, q: string, scope: SearchSc
   const query = searchText(q)
   // text without a letter or digit is not sent, and does not keep the results of an earlier query
   const searchable = /[\p{L}\p{N}]/u.test(query)
-  return useQuery({
+  // Fork: the types given, as the placeholderData callback leaves the data type unknown here
+  return useQuery<SearchResults, Error, SearchResults, ReturnType<typeof searchKey>>({
     queryKey: searchKey(workspaceId, query, scope, target),
     enabled: searchable,
     placeholderData: (previous, previousQuery) =>
