@@ -249,6 +249,17 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	if !ok {
 		return refusedJSON(c, "arguments must be an object")
 	}
+	if name, ok := arguments["app"].(string); ok && body.Tool == "browser_open" && arguments["url"] == nil {
+		address, problem, err := s.browserApp(ctx, driver, name)
+		if err != nil {
+			return unavailable(err)
+		}
+		if problem != "" {
+			return refusedJSON(c, problem)
+		}
+		arguments["url"] = address
+	}
+	delete(arguments, "app")
 	command, problem := CheckBrowserCommand(body.Tool, arguments, s.publicOrigin)
 	if problem != "" {
 		return refusedJSON(c, problem)
@@ -310,6 +321,45 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	default:
 		return c.OK(map[string]any{"status": "failed", "detail": nonEmpty(result.Detail, "The browser step failed.")})
 	}
+}
+
+// browserApp is the address of a workspace app the driver's role may open, or of one of the driver's own bookmarks,
+// by its name or slug (apps/bookmarks.go). The site still goes through the driver's approvals like any site.
+func (s *Service) browserApp(ctx context.Context, driver *Driver, name string) (string, string, error) {
+	wanted := strings.ToLower(strings.TrimSpace(name))
+	rows, err := s.db.Pool().QueryContext(ctx, "SELECT name, slug, url, allowed_roles FROM workspace_apps WHERE workspace_id = $1 "+
+		"UNION ALL SELECT name, '', url, '' FROM personal_bookmarks WHERE workspace_id = $1 AND user_id = $2 ORDER BY 1",
+		driver.WorkspaceID, driver.UserID)
+	if err != nil {
+		return "", "", err
+	}
+	defer rows.Close()
+	var names []string
+	found := ""
+	for rows.Next() {
+		var appName, slug, address, roles string
+		if err := rows.Scan(&appName, &slug, &address, &roles); err != nil {
+			return "", "", err
+		}
+		var allowed []string
+		if roles != "" && (json.Unmarshal([]byte(roles), &allowed) != nil || !containsString(allowed, driver.Role)) {
+			continue
+		}
+		names = append(names, appName)
+		if found == "" && (strings.ToLower(appName) == wanted || slug != "" && slug == wanted) {
+			found = address
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", "", err
+	}
+	if found == "" {
+		if len(names) == 0 {
+			return "", "The driver has no apps or bookmarks in this workspace.", nil
+		}
+		return "", "No app or bookmark by that name. The driver's apps and bookmarks: " + strings.Join(names, ", ") + ".", nil
+	}
+	return found, "", nil
 }
 
 // afterBrowserStep saves an "Always allow", sends the preview frame and writes the audit row.

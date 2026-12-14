@@ -191,6 +191,13 @@
     const command = event.detail
     if (command && command.type === 'command' && typeof command.id === 'string') post({ kind: 'agent', command })
   })
+  // An app's "Sign in with Orbit" in the panel, which has no Orbit session: this page signs in for it and gives the
+  // panel the app's callback with the code (server: apps/bookmarks.go). On failure the panel goes the normal way.
+  const signIn = (tab, url) =>
+    fetch('/api/v1/apps/sign-in', { method: 'POST', credentials: 'same-origin', headers: API, body: JSON.stringify({ url }) })
+      .then((response) => (response.ok ? response.json() : {}))
+      .catch(() => ({}))
+      .then((answer) => post({ kind: 'signedIn', tab, url, location: typeof answer.location === 'string' ? answer.location : '' }))
   const agentResult = (id, result) =>
     fetch('/api/v1/agent-browser/results/' + encodeURIComponent(id), {
       method: 'POST',
@@ -250,6 +257,9 @@
       action,
       checkUpdate: () => checkUpdate(),
       agentResult,
+      // 0.1.14: apps and bookmarks open in the Orbit browser panel (apps/web/src/features/apps/openItem.ts)
+      openApp: (key, name, url) => post({ kind: 'openApp', key: String(key), name: String(name), url: String(url) }),
+      signIn,
     }),
   })
 

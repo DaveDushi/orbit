@@ -53,11 +53,21 @@ type State struct {
 	allowHTTP bool
 	// appHost is ORBIT_PUBLIC_APP_URL: its origin and host[:port] in lower case.
 	appOrigin, appAuthority string
+	// frameCheck tells whether Orbit may frame an address (bookmarks.go); tests replace it.
+	frameCheck func(ctx context.Context, address string) *bool
 }
 
 // New is AppsState::new. allowHTTP is for a development server only.
 func New(database *db.Database, auth *session.Authenticator, origin string, appKey *[32]byte, allowHTTP bool) *State {
-	return &State{db: database, auth: auth, origin: strings.TrimRight(origin, "/"), appKey: appKey, allowHTTP: allowHTTP}
+	s := &State{db: database, auth: auth, origin: strings.TrimRight(origin, "/"), appKey: appKey, allowHTTP: allowHTTP}
+	s.frameCheck = s.checkFraming
+	return s
+}
+
+// WithFrameCheck replaces the server's framing check (tests).
+func (s *State) WithFrameCheck(check func(ctx context.Context, address string) *bool) *State {
+	s.frameCheck = check
+	return s
 }
 
 // WithAppOrigin lets browsers sign in to apps on the phone app's public host (ORBIT_PUBLIC_APP_URL).
@@ -97,6 +107,11 @@ func Register(r *httpx.Router, s *State) {
 	r.HandleUndocumented("PATCH "+admin+"/{app_id}", s.update)
 	r.HandleUndocumented("DELETE "+admin+"/{app_id}", s.remove)
 	r.HandleUndocumented("POST "+admin+"/{app_id}/rotate-secret", s.rotateSecret)
+	r.HandleUndocumented("GET /api/v1/workspaces/{workspace_id}/bookmarks", s.bookmarks)
+	r.HandleUndocumented("POST /api/v1/workspaces/{workspace_id}/bookmarks", s.addBookmark)
+	r.HandleUndocumented("DELETE /api/v1/workspaces/{workspace_id}/bookmarks/{bookmark_id}", s.removeBookmark)
+	r.HandleUndocumented("GET /api/v1/workspaces/{workspace_id}/bookmarks/{bookmark_id}/frame", s.bookmarkFrame)
+	r.HandleUndocumented("POST /api/v1/apps/sign-in", s.signInHandOff)
 	r.HandleUndocumented("GET /.well-known/openid-configuration", publicCORS(s.discovery))
 	r.HandleUndocumented("GET /oauth/jwks", publicCORS(s.jwks))
 	r.HandleUndocumented("GET /oauth/userinfo", publicCORS(s.userinfo))
@@ -217,6 +232,11 @@ func (s *State) loadAll(ctx context.Context, workspaceID id.ID) ([]workspaceApp,
 // RevokeMember ends a removed member's sign-ins to the workspace's apps, in the transaction of the removal (S4
 // calls it where a member leaves).
 func RevokeMember(ctx context.Context, tx *sql.Tx, workspaceID, userID id.ID) error {
+	// and their own bookmarks there
+	if _, err := tx.ExecContext(ctx, "DELETE FROM personal_bookmarks WHERE workspace_id = $1 AND user_id = $2",
+		workspaceID, userID); err != nil {
+		return err
+	}
 	for _, table := range []string{"app_oidc_tokens", "app_oidc_codes"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE user_id = $1 AND app_id IN "+
 			"(SELECT id FROM workspace_apps WHERE workspace_id = $2)", userID, workspaceID); err != nil {
@@ -284,6 +304,8 @@ type appView struct {
 	Icon     string `json:"icon"`
 	URL      string `json:"url"`
 	OpenMode string `json:"open_mode"`
+	// Frame: "allowed", "blocked" or "unknown" (bookmarks.go).
+	Frame string `json:"frame"`
 }
 
 func (s *State) visible(c *httpx.Ctx) error {
@@ -295,10 +317,19 @@ func (s *State) visible(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
+	frames, err := s.frames(c.Context(), workspaceID)
+	if err != nil {
+		return unavailable(err)
+	}
 	items := []appView{}
 	for _, app := range apps {
 		if app.allows(actor.Role) {
-			items = append(items, appView{Slug: app.slug, Name: app.name, Icon: app.icon, URL: app.url, OpenMode: app.openMode})
+			frame := frames[app.slug]
+			if frame == "" {
+				frame = frameUnknown
+			}
+			items = append(items, appView{Slug: app.slug, Name: app.name, Icon: app.icon, URL: app.url, OpenMode: app.openMode,
+				Frame: frame})
 		}
 	}
 	return c.OK(map[string]any{"items": items})
@@ -320,12 +351,17 @@ func (s *State) frame(c *httpx.Ctx) error {
 	if !app.allows(actor.Role) || app.openMode != "embed" {
 		return notFound()
 	}
+	return s.writeFrame(c, app.name, app.url, app.redirectURIs, app.clientID != nil)
+}
+
+// writeFrame answers the wrapper document of address, with its CSP; a 404 when the address is not safe to write.
+func (s *State) writeFrame(c *httpx.Ctx, name, address string, redirectURIs []string, signIn bool) error {
 	// Checked again: the public origin of the server may have changed since the app was saved.
-	url, detail := checkAppURL(app.url, s.origin, s.allowHTTP)
+	url, detail := checkAppURL(address, s.origin, s.allowHTTP)
 	if detail != "" {
 		return notFound()
 	}
-	policy := frameCSP(url, app.redirectURIs, app.clientID != nil, s.appOrigin)
+	policy := frameCSP(url, redirectURIs, signIn, s.appOrigin)
 	if policy == "" || strings.ContainsAny(policy, "\r\n\x00") {
 		return notFound()
 	}
@@ -334,7 +370,7 @@ func (s *State) frame(c *httpx.Ctx) error {
 	headers.Set("Content-Security-Policy", policy)
 	headers.Set("Cache-Control", "no-store")
 	c.W.WriteHeader(http.StatusOK)
-	_, _ = c.W.Write([]byte(frameHTML(app.name, url)))
+	_, _ = c.W.Write([]byte(frameHTML(name, url)))
 	return nil
 }
 
@@ -649,6 +685,7 @@ func (s *State) create(c *httpx.Ctx) error {
 	if !saved {
 		return conflict()
 	}
+	s.frameLater("workspace_apps", app.id, app.url)
 	return c.Created(s.managed(app, secret))
 }
 
@@ -665,6 +702,7 @@ func (s *State) update(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
+	before := app.url
 	secret, err := s.apply(&app, in)
 	if err != nil {
 		return err
@@ -681,6 +719,14 @@ func (s *State) update(c *httpx.Ctx) error {
 	}
 	if !saved {
 		return conflict()
+	}
+	if app.url != before {
+		// A new address is checked again (one statement on the app's own row).
+		if _, err := s.db.Pool().ExecContext(c.Context(), "UPDATE workspace_apps SET frame_allowed = NULL, "+
+			"frame_checked_at = NULL WHERE id = $1", app.id); err != nil {
+			return unavailable(err)
+		}
+		s.frameLater("workspace_apps", app.id, app.url)
 	}
 	return c.OK(s.managed(app, secret))
 }

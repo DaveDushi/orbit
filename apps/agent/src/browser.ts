@@ -20,7 +20,7 @@ export type BrowserAnswer =
 
 /** What each step says in the run's activity and in the browser preview. */
 export const BROWSER_LABELS: Record<string, (args: Record<string, unknown>) => string> = {
-	browser_open: (args) => `Opening ${site(args.url)}`,
+	browser_open: (args) => (args.app && !args.url ? `Opening ${String(args.app)}` : `Opening ${site(args.url)}`),
 	browser_navigate: (args) => `Going to ${site(args.url)}`,
 	browser_snapshot: () => "Reading the page",
 	browser_click: () => "Clicking on the page",
@@ -74,8 +74,8 @@ export function browserTools(asDriver: Driver) {
 	return [
 		defineTool({
 			name: "browser_open",
-			description: `Open a web page in the driver's Orbit browser, in your agent tab (made the first time). ${RULES} Then read it with browser_snapshot.`,
-			parameters: Type.Object({ url }),
+			description: `Open a web page in the driver's Orbit browser, in your agent tab (made the first time): a url, or app: the name of one of the workspace's apps or the driver's bookmarks (Orbit says which there are). ${RULES} Then read it with browser_snapshot.`,
+			parameters: Type.Object({ url: Type.Optional(url), app: Type.Optional(Type.String({ description: "The name of a workspace app or of one of the driver's bookmarks, instead of url" })) }),
 			execute: (args, api, context) => call("browser_open", args, where)(api, context),
 		}),
 		defineTool({

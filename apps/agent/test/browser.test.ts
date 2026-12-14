@@ -78,3 +78,12 @@ test("the mock model drives the browser for end-to-end runs", () => {
 	assert.deepEqual(call("browser snapshot"), { name: "browser_snapshot", args: {} });
 	assert.deepEqual(call('browser scroll with {"direction":"down"}'), { name: "browser_scroll", args: { direction: "down" } });
 });
+
+test("an app or bookmark opens by its name; Orbit finds its address", async () => {
+	const { calls, run } = harness({ status: "ok", label: "x", result: { url: "https://shop.example.com/" } });
+	await run("browser_open", { app: "Shop admin" });
+	assert.deepEqual(calls[0].body.arguments, { app: "Shop admin" });
+	assert.equal(calls[0].body.label, "Opening Shop admin");
+	assert.equal(BROWSER_LABELS.browser_open({ app: "Shop admin" }), "Opening Shop admin");
+	assert.deepEqual(plan('browser open app "Shop admin"', []), { name: "browser_open", args: { app: "Shop admin" } });
+});

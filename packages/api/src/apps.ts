@@ -14,6 +14,31 @@ export interface WorkspaceApp {
   icon: string
   url: string
   open_mode: AppOpenMode
+  /** Whether the site lets Orbit show it in a frame, checked once by the server; `unknown` until then (the frame is tried). */
+  frame?: AppFrame
+}
+
+export type AppFrame = 'allowed' | 'blocked' | 'unknown'
+
+/** One of a person's own bookmarks in a workspace (only they see it). */
+export interface Bookmark {
+  id: string
+  name: string
+  icon: string
+  url: string
+  frame: AppFrame
+}
+
+/**
+ * How an app or bookmark opens: in the Orbit desktop app's browser panel (its sign-ins stay in the panel's profile, no
+ * frame limits), in Orbit's frame when the site allows it, else in a new tab (`blocked`: with a note that says why).
+ */
+export type OpenPlan = 'desktop' | 'frame' | 'tab' | 'blocked'
+
+export function openPlan(item: { open_mode?: AppOpenMode; frame?: AppFrame }, desktop: boolean): OpenPlan {
+  if (desktop) return 'desktop'
+  if (item.open_mode === 'new_tab') return 'tab'
+  return item.frame === 'blocked' ? 'blocked' : 'frame'
 }
 
 export interface AppSignIn {
@@ -101,4 +126,23 @@ export async function deleteManagedApp(client: Client, workspaceId: string, id: 
 export async function rotateManagedAppSecret(client: Client, workspaceId: string, id: string): Promise<ManagedApp> {
   const { data } = await client.post({ url: `${managed(workspaceId)}/${id}/rotate-secret`, throwOnError: true })
   return data as ManagedApp
+}
+
+const bookmarks = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/bookmarks`
+
+/** The address of the wrapper document that frames a bookmark. */
+export const bookmarkFrameUrl = (workspaceId: string, id: string) => `${bookmarks(workspaceId)}/${encodeURIComponent(id)}/frame`
+
+export async function readBookmarks(client: Client, workspaceId: string): Promise<Bookmark[]> {
+  const { data } = await client.get({ url: bookmarks(workspaceId), throwOnError: true })
+  return (data as { items: Bookmark[] }).items
+}
+
+export async function addBookmark(client: Client, workspaceId: string, input: { name: string; url: string; icon?: string }): Promise<Bookmark> {
+  const { data } = await client.post({ url: bookmarks(workspaceId), body: input, headers: json, throwOnError: true })
+  return data as Bookmark
+}
+
+export async function removeBookmark(client: Client, workspaceId: string, id: string): Promise<void> {
+  await client.delete({ url: `${bookmarks(workspaceId)}/${encodeURIComponent(id)}`, throwOnError: true })
 }

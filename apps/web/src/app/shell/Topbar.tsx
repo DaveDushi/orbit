@@ -16,7 +16,7 @@ import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 export function Topbar({ onOpenDrawer, inboxUnread = false }: { onOpenDrawer: () => void; /** Activity has an unread notification. */ inboxUnread?: boolean }) {
   const { pathname } = useLocation()
   const guest = useIsGuest()
-  if (isChatConversationPath(pathname) || pathname.startsWith('/apps/')) return null
+  if (isChatConversationPath(pathname) || pathname.startsWith('/apps/') || pathname.startsWith('/bookmarks/')) return null
   return (
     <header className="hidden shrink-0 items-center justify-between gap-4 border-b border-border bg-card px-4 py-3 max-[899px]:flex">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">

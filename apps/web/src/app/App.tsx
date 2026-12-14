@@ -104,6 +104,7 @@ const FileStoragePage = lazy(() => loadSettings().then((module) => ({ default: m
 const ProfilePage = lazy(() => loadSettings().then((module) => ({ default: module.ProfilePage })))
 const AppearancePage = lazy(() => loadSettings().then((module) => ({ default: module.AppearancePage })))
 const AppPage = lazy(() => loadApps().then((module) => ({ default: module.AppPage })))
+const BookmarkPage = lazy(() => import('@/features/apps/BookmarkPage').then((module) => ({ default: module.BookmarkPage })))
 const AppsSettingsPage = lazy(() => loadSettings().then((module) => ({ default: module.AppsSettingsPage })))
 const InboxPage = lazy(() => loadInbox().then((module) => ({ default: module.InboxPage })))
 const OnboardingPage = lazy(() => loadOnboarding().then((module) => ({ default: module.OnboardingPage })))
@@ -168,6 +169,7 @@ export default function App() {
               <Route element={<GuestWorkspaceGate />}>
                 <Route index element={<HomePage />} />
                 <Route path="apps/:slug" element={<AppPage />} />
+                <Route path="bookmarks/:id" element={<BookmarkPage />} />
                 <Route path="tasks" element={<TasksPage />} />
                 <Route path="tasks/projects/:projectId/settings/:section?" element={<ProjectSettingsPage />} />
                 <Route path="tasks/projects/:projectId/pulls" element={<PullListPage />} />

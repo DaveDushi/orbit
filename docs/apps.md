@@ -11,10 +11,28 @@ Workspace settings → **Apps** (owners and admins) lists the apps. **Add app** 
 | Name, icon | The entry in the sidebar. |
 | Address | An absolute `https://` URL without a user name or password. Orbit refuses its own origin: an app must have its own host name. |
 | Opens | **Inside Orbit**: a full-size frame at `/apps/<slug>`. **In a new tab**: the sidebar entry opens the address directly. |
-| Who can see it | The roles that see the entry. Other members get a 404. The agent cannot use apps. |
+| Who can see it | The roles that see the entry. Other members get a 404. Agents open an app only in the driver's Orbit desktop browser (`browser_open` with `app`), with the driver's approvals (below). |
 | Sign in with Orbit | On: enter the redirect URIs. Leave it off if the app has its own login. |
 
 Changes apply at once, without a restart. On a phone, the Orbit app lists these apps in Settings and opens them in the browser.
+
+## Where an app opens (apps as bookmarks)
+
+Apps are bookmarks: the Apps section of the sidebar lists the workspace's apps (for the roles that may see them) and
+each person's **own bookmarks** (**Add bookmark**: a name and an address; only that person sees them; at most 50 per
+workspace; **Remove bookmark** on its page). Both open the same way:
+
+- **Orbit desktop app (0.1.14 or newer):** in the app's browser panel, in a tab of its own that stays open (the next
+  click shows the same tab), covering the window; ⤡ in the panel's toolbar shows Orbit beside it again. There are no
+  frame limits, and the site's sign-ins stay in the panel's browser profile. **Sign in with Orbit** works there too:
+  the panel has no Orbit session, so the desktop app hands the sign-in to the Orbit page (`POST /api/v1/apps/sign-in`,
+  the page's own session, the same check as `/oauth/authorize`), and the panel goes on to the app's redirect URI.
+- **A web browser:** inside Orbit's frame when the site allows it, else in a new tab with a note that says why. Orbit
+  checks each address once, in the background, from the server (a public address only), and remembers the answer
+  until the address changes: it reads the final page's `Content-Security-Policy` `frame-ancestors` (which wins) and
+  `X-Frame-Options`. Not checked yet, or no answer: the frame is tried, as before. **Opens: In a new tab** always opens
+  a new tab.
+- **iPhone:** unchanged.
 
 ## Allow Orbit to frame the app
 

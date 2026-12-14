@@ -47,6 +47,11 @@ pub fn same_origin(server: &ServerUrl, url: &str) -> bool {
     url.strip_prefix(server.origin()).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
 }
 
+/// `same_origin` for an origin given as text (`""`: none).
+pub fn same_origin_str(origin: &str, url: &str) -> bool {
+    !origin.is_empty() && url.strip_prefix(origin).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+}
+
 /// A page of the server that is not the gateway's sign-in: the bridge works there only.
 pub fn orbit_page(server: &ServerUrl, url: &str) -> bool {
     same_origin(server, url) && !url[server.origin().len()..].starts_with("/__exe.dev")

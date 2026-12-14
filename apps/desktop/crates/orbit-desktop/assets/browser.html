@@ -25,6 +25,7 @@
   input { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; outline: none; user-select: text; }
   input:focus { border-color: var(--pink); }
   .tab.agent { box-shadow: inset 0 2px 0 var(--pink); }
+  .tab.app span { font-weight: 600; }
   .tab.agent span::after { content: " · agent"; color: var(--pink); }
   .agent-bar { display: none; align-items: center; gap: 6px; height: 36px; padding: 0 8px; background: #e11d74; color: #fff; font-weight: 500; }
   .agent-bar.on { display: flex; }
@@ -43,6 +44,7 @@
   <button id="forward" title="Forward (Alt+Right)" aria-label="Forward">&#x2192;</button>
   <button id="reload" title="Reload (F5)" aria-label="Reload">&#x21bb;</button>
   <form><input id="address" spellcheck="false" autocomplete="off" placeholder="Search or type a web address" aria-label="Address"></form>
+  <button id="wide" title="Cover the window" aria-label="Cover the window">&#x2922;</button>
   <button id="outside" title="Open in your default browser" aria-label="Open in your default browser">&#x2197;</button>
   <button id="close" title="Close the browser (Esc)" aria-label="Close the browser">&#x2715;</button>
 </div>
@@ -52,7 +54,7 @@
   const $ = (id) => document.getElementById(id)
   const address = $('address')
   let shown = null
-  for (const name of ['back', 'forward', 'reload', 'outside', 'close']) $(name).addEventListener('click', () => send({ kind: name }))
+  for (const name of ['back', 'forward', 'reload', 'outside', 'close', 'wide']) $(name).addEventListener('click', () => send({ kind: name }))
   document.querySelector('form').addEventListener('submit', (event) => {
     event.preventDefault()
     send({ kind: 'go', input: address.value })
@@ -82,7 +84,7 @@
     const tabs = document.querySelector('.tabs')
     tabs.replaceChildren(...state.tabs.map((tab) => {
       const el = document.createElement('div')
-      el.className = 'tab' + (tab.id === state.active ? ' front' : '') + (tab.loading ? ' loading' : '') + (tab.agent ? ' agent' : '')
+      el.className = 'tab' + (tab.id === state.active ? ' front' : '') + (tab.loading ? ' loading' : '') + (tab.agent ? ' agent' : '') + (tab.app ? ' app' : '')
       el.setAttribute('role', 'tab')
       el.title = tab.title + '\n' + tab.url
       const name = document.createElement('span')
@@ -111,6 +113,10 @@
     $('reload').disabled = $('outside').disabled = !shown
     if (focus) address.focus()
     agentBar(state.agentBar)
+    // ⤢ covers the window, ⤡ shows Orbit beside the page again
+    $('wide').innerHTML = state.wide ? '&#x2921;' : '&#x2922;'
+    $('wide').title = state.wide ? 'Show Orbit beside it' : 'Cover the window'
+    $('wide').setAttribute('aria-label', $('wide').title)
   }
 
   // The agent bar (src/agent_run.rs): a question with its buttons, or who uses the agent tab, the step, Take control

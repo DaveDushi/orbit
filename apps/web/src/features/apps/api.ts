@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  addBookmark,
   createManagedApp,
+  readBookmarks,
+  removeBookmark,
   deleteManagedApp,
   readApps,
   readManagedApps,
@@ -48,4 +51,27 @@ export function useDeleteManagedApp(workspaceId: string) {
 export function useRotateManagedAppSecret(workspaceId: string) {
   const onSettled = useRefresh(workspaceId)
   return useMutation({ mutationFn: (id: string) => rotateManagedAppSecret(apiClient, workspaceId, id), onSettled })
+}
+
+const bookmarksKey = (workspaceId: string) => ['bookmarks', workspaceId] as const
+
+/** This person's own bookmarks in the workspace. */
+export function useBookmarks(workspaceId: string) {
+  return useQuery({ queryKey: bookmarksKey(workspaceId), queryFn: () => readBookmarks(apiClient, workspaceId), enabled: workspaceId !== '' })
+}
+
+export function useAddBookmark(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { name: string; url: string }) => addBookmark(apiClient, workspaceId, input),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: bookmarksKey(workspaceId) }),
+  })
+}
+
+export function useRemoveBookmark(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => removeBookmark(apiClient, workspaceId, id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: bookmarksKey(workspaceId) }),
+  })
 }

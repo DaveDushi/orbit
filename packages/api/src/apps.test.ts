@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
-import { appHost } from './apps'
+import { appHost, openPlan } from './apps'
 
 test('the app host: host and port, no www., ASCII, only http(s)', () => {
   expect(appHost('https://app.example.com/a/b?c=1#d')).toBe('app.example.com')
@@ -13,4 +13,18 @@ test('the app host: host and port, no www., ASCII, only http(s)', () => {
   expect(appHost('javascript:alert(1)')).toBeNull()
   expect(appHost('not a url')).toBeNull()
   expect(appHost('')).toBeNull()
+})
+
+describe('how an app or bookmark opens', () => {
+  test('the desktop app opens everything in its browser panel', () => {
+    expect(openPlan({ open_mode: 'embed', frame: 'blocked' }, true)).toBe('desktop')
+    expect(openPlan({ open_mode: 'new_tab' }, true)).toBe('desktop')
+  })
+  test('a browser frames what may be framed, else a new tab', () => {
+    expect(openPlan({ open_mode: 'embed', frame: 'allowed' }, false)).toBe('frame')
+    expect(openPlan({ open_mode: 'embed', frame: 'unknown' }, false)).toBe('frame')
+    expect(openPlan({ open_mode: 'embed' }, false)).toBe('frame')
+    expect(openPlan({ frame: 'blocked' }, false)).toBe('blocked')
+    expect(openPlan({ open_mode: 'new_tab', frame: 'allowed' }, false)).toBe('tab')
+  })
 })
