@@ -31,6 +31,7 @@ import { VoiceNoteBar, VoiceNoteButton } from './VoiceNote'
 import { encodeWaveform, type Recording } from '../../data/voice-note'
 import { useVoiceNoteRecorder } from '../../hooks/voice-note'
 import { ScheduledBar, SendLaterSheet } from './SendLater'
+import { ImageEditSheet } from './ImageEditSheet'
 import { ActionSheet } from './Sheet'
 import { StickerPicker, useStickers } from './StickerPicker'
 
@@ -235,6 +236,12 @@ export function useComposer(conversationId: string, threadRootId: string | null,
     setDraft,
     files,
     removeFile: (key: string) => setFiles((list) => list.filter((item) => item.key !== key)),
+    /** An edited image takes the place of its original, under a new key: a late answer for the original is dropped. */
+    replaceFile: (key: string, edited: { uri: string; name: string }) => {
+      const next = newNonce()
+      setFiles((list) => list.map((item) => (item.key === key ? { key: next, name: edited.name, previewUri: edited.uri, status: 'uploading', file: null } : item)))
+      void upload(next, edited)
+    },
     addFiles,
     mode,
     conversationId,
@@ -295,6 +302,8 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
   const [stickerOpen, setStickerOpen] = useState(false)
   const stickers = useStickers().data ?? []
   const [laterOpen, setLaterOpen] = useState(false)
+  // the picked or pasted image open in the editor
+  const [editing, setEditing] = useState<{ key: string; uri: string; name: string } | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const { draft, setDraft, mode } = state
   const recorder = useVoiceNoteRecorder()
@@ -379,7 +388,16 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
           <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerClassName="gap-1.5 p-2 pb-0">
             {state.files.map((file) => (
               <View key={file.key} className={`h-14 flex-row items-center gap-2 pr-7 rounded-md border bg-background overflow-hidden ${file.previewUri ? 'pl-0' : 'pl-2.5'} ${file.status === 'failed' ? 'border-destructive' : 'border-border'}`}>
-                {file.previewUri ? <Image source={{ uri: file.previewUri }} className="size-14" /> : <Icon name="attach" size={18} color={colors.mutedForeground} />}
+                {file.previewUri ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${file.name}`} accessibilityHint="Crop, draw or add text" onPress={() => setEditing({ key: file.key, uri: file.previewUri ?? '', name: file.name })}>
+                    <Image source={{ uri: file.previewUri }} className="size-14" />
+                    <View className="absolute bottom-0.5 left-0.5 size-5 items-center justify-center rounded-full bg-black/60">
+                      <Icon name="edit" size={11} color="#ffffff" />
+                    </View>
+                  </Pressable>
+                ) : (
+                  <Icon name="attach" size={18} color={colors.mutedForeground} />
+                )}
                 <View className="max-w-35">
                   <Text numberOfLines={1} className="font-noto-medium text-[12px]">
                     {file.name}
@@ -474,6 +492,7 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
           onClose={() => setStickerOpen(false)}
         />
       ) : null}
+      <ImageEditSheet image={editing} onSave={(edited) => editing && state.replaceFile(editing.key, edited)} onClose={() => setEditing(null)} />
       {laterOpen ? <SendLaterSheet pending={state.schedulePending} onPick={(at) => state.scheduleAt(at, () => setLaterOpen(false))} onClose={() => setLaterOpen(false)} /> : null}
       <ActionSheet
         visible={attachOpen}

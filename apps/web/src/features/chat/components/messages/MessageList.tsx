@@ -354,7 +354,14 @@ export function MessageList({
     react,
     openThread,
     reply,
-    openQuoted,
+    // A quoted message that is already here: scroll to it (again) and highlight it, without a new `?m=`.
+    openQuoted: (message) => {
+      const index = indexOfMessage(message.replyToId)
+      if (index === -1 || !message.replyToId) return openQuoted(message)
+      virtualizer.scrollToIndex(index, { align: 'center' })
+      setHighlight({ id: message.replyToId, phase: 'highlight' })
+      setActiveId(message.replyToId)
+    },
     openOrigin,
     forward,
     openMenu: (message, anchor, align) => {

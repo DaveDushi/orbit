@@ -44,6 +44,7 @@ import { ComposerInput } from './ComposerInput'
 import { ComposerReferencePreview } from './ComposerReferencePreview'
 import { completeCodeFence, inOpenCodeBlock } from './composerSegments'
 import { ComposerUploads } from './ComposerUploads'
+import { ImageEditDialog } from './ImageEditDialog'
 import { EmojiSuggestions } from './EmojiSuggestions'
 import { MicButton, VoiceStatus } from './MicButton'
 import { useFieldVoice, voicePlaceholder } from './useVoiceInput'
@@ -98,7 +99,10 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
   const touchOnly = useTouchOnly()
   const { send } = useSendMessage()
   const sendTyping = useSendTyping()
-  const { uploads, add, remove, retry, clear } = useUploads(conversation.id)
+  const { uploads, add, remove, retry, replace, clear } = useUploads(conversation.id)
+  // The upload whose image is open in the editor.
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editing = uploads.find((upload) => upload.id === editingId)
   const conversationId = conversation.id
   const title = conversationTitle(conversation, people, currentUserId)
   const inThread = threadRootId !== null
@@ -402,7 +406,8 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
             }}
           />
           </div>
-          <ComposerUploads uploads={uploads} onRemove={remove} onRetry={retry} />
+          <ComposerUploads uploads={uploads} onRemove={remove} onRetry={retry} onEdit={setEditingId} />
+          {editing ? <ImageEditDialog file={editing.file} onSave={(file) => replace(editing.id, file)} onClose={() => setEditingId(null)} /> : null}
           <div hidden={recording} className="flex shrink-0 items-center gap-1 p-1.5">
             <input
               ref={filePicker}

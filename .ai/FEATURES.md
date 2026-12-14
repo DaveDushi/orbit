@@ -887,9 +887,19 @@ turns its routes, navigation and shortcuts off.
   the newest messages in IndexedDB (shown at once, then confirmed by the server), images of messages in
   the service worker's cache (`public/sw.js`). Account settings > Storage shows it, limits the images
   and clears it; sign-out clears it.
-- Messages: an inline reply quotes a message of the same conversation (`reply_to_id`); a forward is a
-  copy of the text and files in another conversation (`POST …/messages/{id}/forward`) and cannot be
-  edited. Emoticons (`:D`) become emoji, a typed task ID (`GEN-1`) of a real project shows as a chip
+- Messages: an inline reply quotes a message of the same conversation (`reply_to_id`). A click (tap on the
+  iPhone) on the quote shows the quoted message: a loaded one scrolls into view and is marked for a moment, an
+  older one loads around it (`?m=`, iPhone `?message=`), a thread reply that is also in the channel opens its
+  thread at the quoted reply; a deleted original shows "Original message was deleted" and does nothing. A forward
+  is a copy of the text and files in another conversation (`POST …/messages/{id}/forward`) and cannot be
+  edited.
+- Image editor: an image picked or pasted into the composer has Edit (web: the pencil beside × on the preview;
+  iPhone: a tap on the file's picture) before it is sent: crop, rotate, freehand drawing, arrows, rectangles and
+  text (6 colours, 3 sizes), blur boxes (pixelated), undo/redo (Ctrl/⌘ Z). Save uploads the edit in place of the
+  original (PNG stays PNG, the rest becomes JPEG); Cancel keeps the original. One editor for both: own canvas code
+  in `@orbit/editor/imageEdit` (model, painting) and `@orbit/editor/ImageEditor` (screen; inline styles), loaded on
+  the first Edit on the web and run in an Expo DOM component (`ImageEditor.dom.tsx`) on the iPhone, so no new
+  native module. Emoticons (`:D`) become emoji, a typed task ID (`GEN-1`) of a real project shows as a chip
   and a card, a message of only emoji (1 to 30) shows them large, and `<https://…>` is a link with no
   card. A backslash keeps `\:D`, `\:name:` and `\GEN-1` as text.
 - Incoming webhooks (`docs/chat-webhooks.md`): a tool posts JSON to a secret URL

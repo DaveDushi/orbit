@@ -159,6 +159,15 @@ const GROUP_SPAN = 10 * 60_000
 export const isOwnMessage = (message: Pick<MessageRecord, 'author_id' | 'bot'>, userId: string) => !message.bot && message.author_id === userId
 
 /** The name a message shows: an integration's name (`bot`, or `bot_name` of a quote or reply preview), else its author's. */
+/**
+ * Where a tap on a reply's quote goes (the web's `openQuoted`): the quoted message in the list it is shown in, or, for
+ * a thread reply also shown in the conversation, its thread at the quoted message. `null` when it quotes nothing.
+ */
+export function quoteJump(message: Pick<MessageRecord, 'reply_to_id' | 'thread_root_id'>, inThread: boolean): { threadRootId: string | null; messageId: string } | null {
+  if (!message.reply_to_id) return null
+  return { threadRootId: inThread ? null : message.thread_root_id, messageId: message.reply_to_id }
+}
+
 export const authorName = (message: { author_id: string; bot?: { name: string } | null; bot_name?: string | null }, nameOf: (userId: string) => string) =>
   message.bot?.name ?? message.bot_name ?? nameOf(message.author_id)
 

@@ -103,6 +103,12 @@ export function useUploads(conversationId: string) {
       controllers.current.get(id)?.abort()
       setUploads((current) => current.filter((item) => item.id !== id))
     },
+    /** An edited image takes the place of its original: the original's upload stops (or is dropped), the edit uploads. */
+    replace(id: string, file: File) {
+      controllers.current.get(id)?.abort()
+      setUploads((current) => current.map((item) => (item.id === id ? { id, file, progress: 0, status: 'uploading' } : item)))
+      start(id, file)
+    },
     retry(id: string) {
       const item = uploads.find((candidate) => candidate.id === id)
       if (!item) return
