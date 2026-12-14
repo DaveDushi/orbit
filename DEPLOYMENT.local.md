@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: da7c52e, Merge branch 'desktop-browser': the browser inside Orbit's content area (desktop 0.1.22) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T172418Z-2364275`, log `/root/ops/deploy/runs/20261214T172418Z-da7c52e/deploy.log`. `main` 7aac449 → da7c52e (19 files; areas: desktop docs web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:da7c52e` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 47 ms (expected 0), schema now 20261214162718|187
+Switch: snapshot `01a27599-4047-7562-b5be-fd443017c8ed` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-da7c52e.sqlite`; schema 20261214162718|187 → 20261214162718|187; sidecar code unchanged; down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214162718|187, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 86s; 3 image+smoke+sidecar dir 248s; 2+3 wall time (parallel) 248s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 21s; 7 smoke 5s; total 275s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 7aac449
+# = stop orbit-agent orbit; install the 7aac449 binary and its proxy copy; start; vm-health.conf.before-da7c52e back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-7aac449 /usr/local/bin/orbit
+# Only for a data problem (work after 17:28 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-da7c52e.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: 7aac449, Merge branch 'desktop-browser': agent browser round 4, unattended read-only routines (desktop 0.1.21) (1 migration(s): 20261214162718_agent_routine_browser_grants)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T165017Z-2339933`, log `/root/ops/deploy/runs/20261214T165017Z-7aac449/deploy.log`. `main` 2b9977e → 7aac449 (20 files; areas: desktop docs migrations migrations-postgres ops packages server web).
