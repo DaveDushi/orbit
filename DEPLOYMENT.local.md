@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 14, 2026 fast deploy: f669c84, Merge branch 'desktop-browser': toast hover fix, desktop 0.1.17 (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261214T142659Z-2216542`, log `/root/ops/deploy/runs/20261214T142659Z-f669c84/deploy.log`. `main` c166dcd → f669c84 (15 files; areas: desktop docs web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:f669c84` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 46 ms (expected 0), schema now 20261214113531|185
+Switch: snapshot `01a274f6-e6a3-793c-a226-5a316e2fa1d0` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-f669c84.sqlite`; schema 20261214113531|185 → 20261214113531|185; sidecar code unchanged; down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214113531|185, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 83s; 3 image+smoke+sidecar dir 247s; 2+3 wall time (parallel) 247s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 21s; 7 smoke 6s; total 275s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback c166dcd
+# = stop orbit-agent orbit; install the c166dcd binary and its proxy copy; start; vm-health.conf.before-f669c84 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-c166dcd /usr/local/bin/orbit
+# Only for a data problem (work after 14:31 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-f669c84.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: c166dcd, Merge branch 'desktop-browser': desktop 0.1.15 (saved passwords with agent protections, compact browser preview, hideable panel, no more chromewebdata) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T123916Z-2180143`, log `/root/ops/deploy/runs/20261214T123916Z-c166dcd/deploy.log`. `main` 7e54da0 → c166dcd (24 files; areas: agent desktop docs mobile packages web).
