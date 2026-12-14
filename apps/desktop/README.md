@@ -107,6 +107,13 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   handed to the Orbit page (`__orbitDesktop.signIn` → `POST /api/v1/apps/sign-in` with the page's session → `signedIn`
   with the app's callback), because the panel's profile has no Orbit session; when that fails, the tab goes to
   Orbit's own sign-in once.
+- **Passwords and the hidden panel** (0.1.15, `docs/agent-browser.md`): "Save passwords in Orbit browser" (tray and
+  account menu, Windows, on by default; `passwords_off` in `settings.json`) sets WebView2's password autosave and
+  autofill for the panel's tabs (`panel::password_saving`); the agent's tab only under Take control. "Clear saved
+  passwords" clears them from the panel's profile (`ClearBrowsingData`). Before each picture `assets/agent.js` masks
+  password and payment fields (`mask`/`unmask`). The panel hides without stopping an agent (✕, Esc, Ctrl+Shift+B,
+  the chat chip's Hide browser: `Panel::user_hidden`); the bridge shows a pulsing "still working" note meanwhile
+  (state `panelOpen`, `agentWorking`). An error page reports the address that failed (`agent::load_failed`).
 - **Voice input** (the mic in the chat composer). Windows: WebView2's `webkitSpeechRecognition` does not work in the
   app. Up to 0.1.4 it failed with `network` (runtime 153+ sends speech to a service that answers 403,
   [WebView2Feedback#5724](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5724); 0.1.5 turned that off with

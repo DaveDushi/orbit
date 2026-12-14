@@ -138,6 +138,14 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
                     Let Orbit agents use this browser
                   </DropdownMenuCheckboxItem>
                 )}
+                {desktop.savePasswords === undefined ? null : (
+                  <>
+                    <DropdownMenuCheckboxItem checked={desktop.savePasswords} onCheckedChange={(on) => desktopAction('savePasswords', on)}>
+                      Save passwords in Orbit browser
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuItem onClick={() => desktopAction('clearPasswords')}>Clear saved passwords</DropdownMenuItem>
+                  </>
+                )}
                 <DropdownMenuItem onClick={() => desktopAction('server')}>Change server…</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => desktopAction('diagnostics')}>Open diagnostics log</DropdownMenuItem>
                 <DropdownMenuSeparator />

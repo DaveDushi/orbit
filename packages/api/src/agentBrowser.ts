@@ -50,13 +50,25 @@ export function frameIsFor(frame: BrowserFrame, conversationId: string, threadRo
   return frame.conversation_id === conversationId && (frame.root_message_id || null) === (threadRootId || null)
 }
 
-/** The site of an address, as the preview shows it: `example.com` (no "www."). */
+/** The site of an address, as the preview shows it: `example.com` (no "www."); '' for anything but a web address. */
 export function browserSite(url: string): string {
   try {
-    return new URL(url).hostname.replace(/^www\./, '')
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.hostname.replace(/^www\./, '') : ''
   } catch {
-    return url
+    return ''
   }
+}
+
+/**
+ * What the preview shows of a frame: the site, a title, and whether the page did not load. A page that did not load
+ * is WebView2's own error page at `chrome-error://chromewebdata/` (desktop apps before 0.1.15 sent that address):
+ * never "chromewebdata", but "Page could not load".
+ */
+export function frameView(frame: BrowserFrame): { site: string; title: string; failedLoad: boolean } {
+  const site = browserSite(frame.url)
+  const failedLoad = frame.url !== '' && site === '' || frame.title === 'Page could not load'
+  return { site, title: failedLoad ? 'Page could not load' : frame.title.trim() || site || 'Browser', failedLoad }
 }
 
 /** Whether a run used the browser: one of its steps is a browser tool. */

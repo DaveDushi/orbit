@@ -16,7 +16,7 @@
     const rect = el.getBoundingClientRect()
     if (rect.width < 1 || rect.height < 1) return false
     const style = getComputedStyle(el)
-    return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) !== 0
+    return style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0'
   }
   const role = (el) => {
     const explicit = el.getAttribute('role')
@@ -89,6 +89,24 @@
   const missing = () => answer({ error: 'That ref is not on the page any more: take a new snapshot.' })
 
   if (op === 'info') return answer({})
+  // Before a picture: password and payment fields show discs only, also a pre-filled one or one shown as text; after
+  // it, they look as before. (Their values never go into a snapshot either.)
+  const MASKED = Symbol.for('orbit.agent.masked')
+  if (op === 'mask') {
+    const masked = []
+    for (const el of document.querySelectorAll('input, textarea')) {
+      if (!secret(el)) continue
+      masked.push([el, el.style.getPropertyValue('-webkit-text-security'), el.style.getPropertyPriority('-webkit-text-security')])
+      el.style.setProperty('-webkit-text-security', 'disc', 'important')
+    }
+    window[MASKED] = masked
+    return answer({ masked: masked.length })
+  }
+  if (op === 'unmask') {
+    for (const [el, value, priority] of window[MASKED] || []) el.style.setProperty('-webkit-text-security', value, priority)
+    window[MASKED] = []
+    return answer({})
+  }
   if (op === 'snapshot') {
     const map = new Map()
     const lines = []

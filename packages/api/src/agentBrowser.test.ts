@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { browserFrameOf, browserSite, frameIsFor, usedBrowser } from './agentBrowser'
+import { browserFrameOf, browserSite, frameIsFor, frameView, usedBrowser } from './agentBrowser'
 
 describe('agent browser frames', () => {
   test('only frames and ends are for the apps; commands are for the desktop app', () => {
@@ -22,8 +22,23 @@ describe('agent browser frames', () => {
 
   test('sites and browser steps', () => {
     expect(browserSite('https://www.example.com/a?b')).toBe('example.com')
-    expect(browserSite('not a url')).toBe('not a url')
+    expect(browserSite('not a url')).toBe('')
+    expect(browserSite('chrome-error://chromewebdata/')).toBe('')
     expect(usedBrowser([{ tool: 'search_tasks' }, { tool: 'browser_click' }])).toBe(true)
     expect(usedBrowser([{ tool: 'search_tasks' }])).toBe(false)
   })
 })
+
+describe('what the preview shows', () => {
+  const frame = (more: Record<string, unknown>) => browserFrameOf({ type: 'frame', conversation_id: 'c1', ...more })!
+  test("WebView2's error page is a page that could not load, never chromewebdata", () => {
+    expect(frameView(frame({ url: 'chrome-error://chromewebdata/', title: 'etm.easytomanage.com' }))).toEqual({ site: '', title: 'Page could not load', failedLoad: true })
+    expect(frameView(frame({ url: 'https://etm.easytomanage.com/', title: 'Page could not load' }))).toEqual({ site: 'etm.easytomanage.com', title: 'Page could not load', failedLoad: true })
+  })
+  test('a loaded page shows its title, else its site', () => {
+    expect(frameView(frame({ url: 'https://www.example.com/a', title: ' Example ' }))).toEqual({ site: 'example.com', title: 'Example', failedLoad: false })
+    expect(frameView(frame({ url: 'https://example.com/', title: '' })).title).toBe('example.com')
+    expect(frameView(frame({ url: '', title: '' })).title).toBe('Browser')
+  })
+})
+

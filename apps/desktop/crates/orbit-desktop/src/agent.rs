@@ -236,6 +236,13 @@ impl Guard {
     }
 }
 
+/// A page that did not load: WebView2 shows its own error page at `chrome-error://chromewebdata/` (and WebKit at
+/// `about:` or empty), and the agent and the preview must see the address that failed, not "chromewebdata".
+pub fn load_failed(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    !(lower.starts_with("https://") || lower.starts_with("http://"))
+}
+
 /// The page's script for one step: `op` and its arguments (`assets/agent.js`). A page that throws still answers (WebView2
 /// does not call back after an exception).
 pub fn script(op: &str, args: &Value) -> String {
@@ -385,6 +392,15 @@ mod tests {
         assert!(!guard.allows("https://orbit.test/"), "never Orbit itself");
         guard.active = false;
         assert!(guard.allows("https://evil.test/login"), "the person has control");
+    }
+
+    #[test]
+    fn an_error_page_is_a_page_that_could_not_load() {
+        assert!(load_failed("chrome-error://chromewebdata/"));
+        assert!(load_failed("about:blank"));
+        assert!(load_failed(""));
+        assert!(!load_failed("https://etm.example.com/"));
+        assert!(!load_failed("HTTP://localhost:3000/"));
     }
 
     #[test]

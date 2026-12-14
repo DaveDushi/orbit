@@ -61,6 +61,8 @@ enum Phase {
     Settling,
     /// The address and size of the page, for the picture.
     Info,
+    /// Password and payment fields show discs only, for the picture.
+    Masking,
     Picture,
 }
 
@@ -78,6 +80,9 @@ struct Job {
     size: (f64, f64),
     /// The step's picture is the screenshot for the model.
     screenshot: bool,
+    /// Windows clicks and types through the DevTools protocol (trusted input), while the panel shows the tab; with the
+    /// panel hidden the page script does it (a hidden page paints no frames, and input that needs one would stall).
+    trusted: bool,
 }
 
 pub struct Runner {
@@ -90,6 +95,10 @@ pub struct Runner {
     shown: Option<(String, String, String)>,
     pub guard: Rc<RefCell<Guard>>,
     sink: Sink,
+    /// The address the agent last opened: an error page has none of its own.
+    last_url: String,
+    /// When the last step ended: between steps the agent still works (its model thinks).
+    last_step: Option<Instant>,
 }
 
 /// What a runner step needs of the app.
@@ -102,10 +111,16 @@ pub struct Env<'a> {
     pub enabled: bool,
 }
 
+/// The agent's tab saves passwords only while the person has control ("Save passwords" on): never while the agent
+/// drives it.
+fn agent_saves_passwords(env: &Env, taken: bool) {
+    env.panel.set_agent_password_saving(taken);
+}
+
 impl Runner {
     pub fn new(sink: Sink, orbit_host: &str) -> Runner {
         let guard = Rc::new(RefCell::new(Guard { orbit: orbit_host.to_owned(), ..Guard::default() }));
-        Runner { queue: VecDeque::new(), job: None, consent: Consent::default(), taken: false, next: 0, shown: None, guard, sink }
+        Runner { queue: VecDeque::new(), job: None, consent: Consent::default(), taken: false, next: 0, shown: None, guard, sink, last_url: String::new(), last_step: None }
     }
 
     /// A command from the Orbit page.
@@ -130,7 +145,7 @@ impl Runner {
                 continue;
             }
             self.next += 1;
-            let job = Job { id: self.next, command, phase: Phase::Asking, question: None, since: Instant::now(), result: Map::new(), point: None, size: (0.0, 0.0), screenshot: false };
+            let job = Job { id: self.next, command, phase: Phase::Asking, question: None, since: Instant::now(), result: Map::new(), point: None, size: (0.0, 0.0), screenshot: false, trusted: false };
             self.job = Some(job);
             self.consent_step(env);
         }
@@ -167,8 +182,9 @@ impl Runner {
         job.phase = Phase::Asking;
         job.question = Some(question);
         job.since = Instant::now();
-        // the question is in the panel's agent bar
+        // the question is in the panel's agent bar: the panel shows, also when the person hid it
         env.panel.open = true;
+        env.panel.user_hidden = false;
         crate::shell::show_window(env.window);
         tick_later(&self.sink, job.id, Duration::from_secs(1));
         self.bar(env);
@@ -177,8 +193,14 @@ impl Runner {
     /// A button of the agent bar.
     pub fn answer(&mut self, answer: &str, env: &mut Env) {
         match answer {
-            "take" => self.taken = true,
-            "give" => self.taken = false,
+            "take" => {
+                self.taken = true;
+                agent_saves_passwords(env, true);
+            }
+            "give" => {
+                self.taken = false;
+                agent_saves_passwords(env, false);
+            }
             "stop" => return self.stop(env),
             _ => {
                 let Some(job) = &mut self.job else { return };
@@ -235,7 +257,7 @@ impl Runner {
         job.phase = Phase::Acting;
         job.since = Instant::now();
         // the bar shows the run while its steps run (not for a refused command)
-        self.shown = Some((job.command.run.clone(), job.command.agent.clone(), job.command.label.clone()));
+        let shown = Some((job.command.run.clone(), job.command.agent.clone(), job.command.label.clone()));
         {
             let mut guard = self.guard.borrow_mut();
             guard.active = true;
@@ -245,23 +267,29 @@ impl Runner {
         }
         let id = job.id;
         let tool = job.command.tool.clone();
+        job.trusted = cfg!(windows) && !env.panel.user_hidden;
+        let trusted = job.trusted;
         if let Tool::Open(url) | Tool::Navigate(url) = &tool {
+            self.shown = shown;
+            self.last_url = url.clone();
             env.panel.open_agent(env.window, url, self.guard.clone());
+            agent_saves_passwords(env, false);
             return self.settle(env);
         }
         env.panel.front_agent();
         let Some(view) = env.panel.agent_view() else {
             return self.finish(env, agent::refused("Open a page first with browser_open."));
         };
+        self.shown = shown;
         let page = |op: &str, args: Value| self.page(view, id, op, args);
         match tool {
             Tool::Snapshot => page("snapshot", json!({})),
             Tool::Extract => page("extract", json!({})),
             Tool::Scroll { up } => page("scroll", json!({ "direction": if up { "up" } else { "down" } })),
             Tool::Screenshot => page("info", json!({})),
-            Tool::Click(target) => page(if cfg!(windows) { "locate" } else { "click" }, json!({ "ref": target })),
+            Tool::Click(target) => page(if trusted { "locate" } else { "click" }, json!({ "ref": target })),
             Tool::Type { target, text, submit } => {
-                if cfg!(windows) {
+                if trusted {
                     page("focus", json!({ "ref": target }))
                 } else {
                     page("type", json!({ "ref": target, "text": text, "submit": submit }))
@@ -322,9 +350,19 @@ impl Runner {
         if let (Some(x), Some(y)) = (answer["x"].as_f64(), answer["y"].as_f64()) {
             job.point = Some((x, y));
         }
+        // WebView2's own error page: the address that failed and a plain title, never "chromewebdata".
+        if answer["url"].as_str().is_some_and(agent::load_failed) {
+            let tab = env.panel.agent_url().filter(|u| !agent::load_failed(u)).unwrap_or_else(|| self.last_url.clone());
+            job.result.insert("url".into(), Value::String(tab));
+            job.result.insert("title".into(), Value::String("Page could not load".into()));
+            if job.result.contains_key("text") {
+                job.result.insert("text".into(), Value::String("The page could not load: the site was not found, or it did not answer.".into()));
+            }
+        }
         match job.phase {
             Phase::Acting => {}
             Phase::Info => return self.picture(env),
+            Phase::Masking => return self.capture_now(env),
             _ => return,
         }
         // The step's own work, after the page script found the element.
@@ -336,7 +374,7 @@ impl Runner {
             return self.finish(env, agent::refused(&format!("That is a {kind} field: agents never type there. Ask the driver to type it (Take control in the Orbit browser), then continue.")));
         }
         #[cfg(windows)]
-        if let Some(view) = env.panel.agent_view() {
+        if let (true, Some(view)) = (job.trusted, env.panel.agent_view()) {
             match &tool {
                 Tool::Click(_) => {
                     if let Some((x, y)) = job.point {
@@ -401,13 +439,32 @@ impl Runner {
                     None => self.finish(env, agent::failed("The agent's tab is closed.")),
                 }
             }
-            Phase::Acting | Phase::Info | Phase::Picture if waited >= PAGE_DEADLINE => self.finish(env, agent::failed("The page did not answer in time.")),
-            Phase::Asking | Phase::Acting | Phase::Info | Phase::Picture => tick_later(&self.sink, job.id, Duration::from_secs(1)),
+            Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture if waited >= PAGE_DEADLINE => self.finish(env, agent::failed("The page did not answer in time.")),
+            Phase::Asking | Phase::Acting | Phase::Info | Phase::Masking | Phase::Picture => tick_later(&self.sink, job.id, Duration::from_secs(1)),
         }
     }
 
-    /// Takes the picture of the agent's tab.
+    /// Takes the picture of the agent's tab: password and payment fields masked first. With the panel hidden there is
+    /// no picture (a hidden page paints none): a step goes on without one, a screenshot says so.
     fn picture(&mut self, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        if env.panel.user_hidden {
+            if job.screenshot {
+                return self.finish(env, agent::refused("The driver hid the Orbit browser, so there is no picture now: use browser_snapshot or browser_extract, or ask the driver to show the browser (Ctrl+Shift+B)."));
+            }
+            job.phase = Phase::Picture;
+            return self.shot(None, env);
+        }
+        job.phase = Phase::Masking;
+        job.since = Instant::now();
+        let id = job.id;
+        match env.panel.agent_view() {
+            Some(view) => self.page(view, id, "mask", json!({})),
+            None => self.finish(env, agent::failed("The agent's tab is closed.")),
+        }
+    }
+
+    fn capture_now(&mut self, env: &mut Env) {
         let Some(job) = &mut self.job else { return };
         job.phase = Phase::Picture;
         job.since = Instant::now();
@@ -423,6 +480,10 @@ impl Runner {
         let Some(job) = &mut self.job else { return };
         if job.phase != Phase::Picture {
             return;
+        }
+        // the fields look as before again
+        if let Some(view) = env.panel.agent_view() {
+            let _ = view.evaluate_script(&agent::script("unmask", &json!({})));
         }
         if let Some(jpeg) = jpeg {
             if job.screenshot {
@@ -444,6 +505,7 @@ impl Runner {
     /// Sends the step's result to the Orbit page and starts the next command.
     fn finish(&mut self, env: &mut Env, mut result: Value) {
         let Some(job) = self.job.take() else { return };
+        self.last_step = Some(Instant::now());
         // An "Always allow" counts also when the step then failed.
         if let (Some(site), Some(object)) = (job.result.get("always_allow"), result.as_object_mut()) {
             object.insert("always_allow".into(), site.clone());
@@ -468,6 +530,12 @@ impl Runner {
             (None, None) => None,
         };
         env.panel.set_agent_bar(bar);
+    }
+
+    /// The agent working in the browser, for the Orbit page's "still working" note while the panel is hidden.
+    pub fn working(&self) -> Option<&str> {
+        let recent = self.last_step.is_some_and(|at| at.elapsed() < Duration::from_secs(45));
+        self.shown.as_ref().map(|(_, agent, _)| agent.as_str()).filter(|_| self.job.is_some() || !self.queue.is_empty() || recent)
     }
 
     /// The agent's tab was closed by the person: the run's commands open a new one.

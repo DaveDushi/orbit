@@ -53,6 +53,11 @@ pub enum Action {
     Links(bool),
     /// "Let Orbit agents use this browser" (0.1.13).
     AgentBrowser(bool),
+    /// "Save passwords" in the Orbit browser, and "Clear saved passwords" (0.1.15, Windows).
+    SavePasswords(bool),
+    ClearPasswords,
+    /// Hide or show the browser panel without stopping an agent (0.1.15; also Ctrl+Shift+B).
+    TogglePanel,
     /// Install the update (Windows) or open its download.
     Update,
     /// Check for an update now, and say so when there is none.
@@ -166,6 +171,9 @@ pub fn parse(text: &str) -> Option<Message> {
             "autostart" => Action::Autostart(on),
             "links" => Action::Links(on),
             "agentBrowser" => Action::AgentBrowser(on),
+            "savePasswords" => Action::SavePasswords(on),
+            "clearPasswords" => Action::ClearPasswords,
+            "togglePanel" => Action::TogglePanel,
             "update" => Action::Update,
             "check" => Action::Check,
             "server" => Action::ChangeServer,
@@ -301,6 +309,8 @@ mod tests {
             parse(r#"{"kind":"signedIn","tab":3,"location":"","url":"https://o.test/oauth/authorize?x"}"#),
             Some(Message::SignedIn { tab: 3, location: None, url: "https://o.test/oauth/authorize?x".into() })
         );
+        assert_eq!(parse(r#"{"kind":"action","name":"savePasswords","on":false}"#), Some(Message::Action(Action::SavePasswords(false))));
+        assert_eq!(parse(r#"{"kind":"action","name":"togglePanel"}"#), Some(Message::Action(Action::TogglePanel)));
         assert_eq!(parse(r#"{"kind":"action","name":"update"}"#), Some(Message::Action(Action::Update)));
         assert_eq!(parse(r#"{"kind":"action","name":"home"}"#), Some(Message::Action(Action::Home)));
         assert_eq!(parse(r#"{"kind":"action","name":"format-disk"}"#), None);
