@@ -79,6 +79,8 @@ type connectionView struct {
 	ConnectedAt    *int64  `json:"connected_at"`
 	GrantExpiresAt *int64  `json:"grant_expires_at"`
 	NeedsReconnect bool    `json:"needs_reconnect"`
+	// InvalidReason is why the last refresh was refused: the server's OAuth error, never a token.
+	InvalidReason *string `json:"invalid_reason"`
 }
 
 // Integration is one row of agent_integrations (the sealed tokens of a sign-in are never loaded).
@@ -107,7 +109,7 @@ const integrationColumns = "id, slug, name, kind, url, auth_header, sealed_secre
 	"oauth_sealed_client, test_path, graphql_read_path, graphql_reads_enabled, allowed_roles, enabled_tools, " +
 	"allowed_methods, tools, tools_checked_at, created_at, updated_at, " +
 	"CASE WHEN oauth_sealed_connection IS NOT NULL THEN 1 ELSE 0 END AS oauth_connected, " +
-	"oauth_account, oauth_connected_at, oauth_grant_expires_at, oauth_invalid_at"
+	"oauth_account, oauth_connected_at, oauth_grant_expires_at, oauth_invalid_at, oauth_invalid_reason"
 
 func stringList(text string) []string {
 	var list []string
@@ -122,13 +124,14 @@ func scanIntegration(row interface{ Scan(...any) error }) (*Integration, error) 
 		i                                        Integration
 		authHeader, tokenURL, testPath, gqlPath  sql.NullString
 		roles, enabled, methods                  string
-		tools, account                           sql.NullString
+		tools, account, invalidReason            sql.NullString
 		checked, connectedAt, grantAt, invalidAt sql.NullInt64
 		gqlEnabled, connected                    db.Flag
 	)
 	if err := row.Scan(&i.ID, &i.Slug, &i.Name, &i.Kind, &i.URL, &authHeader, &i.sealedSecret, &tokenURL,
 		&i.oauthSealedClient, &testPath, &gqlPath, &gqlEnabled, &roles, &enabled, &methods, &tools, &checked,
-		&i.createdAt, &i.UpdatedAt, &connected, &account, &connectedAt, &grantAt, &invalidAt); err != nil {
+		&i.createdAt, &i.UpdatedAt, &connected, &account, &connectedAt, &grantAt, &invalidAt,
+		&invalidReason); err != nil {
 		return nil, err
 	}
 	i.authHeader, i.oauthTokenURL, i.testPath, i.graphqlReadPath = nullString(authHeader), nullString(tokenURL),
@@ -148,6 +151,9 @@ func scanIntegration(row interface{ Scan(...any) error }) (*Integration, error) 
 	if connected {
 		i.connection = &connectionView{Account: nullString(account), ConnectedAt: nullInt(connectedAt),
 			GrantExpiresAt: nullInt(grantAt), NeedsReconnect: invalidAt.Valid}
+		if invalidAt.Valid {
+			i.connection.InvalidReason = nullString(invalidReason)
+		}
 	}
 	return &i, nil
 }
@@ -813,7 +819,8 @@ func (s *Service) applyInput(current *Integration, input *integrationInput) (*In
 }
 
 const dropConnectionSQL = "UPDATE agent_integrations SET oauth_sealed_connection = NULL, oauth_account = NULL, " +
-	"oauth_connected_at = NULL, oauth_grant_expires_at = NULL, oauth_invalid_at = NULL, oauth_expiry_notice_at = NULL " +
+	"oauth_connected_at = NULL, oauth_grant_expires_at = NULL, oauth_invalid_at = NULL, oauth_expiry_notice_at = NULL, " +
+	"oauth_invalid_reason = NULL, oauth_refresh_until = NULL " +
 	"WHERE id = $1"
 
 func (s *Service) saveIntegration(ctx context.Context, workspaceID, user id.ID, i *Integration, create bool) (bool, error) {

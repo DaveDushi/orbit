@@ -66,6 +66,8 @@ export interface AgentIntegrationConnection {
   grant_expires_at: number | null
   /** A token refresh was refused: only Reconnect helps. */
   needs_reconnect: boolean
+  /** Why the refresh was refused: the service's OAuth error, never a token. */
+  invalid_reason?: string | null
 }
 
 export type AgentIntegrationConnectStart = { ok: true; authorize_url: string } | { ok: false; detail: string }

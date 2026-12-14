@@ -16,11 +16,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/coollabsio/orbit/server/internal/httpx"
@@ -86,7 +88,16 @@ const (
 	renewBeforeMs = 60 * 1_000
 	// maxLifetimeSeconds: longer lifetimes are not believed (ten years).
 	maxLifetimeSeconds = 10 * 366 * 24 * 60 * 60
+	// refreshLeaseMs: how long one server may renew a connection before another one may (oauth_refresh_until),
+	// and how long the others wait for its token.
+	refreshLeaseMs = 30 * 1_000
 )
+
+// refreshPauses are the waits before a refresh that failed on the way is tried again (tests make them short).
+var refreshPauses = []time.Duration{time.Second, 3 * time.Second}
+
+// refreshWaitPoll is how often a server that waits for another server's refresh reads the connection again.
+var refreshWaitPoll = 250 * time.Millisecond
 
 // discovery is the authorization server of one MCP server, from its metadata.
 type discovery struct {
@@ -776,6 +787,7 @@ func (s *Service) saveConnection(ctx context.Context, started *startedConnect, c
 	now := int64(timestamp.Now())
 	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_sealed_connection = $1, "+
 		"oauth_account = $2, oauth_connected_at = $3, oauth_grant_expires_at = $4, oauth_invalid_at = NULL, "+
+		"oauth_invalid_reason = NULL, oauth_refresh_until = NULL, "+
 		"oauth_expiry_notice_at = NULL, sealed_secret = NULL, auth_header = NULL, "+
 		"updated_at = CASE WHEN updated_at >= $3 THEN updated_at + 1 ELSE $3 END "+
 		"WHERE id = $5 AND url = $6 AND kind = 'mcp'", sealed, tokens.account, now, tokens.grantExpiresAt(),
@@ -817,7 +829,8 @@ func (s *Service) openedConnection(sealed []byte) (*connection, error) {
 }
 
 // connectionAccess is the access token of an integration's connection: the saved one while it is fresh and not
-// failed (a token the server refused), else a renewed one.
+// failed (a token the server refused), else a renewed one. One server at a time renews a connection (a rotating
+// refresh token works only once): the others wait for its token.
 func (s *Service) connectionAccess(ctx context.Context, integrationID string, failed *string) (string, error) {
 	if s.appKey == nil {
 		return "", refusedOut("The server has no ORBIT_APP_KEY to open the credential.")
@@ -852,18 +865,59 @@ func (s *Service) connectionAccess(ctx context.Context, integrationID string, fa
 	if err != nil || ok {
 		return token, err
 	}
-	return s.refreshConnection(ctx, integrationID, sealed)
+	deadline := time.Now().Add(refreshLeaseMs * time.Millisecond)
+	for {
+		claimed, err := s.claimRefresh(ctx, integrationID, sealed)
+		if err != nil {
+			return "", connectionUnavailable(err)
+		}
+		if claimed {
+			return s.refreshConnection(ctx, integrationID, sealed)
+		}
+		if time.Now().After(deadline) {
+			return "", refusedOut("Another server is renewing the sign-in. Try again in a moment.")
+		}
+		select {
+		case <-ctx.Done():
+			return "", connectionUnavailable(ctx.Err())
+		case <-time.After(refreshWaitPoll):
+		}
+		if sealed, token, ok, err = check(); err != nil || ok {
+			return token, err
+		}
+	}
 }
 
-// refreshConnection renews the access token with the refresh token and saves it over sealed only. A refusal by the
-// server marks the connection "needs reconnect", unless another server saved a new one.
+// claimRefresh takes the refresh lease of the sealed connection; false while another server holds it, or when the
+// connection changed or was marked.
+func (s *Service) claimRefresh(ctx context.Context, integrationID string, sealed []byte) (bool, error) {
+	now := int64(timestamp.Now())
+	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_refresh_until = $1 "+
+		"WHERE id = $2 AND oauth_sealed_connection = $3 AND oauth_invalid_at IS NULL "+
+		"AND (oauth_refresh_until IS NULL OR oauth_refresh_until < $4)", now+refreshLeaseMs, integrationID, sealed, now)
+	if err != nil {
+		return false, err
+	}
+	n, _ := result.RowsAffected()
+	return n == 1, nil
+}
+
+// refreshConnection renews the access token with the refresh token and saves it over sealed only, under the
+// refresh lease. A network error, HTTP 429 or 5xx is tried again after a pause. Only a definite refusal
+// (invalid_grant, invalid_client, unauthorized_client, or 401) marks the connection "needs reconnect", with the
+// server's reason, unless another server saved a new one meanwhile.
 func (s *Service) refreshConnection(ctx context.Context, integrationID string, sealed []byte) (string, error) {
+	defer func() {
+		// Ends the lease when nothing was saved (a save ends it too).
+		_, _ = s.db.Pool().ExecContext(context.WithoutCancel(ctx), "UPDATE agent_integrations SET "+
+			"oauth_refresh_until = NULL WHERE id = $1 AND oauth_sealed_connection = $2", integrationID, sealed)
+	}()
 	conn, err := s.openedConnection(sealed)
 	if err != nil {
 		return "", err
 	}
 	if conn.RefreshToken == nil {
-		return s.markInvalid(ctx, integrationID, sealed)
+		return s.markInvalid(ctx, integrationID, sealed, "the service gave no refresh token, so the sign-in ended with its access token")
 	}
 	tokenURL, err := parseURL(conn.TokenEndpoint)
 	if err != nil {
@@ -871,15 +925,38 @@ func (s *Service) refreshConnection(ctx context.Context, integrationID string, s
 	}
 	form, basic := conn.Client.form([][2]string{{"grant_type", "refresh_token"}, {"refresh_token", *conn.RefreshToken},
 		{"resource", conn.Resource}})
-	status, answer, err := s.outbound.TokenRequest(ctx, tokenURL, form, basic)
+	var (
+		status int
+		answer any
+	)
+	for attempt := 0; ; attempt++ {
+		status, answer, err = s.outbound.TokenRequest(ctx, tokenURL, form, basic)
+		if !retryableRefresh(status, err) || attempt == len(refreshPauses) {
+			break
+		}
+		why := oauthReason(status, answer)
+		if err != nil {
+			why = err.Error()
+		}
+		slog.Warn("agent integration token refresh failed, trying again", "integration_id", integrationID,
+			"attempt", attempt+1, "reason", why)
+		select {
+		case <-ctx.Done():
+			return "", connectionUnavailable(ctx.Err())
+		case <-time.After(refreshPauses[attempt]):
+		}
+	}
 	if err != nil {
+		slog.Warn("agent integration token refresh failed", "integration_id", integrationID, "reason", err.Error())
 		return "", err
 	}
-	if status == 400 || status == 401 {
-		return s.markInvalid(ctx, integrationID, sealed)
+	if refusedRefresh(status, answer) {
+		return s.markInvalid(ctx, integrationID, sealed, oauthReason(status, answer))
 	}
 	if status < 200 || status > 299 {
-		return "", tokenOut(tokenFailure(status, answer))
+		slog.Warn("agent integration token refresh failed", "integration_id", integrationID,
+			"reason", oauthReason(status, answer))
+		return "", tokenOut(oauthReason(status, answer))
 	}
 	tokens, err := parseTokens(answer, int64(timestamp.Now()))
 	if err != nil {
@@ -895,19 +972,74 @@ func (s *Service) refreshConnection(ctx context.Context, integrationID string, s
 	if err != nil {
 		return "", refusedOut("The sign-in cannot be sealed.")
 	}
+	// The renewed grant is good, also when a server of an older version marked it meanwhile.
 	if _, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_sealed_connection = $1, "+
-		"oauth_grant_expires_at = COALESCE($2, oauth_grant_expires_at) WHERE id = $3 AND oauth_sealed_connection = $4",
+		"oauth_grant_expires_at = COALESCE($2, oauth_grant_expires_at), oauth_refresh_until = NULL, "+
+		"oauth_invalid_at = NULL, oauth_invalid_reason = NULL WHERE id = $3 AND oauth_sealed_connection = $4",
 		sealedNew, tokens.refreshExpiresAt, integrationID, sealed); err != nil {
 		return "", connectionUnavailable(err)
 	}
 	return renewed.AccessToken, nil
 }
 
-// markInvalid marks the connection "needs reconnect" when it is still sealed. When another server saved a new one
-// meanwhile, its token is used instead.
-func (s *Service) markInvalid(ctx context.Context, integrationID string, sealed []byte) (string, error) {
-	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_invalid_at = $1 "+
-		"WHERE id = $2 AND oauth_sealed_connection = $3 AND oauth_invalid_at IS NULL", timestamp.Now(), integrationID, sealed)
+// retryableRefresh: the refresh failed on the way (network), or the server is busy or broken for now.
+func retryableRefresh(status int, err error) bool {
+	if err != nil {
+		var out *OutboundError
+		return errors.As(err, &out) && (out.kind == outToken || out.kind == outNetwork)
+	}
+	return status == 429 || status >= 500
+}
+
+// refusedRefresh: the server refused the refresh token or the client for good; only a new sign-in helps.
+func refusedRefresh(status int, answer any) bool {
+	object, _ := answer.(map[string]any)
+	code, _ := object["error"].(string)
+	switch {
+	case status != 400 && status != 401:
+		return false
+	case code == "invalid_grant" || code == "invalid_client" || code == "unauthorized_client":
+		return true
+	}
+	return status == 401 && code == ""
+}
+
+// oauthReason is a token error to show and log: its OAuth error code and description (RFC 6749 5.2), and the
+// status. Never the body; the description keeps only letters, digits and plain punctuation, at most 200.
+func oauthReason(status int, answer any) string {
+	object, _ := answer.(map[string]any)
+	code, _ := object["error"].(string)
+	description, _ := object["error_description"].(string)
+	var clean []rune
+	for _, r := range description {
+		if len(clean) == 200 {
+			break
+		}
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune(" .,:;'_-", r):
+			clean = append(clean, r)
+		default:
+			clean = append(clean, ' ')
+		}
+	}
+	shownDescription := strings.Join(strings.Fields(string(clean)), " ")
+	reason := fmt.Sprintf("HTTP %d", status)
+	if oauthErrorCode(code) {
+		reason = code + ", " + reason
+	}
+	if shownDescription != "" {
+		reason = shownDescription + " (" + reason + ")"
+	}
+	return reason
+}
+
+// markInvalid marks the connection "needs reconnect" with the server's reason when it is still sealed. When
+// another server saved a new one meanwhile, its token is used instead.
+func (s *Service) markInvalid(ctx context.Context, integrationID string, sealed []byte, reason string) (string, error) {
+	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_invalid_at = $1, "+
+		"oauth_invalid_reason = $2, oauth_refresh_until = NULL "+
+		"WHERE id = $3 AND oauth_sealed_connection = $4 AND oauth_invalid_at IS NULL", timestamp.Now(), reason,
+		integrationID, sealed)
 	if err != nil {
 		return "", connectionUnavailable(err)
 	}
@@ -921,9 +1053,10 @@ func (s *Service) markInvalid(ctx context.Context, integrationID string, sealed 
 			if err != nil {
 				return "", err
 			}
+			slog.Info("agent integration refresh refused, another server renewed it", "integration_id", integrationID)
 			return conn.AccessToken, nil
 		}
 	}
-	slog.Info("agent integration sign-in needs a reconnect", "integration_id", integrationID)
+	slog.Warn("agent integration sign-in needs a reconnect", "integration_id", integrationID, "reason", reason)
 	return "", &OutboundError{kind: outReconnect}
 }

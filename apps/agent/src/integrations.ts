@@ -149,7 +149,7 @@ export async function askForApproval(
 }
 
 /** Orbit's answer when the service's sign-in is missing or ended (a refresh was tried first). */
-export type SignInRequired = { status: "sign_in_required"; integration_id: string; integration: string; can_sign_in: boolean; detail: string };
+export type SignInRequired = { status: "sign_in_required"; integration_id: string; integration: string; can_sign_in: boolean; detail: string; reason?: string | null };
 
 /** The sign-in card's nonce: the apps show its Sign in button by it (`@orbit/api/agentSignIn`), for the run's input. */
 export function signInNonce(integrationId: string, runId: string | null | undefined): string {
@@ -159,9 +159,11 @@ export function signInNonce(integrationId: string, runId: string | null | undefi
 /** The card's text: it starts with the driver's mention, which the apps and Orbit read as the one who may sign in. */
 export function signInQuestion(driverId: string, answer: SignInRequired): string {
 	const name = answer.integration.replaceAll("*", "\\*");
+	// Why the last sign-in ended (Orbit keeps only letters, digits and plain punctuation of the service's error).
+	const why = answer.reason ? ` The last sign-in ended: ${answer.reason}.` : "";
 	return answer.can_sign_in
-		? `<@${driverId}> To go on, sign in to **${name}**. Use **Sign in** below; I go on by myself after that.`
-		: `<@${driverId}> **${name}** needs a sign-in, and only a workspace owner or admin can connect it (Settings → Agentic → Workspace). Ask one of them, then ask me again.`;
+		? `<@${driverId}> To go on, sign in to **${name}**.${why} Use **Sign in** below; I go on by myself after that.`
+		: `<@${driverId}> **${name}** needs a sign-in, and only a workspace owner or admin can connect it (Settings → Agentic → Workspace).${why} Ask one of them, then ask me again.`;
 }
 
 /**

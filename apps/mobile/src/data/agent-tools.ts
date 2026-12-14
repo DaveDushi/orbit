@@ -98,7 +98,10 @@ const EXPIRY_WARNING_MS = 14 * 24 * 60 * 60 * 1000
 /** What the list says about an MCP server's sign-in, and whether admins must act soon (the web's `connectionStatus`). */
 export function connectionStatus(connection: AgentIntegrationConnection, now: number): { text: string; warning: boolean } {
   const who = connection.account ? `Connected as ${connection.account}` : 'Connected'
-  if (connection.needs_reconnect) return { text: 'Sign-in stopped working. Reconnect it.', warning: true }
+  if (connection.needs_reconnect) {
+    const why = connection.invalid_reason ? ` The service said: ${connection.invalid_reason}.` : ''
+    return { text: `Sign-in stopped working.${why} Reconnect it.`, warning: true }
+  }
   const end = connection.grant_expires_at
   if (end === null) return { text: who, warning: false }
   const until = fullDate(new Date(end).toISOString())
