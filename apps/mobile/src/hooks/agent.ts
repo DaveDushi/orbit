@@ -29,6 +29,8 @@ import {
   type WorkspaceModelAccessInput,
   chooseAskAgent,
   readAskAgents,
+  readThreadAgentFollowers,
+  stopThreadAgentFollows,
 } from '@orbit/api/agent'
 import { cancelFollowup, createTrigger, deleteTrigger, listTriggers, rotateTrigger, updateTrigger, type NewTrigger, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, readWorkDays, saveTeamPA, saveWorkDays, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
 
@@ -37,6 +39,25 @@ import { keys } from '../data/keys'
 import { useOrbit } from '../orbit-context'
 
 const key = ['agent'] as const
+
+/** The agents that follow a chat thread (the web's `useThreadAgentFollowers`); a new reply reads them again. */
+export function useThreadAgentFollowers(rootId: string, replyCount: number) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({
+    queryKey: ['agent-thread-follows', workspaceId, rootId, replyCount],
+    queryFn: () => readThreadAgentFollowers(client, workspaceId, rootId),
+  })
+}
+
+/** "Stop agent replies in this thread". */
+export function useStopThreadAgents(rootId: string) {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => stopThreadAgentFollows(client, workspaceId, rootId),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['agent-thread-follows', workspaceId, rootId] }),
+  })
+}
 
 /** Polls while a ChatGPT sign-in waits for its code to be entered. `enabled: false` skips it (a guest's Ask Donna). */
 export function useAgentStatus(enabled = true) {

@@ -2,14 +2,15 @@ import { useQueryClient } from '@tanstack/react-query'
 import { applyChatEvents } from '../../../chat-cache'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo } from 'react'
-import { View } from 'react-native'
+import { Alert, Platform, View } from 'react-native'
 
 import { Composer, useComposer } from '../../../components/chat/Composer'
 import { MessageItem } from '../../../components/chat/Message'
 import { type ListRow, MessageList, useMessageSheet } from '../../../components/chat/MessageList'
 import { buildMessageRows, conversationTitle, dmWithUnavailableAgent } from '../../../data/chat'
 import * as chat from '../../../data/chat-api'
-import { useChatWrite, useFollowedThreads, useThread, useThreadFollowsRoot } from '../../../hooks/chat'
+import { useStopThreadAgents, useThreadAgentFollowers } from '../../../hooks/agent'
+import { showError, useChatWrite, useFollowedThreads, useThread, useThreadFollowsRoot } from '../../../hooks/chat'
 import { useOrbit } from '../../../orbit-context'
 import { useConversations, usePeople } from '../../../queries'
 import { useTheme } from '../../../theme'
@@ -56,6 +57,9 @@ function ThreadScreenContent() {
   const canWrite = member && conversation?.archived === false && !dmWithUnavailableAgent(conversation, people, user.id)
   const { sheet, handlers } = useMessageSheet({ inThread: true, composer: canWrite ? composer : null, loaded: replies })
   useThreadFollowsRoot(root)
+  // agents that follow the thread answer replies without a mention; the header can stop them
+  const agentsFollow = (useThreadAgentFollowers(rootId, root?.reply_count ?? 0).data?.length ?? 0) > 0
+  const stopAgents = useStopThreadAgents(rootId)
 
   const state = followed.data?.find((item) => item.root.id === rootId)?.state ?? thread.data?.pages.at(-1)?.state ?? null
   const following = state?.following ?? false
@@ -105,6 +109,24 @@ function ThreadScreenContent() {
           disabled={!root}
           onPress={() => void run(following ? 'Could not unfollow the thread' : 'Could not follow the thread', (client, workspaceId) => chat.followThread(client, workspaceId, rootId, !following))}
         />
+        {agentsFollow ? (
+          <IconButton
+            icon="pauseCircle"
+            label="Stop agent replies in this thread"
+            size={32}
+            iconSize={20}
+            color={colors.mutedForeground}
+            disabled={stopAgents.isPending}
+            onPress={() => {
+              const stop = () => stopAgents.mutate(undefined, { onError: (error) => showError('Could not stop the agents', error) })
+              const title = 'Stop agent replies in this thread?'
+              const detail = 'Agents stop answering replies here until someone mentions one again.'
+              if (Platform.OS === 'web') {
+                if (window.confirm(`${title}\n\n${detail}`)) stop()
+              } else Alert.alert(title, detail, [{ text: 'Cancel', style: 'cancel' }, { text: 'Stop', style: 'destructive', onPress: stop }])
+            }}
+          />
+        ) : null}
         {conversationId ? <IconButton icon="chat" label={`Open ${where}`} size={32} iconSize={20} color={colors.mutedForeground} onPress={() => router.push(`/chat/${conversationId}?message=${rootId}`)} /> : null}
       </View>
       <KeyboardView className="flex-1">

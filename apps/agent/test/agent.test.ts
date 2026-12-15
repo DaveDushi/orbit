@@ -14,8 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { Agent, isQuiet, rolesText, wakeText } from "../src/agent.ts";
+import { Agent, isQuiet, missedReplies, rolesText, wakeText } from "../src/agent.ts";
 import { membersView } from "../src/tools.ts";
+import { parseReplyCheck, replyCheckContext } from "../src/reply-check.ts";
 import { parseTriage, stripItemTags, triageModel } from "../src/triage.ts";
 import { egressQuestion } from "../src/agent-sandbox.ts";
 import { actionText } from "../src/ui.ts";
@@ -49,6 +50,8 @@ class FakeOrbit {
 	/** Heartbeat checks' logs and runs' reported tokens, by run id. */
 	readonly triages = new Map<string, { model: string; act: boolean; tokens: number; invalid: boolean; items?: string[] }>();
 	readonly usage = new Map<string, number>();
+	/** Followed threads' check logs, by input id. */
+	readonly replyChecks = new Map<string, { model: string; respond: boolean; tokens: number; invalid: boolean }>();
 	heartbeatModel: string | null = null;
 	failAcks = false;
 	failEdits = false;
@@ -114,6 +117,10 @@ class FakeOrbit {
 				if (this.failAcks) return [503, { code: "unavailable" }];
 				const input = this.queue.find((candidate) => candidate.message_id === match![1]);
 				if (input) input.acked = true;
+				return [204, undefined];
+			}
+			if ((match = /^\/inputs\/([^/]+)\/reply-check$/.exec(rest)) && method === "PUT") {
+				this.replyChecks.set(match[1], body);
 				return [204, undefined];
 			}
 			if ((match = /^\/wake-runs\/([^/]+)\/triage$/.exec(rest)) && method === "PUT") {
@@ -1952,6 +1959,58 @@ test("wake-ups are quiet: a heartbeat with nothing new posts nothing, a follow-u
 		await agent.stop();
 		orbit.server.close();
 	}
+});
+
+test("a followed thread: the check stays silent for talk between people and answers what is for the agent", async () => {
+	const orbit = new FakeOrbit();
+	current = orbit;
+	await orbit.listen();
+	orbit.heartbeatModel = "gpt-6-luna";
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const thread = id();
+		const context = (body: string) => [
+			{ author_id: ANN, author_name: "Ann", agent: false, body: `<@${BOT}> plan the launch` },
+			{ author_id: BOT, author_name: "Orbit Agent", agent: true, body: "Here is a plan." },
+			{ author_id: BOB, author_name: "Bob", agent: false, body },
+		];
+		// "thanks Ann": the check says no; nothing is posted, no run starts, the input is acknowledged.
+		const thanks = orbit.add({ thread_key: thread, author_id: BOB, author_name: "Bob", kind: "instruction", body: "thanks Ann", followed_thread: true, thread_context: context("thanks Ann") });
+		await until("the silent check", () => orbit.queue.find((input) => input.message_id === thanks)?.acked === true);
+		assert.deepEqual({ ...orbit.replyChecks.get(thanks), tokens: undefined }, { model: "gpt-6-luna", respond: false, tokens: undefined, invalid: false });
+		assert.equal(orbit.messages.size, 0, JSON.stringify([...orbit.messages.values()]));
+		assert.deepEqual(orbit.calls, []);
+		await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
+
+		// A question for the agent: the check says yes, and the run answers as Bob's, as for a mention.
+		const question = orbit.add({ thread_key: thread, author_id: BOB, author_name: "Bob", kind: "instruction", body: "can we move it to Friday?", followed_thread: true, thread_context: context("can we move it to Friday?") });
+		await until("the answer", () => orbit.messages.has(`agent:${question}`) && orbit.queue.find((input) => input.message_id === question)?.acked === true && orbit.threads.get(thread)?.status === "idle");
+		assert.equal(orbit.replyChecks.get(question)?.respond, true);
+		assert.equal(orbit.messages.get(`agent:${question}`)?.root, thread);
+		assert.notEqual(answerOf(orbit, question), "");
+		assert.equal(orbit.threads.get(thread)?.driver_user_id, BOB);
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
+test("a followed thread's check: strict JSON only", () => {
+	const input = { thread_context: [
+		{ author_id: ANN, author_name: "Ann", agent: false, body: "plan the launch" },
+		{ author_id: BOT, author_name: "Orbit Agent", agent: true, body: "Here is a plan." },
+		{ author_id: BOB, author_name: "Bob", agent: false, body: "thanks Ann" },
+		{ author_id: ANN, author_name: "Ann", agent: false, body: "can you add Friday?" },
+	] } as unknown as PendingInput;
+	assert.match(missedReplies(input, []), /since the last agent message[^\n]*\n- Bob: thanks Ann$/);
+	assert.equal(missedReplies({ thread_context: input.thread_context!.slice(0, 3) } as unknown as PendingInput, []), "");
+	assert.deepEqual(parseReplyCheck('{"respond": true, "reason": "A question for the agent"}'), { respond: true, reason: "A question for the agent" });
+	assert.deepEqual(parseReplyCheck('```json\n{"respond": false, "reason": ""}\n```'), { respond: false, reason: "" });
+	assert.equal(parseReplyCheck('{"respond": "yes", "reason": ""}'), null);
+	assert.equal(parseReplyCheck("Sure, I will answer."), null);
+	assert.match(replyCheckContext("Ivy", [{ author_id: ANN, author_name: "Ann", agent: false, body: "hi" }, { author_id: BOT, author_name: "Ivy", agent: true, body: "hello" }], (body) => body), /for the agent “Ivy”[\s\S]*- Ann: hi\n- Ivy \(an AI agent\): hello$/);
 });
 
 test("the heartbeat's check: strict JSON only, and the cheap model for each payer", () => {

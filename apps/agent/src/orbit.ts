@@ -1,6 +1,7 @@
 import type { Config } from "./config.ts";
 import type { ChatFile } from "./files.ts";
 import type { PageContext } from "./page.ts";
+import type { ThreadLine } from "./reply-check.ts";
 
 /** An Orbit answer that is not 2xx. `problem` is Orbit's Problem Details body when it sent one. */
 /**
@@ -59,6 +60,10 @@ export type PendingInput = {
 	readonly answer_level?: string;
 	/** The workspace's model key; `null` or absent: none is set (or an older Orbit). */
 	readonly workspace_model?: WorkspaceModel | null;
+	/** A person's reply without a mention in a thread the agent follows: check first whether it is for the agent (`reply-check.ts`). Absent from an older Orbit. */
+	readonly followed_thread?: boolean;
+	/** For `followed_thread`: the thread's root and latest replies up to this one, oldest first. */
+	readonly thread_context?: readonly ThreadLine[] | null;
 };
 
 /**
@@ -402,6 +407,11 @@ export class OrbitClient {
 	}
 
 	/** Logs a heartbeat's check: the model, whether it decided to act, its tokens, and an answer that was not valid JSON. */
+	/** Logs the check of a followed thread's reply (no content). */
+	async recordReplyCheck(messageId: string, check: { model: string; respond: boolean; tokens: number; invalid: boolean }): Promise<void> {
+		await this.internal("PUT", `/inputs/${messageId}/reply-check`, check);
+	}
+
 	async recordTriage(runId: string, triage: { model: string; act: boolean; tokens: number; invalid: boolean; items?: readonly string[] }): Promise<void> {
 		await this.internal("PUT", `/wake-runs/${runId}/triage`, triage);
 	}

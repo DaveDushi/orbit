@@ -173,6 +173,20 @@ agent has:
 - Each agent has its own thread state: in one chat thread the default agent and a custom agent each keep their own
   run, queue and transcript (`inputs::agent_thread_key`).
 
+### Threads the agent follows
+
+People do not have to mention the agent again in a thread where they already work with it (`agent/thread_follows.go`,
+migration `20261215134611_agent_thread_follows`).
+
+| Rule | Behavior |
+|---|---|
+| Starts | A person's mention of the agent in the thread's root or a reply, or the agent's own reply in the thread (`agent_thread_follows`, per conversation, root and agent bot user). A root the agent posted itself (a routine's or a beat's message) counts too. |
+| Wakes | A person's reply without a mention, when no agent runs or waits in the thread: one input for the follower that was active there last (`agent_inputs.followed = 1`, kind `instruction`, driven by the reply's author, with that person's permissions and payer). Only agents the author may use; an agent that left the channel, or a channel off a custom agent's card, gets nothing. |
+| Check first | The sidecar asks the heartbeat's cheap model (Claude Haiku for a workspace-paid agent; the admin's heartbeat model or the cheapest ChatGPT model otherwise) with the thread's root and 14 latest replies (`thread_context`): strict JSON `{respond, reason}` (`apps/agent/src/reply-check.ts`). No: nothing is posted, the input is acknowledged, a custom agent's tokens count. Yes: a normal run. A mention never asks (it always answers). The check's model, decision and tokens are kept in `agent_reply_checks` (no content); `PUT /api/internal/agent/inputs/{message_id}/reply-check`. A blocked run (no ChatGPT, no budget) stays silent. |
+| Silent | Agent messages never wake an agent. A reply that `@mentions` anyone (a person or another agent) is for them. More than 20 un-mentioned wakes in one thread within an hour: the rest are dropped. |
+| Ends | After 7 days without a mention of the agent or its reply in the thread; "@Agent stop following" (also "stop replying", "unfollow", alone in the message) stops that agent there (it still confirms); the thread's **Stop agent replies in this thread** (web: the header's agent menu; phone: the thread header) stops every agent there (`DELETE /api/v1/workspaces/{id}/agent-thread-follows/{root_message_id}`; `GET` lists the followers; both need read access to the thread). A later mention starts it again; the agent's own replies do not. Chat threads have no resolved state, so nothing ends it there. |
+| External agents | The same follow rules, but no check: the event is `type: message` with `followed_thread: true` (also in the push payload), and the agent decides itself ([Orbit MCP](mcp.md#external-agents)). |
+
 ### Who can use an agent
 
 Every custom agent, internal or external, has **Who can use this agent** on its card. **Everyone in the workspace** is

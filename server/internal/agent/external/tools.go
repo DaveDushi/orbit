@@ -163,6 +163,9 @@ type Event struct {
 	DeliveryAttempts int64       `json:"delivery_attempts"`
 	Task             *EventTask  `json:"task"`
 	Files            []EventFile `json:"files"`
+	// FollowedThread: a person's reply without a mention in a thread the agent follows (it was mentioned there or
+	// replied there). The agent decides itself whether the reply is for it, and stays silent when not.
+	FollowedThread bool `json:"followed_thread"`
 	// PushAttempts are the push tries so far; not shown to the agent.
 	PushAttempts int64 `json:"-"`
 }
@@ -320,7 +323,7 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 		"c.kind AS conversation_kind, (c.kind = 'dm' AND c.dm_key LIKE '%,%,%') AS group_dm, "+
 		"c.name AS conversation_name, u.display_name AS author_name, "+
 		"COALESCE(m.body, tc.body, '') AS body, tr.task_id, tr.cause, tt.title AS task_title, "+
-		"tt.number AS task_number, tp.project_key, tt.project_id AS task_project "+
+		"tt.number AS task_number, tp.project_key, tt.project_id AS task_project, i.followed "+
 		"FROM agent_inputs i JOIN chat_conversations c ON c.id = i.conversation_id "+
 		"JOIN users u ON u.id = i.author_id LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_task_runs tr ON tr.id = i.message_id LEFT JOIN tasks tt ON tt.id = tr.task_id "+
@@ -338,10 +341,11 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 			taskID, cause, title, projectKey, project *string
 			number                                    *int64
 			groupDm                                   db.Flag
+			followed                                  int64
 		)
 		if err := rows.Scan(&e.EventID, &e.ConversationID, &e.ThreadTS, &e.AuthorID, &e.CreatedAt,
 			&e.DeliveryAttempts, &e.PushAttempts, &inputKind, &conversationKind, &groupDm, &e.ConversationName,
-			&e.AuthorName, &e.Text, &taskID, &cause, &title, &number, &projectKey, &project); err != nil {
+			&e.AuthorName, &e.Text, &taskID, &cause, &title, &number, &projectKey, &project, &followed); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -362,9 +366,10 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 			e.Kind = "task_comment"
 		case conversationKind == "dm":
 			e.Kind = "message"
-		case inputKind == "answer":
-			// A reply in a thread where it answered, without a mention.
+		case inputKind == "answer" || followed == 1:
+			// A reply in a thread it follows, without a mention.
 			e.Kind = "message"
+			e.FollowedThread = followed == 1
 		default:
 			e.Kind = "app_mention"
 		}

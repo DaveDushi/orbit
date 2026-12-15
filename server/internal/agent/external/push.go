@@ -331,6 +331,9 @@ func payload(workspaceID, agentID id.ID, event *Event) map[string]any {
 	if len(event.Files) > 0 {
 		inner["files"] = event.Files
 	}
+	if event.FollowedThread {
+		inner["followed_thread"] = true
+	}
 	return map[string]any{
 		"type":       "event_callback",
 		"team_id":    workspaceID.String(),
