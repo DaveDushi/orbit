@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: 945378b, Merge branch 'desktop-browser': browser switches always on (desktop 0.1.23) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T095313Z-2522351`, log `/root/ops/deploy/runs/20261215T095313Z-945378b/deploy.log`. `main` 63a2202 → 945378b (14 files; areas: desktop docs server web).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:945378b` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 76 ms (expected 0), schema now 20261214193116|188
+Switch: snapshot `01a27923-c77d-768f-9b9a-627d64a79085` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-945378b.sqlite`; schema 20261214193116|188 → 20261214193116|188; sidecar code unchanged; down **31s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261214193116|188, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 163s; 3 image+smoke+sidecar dir 319s; 2+3 wall time (parallel) 319s; 4 online database copy 1s; 5 migration dry run 1s; 6 switch 33s; 7 smoke 5s; total 362s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 63a2202
+# = stop orbit-agent orbit; install the 63a2202 binary and its proxy copy; start; vm-health.conf.before-945378b back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-63a2202 /usr/local/bin/orbit
+# Only for a data problem (work after 09:58 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-945378b.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 14, 2026 fast deploy: 63a2202, Merge branch 'chat-read-receipts': the read receipt mark only on your latest message (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261214T202627Z-2412374`, log `/root/ops/deploy/runs/20261214T202628Z-63a2202/deploy.log`. `main` 24e2f09 → 63a2202 (11 files; areas: docs mobile packages web).
