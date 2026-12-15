@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: be3f995, Merge branch 'mail-images-look': golden empty document (1 migration(s): 20261215123748_mail_ask_before_images)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T131543Z-2651751`, log `/root/ops/deploy/runs/20261215T131543Z-be3f995/deploy.log`. `main` b352584 → be3f995 (37 files; areas: docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 8 changed (the 66 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:be3f995` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 57 ms (expected 1), schema now 20261215123748|192
+Switch: snapshot `01a279dd-a748-7ca8-a2e1-458d0d8f5957` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-be3f995.sqlite`; schema 20261215120346|191 → 20261215123748|192; sidecar code unchanged; down **24s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215123748|192, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 155s; 3 image+smoke+sidecar dir 351s; 2+3 wall time (parallel) 351s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 26s; 7 smoke 6s; total 387s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback b352584
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261215123748_mail_ask_before_images.sqlite.sql newest first; install the b352584 binary and its proxy copy; start; vm-health.conf.before-be3f995 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-b352584 /usr/local/bin/orbit
+# Only for a data problem (work after 13:21 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-be3f995.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 fast deploy: b352584, Merge branch 'agent-mail-attachments': agents attach files to mail drafts and sends (1 migration(s): 20261215120346_agent_mail_attach)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T121137Z-2603596`, log `/root/ops/deploy/runs/20261215T121137Z-b352584/deploy.log`. `main` e7b2834 → b352584 (20 files; areas: agent docs migrations migrations-postgres ops server).
