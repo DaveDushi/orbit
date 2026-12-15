@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: cc4ef3d, Merge branch 'pa-mail-checks': the PAs check mail (Donna personal, Nora shared to readers only) (1 migration(s): 20261215094157_pa_mail_checks)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T101441Z-2540802`, log `/root/ops/deploy/runs/20261215T101441Z-cc4ef3d/deploy.log`. `main` 945378b → cc4ef3d (27 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 5 changed + 12 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:cc4ef3d` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 97 ms (expected 1), schema now 20261215094157|189
+Switch: snapshot `01a27936-ea7b-7b67-9a53-c9abd29e6f7c` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-cc4ef3d.sqlite`; schema 20261214193116|188 → 20261215094157|189; sidecar code swapped (old: `/opt/orbit-agent.before-cc4ef3d`); down **28s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215094157|189, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 140s; 3 image+smoke+sidecar dir 287s; 2+3 wall time (parallel) 287s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 30s; 7 smoke 6s; total 326s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 945378b
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261215094157_pa_mail_checks.sqlite.sql newest first; install the 945378b binary and its proxy copy; /opt/orbit-agent.before-cc4ef3d back; start; vm-health.conf.before-cc4ef3d back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-945378b /usr/local/bin/orbit
+# Only for a data problem (work after 10:19 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-cc4ef3d.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 fast deploy: 945378b, Merge branch 'desktop-browser': browser switches always on (desktop 0.1.23) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T095313Z-2522351`, log `/root/ops/deploy/runs/20261215T095313Z-945378b/deploy.log`. `main` 63a2202 → 945378b (14 files; areas: desktop docs server web).
