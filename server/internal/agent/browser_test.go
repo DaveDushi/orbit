@@ -290,15 +290,16 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		exec("INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, thread_key, root_message_id, author_id, kind, "+
 			"created_at, routine_id) VALUES ($1, $2, $3, $4, $1, $5, 'instruction', 1, $6) ON CONFLICT (message_id) DO UPDATE SET "+
 			"routine_id = excluded.routine_id", root, workspace, ops, key.String(), owner, routineID)
-		routineCall := func(tool string, arguments map[string]any) chan map[string]any {
+		runCall := func(run, tool string, arguments map[string]any) chan map[string]any {
 			done := make(chan map[string]any, 1)
 			go func() {
 				_, body := c.call("POST", ws+"/agent-tools/browser", token, map[string]any{"tool": tool, "arguments": arguments,
-					"conversation_id": ops, "root_message_id": root, "label": "Reading the page", "run_id": root})
+					"conversation_id": ops, "root_message_id": root, "label": "Reading the page", "run_id": run})
 				done <- body
 			}()
 			return done
 		}
+		routineCall := func(tool string, arguments map[string]any) chan map[string]any { return runCall(root, tool, arguments) }
 		done := routineCall("browser_snapshot", map[string]any{})
 		command = next(davidTab.Frames)
 		if grant, _ := command["routine"].(map[string]any); grant["name"] != "Morning check" || len(grant["sites"].([]any)) != 2 {
@@ -319,6 +320,30 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 			"detail": "The driver did not allow the browser for this task."}))(204, "typing result")
 		<-done
 		next(davidTab.Frames)
+		// a follow-up that one of the routine's runs set runs with its access; another follow-up does not
+		for _, fromRoutine := range []bool{true, false} {
+			followup, wake := id.New(), id.New()
+			var routineOfFollowup any
+			if fromRoutine {
+				routineOfFollowup = routineID
+			}
+			exec("INSERT INTO agent_followups (id, workspace_id, agent_user_id, user_id, conversation_id, root_message_id, "+
+				"thread_key, title, note, time_zone, status, next_run_at, created_at, updated_at, routine_id) VALUES ($1, $2, $3, "+
+				"$3, $4, $5, $6, 'Check receipt', 'Check it', 'UTC', 'active', 2, 1, 1, $7)", followup, workspace, owner, ops, root,
+				key.String(), routineOfFollowup)
+			exec("INSERT INTO agent_wake_runs (id, workspace_id, agent_user_id, user_id, kind, followup_id, context, status, "+
+				"started_at) VALUES ($1, $2, $3, $3, 'followup', $4, '', 'started', 1)", wake, workspace, owner, followup)
+			exec("INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, thread_key, root_message_id, author_id, "+
+				"kind, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'instruction', 1)", wake, workspace, ops, key.String(), root, owner)
+			done = runCall(wake.String(), "browser_snapshot", map[string]any{})
+			command = next(davidTab.Frames)
+			if grant, _ := command["routine"].(map[string]any); (grant != nil) != fromRoutine {
+				t.Fatalf("follow-up (from the routine: %v) command: %v", fromRoutine, command)
+			}
+			must(c.call("POST", "/api/v1/agent-browser/results/"+command["id"].(string), ownerToken, map[string]any{"status": "ok",
+				"url": "https://shop.example/orders", "title": "Orders"}))(204, "follow-up result")
+			<-done
+		}
 		must(c.call("DELETE", grantPath, ownerToken, nil))(204, "revoke")
 		if n := count("SELECT COUNT(*) FROM audit_events WHERE action IN ('agent_browser.routine_grant', 'agent_browser.routine_revoke')"); n != 2 {
 			t.Fatalf("grant audit rows: %d", n)

@@ -43,11 +43,13 @@ describe('routine triggers', () => {
     expect(triggerFormProblem({ name: 'Shop', verify: 'shopify', integration_id: 'i1' })).toBeNull()
     expect(triggerFormProblem({ name: 'Shop', verify: 'hmac-sha256', secret: 'short' })).toContain('16')
     expect(triggerFormProblem({ name: 'Shop', verify: 'hmac-sha256' })).toBeNull()
+    expect(triggerFormProblem({ name: 'Mail', verify: 'orbit-mail' })).toBe('Pick the mailbox.')
+    expect(triggerFormProblem({ name: 'Mail', verify: 'orbit-mail', mailbox_id: 'm1' })).toBeNull()
   })
 
   test('labels say how a trigger checks and what happened to an event', () => {
-    expect(triggerVerifyLabel({ verify: 'shopify', integration_name: 'Shopify', signature_header: null })).toBe('Shopify signature (Shopify app secret)')
-    expect(triggerVerifyLabel({ verify: 'hmac-sha256', integration_name: null, signature_header: 'X-Signature' })).toBe('HMAC-SHA256 in X-Signature')
+    expect(triggerVerifyLabel({ verify: 'shopify', integration_name: 'Shopify', signature_header: null, mailbox_name: null })).toBe('Shopify signature (Shopify app secret)')
+    expect(triggerVerifyLabel({ verify: 'hmac-sha256', integration_name: null, signature_header: 'X-Signature', mailbox_name: null })).toBe('HMAC-SHA256 in X-Signature')
     expect(triggerEventLabel('started')).toBe('Ran')
     expect(triggerEventLabel('filtered')).toBe('Other topic')
   })

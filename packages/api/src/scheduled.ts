@@ -143,8 +143,8 @@ export async function testRoutine(client: Client, workspaceId: string, id: strin
   return data as RoutineRun
 }
 
-/** How a trigger checks a delivery. */
-export type TriggerVerify = 'shopify' | 'hmac-sha256' | 'token-only'
+/** How a trigger checks a delivery; `orbit-mail`: no URL, each new mail in one Orbit Mail mailbox starts a run. */
+export type TriggerVerify = 'shopify' | 'hmac-sha256' | 'token-only' | 'orbit-mail'
 
 export type TriggerEventStatus = 'queued' | 'claimed' | 'started' | 'filtered' | 'ignored' | 'skipped' | 'failed'
 
@@ -168,6 +168,9 @@ export interface RoutineTrigger {
   signature_header: string | null
   integration_id: string | null
   integration_name: string | null
+  /** A mail trigger's mailbox. */
+  mailbox_id: string | null
+  mailbox_name: string | null
   has_secret: boolean
   topics: string[]
   enabled: boolean
@@ -185,10 +188,12 @@ export interface NewTrigger {
   signature_header?: string
   secret?: string
   integration_id?: string
+  /** orbit-mail: a mailbox the routine's creator reads. */
+  mailbox_id?: string
   topics?: string[]
 }
 
-/** A new or rotated trigger: its URL, and a secret Orbit made, are shown only in this answer. */
+/** A new or rotated trigger: its URL, and a secret Orbit made, are shown only in this answer. A mail trigger: `url` is ''. */
 export interface TriggerSecrets {
   trigger: RoutineTrigger
   url: string
@@ -231,7 +236,8 @@ export function topicsFromText(text: string): string[] {
 }
 
 /** How a trigger checks deliveries, in a few words. */
-export function triggerVerifyLabel(trigger: Pick<RoutineTrigger, 'verify' | 'integration_name' | 'signature_header'>): string {
+export function triggerVerifyLabel(trigger: Pick<RoutineTrigger, 'verify' | 'integration_name' | 'signature_header' | 'mailbox_name'>): string {
+  if (trigger.verify === 'orbit-mail') return `New mail in ${trigger.mailbox_name ?? 'a deleted mailbox'}`
   if (trigger.verify === 'shopify') return trigger.integration_name ? `Shopify signature (${trigger.integration_name} app secret)` : 'Shopify signature'
   if (trigger.verify === 'hmac-sha256') return `HMAC-SHA256 in ${trigger.signature_header ?? 'a header'}`
   return 'URL token only'
@@ -260,6 +266,7 @@ export function triggerEventLabel(status: TriggerEventStatus): string {
 export function triggerFormProblem(input: NewTrigger): string | null {
   if (!input.name.trim()) return 'Give the trigger a name.'
   if (input.verify === 'shopify' && !input.integration_id && !input.secret?.trim()) return 'Pick the Shopify integration or paste the app’s secret.'
+  if (input.verify === 'orbit-mail' && !input.mailbox_id) return 'Pick the mailbox.'
   if (input.secret !== undefined && input.secret.trim() !== '' && input.secret.trim().length < 16) return 'The secret must have at least 16 characters.'
   return null
 }

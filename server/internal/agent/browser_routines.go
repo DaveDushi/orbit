@@ -61,8 +61,10 @@ func (s *Service) runRoutine(ctx context.Context, driver *Driver, conversation, 
 	}
 	var routineID, name string
 	var sites sql.NullString
+	// A follow-up set in one of the routine's runs (agent_followups.routine_id) runs with its access too.
 	err := s.db.Pool().QueryRowContext(ctx, "SELECT r.id, r.name, g.sites FROM agent_inputs i "+
-		"JOIN agent_routines r ON r.id = i.routine_id "+
+		"LEFT JOIN agent_wake_runs w ON w.id = i.message_id LEFT JOIN agent_followups f ON f.id = w.followup_id "+
+		"AND f.user_id = $4 JOIN agent_routines r ON r.id = COALESCE(i.routine_id, f.routine_id) "+
 		"LEFT JOIN agent_routine_browser_grants g ON g.routine_id = r.id AND g.user_id = $4 "+
 		"WHERE i.message_id = $1 AND i.workspace_id = $2 AND i.conversation_id = $3 AND r.creator_id = $4",
 		runID, driver.WorkspaceID, conversation, driver.UserID).Scan(&routineID, &name, &sites)
