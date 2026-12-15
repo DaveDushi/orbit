@@ -380,9 +380,9 @@ func TestHandlerHeadersAndFrameSources(t *testing.T) {
 		}))
 	recorder := serve(t, handler, httptest.NewRequest("GET", "/doc", nil))
 	csp := recorder.Header().Get("Content-Security-Policy")
-	// Fork: no extra frame sources (no mail view, no custom pages).
+	// Fork: the installation's mail content origin, never a handler's frame sources (no custom pages).
 	if !strings.Contains(csp, "script-src 'self' 'sha256-abc'; ") ||
-		!strings.Contains(csp, "frame-src 'self' https://www.youtube-nocookie.com; ") || strings.Contains(csp, "grafana") ||
+		!strings.Contains(csp, "frame-src 'self' https://mail.orbit.test https://www.youtube-nocookie.com; ") || strings.Contains(csp, "grafana") ||
 		strings.Contains(csp, "bad.example") || recorder.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("csp %q", csp)
 	}
