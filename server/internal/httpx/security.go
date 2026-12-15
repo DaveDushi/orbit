@@ -299,12 +299,20 @@ type cspSources struct {
 }
 
 // Fork: the fork's policy (crates/platform/src/http/security.rs): bucket origins in img-src, connect-src and
-// media-src, frame-src for YouTube only, and `same-origin-allow-popups`. The fork has no custom pages and no mail
-// view, so frameSources and custom (upstream's extra frame-src origins) are not used.
+// media-src, frame-src for YouTube and the mail content origin (csp.frameSources: the installation's
+// ORBIT_MAIL_CONTENT_ORIGIN or app host, which frames mail on another host than the web app), and
+// `same-origin-allow-popups`. The fork has no custom pages, so a handler's own frame sources are not used.
 func addSecurityHeaders(header http.Header, secure bool, csp cspSources, _ []string) {
 	scriptSource := "script-src 'self'; "
 	if csp.scriptHash != "" {
 		scriptSource = "script-src 'self' '" + csp.scriptHash + "'; "
+	}
+	frames := ""
+	for _, origin := range csp.frameSources {
+		origin = strings.ToLower(strings.TrimRight(origin, "/"))
+		if isValidHTTPOrigin(origin) {
+			frames += " " + origin
+		}
 	}
 	buckets := ""
 	if csp.buckets != nil {
@@ -318,7 +326,7 @@ func addSecurityHeaders(header http.Header, secure bool, csp cspSources, _ []str
 		header.Set("Content-Security-Policy", "default-src 'self'; "+scriptSource+
 			"style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; style-src-attr 'unsafe-inline'; "+
 			"img-src 'self' data: blob: https:"+buckets+"; connect-src 'self'"+buckets+
-			"; frame-src 'self' https://www.youtube-nocookie.com; media-src 'self' blob: https://video.twimg.com"+
+			"; frame-src 'self'"+frames+" https://www.youtube-nocookie.com; media-src 'self' blob: https://video.twimg.com"+
 			buckets+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self' https://github.com")
 		header.Set("X-Frame-Options", "DENY")
 	}
