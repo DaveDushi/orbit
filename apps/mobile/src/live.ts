@@ -104,7 +104,8 @@ export function useLiveUpdates(): LiveStatus {
       silenceMs: 45_000,
       onOpen: (resumed) => {
         opened('live')
-        if (resumed) queue.add([...chatKeys(workspaceId), mailKeys.all(workspaceId)])
+        // inbox signals are not replayed: after a gap the inbox is read again too
+        if (resumed) queue.add([...chatKeys(workspaceId), mailKeys.all(workspaceId), keys.notifications(workspaceId)])
       },
       onDrop: () => dropped('live'),
       onMessage: (raw) => {
@@ -122,8 +123,10 @@ export function useLiveUpdates(): LiveStatus {
         }
         if (frame.type === 'event' && frame.topic === 'presence') setPresenceMap(withPresenceSignal(currentPresence(), frame.event))
         // mail has its own topic, as on the web: after a gap everything of mail is read again (not the message frames)
-        if (frame.type === 'resync') queue.add([...chatResyncKeys(workspaceId), mailKeys.all(workspaceId)])
+        if (frame.type === 'resync') queue.add([...chatResyncKeys(workspaceId), mailKeys.all(workspaceId), keys.notifications(workspaceId)])
         if (frame.type === 'event' && frame.topic === 'mail') queue.add(mailEventKeys(frame.event, workspaceId))
+        // an inbox item came or was read (here, in another app or on the web): Activity, Home's cards and the badge
+        if (frame.type === 'event' && frame.topic === 'inbox') queue.add([keys.notifications(workspaceId)])
         // the agent's use of the driver's Orbit desktop browser: the preview under its message
         if (frame.type === 'event' && frame.topic === 'agent_browser') applyBrowserEvent(frame.event)
         if (frame.type === 'event' && frame.topic === 'chat' && isChatEvent(frame.event)) {
