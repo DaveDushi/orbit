@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: 887f863, Merge branch 'feedback-flow': admins are told when a member's suggestion waits for approval (inbox + push, menu count) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T164001Z-2724853`, log `/root/ops/deploy/runs/20261215T164002Z-887f863/deploy.log`. `main` 7e26b2d → 887f863 (26 files; areas: docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 19 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:887f863` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 44 ms (expected 0), schema now 20261215134611|193
+Switch: snapshot `01a27a97-bb5b-7d94-b4f7-4519b15b558a` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-887f863.sqlite`; schema 20261215134611|193 → 20261215134611|193; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215134611|193, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 137s; 3 image+smoke+sidecar dir 287s; 2+3 wall time (parallel) 287s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 6s; total 321s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 7e26b2d
+# = stop orbit-agent orbit; install the 7e26b2d binary and its proxy copy; start; vm-health.conf.before-887f863 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-7e26b2d /usr/local/bin/orbit
+# Only for a data problem (work after 16:44 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-887f863.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 fast deploy: 7e26b2d, Merge branch 'home-unread-mark-read': opening a Home inbox item marks it read (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T162744Z-2712378`, log `/root/ops/deploy/runs/20261215T162744Z-7e26b2d/deploy.log`. `main` d65fbde → 7e26b2d (10 files; areas: docs mobile server web).
