@@ -309,10 +309,10 @@ type PushDue struct {
 func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, limits *apitokens.AgentLimits,
 	push *PushDue) ([]Event, error) {
 	pushSQL := ""
-	args := []any{limits.UserID, principal.WorkspaceID, int64(MaxEvents)}
+	args := []any{limits.UserID, principal.WorkspaceID, int64(MaxEvents), int64(timestamp.Now()) - voiceWaitMillis}
 	if push != nil {
-		pushSQL = "AND i.delivered_at IS NULL AND i.created_at >= $4 AND i.push_attempts < $5 " +
-			"AND (i.push_next_at IS NULL OR i.push_next_at <= $6)"
+		pushSQL = "AND i.delivered_at IS NULL AND i.created_at >= $5 AND i.push_attempts < $6 " +
+			"AND (i.push_next_at IS NULL OR i.push_next_at <= $7)"
 		args = append(args, push.Since, push.MaxAttempts, push.Now)
 	}
 	rows, err := s.db.Pool().QueryContext(ctx, "SELECT i.message_id, i.conversation_id, i.root_message_id, "+
@@ -326,7 +326,7 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 		"LEFT JOIN agent_task_runs tr ON tr.id = i.message_id LEFT JOIN tasks tt ON tt.id = tr.task_id "+
 		"LEFT JOIN projects tp ON tp.id = tt.project_id LEFT JOIN task_comments tc ON tc.id = tr.comment_id "+
 		"WHERE i.agent_user_id = $1 AND i.workspace_id = $2 AND i.acked_at IS NULL AND i.refused IS NULL "+
-		"AND "+limits.ConversationSQL("c")+" "+pushSQL+" ORDER BY i.message_id LIMIT $3", args...)
+		"AND "+limits.ConversationSQL("c")+" AND "+voiceWaitSQL+" "+pushSQL+" ORDER BY i.message_id LIMIT $3", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -397,12 +397,51 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 	if err != nil {
 		return nil, err
 	}
+	canRead := principal.Allows(apitokens.ChatRead)
 	for i := range events {
-		if list, ok := files[ids[i]]; ok {
-			events[i].Files = list
+		list, ok := files[ids[i]]
+		if !ok {
+			continue
 		}
+		for j := range list {
+			if list[j].voice != nil {
+				events[i].Text = withVoiceNote(events[i].Text, list[j].voice)
+			}
+			// Only an agent that may read the file gets where to download it (GET /mcp/files needs chat:read).
+			if !canRead || list[j].inDrive {
+				list[j].DownloadPath = ""
+			}
+		}
+		events[i].Files = list
 	}
 	return events, nil
+}
+
+// voiceWaitMillis is how long an external agent's event waits for its voice note's transcript; after it, the event
+// goes out with "(transcript not ready)". Shorter than the internal agents' wait: someone waits for the answer.
+const voiceWaitMillis = 2 * 60 * 1000
+
+// voiceWaitSQL leaves out inputs whose voice note is still being transcribed ($4: the time before which a pending
+// transcript no longer holds an input).
+const voiceWaitSQL = "NOT EXISTS (SELECT 1 FROM chat_message_files vf JOIN chat_voice_notes vn " +
+	"ON vn.source_blob_id = vf.blob_id WHERE vf.message_id = i.message_id AND vn.status = 'pending' " +
+	"AND vn.created_at > $4)"
+
+// withVoiceNote adds a voice note's line to an event's text: "🎤 Voice note (0:42): <transcript>".
+func withVoiceNote(text string, voice *voiceNote) string {
+	transcript := strings.TrimSpace(deref(voice.transcript))
+	if transcript == "" {
+		transcript = "(no transcript)"
+		if voice.status == "pending" {
+			transcript = "(transcript not ready)"
+		}
+	}
+	seconds := (derefInt(voice.durationMS) + 500) / 1000
+	line := fmt.Sprintf("🎤 Voice note (%d:%02d): %s", seconds/60, seconds%60, transcript)
+	if strings.TrimSpace(text) == "" {
+		return line
+	}
+	return text + "\n\n" + line
 }
 
 func deref(value *string) string {

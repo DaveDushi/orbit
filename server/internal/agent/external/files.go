@@ -49,6 +49,18 @@ type EventFile struct {
 	Name      string `json:"name"`
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`
+	// DownloadPath is GET /mcp/files/{id} on this server (same token); only with chat:read, and not for a file
+	// kept in Drive.
+	DownloadPath string `json:"download_path,omitempty"`
+	voice        *voiceNote
+	inDrive      bool
+}
+
+// voiceNote is a voice note's transcript state (docs/chat-voice-notes.md).
+type voiceNote struct {
+	status     string
+	transcript *string
+	durationMS *int64
 }
 
 // messageFiles: the files of these messages (at most MaxEvents) by message id, in upload order.
@@ -58,12 +70,16 @@ func (s *Service) messageFiles(ctx context.Context, messageIDs []string) (map[st
 		return out, nil
 	}
 	query := db.NewSqlBuilder("SELECT * FROM (")
-	for index, table := range []string{"chat_message_files", "chat_drive_files"} {
+	// A voice note (the uploader gave its length) carries its transcript state; Drive files have none.
+	for index, from := range []string{"0 AS in_drive, vn.status, vn.transcript, " +
+		"CASE WHEN f.voice_duration_ms IS NULL THEN NULL ELSE COALESCE(vn.duration_ms, f.voice_duration_ms) END " +
+		"AS voice_ms FROM chat_message_files f LEFT JOIN chat_voice_notes vn ON vn.source_blob_id = f.blob_id",
+		"1 AS in_drive, CAST(NULL AS TEXT), CAST(NULL AS TEXT), CAST(NULL AS BIGINT) FROM chat_drive_files f"} {
 		if index > 0 {
 			query.Push(" UNION ALL ")
 		}
-		query.Push("SELECT message_id, id, file_name, mime_type, size_bytes, created_at FROM " + table +
-			" WHERE message_id IN (")
+		query.Push("SELECT f.message_id, f.id, f.file_name, f.mime_type, f.size_bytes, f.created_at, " + from +
+			" WHERE f.message_id IN (")
 		ids := query.Separated(", ")
 		for _, messageID := range messageIDs {
 			ids.PushBind(messageID)
@@ -78,10 +94,18 @@ func (s *Service) messageFiles(ctx context.Context, messageIDs []string) (map[st
 	defer rows.Close()
 	for rows.Next() {
 		var messageID string
-		var createdAt int64
+		var createdAt, inDrive int64
+		var status, transcript *string
+		var voiceMS *int64
 		var f EventFile
-		if err := rows.Scan(&messageID, &f.FileID, &f.Name, &f.MimeType, &f.SizeBytes, &createdAt); err != nil {
+		if err := rows.Scan(&messageID, &f.FileID, &f.Name, &f.MimeType, &f.SizeBytes, &createdAt, &inDrive, &status,
+			&transcript, &voiceMS); err != nil {
 			return nil, err
+		}
+		f.inDrive = inDrive == 1
+		f.DownloadPath = "/mcp/files/" + f.FileID
+		if voiceMS != nil {
+			f.voice = &voiceNote{status: deref(status), transcript: transcript, durationMS: voiceMS}
 		}
 		out[messageID] = append(out[messageID], f)
 	}

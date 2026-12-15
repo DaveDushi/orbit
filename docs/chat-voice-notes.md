@@ -67,6 +67,11 @@ agent's queue until the transcript is ready (at most 10 minutes), and the agent 
 voice note in a channel that says an agent's name ("Donna, can you…", or its @handle) reaches that agent once the
 transcript is ready, as a typed @mention would; only agents the speaker may use.
 
+External agents (MCP `wait_for_messages` and push, also the Jean bridge) get a voice note as text: the event waits
+for the transcript (at most 2 minutes) and its `text` is `🎤 Voice note (0:42): <transcript>` (`(transcript not
+ready)` after the wait). The audio stays in the event's `files`; with `chat:read` it has `download_path`
+(`docs/mcp.md`).
+
 ## Data and API
 
 - Upload: `POST /api/v1/workspaces/{id}/chat/files?voice_duration_ms=42000&voice_waveform=<base64url>`. The server

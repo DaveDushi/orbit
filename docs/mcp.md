@@ -601,10 +601,14 @@ the agent posted, `task_assigned`,
 `im` for a DM of the agent and one person, or `mpim` for a DM with two or more people besides the agent), `thread_ts`
 (where to answer; `null` for the main list of a DM), `author_id`, `author_name`, `text`,
 `created_at`, `delivery_attempts`, `files` (the files sent with the message: `file_id`, `name`, `mime_type`,
-`size_bytes`; `[]` for none and for task events) and, for tasks, `task` (`task_id`, `identifier`, `title`, `cause`;
+`size_bytes`, and with `chat:read` `download_path`; `[]` for none and for task events) and, for tasks, `task` (`task_id`, `identifier`, `title`, `cause`;
 read it with `get_task`). Delivery is **at least once**: an event comes back on every call until the agent acknowledges it, so make
 your handling safe to repeat. An agent can acknowledge only its own events. One credential has one open wait: a new
 call ends the older one with `[]`.
+
+**Voice notes.** An event with a voice note waits until its transcript is ready (at most 2 minutes), then `text` is
+`🎤 Voice note (0:42): <transcript>` (after the typed text, if any; `(transcript not ready)` after 2 minutes,
+`(no transcript)` when there is none) and the audio file is in `files`. Pull and push carry the same text.
 
 **Files.** An agent attaches files as a person does: upload each one, then pass the `file_id`s to `send_message`.
 `upload_file` takes up to 1 MiB as base64; for a larger file, `POST /mcp/files` (on the same address as `/mcp`, with
