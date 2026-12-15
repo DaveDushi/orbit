@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: 7e26b2d, Merge branch 'home-unread-mark-read': opening a Home inbox item marks it read (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T162744Z-2712378`, log `/root/ops/deploy/runs/20261215T162744Z-7e26b2d/deploy.log`. `main` d65fbde → 7e26b2d (10 files; areas: docs mobile server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 19 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:7e26b2d` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 67 ms (expected 0), schema now 20261215134611|193
+Switch: snapshot `01a27a8d-d3db-7612-b4d7-8a77671cb425` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-7e26b2d.sqlite`; schema 20261215134611|193 → 20261215134611|193; sidecar code unchanged; down **32s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215134611|193, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 180s; 3 image+smoke+sidecar dir 377s; 2+3 wall time (parallel) 377s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 35s; 7 smoke 5s; total 420s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback d65fbde
+# = stop orbit-agent orbit; install the d65fbde binary and its proxy copy; start; vm-health.conf.before-7e26b2d back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-d65fbde /usr/local/bin/orbit
+# Only for a data problem (work after 16:34 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-7e26b2d.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 iPhone build 30: Expo SDK 58.1, Mail tab, read receipts, image editor, one search (TestFlight internal; server unchanged)
 
 Built from `main` at `10070df4` (= production `d65fbde` + its record; coordinator Jean a249c63d; scheduled slot, day 15
