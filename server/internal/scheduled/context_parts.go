@@ -1,8 +1,8 @@
 package scheduled
 
 // Parts of the wake-up context packs (proactive.go, team_pa.go): sections of lines read with one query each, item
-// tags (task:<id>, thread:<root message id>) that the heartbeat's check names back, and the "handled by another
-// agent" section of the shared log (agent_nudges).
+// tags (task:<id>, thread:<root message id>, mail:<mail thread id>) that the heartbeat's check names back, and the
+// "handled by another agent" section of the shared log (agent_nudges).
 
 import (
 	"context"
@@ -61,11 +61,12 @@ func placeOf(kind, name sql.NullString) string {
 }
 
 // handledSection lists what other agents handled lately for user (nil: anyone) or the team: the agent stays quiet
-// about those items.
+// about those items. Mail items are left out: they name threads of mailboxes that not everyone reads, and the mail
+// sections leave out every thread nudged about lately themselves (mail_checks.go).
 func handledSection(workspaceID, agentID id.ID, user *id.ID, since int64, when func(sql.NullString) string) contextSection {
 	query := "SELECT n.item, u.display_name, CAST(n.created_at AS TEXT), p.display_name FROM agent_nudges n " +
 		"JOIN users u ON u.id = n.agent_user_id LEFT JOIN users p ON p.id = n.user_id WHERE n.workspace_id = $1 " +
-		"AND n.agent_user_id <> $2 AND n.created_at > $3 "
+		"AND n.agent_user_id <> $2 AND n.created_at > $3 AND n.item NOT LIKE 'mail:%' "
 	args := []any{workspaceID, agentID, since, contextItems}
 	if user != nil {
 		query += "AND (n.user_id = $5 OR n.user_id IS NULL) "

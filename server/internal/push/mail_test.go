@@ -295,6 +295,20 @@ func TestIsBulk(t *testing.T) {
 	}
 }
 
+// BulkMessage (the PAs' mail checks) adds no-reply senders to IsBulk.
+func TestBulkMessage(t *testing.T) {
+	plain := []byte("From: a@b.test\r\n\r\nHi")
+	for from, want := range map[string]bool{"NoReply@shop.test": true, "no-reply@x.test": true,
+		"mailer-daemon@mx.test": true, "carl@sender.test": false, "noreply.team@x.test": false} {
+		if got := mailstore.BulkMessage(plain, &mail.Mailbox{Address: from}); got != want {
+			t.Errorf("BulkMessage(%q) = %v", from, got)
+		}
+	}
+	if !mailstore.BulkMessage([]byte("Precedence: bulk\r\n\r\nHi"), nil) || mailstore.BulkMessage(plain, nil) {
+		t.Error("BulkMessage without a sender")
+	}
+}
+
 func TestMailNotice(t *testing.T) {
 	long := strings.Repeat("word ", 60)
 	notice := mailNotice("", "ann@sender.test", "", "  line one\n\nline two  ")

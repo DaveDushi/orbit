@@ -125,6 +125,19 @@ func (s *Service) runningThreadOf(ctx context.Context, driver *Driver, conversat
 	return bool(running), err
 }
 
+// mailBeatPlace: a Team PA mail beat ran in the conversation (a group DM of a shared mailbox's readers). Its thread
+// holds that mail, so no run there posts anywhere else (scheduled/mail_checks.go).
+func mailBeatPlace(ctx context.Context, q db.Querier, conversation string) (bool, error) {
+	var found db.Flag
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_wake_runs w JOIN agent_inputs i "+
+		"ON i.message_id = w.id WHERE w.mailbox_id IS NOT NULL AND i.conversation_id = $1)", conversation).Scan(&found)
+	return bool(found), err
+}
+
+// mailBeatRefusal is the answer to a post from a mail beat's place.
+const mailBeatRefusal = "This conversation holds a shared mailbox's mail, for its readers only: answer here, " +
+	"never in another channel or DM. Nothing was sent."
+
 func (s *Service) channelPostCall(c *httpx.Ctx) error {
 	var body channelPostBody
 	if !axumJSON(c, &body) {
@@ -148,6 +161,11 @@ func (s *Service) channelPostCall(c *httpx.Ctx) error {
 	}
 	if !running {
 		return integrationProblem(http.StatusForbidden, "agent_run_required", "Tools run only in a thread whose current run the caller drives.")
+	}
+	if mail, err := mailBeatPlace(ctx, s.db.Pool(), body.ConversationID); err != nil {
+		return unavailable(err)
+	} else if mail {
+		return refusedJSON(c, mailBeatRefusal)
 	}
 	text := strings.TrimSpace(body.Text)
 	if text == "" || utf8.RuneCountInString(text) > maxDirectMessageChars {

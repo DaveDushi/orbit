@@ -86,6 +86,10 @@ export function rolesText(teamPa: { user_id: string; name: string } | null | und
 	return lines.join("\n");
 }
 
+/** The heartbeat's rule for the driver's own mail: theirs only, said in this DM only. */
+const MAIL_NOTE = (author: string) =>
+	`Mail: the mail above is ${author}'s own and private. Tell them only here, never in a channel or to anyone else. When mails need them, list them in one short message ("3 mails need your answer: …"), each with its link and who waits since when; read a whole thread with mail_read (thread id from its [mail:…] tag) only when you must, and never send or draft a mail unless they ask.`;
+
 /** A wake-up run's answer that says nothing: Orbit then posts nothing. */
 export const QUIET = "[quiet]";
 
@@ -101,6 +105,13 @@ export function isQuiet(body: string): boolean {
  * when it has something worth saying, and says why.
  */
 export function wakeText(wake: WakeInput, author: string, context: string): string {
+	if (wake.kind === "mail") {
+		return [
+			`Team mail check: nobody wrote to you. You check a shared mailbox on your own, as the Team PA; this run acts with the permissions of ${author}, one of its readers.`,
+			context.trim(),
+			`What to do now: decide whether the mailbox's readers should know something. Your answer is posted in this group DM of its readers only: never post this mail in a channel or to anyone else (Orbit refuses it). Write only when a mail needs someone: start with one short line that says why you write now, then for each mail say who should take it and why (for example "Rachel, the order question from Olga waits 2 days: you read it"), with its link. Never quote whole mails. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing.`,
+		].join("\n\n");
+	}
 	if (wake.kind === "team") {
 		return [
 			`Team heartbeat: nobody wrote to you. You check in on your own for the whole team, as its Team PA; this run acts with the permissions of ${author}, who set you up.`,
@@ -116,6 +127,7 @@ export function wakeText(wake: WakeInput, author: string, context: string): stri
 		first,
 		context.trim(),
 		`What to do now: decide yourself what is useful. Do the work with your tools if it is clear (writes ask ${author} as usual). Write to ${author} only when they should know or decide something: start with one short line that says why you write now (for example "Following up on the quote to Rachel: …"), then be brief. To reach someone else, use send_direct_message; to post in a channel, tools.post_in_channel. Set, change or cancel your follow-ups (tools.set_followup, tools.update_followup) when that helps. If nothing needs doing or saying, answer exactly ${QUIET}: Orbit then posts nothing. Most heartbeats end with ${QUIET}; never post "nothing to report".`,
+		...(wake.kind === "heartbeat" && /\[mail:[0-9a-f-]{36}\]/.test(context) ? [MAIL_NOTE(author)] : []),
 	].join("\n\n");
 }
 
@@ -912,7 +924,7 @@ export class Agent {
 		// A heartbeat asks a cheap model first; only "act" starts a run on the agent's own model, with the check's plan.
 		let content = frame(kind, input.author_name, driverName, text, timeZone, this.#now(), input.answer_level, hasMemory(input.agent?.tools));
 		let checkTokens = 0;
-		if (input.wake?.kind === "heartbeat" || input.wake?.kind === "team") {
+		if (input.wake?.kind === "heartbeat" || input.wake?.kind === "team" || input.wake?.kind === "mail") {
 			const check = await this.#triage(conversation, state, input, driverId, body);
 			if (!check) return "done";
 			checkTokens = check.tokens;

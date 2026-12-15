@@ -9,9 +9,11 @@ import (
 	"context"
 	"log/slog"
 	"net/textproto"
+	"slices"
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/live"
+	"github.com/coollabsio/orbit/server/internal/mail"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -53,6 +55,21 @@ func IsBulk(raw []byte) bool {
 		return true
 	}
 	return false
+}
+
+// noReplyLocals are the local parts of senders that never read a reply (no-reply and bounce addresses).
+var noReplyLocals = []string{"noreply", "no-reply", "donotreply", "do-not-reply", "mailer-daemon"}
+
+// BulkMessage is whether a received message is bulk for the PAs' mail checks: IsBulk, or a no-reply sender.
+func BulkMessage(raw []byte, from *mail.Mailbox) bool {
+	if IsBulk(raw) {
+		return true
+	}
+	if from == nil {
+		return false
+	}
+	local, _, _ := strings.Cut(strings.ToLower(from.Address), "@")
+	return slices.Contains(noReplyLocals, local)
 }
 
 // ReadMailItems marks the user's unread inbox items of these threads read (the user read them in the mail app).
