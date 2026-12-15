@@ -166,6 +166,9 @@ func encodedSize(draft *Draft) int64 {
 	return headerBytes + int64(len(draft.Subject)) + (body+2)/3*4 + files
 }
 
+// EncodedSize is encodedSize for a draft that is not stored yet (the agent's email before its approval).
+func EncodedSize(draft *Draft) int64 { return encodedSize(draft) }
+
 // DomainMaxMessageBytes is the largest message the route of a domain takes; nil without a route.
 func (s *Store) DomainMaxMessageBytes(ctx context.Context, domainID id.ID) (*int64, error) {
 	var routeID, kind, settings string

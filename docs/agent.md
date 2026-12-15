@@ -277,6 +277,32 @@ email (`to`, `subject`, `body_html`); `cc`, `bcc` and `from` are optional.
 
 Custom agents that had `mail_draft` got `mail_send` too (migration `20261211091804_agent_mail_send`; rollback
 `scripts/rollback/20261211091804_agent_mail_send.*.sql`); owners and admins tick it on other agents' cards (group Mail).
+
+### Files on email (`attachments`, `mail_attach`)
+
+`mail_draft` and `mail_send` take `attachments`: a list of `{source, id}`, each a file the **driver** may read now
+(`agent/mail_files.go`). `mail_attach` (`draft_id`, `attachments`, `remove`: file ids of the draft) adds files to a
+draft of the driver's or removes them; it asks like `mail_draft` (rule `orbit:mail_draft`). `mail_send` with
+`draft_id` takes no `attachments` (the draft is sent as it is: `mail_attach` first).
+
+| Source | Id | Access check (as the driver) |
+| --- | --- | --- |
+| `drive` | Drive node id (also a `/work` result saved with `work_to_drive`) | `drive.Repository.Node` / `Objects` (Drive permissions) |
+| `chat` | chat file id, from any conversation the driver reads | `chat.Store.FileSource` (uploader while unsent, then readers of the conversation); a chat file kept in Drive is read from the Drive bucket |
+| `task` | task or comment attachment id | `attachments.Store.AuthorizeTask` + `Download` (non-guest member who sees the project) |
+| `doc` | page file id | `pagefiles.Store.DownloadSized` (page visibility) |
+| `mail` | attachment id from `mail_read` (to forward it) | `mailstore.AttachmentContent` (a reader of a mailbox that holds the message) |
+
+| Rule | Behavior |
+| --- | --- |
+| Refused | An unknown id and a file the driver cannot read answer the same "not available to the driver", before any question. At most 20 files per call. |
+| Copy | After the yes, each file's bytes are read again as the driver and staged as a new upload of the driver's (`StageOriginal`, exact bytes), then `mailstore.AddDraftFile`: the source is never moved or changed. |
+| Size | A file over the upload limit (`ORBIT_UPLOAD_MAX_FILE_BYTES`, as the composer) is refused, with "share it with `drive_share`". New files that make the email too large for the From address's send route (`mailstore.EncodedSize` against `FromAddress.MaxMessageBytes`) go as download links, largest first (`as_link`, the composer's rule). |
+| Question | `mail_send`'s card lists each file: name, size, source ("from Drive", "from chat", "from a task", "from a doc", "from mail") and "as a link"; the drafts question too. Always allow stays per recipient. |
+| Reading | `mail_read` lists each message's attachments (`id`, `name`, `content_type`, `size`, `inline`); with `attachment_id` (and `offset`) it reads that attachment's text (PDF, Word, spreadsheets, text) like `drive_read`. |
+
+Custom agents that had `mail_draft` got `mail_attach` (migration `20261215120346_agent_mail_attach`; rollback
+`scripts/rollback/20261215120346_agent_mail_attach.*.sql`).
 The default agent has it.
 
 ### Who pays: personal or workspace agents
