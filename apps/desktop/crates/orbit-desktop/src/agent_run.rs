@@ -188,8 +188,6 @@ pub struct Env<'a> {
     /// The Orbit page, which posts the results.
     pub orbit: &'a WebView,
     pub panel: &'a mut Panel,
-    /// Commands are accepted ("Let Orbit agents use this browser").
-    pub enabled: bool,
 }
 
 /// The agent's tab saves passwords only while the person has control ("Save passwords" on): never while the agent
@@ -223,9 +221,6 @@ impl Runner {
 
     /// A command from the Orbit page.
     pub fn command(&mut self, command: Command, env: &mut Env) {
-        if !env.enabled {
-            return post(env.orbit, &command.id, agent::refused("Agent access is off in the Orbit desktop app: the driver turns on \"Let Orbit agents use this browser\" in its menu."));
-        }
         diagnostics::log(&format!("agent browser: {} asked", step_name(&command.tool)));
         if self.queue.len() >= 20 {
             return post(env.orbit, &command.id, agent::refused("Too many browser steps at once."));

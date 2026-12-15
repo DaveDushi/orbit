@@ -42,7 +42,7 @@ export function BrowserSitesCard() {
   return (
     <SettingsCard
       title="Your Orbit browser"
-      description="Agents can use the browser of the Orbit desktop app (0.1.13 or newer) when you turn on “Let Orbit agents use this browser” in its menu. You allow each run there, and the agent asks before it opens a new site: “Always allow this site” adds the site here. Agents never get a denied site, never type passwords or payment details, and never see Orbit’s own sign-in. While an agent works, the browser shows a bar with Take control and Stop, and its message here shows a live picture."
+      description="Agents can use the browser of the Orbit desktop app while it is open. You allow each run there, and the agent asks before it opens a new site: “Always allow this site” adds the site here. Agents never get a denied site, never type passwords or payment details, and never see Orbit’s own sign-in. While an agent works, the browser shows a bar with Take control and Stop, and its message here shows a live picture."
     >
       <form
         className="mb-3 flex flex-wrap items-center gap-2"

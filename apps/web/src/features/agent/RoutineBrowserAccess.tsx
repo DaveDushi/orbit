@@ -36,7 +36,7 @@ export function RoutineBrowserAccess({ routine }: { routine: Routine }) {
           as="h4"
           title="Browser access"
           className="text-xs font-medium"
-          text="With browser access, this routine's runs may read the sites below in your Orbit desktop browser without asking you each time: open them, read pages and tables, follow links, tabs and pages. They never type, submit forms or run JavaScript without your yes. It works only while your desktop app is open with “Let Orbit agents use this browser” on; else the run reports “desktop offline” and skips the browser part."
+          text="With browser access, this routine's runs may read the sites below in your Orbit desktop browser without asking you each time: open them, read pages and tables, follow links, tabs and pages. They never type, submit forms or run JavaScript without your yes. It works only while your Orbit desktop app is open; else the run reports “desktop offline” and skips the browser part."
         />
         <span className="flex-1" />
         <Button type="button" size="sm" variant="outline" onClick={() => setGranting(true)}>
@@ -89,7 +89,7 @@ function GrantDialog({ routine, sites, onClose, queryKey }: { routine: Routine; 
             <li>opens another site.</li>
           </ul>
           <p className="mt-2 text-muted-foreground">
-            It runs only while your desktop app is open with “Let Orbit agents use this browser” on, with a bar “Routine … is using your browser” and Stop. Every step is in the audit log.
+            It runs only while your Orbit desktop app is open, with a bar “Routine … is using your browser” and Stop. Every step is in the audit log.
           </p>
         </div>
         <label className="flex flex-col gap-1">

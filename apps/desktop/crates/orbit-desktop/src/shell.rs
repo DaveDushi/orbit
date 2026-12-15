@@ -81,9 +81,6 @@ struct Update {
 struct TrayMenu {
     open: MenuItem,
     autostart: CheckMenuItem,
-    links: CheckMenuItem,
-    agent_browser: CheckMenuItem,
-    save_passwords: CheckMenuItem,
     clear_passwords: MenuItem,
     update: MenuItem,
     server: MenuItem,
@@ -165,9 +162,6 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
     let menu = TrayMenu {
         open: MenuItem::new("Open Orbit", true, None),
         autostart: CheckMenuItem::new(autostart::label(), true, settings.start_with_os, None),
-        links: CheckMenuItem::new("Open links in Orbit browser", true, !settings.links_outside, None),
-        agent_browser: CheckMenuItem::new("Let Orbit agents use this browser", true, settings.agent_browser, None),
-        save_passwords: CheckMenuItem::new("Save passwords in Orbit browser", true, !settings.passwords_off, None),
         clear_passwords: MenuItem::new("Clear saved passwords", true, None),
         update: MenuItem::new("Check for updates", true, None),
         server: MenuItem::new("Change server…", true, None),
@@ -268,12 +262,6 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     action = Some(Action::Quit);
                 } else if id == menu.autostart.id() {
                     action = Some(Action::Autostart(menu.autostart.is_checked()));
-                } else if id == menu.links.id() {
-                    action = Some(Action::Links(menu.links.is_checked()));
-                } else if id == menu.agent_browser.id() {
-                    action = Some(Action::AgentBrowser(menu.agent_browser.is_checked()));
-                } else if id == menu.save_passwords.id() {
-                    action = Some(Action::SavePasswords(menu.save_passwords.is_checked()));
                 } else if id == menu.clear_passwords.id() {
                     action = Some(Action::ClearPasswords);
                 } else if id == menu.update.id() {
@@ -326,8 +314,8 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     }
                     Message::Badge(badge) => unread.set_web(badge),
                     Message::Open(url) => {
-                        if follow(server.as_ref(), &webview, &url, !settings.links_outside) {
-                            show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url);
+                        if follow(server.as_ref(), &webview, &url, true) {
+                            show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (true, settings.browser_full), &url);
                         }
                     }
                     Message::Latest(json) => {
@@ -370,7 +358,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     Message::Server(_) => {}
                     Message::OpenApp { key, name, url } => {
                         if browser::navigation(&url) == Nav::Allow && url.starts_with("http")
-                            && let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full))
+                            && let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (true, settings.browser_full))
                         {
                             panel.open_app(&window, &key, &name, &url);
                             place(&window, &webview, browser_panel.as_ref());
@@ -389,7 +377,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     }
                     Message::Browser(bridge::BrowserMessage::Open(url)) => {
                         // the /browser page's address field: a new tab, in full mode (the page stays /browser)
-                        show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url);
+                        show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (true, settings.browser_full), &url);
                         if let Some(panel) = browser_panel.as_mut() {
                             panel.show_mode(bridge::PanelMode::Full);
                         }
@@ -412,8 +400,8 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     }
                     Message::Agent(json) => match agent::parse(&json) {
                         Some(command) => {
-                            if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full)) {
-                                runner.command(command, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                            if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (true, settings.browser_full)) {
+                                runner.command(command, &mut agent_run::Env { window: &window, orbit: &webview, panel });
                             }
                             place(&window, &webview, browser_panel.as_ref());
                         }
@@ -425,15 +413,15 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                 let _ = webview.evaluate_script(&format!("window.__orbitDesktop && window.__orbitDesktop.speech({json})"));
             }
             Event::UserEvent(UserEvent::NewWindow(url)) => {
-                if follow(server.as_ref(), &webview, &url, !settings.links_outside) {
-                    show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url);
+                if follow(server.as_ref(), &webview, &url, true) {
+                    show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (true, settings.browser_full), &url);
                 }
             }
             Event::UserEvent(UserEvent::Browser(event)) => match event {
                 panel::Event::Toolbar(body) => {
                     if let (Some(message), Some(panel)) = (browser::toolbar(&body), browser_panel.as_mut()) {
                         let had_agent = panel.agent_view().is_some();
-                        let mut env = agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser };
+                        let mut env = agent_run::Env { window: &window, orbit: &webview, panel };
                         match message {
                             browser::Toolbar::Agent(answer) => runner.answer(&answer, &mut env),
                             message => {
@@ -448,11 +436,11 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                         place(&window, &webview, browser_panel.as_ref());
                     }
                 }
-                panel::Event::NewTab(url) => show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full), &url),
+                panel::Event::NewTab(url) => show_in_panel(&mut browser_panel, &window, &webview, &sink, &orbit_origin, (true, settings.browser_full), &url),
                 panel::Event::Outside(url) => open_outside(&url),
                 panel::Event::AgentPopup(url) => {
                     if let Some(panel) = browser_panel.as_mut() {
-                        runner.popup(&url, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                        runner.popup(&url, &mut agent_run::Env { window: &window, orbit: &webview, panel });
                         place(&window, &webview, browser_panel.as_ref());
                     }
                 }
@@ -471,7 +459,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
             },
             Event::UserEvent(UserEvent::Agent(event)) => {
                 if let Some(panel) = browser_panel.as_mut() {
-                    runner.event(event, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                    runner.event(event, &mut agent_run::Env { window: &window, orbit: &webview, panel });
                     place(&window, &webview, browser_panel.as_ref());
                 }
             }
@@ -491,7 +479,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
             Event::UserEvent(UserEvent::Downloaded { url, path, ok, tab }) => {
                 // the agent's downloads: names and sizes for browser_downloads
                 if let (Some(tab), Some(panel)) = (tab, browser_panel.as_mut()) {
-                    runner.downloaded(tab, path.clone(), ok, &mut agent_run::Env { window: &window, orbit: &webview, panel, enabled: settings.agent_browser });
+                    runner.downloaded(tab, path.clone(), ok, &mut agent_run::Env { window: &window, orbit: &webview, panel });
                 }
                 let is_update = pending.lock().map(|mut p| if p.as_deref() == Some(url.as_str()) { p.take() } else { None }).ok().flatten().is_some();
                 if is_update {
@@ -543,19 +531,9 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     menu.autostart.set_checked(settings.start_with_os);
                     push_state(&webview, &settings, update.as_ref(), updating, &browser_state);
                 }
-                Action::SavePasswords(on) => {
-                    settings.passwords_off = !on;
-                    settings.save();
-                    diagnostics::log(&format!("browser: save passwords {}", if on { "on" } else { "off" }));
-                    menu.save_passwords.set_checked(on);
-                    if let Some(panel) = browser_panel.as_mut() {
-                        panel.set_save_passwords(on);
-                    }
-                    push_state(&webview, &settings, update.as_ref(), updating, &browser_state);
-                }
                 Action::ClearPasswords => {
                     // the panel's profile: made for it when the panel never opened
-                    let cleared = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (!settings.passwords_off, settings.browser_full)).map(|p| p.clear_passwords());
+                    let cleared = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (true, settings.browser_full)).map(|p| p.clear_passwords());
                     let (title, body) = match cleared {
                         Some(Ok(())) => ("Saved passwords cleared", "The Orbit browser forgot its saved passwords and form entries."),
                         _ => ("Cannot clear saved passwords", "Try again, or see the diagnostics log."),
@@ -579,19 +557,6 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                         }
                         place(&window, &webview, browser_panel.as_ref());
                     }
-                }
-                Action::AgentBrowser(on) => {
-                    settings.agent_browser = on;
-                    settings.save();
-                    diagnostics::log(&format!("agent browser: {}", if on { "on" } else { "off" }));
-                    menu.agent_browser.set_checked(on);
-                    push_state(&webview, &settings, update.as_ref(), updating, &browser_state);
-                }
-                Action::Links(in_app) => {
-                    settings.links_outside = !in_app;
-                    settings.save();
-                    menu.links.set_checked(in_app);
-                    push_state(&webview, &settings, update.as_ref(), updating, &browser_state);
                 }
                 Action::Update => match &update {
                     // Only the server's own file loads in the web view (with its gateway cookies); anything else
@@ -676,10 +641,11 @@ fn push_state(webview: &WebView, settings: &Settings, update: Option<&Update>, u
         "os": std::env::consts::OS,
         "autostart": settings.start_with_os,
         "autostartLabel": autostart::label(),
-        // 0.1.12: "Open links in Orbit browser"
-        "links": !settings.links_outside,
-        // 0.1.13: "Let Orbit agents use this browser"; on, the page announces this desktop to the server
-        "agentBrowser": settings.agent_browser,
+        // 0.1.12: "Open links in Orbit browser"; 0.1.13: "Let Orbit agents use this browser" (on: the page announces
+        // this desktop to the server). 0.1.23: both always on, with "Save passwords": no switches any more
+        "links": true,
+        "agentBrowser": true,
+        "browserAlwaysOn": true,
         // 0.1.14: apps and bookmarks open in the browser panel
         "apps": true,
         // 0.1.15: the panel's toggle and "still working" note; "Save passwords" (WebView2 only)
@@ -689,7 +655,7 @@ fn push_state(webview: &WebView, settings: &Settings, update: Option<&Update>, u
         "browserArea": true,
         "panelMode": browser.2["mode"],
         "browserTabs": browser.2["tabs"],
-        "savePasswords": cfg!(windows).then_some(!settings.passwords_off),
+        "savePasswords": cfg!(windows).then_some(true),
         "update": update.map(|u| &u.version),
         "updating": updating,
         "install": INSTALLS_UPDATES,
@@ -816,10 +782,10 @@ fn build_tray(menu: &TrayMenu, rgba: &[u8], size: u32) -> Option<TrayIcon> {
     let items = Menu::new();
     let separator = PredefinedMenuItem::separator();
     let quit_separator = PredefinedMenuItem::separator();
-    let mut entries: Vec<&dyn tray_icon::menu::IsMenuItem> = vec![&menu.open, &separator, &menu.autostart, &menu.links, &menu.agent_browser];
+    let mut entries: Vec<&dyn tray_icon::menu::IsMenuItem> = vec![&menu.open, &separator, &menu.autostart];
     // WebView2 saves passwords; WebKit has no password store for the app
     if cfg!(windows) {
-        entries.extend([&menu.save_passwords as &dyn tray_icon::menu::IsMenuItem, &menu.clear_passwords]);
+        entries.push(&menu.clear_passwords);
     }
     entries.extend([&menu.update as &dyn tray_icon::menu::IsMenuItem, &menu.server, &menu.diagnostics, &quit_separator, &menu.quit]);
     let added = items.append_items(&entries);

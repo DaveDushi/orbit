@@ -15,12 +15,9 @@ pub struct Settings {
     pub window: Option<WindowState>,
     /// The first close said once that Orbit keeps running in the background.
     pub close_hint_shown: bool,
-    /// "Open links in: my default browser". Off: links to other sites open in the Orbit browser panel (0.1.12).
-    pub links_outside: bool,
-    /// "Let Orbit agents use this browser" (0.1.13): off until the person turns it on.
-    pub agent_browser: bool,
-    /// "Save passwords" off (0.1.15, Windows): the Orbit browser's own tabs save and fill passwords by default.
-    pub passwords_off: bool,
+    // 0.1.23: links open in the Orbit browser, agents may use it (with the person's yes per task and site) and it saves
+    // passwords, always: the old switches `links_outside`, `agent_browser` and `passwords_off` are gone, and a file
+    // that still has them reads as all on (serde skips the unknown keys; the next save drops them).
     /// The browser panel's last view mode (0.1.16): full screen (`true`) or the side panel; absent until chosen.
     pub browser_full: Option<bool>,
 }
@@ -176,12 +173,9 @@ mod tests {
         let path = dir.path().join("orbit-desktop").join("settings.json");
         let fresh = Settings::load_from(&path);
         assert!(!fresh.start_with_os, "off by default");
-        assert!(!fresh.links_outside, "links open in the Orbit browser by default");
-        assert!(!fresh.agent_browser, "agents need the person's yes");
-        assert!(!fresh.passwords_off, "the browser saves passwords by default, as a browser does");
         assert_eq!(fresh, Settings::default());
 
-        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, links_outside: true, agent_browser: true, passwords_off: true, browser_full: Some(true) };
+        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, browser_full: Some(true) };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
 
@@ -194,6 +188,13 @@ mod tests {
             Settings { server: Some("https://orbit.easytomanage.com".into()), start_with_os: true, ..Settings::default() },
             "a moved server loads as its new address"
         );
+        // 0.1.23: the old "off" switches of the browser are gone: a file with them reads as all on, and saves without them
+        std::fs::write(&path, r#"{"server":"https://orbit.example.com","links_outside":true,"agent_browser":false,"passwords_off":true}"#).unwrap();
+        let old = Settings::load_from(&path);
+        assert_eq!(old, Settings { server: Some("https://orbit.example.com".into()), ..Settings::default() });
+        old.save_to(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("links_outside") && !text.contains("agent_browser") && !text.contains("passwords_off"), "{text}");
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(Settings::load_from(&path), Settings::default());
     }

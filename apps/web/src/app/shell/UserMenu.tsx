@@ -128,21 +128,24 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
                 <DropdownMenuCheckboxItem checked={desktop.autostart} onCheckedChange={(on) => desktopAction('autostart', on)}>
                   {desktop.autostartLabel}
                 </DropdownMenuCheckboxItem>
-                {desktop.links === undefined ? null : (
+                {/* 0.1.23: links in the Orbit browser, agents' use of it and saved passwords are always on (no switches) */}
+                {desktop.links === undefined || desktop.browserAlwaysOn ? null : (
                   <DropdownMenuCheckboxItem checked={desktop.links} onCheckedChange={(on) => desktopAction('links', on)}>
                     Open links in Orbit browser
                   </DropdownMenuCheckboxItem>
                 )}
-                {desktop.agentBrowser === undefined ? null : (
+                {desktop.agentBrowser === undefined || desktop.browserAlwaysOn ? null : (
                   <DropdownMenuCheckboxItem checked={desktop.agentBrowser} onCheckedChange={(on) => desktopAction('agentBrowser', on)}>
                     Let Orbit agents use this browser
                   </DropdownMenuCheckboxItem>
                 )}
                 {desktop.savePasswords === undefined ? null : (
                   <>
-                    <DropdownMenuCheckboxItem checked={desktop.savePasswords} onCheckedChange={(on) => desktopAction('savePasswords', on)}>
-                      Save passwords in Orbit browser
-                    </DropdownMenuCheckboxItem>
+                    {desktop.browserAlwaysOn ? null : (
+                      <DropdownMenuCheckboxItem checked={desktop.savePasswords} onCheckedChange={(on) => desktopAction('savePasswords', on)}>
+                        Save passwords in Orbit browser
+                      </DropdownMenuCheckboxItem>
+                    )}
                     <DropdownMenuItem onClick={() => desktopAction('clearPasswords')}>Clear saved passwords</DropdownMenuItem>
                   </>
                 )}
