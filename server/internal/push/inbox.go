@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/access"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -27,6 +28,9 @@ type inboxRow struct {
 	visible                        int64
 	// Fork: the status and note of an improvement_status item's request.
 	improvementStatus, improvementNote *string
+	// Fork: the request's author and the start of its text (an admin's item about a request to approve).
+	improvementAuthor, improvementText *string
+	improvementID                      *string
 }
 
 // PushInbox notifies the recipients of the inbox notifications that were not pushed yet; it returns how many
@@ -40,7 +44,8 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 		"users.display_name AS actor, tasks.title AS task_title, pages.title AS page_title, "+
 		"notifications.github_repository, notifications.github_pull_number, notifications.actor_github_login, "+
 		"notifications.github_review_state, improvement_requests.status AS improvement_status, "+
-		"improvement_requests.status_note AS improvement_note, "+
+		"improvement_requests.status_note AS improvement_note, improvement_requests.author_id AS improvement_author, "+
+		"substr(improvement_requests.body, 1, 300) AS improvement_text, improvement_requests.id AS improvement_id, "+
 		"CASE WHEN (notifications.task_id IS NULL OR "+
 		access.UserSeesProjectSQL("tasks.project_id", "notifications.recipient_user_id")+") AND "+
 		githubNoticeVisibleSQL("notifications")+" THEN 1 ELSE 0 END AS visible "+
@@ -58,7 +63,8 @@ func (s *Service) PushInbox(ctx context.Context) (int, error) {
 		var r inboxRow
 		if err := rows.Scan(&r.id, &r.workspace, &r.recipient, &r.kind, &r.actorID, &r.avatarUpdatedAt, &r.actor,
 			&r.taskTitle, &r.pageTitle, &r.githubRepository, &r.githubPullNumber, &r.githubActorLogin,
-			&r.githubReview, &r.improvementStatus, &r.improvementNote, &r.visible); err != nil {
+			&r.githubReview, &r.improvementStatus, &r.improvementNote, &r.improvementAuthor,
+			&r.improvementText, &r.improvementID, &r.visible); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -176,6 +182,13 @@ func inboxNotice(r inboxRow) (Kind, Notice, bool) {
 		}
 		kind, body = Github, fmt.Sprintf("%s#%d", text(r.githubRepository), number)
 	case "improvement_status":
+		if r.improvementAuthor != nil && *r.improvementAuthor != r.recipient {
+			// An installation admin's item: a member's request waits for approval.
+			kind = Improvements
+			return kind, Notice{Title: actor + " suggested: " + FirstLine(text(r.improvementText), 80),
+				Body: "Open Feedback & fixes to approve or decline it.",
+				URL:  "/admin/feedback?request=" + text(r.improvementID), Tag: "inbox:" + r.id, Sound: kind.sound()}, true
+		}
 		// "Your suggestion is live: Deployed on Monday." The note is the agent's or an admin's text.
 		status := improvementStatusWords(text(r.improvementStatus))
 		kind, title, body = Improvements, "Your suggestion is "+status, text(r.improvementNote)
@@ -234,4 +247,17 @@ func improvementStatusWords(status string) string {
 		return "declined"
 	}
 	return "updated"
+}
+
+// FirstLine is the first line of text, at most chars characters (with "…" when cut).
+func FirstLine(text string, chars int) string {
+	line, _, more := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.TrimSpace(line)
+	if utf8.RuneCountInString(line) > chars {
+		return string([]rune(line)[:chars-1]) + "…"
+	}
+	if more {
+		return line + " …"
+	}
+	return line
 }

@@ -510,7 +510,76 @@ func Create(ctx context.Context, database *db.Database, request NewRequest, scre
 	if created == nil {
 		return Request{}, sql.ErrNoRows
 	}
-	return *created, tx.Commit()
+	var reviewers []review
+	if status == StatusPendingApproval {
+		if reviewers, err = notifyReviewers(ctx, tx, *created, now); err != nil {
+			return Request{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Request{}, err
+	}
+	for _, r := range reviewers {
+		live.Of(database).Signal(r.workspace, live.Users(r.user), "inbox", map[string]any{"type": "changed"})
+	}
+	return *created, nil
+}
+
+// review is an installation admin's inbox item about a request to approve, and its workspace.
+type review struct{ user, workspace id.ID }
+
+// notifyReviewers tells every installation admin that a member's request waits for approval: an inbox item (kind
+// improvement_status, the author as actor) and its push, "<name> suggested: <first line>", opening Feedback & fixes
+// at the request. Each item goes to the workspace the request was sent from while the admin is a member of it, else
+// to the admin's oldest workspace; an admin with no workspace gets none.
+func notifyReviewers(ctx context.Context, tx *sql.Tx, request Request, now timestamp.Millis) ([]review, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT u.id, (SELECT m.workspace_id FROM memberships m "+
+		"JOIN workspaces w ON w.id = m.workspace_id AND w.deleted_at IS NULL WHERE m.user_id = u.id "+
+		"ORDER BY CASE WHEN m.workspace_id = $1 THEN 0 ELSE 1 END, m.created_at, m.workspace_id LIMIT 1) AS workspace_id "+
+		"FROM users u WHERE u.installation_admin = 1 AND u.suspended_at IS NULL AND u.id <> $2 ORDER BY u.id",
+		request.workspaceID, request.Author.ID)
+	if err != nil {
+		return nil, err
+	}
+	var reviewers []review
+	for rows.Next() {
+		var userText string
+		var workspaceText *string
+		if err := rows.Scan(&userText, &workspaceText); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if workspaceText == nil {
+			continue
+		}
+		user, userErr := id.Parse(userText)
+		workspace, workspaceErr := id.Parse(*workspaceText)
+		if userErr == nil && workspaceErr == nil {
+			reviewers = append(reviewers, review{user: user, workspace: workspace})
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, r := range reviewers {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notifications (id, workspace_id, recipient_user_id, "+
+			"actor_user_id, kind, improvement_request_id, dedupe_key, created_at) "+
+			"VALUES ($1, $2, $3, $4, 'improvement_status', $5, $6, $7) ON CONFLICT (dedupe_key) DO NOTHING",
+			id.New(), r.workspace, r.user, request.Author.ID, request.ID,
+			"improvement_review:"+request.ID+":"+r.user.String(), now); err != nil {
+			return nil, err
+		}
+	}
+	return reviewers, nil
+}
+
+// PendingCount is how many members' requests wait for approval.
+func PendingCount(ctx context.Context, database *db.Database) (int64, error) {
+	var count int64
+	err := database.Pool().QueryRowContext(ctx, "SELECT COUNT(*) FROM improvement_requests "+
+		"WHERE status = 'pending_approval'").Scan(&count)
+	return count, err
 }
 
 // change is one status change of a request, done in its own write transaction. apply checks the current request
@@ -554,6 +623,13 @@ func (c change) run(ctx context.Context, database *db.Database, requestID, audit
 		Outcome: audit.Success, ResourceType: "improvement_request", ResourceID: optionalID(requestID),
 		RequestID: auditRequestID, Metadata: map[string]any{"from": current.Status, "to": status}, Now: now}); err != nil {
 		return Request{}, err
+	}
+	// Once a request no longer waits, the admins' items about it are done: they show as read.
+	if current.Status == StatusPendingApproval && status != StatusPendingApproval {
+		if _, err := tx.ExecContext(ctx, "UPDATE notifications SET read_at = $1 WHERE improvement_request_id = $2 "+
+			"AND recipient_user_id <> $3 AND read_at IS NULL", now, requestID, current.Author.ID); err != nil {
+			return Request{}, err
+		}
 	}
 	changed := status != current.Status || !sameText(note, current.Note) || !sameText(link, current.Link)
 	var notified *id.ID

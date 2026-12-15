@@ -3,9 +3,11 @@ package tasks
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/coollabsio/orbit/server/internal/collab/doc"
+	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -185,12 +187,31 @@ func TestNotificationReadStateIsPerRecipientAndFollowsProjectAccess(t *testing.T
 			t.Fatalf("unread page = %+v, %v", page, err)
 		}
 		newest := page.Items[0]
+		// a read reaches the member's other tabs and apps (Home's Inbox card, the bell) as an inbox signal
+		tab := live.Of(database).Connect(f.ws, f.member, false, live.DefaultStatus())
+		defer live.Of(database).Disconnect(f.ws, tab.ID, f.member)
+		inboxSignals := func() int {
+			n := 0
+			for {
+				select {
+				case frame := <-tab.Frames:
+					if strings.Contains(frame.Text, `"topic":"inbox"`) {
+						n++
+					}
+				default:
+					return n
+				}
+			}
+		}
 		// the owner cannot read the member's notification
 		_, err = store.MarkNotificationRead(ctx, f.ws, f.owner, newest.ID, now)
 		expectErr(t, err, ErrNotFound)
 		read, err := store.MarkNotificationRead(ctx, f.ws, f.member, newest.ID, now)
 		if err != nil || read.ReadAt == nil {
 			t.Fatalf("read = %+v, %v", read, err)
+		}
+		if n := inboxSignals(); n != 1 {
+			t.Fatalf("inbox signals after a read = %d", n)
 		}
 		again, err := store.MarkNotificationRead(ctx, f.ws, f.member, newest.ID, now+5)
 		if err != nil || *again.ReadAt != *read.ReadAt {
@@ -199,6 +220,9 @@ func TestNotificationReadStateIsPerRecipientAndFollowsProjectAccess(t *testing.T
 		updated, err := store.MarkNotificationsRead(ctx, f.ws, f.member, now)
 		if err != nil || updated != 2 {
 			t.Fatalf("read-all = %d, %v", updated, err)
+		}
+		if n := inboxSignals(); n != 2 {
+			t.Fatalf("inbox signals after the second read and read-all = %d", n)
 		}
 		unread, err := store.Notifications(ctx, f.ws, f.member, true, nil, 50)
 		if err != nil || len(unread.Items) != 0 {

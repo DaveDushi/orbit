@@ -344,6 +344,65 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: 887f863, Merge branch 'feedback-flow': admins are told when a member's suggestion waits for approval (inbox + push, menu count) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T164001Z-2724853`, log `/root/ops/deploy/runs/20261215T164002Z-887f863/deploy.log`. `main` 7e26b2d → 887f863 (26 files; areas: docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 19 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:887f863` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 44 ms (expected 0), schema now 20261215134611|193
+Switch: snapshot `01a27a97-bb5b-7d94-b4f7-4519b15b558a` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-887f863.sqlite`; schema 20261215134611|193 → 20261215134611|193; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215134611|193, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 137s; 3 image+smoke+sidecar dir 287s; 2+3 wall time (parallel) 287s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 6s; total 321s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 7e26b2d
+# = stop orbit-agent orbit; install the 7e26b2d binary and its proxy copy; start; vm-health.conf.before-887f863 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-7e26b2d /usr/local/bin/orbit
+# Only for a data problem (work after 16:44 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-887f863.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
+### December 15, 2026 fast deploy: 7e26b2d, Merge branch 'home-unread-mark-read': opening a Home inbox item marks it read (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T162744Z-2712378`, log `/root/ops/deploy/runs/20261215T162744Z-7e26b2d/deploy.log`. `main` d65fbde → 7e26b2d (10 files; areas: docs mobile server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 19 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:7e26b2d` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 67 ms (expected 0), schema now 20261215134611|193
+Switch: snapshot `01a27a8d-d3db-7612-b4d7-8a77671cb425` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-7e26b2d.sqlite`; schema 20261215134611|193 → 20261215134611|193; sidecar code unchanged; down **32s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215134611|193, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 180s; 3 image+smoke+sidecar dir 377s; 2+3 wall time (parallel) 377s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 35s; 7 smoke 5s; total 420s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback d65fbde
+# = stop orbit-agent orbit; install the d65fbde binary and its proxy copy; start; vm-health.conf.before-7e26b2d back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-d65fbde /usr/local/bin/orbit
+# Only for a data problem (work after 16:34 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-7e26b2d.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
+### December 15, 2026 iPhone build 30: Expo SDK 58.1, Mail tab, read receipts, image editor, one search (TestFlight internal; server unchanged)
+
+Built from `main` at `10070df4` (= production `d65fbde` + its record; coordinator Jean a249c63d; scheduled slot, day 15
+allowance 8). Native changes since build 29 (`f3dcd1f4`): Expo SDK 58.1 / React Native 0.88.2 (upstream 41c8a339: expo
+58.0.25 → 58.1.3, react-native 0.88.1 → 0.88.2, react-native-screens 4.30 → 4.31, expo-router and expo-web-browser 58.1,
+small bumps of expo-file-system, -network, -notifications, -secure-store, -sharing, -status-bar). No new native module:
+Mail uses react-native-webview (in since build 26), the image editor is an Expo DOM component, voice notes use expo-audio
+(build 28). `app.json` unchanged; Info.plist has camera, photos, microphone and speech strings; entitlements unchanged
+(app group + push). No prompt in the non-interactive build. Checks: `expo install --check` up to date, `expo-doctor`
+20/20, mobile `tsc` clean, `bun test src` 479 pass / 0 fail, iOS bundle export OK (`--clear`, private TMPDIR). No device
+check on the VM. EAS usage before: 7 of 15 iOS; after: 8 of 15, 0 cost.
+
+Changes since build 29 (`f3dcd1f4`): Mail tab (mailboxes, folders, labels, search, swipe actions, threads with images,
+compose/reply/forward, Send later; images load through the app host); chat read receipts in DMs (Sent, Delivered, Seen on
+the latest own message; switch in Notifications); reply quote jumps to the original; image editor before send (crop,
+rotate, draw, arrow, rectangle, text, blur); one search for everything (incl. voice notes and mail); Home start page;
+right-to-left text in the docs editor; Profile → My suggestions (category, screenshot); agents: Always allow on every
+approval, Never ask per agent, "Include my mail" on heartbeats, thread following ("Stop agent replies in this thread"),
+agent browser preview in chat.
+
+EAS build `e6b2ac65-1cae-4cac-b835-3019d8e4052f`, build number 30 (version 1.0.0, ~7 min). Submission
+`e380c504-1109-4967-bfa4-373235cfbf16` (~12 min in the queue; eas.json restored, temporary `AuthKey.p8` deleted). ASC
+build `54b372d0-efe2-4a8a-9748-8bad17a72678`: `VALID` ~2 min after, internal state `IN_BETA_TESTING`; "What to Test"
+set. Scripts: `/root/ops/iphone-build30/`.
+
 ### December 15, 2026 fast deploy: d65fbde, Merge branch 'agent-thread-follow': agents follow chat threads (1 migration(s): 20261215134611_agent_thread_follows)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T140830Z-2678922`, log `/root/ops/deploy/runs/20261215T140830Z-d65fbde/deploy.log`. `main` be3f995 → d65fbde (28 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).

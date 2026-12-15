@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/apitokens"
+	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -192,6 +193,9 @@ func (a *Authorized) MarkNotificationsRead(ctx context.Context) (uint64, error) 
 			return updated, err
 		}
 		updated += uint64(affected)
+	}
+	if updated > 0 {
+		live.Of(a.api.db).Signal(p.WorkspaceID, live.Users(p.ActorID), "inbox", map[string]any{"type": "changed"})
 	}
 	return updated, nil
 }

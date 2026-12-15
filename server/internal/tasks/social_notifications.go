@@ -5,8 +5,10 @@ package tasks
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/access"
+	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -34,7 +36,13 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"(SELECT r.status FROM improvement_requests r WHERE r.id = notifications.improvement_request_id) " +
 	"AS improvement_status, " +
 	"(SELECT r.status_note FROM improvement_requests r WHERE r.id = notifications.improvement_request_id) " +
-	"AS improvement_note"
+	"AS improvement_note, " +
+	"(SELECT r.author_id FROM improvement_requests r WHERE r.id = notifications.improvement_request_id) " +
+	"AS improvement_author_id, " +
+	"(SELECT substr(r.body, 1, 300) FROM improvement_requests r WHERE r.id = notifications.improvement_request_id) " +
+	"AS improvement_text, " +
+	"(SELECT u.display_name FROM improvement_requests r JOIN users u ON u.id = r.author_id " +
+	"WHERE r.id = notifications.improvement_request_id) AS improvement_author_name"
 
 // reachableDMSQL is the SQL condition that a DM conversation `c` stays readable while no guest in it lost every
 // shared non-DM conversation with the other member.
@@ -180,7 +188,11 @@ func (s *Store) MarkNotificationRead(ctx context.Context, workspaceID, actorID, 
 	if err != nil {
 		return NotificationRecord{}, noRows(err)
 	}
-	return notification, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return NotificationRecord{}, err
+	}
+	s.inboxChanged(workspaceID, actorID)
+	return notification, nil
 }
 
 // MarkNotificationsRead marks all of the caller's unread notifications read; it returns how many changed.
@@ -194,7 +206,16 @@ func (s *Store) MarkNotificationsRead(ctx context.Context, workspaceID, actorID 
 		return 0, err
 	}
 	changed, err := result.RowsAffected()
+	if err == nil && changed > 0 {
+		s.inboxChanged(workspaceID, actorID)
+	}
 	return uint64(changed), err
+}
+
+// inboxChanged tells the user's open tabs and apps to load the inbox again (Home's Inbox card, the bell): a read in
+// one of them shows in the others.
+func (s *Store) inboxChanged(workspaceID, userID id.ID) {
+	live.Of(s.db).Signal(workspaceID, live.Users(userID), "inbox", map[string]any{"type": "changed"})
 }
 
 // scanNotification reads a row of notificationColumns (notification_from_row).
@@ -210,12 +231,14 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		voiceDuration                                       *int64
 		voiceTranscript                                     *string
 		improvementRequest, improvementStatus               *string
+		improvementAuthor, improvementText                  *string
 	)
 	if err := scan(&idText, &workspaceText, &recipientText, &actorText, &n.Kind, &task, &comment, &page, &thread,
 		&pageComment, &n.PageBlockID, &chat, &msg, &n.ImportSource, &importID, &n.ImportStatus, &n.GithubRepository,
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
 		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot, &mailThread, &voiceDuration,
-		&voiceTranscript, &improvementRequest, &improvementStatus, &n.ImprovementNote); err != nil {
+		&voiceTranscript, &improvementRequest, &improvementStatus, &n.ImprovementNote,
+		&improvementAuthor, &improvementText, &n.ImprovementAuthorName); err != nil {
 		return NotificationRecord{}, err
 	}
 	var err error
@@ -233,7 +256,8 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 	}{{task, &n.TaskID}, {comment, &n.CommentID}, {page, &n.PageID}, {thread, &n.PageThreadID},
 		{pageComment, &n.PageCommentID}, {chat, &n.ChatConversationID}, {msg, &n.ChatMessageID},
 		{importID, &n.ImportID}, {report, &n.ChatReportID}, {actorText, &n.ActorUserID},
-		{threadRoot, &n.ChatThreadRootID}, {mailThread, &n.MailThreadID}, {improvementRequest, &n.ImprovementRequestID}} {
+		{threadRoot, &n.ChatThreadRootID}, {mailThread, &n.MailThreadID}, {improvementRequest, &n.ImprovementRequestID},
+		{improvementAuthor, &n.ImprovementAuthorID}} {
 		if *field.dst, err = socialOptionalID(field.text); err != nil {
 			return NotificationRecord{}, err
 		}
@@ -244,5 +268,13 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		n.ChatVoice = &ChatVoiceSummary{DurationMs: *voiceDuration, Transcript: voiceTranscript}
 	}
 	n.ImprovementStatus = improvementStatus
+	if improvementText != nil {
+		// Only the first line: the inbox names the request; the text is untrusted, shown as plain text.
+		line, _, _ := strings.Cut(strings.TrimSpace(*improvementText), "\n")
+		if runes := []rune(line); len(runes) > 120 {
+			line = string(runes[:119]) + "…"
+		}
+		n.ImprovementText = &line
+	}
 	return n, nil
 }

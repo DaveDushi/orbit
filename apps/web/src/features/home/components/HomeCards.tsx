@@ -15,7 +15,7 @@ import { Emoji } from '@/components/common/Emoji'
 import { TaskStatusIcon } from '@/features/tasks/components/TaskStatusIcon'
 import { useAllStatuses, useProjects } from '@/features/tasks/api/projects'
 import { taskFromRecord, type Task } from '@/features/tasks/api/models'
-import { notificationActor, notificationCopy, notificationTarget, useLatestNotifications, useNotifications } from '@/features/inbox/api'
+import { notificationActor, notificationCopy, notificationTarget, useLatestNotifications, useMarkNotificationRead, useNotifications } from '@/features/inbox/api'
 import { usePageTree } from '@/features/docs/api/pages'
 import { useDriveSearch } from '@/features/drive/api'
 import { useRoutines } from '@/features/scheduled/api'
@@ -102,11 +102,13 @@ function NotificationRows({ notifications, icon: Icon }: { notifications: Notifi
   const members = useMembers(workspace.id)
   // a doc notification names its page
   const pageTree = usePageTree(workspace.id, !docsHidden)
+  const markRead = useMarkNotificationRead(workspace.id)
   return notifications.map((notification) => {
     const page = pageTree.data?.find((item) => item.id === notification.page_id)
     const actor = notificationActor(notification, members.data)
     return (
-      <CardRow key={notification.id} to={notificationTarget(notification) ?? '/inbox'}>
+      // opening an item reads it, as in the Inbox (also in a new tab)
+      <CardRow key={notification.id} to={notificationTarget(notification) ?? '/inbox'} onClick={() => !notification.read_at && markRead.mutate(notification.id)}>
         <Icon className="size-4 shrink-0 text-muted-foreground/70" />
         <span className="flex-1 truncate text-[0.8125rem]">{notificationCopy(notification, page?.title, actor?.name).title}</span>
         <RowMeta>{relativeTime(notification.created_at)}</RowMeta>
@@ -119,7 +121,8 @@ function InboxCard({ limit }: { limit: number }) {
   const { workspace } = useWorkspace()
   const unread = useNotifications(workspace.id, true)
   if (unread.isPending) return null
-  const rows = (unread.data ?? []).slice(0, limit)
+  // an item read a moment ago leaves before the list loads again
+  const rows = (unread.data ?? []).filter((notification) => !notification.read_at).slice(0, limit)
   return rows.length === 0 ? <CardEmpty>You are all caught up.</CardEmpty> : <NotificationRows notifications={rows} icon={Inbox} />
 }
 

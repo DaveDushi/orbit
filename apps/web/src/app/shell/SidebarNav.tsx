@@ -566,7 +566,7 @@ export function SettingsAreaLinks({ area, profileOnly, onNavigate }: { area: Set
     <Fragment key={section.label}>
       <SidebarSection label={section.label} collapsed={collapsed} />
       {section.items.map((item) => (
-        <SidebarNavItem key={item.to} to={phone ? phonePath(item) : item.to} end={item.end} icon={item.icon} label={item.label} onClick={onNavigate} />
+        <SidebarNavItem key={item.to} to={phone ? phonePath(item) : item.to} end={item.end} icon={item.icon} label={item.label} badge={item.badge} onClick={onNavigate} />
       ))}
     </Fragment>
   ))

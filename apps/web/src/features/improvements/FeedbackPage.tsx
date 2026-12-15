@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from 'react'
-import { Navigate } from 'react-router'
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { Navigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import type { ImprovementRequest, ImprovementStatus } from '@orbit/api/improvements'
 import { ApiProblem } from '@orbit/api/problem'
@@ -50,6 +50,12 @@ export function FeedbackPage() {
 
 function FeedbackList() {
   const requests = useImprovements()
+  // an admin's inbox item or push opens the page at the request to approve (`?request=<id>`)
+  const focused = useSearchParams()[0].get('request')
+  const loaded = requests.data !== undefined
+  useEffect(() => {
+    if (focused && loaded) document.getElementById(`request-${focused}`)?.scrollIntoView({ block: 'center' })
+  }, [focused, loaded])
   return (
     <SettingsCard
       title="Feedback & fixes"
@@ -60,7 +66,7 @@ function FeedbackList() {
         {requests.isPending ? <SettingsRow role="status">Loading requests…</SettingsRow> : null}
         {requests.isError ? <SettingsRow role="alert">Requests could not be loaded. <Button variant="ghost" onClick={() => void requests.refetch()}>Retry</Button></SettingsRow> : null}
         {requests.data?.length === 0 ? <SettingsRow className="text-muted-foreground">No requests yet. Open your account menu and choose Suggest a change.</SettingsRow> : null}
-        {requests.data ? adminOrder(requests.data).map((request) => <RequestRow key={request.id} request={request} actions={<AdminActions request={request} />} showAuthor />) : null}
+        {requests.data ? adminOrder(requests.data).map((request) => <RequestRow key={request.id} request={request} actions={<AdminActions request={request} />} showAuthor focused={request.id === focused} />) : null}
       </div>
     </SettingsCard>
   )
@@ -136,10 +142,10 @@ function DeclineDialog({ request, onClose }: { request: ImprovementRequest; onCl
 }
 
 /** One request. The text and the note are untrusted: React renders them as plain text, never as HTML or markdown. */
-export function RequestRow({ request, actions, showAuthor = false }: { request: ImprovementRequest; actions?: ReactNode; showAuthor?: boolean }) {
+export function RequestRow({ request, actions, showAuthor = false, focused = false }: { request: ImprovementRequest; actions?: ReactNode; showAuthor?: boolean; focused?: boolean }) {
   const changed = request.updated_at !== request.created_at
   return (
-    <SettingsRow className="flex-col items-stretch gap-2" data-status={request.status}>
+    <SettingsRow id={`request-${request.id}`} className={`flex-col items-stretch gap-2 ${focused ? 'bg-primary/8 ring-2 ring-primary ring-inset' : ''}`} data-status={request.status} aria-current={focused ? 'true' : undefined}>
       <div className="flex min-w-0 items-start gap-3">
         <p className="min-w-0 flex-1 text-[0.8125rem] break-words whitespace-pre-wrap text-foreground">{request.text}</p>
         <Badge variant="outline">{request.category === 'bug' ? 'Bug' : 'Idea'}</Badge>

@@ -170,11 +170,22 @@ type inboxItem struct {
 // inbox is the author's improvement_status item of the request; nil when there is none.
 func (f *fixture) inbox(requestID string) *inboxItem {
 	f.t.Helper()
+	var author string
+	if err := f.database.Pool().QueryRow("SELECT author_id FROM improvement_requests WHERE id = $1", requestID).
+		Scan(&author); err != nil {
+		return nil
+	}
+	return f.inboxOf(requestID, author)
+}
+
+// inboxOf is recipient's improvement_status item of the request; nil when there is none.
+func (f *fixture) inboxOf(requestID, recipient string) *inboxItem {
+	f.t.Helper()
 	var item inboxItem
 	var readAt, pushedAt *int64
 	err := f.database.Pool().QueryRow("SELECT workspace_id, read_at, pushed_at, actor_user_id FROM notifications "+
-		"WHERE kind = 'improvement_status' AND improvement_request_id = $1", requestID).
-		Scan(&item.workspace, &readAt, &pushedAt, &item.actor)
+		"WHERE kind = 'improvement_status' AND improvement_request_id = $1 AND recipient_user_id = $2",
+		requestID, recipient).Scan(&item.workspace, &readAt, &pushedAt, &item.actor)
 	if err != nil {
 		return nil
 	}
@@ -393,8 +404,8 @@ func TestStatusChangesNotifyTheAuthor(t *testing.T) {
 			t.Fatalf("after the CLI update: %+v", item)
 		}
 		var count int
-		if err := database.Pool().QueryRow("SELECT COUNT(*) FROM notifications WHERE improvement_request_id = $1",
-			requestID).Scan(&count); err != nil || count != 1 {
+		if err := database.Pool().QueryRow("SELECT COUNT(*) FROM notifications WHERE improvement_request_id = $1 "+
+			"AND recipient_user_id = $2", requestID, f.ada).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("%d items (%v): one item for each request", count, err)
 		}
 		// The same values again change nothing: no new notice.
@@ -453,4 +464,56 @@ func TestCLIWorksWhileOrbitRuns(t *testing.T) {
 	if _, status := f.call(http.MethodGet, "/api/v1/improvements/mine", f.adminToken, nil); status["items"].([]any)[0].(map[string]any)["status"] != "review" {
 		t.Fatalf("the server does not see the CLI's change: %v", status)
 	}
+}
+
+// A member's request that waits for approval tells every installation admin (an inbox item with the author as actor),
+// counts as pending, and the admins' items show as read once one of them approved or declined it.
+func TestAdminsAreToldWhatWaitsForApproval(t *testing.T) {
+	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
+		f := newFixture(t, database)
+		second := testdb.User(t, database, "admin2@example.com")
+		f.exec("UPDATE users SET installation_admin = 1 WHERE id = $1", second)
+		// An admin outside every workspace has no inbox: no item, and sending still works.
+		lonely := testdb.User(t, database, "admin3@example.com")
+		f.exec("UPDATE users SET installation_admin = 1 WHERE id = $1", lonely)
+		testdb.Member(t, database, f.ws, second, "member")
+
+		_, created := f.send(f.adaToken, "Show due dates\nOn the board cards", nil)
+		requestID := created["id"].(string)
+		for _, admin := range []string{f.admin.String(), second.String()} {
+			item := f.inboxOf(requestID, admin)
+			if item == nil || item.read || item.pushed || item.workspace != f.ws.String() || item.actor == nil || *item.actor != f.ada.String() {
+				t.Fatalf("admin %s: %+v", admin, item)
+			}
+		}
+		if item := f.inboxOf(requestID, lonely.String()); item != nil {
+			t.Fatalf("an admin without a workspace: %+v", item)
+		}
+		// The author gets nothing for sending, and an admin's own request waits for nobody.
+		if item := f.inbox(requestID); item != nil {
+			t.Fatalf("the author was told of their own request: %+v", item)
+		}
+		_, own := f.send(f.adminToken, "An admin's idea", nil)
+		if item := f.inboxOf(own["id"].(string), second.String()); item != nil {
+			t.Fatalf("an admin's own request: %+v", item)
+		}
+		_, settings := f.call(http.MethodGet, "/api/v1/admin/improvements/settings", f.adminToken, nil)
+		if settings["pending_count"] != float64(1) {
+			t.Fatalf("pending count: %v", settings)
+		}
+
+		f.call(http.MethodPost, "/api/v1/admin/improvements/"+requestID+"/approve", f.adminToken, nil)
+		for _, admin := range []string{f.admin.String(), second.String()} {
+			if item := f.inboxOf(requestID, admin); item == nil || !item.read {
+				t.Fatalf("admin %s after approval: %+v", admin, item)
+			}
+		}
+		// The author is told of the approval.
+		if item := f.inbox(requestID); item == nil || item.read || item.actor == nil || *item.actor != f.admin.String() {
+			t.Fatalf("the author after approval: %+v", item)
+		}
+		if _, settings := f.call(http.MethodGet, "/api/v1/admin/improvements/settings", f.adminToken, nil); settings["pending_count"] != float64(0) {
+			t.Fatalf("pending count after approval: %v", settings)
+		}
+	})
 }

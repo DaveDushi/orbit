@@ -3,7 +3,7 @@ import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category,
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
-import { useCanSuggest, useImprovementsEnabled } from '@/features/improvements/api'
+import { useCanSuggest, useImprovementSettings, useImprovementsEnabled } from '@/features/improvements/api'
 import { guestMayOpen } from '@/app/shell/productNavigation'
 import { useAgentStatus } from '@/features/agent/api'
 import { useMailEnabled } from '@/features/mail/enabled'
@@ -24,6 +24,8 @@ export interface SettingsNavItem {
   improvements?: boolean
   /** Shown only to people who may suggest a change (My suggestions). */
   suggestions?: boolean
+  /** A count of things that wait for the user (Feedback & fixes: suggestions to approve). */
+  badge?: number
   /** Hidden when the server says that it does not run the team agent (shown while that answer loads or fails). */
   agent?: boolean
   /** Shown only while Mail is on for the server. */
@@ -239,6 +241,7 @@ export function useSettingsArea(name: SettingsAreaName, profileOnly = false): Se
   const cloud = useBillingEnabled()
   const improvements = useImprovementsEnabled()
   const suggestions = useCanSuggest()
+  const pendingSuggestions = useImprovementSettings().data?.pending_count ?? 0
   const agentOff = useAgentStatus().data?.enabled === false
   const mail = useMailEnabled()
   const mailManager = workspace?.role === 'owner' || workspace?.role === 'admin'
@@ -246,7 +249,7 @@ export function useSettingsArea(name: SettingsAreaName, profileOnly = false): Se
   const sections = area.sections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.suggestions || suggestions) && (!item.agent || !agentOff) && (!item.mail || mail) && (!item.mailManage || mailManager) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
+      items: section.items.map((item) => (item.improvements ? { ...item, badge: pendingSuggestions } : item)).filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.suggestions || suggestions) && (!item.agent || !agentOff) && (!item.mail || mail) && (!item.mailManage || mailManager) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
     }))
     .filter((section) => section.items.length > 0)
   return { ...area, sections }

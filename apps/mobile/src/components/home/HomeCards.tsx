@@ -18,6 +18,7 @@ import { dueLabel, identifier } from '../../data/tasks'
 import { useRoutines } from '../../hooks/agent'
 import { useOpenWorkspaceApp, useWorkspaceApps } from '../../hooks/apps'
 import { useLatestNotifications, useRecentDriveFiles, useTaskCard } from '../../hooks/home'
+import { useMarkNotificationRead } from '../../hooks/notifications'
 import { useOrbit } from '../../orbit-context'
 import { useChatStates, useConversations, usePages, usePeople, useProjects, useStatuses, useUnreadNotifications } from '../../queries'
 import { alpha, useTheme } from '../../theme'
@@ -80,11 +81,15 @@ export function HomeCardFrame({ title, href, controls, children }: { title: stri
   )
 }
 
-function CardRow({ href, last, children }: { href: string; last: boolean; children: ReactNode }) {
+/** `onPress` runs before the row opens its link (an inbox row is marked read). */
+function CardRow({ href, last, onPress, children }: { href: string; last: boolean; onPress?: () => void; children: ReactNode }) {
   return (
     <Pressable
       accessibilityRole="link"
-      onPress={() => router.navigate(href as Href)}
+      onPress={() => {
+        onPress?.()
+        router.navigate(href as Href)
+      }}
       className={`min-h-10 flex-row items-center gap-2.5 px-3 py-1.5 border-border active:bg-foreground/2 ${last ? 'border-b-0' : 'border-b'}`}
     >
       {children}
@@ -143,12 +148,19 @@ function TasksCard({ card, limit }: { card: string; limit: number }) {
 function NotificationRows({ notifications, icon }: { notifications: readonly NotificationRecord[]; icon: IconName }) {
   const pages = usePages()
   const people = usePeople()
+  const markRead = useMarkNotificationRead()
   const now = new Date()
   return notifications.map((notification, index) => {
     const page = pages.data?.find((item) => item.id === notification.page_id)
     const actor = notificationActor(notification, people)
     return (
-      <CardRow key={notification.id} href={notificationTarget(notification) ?? '/activity'} last={index === notifications.length - 1}>
+      <CardRow
+        key={notification.id}
+        href={notificationTarget(notification) ?? '/activity'}
+        last={index === notifications.length - 1}
+        // opening an item reads it, as in Activity
+        onPress={notification.read_at ? undefined : () => markRead.mutate(notification.id)}
+      >
         <RowIcon name={icon} />
         <RowTitle>{notificationCopy(notification, page?.title, actor?.name).title}</RowTitle>
         <Meta>{relativeTime(notification.created_at, now)}</Meta>
@@ -160,7 +172,8 @@ function NotificationRows({ notifications, icon }: { notifications: readonly Not
 function InboxCard({ limit }: { limit: number }) {
   const unread = useUnreadNotifications()
   if (unread.isPending) return null
-  const rows = (unread.data ?? []).slice(0, limit)
+  // an item read a moment ago leaves before the list loads again
+  const rows = (unread.data ?? []).filter((notification) => !notification.read_at).slice(0, limit)
   return rows.length === 0 ? <CardEmpty>You are all caught up.</CardEmpty> : <NotificationRows notifications={rows} icon="directInbox" />
 }
 

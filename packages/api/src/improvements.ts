@@ -46,6 +46,8 @@ export interface ImprovementRequest {
 export interface ImprovementSettings {
   enabled: boolean
   max_text_chars: number
+  /** How many members' requests wait for an installation admin's approval. */
+  pending_count: number
 }
 
 /** What the app needs to offer Suggest a change to the signed-in person. */
