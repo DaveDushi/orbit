@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/coollabsio/orbit/server/internal/access"
+	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -180,7 +181,11 @@ func (s *Store) MarkNotificationRead(ctx context.Context, workspaceID, actorID, 
 	if err != nil {
 		return NotificationRecord{}, noRows(err)
 	}
-	return notification, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return NotificationRecord{}, err
+	}
+	s.inboxChanged(workspaceID, actorID)
+	return notification, nil
 }
 
 // MarkNotificationsRead marks all of the caller's unread notifications read; it returns how many changed.
@@ -194,7 +199,16 @@ func (s *Store) MarkNotificationsRead(ctx context.Context, workspaceID, actorID 
 		return 0, err
 	}
 	changed, err := result.RowsAffected()
+	if err == nil && changed > 0 {
+		s.inboxChanged(workspaceID, actorID)
+	}
 	return uint64(changed), err
+}
+
+// inboxChanged tells the user's open tabs and apps to load the inbox again (Home's Inbox card, the bell): a read in
+// one of them shows in the others.
+func (s *Store) inboxChanged(workspaceID, userID id.ID) {
+	live.Of(s.db).Signal(workspaceID, live.Users(userID), "inbox", map[string]any{"type": "changed"})
 }
 
 // scanNotification reads a row of notificationColumns (notification_from_row).

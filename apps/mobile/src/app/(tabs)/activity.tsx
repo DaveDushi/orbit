@@ -6,10 +6,10 @@ import { Alert, FlatList, Pressable, RefreshControl, View } from 'react-native'
 import { MenuButton } from '../../components/Drawer'
 import { relativeTime } from '../../data/format'
 import { isMention, notificationActor, notificationCopy, notificationLine, notificationTarget } from '../../data/inbox'
-import { keys } from '../../data/keys'
 import * as api from '../../data/orbit'
 import type { NotificationRecord } from '../../data/orbit'
 import { ActionSheet } from '../../components/chat/Sheet'
+import { useMarkNotificationRead } from '../../hooks/notifications'
 import { useOrbit } from '../../orbit-context'
 import { useNotifications, usePages, usePeople } from '../../queries'
 import { errorMessage } from '../../session-context'
@@ -36,22 +36,7 @@ export default function ActivityScreen() {
   const refreshInbox = () => queryClient.invalidateQueries({ queryKey: ['notifications', workspaceId] })
 
   const [menuFor, setMenuFor] = useState<NotificationRecord | null>(null)
-  // the row turns read at once and comes back if the server refuses
-  const markRead = useMutation({
-    mutationFn: (id: string) => api.markNotificationRead(client, workspaceId, id),
-    onMutate: async (id: string) => {
-      await queryClient.cancelQueries({ queryKey: keys.notifications(workspaceId) })
-      const before = queryClient.getQueriesData<NotificationRecord[]>({ queryKey: keys.notifications(workspaceId) })
-      const now = new Date().toISOString()
-      queryClient.setQueriesData<NotificationRecord[]>({ queryKey: keys.notifications(workspaceId) }, (list) => (Array.isArray(list) ? list.map((item) => (item.id === id ? { ...item, read_at: now } : item)) : list))
-      return { before }
-    },
-    onError: (error, _id, context) => {
-      for (const [key, data] of context?.before ?? []) queryClient.setQueryData(key, data)
-      Alert.alert('Could not mark as read', errorMessage(error))
-    },
-    onSettled: refreshInbox,
-  })
+  const markRead = useMarkNotificationRead()
   const markAll = useMutation({
     mutationFn: () => api.markAllNotificationsRead(client, workspaceId),
     onSettled: refreshInbox,
