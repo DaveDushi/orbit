@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: e8cfb85, Merge branch 'external-agent-voice-notes': external agents get voice notes as transcripts (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T111118Z-2557453`, log `/root/ops/deploy/runs/20261215T111119Z-e8cfb85/deploy.log`. `main` cc4ef3d → e8cfb85 (7 files; areas: docs server).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:e8cfb85` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 50 ms (expected 0), schema now 20261215094157|189
+Switch: snapshot `01a2796a-94db-7c63-ad2c-e8eceedb6588` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-e8cfb85.sqlite`; schema 20261215094157|189 → 20261215094157|189; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215094157|189, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 131s; 3 image+smoke+sidecar dir 274s; 2+3 wall time (parallel) 274s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 5s; total 307s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback cc4ef3d
+# = stop orbit-agent orbit; install the cc4ef3d binary and its proxy copy; start; vm-health.conf.before-e8cfb85 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-cc4ef3d /usr/local/bin/orbit
+# Only for a data problem (work after 11:15 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-e8cfb85.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 fast deploy: cc4ef3d, Merge branch 'pa-mail-checks': the PAs check mail (Donna personal, Nora shared to readers only) (1 migration(s): 20261215094157_pa_mail_checks)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T101441Z-2540802`, log `/root/ops/deploy/runs/20261215T101441Z-cc4ef3d/deploy.log`. `main` 945378b → cc4ef3d (27 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
