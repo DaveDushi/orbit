@@ -28,6 +28,17 @@ hours (withdrawn ones count too; 429 `too_many_requests`). Guests only, agent se
 routes, and 404 for another person's request or screenshot. While the switch is off, sending answers 404
 `improvements_disabled`; My suggestions, the admin list, the switch and the CLI still work.
 
+## Admins are told what waits for approval
+
+When a member sends a request, every installation admin gets an inbox item and a push: "<name> suggested: <first
+line>", opening Admin → Feedback & fixes at that request (`/admin/feedback?request=<id>`, the row is marked, with
+Approve and Decline). The item goes to the workspace the request was sent from while the admin is a member of it,
+else to the admin's oldest workspace; an admin with no workspace gets none. Once an admin approves or declines the
+request, the other admins' items show as read. Only installation admins can approve, so workspace owners and admins
+who are not installation admins get no item. The Feedback & fixes menu entry shows the number of requests that wait
+(`pending_count` of `GET /api/v1/admin/improvements/settings`, read again every minute), and the account menu shows
+"N suggestions wait for approval" (web and iPhone).
+
 ## The author is told of each change
 
 When the status, note or link of a request changes (an admin approves, declines or withdraws it, or the agent runs

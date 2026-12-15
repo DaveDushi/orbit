@@ -8,12 +8,13 @@ import type { NotificationRecord } from '@orbit/api/generated/types.gen'
 import { queryKeys } from '@/api/queryKeys'
 import { UserMenu } from '@/app/shell/UserMenu'
 import { notificationCopy, notificationTarget } from '@/features/inbox/api'
-import { improvementSenderKey } from './api'
+import { improvementSenderKey, improvementSettingsKey } from './api'
 import { adminOrder, mayWithdraw, pastedImage } from './logic'
 
-function renderMenu(enabled: boolean) {
+function renderMenu(enabled: boolean, pending?: number) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  client.setQueryData(queryKeys.currentUser, { id: 'user-1', email: 'a@orbit.test', display_name: 'Ada', installation_admin: false })
+  client.setQueryData(queryKeys.currentUser, { id: 'user-1', email: 'a@orbit.test', display_name: 'Ada', installation_admin: pending !== undefined })
+  if (pending !== undefined) client.setQueryData(improvementSettingsKey, { enabled: true, max_text_chars: 4000, pending_count: pending })
   client.setQueryData(improvementSenderKey, { enabled, needs_approval: true, max_text_chars: 4000, max_screenshot_bytes: 5 * 1024 * 1024 })
   const view = render(
     <QueryClientProvider client={client}>
@@ -90,4 +91,25 @@ test('a status change notice names the status and shows the note', () => {
   expect(notificationCopy(notice)).toEqual({ title: 'Your suggestion is live', body: 'Deployed on Monday' })
   expect(notificationCopy({ ...notice, improvement_status: 'new', improvement_note: null })).toEqual({ title: 'Your suggestion is approved', body: 'Open My suggestions to see it.' })
   expect(notificationTarget(notice)).toBe('/profile/suggestions')
+})
+
+test('an admin sees how many suggestions wait for approval in the account menu', () => {
+  const waiting = renderMenu(true, 2)
+  expect(waiting.queryAllByRole('menuitem', { name: '2 suggestions wait for approval' })).toHaveLength(1)
+  waiting.unmount()
+  const none = renderMenu(true, 0)
+  expect(none.queryAllByRole('menuitem', { name: /wait for approval/ })).toHaveLength(0)
+})
+
+test("an admin's notice about a member's suggestion names the author and opens it in Feedback & fixes", () => {
+  const notice = {
+    kind: 'improvement_status', recipient_user_id: 'admin', actor_user_id: 'erol', improvement_author_id: 'erol', improvement_author_name: 'Erol',
+    improvement_request_id: 'req-1', improvement_text: 'Show due dates', improvement_status: 'pending_approval',
+  } as NotificationRecord
+  expect(notificationCopy(notice)).toEqual({ title: 'Erol suggested: Show due dates', body: 'Open Feedback & fixes to approve or decline it.' })
+  expect(notificationTarget(notice)).toBe('/admin/feedback?request=req-1')
+  // the author's own item stays a status notice
+  const own = { ...notice, recipient_user_id: 'erol', improvement_status: 'declined', improvement_note: 'Not now' } as NotificationRecord
+  expect(notificationCopy(own)).toEqual({ title: 'Your suggestion is declined', body: 'Not now' })
+  expect(notificationTarget(own)).toBe('/profile/suggestions')
 })

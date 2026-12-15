@@ -22,7 +22,7 @@ import { CustomStatusDialog } from '@/features/realtime/components/CustomStatusD
 import { CustomStatusText } from '@/features/realtime/components/CustomStatusText'
 import { StatusMenuItems } from '@/features/realtime/components/StatusMenuItems'
 import { useOwnStatus } from '@/features/realtime/useOwnStatus'
-import { useCanSuggest } from '@/features/improvements/api'
+import { useCanSuggest, usePendingSuggestions } from '@/features/improvements/api'
 import { SuggestChangeDialog } from '@/features/improvements/SuggestChangeDialog'
 import { desktopAction, inDesktopApp, useDesktopApp } from '@/lib/desktopApp'
 import { LegalLinks } from '@/features/legal/LegalPage'
@@ -43,6 +43,8 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
   const [editingStatus, setEditingStatus] = useState(false)
   // installation admins and members of a workspace, while the switch in Admin → General is on
   const canSuggest = useCanSuggest()
+  // installation admins: members' suggestions that wait for their approval
+  const pendingSuggestions = usePendingSuggestions()
   const [suggesting, setSuggesting] = useState(false)
   // the desktop app's tray items, here too: Windows 11 hides new tray icons behind the ^
   const desktop = useDesktopApp()
@@ -167,6 +169,11 @@ export function UserMenu({ collapsed = false, topbar = false }: { collapsed?: bo
                 <LampCharge />
                 My suggestions
               </DropdownMenuItem>
+              {pendingSuggestions > 0 ? (
+                <DropdownMenuItem className="text-xs text-primary" onClick={() => navigate('/admin/feedback')}>
+                  {pendingSuggestions === 1 ? '1 suggestion waits' : `${pendingSuggestions} suggestions wait`} for approval
+                </DropdownMenuItem>
+              ) : null}
             </>
           ) : null}
           <LegalLinks className="px-2 py-1 text-[0.6875rem] text-muted-foreground" />

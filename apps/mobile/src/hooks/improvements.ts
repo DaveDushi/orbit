@@ -25,7 +25,14 @@ const mineKey = ['improvements', 'mine'] as const
 /** Members get 403, so only installation admins ask. */
 export function useImprovementSettings() {
   const { client, user } = useOrbit()
-  return useQuery({ queryKey: settingsKey, queryFn: () => readImprovementSettings(client), enabled: user.installation_admin, staleTime: 60_000 })
+  // the count of suggestions that wait for approval stays fresh while the app is open
+  return useQuery({ queryKey: settingsKey, queryFn: () => readImprovementSettings(client), enabled: user.installation_admin, staleTime: 60_000, refetchInterval: 60_000 })
+}
+
+/** How many members' suggestions wait for this installation admin's approval (0 for everyone else). */
+export function usePendingSuggestions(): number {
+  const settings = useImprovementSettings().data
+  return settings?.enabled ? settings.pending_count : 0
 }
 
 /** An installation admin, with the switch on: they see Feedback & fixes. */
@@ -71,6 +78,7 @@ function useRefreshLists() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: listKey })
     void queryClient.invalidateQueries({ queryKey: mineKey })
+    void queryClient.invalidateQueries({ queryKey: settingsKey })
   }
 }
 

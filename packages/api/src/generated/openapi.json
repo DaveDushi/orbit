@@ -118035,6 +118035,27 @@
             ],
             "description": "The request's current note (untrusted text: show it as plain text), for an `improvement_status` notification."
           },
+          "improvement_author_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request's author; another person than the recipient for an admin's item about a request that waits for approval."
+          },
+          "improvement_author_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The author's name, for an `improvement_status` notification."
+          },
+          "improvement_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first line of the request's text (untrusted), for an `improvement_status` notification."
+          },
           "page_block_id": {
             "type": [
               "string",

@@ -87,6 +87,7 @@ function SettingsMenu({ sections }: { sections: SettingsNavSection[] }) {
             <Link to={phonePath(item)} className="flex min-h-12 items-center gap-3 px-4 text-sm font-medium text-foreground active:bg-muted">
               <item.icon className="size-[18px] shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.badge ? <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums" aria-label={`${item.badge} waiting`}>{item.badge}</span> : null}
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </Link>
           </li>
