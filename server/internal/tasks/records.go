@@ -243,6 +243,12 @@ type NotificationRecord struct {
 	ImprovementRequestID *id.ID  `json:"improvement_request_id"`
 	ImprovementStatus    *string `json:"improvement_status"`
 	ImprovementNote      *string `json:"improvement_note"`
+	// Fork: the request's author (another person than the recipient: an installation admin's item about a request
+	// that waits for approval) and the first line of its text (untrusted; plain text).
+	ImprovementAuthorID *id.ID  `json:"improvement_author_id"`
+	ImprovementText     *string `json:"improvement_text"`
+	// Fork: the author's name (they need not be a member of the item's workspace).
+	ImprovementAuthorName *string `json:"improvement_author_name"`
 }
 
 // ChatVoiceSummary is a voice note as a notice shows it: "🎤 Voice note (0:42)" and the start of its transcript.

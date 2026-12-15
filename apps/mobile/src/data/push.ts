@@ -47,6 +47,8 @@ export function appPathOf(url: unknown): string {
   if (path === '/profile/github') return '/settings/github-account'
   // a status change of the user's own suggestion
   if (path === '/profile/suggestions') return '/settings/suggestions'
+  // a member's suggestion that waits for an installation admin's approval
+  if (path === '/admin/feedback') return '/settings/admin/feedback'
   return '/'
 }
 

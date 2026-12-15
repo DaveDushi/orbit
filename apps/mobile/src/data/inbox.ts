@@ -15,7 +15,7 @@ export function notificationTarget(notification: NotificationRecord): string | n
     return `/chat/${notification.chat_conversation_id}${message}`
   }
   if (notification.kind === 'chat_reported') return '/settings/reports'
-  if (notification.kind === 'improvement_status') return '/settings/suggestions'
+  if (notification.kind === 'improvement_status') return isImprovementReview(notification) ? '/settings/admin/feedback' : '/settings/suggestions'
   if (notification.page_id) return `/docs/${notification.page_id}`
   return notification.task_id ? `/tasks/${notification.task_id}` : null
 }
@@ -38,6 +38,10 @@ export function notificationActor(
 ): { id?: string; name: string } | undefined {
   // the agent that builds suggestions has no Orbit user: "Orbit"
   if (notification.kind === 'improvement_status' && notification.actor_github_login) return { name: notification.actor_github_login }
+  // the author of a suggestion need not be a member of this workspace
+  if (isImprovementReview(notification) && notification.improvement_author_name) {
+    return people.find((person) => person.id === notification.actor_user_id) ?? { id: notification.actor_user_id ?? undefined, name: notification.improvement_author_name }
+  }
   if (notification.actor_github_login) return { name: `${notification.actor_github_login} (GitHub)` }
   return people.find((person) => person.id === notification.actor_user_id)
 }
@@ -80,11 +84,20 @@ export function notificationCopy(notification: NotificationRecord, pageTitle: st
     case 'task_status_changed':
       return { title: `${actor} changed the status of a task you follow`, body: 'Open the task to see its status.' }
     case 'improvement_status':
+      // an installation admin's item: someone else's suggestion waits for approval (the text is untrusted, plain text)
+      if (isImprovementReview(notification)) {
+        return { title: `${notification.improvement_author_name ?? actor} suggested: ${notification.improvement_text ?? 'a change'}`, body: 'Open Feedback & fixes to approve or decline it.' }
+      }
       // the note is untrusted text, shown as plain text
       return { title: `Your suggestion is ${improvementStatusWords(notification.improvement_status)}`, body: notification.improvement_note || 'Open My suggestions to see it.' }
     default:
       return { title: 'You were assigned a task', body: 'A task was assigned to you.' }
   }
+}
+
+/** An installation admin's item about someone else's suggestion that waits for approval (as on the web). */
+export function isImprovementReview(notification: NotificationRecord): boolean {
+  return notification.kind === 'improvement_status' && !!notification.improvement_author_id && notification.improvement_author_id !== notification.recipient_user_id
 }
 
 /** How a notice names a suggestion's status ("Your suggestion is live"), as on the web. */

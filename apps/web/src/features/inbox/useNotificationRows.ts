@@ -26,7 +26,11 @@ export function useNotificationRows(notifications: NotificationRecord[]) {
         ? { name: notification.actor_github_login }
         : notification.actor_github_login
           ? { name: externalActorName(notification.actor_github_login) }
-          : memberById.get(notification.actor_user_id ?? ''),
+          : (memberById.get(notification.actor_user_id ?? '') ??
+            // the author of a suggestion need not be a member of this workspace
+            (notification.improvement_author_name && notification.actor_user_id === notification.improvement_author_id
+              ? { id: notification.actor_user_id ?? undefined, name: notification.improvement_author_name }
+              : undefined)),
     pageTitle: (notification: NotificationRecord) => (notification.page_id ? titleById.get(notification.page_id) : undefined),
     markRead: (notification: NotificationRecord) => {
       if (!notification.read_at) markRead.mutate(notification.id)

@@ -27,3 +27,12 @@ test('a status change notice names the status, shows the note and opens My sugge
   expect(notificationLine(notice, 'Screenshots sent', 'Orbit')).toBe('Screenshots sent')
   expect(appPathOf('/profile/suggestions')).toBe('/settings/suggestions')
 })
+
+test("an admin's notice about a member's suggestion names the author and opens Feedback & fixes", async () => {
+  const { notificationCopy, notificationTarget } = await import('./inbox')
+  const { appPathOf } = await import('./push')
+  const notice = { kind: 'improvement_status', recipient_user_id: 'admin', actor_user_id: 'erol', improvement_author_id: 'erol', improvement_author_name: 'Erol', improvement_text: 'Show due dates', improvement_status: 'pending_approval' } as Parameters<typeof notificationCopy>[0]
+  expect(notificationCopy(notice, undefined, undefined)).toEqual({ title: 'Erol suggested: Show due dates', body: 'Open Feedback & fixes to approve or decline it.' })
+  expect(notificationTarget(notice)).toBe('/settings/admin/feedback')
+  expect(appPathOf('/admin/feedback?request=r1')).toBe('/settings/admin/feedback')
+})

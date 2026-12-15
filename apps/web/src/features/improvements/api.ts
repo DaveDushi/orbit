@@ -30,7 +30,15 @@ export function useImprovementSettings() {
     queryFn: () => readImprovementSettings(apiClient),
     enabled: admin,
     staleTime: 60_000,
+    // the count of suggestions that wait for approval stays fresh while the app is open
+    refetchInterval: 60_000,
   })
+}
+
+/** How many members' suggestions wait for this installation admin's approval (0 for everyone else). */
+export function usePendingSuggestions(): number {
+  const settings = useImprovementSettings().data
+  return settings?.enabled ? settings.pending_count : 0
 }
 
 /** Whether this person sees "Feedback & fixes": an installation admin, with the switch on. */
@@ -85,6 +93,7 @@ function useRefreshLists() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: [...improvementsKey, 'list'] })
     void queryClient.invalidateQueries({ queryKey: myImprovementsKey })
+    void queryClient.invalidateQueries({ queryKey: improvementSettingsKey })
   }
 }
 

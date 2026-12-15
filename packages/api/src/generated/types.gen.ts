@@ -4890,6 +4890,20 @@ export type NotificationRecord = {
      */
     improvement_note?: string | null;
     /**
+     * The request's author. Another person than the recipient: an installation admin's item about a request that
+     * waits for approval.
+     */
+    improvement_author_id?: string | null;
+    /**
+     * The author's name, for an `improvement_status` notification.
+     */
+    improvement_author_name?: string | null;
+    /**
+     * The first line of the request's text (untrusted: show it as plain text), for an `improvement_status`
+     * notification.
+     */
+    improvement_text?: string | null;
+    /**
      * The block with the mention of a `page_mentioned` notification (a deep link anchor).
      */
     page_block_id?: string | null;

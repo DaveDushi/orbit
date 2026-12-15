@@ -108,6 +108,8 @@ func (h *routes) installationAdmin(c *httpx.Ctx) (id.ID, error) {
 type settingsView struct {
 	Enabled      bool `json:"enabled"`
 	MaxTextChars int  `json:"max_text_chars"`
+	// How many members' requests wait for an admin's approval.
+	PendingCount int64 `json:"pending_count"`
 }
 
 type settingsBody struct {
@@ -122,7 +124,11 @@ func (h *routes) readSettings(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
-	return c.OK(settingsView{Enabled: enabled, MaxTextChars: MaxTextChars})
+	pending, err := PendingCount(c.Context(), h.db)
+	if err != nil {
+		return unavailable(err)
+	}
+	return c.OK(settingsView{Enabled: enabled, MaxTextChars: MaxTextChars, PendingCount: pending})
 }
 
 func (h *routes) saveSettings(c *httpx.Ctx) error {
@@ -137,7 +143,11 @@ func (h *routes) saveSettings(c *httpx.Ctx) error {
 	if err := SetEnabled(c.Context(), h.db, admin, body.Enabled, c.RequestID()); err != nil {
 		return unavailable(err)
 	}
-	return c.OK(settingsView{Enabled: body.Enabled, MaxTextChars: MaxTextChars})
+	pending, err := PendingCount(c.Context(), h.db)
+	if err != nil {
+		return unavailable(err)
+	}
+	return c.OK(settingsView{Enabled: body.Enabled, MaxTextChars: MaxTextChars, PendingCount: pending})
 }
 
 // senderSettings is what the app needs to show Suggest a change to anyone.

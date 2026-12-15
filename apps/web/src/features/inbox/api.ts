@@ -135,7 +135,9 @@ export function notificationTarget(notification: NotificationRecord): string | n
     return owner && repo && notification.github_pull_number ? pullPath({ owner, repo, number: notification.github_pull_number }) : null
   }
   if (notification.kind === 'chat_reported') return '/settings/reports'
-  if (notification.kind === 'improvement_status') return '/profile/suggestions'
+  if (notification.kind === 'improvement_status') {
+    return isImprovementReview(notification) ? `/admin/feedback?request=${encodeURIComponent(notification.improvement_request_id ?? '')}` : '/profile/suggestions'
+  }
   if (notification.kind === 'mail_received' && notification.mail_thread_id) return `/mail/t/${notification.mail_thread_id}`
   if ((notification.kind === 'chat_mentioned' || notification.kind === 'chat_message') && notification.chat_conversation_id) {
     const message = notification.chat_message_id ? `?m=${encodeURIComponent(notification.chat_message_id)}` : ''
@@ -210,6 +212,10 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
   if (notification.kind === 'mail_received') {
     return { title: `New email from ${notification.actor_github_login ?? 'someone'}`, body: 'Open Mail to read it.' }
   }
+  if (notification.kind === 'improvement_status' && isImprovementReview(notification)) {
+    // the text is untrusted; React shows it as plain text
+    return { title: `${notification.improvement_author_name ?? actorName ?? 'Someone'} suggested: ${notification.improvement_text ?? 'a change'}`, body: 'Open Feedback & fixes to approve or decline it.' }
+  }
   if (notification.kind === 'improvement_status') {
     // the note is untrusted text; React shows it as plain text
     return { title: `Your suggestion is ${improvementStatusWords(notification.improvement_status)}`, body: notification.improvement_note || 'Open My suggestions to see it.' }
@@ -241,6 +247,11 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
     return { title: `${actorName ?? 'Someone'} changed the status of a task you follow`, body: 'Open the task to see its status.' }
   }
   return { title: 'You were assigned a task', body: 'A task was assigned to you.' }
+}
+
+/** An installation admin's item about someone else's suggestion that waits for approval (not the author's own). */
+export function isImprovementReview(notification: NotificationRecord): boolean {
+  return notification.kind === 'improvement_status' && !!notification.improvement_author_id && notification.improvement_author_id !== notification.recipient_user_id
 }
 
 /** How a notice names a suggestion's status ("Your suggestion is live"). */
