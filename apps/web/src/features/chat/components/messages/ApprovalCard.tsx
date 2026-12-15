@@ -7,6 +7,7 @@ import {
   approvalAnswerOf,
   approvalCardState,
   approvalText,
+  alwaysButton,
   riskyNote,
   type ApprovalButton,
   type ApprovalQuestion,
@@ -32,7 +33,7 @@ const REFUSED: Record<string, string> = {
  * their reply ("yes", or "no" for Deny) through the server, which writes the answer on the question. Everyone then sees
  * the answer on every device ("Allowed once by David · 11:39"), from the question's `agent_approval` block, also after
  * a typed "yes" or "no". A second answer is refused ("Already answered."). Always allow's tip names its rule; a risky
- * action has no Always allow, and the card says why. An email offers Always allow per recipient: one button for one
+ * action's button reads "Always allow (risky)" and the card names the risk. An email offers Always allow per recipient: one button for one
  * recipient, else a list to choose them (all ticked).
  */
 export function ApprovalCard({ message, question }: { message: Message; question: ApprovalQuestion }) {
@@ -99,7 +100,7 @@ export function ApprovalCard({ message, question }: { message: Message; question
         </Button>
       ) : question.offersAlways ? (
         <Button size="sm" variant="outline" disabled={answer.isPending} onClick={() => reply('always')}>
-          Always allow
+          {alwaysButton(risky)}
         </Button>
       ) : null}
       <Button size="sm" variant="outline" className="text-destructive" disabled={answer.isPending} onClick={() => reply('deny')}>
@@ -109,9 +110,10 @@ export function ApprovalCard({ message, question }: { message: Message; question
         <InfoTip text="Allow sends this email once. Always allow also saves a rule per recipient: a later email from this agent goes without asking only when every recipient (To, Cc and Bcc) has one. Remove rules in Settings → Agentic → You." />
       ) : question.offersAlways ? (
         <InfoTip
-          text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`}
+          text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic → You.`}
         />
-      ) : risky ? (
+      ) : null}
+      {risky ? (
         <span data-slot="approval-risky" className="basis-full text-xs text-muted-foreground">
           {riskyNote(risky)}
         </span>

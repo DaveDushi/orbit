@@ -104,8 +104,9 @@ its subdomains; a denied site never). Without it the tools refuse and point to `
   with a secret word (token, secret, password, key, session, auth, card, ssn, cvv, iban, cookie, otp, pin, jwt,
   signature … also in camelCase or snake_case) → `[redacted]`; Bearer tokens and JWTs in text; the values of the
   page's password and payment fields.
-- `browser_eval` (`code` ≤ 10 000 characters, the body of an async function; 20 s): **asks every time**. The panel
-  shows all of the code in a box under the question ("Run it" / "Deny"). Refused on sites without Read data, while a
+- `browser_eval` (`code` ≤ 10 000 characters, the body of an async function; 20 s): asks, unless the driver chose
+  Always allow (risky) for this agent on this site or Never ask (0.1.24). The panel shows all of the code in a box
+  under the question ("Run it" / "Always allow (risky)" / "Deny"). Refused on sites without Read data, while a
   password field of the page has a value, and in an agent tab the driver had control of (Take control) in this app
   session. The value comes back redacted (as above), 50 000 characters. The app injects the code as its own script,
   so the page's CSP does not block it; code that does not parse says so.
@@ -147,19 +148,24 @@ creator in the desktop app.
 
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
-- Each run asks once: "Allow for this task" / "Deny". A run is one instruction (its conversation, thread and input
+- Each run asks once: "Allow for this task" / "Always allow" (0.1.24: approval rule `browser:run:<agent>`, Settings →
+  Agentic → You) / "Deny". A run is one instruction (its conversation, thread and input
   message); its consent ends 15 minutes after its last step.
 - Each new site asks: "Allow once" (this run) / "Always allow" (saved for the person: `agent_browser_sites`, Settings →
   Agentic → You → Your Orbit browser) / "Deny". "Never allow" sites in that list are refused without a question.
   A rule covers the site's subdomains.
 - A click that leads to a site the run may not use is stopped; the step says which site, and the agent asks with
   `browser_navigate`.
-- This computer and local networks (localhost, 10/8, 192.168/16, `.local` …) only after an "Always allow".
+- This computer and local networks (localhost, 10/8, 192.168/16, `.local` …) ask with "Always allow (risky)" (0.1.24;
+  before: refused until added in Settings).
+- "Never ask" for the agent (Settings → Agentic → You → Approvals; the command's `never_ask`): no run, site,
+  JavaScript or download-read question. "Never allow" sites, Orbit itself and the password and payment rules below
+  stay.
 - Password, one-time-code and payment fields (card number, CVC, IBAN …) are refused: the person types them under
   Take control.
 - Downloads ask (Windows), as for the person's own clicks; they go to the Downloads folder. Reading one asks again.
 - Uploads ask: the driver picks the PC file, or allows the Drive file.
-- JavaScript (`browser_eval`) asks every time, with all of the code shown.
+- JavaScript (`browser_eval`) asks with all of the code shown; "Always allow (risky)" saves `browser:eval:<agent>:<site>`.
 - Take control: the agent's commands are refused until Give back. Stop: the run's commands are refused, the bar goes.
 
 ## What the person sees

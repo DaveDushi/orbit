@@ -4,6 +4,7 @@ import {
   readApprovalSettings,
   removeApprovalRule,
   saveApprovalMode,
+  saveNeverAsk,
   type ApprovalButton,
   type ApprovalMode,
   type ApprovalSettings,
@@ -28,6 +29,9 @@ function useApprovalChange<T>(workspaceId: string, change: (input: T) => Promise
 
 export const useSaveApprovalMode = (workspaceId: string) =>
   useApprovalChange(workspaceId, (mode: ApprovalMode) => saveApprovalMode(apiClient, workspaceId, mode))
+
+export const useSaveNeverAsk = (workspaceId: string) =>
+  useApprovalChange(workspaceId, ({ agent, on }: { agent: string; on: boolean }) => saveNeverAsk(apiClient, workspaceId, agent, on))
 
 export const useRemoveApprovalRule = (workspaceId: string) =>
   useApprovalChange(workspaceId, (ruleId: string) => removeApprovalRule(apiClient, workspaceId, ruleId))

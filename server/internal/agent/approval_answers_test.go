@@ -203,10 +203,11 @@ func TestApprovalAnswersGoOnTheQuestion(t *testing.T) {
 			t.Fatalf("always: %v", block)
 		}
 
-		// A risky question has no Always allow; an expired one takes no answer.
+		// A question that stored no rule (asked before risky actions offered one) has no Always allow; an expired one
+		// takes no answer.
 		fifth, _ := ask("h5")
-		if status, body := answer(ownerToken, fifth, "always"); status != 409 || body["code"] != "agent_approval_risky" {
-			t.Fatalf("always on a risky question: %d %v", status, body)
+		if status, body := answer(ownerToken, fifth, "always"); status != 409 || body["code"] != "agent_approval_no_rule" {
+			t.Fatalf("always on a question without a rule: %d %v", status, body)
 		}
 		if _, err := database.Pool().ExecContext(ctx, "UPDATE agent_drive_approvals SET expires_at = 1 WHERE id = $1",
 			fifth); err != nil {

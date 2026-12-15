@@ -5,12 +5,17 @@ package agent
 // one action kind from its question (a rule: an integration and its operation, or an Orbit tool). Orbit decides here,
 // in the approval itself, so a sidecar cannot skip it, and audits every action it lets through.
 //
-// A risky action (Policy.Risky, the built-in list Risky) always asks, in both modes, and no rule can allow it. The
-// sandbox's internet access keeps its own cards: a host nobody allowed always asks.
+// A risky action (Policy.Risky, the built-in list Risky) asks in both modes, but its question offers "Always allow"
+// too (the apps label it "Always allow (risky)"): the choice is the driver's. "Never ask" (agent_approval_never_ask,
+// per driver and agent) lets every action of that agent for that driver run without a question. The sandbox's
+// internet access keeps its own cards. Hard blocks are not approvals and no rule or mode lifts them: orbit_api's
+// denied operations (APIDenied), the agent's own card, tools and approvals (scope.go), and password and payment
+// fields in the browser (the desktop app).
 //
 // Routes (people only: Allows keeps agent sessions out of /agent):
 //   - GET|PUT /api/v1/workspaces/{id}/agent/approvals: the caller's mode and rules, the risky list, and every
 //     member's rules for owners and admins.
+//   - PUT /api/v1/workspaces/{id}/agent/approvals/never-ask: the caller's "Never ask" for one agent they may use.
 //   - POST /api/v1/workspaces/{id}/agent/approvals/rules: "Always allow" from an open question.
 //   - DELETE /api/v1/workspaces/{id}/agent/approvals/rules/{rule_id}: by its driver, or an owner or admin.
 //   - POST /api/v1/workspaces/{id}/agent/approvals/{approval_id}/answer: a button on a question (approval_answers.go).
@@ -25,6 +30,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
@@ -49,7 +55,7 @@ const (
 	RiskScript  = "Approving a routine's script, which then writes without asking"
 )
 
-// Risky is the built-in list of risky actions: each always asks.
+// Risky is the built-in list of risky actions: each asks also in risky_only mode, unless the driver always allowed it.
 var Risky = []string{RiskDeletes, RiskSends, RiskMoney, RiskAccess, RiskBulk,
 	"Internet access from the sandbox to a host nobody allowed yet", RiskScript,
 	"Installing skills (only owners and admins do it, in Settings)"}
@@ -133,7 +139,7 @@ type Policy struct {
 	WorkspaceID id.ID
 	RuleKey     string
 	RuleLabel   string
-	// Risky is why it always asks; "" when it is not risky.
+	// Risky is why it asks also in risky_only mode; "" when it is not risky. Its rule is marked risky.
 	Risky string
 	// Recipients is an email's offer (mail_send, risky): "Always allow" for each of these exact addresses.
 	Recipients *RecipientOffer
@@ -176,16 +182,30 @@ func IntegrationPolicy(workspaceID id.ID, integration *Integration, operation, r
 		RuleLabel: integration.Name + ": " + operation, Risky: risky}
 }
 
-// offered is the rule a question offers: nil for a risky action.
-func (p *Policy) offered() (key, label *string) {
+// ruleKey is the rule that allows this action. A risky call has its own (RuleKey + ":risky"), so "Always allow" on a
+// harmless call of an operation (a channel's topic) never allows its risky calls (making the channel private).
+func (p *Policy) ruleKey() string {
 	if p.Risky != "" {
-		return nil, nil
+		return p.RuleKey + ":risky"
 	}
-	return &p.RuleKey, &p.RuleLabel
+	return p.RuleKey
 }
 
-// Question is an approval_required answer with what the question offers: always_allow (the rule's label, null for a
-// risky action) and risky (why it asks every time).
+// offered is the rule a question offers (a risky action's too), and why it is risky (nil when it is not). An email
+// offers no general rule: its Always allow is per recipient (Recipients).
+func (p *Policy) offered() (key, label, risky *string) {
+	if p.Recipients != nil {
+		return nil, nil, nil
+	}
+	ruleKey := p.ruleKey()
+	if p.Risky != "" {
+		risky = &p.Risky
+	}
+	return &ruleKey, &p.RuleLabel, risky
+}
+
+// Question is an approval_required answer with what the question offers: always_allow (the rule's label) and risky
+// (why the action is risky, or null).
 func (p *Policy) Question(answer map[string]any) map[string]any {
 	if p.Recipients != nil {
 		// An email: Always allow for its recipients only (always_recipients); no general rule.
@@ -194,12 +214,8 @@ func (p *Policy) Question(answer map[string]any) map[string]any {
 		answer["risky"] = nil
 		return answer
 	}
-	_, label := p.offered()
+	_, label, risky := p.offered()
 	answer["always_allow"] = label
-	var risky *string
-	if p.Risky != "" {
-		risky = &p.Risky
-	}
 	answer["risky"] = risky
 	return answer
 }
@@ -215,35 +231,74 @@ func approvalMode(ctx context.Context, q db.Querier, workspaceID, user id.ID) (s
 	return mode, err
 }
 
-// autoAllow: the action runs without a question: never when it is risky; else when the driver has its rule, or
-// picked risky_only. Each such action is audited (agent_approval.auto_allowed). The approval's id for the caller:
-// rule:<id> or mode:risky_only; "" to ask.
+// DefaultAgentKey names the default agent in agent_approval_never_ask (and in an email's recipient rules).
+const DefaultAgentKey = "default"
+
+// sessionAgent is the agent of the request's agent session: DefaultAgentKey or the custom agent's bot user id; ""
+// for a request without one (then "Never ask" never applies).
+func sessionAgent(ctx context.Context) string {
+	scope := agentctx.Of(ctx)
+	switch {
+	case scope == nil:
+		return ""
+	case scope.AgentUserID == "":
+		return DefaultAgentKey
+	}
+	return scope.AgentUserID
+}
+
+// NeverAsks: user picked "Never ask" for agent (DefaultAgentKey or a bot user id) in the workspace.
+func NeverAsks(ctx context.Context, q db.Querier, workspaceID, user id.ID, agent string) (bool, error) {
+	if agent == "" {
+		return false, nil
+	}
+	var found db.Flag
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_approval_never_ask WHERE workspace_id = $1 "+
+		"AND user_id = $2 AND agent = $3)", workspaceID, user, agent).Scan(&found)
+	return bool(found), err
+}
+
+// autoAllow: the action runs without a question when the driver picked "Never ask" for the session's agent, has the
+// action's rule (a risky action's too), or picked risky_only and the action is not risky. Each such action is
+// audited (agent_approval.auto_allowed). The approval's id for the caller: mode:never_ask, rule:<id> or
+// mode:risky_only; "" to ask.
 func autoAllow(ctx context.Context, database *db.Database, p *Policy, user id.ID, tool string) (string, error) {
-	if p == nil || p.Risky != "" {
+	if p == nil {
 		return "", nil
 	}
-	var ruleID string
-	err := database.Pool().QueryRowContext(ctx, "SELECT id FROM agent_approval_rules WHERE workspace_id = $1 "+
-		"AND user_id = $2 AND rule_key = $3", p.WorkspaceID, user, p.RuleKey).Scan(&ruleID)
 	var by string
 	var resource *id.ID
-	switch {
-	case err == nil:
-		by = "rule:" + ruleID
-		if parsed, err := id.Parse(ruleID); err == nil {
-			resource = &parsed
-		}
-	case errors.Is(err, sql.ErrNoRows):
-		mode, err := approvalMode(ctx, database.Pool(), p.WorkspaceID, user)
-		if err != nil {
+	never, err := NeverAsks(ctx, database.Pool(), p.WorkspaceID, user, sessionAgent(ctx))
+	if err != nil {
+		return "", err
+	}
+	if never {
+		by = "mode:never_ask"
+	} else {
+		var ruleID string
+		err := database.Pool().QueryRowContext(ctx, "SELECT id FROM agent_approval_rules WHERE workspace_id = $1 "+
+			"AND user_id = $2 AND rule_key = $3", p.WorkspaceID, user, p.ruleKey()).Scan(&ruleID)
+		switch {
+		case err == nil:
+			by = "rule:" + ruleID
+			if parsed, err := id.Parse(ruleID); err == nil {
+				resource = &parsed
+			}
+		case errors.Is(err, sql.ErrNoRows):
+			if p.Risky != "" {
+				return "", nil
+			}
+			mode, err := approvalMode(ctx, database.Pool(), p.WorkspaceID, user)
+			if err != nil {
+				return "", err
+			}
+			if mode != "risky_only" {
+				return "", nil
+			}
+			by = "mode:risky_only"
+		default:
 			return "", err
 		}
-		if mode != "risky_only" {
-			return "", nil
-		}
-		by = "mode:risky_only"
-	default:
-		return "", err
 	}
 	tx, err := database.WorkspaceTransaction(ctx, p.WorkspaceID.String())
 	if err != nil {
@@ -253,7 +308,8 @@ func autoAllow(ctx context.Context, database *db.Database, p *Policy, user id.ID
 	actor := user
 	if err := audit.Record(ctx, tx, p.WorkspaceID, audit.Entry{ActorID: &actor, Action: "agent_approval.auto_allowed",
 		Outcome: audit.Success, ResourceType: "agent_approval", ResourceID: resource, Now: timestamp.Now(),
-		Metadata: map[string]any{"tool": tool, "rule_key": p.RuleKey, "label": p.RuleLabel, "by": by}}); err != nil {
+		Metadata: map[string]any{"tool": tool, "rule_key": p.ruleKey(), "label": p.RuleLabel, "by": by,
+			"risky": p.Risky != ""}}); err != nil {
 		return "", err
 	}
 	return by, tx.Commit()
@@ -267,6 +323,7 @@ func init() {
 		base := "/api/v1/workspaces/{workspace_id}/agent/approvals"
 		r.HandleUndocumented("GET "+base, s.readApprovals)
 		r.HandleUndocumented("PUT "+base, s.saveApprovalMode)
+		r.HandleUndocumented("PUT "+base+"/never-ask", s.saveNeverAsk)
 		r.HandleUndocumented("POST "+base+"/rules", s.createApprovalRule)
 		r.HandleUndocumented("DELETE "+base+"/rules/{rule_id}", s.removeApprovalRule)
 		r.HandleUndocumented("POST "+base+"/{approval_id}/answer", s.answerApproval)
@@ -274,8 +331,10 @@ func init() {
 }
 
 type approvalRuleView struct {
-	ID        string  `json:"id"`
-	Label     string  `json:"label"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Risky is why its action is risky (Settings marks the rule); null when it is not.
+	Risky     *string `json:"risky"`
 	UserID    string  `json:"user_id"`
 	UserName  *string `json:"user_name"`
 	CreatedAt int64   `json:"created_at"`
@@ -295,7 +354,7 @@ func (s *Service) approvalsView(ctx context.Context, workspaceID, user id.ID, ad
 	if admin {
 		adminFlag = 1
 	}
-	rows, err := s.db.Pool().QueryContext(ctx, "SELECT r.id, r.label, r.user_id, r.created_at, u.display_name "+
+	rows, err := s.db.Pool().QueryContext(ctx, "SELECT r.id, r.label, r.risky, r.user_id, r.created_at, u.display_name "+
 		"FROM agent_approval_rules r LEFT JOIN users u ON u.id = r.user_id WHERE r.workspace_id = $1 "+
 		"AND ($2 = 1 OR r.user_id = $3) ORDER BY r.created_at DESC, r.id LIMIT 500", workspaceID, adminFlag, user)
 	if err != nil {
@@ -305,12 +364,13 @@ func (s *Service) approvalsView(ctx context.Context, workspaceID, user id.ID, ad
 	mine, others := []approvalRuleView{}, []approvalRuleView{}
 	for rows.Next() {
 		var (
-			view approvalRuleView
-			name sql.NullString
+			view        approvalRuleView
+			name, risky sql.NullString
 		)
-		if err := rows.Scan(&view.ID, &view.Label, &view.UserID, &view.CreatedAt, &name); err != nil {
+		if err := rows.Scan(&view.ID, &view.Label, &risky, &view.UserID, &view.CreatedAt, &name); err != nil {
 			return nil, err
 		}
+		view.Risky = nullString(risky)
 		if name.Valid {
 			view.UserName = &name.String
 		}
@@ -327,7 +387,12 @@ func (s *Service) approvalsView(ctx context.Context, workspaceID, user id.ID, ad
 	if err != nil {
 		return nil, err
 	}
-	view := map[string]any{"mode": mode, "modes": ApprovalModes, "risky": Risky, "rules": mine, "others": nil}
+	agents, err := s.neverAskAgents(ctx, workspaceID, user)
+	if err != nil {
+		return nil, err
+	}
+	view := map[string]any{"mode": mode, "modes": ApprovalModes, "risky": Risky, "rules": mine, "others": nil,
+		"agents": agents}
 	// Owners and admins: every other member's rules; null for others.
 	if admin {
 		view["others"] = others
@@ -392,8 +457,99 @@ func (s *Service) saveApprovalMode(c *httpx.Ctx) error {
 	return s.approvalsAnswer(c, workspaceID, actor.UserID, admin)
 }
 
-// createApprovalRule is "Always allow": the rule that the caller's own question offered. Only its driver may make it,
-// and only when it offered one (a risky action offers none).
+// neverAskAgent is an agent the caller may use, and whether they picked "Never ask" for it.
+type neverAskAgent struct {
+	// ID is DefaultAgentKey or the custom agent's bot user id.
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	NeverAsk bool   `json:"never_ask"`
+}
+
+// neverAskAgents is the default agent and the live custom agents that user may use, with their "Never ask".
+func (s *Service) neverAskAgents(ctx context.Context, workspaceID, user id.ID) ([]neverAskAgent, error) {
+	chosen, err := scanStrings(ctx, s.db.Pool(), "SELECT agent FROM agent_approval_never_ask WHERE workspace_id = $1 "+
+		"AND user_id = $2", workspaceID, user)
+	if err != nil {
+		return nil, err
+	}
+	name, err := botName(ctx, s.db.Pool())
+	if err != nil || strings.TrimSpace(name) == "" {
+		name = BotName
+	}
+	list := []neverAskAgent{{ID: DefaultAgentKey, Name: name, NeverAsk: slices.Contains(chosen, DefaultAgentKey)}}
+	usable, err := usableAgents(ctx, s.db.Pool(), workspaceID, user)
+	if err != nil {
+		return nil, err
+	}
+	for _, agent := range usable {
+		var display sql.NullString
+		if err := s.db.Pool().QueryRowContext(ctx, "SELECT display_name FROM users WHERE id = $1", agent).
+			Scan(&display); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		list = append(list, neverAskAgent{ID: agent.String(), Name: display.String,
+			NeverAsk: slices.Contains(chosen, agent.String())})
+	}
+	return list, nil
+}
+
+// saveNeverAsk turns "Never ask" on or off for one agent the caller may use (people only: Allows keeps agent
+// sessions out of /agent, so an agent cannot turn it on for itself). Audited.
+func (s *Service) saveNeverAsk(c *httpx.Ctx) error {
+	var body struct {
+		Agent string `json:"agent"`
+		On    bool   `json:"on"`
+	}
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	workspaceID, actor, admin, err := s.approvalsMember(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.Context()
+	agents, err := s.neverAskAgents(ctx, workspaceID, actor.UserID)
+	if err != nil {
+		return unavailable(err)
+	}
+	if !slices.ContainsFunc(agents, func(agent neverAskAgent) bool { return agent.ID == body.Agent }) {
+		return notFound()
+	}
+	err = func() error {
+		tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		now := timestamp.Now()
+		if body.On {
+			_, err = tx.ExecContext(ctx, "INSERT INTO agent_approval_never_ask (workspace_id, user_id, agent, created_at) "+
+				"VALUES ($1, $2, $3, $4) ON CONFLICT (workspace_id, user_id, agent) DO NOTHING", workspaceID,
+				actor.UserID, body.Agent, now)
+		} else {
+			_, err = tx.ExecContext(ctx, "DELETE FROM agent_approval_never_ask WHERE workspace_id = $1 AND user_id = $2 "+
+				"AND agent = $3", workspaceID, actor.UserID, body.Agent)
+		}
+		if err != nil {
+			return err
+		}
+		actorID := actor.UserID
+		if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &actorID,
+			Action: "agent_approval.never_ask_changed", Outcome: audit.Success, ResourceType: "agent_approval",
+			RequestID: c.RequestID(), Metadata: map[string]any{"agent": body.Agent, "never_ask": body.On},
+			Now: now}); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}()
+	if err != nil {
+		return unavailable(err)
+	}
+	return s.approvalsAnswer(c, workspaceID, actor.UserID, admin)
+}
+
+// createApprovalRule is "Always allow": the rule that the caller's own question offered (a risky action's too). Only
+// its driver may make it. A question asked before risky actions offered rules has none.
 func (s *Service) createApprovalRule(c *httpx.Ctx) error {
 	var body struct {
 		ApprovalID string `json:"approval_id"`
@@ -408,14 +564,14 @@ func (s *Service) createApprovalRule(c *httpx.Ctx) error {
 		return err
 	}
 	ctx := c.Context()
-	var key, label, integrationID, recipients sql.NullString
+	var key, label, risky, integrationID, recipients sql.NullString
 	// Both question tables; an integration's question belongs to the workspace of its integration.
-	err = s.db.Pool().QueryRowContext(ctx, "SELECT q.rule_key, q.rule_label, q.integration_id, CAST(NULL AS TEXT) "+
-		"FROM agent_integration_approvals q JOIN agent_integrations i ON i.id = q.integration_id "+
+	err = s.db.Pool().QueryRowContext(ctx, "SELECT q.rule_key, q.rule_label, q.rule_risky, q.integration_id, "+
+		"CAST(NULL AS TEXT) FROM agent_integration_approvals q JOIN agent_integrations i ON i.id = q.integration_id "+
 		"WHERE q.id = $1 AND i.workspace_id = $2 AND q.user_id = $3 "+
-		"UNION ALL SELECT d.rule_key, d.rule_label, CAST(NULL AS TEXT), d.mail_recipients FROM agent_drive_approvals d "+
-		"WHERE d.id = $1 AND d.workspace_id = $2 AND d.user_id = $3", body.ApprovalID, workspaceID, actor.UserID).
-		Scan(&key, &label, &integrationID, &recipients)
+		"UNION ALL SELECT d.rule_key, d.rule_label, d.rule_risky, CAST(NULL AS TEXT), d.mail_recipients "+
+		"FROM agent_drive_approvals d WHERE d.id = $1 AND d.workspace_id = $2 AND d.user_id = $3", body.ApprovalID,
+		workspaceID, actor.UserID).Scan(&key, &label, &risky, &integrationID, &recipients)
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFound()
 	}
@@ -423,11 +579,10 @@ func (s *Service) createApprovalRule(c *httpx.Ctx) error {
 		return unavailable(err)
 	}
 	if (!key.Valid || !label.Valid) && !recipients.Valid {
-		return apiError(http.StatusConflict, "agent_approval_risky",
-			"This action is risky: it asks every time, and no rule can allow it.")
+		return noRuleOffered()
 	}
-	row := &approvalRow{id: body.ApprovalID, ruleKey: key, ruleLabel: label, integration: integrationID,
-		recipients: recipients}
+	row := &approvalRow{id: body.ApprovalID, ruleKey: key, ruleLabel: label, ruleRisky: risky,
+		integration: integrationID, recipients: recipients}
 	var chosen []string
 	if body.Recipients != nil {
 		chosen = *body.Recipients

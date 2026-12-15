@@ -71,13 +71,13 @@ export function approvalQuestion(driverId: string, action: string, what = "to ru
 	return `<@${driverId}> I need your approval ${what}:\n${asked}\nReply **yes** in this thread within 30 minutes to allow it once. Any other answer does not allow it.${offerText(offer)}`;
 }
 
-/** What Orbit's question offers beyond "yes" (`agent::approval_policy`): a rule to always allow it, or why it always asks. */
+/** What Orbit's question offers beyond "yes" (`agent::approval_policy`): a rule to always allow it, and why it is risky. */
 export type ApprovalOffer = { always_allow?: string | null; risky?: string | null };
 
 function offerText({ always_allow, risky }: ApprovalOffer): string {
-	if (always_allow) return `\nTo stop asking for “${always_allow}”, use **Always allow** on this question (you can remove it in Settings → Agentic).`;
-	if (risky) return `\nThis is a risky action (${risky.charAt(0).toLowerCase()}${risky.slice(1)}): it asks every time.`;
-	return "";
+	const risk = risky ? `\nThis is a risky action (${risky.charAt(0).toLowerCase()}${risky.slice(1)}).` : "";
+	if (always_allow) return `${risk}\nTo stop asking for “${always_allow}”, use **Always allow${risky ? " (risky)" : ""}** on this question (you can remove it in Settings → Agentic → You).`;
+	return risk;
 }
 
 /** The question message's nonce: the apps show its Allow / Always allow / Deny card by it (`@orbit/api/agentApprovals`). */

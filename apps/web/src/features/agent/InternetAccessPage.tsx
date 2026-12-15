@@ -158,7 +158,7 @@ function PendingCard({ requests }: { requests: EgressPending[] }) {
             <li key={request.id}><SettingsRow data-slot="egress-pending">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate font-mono text-[0.8125rem] text-foreground">{request.host}{request.port === 443 ? '' : `:${request.port}`}</span>
-                <p className="text-xs text-muted-foreground">For {request.driver_name} · {ago(request.created_at)}{request.risky ? ' · always asks' : ''}</p>
+                <p className="text-xs text-muted-foreground">For {request.driver_name} · {ago(request.created_at)}{request.risky ? ' · risky' : ''}</p>
               </div>
               <div className="flex flex-wrap gap-1">
                 {buttons(request)

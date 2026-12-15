@@ -551,7 +551,7 @@ func (s *Service) askJob(ctx context.Context, row *jobRow, requestID string) (ma
 	if err != nil {
 		return nil, sql.ErrNoRows
 	}
-	// One yes for many writes is a bulk change: it always asks.
+	// One yes for many writes is a bulk change: risky.
 	policy := OrbitPolicy(workspaceID, jobTool, "Jobs", RiskBulk)
 	approval, err := Approve(ctx, s.db, row.subject(), user, row.conversationID, row.rootMessageID, jobTool, row.planHash,
 		policy)

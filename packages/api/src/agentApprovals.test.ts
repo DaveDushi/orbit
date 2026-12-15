@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalQuestion, approvalText, alwaysRecipients, alwaysRecipientsButton, mayAnswer, riskyNote, type ApprovalAnswer } from './agentApprovals'
+import { APPROVAL_LIFETIME_MS, approvalAnswerOf, approvalCardState, approvalQuestion, approvalText, alwaysRecipients, alwaysRecipientsButton, alwaysButton, mayAnswer, riskyNote, type ApprovalAnswer } from './agentApprovals'
 
 describe('approval question card', () => {
   test('reads the approval, the offer and the driver from the question message', () => {
@@ -20,7 +20,7 @@ describe('approval question card', () => {
     expect(mayAnswer(question, 'u1', 1_000, 1_000 + APPROVAL_LIFETIME_MS)).toBe(false)
   })
 
-  test('the card replaces the reply instructions and keeps what Always allow saves or why it always asks', () => {
+  test('the card replaces the reply instructions and keeps what Always allow saves and why it is risky', () => {
     const question = '<@u1> I need your approval to run this outside Orbit:\n**Shopify: POST /graphql.json**\n(The exact request is under Details.)'
     const reply = '\nReply **yes** in this thread within 30 minutes to allow it once. Any other answer does not allow it.'
     expect(approvalText(`${question}${reply}\nTo stop asking for “Shopify: POST /graphql.json mutation articleUpdate”, use **Always allow** on this question (you can remove it in Settings → Agentic).`)).toEqual({
@@ -34,9 +34,11 @@ describe('approval question card', () => {
       risky: 'money, payments, orders, prices and stock',
     })
     expect(approvalText(`${question}${reply}`)).toEqual({ text: question, alwaysLabel: null, risky: null })
-    // an email (agent.MailSendRisk) has its own short line under the buttons
-    const mail = approvalText(`${question}${reply}\nThis is a risky action (sending email): it asks every time.`).risky ?? ''
-    expect(riskyNote(mail)).toBe('Sending email always asks')
+    // a risky action offers Always allow too: the button says it is risky, the risk stays as information
+    const risky = approvalText(`${question}${reply}\nThis is a risky action (sending to people outside Orbit).\nTo stop asking for “Wellrox: addproductcomment”, use **Always allow (risky)** on this question (you can remove it in Settings → Agentic → You).`)
+    expect(risky).toEqual({ text: question, alwaysLabel: 'Wellrox: addproductcomment', risky: 'sending to people outside Orbit' })
+    expect(alwaysButton(risky.risky)).toBe('Always allow (risky)')
+    expect(alwaysButton(null)).toBe('Always allow')
     // an email's Always allow is per recipient
     const offer = approvalText(`${question}${reply}\nTo stop asking for “Send email to a@x.test, b@y.test”, use **Always allow** on this question (you can remove it in Settings → Agentic).`)
     expect(alwaysRecipients(offer.alwaysLabel)).toEqual(['a@x.test', 'b@y.test'])
@@ -44,7 +46,7 @@ describe('approval question card', () => {
     expect(alwaysRecipientsButton(['a@x.test'], 2)).toBe('Always allow for a@x.test')
     expect(alwaysRecipientsButton(['a@x.test', 'b@y.test'], 2)).toBe('Always allow both')
     expect(alwaysRecipientsButton(['a', 'b', 'c'], 4)).toBe('Always allow these 3')
-    expect(riskyNote('money, payments, orders, prices and stock')).toBe('No Always allow: a risky action asks every time. Risk: money, payments, orders, prices and stock.')
+    expect(riskyNote('money, payments, orders, prices and stock')).toBe('Risky: money, payments, orders, prices and stock.')
     // a question in another form (a job's) stays whole
     const job = '<@u1> I need your approval for one job. Reply **yes** in this thread within 30 minutes to run all of it.'
     expect(approvalText(job)).toEqual({ text: job, alwaysLabel: null, risky: null })

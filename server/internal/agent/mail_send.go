@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	// MailSendRisk is why mail_send always asks; the apps' card shows "Sending email always asks" for it.
+	// MailSendRisk is why mail_send asks (risky); Always allow is per recipient (RecipientOffer).
 	MailSendRisk = "Sending email"
 	// mailQuestionTail starts a question's reply instructions (sidecar approvalQuestion, approval_answers.go replyTail).
 	mailQuestionTail = "Reply **yes** in this thread within 30 minutes"

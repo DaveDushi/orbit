@@ -1,7 +1,7 @@
 /**
  * How often the team agent asks its driver for a "yes" (`agent::approval_policy` on the server): the person's mode in
- * the workspace, their "Always allow" rules, the built-in list of risky actions that always ask, and the card under
- * each question. Not in the OpenAPI contract, as the agent's other routes.
+ * the workspace, their "Never ask" per agent, their "Always allow" rules (also of risky actions), the built-in list of
+ * risky actions, and the card under each question. Not in the OpenAPI contract, as the agent's other routes.
  */
 import type { Client } from './generated/client/index'
 
@@ -12,6 +12,8 @@ export interface ApprovalRule {
   id: string
   /** What it allows, for example "Cloudflare: POST /client/v4/zones/{id}/purge_cache". Ids in a path are `*`. */
   label: string
+  /** Why its action is risky (the rule is marked); `null` when it is not. Older rules: absent. */
+  risky?: string | null
   user_id: string
   user_name: string | null
   created_at: number
@@ -20,13 +22,27 @@ export interface ApprovalRule {
 export interface ApprovalSettings {
   mode: ApprovalMode
   modes: ApprovalMode[]
-  /** The risky actions: each asks every time, in both modes, and no rule can allow it. */
+  /** The risky actions: each asks in both modes, unless the person chose Always allow (risky) or Never ask. */
   risky: string[]
+  /** The agents the person may use (the default agent first), with their "Never ask". */
+  agents?: NeverAskAgent[]
   /** The caller's own rules. */
   rules: ApprovalRule[]
   /** Owners and admins: every other member's rules; `null` for others. */
   others: ApprovalRule[] | null
 }
+
+/** An agent and the person's "Never ask" for it: every action of that agent for that person runs unasked. */
+export interface NeverAskAgent {
+  /** `default` or the custom agent's bot user id. */
+  id: string
+  name: string
+  never_ask: boolean
+}
+
+/** What the Never ask switch warns about. */
+export const NEVER_ASK_WARNING =
+  'Never ask: this agent does everything for you without a question, also risky actions (deletes, emails and posts to people outside Orbit, money, access, bulk changes). Each action is in the audit log. The hard limits stay: no passwords or payment fields in the browser, no changes to its own card or approvals, no sign-in, tokens or secrets.'
 
 const path = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent/approvals`
 const json = { 'Content-Type': 'application/json' }
@@ -41,13 +57,20 @@ export async function saveApprovalMode(client: Client, workspaceId: string, mode
   return data as ApprovalSettings
 }
 
+/** Turns "Never ask" on or off for one agent the person may use. */
+export async function saveNeverAsk(client: Client, workspaceId: string, agent: string, on: boolean): Promise<ApprovalSettings> {
+  const { data } = await client.put({ url: `${path(workspaceId)}/never-ask`, body: { agent, on }, headers: json, throwOnError: true })
+  return data as ApprovalSettings
+}
+
 /** What a button on a question answers: Allow (once), Always allow, Deny. */
 export type ApprovalButton = 'allow' | 'always' | 'deny'
 
 /**
  * A button on a question: the server sends the reply ("yes", or "no" for Deny) in the question's thread and writes the
  * answer on the question, in one step. 409 `agent_approval_answered` when it has an answer already (from another
- * device, or typed), 410 `agent_approval_expired`, 409 `agent_approval_risky` for Always allow on a risky action.
+ * device, or typed), 410 `agent_approval_expired`, 409 `agent_approval_no_rule` for Always allow on an older question
+ * that stored no rule.
  */
 export async function answerApproval(client: Client, workspaceId: string, approvalId: string, answer: ApprovalButton, recipients?: string[]): Promise<void> {
   // recipients: Always allow on an email's question, for these of its recipients (all it offers when absent).
@@ -73,7 +96,7 @@ export function alwaysRecipientsButton(chosen: readonly string[], offered: numbe
   return chosen.length === offered && offered === 2 ? 'Always allow both' : `Always allow these ${chosen.length}`
 }
 
-/** "Always allow" on a question: the server makes the rule it stored with that question (none for a risky action). */
+/** "Always allow" on a question: the server makes the rule it stored with that question. */
 export async function alwaysAllow(client: Client, workspaceId: string, approvalId: string): Promise<ApprovalSettings> {
   const { data } = await client.post({ url: `${path(workspaceId)}/rules`, body: { approval_id: approvalId }, headers: json, throwOnError: true })
   return data as ApprovalSettings
@@ -93,7 +116,7 @@ export const MODE_HELP: Record<ApprovalMode, string> = {
   ask_all:
     'The agent asks you before each write to a connected service, each Drive or Trash change, and each routine or message it schedules for later, unless you chose Always allow for it. Tasks and pages it creates or edits never ask.',
   risky_only:
-    'Only risky actions ask (the list below). Other writes, also to connected services, run without a question and are recorded in the audit log.',
+    'Only risky actions ask (the list below), unless you chose Always allow for them. Other writes, also to connected services, run without a question and are recorded in the audit log.',
 }
 
 /** How long a question waits for its answer (`APPROVAL_LIFETIME_MS` on the server). */
@@ -127,24 +150,27 @@ export function mayAnswer(question: ApprovalQuestion, viewerId: string | null, a
 
 /**
  * A question's body as the card shows it (`approvalQuestion` in `apps/agent/src/integrations.ts`): the question
- * without its reply instructions, which the card's buttons replace; the rule Always allow saves, and why a risky
- * action always asks; without the answer an answered question starts with. A body in another form stays whole.
+ * without its reply instructions, which the card's buttons replace; the rule Always allow saves, and why the action is
+ * risky; without the answer an answered question starts with. A body in another form stays whole.
  */
 export function approvalText(answered: string): { text: string; alwaysLabel: string | null; risky: string | null } {
   const body = answeredText(answered)
   const tail = /\n+Reply \*\*yes\*\* in this thread within 30 minutes to allow it once\.[^\n]*(?:\n[\s\S]*)?$/.exec(body)
   if (!tail) return { text: body, alwaysLabel: null, risky: null }
-  const alwaysLabel = /To stop asking for “(.+?)”, use \*\*Always allow\*\*/.exec(tail[0])?.[1] ?? null
-  const risky = /This is a risky action \((.+?)\): it asks every time\./.exec(tail[0])?.[1] ?? null
+  const alwaysLabel = /To stop asking for “(.+?)”, use \*\*Always allow(?: \(risky\))?\*\*/.exec(tail[0])?.[1] ?? null
+  // older questions: "…): it asks every time."
+  const risky = /This is a risky action \((.+?)\)(?:: it asks every time)?\./.exec(tail[0])?.[1] ?? null
   return { text: body.slice(0, tail.index), alwaysLabel, risky }
 }
 
-/** The risk of an email (`agent.MailSendRisk`), as a question names it. */
-const MAIL_RISK = 'sending email'
-
-/** The line under a risky question's buttons (it has no Always allow). */
+/** The line under a risky question's buttons: the risk, as information. */
 export function riskyNote(risky: string): string {
-  return risky === MAIL_RISK ? 'Sending email always asks' : `No Always allow: a risky action asks every time. Risk: ${risky}.`
+  return `Risky: ${risky}.`
+}
+
+/** The Always allow button: a risky action's says so. */
+export function alwaysButton(risky: string | null): string {
+  return risky ? 'Always allow (risky)' : 'Always allow'
 }
 
 /**

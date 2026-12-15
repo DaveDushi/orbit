@@ -30,7 +30,8 @@ import (
 var (
 	errQuestionAnswered = errors.New("this question already has an answer")
 	errQuestionExpired  = errors.New("this question expired")
-	errQuestionRisky    = errors.New("this action is risky: no rule can allow it")
+	// errNoRuleOffered: a question asked before risky actions offered "Always allow" stored no rule.
+	errNoRuleOffered = errors.New("this question offers no rule")
 )
 
 // IsNo: the first word after any mentions is no, deny or denied.
@@ -64,6 +65,8 @@ type approvalRow struct {
 	id, table                       string
 	user                            string
 	ruleKey, ruleLabel, integration sql.NullString
+	// ruleRisky is why the rule's action is risky (agent_approval_rules.risky).
+	ruleRisky sql.NullString
 	// recipients is an email's offer (RecipientOffer as JSON); the Drive's table only.
 	recipients sql.NullString
 	expiresAt  int64
@@ -73,13 +76,13 @@ type approvalRow struct {
 func loadApproval(ctx context.Context, q db.Querier, workspaceID, conversationID id.ID, approvalID string) (*approvalRow, error) {
 	row := approvalRow{id: approvalID}
 	err := q.QueryRowContext(ctx, "SELECT 'agent_integration_approvals', q.user_id, q.rule_key, q.rule_label, "+
-		"q.integration_id, CAST(NULL AS TEXT), q.expires_at FROM agent_integration_approvals q "+
+		"q.rule_risky, q.integration_id, CAST(NULL AS TEXT), q.expires_at FROM agent_integration_approvals q "+
 		"JOIN agent_integrations i ON i.id = q.integration_id "+
 		"WHERE q.id = $1 AND i.workspace_id = $2 AND q.conversation_id = $3 "+
-		"UNION ALL SELECT 'agent_drive_approvals', d.user_id, d.rule_key, d.rule_label, CAST(NULL AS TEXT), "+
-		"d.mail_recipients, d.expires_at FROM agent_drive_approvals d WHERE d.id = $1 AND d.workspace_id = $2 "+
-		"AND d.conversation_id = $3", approvalID, workspaceID, conversationID).Scan(&row.table, &row.user,
-		&row.ruleKey, &row.ruleLabel, &row.integration, &row.recipients, &row.expiresAt)
+		"UNION ALL SELECT 'agent_drive_approvals', d.user_id, d.rule_key, d.rule_label, d.rule_risky, "+
+		"CAST(NULL AS TEXT), d.mail_recipients, d.expires_at FROM agent_drive_approvals d WHERE d.id = $1 "+
+		"AND d.workspace_id = $2 AND d.conversation_id = $3", approvalID, workspaceID, conversationID).Scan(&row.table,
+		&row.user, &row.ruleKey, &row.ruleLabel, &row.ruleRisky, &row.integration, &row.recipients, &row.expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -186,7 +189,7 @@ func AnswerApproval(ctx context.Context, tx *sql.Tx, input chat.AgentInput) ([]c
 		case row.expiresAt <= now || q.createdAt+ApprovalLifetimeMs <= now:
 			refusal = errQuestionExpired
 		case answer == "always" && (!row.ruleKey.Valid || !row.ruleLabel.Valid) && !row.recipients.Valid:
-			refusal = errQuestionRisky
+			refusal = errNoRuleOffered
 		}
 		if refusal != nil {
 			if input.Answer != nil {
@@ -212,6 +215,12 @@ func AnswerApproval(ctx context.Context, tx *sql.Tx, input chat.AgentInput) ([]c
 			Answer: chat.ApprovalBlock{ApprovalID: row.id, Answer: answer, ByID: &author, ByName: &by, At: now}})
 	}
 	return answered, nil
+}
+
+// noRuleOffered answers "Always allow" on a question that offers no rule.
+func noRuleOffered() error {
+	return apiError(http.StatusConflict, "agent_approval_no_rule",
+		"This older question offers no Always allow. Allow it once: the agent's next question offers it.")
 }
 
 // errRecipientNotOffered: an "Always allow" names an address that the email's question does not offer.
@@ -249,9 +258,9 @@ func saveApprovalRule(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, 
 	}
 	ruleID := id.New()
 	made, err := tx.ExecContext(ctx, "INSERT INTO agent_approval_rules (id, workspace_id, user_id, integration_id, "+
-		"rule_key, label, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) "+
+		"rule_key, label, risky, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) "+
 		"ON CONFLICT (workspace_id, user_id, rule_key) DO NOTHING", ruleID, workspaceID, user, integration,
-		row.ruleKey.String, row.ruleLabel.String, now)
+		row.ruleKey.String, row.ruleLabel.String, nullString(row.ruleRisky), now)
 	if err != nil {
 		return err
 	}
@@ -260,7 +269,8 @@ func saveApprovalRule(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, 
 	}
 	return audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &user, Action: "agent_approval.rule_created",
 		Outcome: audit.Success, ResourceType: "agent_approval", ResourceID: &ruleID, RequestID: requestID, Now: now,
-		Metadata: map[string]any{"rule_key": row.ruleKey.String, "label": row.ruleLabel.String, "approval_id": row.id}})
+		Metadata: map[string]any{"rule_key": row.ruleKey.String, "label": row.ruleLabel.String, "approval_id": row.id,
+			"risky": row.ruleRisky.Valid}})
 }
 
 // answerApproval is a button on a question: it sends the driver's reply ("yes", or "no" for Deny) in the question's
@@ -317,9 +327,8 @@ func (s *Service) answerApproval(c *httpx.Ctx) error {
 	case errors.Is(err, errQuestionExpired):
 		return apiError(http.StatusGone, "agent_approval_expired",
 			"This question expired. The agent asks again if it still needs it.")
-	case errors.Is(err, errQuestionRisky):
-		return apiError(http.StatusConflict, "agent_approval_risky",
-			"This action is risky: it asks every time, and no rule can allow it.")
+	case errors.Is(err, errNoRuleOffered):
+		return noRuleOffered()
 	case errors.Is(err, errRecipientNotOffered):
 		return invalid("Choose recipients of this email.")
 	case errors.Is(err, chat.ErrNotFound):

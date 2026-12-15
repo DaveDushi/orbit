@@ -137,6 +137,13 @@ pub struct Command {
     pub data: Vec<String>,
     /// A routine's browser access (0.1.21): the server sends it for read-only steps of the routine's runs only.
     pub routine: Option<RoutineGrant>,
+    /// The driver's "Never ask" for this agent (0.1.24): no question at all. Deny-listed sites, Orbit itself and
+    /// password and payment fields stay refused.
+    pub never_ask: bool,
+    /// The driver chose "Always allow" on the run's question for this agent (0.1.24).
+    pub runs_allowed: bool,
+    /// Sites where the driver always allows this agent's JavaScript (0.1.24, "Always allow (risky)").
+    pub eval_sites: Vec<String>,
 }
 
 /// A routine the driver gave browser access: its name (for the bar) and the sites its read-only steps may use without
@@ -167,6 +174,12 @@ struct Wire {
     data: Vec<String>,
     #[serde(default)]
     routine: Option<RoutineGrant>,
+    #[serde(default)]
+    never_ask: bool,
+    #[serde(default)]
+    runs_allowed: bool,
+    #[serde(default)]
+    eval_sites: Vec<String>,
 }
 
 /// A command from the bridge; `None` for anything else (the app checks again what the server checked).
@@ -283,6 +296,9 @@ pub fn parse(text: &str) -> Option<Command> {
         deny: hosts(wire.deny),
         data: hosts(wire.data),
         routine: wire.routine.map(|r| RoutineGrant { name: clip(r.name, 80), sites: hosts(r.sites) }),
+        never_ask: wire.never_ask,
+        runs_allowed: wire.runs_allowed,
+        eval_sites: hosts(wire.eval_sites),
     })
 }
 
@@ -307,7 +323,7 @@ pub fn site(url: &str) -> Option<String> {
     (!host.is_empty()).then_some(host)
 }
 
-/// This computer and local networks (a router, a NAS, a dev server): only after an "Always allow".
+/// This computer and local networks (a router, a NAS, a dev server): risky, so their question says so.
 pub fn private(host: &str) -> bool {
     if host == "localhost" || [".localhost", ".local", ".internal", ".lan", ".home"].iter().any(|s| host.ends_with(s)) {
         return true;
@@ -342,11 +358,8 @@ pub fn gate(host: &str, command: &Command, run_sites: &HashSet<String>, orbit: &
     if listed(&command.deny, host) {
         return Gate::Refuse(format!("The driver never allows agents on {host}."));
     }
-    if listed(&command.allow, host) || run_sites.contains(host) {
+    if command.never_ask || listed(&command.allow, host) || run_sites.contains(host) {
         return Gate::Go;
-    }
-    if private(host) {
-        return Gate::Refuse(format!("{host} is on this computer or a local network: agents go there only after the driver adds it to their allowed sites (Settings → Agentic → Your Orbit browser)."));
     }
     Gate::Ask
 }
@@ -512,6 +525,7 @@ impl Question {
     pub fn text(&self, agent: &str) -> String {
         match self {
             Question::Run => format!("{agent} wants to use your Orbit browser for this task."),
+            Question::Site(host) if private(host) => format!("{agent} wants to open {host}, on this computer or your local network (risky)."),
             Question::Site(host) => format!("{agent} wants to open {host}."),
             Question::Upload { site, drive_file: None } => format!("{agent} wants to upload a file of your PC to {site}."),
             Question::Upload { site, drive_file: Some(name) } => format!("{agent} wants to upload {name} from Orbit Drive to {site}."),
@@ -532,11 +546,12 @@ impl Question {
     /// The buttons: (answer, label).
     pub fn buttons(&self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Question::Run => &[("allow", "Allow for this task"), ("deny", "Deny")],
+            Question::Run => &[("allow", "Allow for this task"), ("always", "Always allow"), ("deny", "Deny")],
+            Question::Site(host) if private(host) => &[("once", "Allow once"), ("always", "Always allow (risky)"), ("deny", "Deny")],
             Question::Site(_) => &[("once", "Allow once"), ("always", "Always allow"), ("deny", "Deny")],
             Question::Upload { drive_file: None, .. } => &[("choose", "Choose a file…"), ("deny", "Deny")],
             Question::Upload { drive_file: Some(_), .. } | Question::ReadDownload(_) => &[("allow", "Allow"), ("deny", "Deny")],
-            Question::Eval { .. } => &[("allow", "Run it"), ("deny", "Deny")],
+            Question::Eval { .. } => &[("allow", "Run it"), ("always", "Always allow (risky)"), ("deny", "Deny")],
         }
     }
 }
@@ -755,10 +770,30 @@ mod tests {
         assert!(matches!(gate("ads.test", &c, &none, "orbit.test"), Gate::Refuse(why) if why.contains("never")));
         assert!(matches!(gate("cdn.ads.test", &c, &none, "orbit.test"), Gate::Refuse(_)));
         assert!(matches!(gate("orbit.test", &c, &none, "orbit.test"), Gate::Refuse(why) if why.contains("Orbit itself")));
-        assert!(matches!(gate("192.168.1.1", &c, &none, "orbit.test"), Gate::Refuse(why) if why.contains("local network")));
+        assert_eq!(gate("192.168.1.1", &c, &none, "orbit.test"), Gate::Ask, "a local network asks (risky)");
+        assert_eq!(Question::Site("192.168.1.1".into()).buttons()[1], ("always", "Always allow (risky)"));
         let mut lan = c.clone();
         lan.allow.push("192.168.1.1".into());
         assert_eq!(gate("192.168.1.1", &lan, &none, "orbit.test"), Gate::Go, "after an Always allow");
+        // Never ask: every site goes, but a never-allowed site and Orbit itself stay refused
+        let mut never = c.clone();
+        never.never_ask = true;
+        assert_eq!(gate("news.test", &never, &none, "orbit.test"), Gate::Go);
+        assert_eq!(gate("192.168.1.1", &never, &none, "orbit.test"), Gate::Go);
+        assert!(matches!(gate("ads.test", &never, &none, "orbit.test"), Gate::Refuse(_)));
+        assert!(matches!(gate("orbit.test", &never, &none, "orbit.test"), Gate::Refuse(_)));
+    }
+
+    #[test]
+    fn every_question_but_uploads_offers_always_allow_and_the_server_sends_the_rules() {
+        assert!(Question::Run.buttons().contains(&("always", "Always allow")));
+        assert!(Question::Eval { site: "a.test".into(), code: "1".into() }.buttons().contains(&("always", "Always allow (risky)")));
+        let c = command("browser_open", json!({ "url": "https://example.com", "never_ask": true })).unwrap();
+        assert!(!c.never_ask, "the flags are beside args, not in them");
+        let wire = json!({ "id": "c1", "tool": "browser_snapshot", "never_ask": true, "runs_allowed": true, "eval_sites": ["Shop.test"] });
+        let c = parse(&wire.to_string()).unwrap();
+        assert!(c.never_ask && c.runs_allowed);
+        assert_eq!(c.eval_sites, vec!["shop.test".to_owned()]);
     }
 
     #[test]

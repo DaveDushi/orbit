@@ -10,8 +10,8 @@ package agent
 //
 // A call runs in this process, through the router with the scope layer and the billing guard, with the same agent
 // session: the driver's permissions and role decide, never more. The scope layer skips its route lists only for that
-// exact request (agentctx.APICall). Reads run at once. A write asks the driver (Approve, rule orbit:api:<id>); a
-// risky one asks every time. Writes are audited (agent_api.called: the operation, its path and status, never its
+// exact request (agentctx.APICall). Reads run at once. A write asks the driver (Approve, rule orbit:api:<id>, also
+// for a risky one); denied operations never run. Writes are audited (agent_api.called: the operation, its path and status, never its
 // body or query). The answer is JSON for the model: secret-like fields hidden, long lists cut to fit.
 
 import (

@@ -5,7 +5,7 @@ package agent
 // private to its readers: the tools run only in a DM between the driver and the agent alone (as private memory),
 // never in a thread other people read. mail_draft saves a draft in the driver's mailbox after the driver's approval
 // (or their "Always allow" rule). mail_send (mail_send.go) sends from an address the driver may send as, after the
-// driver's yes on a question that shows the whole email; it always asks.
+// driver's yes on a question that shows the whole email (or a recipient rule, or Never ask).
 
 import (
 	"context"

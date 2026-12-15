@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { plan } from "../src/mock.ts";
+import { approvalNonce, approvalQuestion } from "../src/integrations.ts";
 import { orbitExtension, ORBIT_TOOLS } from "../src/tools.ts";
 import type { OrbitClient } from "../src/orbit.ts";
 
@@ -87,4 +88,15 @@ test("the mock model calls orbit_api and orbit_api_search", () => {
 		args: { operation_id: "update_chat_channel", path_params: { conversation_id: "c9" }, body: { topic: "Ship" } },
 	});
 	assert.deepEqual(plan("api list_members", []), { name: "orbit_api", args: { operation_id: "list_members" } });
+});
+
+test("a risky question offers Always allow (risky) and keeps its risk as information", () => {
+	const offer = { always_allow: "Orbit: Delete label (delete_label)", risky: "Deleting or moving anything to the trash" };
+	const question = approvalQuestion("u1", "Delete label Bug", "to do this in Orbit", false, offer);
+	assert.match(question, /\nThis is a risky action \(deleting or moving anything to the trash\)\.\n/);
+	assert.match(question, /To stop asking for “Orbit: Delete label \(delete_label\)”, use \*\*Always allow \(risky\)\*\*/);
+	assert.doesNotMatch(question, /every time/);
+	assert.equal(approvalNonce("a1", offer), "approve:a1:always");
+	// An older server without a rule: only the risk.
+	assert.match(approvalQuestion("u1", "x", "to do this", false, { risky: "Money" }), /This is a risky action \(money\)\.$/);
 });

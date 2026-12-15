@@ -8,6 +8,7 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 
 ## 2026-12-15
 - Donna now checks your own Orbit Mail when she checks in: mails that wait for your answer, new unread mails and answers you promised, without newsletters and spam. She tells you only in your DM with her ("3 mails need your answer: …", with links), once per mail in 12 hours. Turn it off with "Include my mail" in Settings → Agentic → You → Heartbeat.
+- Always allow is now on every agent question, risky ones too: the button says "Always allow (risky)" and the card still names the risk. New in Settings → Agentic → You → Approvals: "Never ask" per agent lets that agent do everything for you without a question (each action stays in the audit log). Your rules there show which ones are risky. Agents still never see or type passwords and card details, never change their own settings or approvals, and never touch sign-in, tokens or secrets. The iPhone app gets the new button text with its next update; the desktop browser questions with desktop 0.1.24.
 - Nora (the Team PA) checks shared mailboxes such as info@: when mail waits for an answer, she writes to a group DM of that mailbox's readers only, never in a channel, and says who should take it. When Donna cannot work for you, Nora gives you your own mail nudges in your DM with her.
 
 ## 2026-12-14

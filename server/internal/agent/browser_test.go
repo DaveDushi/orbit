@@ -189,6 +189,9 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		if deny := command["deny"].([]any); len(deny) != 1 || deny[0] != "ads.example" || len(command["allow"].([]any)) != 0 {
 			t.Fatalf("David's rules only: %v", command)
 		}
+		if command["never_ask"] != false || command["runs_allowed"] != false || len(command["eval_sites"].([]any)) != 0 {
+			t.Fatalf("no approvals yet: %v", command)
+		}
 		if event := browserEvent(bobTab.Frames, 200*time.Millisecond); event != nil {
 			t.Fatalf("Bob's tab got %v", event)
 		}
@@ -199,7 +202,7 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		}
 		must(c.call("POST", "/api/v1/agent-browser/results/"+commandID, ownerToken, map[string]any{"status": "ok",
 			"url": "https://example.com/", "title": "Example Domain", "frame": "AAAA", "pointer": map[string]any{"x": 0.5, "y": 0.25},
-			"always_allow": "example.com", "notes": []string{"The page showed a confirm dialog: \"Leave?\" → dismissed."}}))(204, "result")
+			"always_allow": "example.com", "always_allow_runs": true, "always_allow_eval": "www.Example.com", "notes": []string{"The page showed a confirm dialog: \"Leave?\" → dismissed."}}))(204, "result")
 		answer := <-answers
 		if answer["status"] != "ok" || answer["result"].(map[string]any)["title"] != "Example Domain" ||
 			len(answer["result"].(map[string]any)["notes"].([]any)) != 1 {
@@ -221,6 +224,27 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		if status, _ := c.call("POST", "/api/v1/agent-browser/results/"+commandID, ownerToken, map[string]any{"status": "ok"}); status != 404 {
 			t.Fatalf("second answer: %d", status)
 		}
+		// The run's and the JavaScript's "Always allow" are David's approval rules for this agent (the JavaScript one
+		// risky); the next command carries them, and "Never ask" too.
+		if n := count("SELECT COUNT(*) FROM agent_approval_rules WHERE user_id = $1 AND (rule_key LIKE 'browser:run:%' "+
+			"AND risky IS NULL OR rule_key LIKE 'browser:eval:%:example.com' AND risky IS NOT NULL)", owner); n != 2 {
+			t.Fatalf("browser rules: %d", n)
+		}
+		must(c.call("PUT", ws+"/agent/approvals/never-ask", ownerToken, map[string]any{"agent": "default", "on": true}))(200, "never ask")
+		go func() {
+			_, body := c.call("POST", ws+"/agent-tools/browser", token, map[string]any{"tool": "browser_snapshot",
+				"conversation_id": ops, "root_message_id": root, "run_id": "run-2"})
+			answers <- body
+		}()
+		second := next(davidTab.Frames)
+		if second["runs_allowed"] != true || second["never_ask"] != true || len(second["eval_sites"].([]any)) != 1 ||
+			second["eval_sites"].([]any)[0] != "example.com" {
+			t.Fatalf("second command: %v", second)
+		}
+		must(c.call("POST", "/api/v1/agent-browser/results/"+second["id"].(string), ownerToken, map[string]any{"status": "ok"}))(204, "second result")
+		<-answers
+		must(c.call("PUT", ws+"/agent/approvals/never-ask", ownerToken, map[string]any{"agent": "default", "on": false}))(200, "never ask off")
+
 		sites := must(c.call("GET", "/api/v1/agent-browser/sites", ownerToken, nil))(200, "sites")["sites"].([]any)
 		if len(sites) != 2 || sites[0].(map[string]any)["host"] != "ads.example" || sites[1].(map[string]any)["host"] != "example.com" ||
 			sites[1].(map[string]any)["rule"] != "allow" {

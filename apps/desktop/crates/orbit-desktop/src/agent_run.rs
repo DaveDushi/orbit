@@ -278,8 +278,18 @@ impl Runner {
         match self.consent.state(&job.command.run, Instant::now()) {
             RunState::Allowed => self.site_step(env),
             RunState::Denied => self.finish(env, agent::refused(STOPPED)),
-            RunState::Unknown => self.ask(env, Question::Run),
+            RunState::Unknown => self.ask_run(env),
         }
+    }
+
+    /// The run's question, unless the driver chose Never ask or Always allow for this agent.
+    fn ask_run(&mut self, env: &mut Env) {
+        let Some(job) = &mut self.job else { return };
+        if job.command.never_ask || job.command.runs_allowed {
+            self.consent.answer(&job.command.run, true, Instant::now());
+            return self.site_step(env);
+        }
+        self.ask(env, Question::Run)
     }
 
     /// The usual consent, without the routine's grant.
@@ -288,7 +298,7 @@ impl Runner {
         match self.consent.state(&job.command.run, Instant::now()) {
             RunState::Allowed => self.site_step(env),
             RunState::Denied => self.finish(env, agent::refused(STOPPED)),
-            RunState::Unknown => self.ask(env, Question::Run),
+            RunState::Unknown => self.ask_run(env),
         }
     }
 
@@ -339,8 +349,12 @@ impl Runner {
                 job.question = None;
                 let run = job.command.run.clone();
                 match (question, answer) {
-                    (Question::Run, "allow") => {
+                    (Question::Run, "allow" | "always") => {
                         diagnostics::log("agent browser: run allowed");
+                        if answer == "always" {
+                            job.result.insert("always_allow_runs".into(), Value::Bool(true));
+                            job.command.runs_allowed = true;
+                        }
                         self.consent.answer(&run, true, Instant::now());
                         self.site_step(env);
                     }
@@ -376,7 +390,13 @@ impl Runner {
                         self.finish(env, result);
                     }
                     (Question::ReadDownload(name), _) => self.finish(env, agent::refused(&format!("The driver did not allow reading {name}."))),
-                    (Question::Eval { .. }, "allow") => self.run_code(env),
+                    (Question::Eval { site, .. }, "allow" | "always") => {
+                        if answer == "always" && !site.is_empty() {
+                            job.result.insert("always_allow_eval".into(), Value::String(site.clone()));
+                            job.command.eval_sites.push(site);
+                        }
+                        self.run_code(env)
+                    }
                     (Question::Eval { .. }, _) => self.finish(env, agent::refused("The driver did not let the code run.")),
                 }
             }
@@ -697,6 +717,11 @@ impl Runner {
         if agent::readable(&name).is_none() {
             return self.finish(env, agent::refused("Orbit reads only text, CSV, JSON, PDF, Word (.docx) and Excel (.xlsx) downloads."));
         }
+        if self.job.as_ref().is_some_and(|job| job.command.never_ask) {
+            let run = thread_of(&run).to_owned();
+            let result = self.read_download(&run, &name);
+            return self.finish(env, result);
+        }
         self.ask(env, Question::ReadDownload(name));
     }
 
@@ -971,6 +996,9 @@ impl Runner {
                     return self.finish(env, agent::refused("A password field on this page has a value (the driver typed it or the browser filled it): browser_eval is off here."));
                 }
                 let site = agent::site(answer["url"].as_str().unwrap_or_default()).unwrap_or_default();
+                if job.command.never_ask || (!site.is_empty() && job.command.eval_sites.contains(&site)) {
+                    return self.run_code(env);
+                }
                 self.ask(env, Question::Eval { site, code })
             }
             // read-only DevTools steps, network data and the dialog answer: no picture
@@ -1104,8 +1132,10 @@ impl Runner {
         let Some(job) = self.job.take() else { return };
         self.last_step = Some(Instant::now());
         // An "Always allow" counts also when the step then failed.
-        if let (Some(site), Some(object)) = (job.result.get("always_allow"), result.as_object_mut()) {
-            object.insert("always_allow".into(), site.clone());
+        for key in ["always_allow", "always_allow_runs", "always_allow_eval"] {
+            if let (Some(value), Some(object)) = (job.result.get(key), result.as_object_mut()) {
+                object.insert(key.into(), value.clone());
+            }
         }
         // a step without its own page answer still says where the agent's tab is
         if let (Some(object), Some(url)) = (result.as_object_mut(), env.panel.agent_url())
