@@ -10,7 +10,7 @@ package agent
 //
 // Only the driver's session can answer, and only for a command sent to that driver (no IDOR); agent sessions are
 // refused on the desktop routes. A desktop announces itself every 30 s (POST /api/v1/agent-browser/presence, only
-// with the app's "Let Orbit agents use this browser" on); without one the tool refuses at once. After each step the
+// always since desktop 0.1.23, before only with "Let Orbit agents use this browser" on); without one the tool refuses at once. After each step the
 // app sends a small frame (JPEG, URL, step), which goes to the driver's tabs as {type: frame} for the live preview
 // under the agent's message; the newest one per conversation stays for GET …/preview. Frames go to the driver only:
 // the browser shows the driver's own sites. Each command is an audit row (tool, host, outcome; never page text).
@@ -508,9 +508,9 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 				&BrowserResult{Status: "refused", Detail: browserDesktopOffline, routine: routine.RoutineID})
 			return refusedJSON(c, browserDesktopOffline)
 		}
-		return refusedJSON(c, "The driver's Orbit browser is not available: the Orbit desktop app (0.1.13 or newer) "+
-			"must be open, with \"Let Orbit agents use this browser\" on in its menu. Tell the driver, or do the task "+
-			"without the browser.")
+		return refusedJSON(c, "The driver's Orbit browser is not available: the Orbit desktop app must be open "+
+			"(an app older than 0.1.23 also needs \"Let Orbit agents use this browser\" on in its menu). Tell the driver, "+
+			"or do the task without the browser.")
 	}
 	allow, deny, data, err := s.browserRules(ctx, driver.UserID)
 	if err != nil {

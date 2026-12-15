@@ -18,9 +18,13 @@ Pi (apps/agent/src/browser.ts)   POST /api/v1/workspaces/{id}/agent-tools/browse
 ```
 
 - No port on the PC and no new credential: the command and the result use the Orbit page's own session.
-- The desktop announces itself every 30 s (`POST /api/v1/agent-browser/presence`) while "Let Orbit agents use this
-  browser" is on (tray or account menu → Desktop app, off by default). Without it the tool refuses at once with a
-  clear message.
+- The desktop announces itself every 30 s (`POST /api/v1/agent-browser/presence`) while it is open. Without it the
+  tool refuses at once with a clear message.
+- **Always on since 0.1.23:** links to other sites open in the Orbit browser, agents may ask to use it, and it saves
+  passwords. The three switches ("Open links in Orbit browser", "Let Orbit agents use this browser", "Save passwords in
+  Orbit browser") are gone from the tray and the account menu; saved "off" values are ignored (and dropped at the next
+  save). The per-task consent, per-site approvals, password masking and all agent protections are unchanged.
+  **Clear saved passwords** stays (Windows).
 - A call waits up to 110 s (the driver may answer a question); the sidecar waits 130 s.
 - One Orbit server: pending commands, open desktops and the newest frames live in the server process.
 
@@ -123,7 +127,7 @@ changes or removes it; `agent_routine_browser_grants`, migration `20261214162718
   `drag`, uploads, downloads, `browser_eval`, dialogs.
 - **Clicks:** only links (`a[href]`, not `javascript:`), tabs, `summary`, `aria-expanded` toggles and page controls
   (Next, Previous, page numbers, ›, », Load more; never a form's submit button). Another click asks the driver.
-- **Desktop offline:** without the driver's open desktop app with "Let Orbit agents use this browser" on, a routine
+- **Desktop offline:** without the driver's open desktop app, a routine
   run's browser call answers `desktop offline: …` at once, and the agent reports it and skips the browser part.
 - **Visible:** the panel's bar says "Routine “Name” is using your browser · step" with Take control and Stop; the
   Orbit page shows its "still working in the browser" note while the panel is hidden.
@@ -168,10 +172,10 @@ creator in the desktop app.
 ## Passwords (0.1.15)
 
 - The Orbit browser's own tabs save and fill passwords like a browser (WebView2 password autosave and autofill, in
-  the panel's own profile only). Desktop menu: **Save passwords in Orbit browser** (on by default) and **Clear saved
-  passwords**. WebKitGTK and WKWebView keep no passwords for the app (Linux, macOS: no switch).
-- The agent's tab never saves or fills passwords while the agent drives it; under **Take control** it does (with the
-  switch on), and again not after **Give back**.
+  the panel's own profile only). Always on since 0.1.23; desktop menu: **Clear saved
+  passwords**. WebKitGTK and WKWebView keep no passwords for the app (Linux, macOS).
+- The agent's tab never saves or fills passwords while the agent drives it; under **Take control** it does, and
+  again not after **Give back**.
 - An agent never reads a password or payment field: a snapshot names the field without its value (also a pre-filled
   or autofilled one, and a password shown as text), the page's text has no field values, and before each picture
   (the preview, `browser_screenshot`) the app masks those fields with discs and unmasks them after. Typing into them

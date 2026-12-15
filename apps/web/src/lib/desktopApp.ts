@@ -23,6 +23,8 @@ export interface DesktopAppState {
   panelOpen?: boolean
   /** The agent that works in the browser panel now, or null (0.1.15+). */
   agentWorking?: string | null
+  /** Links, agents' use of the browser and saved passwords are always on: no switches (0.1.23+). */
+  browserAlwaysOn?: boolean
   /** "Save passwords in Orbit browser" (0.1.15+, Windows only; absent elsewhere). */
   savePasswords?: boolean
   /** The browser panel lives in Orbit's content area: the page keeps room for it and reports where (0.1.22+). */

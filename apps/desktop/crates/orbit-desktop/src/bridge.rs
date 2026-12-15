@@ -92,12 +92,8 @@ impl Theme {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Autostart(bool),
-    /// Links to other sites open in the Orbit browser (`true`) or in the default browser.
-    Links(bool),
-    /// "Let Orbit agents use this browser" (0.1.13).
-    AgentBrowser(bool),
-    /// "Save passwords" in the Orbit browser, and "Clear saved passwords" (0.1.15, Windows).
-    SavePasswords(bool),
+    /// "Clear saved passwords" of the Orbit browser (0.1.15, Windows). Since 0.1.23 links always open in the Orbit
+    /// browser, agents may always ask to use it, and it always saves passwords: those switches are gone.
     ClearPasswords,
     /// Hide or show the browser panel without stopping an agent (0.1.15; also Ctrl+Shift+B).
     TogglePanel,
@@ -235,9 +231,6 @@ pub fn parse(text: &str) -> Option<Message> {
         Wire::Ready {} => Message::Ready,
         Wire::Action { name, on } => Message::Action(match name.as_str() {
             "autostart" => Action::Autostart(on),
-            "links" => Action::Links(on),
-            "agentBrowser" => Action::AgentBrowser(on),
-            "savePasswords" => Action::SavePasswords(on),
             "clearPasswords" => Action::ClearPasswords,
             "togglePanel" => Action::TogglePanel,
             "fullPanel" => Action::FullPanel,
@@ -401,8 +394,10 @@ mod tests {
         assert_eq!(parse(r#"{"kind":"ready"}"#), Some(Message::Ready));
         assert_eq!(parse(r#"{"kind":"action","name":"autostart","on":true}"#), Some(Message::Action(Action::Autostart(true))));
         assert_eq!(parse(r#"{"kind":"action","name":"autostart"}"#), Some(Message::Action(Action::Autostart(false))), "no `on` turns it off");
-        assert_eq!(parse(r#"{"kind":"action","name":"links","on":true}"#), Some(Message::Action(Action::Links(true))));
-        assert_eq!(parse(r#"{"kind":"action","name":"agentBrowser","on":true}"#), Some(Message::Action(Action::AgentBrowser(true))));
+        // 0.1.23: the browser's switches are gone; an older page that still sends them changes nothing
+        for name in ["links", "agentBrowser", "savePasswords"] {
+            assert_eq!(parse(&format!(r#"{{"kind":"action","name":"{name}","on":false}}"#)), None, "{name}");
+        }
         assert!(matches!(parse(r#"{"kind":"agent","command":{"id":"a1","tool":"browser_snapshot"}}"#), Some(Message::Agent(json)) if json.contains("browser_snapshot")));
         assert_eq!(parse(r#"{"kind":"agent","command":"browser_snapshot"}"#), None);
         assert_eq!(
@@ -414,7 +409,6 @@ mod tests {
             parse(r#"{"kind":"signedIn","tab":3,"location":"","url":"https://o.test/oauth/authorize?x"}"#),
             Some(Message::SignedIn { tab: 3, location: None, url: "https://o.test/oauth/authorize?x".into() })
         );
-        assert_eq!(parse(r#"{"kind":"action","name":"savePasswords","on":false}"#), Some(Message::Action(Action::SavePasswords(false))));
         assert_eq!(parse(r#"{"kind":"action","name":"togglePanel"}"#), Some(Message::Action(Action::TogglePanel)));
         assert_eq!(parse(r#"{"kind":"action","name":"fullPanel"}"#), Some(Message::Action(Action::FullPanel)));
         assert_eq!(parse(r#"{"kind":"action","name":"update"}"#), Some(Message::Action(Action::Update)));

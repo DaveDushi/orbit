@@ -35,8 +35,8 @@ var routineBrowserTools = []string{"browser_open", "browser_navigate", "browser_
 const maxGrantSites = 20
 
 // browserDesktopOffline is the answer of a routine run's browser call without the driver's desktop.
-const browserDesktopOffline = "desktop offline: the driver's Orbit desktop app is closed, or \"Let Orbit agents use " +
-	"this browser\" is off in its menu. Do not retry: report \"desktop offline\" for the browser part of this routine " +
+const browserDesktopOffline = "desktop offline: the driver's Orbit desktop app is closed (or it is older than 0.1.23 " +
+	"and its agent access is off). Do not retry: report \"desktop offline\" for the browser part of this routine " +
 	"and do the rest without the browser."
 
 type routineGrant struct {
