@@ -344,6 +344,31 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 iPhone build 30: Expo SDK 58.1, Mail tab, read receipts, image editor, one search (TestFlight internal; server unchanged)
+
+Built from `main` at `10070df4` (= production `d65fbde` + its record; coordinator Jean a249c63d; scheduled slot, day 15
+allowance 8). Native changes since build 29 (`f3dcd1f4`): Expo SDK 58.1 / React Native 0.88.2 (upstream 41c8a339: expo
+58.0.25 → 58.1.3, react-native 0.88.1 → 0.88.2, react-native-screens 4.30 → 4.31, expo-router and expo-web-browser 58.1,
+small bumps of expo-file-system, -network, -notifications, -secure-store, -sharing, -status-bar). No new native module:
+Mail uses react-native-webview (in since build 26), the image editor is an Expo DOM component, voice notes use expo-audio
+(build 28). `app.json` unchanged; Info.plist has camera, photos, microphone and speech strings; entitlements unchanged
+(app group + push). No prompt in the non-interactive build. Checks: `expo install --check` up to date, `expo-doctor`
+20/20, mobile `tsc` clean, `bun test src` 479 pass / 0 fail, iOS bundle export OK (`--clear`, private TMPDIR). No device
+check on the VM. EAS usage before: 7 of 15 iOS; after: 8 of 15, 0 cost.
+
+Changes since build 29 (`f3dcd1f4`): Mail tab (mailboxes, folders, labels, search, swipe actions, threads with images,
+compose/reply/forward, Send later; images load through the app host); chat read receipts in DMs (Sent, Delivered, Seen on
+the latest own message; switch in Notifications); reply quote jumps to the original; image editor before send (crop,
+rotate, draw, arrow, rectangle, text, blur); one search for everything (incl. voice notes and mail); Home start page;
+right-to-left text in the docs editor; Profile → My suggestions (category, screenshot); agents: Always allow on every
+approval, Never ask per agent, "Include my mail" on heartbeats, thread following ("Stop agent replies in this thread"),
+agent browser preview in chat.
+
+EAS build `e6b2ac65-1cae-4cac-b835-3019d8e4052f`, build number 30 (version 1.0.0, ~7 min). Submission
+`e380c504-1109-4967-bfa4-373235cfbf16` (~12 min in the queue; eas.json restored, temporary `AuthKey.p8` deleted). ASC
+build `54b372d0-efe2-4a8a-9748-8bad17a72678`: `VALID` ~2 min after, internal state `IN_BETA_TESTING`; "What to Test"
+set. Scripts: `/root/ops/iphone-build30/`.
+
 ### December 15, 2026 fast deploy: d65fbde, Merge branch 'agent-thread-follow': agents follow chat threads (1 migration(s): 20261215134611_agent_thread_follows)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T140830Z-2678922`, log `/root/ops/deploy/runs/20261215T140830Z-d65fbde/deploy.log`. `main` be3f995 → d65fbde (28 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
