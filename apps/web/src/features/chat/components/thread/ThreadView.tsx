@@ -185,6 +185,7 @@ export function ThreadView({ conversationId, rootId, variant, focusMessageId, ca
         conversationTitle={conversation ? conversationTitle(conversation, people, currentUserId) : ''}
         rootLine={root && !root.deleted ? firstLine(decodeMentions(root.body, people.members, people.channels), 60) : ''}
         following={state?.following ?? false}
+        replyCount={root?.replyCount ?? 0}
         canResize={canResize}
         onResize={() => keepThreadScroll(rootId, list.current?.distanceFromBottom() ?? 0)}
         onClose={close}

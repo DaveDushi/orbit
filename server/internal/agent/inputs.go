@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
@@ -120,6 +121,11 @@ func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 		return err
 	}
 	if donna != nil && *donna == message.AuthorID || slices.Contains(custom, message.AuthorID) {
+		// An agent's message never wakes an agent; its reply in a thread keeps it following there.
+		if message.ThreadRootID != nil && !input.IsDm {
+			return noteFollow(ctx, tx, workspaceID, conversationID, *message.ThreadRootID, message.AuthorID, false,
+				message.CreatedAt.Int64())
+		}
 		return nil
 	}
 	// Only the agents the author may use.
@@ -186,6 +192,8 @@ func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 	var (
 		agent     id.ID
 		addressed bool
+		// followed: a person's reply without a mention in a thread the agent follows (thread_follows.go).
+		followed bool
 	)
 	switch {
 	case addressedAgent != nil:
@@ -202,10 +210,15 @@ func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 		var candidate *id.ID
 		switch {
 		case isNoRows(err):
-			// No agent works in the thread: an external agent that posted in it gets the reply.
-			if candidate, err = externalInThread(ctx, tx, conversationID, root); err != nil {
+			// No agent works in the thread: the agent that follows it gets the reply, unless it names someone else.
+			if len(message.Mentions.UserIDs) > 0 {
+				return nil
+			}
+			if candidate, err = followingAgent(ctx, tx, workspaceID, conversationID, root, live,
+				message.CreatedAt.Int64()); err != nil {
 				return err
 			}
+			followed = candidate != nil
 		case err != nil:
 			return err
 		case current.Valid:
@@ -258,11 +271,10 @@ func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 			thread.driver = &parsed
 		}
 	}
-	// An external agent gets every reply in a thread it was found for, not only its driver's.
-	followUp := !addressed && external != nil && message.ThreadRootID != nil
 	kind := classify(addressed, thread, message.AuthorID)
-	if kind == "" && followUp {
-		kind = kindAnswer
+	if followed {
+		// A new run driven by the reply's author, once the agent's check (or the external agent) decides to answer.
+		kind = kindInstruction
 	}
 	if kind == "" {
 		return nil
@@ -276,8 +288,24 @@ func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 		}
 		refused = !allowed
 	}
-	if refused && kind != kindInstruction {
+	if refused && (kind != kindInstruction || followed) {
 		return nil
+	}
+	// Following never brings an agent back into a conversation it left.
+	if followed && external == nil && !slices.Contains(members, agent) {
+		return nil
+	}
+	// A mention starts following the thread, or "@Agent stop following" stops it (the agent still answers).
+	if addressed && !refused && !input.IsDm {
+		var err error
+		if IsStopFollowing(message.Body) {
+			_, err = stopFollow(ctx, tx, conversationID, *root, &agent, message.CreatedAt.Int64())
+		} else {
+			err = noteFollow(ctx, tx, workspaceID, conversationID, *root, agent, true, message.CreatedAt.Int64())
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if !refused && external == nil && !slices.Contains(members, agent) {
 		// Mentioned in a private channel: a member brought the agent in. It joins with everything read.
@@ -318,27 +346,16 @@ func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 		channel := "channel"
 		refusedColumn = &channel
 	}
+	followedColumn := int64(0)
+	if followed {
+		followedColumn = 1
+	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO agent_inputs (message_id, workspace_id, conversation_id, thread_key, "+
-		"root_message_id, author_id, kind, created_at, page_context, agent_user_id, refused) "+
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (message_id) DO NOTHING",
+		"root_message_id, author_id, kind, created_at, page_context, agent_user_id, refused, followed) "+
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (message_id) DO NOTHING",
 		message.ID, workspaceID, conversationID, threadKey, root, message.AuthorID, kind, message.CreatedAt,
-		pageContext, agentColumn, refusedColumn)
+		pageContext, agentColumn, refusedColumn, followedColumn)
 	return err
-}
-
-// externalInThread is the live external agent that last posted in the thread of root (or posted the root).
-func externalInThread(ctx context.Context, q db.Querier, conversationID, root id.ID) (*id.ID, error) {
-	var author id.ID
-	err := q.QueryRowContext(ctx, "SELECT m.author_id FROM chat_messages m JOIN agent_profiles p ON p.user_id = m.author_id "+
-		"AND p.kind = 'external' AND p.deleted_at IS NULL WHERE m.conversation_id = $1 "+
-		"AND (m.thread_root_id = $2 OR m.id = $2) ORDER BY m.id DESC LIMIT 1", conversationID, root).Scan(&author)
-	if isNoRows(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &author, nil
 }
 
 // PendingInput is one queued message, with what the sidecar needs to read it.
@@ -372,9 +389,26 @@ type PendingInput struct {
 	AnswerLevel      string        `json:"answer_level"`
 	// WorkspaceModel is the workspace's model key, as a run of a workspace-paid agent needs it; nil: none is set.
 	WorkspaceModel *WorkspaceModel `json:"workspace_model"`
+	// FollowedThread: a person's reply without a mention in a thread the agent follows (thread_follows.go). The agent
+	// first checks with ThreadContext whether the reply is for it, and stays silent when not.
+	FollowedThread bool `json:"followed_thread"`
+	// ThreadContext is the thread's root and latest replies up to this one, oldest first; only for FollowedThread.
+	ThreadContext []ThreadLine `json:"thread_context"`
 	// refused: "channel": Orbit answers these itself; the sidecar never gets them.
 	refused *string
 }
+
+// ThreadLine is one message of a followed thread, as the agent's check reads it.
+type ThreadLine struct {
+	AuthorID   string `json:"author_id"`
+	AuthorName string `json:"author_name"`
+	// Agent: an agent wrote it.
+	Agent bool   `json:"agent"`
+	Body  string `json:"body"`
+}
+
+// threadContextLines is how many messages of a followed thread the check reads (the root and the latest replies).
+const threadContextLines = 15
 
 // InputAgent is a custom agent, as a run needs it.
 type InputAgent struct {
@@ -490,7 +524,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"(SELECT CAST(COALESCE(SUM(mu.cost_micros), 0) AS BIGINT) FROM agent_model_usage mu "+
 		"WHERE mu.workspace_id = i.workspace_id AND mu.month = $2) AS key_spent, w.kind AS wake_kind, "+
 		"w.followup_id AS wake_followup, wf.title AS wake_title, w.team AS wake_team, w.mailbox_id AS wake_mailbox, tpa.agent_user_id AS team_pa, "+
-		"tpu.display_name AS team_pa_name "+
+		"tpu.display_name AS team_pa_name, i.followed "+
 		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
 		"LEFT JOIN agent_routine_trigger_events ev ON ev.id = rr.event_id "+
@@ -539,6 +573,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			wakeTeam                                                    sql.NullInt64
 			eventID, eventTopic, eventPayload, eventTrigger             sql.NullString
 			eventReceived                                               sql.NullInt64
+			followed                                                    int64
 		)
 		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
 			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
@@ -548,7 +583,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			&agentUserID, &refused, &agentName, &agentInstructions, &agentTools, &agentModel, &agentThinking,
 			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &defaultSandbox, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
-			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent, &wakeKind, &wakeFollowup, &wakeTitle, &wakeTeam, &wakeMailbox, &teamPA, &teamPAName); err != nil {
+			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent, &wakeKind, &wakeFollowup, &wakeTitle, &wakeTeam, &wakeMailbox, &teamPA, &teamPAName,
+			&followed); err != nil {
 			return nil, err
 		}
 		in.ConversationName = convName.String
@@ -558,6 +594,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		in.TeamInstructions = teamInstructions.String
 		in.Files = []InputFile{}
 		in.refused = nullString(refused)
+		in.FollowedThread = followed == 1
 		if routineID.Valid {
 			writes := "normal" // a run from before history existed may write as before
 			if runWrites.Valid {
@@ -619,6 +656,14 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 	if len(inputs) == 0 {
 		return inputs, nil
 	}
+	for i := range inputs {
+		if inputs[i].FollowedThread && inputs[i].RootMessageID != nil {
+			if inputs[i].ThreadContext, err = threadContext(ctx, database.Pool(), inputs[i].ConversationID,
+				*inputs[i].RootMessageID, inputs[i].MessageID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	query := db.NewSqlBuilder("SELECT f.id, f.message_id, f.file_name, f.mime_type, f.size_bytes, " +
 		"COALESCE(vn.duration_ms, f.voice_duration_ms), vn.transcript FROM chat_message_files f " +
 		"LEFT JOIN chat_voice_notes vn ON vn.source_blob_id = f.blob_id WHERE f.message_id IN (")
@@ -649,6 +694,46 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		}
 	}
 	return inputs, fileRows.Err()
+}
+
+// threadContext is the root of a thread and its latest replies up to messageID, oldest first.
+func threadContext(ctx context.Context, q db.Querier, conversationID, root, messageID string) ([]ThreadLine, error) {
+	rows, err := q.QueryContext(ctx, "SELECT m.id, m.author_id, u.display_name, m.body, "+
+		"(EXISTS (SELECT 1 FROM agent_profiles p WHERE p.user_id = m.author_id) "+
+		"OR EXISTS (SELECT 1 FROM agent_bot b WHERE b.user_id = m.author_id)) AS agent "+
+		"FROM chat_messages m JOIN users u ON u.id = m.author_id WHERE m.conversation_id = $1 "+
+		"AND (m.id = $2 OR m.thread_root_id = $2) AND m.id <= $3 AND m.kind = 'message' AND m.deleted_at IS NULL "+
+		"ORDER BY CASE WHEN m.id = $2 THEN 0 ELSE 1 END, m.id DESC LIMIT $4",
+		conversationID, root, messageID, int64(threadContextLines))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type line struct {
+		id string
+		ThreadLine
+	}
+	var lines []line
+	for rows.Next() {
+		var (
+			l     line
+			agent db.Flag
+		)
+		if err := rows.Scan(&l.id, &l.AuthorID, &l.AuthorName, &l.Body, &agent); err != nil {
+			return nil, err
+		}
+		l.Agent = bool(agent)
+		lines = append(lines, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(lines, func(a, b line) int { return strings.Compare(a.id, b.id) })
+	out := make([]ThreadLine, len(lines))
+	for i := range lines {
+		out[i] = lines[i].ThreadLine
+	}
+	return out, nil
 }
 
 // acknowledge marks an input done; false when it was already.

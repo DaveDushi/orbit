@@ -5,6 +5,7 @@ import { Tip } from '@/components/common/Tip'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useStopThreadAgents, useThreadAgentFollowers } from '../../api/agentFollows'
 import { useSetThreadFollow } from '../../api/mutations'
 import { threadPath } from '../../chatRoutes'
 import { useChatNavigation } from '../../useChatNavigation'
@@ -33,6 +34,23 @@ function FollowButton({ rootId, following }: { rootId: string; following: boolea
   )
 }
 
+/** "Stop agent replies in this thread": shown while an agent follows the thread (answers replies without a mention). */
+function StopAgentsItem({ rootId }: { rootId: string }) {
+  const { mutate: stop } = useStopThreadAgents(rootId)
+  return (
+    <DropdownMenuItem
+      onClick={() =>
+        stop(undefined, {
+          onSuccess: () => toast.success('Agents stopped replying in this thread. Mention one to start again.'),
+          onError: () => toast.error('Could not stop the agents. Try again.'),
+        })
+      }
+    >
+      Stop agent replies in this thread
+    </DropdownMenuItem>
+  )
+}
+
 interface ThreadHeaderProps {
   conversationId: string
   rootId: string
@@ -42,6 +60,8 @@ interface ThreadHeaderProps {
   /** The first line of the root message, already cut. */
   rootLine: string
   following: boolean
+  /** The root's reply count: a new reply reads the following agents again. */
+  replyCount: number
   /** Shows expand (pane) or collapse (full). */
   canResize: boolean
   /** Runs before expand or collapse navigates, to hand over the scroll position. */
@@ -57,11 +77,13 @@ export function ThreadHeader({
   conversationTitle,
   rootLine,
   following,
+  replyCount,
   canResize,
   onResize,
   onClose,
 }: ThreadHeaderProps) {
   const { expandThread, collapseThread, openConversation } = useChatNavigation()
+  const agentsFollow = (useThreadAgentFollowers(rootId, replyCount).data?.length ?? 0) > 0
 
   if (variant === 'pane') {
     return (
@@ -85,6 +107,18 @@ export function ThreadHeader({
           </Tip>
         ) : null}
         <FollowButton rootId={rootId} following={following} />
+        {agentsFollow ? (
+          <DropdownMenu>
+            <Tip label="Thread actions" side="bottom">
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Thread actions" />}>
+                <MoreH className="size-5" />
+              </DropdownMenuTrigger>
+            </Tip>
+            <DropdownMenuContent align="end" className="w-auto min-w-44">
+              <StopAgentsItem rootId={rootId} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         <Tip label="Close thread" side="bottom">
           <Button variant="ghost" size="icon" aria-label="Close thread" onClick={onClose}>
             <Xmark className="size-5" />
@@ -155,6 +189,7 @@ export function ThreadHeader({
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => openConversation(conversationId, rootId)}>Show in {conversationTitle}</DropdownMenuItem>
           <DropdownMenuItem onClick={onClose}>Close thread</DropdownMenuItem>
+          {agentsFollow ? <StopAgentsItem rootId={rootId} /> : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </PaneHeader>

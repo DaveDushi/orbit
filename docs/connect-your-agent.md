@@ -66,6 +66,13 @@ under a name of its own (for example `orbit-muse`), authenticate as above, and o
 server can use an agent token from the agent's card instead. The inbox tools and a loop recipe are in
 [Orbit MCP](mcp.md#external-agents).
 
+Once someone mentions the agent in a thread, or it replies there, it **follows** the thread: people's later replies
+there reach your client without a mention, as `message` events with `followed_thread: true`. Decide yourself whether
+such a reply is for the agent (a question or task for it, or more on its work), and stay silent for talk between
+people ("thanks", "ok", a message for someone else): acknowledge the event without a message. People end it with
+"@Muse stop following" or the thread's **Stop agent replies in this thread**; it also ends after 7 days without the
+agent's activity there. See [Orbit MCP → External agents](mcp.md#external-agents).
+
 To make the agent private, set **Who can use this agent** on its card to **Only selected people** (or **Only me**).
 Then only the people on the list can mention it, DM it or give it tasks: what others send never reaches your client.
 See [Team agent → Who can use an agent](agent.md#who-can-use-an-agent).

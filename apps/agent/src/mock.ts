@@ -499,6 +499,11 @@ export function respond(transcript: readonly Message[], modelId = "mock", thinki
 		const items = lists ? [...lists[1].matchAll(/\[((?:task|thread):[0-9a-f-]{36})\]/g)].map((found) => found[1]) : [];
 		return fauxAssistantMessage(fauxText(JSON.stringify(lists ? { act: true, reason: `Something changed (check by ${modelId}).`, plan: `Tell them about: ${lists[1].slice(0, 160)}`, items } : { act: false, reason: "Nothing new.", plan: "", items: [] })));
 	}
+	// A followed thread's check (./reply-check.ts): answer when the new message (the last line) asks something.
+	if (messages[0]?.role === "system" && textOf(messages[0].content).startsWith("You decide whether an AI teammate should answer")) {
+		const newest = textOf(messages.at(-1)?.content).split("\n").at(-1) ?? "";
+		return fauxAssistantMessage(fauxText(JSON.stringify(newest.includes("?") ? { respond: true, reason: `A question (check by ${modelId}).` } : { respond: false, reason: "Not for the agent." })));
+	}
 	const last = messages[messages.length - 1];
 	if (last?.role === "toolResult") {
 		const due = /Call memory_summarize with scope "(\w+)" and block "(\d+-\d+)"\.\n<orbit-data[^>]*>\n([\s\S]*?)\n<\/orbit-data>/.exec(textOf(last.content));

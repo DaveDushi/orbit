@@ -467,3 +467,55 @@ func TestGroupDMsAreReportedAsMpim(t *testing.T) {
 		}
 	})
 }
+
+// A person's reply without a mention in a thread the agent follows is a message event with followed_thread, also in
+// the push payload; the agent decides itself whether to answer.
+func TestAFollowedThreadReplyIsAMessageWithTheFlag(t *testing.T) {
+	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
+		ctx := context.Background()
+		f := newAgent(t, database, "chat:read chat:write")
+		store := chat.NewStore(database)
+		service := New(database, store)
+		written, err := store.CreateChannel(ctx, f.workspace, f.owner, chat.ChannelCreate{Name: "ops",
+			Kind: chat.KindPublic, MemberIDs: []id.ID{f.bot}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		channel := written.Value.ID
+		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO agent_profile_channels (agent_id, conversation_id) "+
+			"VALUES ($1, $2)", f.profile, channel); err != nil {
+			t.Fatal(err)
+		}
+		send := func(root *id.ID, body string) *chat.MessageRecord {
+			sent, err := store.SendMessage(ctx, f.workspace, f.owner, chat.SendInput{ConversationID: channel,
+				ThreadRootID: root, Body: body, Nonce: id.New().String()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return &sent.Value
+		}
+		root := send(nil, "Launch plan")
+		reply := send(&root.ID, "What about Friday?")
+		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO agent_inputs (message_id, workspace_id, "+
+			"conversation_id, thread_key, root_message_id, author_id, kind, created_at, agent_user_id, followed) "+
+			"VALUES ($1, $2, $3, $4, $4, $5, 'instruction', $6, $7, 1)", reply.ID, f.workspace, channel, root.ID,
+			f.owner, reply.CreatedAt, f.bot); err != nil {
+			t.Fatal(err)
+		}
+		principal, err := service.Authenticate(ctx, f.token)
+		if err != nil || principal == nil {
+			t.Fatal(err)
+		}
+		events, err := service.Pending(ctx, principal, principal.Agent, nil)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("events: %v %v", events, err)
+		}
+		if events[0].Kind != "message" || !events[0].FollowedThread || events[0].ThreadTS == nil ||
+			*events[0].ThreadTS != root.ID.String() {
+			t.Fatalf("event: %+v", events[0])
+		}
+		if inner := payload(f.workspace, f.profile, &events[0])["event"].(map[string]any); inner["followed_thread"] != true {
+			t.Fatalf("push payload: %v", inner)
+		}
+	})
+}

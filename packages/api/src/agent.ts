@@ -723,3 +723,14 @@ export async function chooseAskAgent(client: Client, workspaceId: string, agentU
 
 /** The agent the bar uses now, or `null`. */
 export const askAgentOf = (view: AskAgents | undefined): AskAgent | null => view?.agents.find((agent) => agent.user_id === view.agent) ?? null
+
+/** The agents that follow a chat thread: people's replies there reach them without a mention (docs/agent.md). */
+export async function readThreadAgentFollowers(client: Client, workspaceId: string, rootId: string): Promise<string[]> {
+  const { data } = await client.get({ url: `/api/v1/workspaces/${workspaceId}/agent-thread-follows/${rootId}`, throwOnError: true })
+  return (data as { agent_user_ids: string[] }).agent_user_ids
+}
+
+/** "Stop agent replies in this thread": every agent stops following it until someone mentions one again. */
+export async function stopThreadAgentFollows(client: Client, workspaceId: string, rootId: string): Promise<void> {
+  await client.delete({ url: `/api/v1/workspaces/${workspaceId}/agent-thread-follows/${rootId}`, throwOnError: true })
+}
