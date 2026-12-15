@@ -269,6 +269,11 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 	if !running {
 		return integrationProblem(http.StatusForbidden, "agent_run_required", "Tools run only in a thread whose current run the caller drives.")
 	}
+	if mail, err := mailBeatPlace(ctx, pool, body.ConversationID); err != nil {
+		return unavailable(err)
+	} else if mail {
+		return refusedJSON(c, mailBeatRefusal)
+	}
 	text := strings.TrimSpace(body.Text)
 	if text == "" || utf8.RuneCountInString(text) > maxDirectMessageChars {
 		return refusedJSON(c, "Give the message text (at most 4000 characters).")

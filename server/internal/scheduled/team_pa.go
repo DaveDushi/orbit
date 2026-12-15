@@ -29,8 +29,8 @@ const (
 	maxNudgeItems     = 20
 )
 
-// itemPattern is an item of the shared log: a task or a thread (its root message).
-var itemPattern = regexp.MustCompile(`^(task|thread):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+// itemPattern is an item of the shared log: a task, a chat thread (its root message) or a mail thread.
+var itemPattern = regexp.MustCompile(`^(task|thread|mail):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // TeamPARecord is the workspace's Team PA setting.
 type TeamPARecord struct {
@@ -428,7 +428,7 @@ func (r *Runner) teamBeat(ctx context.Context, workspaceID id.ID, now int64, rou
 	}
 	var going db.Flag
 	if err := pool.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_wake_runs WHERE workspace_id = $1 "+
-		"AND team = 1 AND status = 'started')", workspaceID).Scan(&going); err != nil {
+		"AND team = 1 AND mailbox_id IS NULL AND status = 'started')", workspaceID).Scan(&going); err != nil {
 		return err
 	}
 	if going {
@@ -464,14 +464,17 @@ func (r *Runner) teamBeat(ctx context.Context, workspaceID id.ID, now int64, rou
 	started, err := r.startWake(ctx, w, now, "UPDATE agent_team_pa SET next_beat_at = $1, last_beat_at = $2, "+
 		"last_outcome = 'started', last_error = NULL, updated_at = $2 WHERE workspace_id = $3 AND next_beat_at = $4",
 		next, now, workspaceID, due)
-	if started {
-		round.WakesStarted++
+	if err != nil || !started {
+		return err
 	}
-	return err
+	round.WakesStarted++
+	// The shared mailboxes, each to its own readers only (mail_checks.go): never in the team channel.
+	return r.runMailBeats(ctx, workspaceID, agentID, driver, zone, now, round)
 }
 
 // teamContext is the team beat's context pack: blocked, unassigned and overdue tasks of projects that are not private,
-// unanswered questions in public channels, and what other agents handled lately. No person's private items.
+// unanswered questions in public channels, and what other agents handled lately. No person's private items, and no
+// mail: a shared mailbox's mail goes only to its readers (runMailBeats).
 func teamContext(ctx context.Context, q db.Querier, workspaceID, agentID, channel id.ID, zone string, since,
 	now int64) (string, error) {
 	var name string

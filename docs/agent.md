@@ -521,7 +521,8 @@ Agents (the default agent and internal custom agents) can start work without a n
   (as in any DM run): its open follow-ups for the person, the person's open tasks (or the agent's, that the person
   made) that are overdue or changed since the last beat, threads where an agent waits for the person's answer, and
   messages since the last beat that mention the person or the agent in conversations the person is in (10 lines each;
-  other people's words are marked as information). A follow-up's run reads its own note and the other open
+  other people's words are marked as information), and, from their personal PA, their own mail (Mail in the
+  heartbeat, below). A follow-up's run reads its own note and the other open
   follow-ups. Orbit builds the text when it starts the run (`agent_wake_runs.context`, the input's body).
 - **Quiet runs.** Orbit posts nothing for a wake-up. The sidecar posts no "Working on it" message; the agent answers
   `[quiet]` when nothing needs doing or saying, and then nothing is posted. Otherwise its answer is posted (with a
@@ -587,7 +588,9 @@ A workspace can have two PAs that do not step on each other (`server/internal/sc
   open tasks of projects that are not private, and questions (`?`) in public channels with no reply after 2 hours, by
   people. Same two stages as a person's beat (cheap check, then a run); its answer is posted in the channel; `[quiet]`
   posts nothing. Skipped (with the reason on the card) while the last team beat runs, or when the setter lost access.
-- **Who handled it** (`agent_nudges`). When a beat's check acts, it names the items (`task:<id>`, `thread:<root id>`)
+  Shared mailboxes are never in it: each gets its own mail beat to its readers (Mail in the heartbeat, above).
+- **Who handled it** (`agent_nudges`). When a beat's check acts, it names the items (`task:<id>`, `thread:<root id>`,
+  `mail:<mail thread id>`)
   and Orbit logs them (agent, item, person; a team beat: no person). For 12 hours other agents' context packs leave
   those items out and list them under "Handled lately by another agent"; a follow-up's pack lists them too. Items in
   every pack carry their tag.
@@ -597,6 +600,46 @@ A workspace can have two PAs that do not step on each other (`server/internal/sc
   personal PA ↔ the Team PA). Custom agents with `set_followup` got the tool in the migration.
 - Migration `20261208115224_agent_team_pa` (rollback `scripts/rollback/20261208115224_agent_team_pa.sqlite.sql`): `agent_team_pa`,
   `agent_nudges`, `agent_wake_runs.team`.
+
+### Mail in the heartbeat
+
+The PAs check Orbit Mail too (`server/internal/scheduled/mail_checks.go`): the personal PA the person's own mailboxes,
+the Team PA each shared mailbox. Packs carry only subject, sender, age, a 160-character snippet and a link
+(`/mail/t/<thread id>`), never whole mails; the senders' words are marked as information.
+
+- **Personal mail (Donna).** A person's beat lists their **own personal mailboxes** only (`kind = 'personal'`, their
+  membership owns it; never a shared mailbox, never someone else's), in the Inbox: mails that **wait for their
+  answer** (the last message came from someone else 4 hours to 14 days ago, nothing sent after it), **new unread
+  mails** (the last 4 hours), and **answers they promised** (they wrote last 1 to 14 days ago, no reply since, and
+  their last mail says "I'll get back to you", "let you know", "I will send/check/follow up/come back"). The run may
+  read a whole thread with `mail_read` (the agent's mail tools work only in the driver's DM of two), and its answer
+  goes to that DM ("3 mails need your answer: …"); the prompt tells it to keep the mail there.
+- **Only the personal PA.** Mail is in the beat of the agent that is the person's `PersonalPA` (the default agent, or
+  the Team PA as its fallback: then the Team PA gives that person's mail nudges, in their DM with it, never in the team
+  channel). Another agent's heartbeat with the same person has no mail, so nobody gets two mail nudges.
+- **"Include my mail"** (`agent_heartbeats.include_mail`, on by default; the `include_mail` field of
+  `PUT …/agent-heartbeats/{agent_user_id}`; Agentic → You → Heartbeat under the personal PA, web and iPhone): off leaves
+  all mail out of that beat.
+- **Shared mailboxes (Nora).** With the team beat (on the server that claimed it), the Team PA starts a **mail beat**
+  for each active shared mailbox that has mail waiting for an answer (4 hours to 30 days, nobody answered, oldest
+  first, with "read by …" or "nobody read it yet", so it can say who should take it). It goes to a **group DM of the
+  mailbox's readers** (`mailbox_members` who are not suspended and may use the Team PA) and the Team PA, as the
+  setter of the Team PA when they read the mailbox, else the first reader it can run for. Its wake run has
+  `team = 1` and `mailbox_id` (the sidecar gets `wake.kind = "mail"`); one at a time per mailbox. Nothing is posted
+  when no mail waits. **Never in a channel:** the team channel's pack has no mail at all, and `MailTargetProblem`
+  refuses any place that is not a DM of the workspace or has a person in it who does not read the mailbox (agents do
+  not count; then no mail beat). A run in a conversation where a mail beat ran cannot `post_in_channel` or
+  `send_direct_message` ("…for its readers only…"), so the mail cannot leave that group DM through those tools.
+- **Not bulk, not spam.** Only Inbox threads (no Spam, Archive, Trash), and no thread with a bulk message:
+  `mail_messages.bulk`, set at ingest (`mailstore.BulkMessage`: `List-Unsubscribe`, `Precedence: bulk/list/junk`, or
+  a `noreply@`, `no-reply@`, `donotreply@`, `do-not-reply@` or `mailer-daemon@` sender). Mail from before the deploy is
+  marked by its sender only (the headers are sealed in the blob store).
+- **No double nudges.** When a beat's check acts on mail it names the `[mail:<thread id>]` tags; they go into the
+  shared log (`agent_nudges`; a personal beat for the person, a mail beat for the team). Any thread in that log from
+  the last 12 hours (any agent, the same one too) is left out of every mail list. Mail items never show in the
+  "Handled lately by another agent" lists, which other people's packs read.
+- Migration `20261215094157_pa_mail_checks` (rollback `scripts/rollback/20261215094157_pa_mail_checks.sqlite.sql` and
+  `.postgres.sql`): `mail_messages.bulk`, `agent_heartbeats.include_mail`, `agent_wake_runs.mailbox_id`.
 
 ### Agents ask each other
 

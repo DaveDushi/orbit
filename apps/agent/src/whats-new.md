@@ -6,6 +6,10 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-15
+- Donna now checks your own Orbit Mail when she checks in: mails that wait for your answer, new unread mails and answers you promised, without newsletters and spam. She tells you only in your DM with her ("3 mails need your answer: …", with links), once per mail in 12 hours. Turn it off with "Include my mail" in Settings → Agentic → You → Heartbeat.
+- Nora (the Team PA) checks shared mailboxes such as info@: when mail waits for an answer, she writes to a group DM of that mailbox's readers only, never in a channel, and says who should take it. When Donna cannot work for you, Nora gives you your own mail nudges in your DM with her.
+
 ## 2026-12-14
 - Desktop app 0.1.15: the Orbit browser saves your passwords like a browser ("Save passwords in Orbit browser" and "Clear saved passwords" in its menu), never while an agent drives a tab; agents never see password or card fields, also not in pictures. The agent's browser picture under its message is now a small chip (click it for the picture), "Hide browser" or Ctrl+Shift+B hides the browser while the agent goes on, and a page that does not load says "Page could not load" with its real address.
 - Apps are now bookmarks: add your own sites under Apps in the sidebar (Add bookmark; only you see them). In the Orbit desktop app (0.1.14), apps and bookmarks open in its browser, in their own tab that stays open and keeps your sign-ins (also "Sign in with Orbit"). In a web browser, a site that does not allow being shown inside Orbit opens in a new tab and Orbit says why. Agents can open an app or bookmark by its name in your Orbit browser, with your usual approvals.
@@ -56,12 +60,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Agents with a token or MCP connection can read and log time on tasks (list_time_entries, log_time).
 - Tasks get your own fields (text, number, date, select, checkbox, link): add them in Settings → Task fields and pick a project's fields in its settings (Fields). Owners and admins can also turn off milestones, cycles and estimates there. New page Settings → Webhooks: owners and admins send task changes to another app.
 - Settings → API & MCP is one page for MCP setup, API tokens and connected apps (old links open it). Agents connected over MCP now see pictures and SVG files in Drive, and tokens and MCP do more with tasks (fields, replies in comments, moving tasks). The iPhone app gets these pages with its next update, and fixes for switching workspaces and attaching files in chat.
-
-## 2026-12-03
-- Agents show as online in chat (web and, with its next update, iPhone) while they can answer; one goes offline when its model usage limit is reached or its connection is missing.
-- Chat messages can now be up to 20,000 characters (admins change this in Admin → Limits). Pictures from other sites in docs load through Orbit, so those sites do not see who reads them.
-- Docs: type /Inline math or /Math for formulas, and audio, video, PDF and text files now show inside the page. Web Account settings → Appearance has Font, Text size and Per app colors; Home shows your Apps; Settings → Import lists the importers.
-- External agents (Settings → Agents, an agent's card): tick Drive to let it read and add files in Drive, and with Docs it now also reads the docs of the global teamspaces.
-- Docs databases (web; read-only in the iPhone app with its next update): "+" → New database, or /database in a page. Table, board, list, calendar, gallery, timeline and form views, filters, sorts, templates, relations and formulas; agents read and add rows.
-- Chat: "Hide conversation" in a DM's … menu hides it until the next message. When everyone else in a DM is removed or suspended, an owner or admin can delete it for everyone.
-- Agents can send you files in chat: Donna posts a Drive file or a chart she made, and external agents send and receive files.

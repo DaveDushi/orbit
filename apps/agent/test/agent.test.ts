@@ -1971,6 +1971,24 @@ test("a team beat checks first, then posts once in the team channel and logs the
 test("item tags are for the check only and never reach a posted answer", () => {
 	assert.equal(stripItemTags("- [task:0199c3a0-0000-7000-8000-0000000000c9] OPS-1 Fix [thread:0199c3a0-0000-7000-8000-0000000000c8] it"), "- OPS-1 Fix it");
 	assert.equal(stripItemTags("[task:abc] stays"), "[task:abc] stays");
+	assert.equal(stripItemTags("- [mail:0199c3a0-0000-7000-8000-0000000000c7] [“Quote”](/mail/t/x)"), "- [“Quote”](/mail/t/x)");
+});
+
+test("mail in the beats: the check takes [mail:…] tags, the driver's mail stays in their DM, a shared mailbox's in its readers' group DM", () => {
+	const mail = "mail:0199c3a0-0000-7000-8000-0000000000c7";
+	assert.deepEqual(parseTriage(`{"act": true, "reason": "r", "plan": "p", "items": ["${mail}", "mail:nope"]}`)?.items, [mail]);
+	// A personal beat with mail gets the privacy rule; one without mail does not.
+	const withMail = wakeText({ run_id: id(), kind: "heartbeat", followup_id: null, title: null }, "David", `Heartbeat.\n- [${mail}] [“Quote”](/mail/t/x)`);
+	assert.match(withMail, /David's own and private\. Tell them only here, never in a channel or to anyone else/);
+	assert.match(withMail, /mail_read/);
+	const without = wakeText({ run_id: id(), kind: "heartbeat", followup_id: null, title: null }, "David", "Heartbeat.");
+	assert.doesNotMatch(without, /own and private/);
+	// The Team PA's mail beat: only to the readers, says who should take each mail, quiet when nothing waits.
+	const shared = wakeText({ run_id: id(), kind: "mail", followup_id: null, title: null }, "David", "Team mail check: the shared mailbox “Wellrox Info”.");
+	assert.match(shared, /^Team mail check: nobody wrote to you\./);
+	assert.match(shared, /group DM of its readers only: never post this mail in a channel or to anyone else/);
+	assert.match(shared, /who should take it/);
+	assert.match(shared, /answer exactly \[quiet\]/);
 });
 
 test("list_members marks the agents: Donna is in the list, kinds and roles are shown, the run's own agent is not", () => {

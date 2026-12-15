@@ -289,7 +289,8 @@ func (s *Store) Ingest(ctx context.Context, receiptID id.ID, now timestamp.Milli
 		return IngestOutcome{Kind: IngestOutcomeAlreadyIngested}, nil
 	}
 	messageID, err := insertMessage(ctx, tx, &stored{receiptID: receiptID, workspaceID: workspaceID,
-		rawSHA256: receipt.rawSHA256, size: receipt.size, receivedAt: receipt.receivedAt}, parsed, now)
+		rawSHA256: receipt.rawSHA256, size: receipt.size, receivedAt: receipt.receivedAt,
+		bulk: BulkMessage(raw, parsed.parsed.From)}, parsed, now)
 	if err != nil {
 		return IngestOutcome{}, err
 	}
@@ -710,6 +711,8 @@ type stored struct {
 	rawSHA256   string
 	size        int64
 	receivedAt  timestamp.Millis
+	// bulk: a mailing list, marketing or no-reply message (BulkMessage); the PAs leave it out of their checks.
+	bulk bool
 }
 
 // insertMessage inserts the receipt's message (once: a re-run reads the existing one) and, the first time, its
@@ -750,21 +753,24 @@ func insertMessage(ctx context.Context, tx *sql.Tx, receipt *stored, c *content,
 		part := int64(*parsed.HTMLPart)
 		htmlPart = &part
 	}
-	var hasAttachments int64
+	var hasAttachments, bulk int64
 	if c.hasAttachments() {
 		hasAttachments = 1
+	}
+	if receipt.bulk {
+		bulk = 1
 	}
 	result, err := tx.ExecContext(ctx,
 		"INSERT INTO mail_messages (id, workspace_id, receipt_id, raw_sha256, message_id_header, "+
 			"in_reply_to, reference_ids, from_name, from_addr, sender, reply_to, to_addrs, cc_addrs, "+
 			"subject, sent_at, received_at, snippet, body_text, has_attachments, size, html_part, warning, "+
-			"created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, "+
-			"$17, $18, $19, $20, $21, $22, $23) ON CONFLICT (receipt_id) DO NOTHING",
+			"created_at, bulk) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, "+
+			"$17, $18, $19, $20, $21, $22, $23, $24) ON CONFLICT (receipt_id) DO NOTHING",
 		messageID.String(), receipt.workspaceID.String(), receipt.receiptID.String(), receipt.rawSHA256,
 		cleanOpt(parsed.MessageID), inReplyTo, string(referenceIDs), fromName, fromAddr, sender,
 		peopleJSON(parsed.ReplyTo), peopleJSON(parsed.To), peopleJSON(parsed.Cc), clean(parsed.Subject),
 		sentAt, int64(receipt.receivedAt), clean(parsed.Snippet), clean(parsed.BodyText), hasAttachments,
-		receipt.size, htmlPart, c.warning, int64(now))
+		receipt.size, htmlPart, c.warning, int64(now), bulk)
 	if err != nil {
 		return id.ID{}, err
 	}

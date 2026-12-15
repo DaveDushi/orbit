@@ -35,7 +35,7 @@ export function HeartbeatCard() {
   return (
     <SettingsCard
       title="Heartbeat"
-      description="An agent with its heartbeat on checks in on its own a few times a day in your working hours, on your work days (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you and new mentions, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for your personal PA (the default agent, or the Team PA when the default agent cannot run for you) while you gave an agent work in the last 14 days; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines."
+      description="An agent with its heartbeat on checks in on its own a few times a day in your working hours, on your work days (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you, new mentions and (from your personal PA) your own mail, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for your personal PA (the default agent, or the Team PA when the default agent cannot run for you) while you gave an agent work in the last 14 days; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines."
     >
       <WorkDaysRow />
       <ul className="-mx-2 flex flex-col">
@@ -60,6 +60,13 @@ export function HeartbeatCard() {
                 <HourSelect label="From" suffix=":00" value={beat.start_hour} options={HOURS} onChange={(start_hour) => change(beat, { start_hour, end_hour: Math.max(start_hour, beat.end_hour) })} />
                 <HourSelect label="To" suffix=":00" value={beat.end_hour} options={HOURS.filter((hour) => hour >= beat.start_hour)} onChange={(end_hour) => change(beat, { end_hour })} />
               </div>
+            ) : null}
+            {beat.enabled && beat.personal ? (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch size="sm" aria-label={`Include my mail in the heartbeat of ${beat.agent_name}`} checked={beat.include_mail} disabled={save.isPending} onCheckedChange={(include_mail) => change(beat, { include_mail })} />
+                Include my mail
+                <InfoTip text={`${beat.agent_name} also checks your own mailboxes in Mail (never shared ones): mails that wait for your answer, new unread mails and answers you promised, without newsletters and spam. It tells you only in your DM with it, once per mail in 12 hours.`} />
+              </label>
             ) : null}
             {beat.can_set_default ? (
               <label className="flex items-center gap-2 text-xs text-muted-foreground">

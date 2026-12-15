@@ -126,8 +126,8 @@ export type DefaultAgent = {
  */
 export type WakeInput = {
 	readonly run_id: string;
-	/** `team`: the Team PA's beat for the whole team, in its team channel. */
-	readonly kind: "followup" | "heartbeat" | "team";
+	/** `team`: the Team PA's beat for the whole team, in its team channel. `mail`: its mail beat of a shared mailbox, in a group DM of the mailbox's readers. */
+	readonly kind: "followup" | "heartbeat" | "team" | "mail";
 	readonly followup_id: string | null;
 	readonly title: string | null;
 };

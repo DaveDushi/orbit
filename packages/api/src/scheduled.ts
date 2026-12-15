@@ -379,9 +379,11 @@ export interface AgentHeartbeat {
   personal: boolean
   /** This agent is the workspace's Team PA. */
   team_pa: boolean
+  /** "Include my mail" (on by default): the beat checks the person's own mailboxes. Only their personal PA reads them. */
+  include_mail: boolean
 }
 
-export type HeartbeatChange = Partial<Pick<AgentHeartbeat, 'enabled' | 'every_hours' | 'start_hour' | 'end_hour' | 'time_zone' | 'work_days'>>
+export type HeartbeatChange = Partial<Pick<AgentHeartbeat, 'enabled' | 'every_hours' | 'start_hour' | 'end_hour' | 'time_zone' | 'work_days' | 'include_mail'>>
 
 const followupsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent-followups`
 const heartbeatsUrl = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/agent-heartbeats`
