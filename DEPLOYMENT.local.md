@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: 8582947, Merge branch 'shipments-mailbox': mail triggers start a routine on each new mail of a mailbox (1 migration(s): 20261215162600_routine_mail_triggers)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T165855Z-2734075`, log `/root/ops/deploy/runs/20261215T165855Z-8582947/deploy.log`. `main` 887f863 → 8582947 (20 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 3 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:8582947` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 84 ms (expected 1), schema now 20261215162600|194
+Switch: snapshot `01a27aa9-a760-7a93-aaa0-1a3c4554d015` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8582947.sqlite`; schema 20261215134611|193 → 20261215162600|194; sidecar code swapped (old: `/opt/orbit-agent.before-8582947`); down **28s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215162600|194, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 140s; 3 image+smoke+sidecar dir 330s; 2+3 wall time (parallel) 330s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 31s; 7 smoke 6s; total 370s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 887f863
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261215162600_routine_mail_triggers.sqlite.sql newest first; install the 887f863 binary and its proxy copy; /opt/orbit-agent.before-8582947 back; start; vm-health.conf.before-8582947 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-887f863 /usr/local/bin/orbit
+# Only for a data problem (work after 17:04 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8582947.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 fast deploy: 887f863, Merge branch 'feedback-flow': admins are told when a member's suggestion waits for approval (inbox + push, menu count) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T164001Z-2724853`, log `/root/ops/deploy/runs/20261215T164002Z-887f863/deploy.log`. `main` 7e26b2d → 887f863 (26 files; areas: docs mobile packages server web).
