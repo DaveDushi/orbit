@@ -966,6 +966,54 @@ test("post_in_channel posts as the agent after the driver's yes, with mentions a
 	}
 });
 
+/** Orbit's mail route for files: mail_attach asks like a draft, then changes the draft's files. */
+class MailAttachOrbit extends FakeOrbit {
+	readonly calls: any[] = [];
+	approved = false;
+
+	async route(method: string, url: string, headers: Record<string, unknown>, body: any): Promise<[number, unknown]> {
+		if (url.split("?")[0] === `/api/v1/workspaces/${WS}/agent-tools/mail`) {
+			this.calls.push(body);
+			if (!this.approved) {
+				const action = 'Mail: change the files of the draft "Offer" (not sent); attach offer.pdf (2 KB, from Drive), photo.jpg (1.0 MB, from chat)';
+				return [200, { status: "approval_required", approval_id: "approval-attach", action, expires_at: Date.now() + 1e6, always_allow: "Mail: save drafts", risky: null }];
+			}
+			return [200, { status: "ok", label: "mail:draft", result: { draft_id: "d-1", files: [{ file_id: "f-1", name: "offer.pdf", size: 2048, as_link: false }], note: "The draft's files are changed. It is not sent." } }];
+		}
+		return super.route(method, url, headers, body);
+	}
+}
+
+test("mail_attach names the files in the driver's question, then attaches them after the yes", async () => {
+	const orbit = new MailAttachOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	const DM = id();
+	const inDm = { conversation_id: DM, conversation_kind: "dm", conversation_name: "", conversation_members: 2, root_message_id: null };
+	try {
+		orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "instruction", body: "attach drive:n-1,chat:c-2 to mail draft d-1" });
+		await until("the approval question", () => [...orbit.messages.keys()].some((key) => key.startsWith("approve:approval-attach")));
+		const question = [...orbit.messages.entries()].find(([key]) => key.startsWith("approve:approval-attach"))![1].body;
+		assert.match(question, /to change the files of this draft in Mail/);
+		assert.match(question, /offer\.pdf \(2 KB, from Drive\)/);
+		await until("waiting for Ann", () => orbit.threads.get(DM)?.status === "waiting");
+
+		orbit.approved = true;
+		const yes = orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "answer", body: "yes" });
+		await until("the attach", () => progressOf(orbit, yes).startsWith("Done (mail_attach)"));
+		const last = orbit.calls.at(-1);
+		assert.equal(last.tool, "mail_attach");
+		assert.deepEqual(last.arguments, { draft_id: "d-1", attachments: [{ source: "drive", id: "n-1" }, { source: "chat", id: "c-2" }] });
+		assert.equal(last.conversation_id, DM);
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
 /** Orbit's mail route: mail_send asks for a yes on the whole email (Always allow per recipient only), then sends. */
 class MailSendOrbit extends FakeOrbit {
 	readonly sends: any[] = [];
@@ -994,7 +1042,7 @@ test("mail_send asks with the whole email (Always allow per recipient), then sen
 	const DM = id();
 	const inDm = { conversation_id: DM, conversation_kind: "dm", conversation_name: "", conversation_members: 2, root_message_id: null };
 	try {
-		orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "instruction", body: 'send mail to bob@out.test subject "Hi" text "Hello there"' });
+		orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "instruction", body: 'send mail to bob@out.test subject "Hi" text "Hello there" attach mail:a-1' });
 		// The question offers Always allow for its recipient (nonce ":always") and is not cut.
 		await until("the approval question", () => orbit.messages.has("approve:approval-mail:always"));
 		const question = orbit.messages.get("approve:approval-mail:always")!.body;
@@ -1009,7 +1057,7 @@ test("mail_send asks with the whole email (Always allow per recipient), then sen
 		const yes = orbit.add({ ...inDm, thread_key: DM, author_id: ANN, author_name: "Ann", kind: "answer", body: "yes" });
 		await until("the send", () => progressOf(orbit, yes).startsWith("Done (mail_send)"));
 		assert.equal(orbit.sends.length, 1);
-		assert.deepEqual(orbit.sends[0].arguments, { to: ["bob@out.test"], subject: "Hi", body_html: "<p>Hello there</p>" });
+		assert.deepEqual(orbit.sends[0].arguments, { to: ["bob@out.test"], subject: "Hi", body_html: "<p>Hello there</p>", attachments: [{ source: "mail", id: "a-1" }] });
 		assert.equal(orbit.sends[0].conversation_id, DM);
 		assert.match(progressOf(orbit, yes), /Mail → Outbox → Cancel/);
 	} finally {

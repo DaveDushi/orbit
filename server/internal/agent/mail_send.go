@@ -49,24 +49,20 @@ type mailSendArgs struct {
 	Bcc      []string `json:"bcc"`
 	Subject  *string  `json:"subject"`
 	BodyHTML *string  `json:"body_html"`
+	// Attachments are files the driver reads (mail_files.go), copied into the email.
+	Attachments []mailFileRef `json:"attachments"`
 }
 
-// mailPreview is the email as the driver approves it: every recipient and the whole text.
-func mailPreview(from mailstore.FromAddress, draft *mailstore.Draft, inReplyTo string) string {
+// mailPreview is the email as the driver approves it: every recipient, every file and the whole text. added are the
+// sources of the draft's files (the agent's new email); nil for a stored draft.
+func mailPreview(from mailstore.FromAddress, draft *mailstore.Draft, inReplyTo string, added []mailFile) string {
 	list := func(addresses []string) string {
 		if len(addresses) == 0 {
 			return "(none)"
 		}
 		return strings.Join(addresses, ", ")
 	}
-	files := make([]string, 0, len(draft.Files))
-	for _, file := range draft.Files {
-		name := fmt.Sprintf("%s (%s)", file.Filename, fileSize(file.Size))
-		if file.AsLink {
-			name += " as a link"
-		}
-		files = append(files, name)
-	}
+	files := fileList(draft.Files, added)
 	lines := []string{"From: " + from.DisplayName + " <" + from.Address + ">", "To: " + list(draft.To),
 		"Cc: " + list(draft.Cc), "Bcc: " + list(draft.Bcc), "Subject: " + draft.Subject,
 		"Attachments: " + list(files)}
@@ -143,11 +139,12 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 		create    *mailstore.NewDraft
 		from      mailstore.FromAddress
 		inReplyTo string
+		added     []mailFile
 	)
 	if args.DraftID != nil {
 		if args.ThreadID != nil || args.From != nil || args.To != nil || args.Cc != nil || args.Bcc != nil ||
-			args.Subject != nil || args.BodyHTML != nil {
-			return refusedJSON(c, "Give draft_id alone: the draft is sent as it is.")
+			args.Subject != nil || args.BodyHTML != nil || args.Attachments != nil {
+			return refusedJSON(c, "Give draft_id alone: the draft is sent as it is (mail_attach changes its files).")
 		}
 		draftID, err := id.Parse(*args.DraftID)
 		if err != nil {
@@ -253,9 +250,17 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 		// The email gets the address's signature, as a new message in Mail does.
 		draft.BodyHTML = withSignature(draft.BodyHTML, from)
 		create.BodyHTML = &draft.BodyHTML
+		// Each file is one the driver reads now; the question shows them, and which go as links.
+		if added, err = s.mailFiles(ctx, driver, args.Attachments); err != nil {
+			if text, ok := attachFailure(err); ok {
+				return driveAnswer(c, "", nil, text)
+			}
+			return unavailable(err)
+		}
+		draft.Files = plannedFiles(added, linkPlan(draft, nil, added, from.MaxMessageBytes))
 	}
 
-	preview := mailPreview(from, &draft, inReplyTo)
+	preview := mailPreview(from, &draft, inReplyTo, added)
 	// The apps and the answer cut a question at its reply instructions: an email with them would hide its rest.
 	if strings.Contains(preview, mailQuestionTail) {
 		return refusedJSON(c, "This email has the text of Orbit's approval question in it, so the driver could not "+
@@ -316,6 +321,18 @@ func (s *Service) mailSend(c *httpx.Ctx, driver *Driver, body *driveCallBody, ar
 		if !created {
 			return refusedJSON(c, "Nothing was sent: the driver has a draft of this thread already (draft_id "+
 				made.ID.String()+"). Ask them whether to send that draft or to change it in Mail.")
+		}
+		links := make([]bool, len(added))
+		for i := range added {
+			links[i] = draft.Files[i].AsLink
+		}
+		if _, err := s.attachMailFiles(ctx, driver, membership, made.ID, added, links); err != nil {
+			text, ok := attachFailure(err)
+			if !ok {
+				return unavailable(err)
+			}
+			return driveAnswer(c, "", nil, "Not sent: "+text+" The email stays a draft in Mail (draft_id "+
+				made.ID.String()+").")
 		}
 		draft = made
 	}

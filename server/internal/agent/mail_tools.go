@@ -26,7 +26,7 @@ import (
 
 var (
 	// MailTools are the sidecar's mail tools (ToolCatalog group Mail).
-	MailTools     = []string{"mail_list", "mail_search", "mail_read", "mail_draft", "mail_send"}
+	MailTools     = []string{"mail_list", "mail_search", "mail_read", "mail_draft", "mail_attach", "mail_send"}
 	mailReadTools = []string{"mail_list", "mail_search", "mail_read"}
 )
 
@@ -89,11 +89,11 @@ func trimmedThread(detail mailstore.MailThreadDetail) map[string]any {
 		if len(body) > maxMailBody {
 			body = strings.ToValidUTF8(body[:maxMailBody], "") + "\n[… cut]"
 		}
-		attachments := make([]string, 0, len(m.Attachments))
+		// The ids attach a file to an email (source "mail") or read its text (mail_read with attachment_id).
+		attachments := make([]map[string]any, 0, len(m.Attachments))
 		for _, a := range m.Attachments {
-			if a.Filename != nil {
-				attachments = append(attachments, *a.Filename)
-			}
+			attachments = append(attachments, map[string]any{"id": a.ID, "name": attachmentName(a.Filename),
+				"content_type": a.ContentType, "size": a.Size, "inline": a.Inline})
 		}
 		messages = append(messages, map[string]any{"id": m.ID, "from": m.From, "to": m.To, "cc": m.Cc,
 			"reply_to": m.ReplyTo, "subject": m.Subject, "sent_at": m.SentAt, "received_at": m.ReceivedAt,
@@ -186,10 +186,15 @@ func (s *Service) mailCall(c *httpx.Ctx) error {
 		return answer("mail:search", page, err)
 	case "mail_read":
 		var args struct {
-			ThreadID string `json:"thread_id"`
+			ThreadID     string  `json:"thread_id"`
+			AttachmentID *string `json:"attachment_id"`
+			Offset       uint64  `json:"offset"`
 		}
 		if !strictObject(arguments, &args) {
-			return refusedJSON(c, "Give thread_id.")
+			return refusedJSON(c, "Give thread_id; attachment_id and offset to read an attachment's text.")
+		}
+		if args.AttachmentID != nil {
+			return s.mailAttachmentText(c, driver, *args.AttachmentID, args.Offset)
 		}
 		threadID, err := id.Parse(args.ThreadID)
 		if err != nil {
@@ -202,6 +207,8 @@ func (s *Service) mailCall(c *httpx.Ctx) error {
 		return driveAnswer(c, "mail:read", trimmedThread(detail), "")
 	case "mail_draft":
 		return s.mailDraft(c, driver, &body, arguments)
+	case "mail_attach":
+		return s.mailAttach(c, driver, &body, arguments)
 	case "mail_send":
 		return s.mailSend(c, driver, &body, arguments)
 	}
@@ -225,12 +232,13 @@ func withSignature(body string, from mailstore.FromAddress) string {
 func (s *Service) mailDraft(c *httpx.Ctx, driver *Driver, body *driveCallBody, arguments map[string]any) error {
 	ctx := c.Context()
 	var args struct {
-		ThreadID *string  `json:"thread_id"`
-		ReplyAll bool     `json:"reply_all"`
-		To       []string `json:"to"`
-		Cc       []string `json:"cc"`
-		Subject  *string  `json:"subject"`
-		BodyHTML string   `json:"body_html"`
+		ThreadID    *string       `json:"thread_id"`
+		ReplyAll    bool          `json:"reply_all"`
+		To          []string      `json:"to"`
+		Cc          []string      `json:"cc"`
+		Subject     *string       `json:"subject"`
+		BodyHTML    string        `json:"body_html"`
+		Attachments []mailFileRef `json:"attachments"`
 	}
 	if !strictObject(arguments, &args) || strings.TrimSpace(args.BodyHTML) == "" || len(args.BodyHTML) > 200_000 {
 		return refusedJSON(c, "Give body_html (at most 200,000 bytes); thread_id to reply, else to and subject.")
@@ -273,6 +281,17 @@ func (s *Service) mailDraft(c *httpx.Ctx, driver *Driver, body *driveCallBody, a
 		if args.Subject != nil {
 			action += ", subject \"" + *args.Subject + "\""
 		}
+	}
+	// Each file is one the driver reads now; the question names them.
+	added, err := s.mailFiles(ctx, driver, args.Attachments)
+	if err != nil {
+		if text, ok := attachFailure(err); ok {
+			return driveAnswer(c, "", nil, text)
+		}
+		return unavailable(err)
+	}
+	if len(added) > 0 {
+		action += "; attach " + strings.Join(fileList(plannedFiles(added, make([]bool, len(added))), added), ", ")
 	}
 	policy := OrbitPolicy(driver.WorkspaceID, "mail_draft", "Mail: save drafts", "")
 	approval, refused, err := s.ApproveInJob(ctx, body.Job, ApprovesMail(driver.WorkspaceID.String()), driver.UserID,
@@ -335,6 +354,24 @@ func (s *Service) mailDraft(c *httpx.Ctx, driver *Driver, body *driveCallBody, a
 		}
 		return unavailable(err)
 	}
+	note := "Saved as a draft in Mail. It is not sent: the driver opens it in Mail to check and send it."
+	if len(added) > 0 {
+		links := linkPlan(made, made.Files, added, from.MaxMessageBytes)
+		if _, err := s.attachMailFiles(ctx, driver, membership, made.ID, added, links); err != nil {
+			text, ok := attachFailure(err)
+			if !ok {
+				return unavailable(err)
+			}
+			return driveAnswer(c, "", nil, "The draft is saved (draft_id "+made.ID.String()+"), but not all its "+
+				"files: "+text)
+		}
+		if made, err = s.mail.GetDraft(ctx, membership, made.ID); err != nil {
+			return unavailable(err)
+		}
+		if slices.ContainsFunc(made.Files, func(f mailstore.DraftFile) bool { return f.AsLink }) {
+			note += " Files marked as_link are too large for the send route together: they go as download links."
+		}
+	}
 	return driveAnswer(c, "mail:draft", map[string]any{"draft_id": made.ID, "subject": made.Subject,
-		"note": "Saved as a draft in Mail. It is not sent: the driver opens it in Mail to check and send it."}, "")
+		"files": draftFileViews(made.Files), "note": note}, "")
 }
