@@ -527,8 +527,21 @@ func TestReadingLookalikeAndImagesByDefault(t *testing.T) {
 		if !message(f.ann, passed).LoadImagesDefault {
 			t.Fatal("ann chose to load the images")
 		}
+		// Normal mail loads its images through the proxy; a lookalike sender asks first.
+		if !message(f.owner, passed).LoadImagesDefault || !stranger.LoadImagesDefault || forged.LoadImagesDefault {
+			t.Fatal("normal mail loads its images, a lookalike asks")
+		}
+		if err := f.store.PutAskBeforeImages(f.ctx, f.membership(f.owner), true); err != nil {
+			t.Fatal(err)
+		}
 		if message(f.owner, passed).LoadImagesDefault {
-			t.Fatal("the choice is Ann's")
+			t.Fatal("the owner asks before images")
+		}
+		if ask, err := f.store.AskBeforeImages(f.ctx, f.membership(f.owner)); err != nil || !ask {
+			t.Fatal(ask, err)
+		}
+		if !message(f.ann, passed).LoadImagesDefault {
+			t.Fatal("the owner's choice is not Ann's")
 		}
 		if got := message(f.ann, failed); got.LoadImagesDefault || got.Auth.Dmarc != MailAuthResultFail {
 			t.Fatalf("failed: %+v", got)
@@ -537,6 +550,31 @@ func TestReadingLookalikeAndImagesByDefault(t *testing.T) {
 			t.Fatalf("the DMARC failure went to spam: %v", got)
 		}
 	})
+}
+
+func TestImagesAtOnce(t *testing.T) {
+	pass, fail, none := MailAuthResultPass, MailAuthResultFail, MailAuthResultNone
+	for _, c := range []struct {
+		folder                             MailFolder
+		dmarc                              MailAuthResult
+		lookalike, askAlways, sender, want bool
+	}{
+		{MailFolderInbox, pass, false, false, false, true},
+		{MailFolderInbox, none, false, false, false, true},
+		{MailFolderArchive, none, false, false, false, true},
+		{MailFolderSpam, pass, false, false, false, false},
+		{MailFolderInbox, fail, false, false, false, false},
+		{MailFolderInbox, pass, true, false, false, false},
+		{MailFolderInbox, pass, false, true, false, false},
+		// "Always for this sender" wins while DMARC passes, also in Spam and with "Ask before showing images".
+		{MailFolderSpam, pass, false, true, true, true},
+		{MailFolderInbox, fail, false, false, true, false},
+		{MailFolderInbox, none, false, true, true, false},
+	} {
+		if got := imagesAtOnce(c.folder, c.dmarc, c.lookalike, c.askAlways, c.sender); got != c.want {
+			t.Errorf("imagesAtOnce(%+v) = %v", c, got)
+		}
+	}
 }
 
 func TestReadingAuthSummaryReadsTheStoredOutcome(t *testing.T) {

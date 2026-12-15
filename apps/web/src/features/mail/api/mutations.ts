@@ -100,6 +100,7 @@ import type {
   CreateMailSnippetBody,
   CreateProviderSendRouteBody,
   SetMailSendPolicyBody,
+  PutMailSettingsBody,
   TierLimits,
   UpdateMailSendRouteBody,
   UpdateMailSnippetBody,
@@ -1117,14 +1118,18 @@ export function useSaveSignature() {
   })
 }
 
-/** The member's undo send delay (0, 5, 10, 20 or 30 s). */
+/** The member's mail settings that `body` names: the undo send delay (0, 5, 10, 20 or 30 s), "Ask before showing images". */
 export function useSaveMailSettings() {
   const queryClient = useQueryClient()
   const workspaceId = useWorkspaceId()
   return useMutation({
-    mutationFn: async (undoSendSeconds: number) =>
-      required((await putMailSettings({ client: apiClient, path: { workspace_id: workspaceId }, body: { undo_send_seconds: undoSendSeconds }, throwOnError: true })).data),
-    onSuccess: (settings) => queryClient.setQueryData(mailKeys.settingsMe(workspaceId), settings),
+    mutationFn: async (body: PutMailSettingsBody) =>
+      required((await putMailSettings({ client: apiClient, path: { workspace_id: workspaceId }, body, throwOnError: true })).data),
+    onSuccess: (settings, body) => {
+      queryClient.setQueryData(mailKeys.settingsMe(workspaceId), settings)
+      // open threads say again which messages load their images at once
+      if (body.ask_before_images !== undefined) void queryClient.invalidateQueries({ queryKey: mailKeys.threadDetails(workspaceId) })
+    },
   })
 }
 

@@ -787,6 +787,15 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
 - Sending (since 2026-12-10): a workspace `cloudflare` send route made from the Cloudflare provider ("Also send
   through this provider"), Cloudflare Email Sending on mail.wellrox.com (records on `cf-bounce.mail.wellrox.com`).
   Orbit signs with its own DKIM (`o2026a`, d=mail.wellrox.com), so DMARC aligns. The API token needs Email Sending: Edit.
+- Reading view (since 2026-12-15): remote images load at once through Orbit's image proxy (`load_images_default`,
+  `mailstore.imagesAtOnce`); the "Remote images are hidden" bar shows only in Spam, on DMARC failure, for a lookalike
+  sender, or for a member with Settings → Mail → Mail preferences → "Ask before showing images"
+  (`mail_member_settings.ask_before_images`). Tracking pixels (0/1 px, hidden, known open-tracking paths and hosts) are
+  removed before proxying (`mail.isTrackingPixel`). Mail content (view document, images, parts, file links) is served
+  from `ORBIT_MAIL_CONTENT_ORIGIN`, else the app host (`ORBIT_PUBLIC_APP_URL`): the web host sits behind exe.dev, and
+  the sandboxed frame sends no cookie, so every image there was refused. A mail with its own background sits on a band
+  of its own page colour across the reading pane (frame posts `orbitMailSurface`); a mail with only text colours (a
+  signature) follows the theme, its dark text lightened in the dark theme (`data-orbit-ink`).
 - Lookalike name banner (computed when a thread is read): "My other addresses" (Settings → Mail → Mail preferences)
   lets each member confirm addresses they own elsewhere with a 6-digit code (system mailer, 30 min, 5 tries, 1 min
   between codes, at most 10); a confirmed one counts as theirs (`user_mail_aliases`, one account per address). The

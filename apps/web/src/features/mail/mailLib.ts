@@ -128,7 +128,11 @@ export interface FrameMessage {
   blocked: number | null
   /** The theme the frame shows; `null` before the app's theme reached it. */
   theme: 'dark' | 'light' | null
+  /** The page colour of a mail with its own design (an `rgb()`/`rgba()` colour), for the band around it; `null` for a plain mail. */
+  surface: string | null
 }
+
+const SURFACE = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0?\.\d+|1|0))?\s*\)$/
 
 /**
  * A message frame's post (`{orbitMailHeight, orbitMailPlain}`), with the same checks as {@link frameHeight}, or
@@ -144,6 +148,7 @@ export function frameMessage(event: { source: unknown; data: unknown }, frameWin
     plain: data.orbitMailPlain === true,
     blocked: typeof blocked === 'number' && Number.isInteger(blocked) && blocked >= 0 ? blocked : null,
     theme: data.orbitMailTheme === 'dark' || data.orbitMailTheme === 'light' ? data.orbitMailTheme : null,
+    surface: typeof data.orbitMailSurface === 'string' && SURFACE.test(data.orbitMailSurface) ? data.orbitMailSurface : null,
   }
 }
 

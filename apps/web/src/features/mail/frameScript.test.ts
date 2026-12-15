@@ -22,9 +22,9 @@ function frame(body: string, htmlAttributes = '') {
       this.callback()
     }
   }
-  window.document.write(`<!DOCTYPE html><html${htmlAttributes}><head></head><body>${body}<script>${script}</script></body></html>`)
+  window.document.write(`<!DOCTYPE html><html${htmlAttributes}><head><script>globalThis.__parent = parent</script></head><body>${body}<script>${script}</script></body></html>`)
   const document = window.document
-  return { document, posts, close: () => window.close() }
+  return { window, document, posts, close: () => window.close() }
 }
 
 test('the script is found', () => {
@@ -62,4 +62,27 @@ test('the blocked image count is the one the server wrote', () => {
   const none = frame('<p>x</p><img alt="logo">')
   expect(none.posts.at(-1)?.orbitMailBlocked).toBe(0)
   none.close()
+})
+
+test('a designed mail posts its own page colour; a plain one posts none', () => {
+  const designed = frame('<table style="background-color: rgb(244, 244, 244)"><tr><td>Sale</td></tr></table>')
+  expect(designed.posts.at(-1)?.orbitMailSurface).toBe('rgb(244, 244, 244)')
+  designed.close()
+  const white = frame('<p style="color: red">x</p>')
+  expect(white.posts.at(-1)?.orbitMailSurface).toBe('rgb(255, 255, 255)')
+  white.close()
+  const plain = frame('<p>x</p>', ' data-orbit-plain')
+  expect(plain.posts.at(-1)?.orbitMailSurface).toBeNull()
+  plain.close()
+})
+
+test('in the dark theme a plain mail with its own text colours gets light text', () => {
+  const { window, document, posts, close } = frame(
+    '<div style="color: rgb(74, 74, 74)">Name</div><div style="color: rgb(109, 110, 113)">Title</div><div style="color: rgb(200, 30, 30)">Red</div>',
+    ' data-orbit-plain data-orbit-ink',
+  )
+  window.dispatchEvent(new window.MessageEvent('message', { data: { orbitMailTheme: 'dark' }, source: (window as unknown as { __parent: never }).__parent }))
+  expect(posts.at(-1)?.orbitMailTheme).toBe('dark')
+  expect([...document.querySelectorAll('div')].map((div) => div.className)).toEqual(['orbit-lit', 'orbit-lit-muted', ''])
+  close()
 })

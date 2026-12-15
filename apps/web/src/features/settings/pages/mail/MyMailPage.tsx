@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { DialogClose, DialogFooter } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useCreateSnippet, useDeleteSnippet, useSaveMailSettings, useSaveSignature, useUpdateSnippet } from '@/features/mail/api/mutations'
 import { useFromAddresses, useMailMe, useMailSettingsMe, useSignatures, useSnippets } from '@/features/mail/api/queries'
@@ -34,6 +35,7 @@ export function MyMailPage() {
       <SignaturesCard />
       <SignatureDetailsCard />
       <UndoSendCard />
+      <ImagesCard />
       <SwipeActionsCard />
       <SnippetsCard />
       <VacationCard />
@@ -266,7 +268,7 @@ function UndoSendCard() {
           items={UNDO_OPTIONS}
           value={settings.data ? String(settings.data.undo_send_seconds) : null}
           disabled={!settings.data || save.isPending}
-          onValueChange={(value) => save.mutate(Number(value), {
+          onValueChange={(value) => save.mutate({ undo_send_seconds: Number(value) }, {
             onSuccess: () => toast('Undo send saved'),
             onError: (error) => toast.error(mailProblem(error, 'The setting could not be saved.')),
           })}
@@ -276,6 +278,30 @@ function UndoSendCard() {
             {UNDO_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
           </SelectContent>
         </Select>
+      </SettingsRow>
+    </SettingsCard>
+  )
+}
+
+/** Remote images load at once through Orbit's image proxy; this asks first on every mail. */
+function ImagesCard() {
+  const settings = useMailSettingsMe()
+  const save = useSaveMailSettings()
+  return (
+    <SettingsCard title="Images" flush>
+      <SettingsRow className="flex-nowrap">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[0.8125rem] font-medium text-foreground">
+          Ask before showing images
+          <InfoTip text="Images in mail load through Orbit, so senders do not see your IP address and get no cookies. Orbit always asks first for mail in Spam and for mail that fails its checks. Turn this on to be asked for every mail." />
+        </span>
+        <Switch
+          aria-label="Ask before showing images"
+          checked={settings.data?.ask_before_images ?? false}
+          disabled={!settings.data || save.isPending}
+          onCheckedChange={(checked: boolean) =>
+            save.mutate({ ask_before_images: checked }, { onError: (error) => toast.error(mailProblem(error, 'The setting could not be saved.')) })
+          }
+        />
       </SettingsRow>
     </SettingsCard>
   )

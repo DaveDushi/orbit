@@ -210,6 +210,18 @@ func (h HTTPConfig) MCPOrigin() string { return strings.TrimRight(h.PublicMCPURL
 // AppOrigin is the phone app's origin without a trailing slash; empty when it is not set.
 func (h HTTPConfig) AppOrigin() string { return strings.TrimRight(h.PublicAppURL, "/") }
 
+// MailContentOrigin is where mail content (the view document, its images and parts, file links) is served,
+// without a trailing slash; empty: the public origin. Fork: without ORBIT_MAIL_CONTENT_ORIGIN, the app origin. The
+// web host can sit behind a login gateway (exe.dev), and the mail frame is sandboxed (opaque origin), so its image
+// requests carry no gateway cookie: on the web host every image was refused. The content URLs carry their own
+// signed token, and the app host needs no gateway login.
+func (c *Config) MailContentOrigin() string {
+	if c.Mail.ContentOrigin != nil && *c.Mail.ContentOrigin != "" {
+		return strings.TrimRight(*c.Mail.ContentOrigin, "/")
+	}
+	return c.HTTP.AppOrigin()
+}
+
 func (h HTTPConfig) ListenAddr() netip.AddrPort { return netip.AddrPortFrom(h.Bind, h.Port) }
 
 // ListenNetwork is the net.Listen network for a bind address. Go binds "0.0.0.0" on "tcp" dual-stack (as "[::]"), but

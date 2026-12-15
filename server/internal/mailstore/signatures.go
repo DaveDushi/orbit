@@ -413,6 +413,41 @@ func (s *Store) PutMemberSettings(ctx context.Context, membershipID id.ID, undoS
 	return undoSendSeconds, tx.Commit()
 }
 
+// AskBeforeImages is whether the member wants the "Remote images are hidden" bar on every mail (off until set).
+func (s *Store) AskBeforeImages(ctx context.Context, membershipID id.ID) (bool, error) {
+	var ask db.Flag
+	err := s.database.Pool().QueryRowContext(ctx,
+		"SELECT ask_before_images FROM mail_member_settings WHERE membership_id = $1", membershipID).Scan(&ask)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return bool(ask), err
+}
+
+// PutAskBeforeImages sets AskBeforeImages.
+func (s *Store) PutAskBeforeImages(ctx context.Context, membershipID id.ID, ask bool) error {
+	now, err := s.databaseNow(ctx)
+	if err != nil {
+		return err
+	}
+	flag := int64(0)
+	if ask {
+		flag = 1
+	}
+	tx, err := s.database.ImmediateTransaction(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "INSERT INTO mail_member_settings (membership_id, undo_send_seconds, "+
+		"ask_before_images, updated_at) VALUES ($1, $2, $3, $4) ON CONFLICT (membership_id) "+
+		"DO UPDATE SET ask_before_images = excluded.ask_before_images, updated_at = excluded.updated_at",
+		membershipID, signaturesDefaultUndoSeconds, flag, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // ListSnippets is the member's snippets by name.
 func (s *Store) ListSnippets(ctx context.Context, membershipID id.ID) ([]Snippet, error) {
 	rows, err := s.database.Pool().QueryContext(ctx, "SELECT "+snippetColumns+" FROM mail_snippets "+

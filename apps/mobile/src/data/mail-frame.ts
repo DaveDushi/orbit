@@ -62,8 +62,11 @@ export function frameDocument(html: string, header: string, server: string): str
 
 /** What the frame posts (the server's FRAME_SCRIPT), or a link the link script asks to open. */
 export type FrameEvent =
-  | { kind: 'size'; height: number; plain: boolean; blocked: number | null; theme: 'dark' | 'light' | null }
+  | { kind: 'size'; height: number; plain: boolean; blocked: number | null; theme: 'dark' | 'light' | null; surface: string | null }
   | { kind: 'open'; url: string }
+
+/** The page colour of a mail with its own design, as the frame posts it: only an `rgb()`/`rgba()` colour (it becomes a style value). */
+const SURFACE = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0?\.\d+|1|0))?\s*\)$/
 
 /** A post of the frame, or `null` for anything else. The caller has checked that it came from the frame's window. */
 export function frameEvent(data: unknown): FrameEvent | null {
@@ -79,6 +82,7 @@ export function frameEvent(data: unknown): FrameEvent | null {
     plain: value.orbitMailPlain === true,
     blocked: typeof blocked === 'number' && Number.isInteger(blocked) && blocked >= 0 ? blocked : null,
     theme: value.orbitMailTheme === 'dark' || value.orbitMailTheme === 'light' ? value.orbitMailTheme : null,
+    surface: typeof value.orbitMailSurface === 'string' && SURFACE.test(value.orbitMailSurface) ? value.orbitMailSurface : null,
   }
 }
 

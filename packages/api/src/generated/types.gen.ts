@@ -11148,6 +11148,10 @@ export type MailMemberSettings = {
      * 0, 5, 10, 20 or 30; default 10.
      */
     undo_send_seconds: number;
+    /**
+     * Show "Remote images are hidden" on every mail, not only in Spam and on suspect mail; default false.
+     */
+    ask_before_images: boolean;
 };
 
 /**
@@ -11178,7 +11182,7 @@ export type MailMessageView = {
     has_html: boolean;
     id: string;
     /**
-     * Remote images load at once: the caller chose it for this sender and DMARC passed.
+     * Remote images load at once (through Orbit's image proxy): normal mail, unless it is in Spam, DMARC failed, the sender imitates a member, or the caller turned on "Ask before showing images"; or the caller chose it for this sender and DMARC passed.
      */
     load_images_default: boolean;
     /**
@@ -11898,9 +11902,13 @@ export type PtrStatus = {
 
 export type PutMailSettingsBody = {
     /**
-     * 0, 5, 10, 20 or 30.
+     * 0, 5, 10, 20 or 30; unchanged when left out.
      */
-    undo_send_seconds: number;
+    undo_send_seconds?: number;
+    /**
+     * Show "Remote images are hidden" on every mail; unchanged when left out.
+     */
+    ask_before_images?: boolean;
 };
 
 export type PutMailSignatureBody = {

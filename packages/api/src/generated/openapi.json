@@ -118019,7 +118019,7 @@
               "string",
               "null"
             ],
-            "description": "The \"Suggest a change\" request of an `improvement_status` notification."
+            "description": "The \"Suggest a change\" request of an `improvement_status` notification (a status change of the user's own\nrequest)."
           },
           "improvement_status": {
             "type": [
@@ -118033,7 +118033,7 @@
               "string",
               "null"
             ],
-            "description": "The request's current note (untrusted text), for an `improvement_status` notification."
+            "description": "The request's current note (untrusted text: show it as plain text), for an `improvement_status` notification."
           },
           "page_block_id": {
             "type": [
@@ -132822,13 +132822,18 @@
       "MailMemberSettings": {
         "type": "object",
         "required": [
-          "undo_send_seconds"
+          "undo_send_seconds",
+          "ask_before_images"
         ],
         "properties": {
           "undo_send_seconds": {
             "type": "integer",
             "format": "int64",
             "description": "0, 5, 10, 20 or 30; default 10."
+          },
+          "ask_before_images": {
+            "type": "boolean",
+            "description": "Show \"Remote images are hidden\" on every mail, not only in Spam and on suspect mail; default false."
           }
         }
       },
@@ -132916,7 +132921,7 @@
           },
           "load_images_default": {
             "type": "boolean",
-            "description": "Remote images load at once: the caller chose it for this sender and DMARC passed."
+            "description": "Remote images load at once (through Orbit's image proxy): normal mail, unless it is in Spam, DMARC failed, the sender imitates a member, or the caller turned on \"Ask before showing images\"; or the caller chose it for this sender and DMARC passed."
           },
           "lookalike_member": {
             "type": [
@@ -134560,14 +134565,16 @@
       },
       "PutMailSettingsBody": {
         "type": "object",
-        "required": [
-          "undo_send_seconds"
-        ],
+        "required": [],
         "properties": {
           "undo_send_seconds": {
             "type": "integer",
             "format": "int64",
-            "description": "0, 5, 10, 20 or 30."
+            "description": "0, 5, 10, 20 or 30; unchanged when left out."
+          },
+          "ask_before_images": {
+            "type": "boolean",
+            "description": "Show \"Remote images are hidden\" on every mail; unchanged when left out."
           }
         },
         "additionalProperties": false

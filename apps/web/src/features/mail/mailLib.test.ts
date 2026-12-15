@@ -19,11 +19,11 @@ test('a message frame takes only a finite height from its own window, clamped to
 
 test('a message frame says whether its mail is plain, only with a valid height from its own window', () => {
   const frame = { name: 'frame' }
-  expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailPlain: true } }, frame)).toEqual({ height: 300, plain: true, blocked: null, theme: null })
-  expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailPlain: false } }, frame)).toEqual({ height: 300, plain: false, blocked: null, theme: null })
+  expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailPlain: true } }, frame)).toEqual({ height: 300, plain: true, blocked: null, theme: null, surface: null })
+  expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailPlain: false } }, frame)).toEqual({ height: 300, plain: false, blocked: null, theme: null, surface: null })
   // only `true` is plain; an old frame without the flag is not
   for (const flag of [undefined, 'true', 1, null]) {
-    expect(frameMessage({ source: frame, data: { orbitMailHeight: 12, orbitMailPlain: flag } }, frame)).toEqual({ height: 80, plain: false, blocked: null, theme: null })
+    expect(frameMessage({ source: frame, data: { orbitMailHeight: 12, orbitMailPlain: flag } }, frame)).toEqual({ height: 80, plain: false, blocked: null, theme: null, surface: null })
   }
   // the count of removed remote images: a whole number, else unknown
   expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailBlocked: 2 } }, frame)?.blocked).toBe(2)
@@ -31,6 +31,10 @@ test('a message frame says whether its mail is plain, only with a valid height f
   // the theme the frame shows: only `dark` or `light`
   expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailTheme: 'dark' } }, frame)?.theme).toBe('dark')
   expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailTheme: 'blue' } }, frame)?.theme).toBeNull()
+  // the page colour of a designed mail: only an rgb()/rgba() colour (it becomes a style value)
+  expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailSurface: 'rgb(244, 244, 244)' } }, frame)?.surface).toBe('rgb(244, 244, 244)')
+  expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailSurface: 'rgba(0, 0, 0, 0.5)' } }, frame)?.surface).toBe('rgba(0, 0, 0, 0.5)')
+  for (const surface of ['red;position:fixed', 'url(x)', 'rgb(1,2,3) 0 0 0 9999px', 7]) expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailSurface: surface } }, frame)?.surface).toBeNull()
   for (const count of [-1, 1.5, '2', Number.NaN]) expect(frameMessage({ source: frame, data: { orbitMailHeight: 300, orbitMailBlocked: count } }, frame)?.blocked).toBeNull()
   expect(frameMessage({ source: { name: 'other' }, data: { orbitMailHeight: 300, orbitMailPlain: true } }, frame)).toBeNull()
   expect(frameMessage({ source: frame, data: { orbitMailPlain: true } }, frame)).toBeNull()

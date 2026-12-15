@@ -249,7 +249,7 @@ func TestThreadRoutesAnswerAsRust(t *testing.T) {
 			`"reply_to":[],"to":[{"name":"Team","address":"team@one.test"}],"cc":[],"subject":"Team news",` +
 			`"sent_at":"*","received_at":"*","body_text":"Hello team.\r\n","has_html":false,"attachments":[],` +
 			`"auth":{"spf":"pass","dkim":"pass","dmarc":"pass","aligned_domain":"sender.test"},` +
-			`"from_external":true,"external":false,"load_images_default":false,"lookalike_member":null,` +
+			`"from_external":true,"external":false,"load_images_default":true,"lookalike_member":null,` +
 			`"lookalike_self":false,"warning":null,"file_links":[],"delivery":null}]}`; detail.status != http.StatusOK ||
 			!strings.HasSuffix(rrMasked(detail.body), want) {
 			t.Fatalf("detail: %d %s", detail.status, detail.body)

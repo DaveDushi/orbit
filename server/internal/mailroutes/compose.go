@@ -290,11 +290,27 @@ func (h *handlers) deleteMailSnippet(c *httpx.Ctx) error {
 type MailMemberSettings struct {
 	// 0, 5, 10, 20 or 30; default 10.
 	UndoSendSeconds int64 `json:"undo_send_seconds"`
+	// Show "Remote images are hidden" on every mail, not only in Spam and on suspect mail; default false.
+	AskBeforeImages bool `json:"ask_before_images"`
 }
 
 type putMailSettingsBody struct {
-	// 0, 5, 10, 20 or 30.
-	UndoSendSeconds int64 `json:"undo_send_seconds"`
+	// 0, 5, 10, 20 or 30; unchanged when left out.
+	UndoSendSeconds *int64 `json:"undo_send_seconds"`
+	// Unchanged when left out.
+	AskBeforeImages *bool `json:"ask_before_images"`
+}
+
+func (h *handlers) memberSettings(c *httpx.Ctx, membership id.ID) error {
+	seconds, err := h.Mail.MemberSettings(c.Context(), membership)
+	if err != nil {
+		return problem(err)
+	}
+	ask, err := h.Mail.AskBeforeImages(c.Context(), membership)
+	if err != nil {
+		return problem(err)
+	}
+	return c.OK(MailMemberSettings{UndoSendSeconds: seconds, AskBeforeImages: ask})
 }
 
 // getMailSettings: the caller's mail settings.
@@ -303,14 +319,10 @@ func (h *handlers) getMailSettings(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	seconds, err := h.Mail.MemberSettings(c.Context(), membership)
-	if err != nil {
-		return problem(err)
-	}
-	return c.OK(MailMemberSettings{UndoSendSeconds: seconds})
+	return h.memberSettings(c, membership)
 }
 
-// putMailSettings sets the caller's mail settings.
+// putMailSettings sets the caller's mail settings that the body names.
 func (h *handlers) putMailSettings(c *httpx.Ctx) error {
 	var body putMailSettingsBody
 	if err := c.DecodeJSON(&body); err != nil {
@@ -320,11 +332,17 @@ func (h *handlers) putMailSettings(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	seconds, err := h.Mail.PutMemberSettings(c.Context(), membership, body.UndoSendSeconds)
-	if err != nil {
-		return problem(err)
+	if body.UndoSendSeconds != nil {
+		if _, err := h.Mail.PutMemberSettings(c.Context(), membership, *body.UndoSendSeconds); err != nil {
+			return problem(err)
+		}
 	}
-	return c.OK(MailMemberSettings{UndoSendSeconds: seconds})
+	if body.AskBeforeImages != nil {
+		if err := h.Mail.PutAskBeforeImages(c.Context(), membership, *body.AskBeforeImages); err != nil {
+			return problem(err)
+		}
+	}
+	return h.memberSettings(c, membership)
 }
 
 type contactQuery struct {
