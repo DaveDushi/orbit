@@ -16,7 +16,7 @@ export interface EgressRequest {
   host: string
   port: number
   status: EgressStatus
-  /** On the risky list: it always asks and can never be allowed always. */
+  /** On the risky list (a paste, upload, tunnel or link-shortener site): its Allow always reads "Allow always (risky)". */
   risky: boolean
   /** The default agent's: it serves every workspace, so it keeps no rules and each host is allowed once. */
   default_agent?: boolean
@@ -46,7 +46,7 @@ export async function readEgressRequests(client: Client, workspaceId: string, co
 }
 
 /**
- * Answers a card. Allow once: the driver only; Allow always: owners and admins, never a risky host; Deny: the driver
+ * Answers a card. Allow once: the driver only; Allow always: owners and admins (a risky host's too); Deny: the driver
  * or an owner/admin. 409 when it has an answer already, 410 when it expired. `all` ("Allow all"): the same answer also
  * to every other waiting host on the card. The agent's run goes on by itself once no host of the card waits.
  */
@@ -79,24 +79,24 @@ export function egressCardView(request: EgressRequest, now: number) {
     ? (
         [
           ['allow_once', 'Allow once', request.can_allow_once],
-          ['allow_always', 'Allow always', request.can_allow_always],
+          ['allow_always', request.risky ? 'Allow always (risky)' : 'Allow always', request.can_allow_always],
           ['deny', 'Deny', request.can_deny],
         ] as const
       )
         .filter(([, , may]) => may)
         .map(([answer, label]) => ({ answer: answer as EgressAnswer, label }))
     : []
-  // Whoever may answer learns why Allow always is missing: a risky host and the default agent's never get it, and a
-  // driver who is not an admin cannot give it.
+  // Whoever may answer learns why Allow always is missing (the default agent's never gets it, and a driver who is not
+  // an admin cannot give it), and that a risky host is risky.
   const note = !open
     ? null
-    : request.risky
-      ? 'This host always asks: it cannot be allowed always.'
-      : request.default_agent && mayAnswer
+    : request.default_agent && mayAnswer
         ? 'The default agent works in every workspace, so it keeps no Internet rules: each host is allowed once, in this thread.'
         : request.can_allow_once && !request.can_allow_always
           ? 'Only owners and admins can allow always.'
-          : null
+          : request.risky && mayAnswer
+            ? 'Risky host: data sent there leaves your control (a paste, upload, tunnel or link-shortener site).'
+            : null
   return { status, text, buttons, note }
 }
 

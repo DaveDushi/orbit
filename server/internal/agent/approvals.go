@@ -128,7 +128,7 @@ var ApprovedScriptRun = func(ctx context.Context, q db.Querier, conversationID s
 
 // Approve is the approval of one write. It is granted (and used up, once) only when the driver posted a "yes" in
 // that thread after it was made, and before it expired. Else a new one is made, or the open one is returned. Before
-// that, the driver's approval mode and "Always allow" rules may let a write that is not risky run without a question
+// that, the driver's "Never ask", approval mode and "Always allow" rules may let a write run without a question
 // (policy, approval_policy.go); the question stores the rule it offers.
 func Approve(ctx context.Context, database *db.Database, subject Approves, user id.ID, conversationID string,
 	root *string, tool, argumentsHash string, policy *Policy) (Approval, error) {
@@ -182,20 +182,21 @@ func Approve(ctx context.Context, database *db.Database, subject Approves, user 
 	}
 	newID := id.New().String()
 	expiresAt = now + ApprovalLifetimeMs
-	var ruleKey, ruleLabel *string
+	var ruleKey, ruleLabel, ruleRisky *string
 	if policy != nil {
-		ruleKey, ruleLabel = policy.offered()
+		ruleKey, ruleLabel, ruleRisky = policy.offered()
 	}
-	args := []any{newID, subject.ID, user, conversationID, root, tool, argumentsHash, now, expiresAt, ruleKey, ruleLabel}
+	args := []any{newID, subject.ID, user, conversationID, root, tool, argumentsHash, now, expiresAt, ruleKey, ruleLabel,
+		ruleRisky}
 	// An email's recipient offer (only the Drive's table has the column).
 	recipientsColumn, recipientsValue := "", ""
 	if offer := policy.recipientsJSON(); offer != nil && table == "agent_drive_approvals" {
-		recipientsColumn, recipientsValue = ", mail_recipients", ", $12"
+		recipientsColumn, recipientsValue = ", mail_recipients", ", $13"
 		args = append(args, *offer)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO "+table+" (id, "+column+", user_id, conversation_id, root_message_id, "+
-		"tool, arguments_hash, created_at, expires_at, rule_key, rule_label"+recipientsColumn+") VALUES ($1, $2, $3, $4, "+
-		"$5, $6, $7, $8, $9, $10, $11"+recipientsValue+")", args...); err != nil {
+		"tool, arguments_hash, created_at, expires_at, rule_key, rule_label, rule_risky"+recipientsColumn+") VALUES ($1, "+
+		"$2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12"+recipientsValue+")", args...); err != nil {
 		return Approval{}, err
 	}
 	return Approval{ID: newID, ExpiresAt: expiresAt}, tx.Commit()

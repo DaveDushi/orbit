@@ -6,7 +6,8 @@ package agent
 //
 //   - read: runs without a question (GET, and a few POST queries).
 //   - write: asks the driver (ask_all), and offers "Always allow" for that operation (rule orbit:api:<operationId>).
-//   - risky: asks every time, no rule or mode allows it (deletes, trash, access, settings, money, sending out, bulk).
+//   - risky: asks also in risky_only mode; the driver may still "Always allow (risky)" it (deletes, trash, access,
+//     settings, money, sending out, bulk).
 //   - denied: never callable by an agent (accounts and sign-in, tokens and secrets in clear, the agent's own settings,
 //     approvals, chat as the driver, the workspace's danger zone, file transfers). The reason is the answer.
 //

@@ -179,7 +179,7 @@ func (s *Service) driveCall(c *httpx.Ctx) error {
 	if s.appKey == nil {
 		return refusedJSON(c, "Public links are off on this server (it has no app key).")
 	}
-	// A public link shares outside Orbit: it always asks.
+	// A public link shares outside Orbit: risky.
 	policy := OrbitPolicy(driver.WorkspaceID, tool, "Drive: public link", RiskSends)
 	approval, refused, err := s.ApproveInJob(ctx, body.Job, ApprovesDrive(driver.WorkspaceID.String()), driver.UserID,
 		body.ConversationID, body.RootMessageID, JobCall{Tool: tool}, Hash(Canonical(arguments)), policy)

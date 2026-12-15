@@ -139,6 +139,10 @@ type BrowserResult struct {
 	Frame   string        `json:"frame" default:""`
 	Pointer *BrowserPoint `json:"pointer"`
 	Allow   string        `json:"always_allow" default:""`
+	// "Always allow" on the run's question (desktop 0.1.24): this agent uses the browser for the driver without it.
+	AllowRuns bool `json:"always_allow_runs" default:""`
+	// "Always allow (risky)" on a JavaScript question (desktop 0.1.24): the site where this agent's code runs unasked.
+	AllowEval string `json:"always_allow_eval" default:""`
 	// What happened beside the step: dialogs, new tabs, downloads (0.1.18; untrusted, the page wrote some of it).
 	Notes []string `json:"notes" default:""`
 	// browser_downloads read of a PDF, Word or Excel file: the server reads its text (fileparse), never stores it.
@@ -516,6 +520,10 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
+	approvals, err := s.browserApprovals(ctx, driver)
+	if err != nil {
+		return unavailable(err)
+	}
 	commandID := randomBrowserID()
 	pending := &browserPending{user: driver.UserID, done: make(chan BrowserResult, 1)}
 	s.browser.mu.Lock()
@@ -537,6 +545,8 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		// Consent is per run of this thread.
 		"run":   body.ConversationID + "/" + root + "/" + clipText(body.RunID, 64),
 		"agent": agentName, "label": clipText(body.Label, 200), "allow": allow, "deny": deny, "data": data,
+		// The driver's Never ask and Always allow rules for this agent (desktop 0.1.24; older apps ignore them).
+		"never_ask": approvals.neverAsk, "runs_allowed": approvals.runs, "eval_sites": approvals.evalSites,
 	}
 	// read-only steps of a routine with browser access: no question on its sites (the desktop checks again)
 	unattended := granted && slices.Contains(routineBrowserTools, command.Tool)
@@ -618,6 +628,74 @@ func (s *Service) browserApp(ctx context.Context, driver *Driver, name string) (
 	return found, "", nil
 }
 
+// browserAgentKey is the driver's agent as approval rules name it: DefaultAgentKey or the bot user id.
+func browserAgentKey(driver *Driver) string {
+	if driver.Agent != nil {
+		return driver.Agent.String()
+	}
+	return DefaultAgentKey
+}
+
+// The browser's approval rules (agent_approval_rules, per driver, workspace and agent): the run's question, and
+// JavaScript on one site (risky).
+func browserRunsRuleKey(agent string) string       { return "browser:run:" + agent }
+func browserEvalRuleKey(agent, site string) string { return "browser:eval:" + agent + ":" + site }
+
+const browserEvalRisk = "Running the agent's JavaScript on a site, where it can do anything you can do there"
+
+type browserApprovalState struct {
+	neverAsk, runs bool
+	evalSites      []string
+}
+
+// browserApprovals is what the desktop may skip for this driver and agent: everything (Never ask), the run's
+// question, and the JavaScript question on some sites.
+func (s *Service) browserApprovals(ctx context.Context, driver *Driver) (browserApprovalState, error) {
+	agent := browserAgentKey(driver)
+	never, err := NeverAsks(ctx, s.db.Pool(), driver.WorkspaceID, driver.UserID, agent)
+	if err != nil {
+		return browserApprovalState{}, err
+	}
+	keys, err := scanStrings(ctx, s.db.Pool(), "SELECT rule_key FROM agent_approval_rules WHERE workspace_id = $1 "+
+		"AND user_id = $2 AND (rule_key = $3 OR rule_key LIKE $4) ORDER BY rule_key LIMIT 500", driver.WorkspaceID,
+		driver.UserID, browserRunsRuleKey(agent), browserEvalRuleKey(agent, "")+"%")
+	if err != nil {
+		return browserApprovalState{}, err
+	}
+	state := browserApprovalState{neverAsk: never, evalSites: []string{}}
+	for _, key := range keys {
+		if key == browserRunsRuleKey(agent) {
+			state.runs = true
+		} else if site, ok := strings.CutPrefix(key, browserEvalRuleKey(agent, "")); ok {
+			state.evalSites = append(state.evalSites, site)
+		}
+	}
+	return state, nil
+}
+
+// saveBrowserRule is an "Always allow" from the desktop's question, as an approval rule with its audit row.
+func (s *Service) saveBrowserRule(ctx context.Context, driver *Driver, key, label, risky string) error {
+	tx, err := s.db.WorkspaceTransaction(ctx, driver.WorkspaceID.String())
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var riskyValue *string
+	if risky != "" {
+		riskyValue = &risky
+	}
+	row := &approvalRow{id: "browser", ruleKey: sql.NullString{String: key, Valid: true},
+		ruleLabel: sql.NullString{String: label, Valid: true}}
+	if riskyValue != nil {
+		row.ruleRisky = sql.NullString{String: risky, Valid: true}
+	}
+	if err := saveApprovalRule(ctx, tx, driver.WorkspaceID, driver.UserID, row, nil, "agent-browser",
+		timestamp.Now()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // afterBrowserStep saves an "Always allow", sends the preview frame and writes the audit row.
 func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversation, root string,
 	command BrowserCommand, label string, result *BrowserResult) {
@@ -625,6 +703,22 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 		if site := BrowserSite("https://" + result.Allow); site != "" {
 			if err := s.writeBrowserSite(ctx, driver.UserID, site, "allow", nil); err != nil {
 				slog.Warn("agent browser site", "error", err.Error())
+			}
+		}
+	}
+	agent := browserAgentKey(driver)
+	name := s.browserAgentName(ctx, driver)
+	if result.AllowRuns {
+		if err := s.saveBrowserRule(ctx, driver, browserRunsRuleKey(agent), "Browser: "+name+" uses your Orbit browser",
+			""); err != nil {
+			slog.Warn("agent browser rule", "error", err.Error())
+		}
+	}
+	if result.AllowEval != "" {
+		if site := BrowserSite("https://" + result.AllowEval); site != "" {
+			if err := s.saveBrowserRule(ctx, driver, browserEvalRuleKey(agent, site), "Browser: "+name+
+				" runs JavaScript on "+site, browserEvalRisk); err != nil {
+				slog.Warn("agent browser rule", "error", err.Error())
 			}
 		}
 	}
@@ -670,6 +764,12 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	}
 	if result.Allow != "" {
 		metadata["always_allowed"] = BrowserSite("https://" + result.Allow)
+	}
+	if result.AllowRuns {
+		metadata["always_allowed_runs"] = true
+	}
+	if result.AllowEval != "" {
+		metadata["always_allowed_eval"] = BrowserSite("https://" + result.AllowEval)
 	}
 	if result.routine != "" {
 		metadata["routine_id"] = result.routine

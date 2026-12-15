@@ -15,7 +15,8 @@ reasons: `.ai/agent-design.md`.
 - **Full app access** (`orbit_api_search`, `orbit_api`; the card's switch, always on for the default agent): the agent
   calls any documented operation of the OpenAPI contract as the driver, with the driver's role (a member's agent cannot
   do admin things). Reads run at once, writes ask the driver ("Always allow" per operation), and deletes, access,
-  settings, money, sending out and bulk changes ask every time. Accounts and sign-in, tokens and secrets, the agent's
+  settings, money, sending out and bulk changes ask also in `risky_only` mode (their own "Always allow (risky)" rule,
+  or "Never ask", skips them; see "Approvals: Always allow and Never ask" below). Accounts and sign-in, tokens and secrets, the agent's
   own settings and approvals, chat messages as the driver and the danger zone are denied; the driver's mail,
   notifications and account settings run only in a DM of two. Every write is audited (`agent_api.called`). The lists
   and every operation: `.ai/agent-parity.md`; code: `server/internal/agent/api_catalog.go`, `api_call.go`.
@@ -269,7 +270,7 @@ email (`to`, `subject`, `body_html`); `cc`, `bcc` and `from` are optional.
 | --- | --- |
 | Where | Only in a DM of the driver and the agent alone, like the other mail tools; refused in a channel, a group or a thread others read. |
 | From | An address the driver may send as in Mail (`mailstore.FromAddresses`): by default the driver's own (personal) mailbox for a new email, and the address that received the thread for a reply (a reply always leaves from the thread's mailbox). Any other `from` is refused with the addresses the driver can use. |
-| Approval | Risky ("Sending email"): no general rule and no `risky_only` mode skips the question. The question shows the whole email: From, To, Cc, Bcc, subject, attachments and the full text (never cut; an email that does not fit one chat message, the instance limit less 800 characters, is refused: save it with `mail_draft`; so is an email whose text has the question's own reply instructions, which the apps would cut it at). The card has Allow · Always allow for <recipient> (several: "Always allow for…" opens a list to tick, "Always allow these N") · Deny. The yes is for the email as shown: a changed draft or other arguments ask again. A job cannot send. |
+| Approval | Risky ("Sending email"): no general rule and no `risky_only` mode skips the question; "Never ask" for the agent does. The question shows the whole email: From, To, Cc, Bcc, subject, attachments and the full text (never cut; an email that does not fit one chat message, the instance limit less 800 characters, is refused: save it with `mail_draft`; so is an email whose text has the question's own reply instructions, which the apps would cut it at). The card has Allow · Always allow for <recipient> (several: "Always allow for…" opens a list to tick, "Always allow these N") · Deny. The yes is for the email as shown: a changed draft or other arguments ask again. A job cannot send. |
 | Recipient rules | Always allow saves one `agent_approval_rules` row per chosen recipient: key `orbit:mail_send:to:<agent id or default>:<address>` (exact address, lower case; not the domain), label "Send email to x@y", for this driver and this agent only. The question stores the addresses it offers (`agent_drive_approvals.mail_recipients`); the answer (`POST …/agent/approvals/{id}/answer` with `answer: "always"` and optional `recipients`, or `POST …/rules` with `recipients`) may choose only among them (else 400). A later email skips the question only when **every** recipient (To, Cc and Bcc) has a rule; one new recipient brings the card back, offering rules for the new ones only. Audit `agent_approval.auto_allowed` (`by: recipient_rules`, "auto-allowed by recipient rule"). The driver sees and removes the rules in Settings → Agentic → You (owners and admins see everyone's). Migration `20261211095538_agent_mail_recipient_rules`. |
 | Send | Mail's own send (`mailstore.SendDraft`): the driver's undo time (Mail preferences, default 10 s), the workspace's send limits (over a limit it waits in the Outbox) and the suppression list (those addresses do not get it; the result names them). A new email or reply is first saved as the driver's draft; when the send fails it stays a draft. The result says when it goes out and that **Mail → Outbox → Cancel** stops it until then. |
 | Audit | `agent_mail.sent` per email: the driver, the agent, the outbound message, the draft, the approval (`approval`: "asked" or "auto-allowed by recipient rule"), the number of recipients; never the text or the addresses. |
@@ -968,12 +969,41 @@ arguments, works once, and ends after 30 minutes. A teammate's "yes" does not co
 gives the driver **Allow · Always allow · Deny**. Always allow saves a rule for this kind of write: the MCP tool, the
 method and path (ids as `*`), and for a GraphQL request that is exactly one mutation, also its mutation names (one
 endpoint serves them all: `POST /admin/api/*/graphql.json mutation articleUpdate`). A risky write (the words of its
-path, tool or mutation names, such as `delete`, `send`, `order`, `price`, `role`; or GraphQL that Orbit cannot read as
-one mutation) has no Always allow: the card says why, and it asks every time. The first answer counts (a button, or
+path, tool or mutation names, such as `delete`, `send`, `comment`, `order`, `price`, `role`; or GraphQL that Orbit
+cannot read as one mutation) asks also in `risky_only` mode; its card offers **Always allow (risky)** and names the risk.
+The first answer counts (a button, or
 a typed "yes" or "no" in the thread): Orbit writes it on the question, so every device, web and iPhone, shows
 "Allowed once by …" / "Always allowed by …" / "Denied by …" with its time instead of the buttons, live and after a
 reload. A second answer, from another device or a stale card, is refused ("Already answered."). A "no" closes the
 question: a later "yes" does not allow it, and the agent asks again.
+
+**Approvals: Always allow and Never ask** (since 2026-12-15, user rule: "that's my choice to make").
+
+- Every question offers Always allow, a risky one too: the button reads **Always allow (risky)** and the card keeps the
+  risk line ("Risky: …") as information. A risky call's rule is its own (`<rule key>:risky`), so Always allow on a
+  harmless call of an operation (a channel's topic) never allows its risky calls (making the channel private). Rules
+  are per driver and workspace, as before (`agent_approval_rules`, `risky` marks them); Settings → Agentic → You lists
+  and removes them, with a "Risky" mark. A question asked before the change stored no rule: Always allow on it answers
+  409 `agent_approval_no_rule` ("Allow it once"), and the next question offers it.
+- **Never ask** (`agent_approval_never_ask`, per person, workspace and agent: `default` or the custom agent's bot user
+  id; `PUT /api/v1/workspaces/{id}/agent/approvals/never-ask {agent, on}`, people only, an agent they may use,
+  audited `agent_approval.never_ask_changed`): every approval of that agent for that person runs without a question,
+  risky ones too, each audited `agent_approval.auto_allowed` with `by: mode:never_ask`. It applies to a request with
+  that agent's session only. Default off; the modes `ask_all` / `risky_only` stay as they were.
+- The Orbit browser (desktop 0.1.24): the run's question has Always allow (rule `browser:run:<agent>`), browser_eval's
+  JavaScript question has Always allow (risky) per site (`browser:eval:<agent>:<site>`), and a site on this computer or
+  a local network now asks (Always allow (risky)) instead of being refused. Never ask skips the run, site, JavaScript
+  and download-read questions. A PC file upload still needs the person to pick the file.
+- The sandbox's internet access: owners and admins may Allow always a risky host (paste, upload, tunnel and link
+  shortener sites) on a custom agent's card, by a rule that names the host (a wildcard rule never covers a risky host).
+  The default agent keeps no internet rules (it serves every workspace and `agent_egress_rules` is unique per agent,
+  host and port, so a rule cannot be kept per workspace): Allow once only, and Never ask does not cover the sandbox.
+- **Hard blocks** are not approvals; no rule and no mode lifts them: an agent never reads password or payment field
+  values in the browser and never types into those fields (the desktop app); an agent session cannot change its own
+  card, tools, approval rules, mode or Never ask (`agent/scope.go` keeps agents out of `/agent` routes); orbit_api's
+  denied operations (sign-in and sessions, API tokens and secrets, the agent's own card, chat messages as the driver,
+  the danger zone, instance administration) stay denied; Orbit's own host is never opened in the browser, and a
+  driver's "Never allow" sites stay refused.
 
 **Jobs: one approval for many writes.** For many writes of one kind (an import of a CSV of customers, a bulk
 update, many Drive items to the trash), the agent does not ask once per request. It plans a job (`plan_job`) and asks

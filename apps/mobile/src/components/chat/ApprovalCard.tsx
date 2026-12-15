@@ -7,6 +7,7 @@ import {
   approvalAnswerOf,
   approvalCardState,
   approvalText,
+  alwaysButton,
   riskyNote,
   type ApprovalButton,
   type ApprovalQuestion,
@@ -30,7 +31,7 @@ const REFUSED: Record<string, string> = {
  * The web's `ApprovalCard`: under the agent's question, its driver gets Allow · Always allow · Deny until it expires;
  * each button sends their reply through the server, which writes the answer on the question. Everyone then sees the
  * answer on every device ("Allowed once by David · 11:39"), also after a typed "yes" or "no"; a second answer is
- * refused ("Already answered."). Always allow's tip names its rule; a risky action says why it has none. An email
+ * refused ("Already answered."). Always allow's tip names its rule; a risky action's button reads "Always allow (risky)" and the card names the risk. An email
  * offers Always allow per recipient: one button for one recipient, else a list to choose them (all ticked).
  */
 export function ApprovalCard({ message, question }: { message: MessageRecord; question: ApprovalQuestion }) {
@@ -88,7 +89,7 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
         ) : question.offersAlways && recipients.length > 1 ? (
           <Button label="Always allow for…" size="sm" variant="outline" disabled={answer.isPending} onPress={() => setChosen(chosen ? null : recipients)} />
         ) : question.offersAlways ? (
-          <Button label="Always allow" size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('always')} />
+          <Button label={alwaysButton(risky)} size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('always')} />
         ) : null}
         <Button label="Deny" size="sm" variant="outline" disabled={answer.isPending} onPress={() => reply('deny')} />
         {question.offersAlways ? (
@@ -97,7 +98,7 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
             text={
               recipients.length
                 ? 'Allow sends this email once. Always allow also saves a rule per recipient: a later email from this agent goes without asking only when every recipient (To, Cc and Bcc) has one. Remove rules in Settings → Agentic → You.'
-                : `Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic.`
+                : `Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic → You.`
             }
           >
             <Icon name="infoCircle" size={16} color={colors.mutedForeground} />
@@ -128,7 +129,7 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
           </View>
         </View>
       ) : null}
-      {!question.offersAlways && risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">{riskyNote(risky)}</Text> : null}
+      {risky ? <Text className="text-[12px] leading-[17px] text-muted-foreground">{riskyNote(risky)}</Text> : null}
       {refused ? <Text className="text-[12px] leading-[17px] text-destructive">{refused.text}</Text> : null}
     </View>
   )

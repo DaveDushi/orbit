@@ -188,13 +188,14 @@ func TestOrbitAPICallsOperationsAsTheDriver(t *testing.T) {
 			topic() != "Ship on Monday" {
 			t.Fatalf("always allowed: %v", answer)
 		}
-		// The same operation that makes the channel private is an access change: it asks, rule or not.
+		// The same operation that makes the channel private is an access change: the harmless call's rule does not
+		// allow it, but its question offers its own (risky) rule.
 		if answer := call(token, root, "update_chat_channel", params, map[string]any{"kind": "private"}); answer["status"] != "approval_required" ||
-			answer["always_allow"] != nil || answer["risky"] != agent.RiskAccess {
+			answer["always_allow"] != "Orbit: Update chat channel (update_chat_channel)" || answer["risky"] != agent.RiskAccess {
 			t.Fatalf("kind change: %v", answer)
 		}
 
-		// A delete is risky: it asks every time, and no rule allows it.
+		// A delete is risky: a rule of the harmless kind does not allow it; Always allow (risky) on its question does.
 		category := must(c.call("POST", ws+"/chat/categories", ownerToken, map[string]any{"name": "Old"}))(200,
 			"category")
 		categoryID := category["id"]
@@ -204,17 +205,50 @@ func TestOrbitAPICallsOperationsAsTheDriver(t *testing.T) {
 		exec("INSERT INTO agent_approval_rules (id, workspace_id, user_id, rule_key, label, created_at) "+
 			"VALUES ($1, $2, $3, 'orbit:api:delete_chat_category', 'x', $4)", id.New(), workspace, owner, timestamp.Now())
 		risky := call(token, root, "delete_chat_category", map[string]any{"category_id": categoryID}, nil)
-		if risky["status"] != "approval_required" || risky["always_allow"] != nil || risky["risky"] != agent.RiskDeletes {
+		if risky["status"] != "approval_required" || risky["always_allow"] == nil || risky["risky"] != agent.RiskDeletes {
 			t.Fatalf("delete: %v", risky)
 		}
-		if risky := call(token, root, "archive_chat_channel", params, nil); risky["status"] != "approval_required" ||
-			risky["always_allow"] != nil {
-			t.Fatalf("archive: %v", risky)
-		}
 		if status, body := c.call("POST", ws+"/agent/approvals/rules", ownerToken,
-			map[string]any{"approval_id": risky["approval_id"]}); status != http.StatusConflict {
+			map[string]any{"approval_id": risky["approval_id"]}); status != http.StatusOK {
 			t.Fatalf("always allow on a risky question: %d %v", status, body)
+		} else if rules := body["rules"].([]any); rules[0].(map[string]any)["risky"] != agent.RiskDeletes {
+			t.Fatalf("the risky rule is not marked: %v", rules)
 		}
+		if answer := call(token, root, "delete_chat_category", map[string]any{"category_id": categoryID}, nil); answer["status"] != "ok" {
+			t.Fatalf("always allowed delete: %v", answer)
+		}
+		if n := text("SELECT CAST(COUNT(*) AS TEXT) FROM audit_events WHERE action = 'agent_approval.auto_allowed' " +
+			"AND metadata_json LIKE '%delete_chat_category:risky%'"); n != "1" {
+			t.Fatalf("auto-allowed audit rows: %s", n)
+		}
+		// "Never ask" for Nora: every action of Nora for David runs unasked, risky ones too; for Kim it still asks.
+		if status, body := c.call("PUT", ws+"/agent/approvals/never-ask", ownerToken, map[string]any{"agent": nora.String(),
+			"on": true}); status != http.StatusOK {
+			t.Fatalf("never ask: %d %v", status, body)
+		}
+		other := must(c.call("POST", ws+"/chat/categories", ownerToken, map[string]any{"name": "Older"}))(200, "category")
+		otherID := other["id"]
+		if otherID == nil {
+			otherID = other["result"].(map[string]any)["id"]
+		}
+		exec("DELETE FROM agent_approval_rules WHERE rule_key LIKE 'orbit:api:delete_chat_category%'")
+		if answer := call(token, root, "delete_chat_category", map[string]any{"category_id": otherID}, nil); answer["status"] != "ok" {
+			t.Fatalf("never ask: %v", answer)
+		}
+		// Hard blocks stay: a denied operation, and the agent's own approvals (the scope layer keeps agents out).
+		refused(call(token, root, "create_api_token", nil, map[string]any{"name": "x"}), "not for agents")
+		if status, _ := c.call("PUT", ws+"/agent/approvals/never-ask", token, map[string]any{"agent": nora.String(),
+			"on": true}); status != http.StatusForbidden {
+			t.Fatalf("an agent changed Never ask: %d", status)
+		}
+		if status, _ := c.call("PUT", ws+"/agent/approvals/never-ask", ownerToken, map[string]any{"agent": id.New().String(),
+			"on": true}); status != http.StatusNotFound {
+			t.Fatalf("never ask for an unknown agent: %d", status)
+		}
+		if n := text("SELECT CAST(COUNT(*) AS TEXT) FROM audit_events WHERE action = 'agent_approval.never_ask_changed'"); n != "1" {
+			t.Fatalf("never ask audit rows: %s", n)
+		}
+		must(c.call("PUT", ws+"/agent/approvals/never-ask", ownerToken, map[string]any{"agent": nora.String(), "on": false}))(200, "never ask off")
 
 		// Denied operations, unknown ones, and the agent's own card.
 		refused(call(token, root, "send_chat_message", params, map[string]any{"body": "yes"}), "not for agents")
@@ -248,7 +282,7 @@ func TestOrbitAPICallsOperationsAsTheDriver(t *testing.T) {
 		}
 		promote := map[string]any{"role": "admin", "expected_version": 0}
 		if answer := call(bobAgent, bobRoot, "change_member_role", map[string]any{"membership_id": membership}, promote); answer["status"] != "approval_required" ||
-			answer["always_allow"] != nil {
+			answer["risky"] != agent.RiskAccess {
 			t.Fatalf("role change question: %v", answer)
 		}
 		send(bobToken, "yes", &bobRoot)

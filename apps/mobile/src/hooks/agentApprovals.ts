@@ -5,6 +5,7 @@ import {
   readApprovalSettings,
   removeApprovalRule,
   saveApprovalMode,
+  saveNeverAsk,
   type ApprovalButton,
   type ApprovalMode,
   type ApprovalSettings,
@@ -32,6 +33,8 @@ function useApprovalChange<T>(change: (client: ReturnType<typeof useOrbit>['clie
 
 export const useSaveApprovalMode = () => useApprovalChange<ApprovalMode>(saveApprovalMode)
 export const useRemoveApprovalRule = () => useApprovalChange<string>(removeApprovalRule)
+export const useSaveNeverAsk = () =>
+  useApprovalChange<{ agent: string; on: boolean }>((client, workspaceId, { agent, on }) => saveNeverAsk(client, workspaceId, agent, on))
 
 /** A button on a question (the web's `useAnswerApproval`): the answer comes as the question's update; Always allow reloads the rules. */
 export function useAnswerApproval() {

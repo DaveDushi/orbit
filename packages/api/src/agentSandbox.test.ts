@@ -37,8 +37,10 @@ describe('egress card', () => {
     expect(egressCardView(request({}), 1_000).text).toBe('Waiting for Dana or an admin.')
   })
 
-  test('a risky host says why it has no Allow always', () => {
-    expect(egressCardView(request({ risky: true, can_allow_once: true, can_deny: true }), 1_000).note).toBe('This host always asks: it cannot be allowed always.')
+  test('a risky host offers Allow always (risky) to admins and says it is risky', () => {
+    const risky = egressCardView(request({ risky: true, can_allow_once: true, can_allow_always: true, can_deny: true }), 1_000)
+    expect(risky.buttons.map((button) => button.label)).toEqual(['Allow once', 'Allow always (risky)', 'Deny'])
+    expect(risky.note).toBe('Risky host: data sent there leaves your control (a paste, upload, tunnel or link-shortener site).')
     // the default agent keeps no rules: its driver learns why, someone who cannot answer does not
     expect(egressCardView(request({ default_agent: true, can_allow_once: true, can_deny: true }), 1_000).note).toBe(
       'The default agent works in every workspace, so it keeps no Internet rules: each host is allowed once, in this thread.',

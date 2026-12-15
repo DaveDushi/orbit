@@ -145,7 +145,7 @@ function Pending({ requests }: { requests: EgressPending[] }) {
         requests.map((request, index) => (
           <View key={request.id} className={`gap-2 border-border px-4 py-3 ${index === 0 ? '' : 'border-t'}`}>
             <Text numberOfLines={1} className="font-mono text-[13px] text-foreground">{hostPort(request.host, request.port)}</Text>
-            <Text className="text-[12px] text-muted-foreground">For {request.driver_name} · {ago(request.created_at)}{request.risky ? ' · always asks' : ''}</Text>
+            <Text className="text-[12px] text-muted-foreground">For {request.driver_name} · {ago(request.created_at)}{request.risky ? ' · risky' : ''}</Text>
             <View className="flex-row flex-wrap gap-2">
               {request.can_allow_once ? <Button label="Allow once" size="sm" variant="outline" disabled={answer.isPending} onPress={() => answer.mutate({ requestId: request.id, answer: 'allow_once' })} /> : null}
               {request.can_allow_always ? <Button label="Allow always" size="sm" variant="outline" disabled={answer.isPending} onPress={() => answer.mutate({ requestId: request.id, answer: 'allow_always' })} /> : null}

@@ -146,20 +146,24 @@ func TestTheRiskyOnlyModeRunsSafeWritesButNeverRiskyOnes(t *testing.T) {
 			t.Fatalf("audit: %s", metadata)
 		}
 
-		// Deleting it is risky: it asks in this mode too, and offers no rule.
+		// Deleting it is risky: it asks in this mode too, and offers its own (risky) rule.
 		routine := made["result"].(map[string]any)["id"].(string)
 		asked := f.tool("update_routine", map[string]any{"routine_id": routine, "delete": true})
-		if asked["status"] != "approval_required" || asked["always_allow"] != nil ||
+		if asked["status"] != "approval_required" || asked["always_allow"] != "Delete routines" ||
 			!strings.HasPrefix(asked["risky"].(string), "Deleting") {
 			t.Fatalf("delete: %v", asked)
 		}
-		status, body := call(t, f.server, "POST", f.ws+"/agent/approvals/rules", f.ownerToken,
-			map[string]any{"approval_id": asked["approval_id"]})
-		if status != 409 || body["code"] != "agent_approval_risky" {
-			t.Fatalf("a rule for a risky action: %d %v", status, body)
-		}
 		if n := f.count("SELECT COUNT(*) FROM audit_events WHERE action = 'agent_approval.auto_allowed'"); n != 1 {
 			t.Fatalf("auto audits: %d", n)
+		}
+		status, body := call(t, f.server, "POST", f.ws+"/agent/approvals/rules", f.ownerToken,
+			map[string]any{"approval_id": asked["approval_id"]})
+		if status != 200 || !strings.HasPrefix(body["rules"].([]any)[0].(map[string]any)["risky"].(string), "Deleting") {
+			t.Fatalf("Always allow (risky): %d %v", status, body)
+		}
+		// With that rule the delete runs without a question.
+		if deleted := f.tool("update_routine", map[string]any{"routine_id": routine, "delete": true}); deleted["status"] != "ok" {
+			t.Fatalf("always allowed delete: %v", deleted)
 		}
 	})
 }

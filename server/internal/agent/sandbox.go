@@ -1003,7 +1003,10 @@ func hostDecision(ctx context.Context, q db.Querier, agent, workspace, driver, t
 	rows.Close()
 	matching := func(action string) *string {
 		for _, r := range rules {
-			if r.action == action && RuleMatches(r.host, host) {
+			// A risky host is allowed only by a rule that names it (Always allow on its own card), never by a
+			// wildcard made for other hosts.
+			wildcardOnRisky := action == "allow" && strings.HasPrefix(r.host, "*.") && IsRisky(host)
+			if r.action == action && RuleMatches(r.host, host) && !wildcardOnRisky {
 				found := r.id
 				return &found
 			}
@@ -1023,9 +1026,6 @@ func hostDecision(ctx context.Context, q db.Querier, agent, workspace, driver, t
 		return "deny", "denied in this thread", nil, nil
 	}
 	allowedOnce := containsString(answers, "allowed")
-	if IsRisky(host) && !allowedOnce {
-		return "ask", "a risky host: always asks", nil, nil
-	}
 	if found := matching("allow"); found != nil {
 		return "allow", "an allow rule", found, nil
 	}

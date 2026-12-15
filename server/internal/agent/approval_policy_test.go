@@ -61,10 +61,15 @@ func TestIDsInAPathDoNotSplitRules(t *testing.T) {
 	}
 }
 
-func TestARiskyPolicyOffersNoRule(t *testing.T) {
-	risky := OrbitPolicy(id.ID{}, "drive_trash", "Drive: move to the trash", RiskDeletes).Question(map[string]any{})
-	if risky["always_allow"] != (*string)(nil) || *risky["risky"].(*string) != RiskDeletes {
+func TestARiskyPolicyOffersItsOwnRule(t *testing.T) {
+	policy := OrbitPolicy(id.ID{}, "drive_trash", "Drive: move to the trash", RiskDeletes)
+	risky := policy.Question(map[string]any{})
+	if *risky["always_allow"].(*string) != "Drive: move to the trash" || *risky["risky"].(*string) != RiskDeletes {
 		t.Errorf("risky: %v", risky)
+	}
+	// Its rule is not the harmless calls' rule of the same tool.
+	if key, _, reason := policy.offered(); *key != "orbit:drive_trash:risky" || *reason != RiskDeletes {
+		t.Errorf("risky rule: %s %v", *key, reason)
 	}
 	safe := OrbitPolicy(id.ID{}, "send_later", "Send messages later", "").Question(map[string]any{})
 	if *safe["always_allow"].(*string) != "Send messages later" || safe["risky"] != (*string)(nil) {
@@ -107,5 +112,17 @@ func TestEachGraphQLMutationIsItsOwnRule(t *testing.T) {
 	// Fail closed: a mutation beside another operation is not read, so it always asks.
 	if unread := call("query q { shop { id } } mutation m { articleUpdate(id: 1) { id } }"); unread.Risky != RiskSends {
 		t.Errorf("unread mutation: %+v", unread)
+	}
+}
+
+func TestARiskyHostCanBeAllowedAlwaysByAnAdmin(t *testing.T) {
+	if refused := mayAnswer(answerAlways, false, true, true, "webhook.site"); refused != "" {
+		t.Errorf("an admin's Allow always on a risky host: %s", refused)
+	}
+	if refused := mayAnswer(answerAlways, false, true, false, "webhook.site"); refused != "admin_only" {
+		t.Errorf("a member's Allow always: %s", refused)
+	}
+	if rule, problem := CheckRuleHost("webhook.site", true, ""); rule != "webhook.site" || problem != "" {
+		t.Errorf("a rule for a risky host: %q %q", rule, problem)
 	}
 }

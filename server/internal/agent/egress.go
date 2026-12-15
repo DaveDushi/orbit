@@ -64,21 +64,18 @@ var answerRefusals = map[string]struct {
 	"driver_only":     {http.StatusForbidden, "egress_driver_only", "Only the person the agent works for in this thread can allow once."},
 	"admin_only":      {http.StatusForbidden, "egress_admin_only", "Ask an admin: only workspace owners and admins can make a rule."},
 	"driver_or_admin": {http.StatusForbidden, "egress_driver_or_admin", "Only the person the agent works for, or an admin, can deny."},
-	"risky":           {http.StatusConflict, "egress_risky_host", "This host always asks: it cannot be allowed always."},
 	"default_no_rule": {http.StatusConflict, "egress_default_no_rule",
 		"The default agent has no internet access rules: allow once or deny in this thread."},
 }
 
-// mayAnswer: Allow once only the driver; Allow always and a deny rule only owners and admins, and never for a risky
-// host; Deny the driver or an owner/admin. "" when allowed.
+// mayAnswer: Allow once only the driver; Allow always (a risky host's too: the apps label it "risky") and a deny
+// rule only owners and admins; Deny the driver or an owner/admin. "" when allowed.
 func mayAnswer(answer egressAnswer, always, isDriver, isAdmin bool, host string) string {
 	switch {
 	case answer == answerOnce && !isDriver:
 		return "driver_only"
 	case answer == answerAlways && !isAdmin:
 		return "admin_only"
-	case answer == answerAlways && IsRisky(host):
-		return "risky"
 	case answer == answerDeny && !(isDriver || isAdmin):
 		return "driver_or_admin"
 	case answer == answerDeny && always && !isAdmin:
@@ -746,7 +743,8 @@ func (s *Service) recordAgentAudit(ctx context.Context, tx *sql.Tx, workspaceID,
 }
 
 // CheckRuleHost is a rule's host as stored (api.example.com or *.example.com), or why it is refused: *, IP literals,
-// orbit.internal, Orbit's own host, a public suffix or a wildcard on one, and allow rules for risky hosts.
+// orbit.internal, Orbit's own host, and a public suffix or a wildcard on one. A risky host may have an allow rule
+// that names it (hostDecision ignores a wildcard for it).
 func CheckRuleHost(raw string, allow bool, ownHost string) (string, string) {
 	raw = strings.ToLower(strings.TrimSpace(raw))
 	base, wildcard := strings.CutPrefix(raw, "*.")
@@ -767,9 +765,6 @@ func CheckRuleHost(raw string, allow bool, ownHost string) (string, string) {
 	}
 	if suffix, _ := publicsuffix.PublicSuffix(host); suffix == "" || suffix == host {
 		return "", "This is a public suffix (like com, co.uk or github.io): name a host or domain under it."
-	}
-	if allow && (IsRisky(host) || (wildcard && IsRisky("x."+host))) {
-		return "", "This host always asks: it cannot be allowed always."
 	}
 	return rule, ""
 }
