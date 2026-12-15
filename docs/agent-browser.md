@@ -118,7 +118,8 @@ A routine's creator can give it **browser access** for a list of sites (Settings
 changes or removes it; `agent_routine_browser_grants`, migration `20261214162718`; audit rows
 `agent_browser.routine_grant` / `agent_browser.routine_revoke`).
 
-- **Which runs:** the routine's own runs (the run's input names the routine) whose driver is the creator. The server
+- **Which runs:** the routine's own runs (the run's input names the routine) whose driver is the creator, and the runs
+  of follow-ups that one of those runs set (`agent_followups.routine_id`, since 2026-12-15). The server
   sends `routine: {name, sites}` with the command only for read-only tools: `browser_open`, `navigate`, `snapshot`,
   `extract`, `extract_table` (its Next and expand clicks included), `network_requests` / `network_response` (still
   only with Read data), `wait_for`, `tabs`, `scroll`, `screenshot`, `back`, `close`, `click`, `hover`, `console`,

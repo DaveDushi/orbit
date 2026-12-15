@@ -60,8 +60,15 @@ function routineView(routine: Json): Json {
 }
 
 export function triggerView(trigger: Json): Json {
-	const { id, routine_id, name, verify, integration_name, signature_header, topics, enabled, last_event_at, events } = trigger;
-	const checked = verify === "shopify" ? `Shopify signature${integration_name ? ` (${integration_name} app secret)` : ""}` : verify === "hmac-sha256" ? `HMAC-SHA256 in ${signature_header}` : "URL token only";
+	const { id, routine_id, name, verify, integration_name, signature_header, mailbox_name, topics, enabled, last_event_at, events } = trigger;
+	const checked =
+		verify === "orbit-mail"
+			? `New mail in the mailbox ${mailbox_name ?? "(deleted)"}`
+			: verify === "shopify"
+				? `Shopify signature${integration_name ? ` (${integration_name} app secret)` : ""}`
+				: verify === "hmac-sha256"
+					? `HMAC-SHA256 in ${signature_header}`
+					: "URL token only";
 	return {
 		id,
 		routine_id,
@@ -476,11 +483,12 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 	const createRoutineTrigger = defineTool({
 		name: "create_routine_trigger",
 		description:
-			'Give one of the driver\'s routines an event trigger, for instant alerts: a public webhook URL that starts a run of the routine (as the driver, posted where the routine posts) each time an app sends an event, with the event as data. Use it when the driver wants to know AT ONCE when something happens in another app (a Shopify fulfillment request rejected, an order cancelled, a return requested), instead of waiting for the routine\'s schedule. verify "shopify" with integration (the Shopify integration\'s slug) checks Shopify\'s signature with that app\'s client secret; "hmac-sha256" gets a new secret from Orbit for the sending app; "token-only" trusts the URL alone. It needs the driver\'s yes: then stop, and after their yes call it again with exactly the same arguments. The answer has the URL (and a hmac secret) ONCE: use it at once to connect the app (for Shopify: use_integration with the Admin GraphQL mutation webhookSubscriptionCreate, topic and callbackUrl = the URL, after the driver\'s yes), and never repeat the URL or secret in chat; tell the driver it is set up and where it posts.',
+			'Give one of the driver\'s routines an event trigger, for instant alerts: a public webhook URL that starts a run of the routine (as the driver, posted where the routine posts) each time an app sends an event, with the event as data. Use it when the driver wants to know AT ONCE when something happens in another app (a Shopify fulfillment request rejected, an order cancelled, a return requested), instead of waiting for the routine\'s schedule. verify "shopify" with integration (the Shopify integration\'s slug) checks Shopify\'s signature with that app\'s client secret; "hmac-sha256" gets a new secret from Orbit for the sending app; "token-only" trusts the URL alone. verify "orbit-mail" with mailbox (an address such as shipments@example.com, of a mailbox the driver reads) has no URL: each new mail in that Orbit Mail mailbox starts a run with the mail as data (use it for "when a mail comes to X, do Y"). It needs the driver\'s yes: then stop, and after their yes call it again with exactly the same arguments. The answer has the URL (and a hmac secret) ONCE: use it at once to connect the app (for Shopify: use_integration with the Admin GraphQL mutation webhookSubscriptionCreate, topic and callbackUrl = the URL, after the driver\'s yes), and never repeat the URL or secret in chat; tell the driver it is set up and where it posts.',
 		parameters: Type.Object({
 			routine: routineArg,
 			name: Type.String({ minLength: 1, maxLength: 80, description: "A short name, e.g. Shopify fulfillment exceptions" }),
-			verify: Type.Union([Type.Literal("shopify"), Type.Literal("hmac-sha256"), Type.Literal("token-only")]),
+			verify: Type.Union([Type.Literal("shopify"), Type.Literal("hmac-sha256"), Type.Literal("token-only"), Type.Literal("orbit-mail")]),
+			mailbox: Type.Optional(Type.String({ description: "verify orbit-mail: the address of the Orbit Mail mailbox whose new mail starts a run, e.g. shipments@example.com" })),
 			integration: Type.Optional(Type.String({ description: "verify shopify: the slug of the Shopify HTTP integration whose app sends the webhooks, e.g. shopify" })),
 			signature_header: Type.Optional(Type.String({ description: "verify hmac-sha256: X-Hub-Signature-256 (default), X-Signature-256, X-Signature or X-Webhook-Signature" })),
 			topics: Type.Optional(Type.Array(Type.String({ maxLength: 120 }), { maxItems: 30, description: "Only these topics start a run (Shopify: FULFILLMENT_ORDERS_FULFILLMENT_REQUEST_REJECTED or fulfillment_orders/fulfillment_request_rejected); empty: every topic" })),
@@ -491,9 +499,12 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 				async (as) => {
 					const routine = await routineFor(as, args.routine);
 					if (!routine) return `I found no routine named ${args.routine}.`;
-					return { routine_id: routine.id, name: args.name, verify: args.verify, integration: args.integration, signature_header: args.signature_header, topics: args.topics };
+					return { routine_id: routine.id, name: args.name, verify: args.verify, integration: args.integration, signature_header: args.signature_header, mailbox: args.mailbox, topics: args.topics };
 				},
-				(result) => ({ trigger: triggerView(result.trigger as Json), url: result.url, ...(result.secret ? { secret: result.secret } : {}), note: "Shown once: connect the app now, and do not post the URL or secret in chat." }),
+				(result) =>
+					result.url
+						? { trigger: triggerView(result.trigger as Json), url: result.url, ...(result.secret ? { secret: result.secret } : {}), note: "Shown once: connect the app now, and do not post the URL or secret in chat." }
+						: { trigger: triggerView(result.trigger as Json), note: "A mail trigger: each new mail in the mailbox starts a run. Nothing to connect." },
 			)(api, context),
 	});
 

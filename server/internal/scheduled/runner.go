@@ -34,7 +34,9 @@ const (
 type Round struct {
 	MessagesSent, MessagesFailed int
 	// Runs of trigger events (triggers.go): started, or not run (routine paused, no ChatGPT, …).
-	EventsStarted, EventsSkipped                     int
+	EventsStarted, EventsSkipped int
+	// New mails of mail triggers (mail_triggers.go) queued as events.
+	MailEventsQueued                                 int
 	RoutinesStarted, RoutinesSkipped, RoutinesPaused int
 	RunsFailedStale, SandboxLost, SandboxInterrupted int64
 	// Follow-ups and heartbeats (proactive.go).
@@ -108,6 +110,9 @@ func (r *Runner) RunDue(ctx context.Context, now int64) (Round, error) {
 	}
 	// Without the agent, routines wait; each runs once when it is back.
 	if r.agent.Enabled() {
+		if round.MailEventsQueued, err = QueueMailEvents(ctx, r.store.db, now); err != nil {
+			return round, err
+		}
 		if err := r.runDueEvents(ctx, now, &round); err != nil {
 			return round, err
 		}

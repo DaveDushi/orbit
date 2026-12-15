@@ -208,6 +208,23 @@ func runningThread(ctx context.Context, q db.Querier, workspaceID, userID id.ID,
 	return key, err
 }
 
+// runRoutineOf is the routine whose run's thread this is (conversation, root), when userID made the routine for this
+// agent: a follow-up set there keeps it, and its runs use the routine's browser access (agent/browser_routines.go).
+func runRoutineOf(ctx context.Context, q db.Querier, workspaceID, userID, agentID id.ID, conversation string,
+	root *string) (*string, error) {
+	if root == nil {
+		return nil, nil
+	}
+	var routine string
+	err := q.QueryRowContext(ctx, "SELECT r.id FROM agent_routine_runs rr JOIN agent_routines r ON r.id = rr.routine_id "+
+		"WHERE rr.conversation_id = $1 AND rr.message_id = $2 AND r.workspace_id = $3 AND r.creator_id = $4 "+
+		"AND r.agent_user_id = $5 LIMIT 1", conversation, *root, workspaceID, userID, agentID).Scan(&routine)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &routine, err
+}
+
 // CreateFollowup is the agent's set_followup in a run of userID in conversation (root: the thread; nil: a DM's
 // main list). custom is the session's custom agent (nil: the default agent). No approval: it only wakes the agent.
 func (s *Store) CreateFollowup(ctx context.Context, workspaceID, userID id.ID, custom *id.ID, conversation string,
@@ -249,6 +266,10 @@ func (s *Store) CreateFollowup(ctx context.Context, workspaceID, userID id.ID, c
 	if err != nil {
 		return nil, ErrNotFound
 	}
+	routineID, err := runRoutineOf(ctx, pool, workspaceID, userID, agentID, conversation, root)
+	if err != nil {
+		return nil, err
+	}
 	if input.InDM {
 		if conversationID, err = s.agentDM(ctx, workspaceID, userID, agentID); err != nil {
 			return nil, err
@@ -272,8 +293,9 @@ func (s *Store) CreateFollowup(ctx context.Context, workspaceID, userID id.ID, c
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_followups (id, workspace_id, agent_user_id, user_id, "+
 		"conversation_id, root_message_id, thread_key, title, note, schedule, time_zone, status, next_run_at, created_at, "+
-		"updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13, $13)", followupID,
-		workspaceID, agentID, userID, conversationID, root, threadKey, title, note, schedule, zone, next, now); err != nil {
+		"updated_at, routine_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13, $13, $14)",
+		followupID, workspaceID, agentID, userID, conversationID, root, threadKey, title, note, schedule, zone, next, now,
+		routineID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

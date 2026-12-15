@@ -498,6 +498,24 @@ dropped `agent_preferences`.
   `signature_header`, topics; the agent never passes a secret; the answer has the URL and a made secret once) and
   `update_routine_trigger` (name, topics, enabled, rotate with `new_secret`, or delete). Production: the hooks gateway
   passes only `POST /api/v1/hooks/routines/<UUIDv7>/<43 base64url characters>` and the Shopify and signature headers.
+- **Mail triggers** (`scheduled/mail_triggers.go`, migration `20261215162600_routine_mail_triggers`, rollback
+  `scripts/rollback/20261215162600_routine_mail_triggers.{sqlite,postgres}.sql`). `verify: "orbit-mail"` with
+  `mailbox_id` (the apps' **New mail in a mailbox**; the agent's `create_routine_trigger` with `mailbox` = an address
+  or id) has no URL, token or topics: each new incoming mail in that Orbit Mail mailbox starts one run. Only a reader
+  of the mailbox (a `mailbox_members` row) adds one, and each mail runs only while the routine's creator still reads
+  it (else the event is `skipped`). The routines loop finds the mail itself every round (no hook in the mail
+  pipeline): incoming `mail_thread_messages` of the mailbox stored after the trigger was made and in the last 6 hours,
+  up to 20 per trigger and round, one event per message (the message id is the event's `delivery_id`, so a mail runs
+  once). Mail in spam or trash, or that came while the trigger was off, is kept as an `ignored` event; sent mail never
+  counts. The payload (JSON, `source: "orbit_mail"`): the mailbox (id, name, address), `thread_id`, `message_id`,
+  from, to, cc, subject, sent and received times, the text (cut at 8,000 characters) and the attachments (id, name,
+  type, size); the run reads the whole thread or an attachment's text with `mail_read` (mail tools work only in a DM of
+  the driver and the agent, so such a routine posts in that DM). The event has no topic, so the trigger's event list
+  (seen by owners and admins too) never shows a subject or sender. Deleting the mailbox deletes its mail triggers.
+- **Follow-ups of a routine's run** (same migration, `agent_followups.routine_id`). A follow-up that the agent sets in
+  the thread of one of the routine's runs (driven by its creator) keeps the routine: its runs use the routine's
+  browser access as the routine's own runs do (`agent/browser_routines.go`), for example a daily receipt check on a
+  site the creator granted. A follow-up set anywhere else has none.
 - **Pauses.** Before each run Orbit checks the creator: still an active member, not a guest, still in the target
   conversation, the channel not archived or deleted, the agent still in the workspace. If not, the routine pauses with
   that reason (no retry loop). Without a ChatGPT connection the run is skipped (`last_error`) and the next one waits.

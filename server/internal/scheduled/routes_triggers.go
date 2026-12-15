@@ -184,10 +184,11 @@ func (h *Routes) triggerCall(c *httpx.Ctx, workspaceID, userID id.ID, tool strin
 			Verify          string   `json:"verify"`
 			SignatureHeader *string  `json:"signature_header"`
 			Integration     *string  `json:"integration"`
+			Mailbox         *string  `json:"mailbox"`
 			Topics          []string `json:"topics"`
 		}
 		if !args(raw, &input, "routine_id", "name", "verify") {
-			return true, refused(c, "Give routine_id, name, verify, and signature_header, integration or topics.")
+			return true, refused(c, "Give routine_id, name, verify, and signature_header, integration, mailbox or topics.")
 		}
 		// The agent never handles a pasted secret: a Shopify trigger uses the integration's, a hmac-sha256 one gets a
 		// new one from Orbit.
@@ -210,6 +211,13 @@ func (h *Routes) triggerCall(c *httpx.Ctx, workspaceID, userID id.ID, tool strin
 				return true, refused(c, "Not found.")
 			}
 			trigger.IntegrationID = &integrationID
+		}
+		if input.Mailbox != nil {
+			mailboxID, err := mailboxByAddress(ctx, h.store.db.Pool(), workspaceID, *input.Mailbox)
+			if err != nil {
+				return true, refusal(c, err)
+			}
+			trigger.MailboxID = &mailboxID
 		}
 		action, err := h.store.PreviewTrigger(ctx, workspaceID, userID, input.RoutineID, trigger)
 		if err != nil {

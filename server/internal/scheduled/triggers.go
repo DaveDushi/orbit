@@ -8,7 +8,8 @@ package scheduled
 // headers) or token-only. A checked delivery is stored (its payload up to MaxPayloadBytes, for 30 days), deduplicated
 // by the provider's delivery id, limited per trigger, and answered at once; the runner then starts the run
 // (startEvent). Management: the routine's creator makes, changes and rotates triggers; those who may stop the
-// routine (its creator, owners and admins) see, turn off and delete them.
+// routine (its creator, owners and admins) see, turn off and delete them. A mail trigger (verify orbit-mail,
+// mail_triggers.go) has no URL: each new mail in one Orbit Mail mailbox that the routine's creator reads starts a run.
 
 import (
 	"context"
@@ -70,6 +71,8 @@ type TriggerRecord struct {
 	SignatureHeader *string        `json:"signature_header"`
 	IntegrationID   *string        `json:"integration_id"`
 	IntegrationName *string        `json:"integration_name"`
+	MailboxID       *string        `json:"mailbox_id"`
+	MailboxName     *string        `json:"mailbox_name"`
 	HasSecret       bool           `json:"has_secret"`
 	Topics          []string       `json:"topics"`
 	Enabled         bool           `json:"enabled"`
@@ -93,13 +96,15 @@ type TriggerEvent struct {
 }
 
 // NewTrigger is a new trigger. Secret: a hmac-sha256 or shopify secret to paste (the provider's); without one a
-// hmac-sha256 trigger gets a new secret from Orbit, and a shopify trigger needs IntegrationID.
+// hmac-sha256 trigger gets a new secret from Orbit, and a shopify trigger needs IntegrationID. An orbit-mail trigger
+// needs MailboxID (a mailbox the routine's creator reads).
 type NewTrigger struct {
 	Name            string   `json:"name"`
 	Verify          string   `json:"verify"`
 	SignatureHeader *string  `json:"signature_header"`
 	Secret          *string  `json:"secret"`
 	IntegrationID   *id.ID   `json:"integration_id"`
+	MailboxID       *id.ID   `json:"mailbox_id"`
 	Topics          []string `json:"topics" default:""`
 }
 
@@ -117,7 +122,8 @@ type TriggerRotation struct {
 	Secret    *string `json:"secret"`
 }
 
-// TriggerSecrets is a trigger with its URL and, when Orbit made one, its secret: shown once.
+// TriggerSecrets is a trigger with its URL and, when Orbit made one, its secret: shown once. A mail trigger has no
+// URL ("").
 type TriggerSecrets struct {
 	Trigger *TriggerRecord `json:"trigger"`
 	URL     string         `json:"url"`
@@ -202,19 +208,21 @@ func signatureHeader(name *string) (*string, error) {
 
 const triggerSelect = "SELECT t.id, t.routine_id, t.name, t.verify, t.signature_header, t.integration_id, i.name, " +
 	"CASE WHEN t.sealed_secret IS NOT NULL THEN 1 ELSE 0 END, t.topics, t.enabled, t.created_at, t.updated_at, " +
-	"t.last_event_at FROM agent_routine_triggers t LEFT JOIN agent_integrations i ON i.id = t.integration_id"
+	"t.last_event_at, t.mailbox_id, mb.name FROM agent_routine_triggers t LEFT JOIN agent_integrations i " +
+	"ON i.id = t.integration_id LEFT JOIN mailboxes mb ON mb.id = t.mailbox_id"
 
 func scanTrigger(row interface{ Scan(...any) error }) (*TriggerRecord, error) {
 	var t TriggerRecord
-	var header, integration, integrationName sql.NullString
+	var header, integration, integrationName, mailbox, mailboxName sql.NullString
 	var hasSecret, enabled db.Flag
 	var topics string
 	var last sql.NullInt64
 	if err := row.Scan(&t.ID, &t.RoutineID, &t.Name, &t.Verify, &header, &integration, &integrationName, &hasSecret,
-		&topics, &enabled, &t.CreatedAt, &t.UpdatedAt, &last); err != nil {
+		&topics, &enabled, &t.CreatedAt, &t.UpdatedAt, &last, &mailbox, &mailboxName); err != nil {
 		return nil, err
 	}
 	t.SignatureHeader, t.IntegrationID, t.IntegrationName = ns(header), ns(integration), ns(integrationName)
+	t.MailboxID, t.MailboxName = ns(mailbox), ns(mailboxName)
 	t.HasSecret, t.Enabled, t.LastEventAt = bool(hasSecret), bool(enabled), ni(last)
 	if json.Unmarshal([]byte(topics), &t.Topics) != nil || t.Topics == nil {
 		t.Topics = []string{}
@@ -357,10 +365,13 @@ type checkedTrigger struct {
 	secret       *string
 	made         bool // Orbit made the secret: it is shown once
 	integration  *id.ID
+	mailbox      *id.ID
+	mailboxName  string
 	topics       string
 }
 
-func (s *Store) checkTrigger(ctx context.Context, q db.Querier, workspaceID id.ID, input NewTrigger) (*checkedTrigger, error) {
+func (s *Store) checkTrigger(ctx context.Context, q db.Querier, workspaceID, userID id.ID, input NewTrigger) (
+	*checkedTrigger, error) {
 	name, err := cleanText(oneLine(input.Name), 80, "Give the trigger a name.", "The name can have at most 80 characters.")
 	if err != nil {
 		return nil, err
@@ -370,6 +381,9 @@ func (s *Store) checkTrigger(ctx context.Context, q db.Querier, workspaceID id.I
 		return nil, err
 	}
 	checked := &checkedTrigger{name: name, verify: input.Verify, topics: jsonText(topics)}
+	if input.MailboxID != nil && input.Verify != "orbit-mail" {
+		return nil, invalid("Only a mail trigger (orbit-mail) has a mailbox.")
+	}
 	switch input.Verify {
 	case "shopify":
 		switch {
@@ -413,8 +427,23 @@ func (s *Store) checkTrigger(ctx context.Context, q db.Querier, workspaceID id.I
 		if input.IntegrationID != nil || input.Secret != nil {
 			return nil, invalid("A token-only trigger has no secret: the URL is its only key.")
 		}
+	case "orbit-mail":
+		if input.IntegrationID != nil || input.Secret != nil || input.SignatureHeader != nil {
+			return nil, invalid("A mail trigger has no URL, secret or integration: give its mailbox only.")
+		}
+		if len(topics) > 0 {
+			return nil, invalid("A mail trigger runs on every new mail of its mailbox: it has no topics.")
+		}
+		if input.MailboxID == nil {
+			return nil, invalid("A mail trigger needs the mailbox whose new mail starts the routine.")
+		}
+		mailboxName, err := readMailbox(ctx, q, workspaceID, userID, *input.MailboxID)
+		if err != nil {
+			return nil, err
+		}
+		checked.mailbox, checked.mailboxName = input.MailboxID, mailboxName
 	default:
-		return nil, invalid("The verification must be shopify, hmac-sha256 or token-only.")
+		return nil, invalid("The verification must be shopify, hmac-sha256, token-only or orbit-mail.")
 	}
 	if checked.secret != nil && s.appKey == nil {
 		return nil, invalid("The server has no ORBIT_APP_KEY to keep the secret.")
@@ -449,9 +478,14 @@ func (s *Store) PreviewTrigger(ctx context.Context, workspaceID, userID, routine
 	if !routine.CanEdit {
 		return "", forbidden("Only the person who made this routine can add triggers: its runs run as them.")
 	}
-	checked, err := s.checkTrigger(ctx, pool, workspaceID, input)
+	checked, err := s.checkTrigger(ctx, pool, workspaceID, userID, input)
 	if err != nil {
 		return "", err
+	}
+	if checked.verify == "orbit-mail" {
+		return fmt.Sprintf("Add the mail trigger “%s” to the routine “%s”: each new mail in the mailbox “%s” starts a "+
+			"run of it (as you, posted where it posts), with the mail as data.", checked.name, routine.Name,
+			checked.mailboxName), nil
 	}
 	filter := "every event"
 	if checked.topics != "[]" {
@@ -478,11 +512,16 @@ func verifyText(checked *checkedTrigger) string {
 // CreateTrigger adds a trigger to the caller's own routine; its URL (and a secret Orbit made) are in the answer only.
 func (s *Store) CreateTrigger(ctx context.Context, workspaceID, userID, routineID id.ID, input NewTrigger, now int64) (
 	*TriggerSecrets, error) {
-	checked, err := s.checkTrigger(ctx, s.db.Pool(), workspaceID, input)
+	checked, err := s.checkTrigger(ctx, s.db.Pool(), workspaceID, userID, input)
 	if err != nil {
 		return nil, err
 	}
 	triggerID, token := id.New(), newToken()
+	var hash *string
+	if checked.mailbox == nil {
+		value := tokenHash(token)
+		hash = &value
+	}
 	sealed, err := s.seal(triggerID.String(), checked.secret)
 	if err != nil {
 		return nil, err
@@ -512,9 +551,10 @@ func (s *Store) CreateTrigger(ctx context.Context, workspaceID, userID, routineI
 		return nil, limit(fmt.Sprintf("A routine can have at most %d triggers.", MaxTriggersPerRoutine))
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_routine_triggers (id, workspace_id, routine_id, name, token_hash, "+
-		"verify, signature_header, sealed_secret, integration_id, topics, enabled, created_by, created_at, updated_at) "+
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $12)", triggerID, workspaceID, routineID, checked.name,
-		tokenHash(token), checked.verify, checked.header, sealed, checked.integration, checked.topics, userID, now); err != nil {
+		"verify, signature_header, sealed_secret, integration_id, topics, enabled, created_by, created_at, updated_at, "+
+		"mailbox_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $12, $13)", triggerID, workspaceID,
+		routineID, checked.name, hash, checked.verify, checked.header, sealed, checked.integration, checked.topics, userID,
+		now, checked.mailbox); err != nil {
 		return nil, err
 	}
 	if err := recordTrigger(ctx, tx, workspaceID, userID, triggerID, "routine_trigger.created", map[string]any{
@@ -529,7 +569,10 @@ func (s *Store) CreateTrigger(ctx context.Context, workspaceID, userID, routineI
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	out := &TriggerSecrets{Trigger: trigger, URL: s.triggerURL(triggerID.String(), token)}
+	out := &TriggerSecrets{Trigger: trigger}
+	if hash != nil {
+		out.URL = s.triggerURL(triggerID.String(), token)
+	}
 	if checked.made {
 		out.Secret = checked.secret
 	}
@@ -568,6 +611,9 @@ func (s *Store) UpdateTrigger(ctx context.Context, workspaceID, userID, triggerI
 		list, err := cleanTopics(*change.Topics)
 		if err != nil {
 			return nil, err
+		}
+		if len(list) > 0 && current.Verify == "orbit-mail" {
+			return nil, invalid("A mail trigger runs on every new mail of its mailbox: it has no topics.")
 		}
 		topics = jsonText(list)
 	}
@@ -612,6 +658,9 @@ func (s *Store) RotateTrigger(ctx context.Context, workspaceID, userID, triggerI
 	}
 	if !current.CanEdit {
 		return nil, forbidden("Only the person who made this routine can rotate its triggers.")
+	}
+	if current.Verify == "orbit-mail" {
+		return nil, invalid("A mail trigger has no URL to rotate.")
 	}
 	var secret *string
 	made := false
@@ -714,10 +763,10 @@ type Received struct {
 
 // deliveryTrigger is what a delivery needs of its trigger.
 type deliveryTrigger struct {
-	id, workspace, routine, verify, topics, hash string
-	header, integration                          sql.NullString
-	sealed                                       []byte
-	enabled                                      bool
+	id, workspace, routine, verify, topics string
+	hash, header, integration              sql.NullString
+	sealed                                 []byte
+	enabled                                bool
 }
 
 func (s *Store) secretOf(ctx context.Context, t *deliveryTrigger) ([]byte, error) {
@@ -837,7 +886,8 @@ func (s *Store) Receive(ctx context.Context, delivery Delivery, now int64) (Rece
 		return Received{}, err
 	}
 	t.enabled = bool(enabled)
-	if subtle.ConstantTimeCompare([]byte(tokenHash(delivery.Token)), []byte(t.hash)) != 1 {
+	// A mail trigger (no token) has no URL.
+	if !t.hash.Valid || subtle.ConstantTimeCompare([]byte(tokenHash(delivery.Token)), []byte(t.hash.String)) != 1 {
 		return notFound, nil
 	}
 	refused := Received{Status: http.StatusUnauthorized, Outcome: "bad_signature"}
