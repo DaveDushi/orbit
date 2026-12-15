@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 15, 2026 fast deploy: d65fbde, Merge branch 'agent-thread-follow': agents follow chat threads (1 migration(s): 20261215134611_agent_thread_follows)
+
+`deploy/fast-deploy.sh`, deploy id `20261215T140830Z-2678922`, log `/root/ops/deploy/runs/20261215T140830Z-d65fbde/deploy.log`. `main` be3f995 → d65fbde (28 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 4 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:d65fbde` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 88 ms (expected 1), schema now 20261215134611|193
+Switch: snapshot `01a27a0c-d237-748d-8f38-9375d111f4a1` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-d65fbde.sqlite`; schema 20261215123748|192 → 20261215134611|193; sidecar code swapped (old: `/opt/orbit-agent.before-d65fbde`); down **27s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215134611|193, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 141s; 3 image+smoke+sidecar dir 277s; 2+3 wall time (parallel) 277s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 30s; 7 smoke 6s; total 315s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback be3f995
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261215134611_agent_thread_follows.sqlite.sql newest first; install the be3f995 binary and its proxy copy; /opt/orbit-agent.before-d65fbde back; start; vm-health.conf.before-d65fbde back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-be3f995 /usr/local/bin/orbit
+# Only for a data problem (work after 14:13 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-d65fbde.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 fast deploy: be3f995, Merge branch 'mail-images-look': golden empty document (1 migration(s): 20261215123748_mail_ask_before_images)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T131543Z-2651751`, log `/root/ops/deploy/runs/20261215T131543Z-be3f995/deploy.log`. `main` b352584 → be3f995 (37 files; areas: docs migrations migrations-postgres mobile ops packages server web).
