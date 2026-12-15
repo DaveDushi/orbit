@@ -21,10 +21,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		contentOrigin := ""
-		if m.Config.Mail.ContentOrigin != nil {
-			contentOrigin = strings.TrimRight(*m.Config.Mail.ContentOrigin, "/")
-		}
+		contentOrigin := m.Config.MailContentOrigin()
 		mailroutes.Register(m.Router, &mailroutes.State{
 			Auth:     m.Auth,
 			Mail:     t.Mail,

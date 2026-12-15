@@ -11,13 +11,16 @@ import MailHtml from './MailHtml.dom'
 
 /**
  * A message's HTML body: the view document fetched natively, framed by the DOM component at the height its frame
- * reports, so the thread scrolls natively and the web view never does. A link opens in the system browser.
+ * reports, so the thread scrolls natively and the web view never does. A link opens in the system browser. A plain
+ * mail follows the app theme; a mail with its own design sits on a band of its own page colour across the whole
+ * screen width (as the web), never inverted in the dark theme.
  */
 export const MailHtmlView = memo(function MailHtmlView({ messageId, loadImages, onBlockedImages }: { messageId: string; loadImages: boolean; onBlockedImages: (count: number) => void }) {
   const { session } = useOrbit()
   const { scheme, colors } = useTheme()
   const view = useViewDocument(messageId, loadImages)
   const [height, setHeight] = useState(FRAME_MIN_HEIGHT)
+  const [band, setBand] = useState<string | null>(null)
   const latest = useRef(onBlockedImages)
   useEffect(() => {
     latest.current = onBlockedImages
@@ -32,8 +35,9 @@ export const MailHtmlView = memo(function MailHtmlView({ messageId, loadImages, 
   const document = useMemo(() => (view.data ? frameDocument(view.data.html, view.data.policy, session.server) : null), [view.data, session.server])
   const actions = useMemo(
     () => ({
-      onSize: whileMounted(mounted, async (size: { height: number; blocked: number | null }) => {
+      onSize: whileMounted(mounted, async (size: { height: number; plain: boolean; blocked: number | null; surface: string | null }) => {
         setHeight(size.height)
+        setBand(size.plain ? null : (size.surface ?? cssColors.white))
         if (size.blocked !== null) latest.current(size.blocked)
       }),
       // the frame filters nothing: the app checks the address before it hands it to the system
@@ -61,8 +65,11 @@ export const MailHtmlView = memo(function MailHtmlView({ messageId, loadImages, 
     )
   }
   return (
-    <View className="overflow-hidden rounded-md" style={{ height }}>
-      <MailHtml dom={dom} document={document} theme={scheme} background={colors.background} paper={cssColors.white} {...actions} />
+    // the ScrollView's px-4: a band reaches the screen's edges
+    <View className={band ? '-mx-4 px-4 py-4' : undefined} style={band ? { backgroundColor: band } : undefined}>
+      <View className="overflow-hidden" style={{ height }}>
+        <MailHtml dom={dom} document={document} theme={scheme} background={colors.background} paper={cssColors.white} {...actions} />
+      </View>
     </View>
   )
 })

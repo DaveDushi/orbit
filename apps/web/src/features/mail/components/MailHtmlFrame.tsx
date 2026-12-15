@@ -9,9 +9,10 @@ import { useTheme } from '@/lib/themeContext'
 /**
  * A message's HTML in a sandboxed frame (spec §6.5). Without `allow-same-origin` the frame has an opaque origin: it
  * cannot read Orbit's cookies, storage or this page. Its one script posts the content height and whether the mail is
- * plain; only a finite number from this frame's own window sets the height (80–20,000 px). A plain mail (no text or
- * background colours of its own, or a dark design) sits on the app background and gets the app theme by
- * `postMessage`; any other mail keeps a white page.
+ * plain; only a finite number from this frame's own window sets the height (80–20,000 px). A plain mail (no
+ * background colours of its own, or a dark design) sits on the app background, in line with the sender's name, and
+ * gets the app theme by `postMessage`. A mail with its own design keeps its page: it sits on a band of the mail's
+ * own page colour across the whole reading pane (as in Gmail or Apple Mail), never inverted in the dark theme.
  */
 /** The longest wait for a frame to say it is ready. */
 const FRAME_SHOW_MS = 1000
@@ -32,6 +33,7 @@ export function MailHtmlFrame({
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(FRAME_MIN_HEIGHT)
   const [plain, setPlain] = useState(false)
+  const [surface, setSurface] = useState<string | null>(null)
   /**
    * The frame may show: mail with its own colours at once, a plain one once it shows the app theme. Until then it is
    * hidden under the skeleton, so its first paint (a white page) never shows. After FRAME_SHOW_MS it shows anyway.
@@ -59,6 +61,7 @@ export function MailHtmlFrame({
       if (message === null) return
       setHeight(message.height)
       setPlain(message.plain)
+      setSurface(message.surface)
       if (!message.plain || message.theme === themeRef.current) setReady(true)
       if (message.blocked !== null) reportBlocked.current?.(message.blocked)
     }
@@ -89,25 +92,32 @@ export function MailHtmlFrame({
     )
   }
   if (!view.data) return <Skeleton className="h-20 w-full" />
+  // the band reaches the pane's edges by a box shadow, clipped above and below
+  const band = !plain && ready ? (surface ?? '#ffffff') : null
   return (
-    <div className="relative">
+    <div
+      data-slot="mail-body"
+      className={cn('relative', plain ? 'min-[900px]:pl-[42px]' : 'py-5')}
+      style={band ? { backgroundColor: band, boxShadow: `0 0 0 100vmax ${band}`, clipPath: 'inset(0 -100vmax)' } : undefined}
+    >
       {ready ? null : <Skeleton aria-hidden className="absolute inset-x-0 top-0 h-20" />}
       <iframe
-      ref={frame}
-      data-slot="mail-frame"
-      src={view.data.url}
-      title={title}
-      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-      referrerPolicy="no-referrer"
-      onLoad={postTheme}
-      // mail with its own colours is written for a white page, also in the dark theme. A plain frame takes the theme's
-      // colour scheme: when the frame and its page differ, the browser paints an opaque (white) backdrop behind it.
-      className={cn(
-        'block w-full rounded-md border-0',
-        plain ? cn('bg-transparent', theme === 'dark' ? '[color-scheme:dark]' : '[color-scheme:light]') : 'bg-white [color-scheme:light]',
-        !ready && 'invisible',
-      )}
-      style={{ height }}
+        ref={frame}
+        data-slot="mail-frame"
+        src={view.data.url}
+        title={title}
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        referrerPolicy="no-referrer"
+        scrolling="no"
+        onLoad={postTheme}
+        // mail with its own design is written for its own page, also in the dark theme. A plain frame takes the theme's
+        // colour scheme: when the frame and its page differ, the browser paints an opaque (white) backdrop behind it.
+        className={cn(
+          'block w-full border-0',
+          plain ? cn('bg-transparent', theme === 'dark' ? '[color-scheme:dark]' : '[color-scheme:light]') : '[color-scheme:light]',
+          !ready && 'invisible',
+        )}
+        style={{ height, backgroundColor: band ?? undefined }}
       />
     </div>
   )

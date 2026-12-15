@@ -32,6 +32,9 @@ type Builder struct {
 	AttributeFilter       AttributeFilter
 	// LinkRel is added as `rel` to every `a`; empty adds nothing.
 	LinkRel string
+	// DropElement (Orbit, nil: none) removes an element and its content before any other check; attr reads one of
+	// its attributes as written ("" when it is not there).
+	DropElement func(element string, attr func(name string) string) bool
 }
 
 // Set builds a set from its members.
@@ -170,6 +173,14 @@ func (b *Builder) Clean(src string) string {
 		item := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		node, parent := item.node, item.parent
+		if b.DropElement != nil && node.Type == html.ElementNode && b.DropElement(node.Data, func(name string) string {
+			if i := attrIndex(node.Attr, name); i >= 0 {
+				return node.Attr[i].Val
+			}
+			return ""
+		}) {
+			continue
+		}
 		pass := b.cleanChild(node)
 		b.adjustNodeAttributes(node, parent, ids)
 		if b.cleanNodeContent(node) || !checkExpectedNamespace(parent, node) {

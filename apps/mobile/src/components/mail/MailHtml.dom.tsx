@@ -14,9 +14,9 @@ export interface MailHtmlProps {
   theme: 'light' | 'dark'
   /** The pane colour behind a plain mail, which the frame paints itself. */
   background: string
-  /** The page of mail with its own colours: white, as the web. */
+  /** The page of mail with its own design when it does not say its own colour: white, as the web. */
   paper: string
-  onSize: (size: { height: number; plain: boolean; blocked: number | null }) => Promise<void>
+  onSize: (size: { height: number; plain: boolean; blocked: number | null; surface: string | null }) => Promise<void>
   onOpenLink: (url: string) => Promise<void>
   dom?: DOMProps
 }
@@ -27,6 +27,7 @@ const postFrameTheme = (element: HTMLIFrameElement | null, theme: 'light' | 'dar
 export default function MailHtml({ document: html, theme, background, paper, onSize, onOpenLink }: MailHtmlProps) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [plain, setPlain] = useState(false)
+  const [surface, setSurface] = useState<string | null>(null)
   // a plain mail shows once it has the app theme, so its first paint (white) never shows; any other mail at once
   const [ready, setReady] = useState(false)
   const latest = useRef({ theme, onSize, onOpenLink })
@@ -42,8 +43,9 @@ export default function MailHtml({ document: html, theme, background, paper, onS
         return
       }
       setPlain(posted.plain)
+      setSurface(posted.surface)
       if (!posted.plain || posted.theme === latest.current.theme) setReady(true)
-      void latest.current.onSize({ height: posted.height, plain: posted.plain, blocked: posted.blocked })
+      void latest.current.onSize({ height: posted.height, plain: posted.plain, blocked: posted.blocked, surface: posted.surface })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -62,7 +64,7 @@ export default function MailHtml({ document: html, theme, background, paper, onS
 
   return (
     // the web view's #root is a flex row: the root must grow (see .ai/lessons.md)
-    <div style={{ flex: 1, margin: 0, background: plain ? background : paper }}>
+    <div style={{ flex: 1, margin: 0, background: plain ? background : (surface ?? paper) }}>
       <iframe
         ref={frame}
         title="Message"
@@ -76,7 +78,7 @@ export default function MailHtml({ document: html, theme, background, paper, onS
           minHeight: FRAME_MIN_HEIGHT,
           height: '100vh',
           border: 0,
-          background: plain ? 'transparent' : paper,
+          background: plain ? 'transparent' : (surface ?? paper),
           colorScheme: plain ? theme : 'light',
           visibility: ready ? 'visible' : 'hidden',
         }}

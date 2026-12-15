@@ -170,9 +170,11 @@ export function MessageItem({ threadId, message, expanded, avatarOf, onToggle, o
             {message.sender ? <span className="truncate">Sent by {message.sender}</span> : null}
           </div>
           {message.delivery && (details || deliveryProblem) ? <DeliveryStatus outboundId={message.delivery.outbound_id} recipients={message.delivery.recipients} /> : null}
-          <SafetyBanner message={message} />
+          <div className="min-[900px]:pl-[42px]">
+            <SafetyBanner message={message} />
+          </div>
           {offerImages ? (
-            <div data-print-hide="" className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[0.8125rem] text-muted-foreground">
+            <div data-print-hide="" className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[0.8125rem] text-muted-foreground min-[900px]:ml-[42px]">
               <Gallery className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">Remote images are hidden.</span>
               <Button variant="outline" size="sm" onClick={() => setImagesLoaded(true)}>
@@ -208,8 +210,10 @@ export function MessageItem({ threadId, message, expanded, avatarOf, onToggle, o
               <PlainBody text={message.body_text} />
             )}
           </div>
-          {files.length > 0 ? <Attachments attachments={files} /> : null}
-          <FileLinks threadId={threadId} messageId={message.id} links={message.file_links} />
+          <div className="min-[900px]:pl-[42px]">
+            {files.length > 0 ? <Attachments attachments={files} /> : null}
+            <FileLinks threadId={threadId} messageId={message.id} links={message.file_links} />
+          </div>
         </div>
       ) : null}
       {originalOpen ? <OriginalMessage messageId={message.id} onClose={() => setOriginalOpen(false)} /> : null}
@@ -222,7 +226,7 @@ function PlainBody({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   const { body, quote } = splitTextQuote(text)
   return (
-    <div className="flex flex-col items-start gap-2 text-sm leading-[1.6] break-words whitespace-pre-wrap text-foreground">
+    <div className="flex flex-col items-start gap-2 text-sm leading-[1.6] break-words whitespace-pre-wrap text-foreground min-[900px]:pl-[42px]">
       <div>{body}</div>
       {quote ? (
         <>

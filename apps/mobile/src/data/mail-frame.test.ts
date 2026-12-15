@@ -45,8 +45,10 @@ test('root-relative mail URLs get the server in front', () => {
 })
 
 test('frame posts: size, theme and blocked images, or a link to open', () => {
-  expect(frameEvent({ orbitMailHeight: 40.2, orbitMailPlain: true, orbitMailBlocked: 3, orbitMailTheme: 'dark' })).toEqual({ kind: 'size', height: 80, plain: true, blocked: 3, theme: 'dark' })
-  expect(frameEvent({ orbitMailHeight: 1e9, orbitMailPlain: 'yes', orbitMailBlocked: -1, orbitMailTheme: 'blue' })).toEqual({ kind: 'size', height: 20_000, plain: false, blocked: null, theme: null })
+  expect(frameEvent({ orbitMailHeight: 40.2, orbitMailPlain: true, orbitMailBlocked: 3, orbitMailTheme: 'dark' })).toEqual({ kind: 'size', height: 80, plain: true, blocked: 3, theme: 'dark', surface: null })
+  expect(frameEvent({ orbitMailHeight: 1e9, orbitMailPlain: 'yes', orbitMailBlocked: -1, orbitMailTheme: 'blue' })).toEqual({ kind: 'size', height: 20_000, plain: false, blocked: null, theme: null, surface: null })
+  expect(frameEvent({ orbitMailHeight: 300, orbitMailSurface: 'rgb(244, 244, 244)' })).toMatchObject({ surface: 'rgb(244, 244, 244)' })
+  for (const surface of ['red;x', 'url(x)', 'rgb(1,2,3) 0 0 0 9px', 4]) expect(frameEvent({ orbitMailHeight: 300, orbitMailSurface: surface })).toMatchObject({ surface: null })
   expect(frameEvent({ orbitMailOpen: 'https://example.com' })).toEqual({ kind: 'open', url: 'https://example.com' })
   expect(frameEvent({ orbitMailHeight: Number.NaN })).toBe(null)
   expect(frameEvent('hello')).toBe(null)

@@ -222,7 +222,7 @@ type MailMessageView struct {
 	FromExternal bool `json:"from_external"`
 	// Came from outside the workspace into a thread that started inside it.
 	External bool `json:"external"`
-	// Remote images load at once: the caller chose it for this sender and DMARC passed.
+	// Remote images load at once (imagesAtOnce): normal mail, or the caller chose it for this sender and DMARC passed.
 	LoadImagesDefault bool `json:"load_images_default"`
 	// The display name of the member whose name the sender uses with an address that is not theirs.
 	LookalikeMember *string `json:"lookalike_member"`
@@ -729,6 +729,17 @@ func nullString(value sql.NullString) *string {
 	return &value.String
 }
 
+// imagesAtOnce is whether a message's remote images load at once. They always load through the image proxy (the
+// sender sees Orbit's address, gets no cookie and no Referer), so normal mail shows them as Gmail does. The reader is
+// asked first in Spam, when DMARC failed, for a sender that imitates a member, or on every mail when they turned on
+// "Ask before showing images". "Always for this sender" loads them while DMARC passes.
+func imagesAtOnce(folder MailFolder, dmarc MailAuthResult, lookalike, askAlways, senderAlways bool) bool {
+	if senderAlways && dmarc == MailAuthResultPass {
+		return true
+	}
+	return !askAlways && folder != MailFolderSpam && dmarc != MailAuthResultFail && !lookalike
+}
+
 // GetThread is get_thread: a thread with its messages, oldest first.
 func (s *Store) GetThread(ctx context.Context, workspaceID, userID, threadID id.ID) (MailThreadDetail, error) {
 	tx, err := s.database.Transaction(ctx)
@@ -925,6 +936,12 @@ func (s *Store) GetThread(ctx context.Context, workspaceID, userID, threadID id.
 	if err := trustedRows.Close(); err != nil {
 		return MailThreadDetail{}, err
 	}
+	var ask db.Flag
+	err = tx.QueryRowContext(ctx, "SELECT ask_before_images FROM mail_member_settings WHERE membership_id = $1",
+		r.membershipID.String()).Scan(&ask)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return MailThreadDetail{}, err
+	}
 	messages := make([]MailMessageView, 0, len(messageRows))
 	for _, row := range messageRows {
 		auth := mailAuthSummaryOf(row.auth)
@@ -941,23 +958,24 @@ func (s *Store) GetThread(ctx context.Context, workspaceID, userID, threadID id.
 			}
 		}
 		message := MailMessageView{
-			FromExternal:      !(row.fromAddr.Valid && isInside(row.fromAddr.String, domains)),
-			LoadImagesDefault: auth.Dmarc == MailAuthResultPass && row.fromAddr.Valid && loadImages[row.fromAddr.String],
-			ReplyTo:           people(row.replyTo),
-			To:                people(row.to),
-			Cc:                people(row.cc),
-			Subject:           row.subject,
-			SentAt:            millisPtr(row.sentAt),
-			ReceivedAt:        timestamp.Millis(row.receivedAt),
-			BodyText:          row.bodyText,
-			HasHTML:           row.htmlPart.Valid,
-			Attachments:       attachments[row.id],
-			Auth:              auth,
-			External:          bool(row.external),
-			LookalikeMember:   lookalikeMember,
-			LookalikeSelf:     lookalikeSelf,
-			Warning:           nullString(row.warning),
-			FileLinks:         fileLinks[row.id],
+			FromExternal: !(row.fromAddr.Valid && isInside(row.fromAddr.String, domains)),
+			LoadImagesDefault: imagesAtOnce(thread.Folder, auth.Dmarc, lookalikeMember != nil, bool(ask),
+				row.fromAddr.Valid && loadImages[row.fromAddr.String]),
+			ReplyTo:         people(row.replyTo),
+			To:              people(row.to),
+			Cc:              people(row.cc),
+			Subject:         row.subject,
+			SentAt:          millisPtr(row.sentAt),
+			ReceivedAt:      timestamp.Millis(row.receivedAt),
+			BodyText:        row.bodyText,
+			HasHTML:         row.htmlPart.Valid,
+			Attachments:     attachments[row.id],
+			Auth:            auth,
+			External:        bool(row.external),
+			LookalikeMember: lookalikeMember,
+			LookalikeSelf:   lookalikeSelf,
+			Warning:         nullString(row.warning),
+			FileLinks:       fileLinks[row.id],
 		}
 		if row.sender.Valid && !(row.fromAddr.Valid && row.sender.String == row.fromAddr.String) {
 			message.Sender = &row.sender.String

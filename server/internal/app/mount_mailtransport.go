@@ -60,8 +60,8 @@ func buildMailTransport(m *Mount) (*mailTransport, error) {
 		return nil, errors.New("invalid configuration: ORBIT_APP_KEY is required")
 	}
 	linkOrigin := cfg.HTTP.PublicOrigin
-	if cfg.Mail.ContentOrigin != nil && *cfg.Mail.ContentOrigin != "" {
-		linkOrigin = *cfg.Mail.ContentOrigin
+	if origin := cfg.MailContentOrigin(); origin != "" {
+		linkOrigin = origin
 	}
 	store := mailstore.NewStore(m.DB, m.Uploads, [32]byte(*cfg.AppKey)).WithCloud(cfg.Billing != nil).
 		WithLinkOrigin(linkOrigin)

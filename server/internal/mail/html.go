@@ -73,11 +73,15 @@ func NewNonce() string {
 
 // RenderDocument sanitizes html and returns the full view document.
 func RenderDocument(html string, opts RenderOptions) Rendered {
-	blocked, coloured := 0, false
-	body := bodyBuilder(opts, &blocked, &coloured).Clean(html)
+	var colours bodyColours
+	blocked := 0
+	body := bodyBuilder(opts, &blocked, &colours).Clean(html)
 	css := styleSheets(html)
-	plain := supportsDark(html, css) || !(coloured || setsColours(css))
-	return Rendered{HTML: document(css, body, opts.Nonce, plain, blocked), BlockedRemoteImages: blocked}
+	dark := supportsDark(html, css)
+	plain := dark || !(colours.background || setsColours(css, backgroundProperties))
+	// ink: a plain mail with text colours of its own (a signature): the frame lightens its dark text in the dark theme
+	ink := plain && !dark && (colours.text || setsColours(css, textProperties))
+	return Rendered{HTML: document(css, body, opts.Nonce, plain, ink, blocked), BlockedRemoteImages: blocked}
 }
 
 // RenderTextDocument is the view document for a message without an HTML part: text escaped in a `<pre>`. A
@@ -97,7 +101,7 @@ func RenderTextDocument(text, nonce string) string {
 		pushEscaped(&body, text)
 	}
 	body.WriteString("</pre>")
-	return document(textCSS, body.String(), nonce, true, 0)
+	return document(textCSS, body.String(), nonce, true, false, 0)
 }
 
 // textQuoteStart is the byte offset where the trailing quote of a plain-text message starts, or false when the
@@ -190,14 +194,15 @@ func cssPieces(css string) []string {
 	return append(pieces, css[start:])
 }
 
-// setsColours: a document is plain (it follows the app theme) when the mail sets no text or background colour of
-// its own, or when it says that it supports a dark colour scheme. Any other mail keeps the white page it was
-// written for. Layout styles (margins, borders, fonts) do not count: Gmail and Apple Mail put them in almost every
-// reply.
+// setsColours: a document is plain (it follows the app theme) when the mail sets no background colour of its own,
+// or when it says that it supports a dark colour scheme. Any other mail keeps the page it was written for (its own
+// background). Text colours alone (a signature, a reply written in a coloured font) keep a mail plain: in the dark
+// theme the frame lightens its dark text instead. Layout styles (margins, borders, fonts) do not count: Gmail and
+// Apple Mail put them in almost every reply.
 //
-// css sets colours when one of its declarations sets colourProperties to a real colour. The check splits at `{`,
+// css sets colours when one of its declarations sets one of properties to a real colour. The check splits at `{`,
 // `}` and `;`, so a selector or an `@media` prelude is a piece of its own and never matches a property.
-func setsColours(css string) bool {
+func setsColours(css string, properties []string) bool {
 	for _, declaration := range cssPieces(css) {
 		property, value, ok := strings.Cut(declaration, ":")
 		if !ok {
@@ -208,7 +213,7 @@ func setsColours(css string) bool {
 			value = strings.TrimSuffix(value, "!important")
 		}
 		value = strings.TrimSpace(value)
-		if slices.Contains(colourProperties, asciiLower(strings.TrimSpace(property))) &&
+		if slices.Contains(properties, asciiLower(strings.TrimSpace(property))) &&
 			!slices.Contains(noColourValues, asciiLower(value)) {
 			return true
 		}
@@ -245,10 +250,13 @@ func supportsDark(html, css string) bool {
 	return false
 }
 
-// colourProperties are the CSS properties that set a text or background colour.
-var colourProperties = []string{"color", "background", "background-color", "background-image", "-webkit-text-fill-color"}
+// textProperties and backgroundProperties are the CSS properties that set a text or a background colour.
+var (
+	textProperties       = []string{"color", "-webkit-text-fill-color"}
+	backgroundProperties = []string{"background", "background-color", "background-image"}
+)
 
-// noColourValues are the values of colourProperties that set no colour of their own.
+// noColourValues are the values of these properties that set no colour of their own.
 var noColourValues = []string{"", "transparent", "none", "inherit", "initial", "unset", "currentcolor"}
 
 // CspHeader returns the `Content-Security-Policy` of the view document. imgSources is a space-separated source list
@@ -265,7 +273,7 @@ func CspHeader(nonce, imgSources, frameAncestors string) string {
 
 // baseCSS is Orbit's base style sheet. It comes before the mail's own CSS and uses low-specificity selectors, so
 // the mail's CSS wins. It has no `"`, nor has frameScript.
-const baseCSS = "body{margin:0;padding:12px 16px;" +
+const baseCSS = "html{overflow-y:hidden}body{margin:0;padding:4px 0;" +
 	"font:14px/1.55 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1f2328;overflow-wrap:anywhere}" +
 	"img{max-width:100%;height:auto}" +
 	"blockquote{margin:8px 0;padding-left:12px;border-left:2px solid #d0d7de;color:#59636e}" +
@@ -283,7 +291,8 @@ const darkCSS = "html[data-theme=dark]{background-color:#0a0a0a;" +
 	"html[data-theme=dark] blockquote{border-left-color:#3f3f46;color:#a1a1aa}" +
 	"html[data-theme=dark] a{color:#8ab4f8}" +
 	"html[data-theme=dark] .orbit-fold{border-color:#3f3f46;background:#27272a;color:#a1a1aa}" +
-	"html[data-theme=dark] .orbit-fold:hover{background:#3f3f46}"
+	"html[data-theme=dark] .orbit-fold:hover{background:#3f3f46}" +
+	"html[data-theme=dark] .orbit-lit{color:#e4e4e7!important}html[data-theme=dark] .orbit-lit-muted{color:#a1a1aa!important}"
 
 // textCSS is the plain-text document's sheet: the same sans font as HTML mail, not monospace.
 const textCSS = "pre{margin:0;font:inherit}"
@@ -292,22 +301,29 @@ const textCSS = "pre{margin:0;font:inherit}"
 // "•••" button (the first `.orbit-quote-intro`, `.gmail_quote`, `blockquote.orbit-quote` or `.orbit-quote-text`,
 // else a trailing `blockquote` with its "… wrote:" line; never when nothing is visible before it), takes the app
 // theme (`{orbitMailTheme, orbitMailBackground}` from the parent only, `dark` or `light` and a colour), and posts
-// `{orbitMailHeight, orbitMailPlain, orbitMailBlocked, orbitMailTheme}` on every size change and after each theme
-// message: `orbitMailBlocked` is the server's count from `data-orbit-blocked`, and the theme is the one it shows,
-// so the app keeps a plain frame hidden until it is in the app theme (no white flash). The height is the
+// `{orbitMailHeight, orbitMailPlain, orbitMailBlocked, orbitMailTheme, orbitMailSurface}` on every size change and
+// after each theme message: `orbitMailBlocked` is the server's count from `data-orbit-blocked`, and the theme is the
+// one it shows, so the app keeps a plain frame hidden until it is in the app theme (no white flash).
+// `orbitMailSurface` is the page colour of a mail with its own design (the first background colour from the body
+// down its widest child, else white), so the app paints the reading pane around it in the same colour; null for a
+// plain mail. In the dark theme, a plain mail with `data-orbit-ink` (its own text colours) gets `orbit-lit` or
+// `orbit-lit-muted` on each element whose text is dark grey or near black: darkCSS makes that text light. The height is the
 // content's (`documentElement.scrollHeight` never drops below the frame's own height), so the frame shrinks again
 // when the quote folds. Its own `<script>` element (the body's last child) never counts as visible text.
-const frameScript = `(()=>{const d=document,e=d.documentElement,b=d.body,p=e.hasAttribute('data-orbit-plain'),m=n=>n.nodeType==3?/\S/.test(n.data):n.nodeType==1&&n.nodeName!='SCRIPT'&&(/\S/.test(n.textContent)||n.matches('img')||!!n.querySelector('img')),z=n=>{while(n&&!m(n))n=n.previousSibling;return n};let s=b.querySelector('.orbit-quote-intro,.gmail_quote,blockquote.orbit-quote,.orbit-quote-text'),c=b,k;if(!s){while((k=z(c.lastChild))&&k.nodeName=='DIV')c=k;if(k&&k.nodeName=='BLOCKQUOTE'){s=k;const q=z(k.previousSibling),x=q?q.textContent.trim():'';if(x.length<200&&x.endsWith(':'))s=q}}if(s){let h=[],v=0;for(let a=s,o=s;a!=b;a=a.parentNode,o=a.nextSibling){for(let r=a.previousSibling;r;r=r.previousSibling)v|=m(r);for(;o;o=o.nextSibling)h.push(o)}if(v){h=h.flatMap(n=>{if(n.nodeType==1)return[n];if(!m(n))return[];const w=d.createElement('span');n.before(w);w.append(n);return[w]});const t=d.createElement('button'),f=x=>{t.setAttribute('aria-expanded',x);t.setAttribute('aria-label',(x?'Hide':'Show')+' quoted text');for(const n of h)n.hidden=!x};t.type='button';t.className='orbit-fold';t.textContent='\u2022\u2022\u2022';f(false);t.addEventListener('click',()=>f(t.getAttribute('aria-expanded')!='true'));h[0].before(t)}}const P=()=>parent.postMessage({orbitMailHeight:Math.max(e.offsetHeight,b.scrollHeight),orbitMailPlain:p,orbitMailBlocked:+(e.dataset.orbitBlocked||0),orbitMailTheme:e.dataset.theme||null},'*');addEventListener('message',ev=>{const g=ev.source==parent&&ev.data,t=g&&g.orbitMailTheme,c=g&&g.orbitMailBackground;if(t=='dark'||t=='light')e.dataset.theme=t;if(typeof c=='string'&&/^(#[0-9a-f]{3,8}|(rgba?|oklch|oklab|hsla?|lab|lch|color)\([0-9a-z.,%/ -]{1,80}\))$/i.test(c))e.style.setProperty('--orbit-bg',c);if(g)P()});const o=new ResizeObserver(P);o.observe(e);o.observe(b)})()`
+const frameScript = `(()=>{const d=document,e=d.documentElement,b=d.body,p=e.hasAttribute('data-orbit-plain'),m=n=>n.nodeType==3?/\S/.test(n.data):n.nodeType==1&&n.nodeName!='SCRIPT'&&(/\S/.test(n.textContent)||n.matches('img')||!!n.querySelector('img')),z=n=>{while(n&&!m(n))n=n.previousSibling;return n};let s=b.querySelector('.orbit-quote-intro,.gmail_quote,blockquote.orbit-quote,.orbit-quote-text'),c=b,k;if(!s){while((k=z(c.lastChild))&&k.nodeName=='DIV')c=k;if(k&&k.nodeName=='BLOCKQUOTE'){s=k;const q=z(k.previousSibling),x=q?q.textContent.trim():'';if(x.length<200&&x.endsWith(':'))s=q}}if(s){let h=[],v=0;for(let a=s,o=s;a!=b;a=a.parentNode,o=a.nextSibling){for(let r=a.previousSibling;r;r=r.previousSibling)v|=m(r);for(;o;o=o.nextSibling)h.push(o)}if(v){h=h.flatMap(n=>{if(n.nodeType==1)return[n];if(!m(n))return[];const w=d.createElement('span');n.before(w);w.append(n);return[w]});const t=d.createElement('button'),f=x=>{t.setAttribute('aria-expanded',x);t.setAttribute('aria-label',(x?'Hide':'Show')+' quoted text');for(const n of h)n.hidden=!x};t.type='button';t.className='orbit-fold';t.textContent='\u2022\u2022\u2022';f(false);t.addEventListener('click',()=>f(t.getAttribute('aria-expanded')!='true'));h[0].before(t)}}const L=c=>{const v=(c.match(/[\d.]+/g)||[]).map(Number);return v.length<3||v[3]===0?null:{l:(.2126*v[0]+.7152*v[1]+.0722*v[2])/255,s:Math.max(v[0],v[1],v[2])-Math.min(v[0],v[1],v[2])}};let C,I=0;const S=()=>{let n=b;for(let i=0;n&&i<8;i++){const x=getComputedStyle(n).backgroundColor;if(L(x))return x;let w=null;for(const k of n.children)if(k.nodeName!='SCRIPT'&&k.offsetWidth>(w?w.offsetWidth:b.offsetWidth*.9-1))w=k;n=w}return'rgb(255, 255, 255)'},K=()=>{if(I||!e.hasAttribute('data-orbit-ink'))return;I=1;for(const n of b.querySelectorAll('*')){const x=L(getComputedStyle(n).color);if(x&&(x.l<.12||x.s<60&&x.l<.5))n.classList.add(x.l<.35?'orbit-lit':'orbit-lit-muted')}};const P=()=>{if(C===void 0){C=p?null:S();if(C)e.style.backgroundColor=C}parent.postMessage({orbitMailHeight:Math.max(e.offsetHeight,b.scrollHeight),orbitMailPlain:p,orbitMailBlocked:+(e.dataset.orbitBlocked||0),orbitMailTheme:e.dataset.theme||null,orbitMailSurface:C},'*')};addEventListener('message',ev=>{const g=ev.source==parent&&ev.data,t=g&&g.orbitMailTheme,c=g&&g.orbitMailBackground;if(t=='dark'||t=='light')e.dataset.theme=t;if(t=='dark'&&p)K();if(typeof c=='string'&&/^(#[0-9a-f]{3,8}|(rgba?|oklch|oklab|hsla?|lab|lch|color)\([0-9a-z.,%/ -]{1,80}\))$/i.test(c))e.style.setProperty('--orbit-bg',c);if(g)P()});const o=new ResizeObserver(P);o.observe(e);o.observe(b)})()`
 
 // document builds the full view document. The script goes at the end of the body, after the sanitized mail,
 // because it needs the mail's DOM to fold the quote. blocked (the remote images the view removed) goes into
 // `data-orbit-blocked` on the `<html>` element, for the script to post.
-func document(css, body, nonce string, plain bool, blocked int) string {
+func document(css, body, nonce string, plain, ink bool, blocked int) string {
 	var out strings.Builder
 	out.Grow(len(body) + len(css) + len(baseCSS) + len(darkCSS) + len(frameScript) + 192)
 	out.WriteString("<!DOCTYPE html><html")
 	if plain {
 		out.WriteString(" data-orbit-plain")
+	}
+	if ink {
+		out.WriteString(" data-orbit-ink")
 	}
 	if blocked > 0 {
 		out.WriteString(" data-orbit-blocked=\"" + strconv.Itoa(blocked) + "\"")
@@ -352,9 +368,12 @@ func cspSources(sources string) string {
 
 // ---------------------------------------------------------------- body
 
-// bodyBuilder is the sanitizer for the mail body. coloured becomes true when the body sets a colour: a `bgcolor`
-// or `color` attribute, or a `style` attribute that setsColours.
-func bodyBuilder(opts RenderOptions, blocked *int, coloured *bool) *sanitize.Builder {
+// bodyColours is which colours the mail body sets in its attributes.
+type bodyColours struct{ text, background bool }
+
+// bodyBuilder is the sanitizer for the mail body. colours notes a `color` or `bgcolor` attribute, and a `style`
+// attribute that sets a text or a background colour.
+func bodyBuilder(opts RenderOptions, blocked *int, colours *bodyColours) *sanitize.Builder {
 	builder := sanitize.Default().
 		RmTags("area", "map").
 		AddTags("font", "center")
@@ -372,16 +391,21 @@ func bodyBuilder(opts RenderOptions, blocked *int, coloured *bool) *sanitize.Bui
 		AddTagAttributes("p", "align").
 		SetTagAttributeValue("a", "target", "_blank")
 	builder.LinkRel = "noopener noreferrer"
+	builder.DropElement = func(element string, attr func(string) string) bool {
+		return element == "img" && isTrackingPixel(attr("src"), attr("width"), attr("height"), attr("style"))
+	}
 	builder.AttributeFilter = func(element, attribute, value string) (string, bool) {
 		switch {
 		case attribute == "style":
 			css := filterCSS(value)
-			if setsColours(css) {
-				*coloured = true
-			}
+			colours.text = colours.text || setsColours(css, textProperties)
+			colours.background = colours.background || setsColours(css, backgroundProperties)
 			return css, css != ""
-		case attribute == "bgcolor" || attribute == "color":
-			*coloured = true
+		case attribute == "bgcolor":
+			colours.background = true
+			return value, true
+		case attribute == "color":
+			colours.text = true
 			return value, true
 		case element == "img" && attribute == "src":
 			return imageSrc(value, opts.CidURL, opts.ProxyURL, blocked)
@@ -391,6 +415,63 @@ func bodyBuilder(opts RenderOptions, blocked *int, coloured *bool) *sanitize.Bui
 		return value, true
 	}
 	return builder
+}
+
+// trackerPaths are the open-tracking paths of common mail senders (Mailchimp and Mandrill, SendGrid, Mailgun, Postmark,
+// HubSpot, Campaign Monitor, Klaviyo and the like); trackerHosts are hosts that serve nothing but tracking pixels.
+var (
+	trackerPaths = []string{"/track/open", "/wf/open", "/o/eyj", "/open.php", "/open.aspx", "/e/o/", "/trk/open",
+		"/email/open", "/mail/open", "/emailopen", "/pixel.gif", "/open.gif", "/beacon.gif", "/t.gif"}
+	trackerHosts = []string{"mailtrack.io", "emltrk.com", "mailfoogae.appspot.com", "t.sidekickopen", "t.yesware.com",
+		"app.bananatag.com", "track.getmailspring.com", "pixel.mailtrack.io", "mltrk.io", "tracking.mailsuite.com"}
+)
+
+// isTrackingPixel is a remote image that only tells the sender that the mail was opened: a 0 or 1 pixel image
+// (attributes or inline style), a hidden one, or one from a known tracking path or host. Such an image is removed
+// before it is proxied or counted, so it never asks for Load images either.
+func isTrackingPixel(src, width, height, style string) bool {
+	src = asciiLower(strings.TrimSpace(src))
+	if strings.HasPrefix(src, "//") {
+		src = "https:" + src
+	}
+	rest, ok := strings.CutPrefix(src, "https://")
+	if !ok {
+		if rest, ok = strings.CutPrefix(src, "http://"); !ok {
+			return false
+		}
+	}
+	host, path, _ := strings.Cut(rest, "/")
+	path = "/" + path
+	if at := strings.LastIndexByte(host, '@'); at >= 0 {
+		host = host[at+1:]
+	}
+	host, _, _ = strings.Cut(host, ":")
+	for _, tracker := range trackerHosts {
+		if host == tracker || strings.HasSuffix(host, "."+tracker) || strings.HasPrefix(host, tracker+".") {
+			return true
+		}
+	}
+	for _, tracker := range trackerPaths {
+		if strings.HasPrefix(path, tracker) {
+			return true
+		}
+	}
+	css := asciiLower(strings.Join(strings.Fields(style), ""))
+	if strings.Contains(css, "display:none") || strings.Contains(css, "visibility:hidden") {
+		return true
+	}
+	tiny := func(attribute, property string) bool {
+		value := strings.TrimSuffix(strings.TrimSpace(attribute), "px")
+		if value == "" {
+			for _, piece := range strings.Split(css, ";") {
+				if v, ok := strings.CutPrefix(piece, property+":"); ok {
+					value = strings.TrimSuffix(strings.TrimSuffix(v, "!important"), "px")
+				}
+			}
+		}
+		return value == "0" || value == "1"
+	}
+	return tiny(width, "width") && tiny(height, "height")
 }
 
 func imageSrc(value string, cidURL CidURL, proxyURL ProxyURL, blocked *int) (string, bool) {

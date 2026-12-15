@@ -217,8 +217,8 @@ func Build(ctx context.Context, cfg config.Config, options Options) (*App, error
 
 	mount.inner = mount.wrap(router)
 	var frameSources []string
-	if cfg.Mail.ContentOrigin != nil {
-		frameSources = append(frameSources, *cfg.Mail.ContentOrigin)
+	if origin := cfg.MailContentOrigin(); origin != "" {
+		frameSources = append(frameSources, origin)
 	}
 	platform := httpx.Platform(httpx.PlatformOptions{
 		PublicOrigin:       cfg.HTTP.PublicOrigin,

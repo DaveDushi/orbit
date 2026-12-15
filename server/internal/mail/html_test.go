@@ -139,7 +139,7 @@ func TestBaseStyleSheetComesBeforeTheMailCSS(t *testing.T) {
 	out := renderMail("<style>body{color:red;font-family:Georgia}</style><p>x</p>").HTML
 	base := baseStyleOf(t, out)
 	assertContains(t, base,
-		"body{margin:0;padding:12px 16px;font:14px/1.55 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;",
+		"html{overflow-y:hidden}body{margin:0;padding:4px 0;font:14px/1.55 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;",
 		"overflow-wrap:anywhere",
 		"img{max-width:100%;height:auto}",
 		"blockquote{margin:8px 0;padding-left:12px;border-left:2px solid",
@@ -186,17 +186,28 @@ func TestMailWithoutColoursIsPlainAndFollowsTheTheme(t *testing.T) {
 				"var(--orbit-bg,#0a0a0a));color-scheme:dark}",
 		)
 	}
+	// text colours alone (a signature): plain, and the frame lightens dark text in the dark theme
 	for _, html := range []string{
 		"<style>p{color:#333}</style><p>x</p>",
-		"<style>a:hover{text-decoration:none}.box{ BACKGROUND : #fff }</style><p>x</p>",
 		"<p style=\"color:#333\">x</p>",
-		"<p style=\"margin:0;background:linear-gradient(#fff,#eee)\">x</p>",
-		"<table bgcolor=\"#ffffff\"><tr><td>x</td></tr></table>",
 		"<font color=\"#333\">x</font>",
 		// a light-only colour scheme is no dark design
 		"<meta name=\"color-scheme\" content=\"light\"><p style=\"color:#333\">x</p>",
 		// the words only in the text
 		"<p style=\"color:#333\">color-scheme: dark</p>",
+	} {
+		out := renderMail(html).HTML
+		if !strings.HasPrefix(out, "<!DOCTYPE html><html data-orbit-plain data-orbit-ink><head>") {
+			t.Errorf("%s: %s", html, out)
+			continue
+		}
+		assertContains(t, baseStyleOf(t, out), "html[data-theme=dark] .orbit-lit{color:#e4e4e7!important}")
+	}
+	for _, html := range []string{
+		"<style>a:hover{text-decoration:none}.box{ BACKGROUND : #fff }</style><p>x</p>",
+		"<p style=\"margin:0;background:linear-gradient(#fff,#eee)\">x</p>",
+		"<table bgcolor=\"#ffffff\"><tr><td>x</td></tr></table>",
+		"<p style=\"color:#333;background-color:#fafafa\">x</p>",
 	} {
 		out := renderMail(html).HTML
 		if !strings.HasPrefix(out, "<!DOCTYPE html><html><head>") {
@@ -546,5 +557,36 @@ func TestFilterCSS(t *testing.T) {
 		if got := filterCSS(c.in); got != c.want {
 			t.Errorf("filterCSS(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func TestTrackingPixels(t *testing.T) {
+	for _, c := range []struct {
+		src, width, height, style string
+		pixel                     bool
+	}{
+		{"https://github.com/notifications/beacon/ABC.gif", "1", "1", "", true},
+		{"https://ci3.googleusercontent.com/meips/x", "0", "0", "display:block", true},
+		{"https://eotrx.substackcdn.com/open?token=x", "", "", "height:1px !important;width:1px !important", true},
+		{"https://x.us1.list-manage.com/track/open.php?u=a", "", "", "", true},
+		{"https://u123.ct.sendgrid.net/wf/open?upn=x", "", "", "", true},
+		{"https://mailtrack.io/trace/mail/abc.png", "", "", "", true},
+		{"//pixel.example/x.png", "", "", "display: none", true},
+		// real images stay
+		{"https://www.wellrox.com/cdn/shop/t/25/assets/mc-wellrox-logo.png?v=1", "", "", "", false},
+		{"https://www.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png", "74", "24", "", false},
+		{"https://cdn-images.mailchimp.com/icons/color-facebook-48.png", "24", "24", "display:block;", false},
+		{"https://example.com/spacer.gif", "1", "20", "", false},
+		{"cid:logo@x", "1", "1", "", false},
+		{"data:image/png;base64,AAAA", "1", "1", "", false},
+	} {
+		if got := isTrackingPixel(c.src, c.width, c.height, c.style); got != c.pixel {
+			t.Errorf("isTrackingPixel(%q, %q, %q, %q) = %v", c.src, c.width, c.height, c.style, got)
+		}
+	}
+	rendered := RenderDocument(`<p>Hi</p><img src="https://a.test/logo.png"><img src="https://t.test/o.gif" width="1" height="1">`,
+		RenderOptions{CidURL: func(string) (string, bool) { return "", false }})
+	if rendered.BlockedRemoteImages != 1 || strings.Contains(rendered.HTML, "o.gif") {
+		t.Errorf("blocked %d: the pixel must go before it is counted", rendered.BlockedRemoteImages)
 	}
 }

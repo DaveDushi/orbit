@@ -156,7 +156,16 @@ func TestDraftRoutes(t *testing.T) {
 		}
 		// The composer's settings.
 		if status, body := ownerClient.json("GET", base+"/settings/me", ""); status != http.StatusOK ||
-			body != `{"undo_send_seconds":10}` {
+			body != `{"undo_send_seconds":10,"ask_before_images":false}` {
+			t.Fatal(status, body)
+		}
+		// A PUT changes only the settings it names.
+		if status, body := ownerClient.json("PUT", base+"/settings/me", `{"ask_before_images":true}`); status != http.StatusOK ||
+			body != `{"undo_send_seconds":10,"ask_before_images":true}` {
+			t.Fatal(status, body)
+		}
+		if status, body := ownerClient.json("PUT", base+"/settings/me", `{"undo_send_seconds":20}`); status != http.StatusOK ||
+			body != `{"undo_send_seconds":20,"ask_before_images":true}` {
 			t.Fatal(status, body)
 		}
 		if status, body := ownerClient.json("PUT", base+"/settings/me", `{"undo_send_seconds":7}`); status != 422 ||

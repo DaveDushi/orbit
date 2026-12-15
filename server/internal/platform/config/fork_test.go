@@ -29,6 +29,17 @@ func TestForkSettings(t *testing.T) {
 	if got := config.HTTP.AppOrigin(); got != "https://app.example" {
 		t.Errorf("app origin %q", got)
 	}
+	if got := config.MailContentOrigin(); got != "https://app.example" {
+		t.Errorf("mail content origin %q", got)
+	}
+	own := "https://mail-content.example/"
+	config.Mail.ContentOrigin = &own
+	if got := config.MailContentOrigin(); got != "https://mail-content.example" {
+		t.Errorf("set mail content origin %q", got)
+	}
+	if got := (&Config{}).MailContentOrigin(); got != "" {
+		t.Errorf("default mail content origin %q", got)
+	}
 	if !config.APNS.Sandbox || config.APNS.Topic != "com.easytomanage.orbit" {
 		t.Errorf("apns %+v", config.APNS)
 	}
