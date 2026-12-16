@@ -24,7 +24,7 @@ import type { As, Download, Driver } from "./integrations.ts";
 import { Sandbox, SandboxError, workId, type RunResult } from "./sandbox.ts";
 
 /** The largest file that goes into /work or back to Drive (Orbit checks it too), and the largest image to look at. */
-export const MAX_FILE_BYTES = 1024 * 1024 * 1024;
+const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 const MAX_VIEW_INPUT_BYTES = 64 * 1024 * 1024;
 const MAX_VIEW_OUTPUT_BYTES = 6 * 1024 * 1024;
 const MAX_IMAGES = 4;

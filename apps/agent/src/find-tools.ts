@@ -22,7 +22,7 @@ import { untrusted } from "./files.ts";
 import type { IntegrationTool } from "./integrations.ts";
 
 export const FIND_TOOLS_TOOL = "find_tools";
-export const INTEGRATION_TOOL = "use_integration";
+const INTEGRATION_TOOL = "use_integration";
 
 /**
  * The only tools offered to the model, when the run has them (an allow list: a tool not named here, such as a new Orbit

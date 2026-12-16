@@ -92,7 +92,7 @@ const MAIL_NOTE = (author: string) =>
 	`Mail: the mail above is ${author}'s own and private. Tell them only here, never in a channel or to anyone else. When mails need them, list them in one short message ("3 mails need your answer: …"), each with its link and who waits since when; read a whole thread with mail_read (thread id from its [mail:…] tag) only when you must, and never send or draft a mail unless they ask.`;
 
 /** A wake-up run's answer that says nothing: Orbit then posts nothing. */
-export const QUIET = "[quiet]";
+const QUIET = "[quiet]";
 
 /**
  * A followed thread's replies since the last agent message there, before the new one: people's talk that did not
@@ -186,7 +186,7 @@ export function routineText(routine: RoutineRun, author: string, instruction: st
  * A task run: what put the agent on the task, and how it works there. `comment` is the driver's comment that started it
  * (their own words, so an instruction). The answer becomes the agent's comment on the task (Orbit posts it).
  */
-export function taskText(task: TaskRunInput, author: string, comment: string): string {
+function taskText(task: TaskRunInput, author: string, comment: string): string {
 	const name = `${task.identifier} “${task.title.replaceAll("\n", " ")}” (task id ${task.task_id})`;
 	const why =
 		task.cause === "assigned"
@@ -204,13 +204,13 @@ export function taskText(task: TaskRunInput, author: string, comment: string): s
 }
 
 /** The line in the driver's DM when a task run ends: where its result is. */
-export function taskDoneLine(task: Pick<TaskRunState, "taskId" | "identifier" | "title" | "stopped">, publicUrl: string): string {
+function taskDoneLine(task: Pick<TaskRunState, "taskId" | "identifier" | "title" | "stopped">, publicUrl: string): string {
 	const link = `[${task.identifier} ${task.title.replaceAll(/[[\]\n]/g, " ").trim()}](${publicUrl}/tasks/${task.taskId})`;
 	return task.stopped ? `⏹ Stopped on ${link}: ${task.stopped}.` : `✅ Done on ${link}: my result is in the task's comments.`;
 }
 
 /** The "would do" part of a dry run's answer: each write it did not make, in order. */
-export function wouldDoSection(calls: readonly RunCall[] | undefined, test = true): string {
+function wouldDoSection(calls: readonly RunCall[] | undefined, test = true): string {
 	const lines = (calls ?? []).filter((call) => call.status === "dry_run").map((call) => `- ${(call.would_do ?? call.name).replaceAll("\n", " ").slice(0, 400)}`);
 	const why = test ? "test run" : "script not approved";
 	return lines.length ? `**Would do** (${why}: not done):\n${lines.join("\n")}` : `**Would do:** nothing (this ${test ? "test run" : "run"} made no writes to skip).`;
@@ -220,7 +220,7 @@ export function wouldDoSection(calls: readonly RunCall[] | undefined, test = tru
  * The note in a routine's thread after its agent repaired the run's saved script: each new version and what changed,
  * and that its writes wait for the creator's approval. `null` when the run changed nothing.
  */
-export function repairNote(run: Pick<RoutineRunState, "routineName" | "script" | "repairs">, creatorId: string, publicUrl: string): string | null {
+function repairNote(run: Pick<RoutineRunState, "routineName" | "script" | "repairs">, creatorId: string, publicUrl: string): string | null {
 	const repairs = run.repairs ?? [];
 	if (!repairs.length || !run.script) return null;
 	const lines = repairs.map((repair) => `- version \`${repair.from}\` → \`${repair.to}\` (+${repair.added} −${repair.removed} lines): ${repair.change.slice(0, 300)}`);
@@ -231,10 +231,6 @@ export function repairNote(run: Pick<RoutineRunState, "routineName" | "script" |
 	].join("\n");
 }
 
-/**
- * What the model is told a message is, after its sender's current time (`TIME_RULE`). An action's text frames itself
- * (`actionText`).
- */
 /** How long and how deep the driver wants answers (Account settings → Agentic → Answer level). */
 export const ANSWER_LEVELS = {
 	short: { thinking: "low", line: "Answer level: short. Keep the answer to a few lines; no preamble." },
@@ -242,7 +238,7 @@ export const ANSWER_LEVELS = {
 	thorough: { thinking: "high", line: "Answer level: thorough. Check your work and answer in full detail." },
 } as const satisfies Record<string, { thinking: ThinkingLevel | null; line: string }>;
 
-export function answerLevel(value: string | null | undefined): keyof typeof ANSWER_LEVELS {
+function answerLevel(value: string | null | undefined): keyof typeof ANSWER_LEVELS {
 	return value === "short" || value === "thorough" ? value : "normal";
 }
 
@@ -251,6 +247,10 @@ export function hasMemory(tools: readonly string[] | null | undefined): boolean 
 	return !tools || tools.includes("memory_note") || tools.includes("memory_recall");
 }
 
+/**
+ * What the model is told a message is, after its sender's current time (`TIME_RULE`). An action's text frames itself
+ * (`actionText`).
+ */
 export function frame(kind: "instruction" | "answer" | "steer" | "action" | "routine" | "task" | "wake", author: string, driver: string, text: string, timeZone: string | null | undefined, now: Date, level: string | null | undefined = "normal", memory = false): string {
 	const levelLine = ANSWER_LEVELS[answerLevel(level)].line;
 	const clock = levelLine && kind !== "steer" ? `${clockLine(timeZone, now)}\n${levelLine}` : clockLine(timeZone, now);
@@ -1129,11 +1129,7 @@ export class Agent {
 		await this.#orbit.acknowledge(input.message_id);
 	}
 
-	/**
-	 * The model and thinking level of a new run: the installation admin's choice, or the defaults (`AGENT_MODEL`, Pi's
-	 * thinking level). Orbit checks the choice against this sidecar's models, but a sidecar of another version may
-	 * not have it: then the run takes the default.
-	 */
+	/** `runModel` with the installation admin's current choice (`this.choice`). */
 	#runModel(agent: Pick<InputAgent, "model" | "thinking"> | null = null, level?: string): { model: { provider: string; modelId: string }; thinkingLevel: ThinkingLevel | null } {
 		return runModel(this.#config.model, this.choice, agent, level);
 	}
@@ -1380,7 +1376,7 @@ export function readableFailure(detail: string): string {
 }
 
 /** A thread's model tokens so far (input and output of every model call, nested ones in tools included). */
-export function totalTokens(usage: Readonly<UsageState> | undefined): number {
+function totalTokens(usage: Readonly<UsageState> | undefined): number {
 	if (!usage) return 0;
 	return [...Object.values(usage.models ?? {}), ...Object.values(usage.tools ?? {})].reduce((sum, entry) => sum + (Number(entry?.totalTokens) || 0), 0);
 }

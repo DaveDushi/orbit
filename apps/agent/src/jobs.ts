@@ -1,6 +1,6 @@
 /**
  * Jobs: one approval for a whole piece of work, such as an import of 2,000 customers into a shop, instead of one "yes"
- * per request. Orbit keeps and checks everything (`apps/server/src/agent/jobs.rs`):
+ * per request. Orbit keeps and checks everything (`server/internal/agent/jobs.go`):
  *
  * - `plan_job`: the model gives the plan (what, the one tool it writes with, the most calls, the field mapping, the
  *   columns left out, a few samples, the source file) and the script. Orbit stores it and builds the question from
@@ -31,7 +31,7 @@ export const RUN_JOB_TOOL = "run_job";
 /** A job's deadline in the sandbox: Orbit ends it 60 minutes after the approval too. */
 const JOB_TIMEOUT_MS = 60 * 60 * 1000;
 /** Rows of a source file a job reads at most, and per request. */
-export const MAX_RECORDS = 20_000;
+const MAX_RECORDS = 20_000;
 const ROWS_PER_READ = 1_000;
 /** Progress edits of the thread's job message, at most one per this many milliseconds. */
 const PROGRESS_EVERY_MS = 2_000;

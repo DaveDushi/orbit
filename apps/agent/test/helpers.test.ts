@@ -157,7 +157,7 @@ test("each message starts with its sender's local time; a missing or unknown tim
 	assert.equal(frame("action", "Ann", "Ann", "clicked", undefined, morning), "[Mon 2026-11-09 08:03, UTC]\nclicked");
 });
 
-// Regression (step 13): runs skipped memory because the rule was only far up in the system prompt. Every message that
+// Regression: runs skipped memory because the rule was only far up in the system prompt. Every message that
 // starts a run of an agent with memory now ends with the memory check; steers and routine runs do not repeat it.
 test("a message that starts a run ends with the memory check when the agent has memory", () => {
 	const now = new Date("2026-11-09T08:03:00Z");

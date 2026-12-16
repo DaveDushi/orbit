@@ -15,9 +15,9 @@ import { ThreadDoc } from "./docs.ts";
 import { PROVIDER } from "./models.ts";
 
 /** How far above the threshold a request waits for the compaction instead of letting it run in the background. */
-export const BLOCKING_MARGIN = 20_000;
+const BLOCKING_MARGIN = 20_000;
 /** At most this much recent context stays verbatim after a compaction. */
-export const KEEP_RECENT = 40_000;
+const KEEP_RECENT = 40_000;
 
 /**
  * Pi compaction settings that start a background compaction above `threshold` tokens of context, for each model
@@ -43,7 +43,7 @@ export function compactionSettings(models: readonly { provider: string; id: stri
 export type CompactWith = { readonly model: string; readonly thinking: ThinkingLevel };
 
 /** Room kept in the summary model's window for its thinking and the summary. */
-export const SUMMARY_RESERVE = 30_000;
+const SUMMARY_RESERVE = 30_000;
 /** Longest tool result text the summary source keeps, as in Pi. */
 const TOOL_RESULT_CHARS = 2_000;
 /** Memo of the compaction task: the summary, or this mark when Pi must summarize with the conversation's model. */
@@ -74,7 +74,7 @@ function textOf(content: Message["content"]): string {
 }
 
 /** The conversation as a plain transcript, so the summarizer reads it instead of continuing it. No system messages, no thinking. */
-export function transcript(messages: readonly Message[]): string {
+function transcript(messages: readonly Message[]): string {
 	const parts: string[] = [];
 	for (const message of messages) {
 		if (message.role === "user") {

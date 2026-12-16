@@ -12,7 +12,7 @@ import { offeredTools } from "../src/find-tools.ts";
 import { allRegistrations, blockedCall, MEDIA_TOOLS, MODEL_REGISTRATIONS, ORBIT_TOOLS, SANDBOX_TOOLS, toolRegistrations } from "../src/tools.ts";
 
 test("Orbit's tool catalog for agent profiles names exactly the sidecar's tools", () => {
-	// The Go server's ToolCatalog (the Rust server is retired).
+	// Orbit's side of the contract: `ToolCatalog` in profiles_core.go.
 	const go = readFileSync(new URL("../../../server/internal/agent/profiles_core.go", import.meta.url), "utf8");
 	const start = go.indexOf("var ToolCatalog");
 	const catalog = go.slice(start, go.indexOf("\n}\n", start));

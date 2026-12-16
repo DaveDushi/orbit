@@ -1,6 +1,6 @@
 /**
  * Agent Skills (https://agentskills.io/specification) that workspace owners and admins turn on for this agent
- * (`apps/server/src/agent/skills.rs`). Progressive load: the system prompt has only the name and description of each
+ * (`server/internal/agent/skills.go`). Progressive load: the system prompt has only the name and description of each
  * skill (read at the start of a run, as the driver); `load_skill` reads one skill's SKILL.md body and file list when
  * the request needs it, and `read_skill_file` one of its files. Orbit answers only for skills turned on for this
  * agent.
@@ -19,8 +19,8 @@ import type { As, Driver } from "./integrations.ts";
 import { OrbitError } from "./orbit.ts";
 import { Sandbox, workId } from "./sandbox.ts";
 
-export const LOAD_SKILL_TOOL = "load_skill";
-export const READ_SKILL_FILE_TOOL = "read_skill_file";
+const LOAD_SKILL_TOOL = "load_skill";
+const READ_SKILL_FILE_TOOL = "read_skill_file";
 /** Every agent has these tools (like code mode); Orbit decides which skills each one reads. */
 export const SKILL_TOOL_NAMES: readonly string[] = [LOAD_SKILL_TOOL, READ_SKILL_FILE_TOOL];
 

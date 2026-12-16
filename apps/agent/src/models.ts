@@ -30,7 +30,7 @@ export type Payer = {
 };
 
 /** The key of a payer's `Models`. */
-export const payerKey = (payer: Payer) => (payer.workspace ? `ws:${payer.userId}:${payer.workspace.workspaceId}:${payer.workspace.agentUserId ?? ""}:${payer.workspace.threadKey}` : payer.userId);
+const payerKey = (payer: Payer) => (payer.workspace ? `ws:${payer.userId}:${payer.workspace.workspaceId}:${payer.workspace.agentUserId ?? ""}:${payer.workspace.threadKey}` : payer.userId);
 
 /** The ChatGPT (Codex) models an installation admin can choose for runs (the Default model card in Agentic → Agents). */
 export function codexModels(): { id: string; name: string }[] {
@@ -40,7 +40,7 @@ export function codexModels(): { id: string; name: string }[] {
 }
 
 /** A person's credential, stored sealed in Orbit. `modify` calls are serialized per person. */
-export class OrbitCredentialStore implements CredentialStore {
+class OrbitCredentialStore implements CredentialStore {
 	readonly #orbit: OrbitClient;
 	readonly #userId: string;
 	#chain: Promise<unknown> = Promise.resolve();

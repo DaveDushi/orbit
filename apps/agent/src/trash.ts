@@ -1,5 +1,5 @@
 /**
- * Docs pages and tasks to the Trash. The call goes to `/agent-tools/trash` as the driver (`apps/server/src/agent/trash.rs`),
+ * Docs pages and tasks to the Trash. The call goes to `/agent-tools/trash` as the driver (`server/internal/agent/trash.go`),
  * which runs the web's own soft delete (a page with its sub-pages, a task with its sub-issues) only after the driver's
  * "yes" in the thread, for exactly these arguments. One call takes many pages and tasks, so a batch needs one approval.
  */

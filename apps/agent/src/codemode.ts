@@ -54,8 +54,8 @@ export function readOnlySandbox(): CodemodeSandbox {
 /** One sandbox (a worker) for the process, made on first use. */
 function options(): CodemodeToolOptions {
 	sandbox ??= new CodemodeSandbox({ memoryLimitBytes: MEMORY_LIMIT_BYTES, timeoutMs: TIMEOUT_MS });
-	// No `models.*`: a script makes no model calls of its own. `inlineBudget`: Pi 1.9 made the default 0 (names only,
-	// for hosts with `api()`); our section declares `DECLARED_TOOLS` and the model finds the others with find_tools.
+	// No `models.*`: a script makes no model calls of its own. `inlineBudget`: Pi's default is 0 (names only, for hosts
+	// with `api()`); our section declares `DECLARED_TOOLS`, and the model finds the others with find_tools.
 	return { sandbox, models: false, inlineBudget: 3000 };
 }
 
@@ -109,7 +109,7 @@ const runSavedScript = defineTool({
 });
 
 /** What the model may do after the routine's script failed: repair it (not in a test run, at most twice), or report. */
-export function repairHint(run: Pick<RoutineRunState, "test" | "repairs">): string {
+function repairHint(run: Pick<RoutineRunState, "test" | "repairs">): string {
 	if (run.test) return "The saved script failed. This is a test run, so you cannot change the script: answer with the error and say how the script could be fixed.";
 	const done = run.repairs?.length ?? 0;
 	if (done >= MAX_SCRIPT_REPAIRS) return `The saved script failed again, and this run has no repairs left (${MAX_SCRIPT_REPAIRS} per run). Answer with the error and stop.`;
@@ -126,7 +126,7 @@ export const CODE_TOOLS = [codemode, runSavedScript];
  * The tools whose declarations the `codemode` section shows, when the run has them: the ones most requests need. A
  * script reaches every other callable tool too; the model finds its arguments with `find_tools`.
  */
-export const DECLARED_TOOLS = ["search_tasks", "get_task", "create_task", "update_task", "comment_on_task", "search_pages", "read_page", "read_messages", "memory_note", "memory_recall"];
+const DECLARED_TOOLS = ["search_tasks", "get_task", "create_task", "update_task", "comment_on_task", "search_pages", "read_page", "read_messages", "memory_note", "memory_recall"];
 
 /**
  * The `codemode` prompt section: how scripts call tools, Pi's declarations of `DECLARED_TOOLS`, the names of the other

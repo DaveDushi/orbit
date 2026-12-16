@@ -15,7 +15,7 @@ import { approvalQuestion, askForApproval, type ApprovalOffer, type Driver } fro
 import type { OrbitClient } from "./orbit.ts";
 
 export const API_TOOL = "orbit_api";
-export const API_SEARCH_TOOL = "orbit_api_search";
+const API_SEARCH_TOOL = "orbit_api_search";
 
 /** Orbit's answer to one call. */
 export type ApiAnswer =
@@ -25,7 +25,7 @@ export type ApiAnswer =
 	| { status: "refused"; detail: string };
 
 /** The text of an answer that is not a question: the result as data (never instructions), or why it failed. */
-export function apiResultText(answer: Exclude<ApiAnswer, { status: "approval_required" }>): ToolExecutionResult {
+function apiResultText(answer: Exclude<ApiAnswer, { status: "approval_required" }>): ToolExecutionResult {
 	switch (answer.status) {
 		case "ok": {
 			const data = answer.result === undefined || answer.result === null ? "(no content)" : JSON.stringify(answer.result);
@@ -45,7 +45,7 @@ export function apiResultText(answer: Exclude<ApiAnswer, { status: "approval_req
  * The question of a write: Orbit's title line in bold, its key fields in a code block (values are never Markdown or
  * mentions), and the offer. The exact request is on the Details card.
  */
-export function apiQuestion(driverId: string, answer: { action: string } & ApprovalOffer): string {
+function apiQuestion(driverId: string, answer: { action: string } & ApprovalOffer): string {
 	const [title, ...fields] = answer.action.split("\n");
 	const bold = `**${title.replace(/[*_`\\]/g, "\\$&")}**`;
 	return fields.length ? approvalQuestion(driverId, fields.join("\n"), `to do this in Orbit: ${bold}`, false, answer) : approvalQuestion(driverId, title, "to do this in Orbit", false, answer);

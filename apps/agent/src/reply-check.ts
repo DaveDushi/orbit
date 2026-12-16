@@ -9,7 +9,7 @@ import type { Models } from "@earendil-works/pi-ai";
 
 import type { TriageChoice } from "./triage.ts";
 
-export const REPLY_CHECK_SYSTEM = `You decide whether an AI teammate should answer a new chat message. The agent follows this thread because someone mentioned it here or it replied here, but the new message does not mention it. Act like a thoughtful human colleague who is in the thread.
+const REPLY_CHECK_SYSTEM = `You decide whether an AI teammate should answer a new chat message. The agent follows this thread because someone mentioned it here or it replied here, but the new message does not mention it. Act like a thoughtful human colleague who is in the thread.
 
 Answer only when the new message is addressed to the agent, asks a question or a task the agent should answer or do, or continues the agent's own work in the thread (a correction, a follow-up question, more details for its task).
 

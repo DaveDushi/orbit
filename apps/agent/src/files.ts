@@ -79,7 +79,7 @@ export const MAX_RUN_READ_BYTES = 32 * 1024 * 1024;
  */
 export const WHOLE_OUTPUT_LIMITS = { maxBytes: 2 * MAX_RUN_READ_BYTES, maxLines: 1_000_000 };
 /** The most per request: Orbit cuts it to its own most rows (1,000) or characters. */
-export const WHOLE_PART = 200_000;
+const WHOLE_PART = 200_000;
 
 /** The `all` argument of the file readers. */
 export const WHOLE_FILE = Type.Optional(
@@ -177,7 +177,7 @@ function voiceLength(ms: number): string {
  * What the person said in the voice notes of a message: the transcripts are their words, so they become the text the
  * model answers (after any typed text).
  */
-export function withVoiceNotes(text: string, files: readonly ChatFile[] | undefined): string {
+function withVoiceNotes(text: string, files: readonly ChatFile[] | undefined): string {
 	const notes = (files ?? []).filter((file) => file.voice_duration_ms !== undefined && file.voice_duration_ms !== null);
 	if (notes.length === 0) return text;
 	const spoken = notes.map((file) => {
@@ -203,7 +203,7 @@ export function withMessageFiles(text: string, files: readonly ChatFile[] | unde
 }
 
 /** A short kind for a chat file: what read_chat_file can do with it is clear from it. */
-export function chatFileKind(file: ChatFile): string {
+function chatFileKind(file: ChatFile): string {
 	if (file.mime_type.startsWith("image/")) return "image";
 	if (file.mime_type === "application/pdf") return "pdf";
 	const extension = /\.([a-z0-9]{1,8})$/i.exec(file.file_name)?.[1];
