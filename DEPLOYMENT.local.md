@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: 37a65e2, Merge branch 'huddles-cloudflare': huddles ring in DMs (Join, Decline, missed), and Add people also from outside the conversation (1 migration(s): 20261216152539_huddle_invites)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T154306Z-3128456`, log `/root/ops/deploy/runs/20261216T154306Z-37a65e2/deploy.log`. `main` 0e57d1a → 37a65e2 (39 files; areas: docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 6 changed + 11 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:37a65e2` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 146 ms (expected 1), schema now 20261216152539|197
+Switch: snapshot `01a27f8a-b1e7-76c8-86c3-15e66c347f9f` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-37a65e2.sqlite`; schema 20261216131110|196 → 20261216152539|197; sidecar code unchanged; down **20s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216152539|197, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 120s; 3 image+smoke+sidecar dir 334s; 2+3 wall time (parallel) 334s; 4 online database copy 1s; 5 migration dry run 1s; 6 switch 22s; 7 smoke 6s; total 367s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 0e57d1a
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261216152539_huddle_invites.sqlite.sql newest first; install the 0e57d1a binary and its proxy copy; start; vm-health.conf.before-37a65e2 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-0e57d1a /usr/local/bin/orbit
+# Only for a data problem (work after 15:48 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-37a65e2.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: 0e57d1a, Merge branch 'mail-attachment-to-work': work_from_mail copies a mail attachment into the agent's private /work (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T151255Z-3110205`, log `/root/ops/deploy/runs/20261216T151255Z-0e57d1a/deploy.log`. `main` e515008 → 0e57d1a (14 files; areas: agent docs other server).
