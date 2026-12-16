@@ -2,7 +2,7 @@ package app
 
 // Fork (S5b drive): file previews (previews/mod.rs): the file.preview job (one at a time on all servers), the
 // backfill of older chat files queued at every start, and ORBIT_MEDIA_* (an unknown key or a bad value stops the
-// server, as Rust's AppError::Config).
+// server).
 
 import (
 	"context"

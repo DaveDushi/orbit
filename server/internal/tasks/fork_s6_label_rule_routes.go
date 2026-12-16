@@ -1,6 +1,6 @@
 package tasks
 
-// Fork (S6): the label rule routes (Rust label_rule_routes.rs): a project's rules (/projects/{id}/label-rules)
+// Fork (S6): the label rule routes: a project's rules (/projects/{id}/label-rules)
 // and its owner switch (/projects/{id}/label-rule-settings). Session-authenticated like the task routes.
 
 import (

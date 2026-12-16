@@ -16,11 +16,11 @@ import { apiClient } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { useIsInstallationAdmin } from '@/features/workspaces/permissions'
 
-export const improvementsKey = ['admin', 'improvements'] as const
+const improvementsKey = ['admin', 'improvements'] as const
 export const improvementSettingsKey = [...improvementsKey, 'settings'] as const
 /** Whether the signed-in person may send, for everyone. */
 export const improvementSenderKey = ['improvements', 'sender-settings'] as const
-export const myImprovementsKey = ['improvements', 'mine'] as const
+const myImprovementsKey = ['improvements', 'mine'] as const
 
 /** The "Suggest a change" switch. Only installation admins ask: members get 403. */
 export function useImprovementSettings() {

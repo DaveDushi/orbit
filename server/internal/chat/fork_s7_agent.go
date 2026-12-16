@@ -1,8 +1,8 @@
 package chat
 
 // Fork (S7): what the team agent (package agent) needs from chat: posting and editing as its bot user with the
-// events published as the chat routes do, the checks of its `ui` card (Rust repositories/chat/ui.rs), and the hook
-// that queues a person's message for an agent in the send transaction (Rust agent::inputs::record).
+// events published as the chat routes do, the checks of its `ui` card, and the hook that queues a person's
+// message for an agent in the send transaction.
 
 import (
 	"context"
@@ -31,8 +31,8 @@ type AgentInput struct {
 	Answer *ApprovalAnswer
 }
 
-// RecordAgentInput queues a sent message for an agent when it is for one (Rust agent::inputs::record). SendMessage
-// calls it in its transaction after the message row is written (needs S4: the call in messages.go). It never fails
+// RecordAgentInput queues a sent message for an agent when it is for one. SendMessage calls it in its
+// transaction after the message row is written (messages.go). It never fails
 // for a reason of its own. The agent package sets it in its mount.
 var RecordAgentInput = func(ctx context.Context, tx *sql.Tx, input AgentInput) error { return nil }
 
@@ -94,8 +94,8 @@ func (a *AgentChat) OpenDm(ctx context.Context, workspaceID, actorID id.ID, user
 	return written.Value.ID, nil
 }
 
-// EditAgentMessage is EditMessage for an agent's own message, with its card: blocks nil keeps none (as the Rust
-// edit with `None`). notify sends the push of a new message (the run's answer).
+// EditAgentMessage is EditMessage for an agent's own message, with its card: blocks nil keeps none. notify sends
+// the push of a new message (the run's answer).
 func (a *AgentChat) EditAgentMessage(ctx context.Context, workspaceID, actorID, messageID id.ID, body string,
 	blocks []MessageBlock, notify bool) error {
 	store := a.h.store
@@ -151,8 +151,7 @@ func (a *AgentChat) EditAgentMessage(ctx context.Context, workspaceID, actorID, 
 	return nil
 }
 
-// The card checks (check_ui, parse_agent_blocks) are in fork_s8_agent.go (CheckUI, ParseAgentBlocks): S7 and S8
-// ported the same Rust code; the merge kept one copy.
+// The card checks are in fork_s8_agent.go (CheckUI, ParseAgentBlocks).
 
 // Errors of UploadAgentFile.
 var (
@@ -161,7 +160,7 @@ var (
 )
 
 // UploadAgentFile stages one multipart `file` field of r as actorID's (an agent's) chat upload, for file_ids of its
-// next message (Rust agent::routes::upload_file). Returns the file's id.
+// next message. Returns the file's id.
 func (a *AgentChat) UploadAgentFile(ctx context.Context, r *http.Request, workspaceID, actorID id.ID) (id.ID, error) {
 	store := a.h.store
 	if err := store.AuthorizeUpload(ctx, workspaceID, actorID); err != nil {

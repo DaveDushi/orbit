@@ -100,19 +100,6 @@ func isDriveTool(name string) bool {
 	return false
 }
 
-// pendingTools are listed tools whose handler another port area still owes (S5 Drive). Until then they answer
-// as Rust without a Drive service: "Resource is not available". An area that registers a handler deletes its
-// names here (register panics on a name that is both).
-var pendingTools = map[string]bool{}
-
-func init() {
-	for name := range pendingTools {
-		register(name, func(context.Context, *tokenapi.Authorized, map[string]json.RawMessage) (any, error) {
-			return nil, refusal("Resource is not available")
-		})
-	}
-}
-
 // auditDetail is what the audit entry of an agent's write keeps: {"id": the result's id} (null without one), or
 // for a Drive tool the arguments node_id, parent_id and name.
 func auditDetail(name string, args map[string]json.RawMessage, result json.RawMessage) map[string]any {
@@ -173,7 +160,7 @@ func Success(blocks ...json.RawMessage) json.RawMessage {
 }
 
 // RegisterAgentFiles mounts /mcp/files for external agents (mcp::router with agents): POST uploads a file for
-// send_message, GET reads a file of a message on the card. Undocumented, as in the Rust fork's contract.
+// send_message, GET reads a file of a message on the card. Not in the OpenAPI contract.
 func RegisterAgentFiles(r *httpx.Router, s *Server) {
 	r.HandleHTTP("POST /mcp/files", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if principal := s.agentOf(w, req); principal != nil {
@@ -268,7 +255,7 @@ func readAtMost(r *http.Request, limit int64) (io.ReadCloser, error) {
 
 // The external agent's card in the chat tools (token_api: conversations, messages, thread, search_messages): only
 // the conversations on its card; another answers like an unknown one (NotAvailable). The checks run after the
-// scope check and before the read, as in Rust.
+// scope check and before the read.
 
 func cardConversation(ctx context.Context, api *tokenapi.Authorized, conversationID id.ID) error {
 	limits := api.Principal().Agent

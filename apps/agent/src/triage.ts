@@ -10,9 +10,9 @@ import type { Models, ThinkingLevel } from "@earendil-works/pi-ai";
 import { PROVIDER, WORKSPACE_PROVIDER } from "./models.ts";
 
 /** A workspace agent's check: the latest Claude Haiku, through Orbit's proxy like its runs. */
-export const WORKSPACE_TRIAGE_MODEL = "claude-haiku-5-5";
+const WORKSPACE_TRIAGE_MODEL = "claude-haiku-5-5";
 
-export const TRIAGE_SYSTEM = `You are the first check of an AI teammate's heartbeat. Nobody wrote to the agent: it woke up on its own to look at what changed for one person. Read the context and decide whether the agent should do something now (work with its tools, or write to the person or someone else).
+const TRIAGE_SYSTEM = `You are the first check of an AI teammate's heartbeat. Nobody wrote to the agent: it woke up on its own to look at what changed for one person. Read the context and decide whether the agent should do something now (work with its tools, or write to the person or someone else).
 
 Act only when something needs the person or the agent now: a deadline that passed or comes today, a question someone asked them and nobody answered, a follow-up that is due, a change they would want to know about, a mail from a real person that waits for an answer or an answer they promised by mail. Do not act for small changes, things they already handled, newsletters or notifications, or to say that nothing happened. Most beats do not act.
 

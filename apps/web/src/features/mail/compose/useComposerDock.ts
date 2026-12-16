@@ -21,7 +21,7 @@ function browserStorage(): Storage | null {
   }
 }
 
-export function dockStoreFor(workspaceId: string): ComposerDockStore {
+function dockStoreFor(workspaceId: string): ComposerDockStore {
   let store = stores.get(workspaceId)
   if (!store) {
     store = createComposerDockStore({ workspaceId, storage: browserStorage() })

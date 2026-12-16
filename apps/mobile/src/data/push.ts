@@ -1,6 +1,6 @@
 /**
  * The iPhone's push notifications: the device registration calls and where a tapped notification goes. No React, so
- * a Bun test checks the same functions. The server sends through APNs (`apps/server/src/push/apns.rs`).
+ * a Bun test checks the same functions. The server sends through APNs (`server/internal/push/apns.go`).
  */
 import { getPushBadge, registerPushDevice, unregisterPushDeviceByBody } from '@orbit/api/generated/sdk.gen'
 

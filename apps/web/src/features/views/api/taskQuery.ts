@@ -10,7 +10,7 @@ import type { DisplayOptions, FilterGroup } from '@/features/views/viewState'
 type ApiClient = ReturnType<typeof createApiClient>
 
 /** The server clamps page sizes to 100. */
-export const TASK_QUERY_PAGE_SIZE = 100
+const TASK_QUERY_PAGE_SIZE = 100
 const NO_TASKS: TaskRecord[] = []
 
 /**
@@ -44,7 +44,7 @@ export async function fetchAllTaskQueryPages(client: ApiClient, workspaceId: str
   return { items: page.items, next_cursor: null }
 }
 
-export function taskQueryOptions(workspaceId: string, body: TaskQueryBody, client: ApiClient = apiClient) {
+function taskQueryOptions(workspaceId: string, body: TaskQueryBody, client: ApiClient = apiClient) {
   return {
     queryKey: queryKeys.taskQuery(workspaceId, body),
     queryFn: () => fetchAllTaskQueryPages(client, workspaceId, body),

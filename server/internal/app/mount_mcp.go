@@ -26,8 +26,8 @@ func init() {
 			m.Config.HTTP.PublicOrigin, version)
 		// Fork (S8): external agents: orb_agent_ tokens, their tools and /mcp/files, and their push loop.
 		agents := external.New(m.DB, chat.NewStore(m.DB).WithUploads(m.Uploads))
-		// Merge round 2: get_message_file reads PDF, Word, workbooks and CSV with S5's parser (Rust file_content),
-		// and the agent core calls of the external tools come from S7 (fork_s7b_external_hooks.go).
+		// Fork: get_message_file reads PDF, Word, workbooks and CSV with the fileparse parser, and the agent core
+		// calls of the external tools come from package agent (fork_s7b_external_hooks.go).
 		agents.Reader = external.ParserReader{}
 		agents.Hooks = externalAgentHooks()
 		// A closure here, so the wiring test sees the hook set by a mount (a function of package agent counts as

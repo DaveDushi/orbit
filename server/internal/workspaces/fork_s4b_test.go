@@ -13,7 +13,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/testdb"
 )
 
-// Fork (S4b): Rust tests/member_suspension.rs and tests/workspace_logo_api.rs (the business rules) as Go tests.
+// Fork (S4b): the business rules of member suspension and the workspace logo.
 
 func (e *env) suspend(actor client, workspace, membership string, suspended bool) response {
 	e.t.Helper()

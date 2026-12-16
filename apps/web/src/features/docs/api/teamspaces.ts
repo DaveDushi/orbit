@@ -23,7 +23,7 @@ function sortTeamspaces(teamspaces: Teamspace[]): Teamspace[] {
   return [...teamspaces].sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-export function teamspacesQueryOptions(workspaceId: string, client: ApiClient = apiClient) {
+function teamspacesQueryOptions(workspaceId: string, client: ApiClient = apiClient) {
   return {
     queryKey: queryKeys.teamspaces(workspaceId),
     queryFn: async () => {
@@ -95,8 +95,6 @@ export function useUpdateTeamspace(workspaceId: string) {
     onError: () => void queryClient.invalidateQueries({ queryKey: key }),
   })
 }
-
-export const useRenameTeamspace = useUpdateTeamspace
 
 /**
  * Index for `POST /teamspaces/{id}/move` when `dragId` is dropped before/after `targetId`, counted without the

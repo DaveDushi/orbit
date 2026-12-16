@@ -3,7 +3,7 @@
 //! Every request sends `X-Orbit-Contract`, the gateway's `Cookie` (when the server has a gateway)
 //! and `Authorization: Bearer <session>` (once signed in). It never sends `Origin`: Orbit treats a
 //! request without it as a native client and returns the session token in the sign-in body
-//! (`SessionDelivery::Token`, `apps/server/src/auth_routes.rs`). Redirects are not followed, so the
+//! (`session_token`, `server/internal/identity/routes.go`). Redirects are not followed, so the
 //! gateway's `307` to its sign-in page reaches [`classify_response`] and nothing is sent twice.
 //! Tokens and cookies are [`Secret`]s; they appear in headers only, never in a URL or an error.
 //!
@@ -20,7 +20,7 @@ use crate::cookies::GatewayCookies;
 use crate::gateway::{GatewayReply, classify};
 use crate::secret::Secret;
 use crate::server::ServerUrl;
-use crate::types::{AuthUser, MemberPage, MemberRecord, MessagePage, MessageRecord, MessageWrite, SetupStatus, ThreadPage, WorkspaceRecord};
+use crate::types::{AuthUser, SetupStatus, WorkspaceRecord};
 use crate::CONTRACT_ID;
 
 /// Orbit's `application/problem+json` body (the fields the app reads).
@@ -126,7 +126,7 @@ pub fn needs_browser_mode(error: &ApiError, fresh_bearer: bool) -> bool {
     }
 }
 
-/// The name of Orbit's session cookie (`apps/server/src/auth_routes.rs`).
+/// The name of Orbit's session cookie (`server/internal/session/session.go`).
 fn session_cookie_name(server: &ServerUrl) -> &'static str {
     if server.is_secure() { "__Host-orbit_session" } else { "orbit_session_dev" }
 }
@@ -316,52 +316,6 @@ impl Client {
         self.get("/api/v1/workspaces")
     }
 
-    /// The workspace's members (names of message authors), up to 500.
-    pub fn members(&self, workspace: &str) -> Result<Vec<MemberRecord>, ApiError> {
-        Ok(self.get::<MemberPage>(&format!("/api/v1/workspaces/{}/members?limit=500", id(workspace)))?.items)
-    }
-
-    /// The newest messages of a conversation, oldest first.
-    pub fn messages(&self, workspace: &str, conversation: &str) -> Result<MessagePage, ApiError> {
-        self.get(&format!("/api/v1/workspaces/{}/chat/conversations/{}/messages?limit=100", id(workspace), id(conversation)))
-    }
-
-    /// A thread: its root and its replies, oldest first.
-    pub fn thread(&self, workspace: &str, root: &str) -> Result<ThreadPage, ApiError> {
-        self.get(&format!("/api/v1/workspaces/{}/chat/threads/{}?limit=100", id(workspace), id(root)))
-    }
-
-    /// Sends a message. A retry with the same `nonce` returns the first message, never a second one.
-    pub fn send_message(
-        &self,
-        workspace: &str,
-        conversation: &str,
-        thread_root_id: Option<&str>,
-        nonce: &str,
-        body: &str,
-    ) -> Result<MessageRecord, ApiError> {
-        #[derive(Serialize)]
-        struct Body<'a> {
-            body: &'a str,
-            nonce: &'a str,
-            thread_root_id: Option<&'a str>,
-        }
-        let path = format!("/api/v1/workspaces/{}/chat/conversations/{}/messages", id(workspace), id(conversation));
-        let reply = self.send("POST", &path, Some(&Body { body, nonce, thread_root_id }))?;
-        Ok(decode::<MessageWrite>(&reply.body)?.result)
-    }
-
-    /// Replaces the body of one of the caller's messages.
-    pub fn edit_message(&self, workspace: &str, message: &str, body: &str) -> Result<MessageRecord, ApiError> {
-        #[derive(Serialize)]
-        struct Body<'a> {
-            body: &'a str,
-        }
-        let path = format!("/api/v1/workspaces/{}/chat/messages/{}", id(workspace), id(message));
-        let reply = self.send("PATCH", &path, Some(&Body { body }))?;
-        Ok(decode::<MessageWrite>(&reply.body)?.result)
-    }
-
     /// A GET of `path` (which starts with `/api/`), decoded as `T`.
     pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
         decode(&self.send::<()>("GET", path, None)?.body)
@@ -431,11 +385,6 @@ impl Client {
         classify_response(status, location.as_deref(), challenge.as_deref(), content_type.as_deref(), &text)?;
         Ok(Reply { status, body: text, set_cookies })
     }
-}
-
-/// Ids go into paths as they are; anything that is not an id character is dropped.
-fn id(value: &str) -> String {
-    value.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
 }
 
 fn decode<T: DeserializeOwned>(body: &str) -> Result<T, ApiError> {

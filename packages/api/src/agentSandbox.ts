@@ -6,7 +6,7 @@
 import type { Client } from './generated/client/index'
 
 /** `expired`: nobody answered within 30 minutes; the agent asks again at its next try. */
-export type EgressStatus = 'pending' | 'expired' | 'allowed' | 'denied'
+type EgressStatus = 'pending' | 'expired' | 'allowed' | 'denied'
 
 /** One host an agent's sandbox wanted, on its card in the thread. The `can_*` flags are the viewer's. */
 export interface EgressRequest {
@@ -100,7 +100,7 @@ export function egressCardView(request: EgressRequest, now: number) {
   return { status, text, buttons, note }
 }
 
-export interface SandboxSettings {
+interface SandboxSettings {
   enabled: boolean
   /** A quiet thread sandbox is deleted after this long (5 to 120); its /work stays. */
   idle_minutes: number

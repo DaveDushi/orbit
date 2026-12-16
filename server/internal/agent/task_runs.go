@@ -1,6 +1,6 @@
 package agent
 
-// Agent runs on tasks (Rust agent/task_runs.rs). A person who assigns a task to an agent, mentions an agent in a
+// Agent runs on tasks. A person who assigns a task to an agent, mentions an agent in a
 // comment on a task, or comments on a task an agent is assigned to queues a run in the transaction of that write
 // (TaskAssigned, TaskCommented, set as hooks for tasks). The driver of the run is that person: Orbit queues it as
 // their agent input in their DM with the agent. The agent writes its progress and result into one comment on the
@@ -640,7 +640,7 @@ func (s *Service) writeTaskComment(ctx context.Context, runID id.ID, body string
 	return comment.ID, nil
 }
 
-// isTaskNotFound: the task is gone (Rust TaskError::NotFound).
+// isTaskNotFound: the task is gone.
 func isTaskNotFound(err error) bool { return errors.Is(err, tasks.ErrNotFound) }
 
 // isTaskRefusal: a task rule refused the comment (any task error but not found and unavailable).

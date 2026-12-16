@@ -1,8 +1,8 @@
 package agent
 
-// Bodies that Rust reads with axum's own Json extractor (not ApiJson): its rejections are plain text, with
-// serde's message. The statuses are the same here (415 wrong content type, 400 not JSON, 422 a body of the wrong
-// shape); the message after the prefix is Go's.
+// Bodies of the sidecar's internal API that are read as axum's Json extractor read them, which is the contract the
+// sidecar expects: a rejection is plain text, not a problem document, with the statuses 415 wrong content type, 400
+// not JSON, 422 a body of the wrong shape, and the prefixes below; the message after the prefix is Go's.
 
 import (
 	"bytes"

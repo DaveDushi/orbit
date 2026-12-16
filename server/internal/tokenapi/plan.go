@@ -317,7 +317,7 @@ func cycleError(err error) error {
 // permission.
 func planManageForbidden(err error) error {
 	if errors.Is(err, tasks.ErrForbidden) {
-		return &ForbiddenError{Message: "This needs a member who may manage the project"} // Fork: Rust manage_forbidden.
+		return &ForbiddenError{Message: "This needs a member who may manage the project"} // Fork: the fork's text.
 	}
 	return taskErr(err)
 }

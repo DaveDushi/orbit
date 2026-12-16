@@ -1,6 +1,6 @@
 package main
 
-// Fork: commands of the Rust fork that upstream lacks (`orbit improvements`, `orbit pages`; S5 adds `drive`). Each
+// Fork: the fork's own commands, which upstream lacks (`orbit improvements`, `orbit pages`, `orbit drive`). Each
 // runs on an open, migrated database next to a serving Orbit and never migrates it. run() asks runForkCommand
 // first; a fork command takes the global options before its name and parses the rest itself.
 

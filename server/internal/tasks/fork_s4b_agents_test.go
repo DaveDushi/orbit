@@ -14,8 +14,8 @@ import (
 	"github.com/coollabsio/orbit/server/internal/testdb"
 )
 
-// Fork (S4b): task writes call S7's agent hooks in their transactions (Rust repositories/tasks.rs: assigned on
-// create and assignee change, commented, cancel on delete, cancel_project), and an agent the actor may not use is
+// Fork (S4b): task writes call the agent hooks in their transactions (assigned on create and assignee change,
+// commented, cancel on delete and on project trash), and an agent the actor may not use is
 // refused like an unknown assignee (validate_agents_usable).
 func TestTaskWritesCallTheAgentHooks(t *testing.T) {
 	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {

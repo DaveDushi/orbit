@@ -1,5 +1,5 @@
 /**
- * The agent's long-term memory, the sidecar's side. Orbit stores it (`apps/server/src/agent/memory.rs`); the
+ * The agent's long-term memory, the sidecar's side. Orbit stores it (`server/internal/agent/memory.go`); the
  * sidecar reads the wake view at the start of each run, as the driver, and shows it to the model as data.
  * Design: .ai/agent-design.md, "Memory".
  */

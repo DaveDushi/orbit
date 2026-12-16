@@ -47,7 +47,7 @@ import { useComposerSend, type SentHandler } from './useComposerSend'
 /** BlockNote is about 1 MB: the editor loads on first use (the app preloads it when idle). */
 const LazyMailEditor = lazy(() => import('./MailEditor').then((module) => ({ default: module.MailEditor })))
 
-export type ComposerPlacement = 'window' | 'full'
+type ComposerPlacement = 'window' | 'full'
 
 /** What a host can ask of an open composer. */
 export interface ComposerHandle {

@@ -63,7 +63,7 @@ function inOrder(favorites: readonly PageFavorite[], ids: readonly string[]): Pa
 type FavoritesSnapshot = { favorites: PageFavorite[] | undefined }
 
 /** What the list shows of a page added to the favorites until the server's entry replaces it. */
-export type FavoritePage = Pick<PageFavorite, 'title' | 'icon' | 'kind'> & { database_id?: string | null }
+type FavoritePage = Pick<PageFavorite, 'title' | 'icon' | 'kind'> & { database_id?: string | null }
 
 export interface ToggleFavoriteInput {
   pageId: string

@@ -20,7 +20,7 @@ export interface MailSnapshot {
 }
 
 /** Whether a thread belongs in a folder or label list (the server's rules in `list_threads`). */
-export function fitsFilter(thread: MailThreadSummary, filter: ThreadFilter): boolean {
+function fitsFilter(thread: MailThreadSummary, filter: ThreadFilter): boolean {
   if (filter.mailboxId && thread.mailbox_id !== filter.mailboxId) return false
   if (filter.labelId && !thread.labels.includes(filter.labelId)) return false
   if (filter.starred && !thread.starred) return false
@@ -31,7 +31,7 @@ export function fitsFilter(thread: MailThreadSummary, filter: ThreadFilter): boo
 }
 
 /** The thread after the change. A restore guesses the inbox; the response says where it went. */
-export function changedThread(thread: MailThreadSummary, change: ThreadChange): MailThreadSummary {
+function changedThread(thread: MailThreadSummary, change: ThreadChange): MailThreadSummary {
   let folder: MailFolder = thread.folder
   if (change.folder) folder = change.folder
   else if (change.restore && thread.folder === 'trash') folder = 'inbox'

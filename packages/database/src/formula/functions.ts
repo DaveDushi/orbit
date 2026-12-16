@@ -1,5 +1,5 @@
 /** The formula functions (spec P3 15.6) with their signatures, for the editor's completion. */
-export type FormulaFunction = { name: string; signature: string; group: string }
+type FormulaFunction = { name: string; signature: string; group: string }
 
 const GROUPS: Record<string, string[]> = {
   Logic: ['if(condition, then, else)', 'ifs(condition, value, …, else)', 'empty(value)', 'equal(a, b)', 'unequal(a, b)', 'let(name, value, result)', 'lets(name, value, …, result)'],

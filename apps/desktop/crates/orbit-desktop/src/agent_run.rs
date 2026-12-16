@@ -1154,7 +1154,6 @@ impl Runner {
         self.pump(env);
     }
 
-
     /// The agent bar above the agent's tab: who uses it and the step, or a question; Take control / Give back; Stop.
     fn bar(&self, env: &mut Env) {
         let question = self.job.as_ref().and_then(|j| j.question.as_ref().map(|q| (q, j.command.agent.as_str())));

@@ -23,12 +23,12 @@ export function spaceKey(page: { teamspace_id?: string | null; private?: boolean
 }
 
 /** The teamspace id of a space key, or null for the private space. */
-export function spaceTeamspaceId(space: SpaceKey): string | null {
+function spaceTeamspaceId(space: SpaceKey): string | null {
   return space === PRIVATE_SPACE ? null : space.slice('teamspace:'.length)
 }
 
 /** The page fields a page gets in `space`. */
-export function spaceFields(space: SpaceKey): { teamspace_id: string | null; private: boolean } {
+function spaceFields(space: SpaceKey): { teamspace_id: string | null; private: boolean } {
   const teamspaceId = spaceTeamspaceId(space)
   return { teamspace_id: teamspaceId, private: teamspaceId === null }
 }

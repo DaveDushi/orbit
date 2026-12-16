@@ -4,8 +4,8 @@ gc = true
 
 # Explicit rules, because BuildKit's default first rule removes cache mounts unused for 48 hours when they use
 # more than 512 MB, at any maxUsedSpace. Only local sources and git checkouts are in this first rule.
-# The other rules keep 12 GB: the cargo-chef dependency layer (`cargo chef cook`) is large, and with 6 GB
-# GC removed it right after each build, so every image build compiled all dependencies again.
+# The other rules keep 12 GB: with 6 GB, GC removed the dependency layer (then cargo-chef, now `go mod download`
+# and the Go build cache mount) right after each build, so every image build fetched and compiled everything again.
 [[worker.oci.gcpolicy]]
 filters = ["type==source.local", "type==source.git.checkout"]
 keepDuration = "48h"

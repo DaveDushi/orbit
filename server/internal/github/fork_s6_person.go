@@ -1,6 +1,6 @@
 package github
 
-// GithubPersonSQL is the SQL condition "user may use GitHub in workspace" (Rust github_person_sql): an active
+// GithubPersonSQL is the SQL condition "user may use GitHub in workspace": an active
 // member, not a guest, not suspended or deleted, and not an agent's bot user. Fork (S6).
 func GithubPersonSQL(workspace, user string) string {
 	return "EXISTS (SELECT 1 FROM memberships gm JOIN users gu ON gu.id = gm.user_id " +

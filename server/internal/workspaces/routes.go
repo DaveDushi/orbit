@@ -729,7 +729,7 @@ func (h *Routes) sendInvitation(c *httpx.Ctx, workspaceID, inviterID id.ID, invi
 	if preview, err := h.Store.PreviewInvitation(ctx, token, now); err == nil {
 		workspaceName, channels = preview.WorkspaceName, preview.Channels
 	}
-	// Fork (merge round 2): the workspace logo in the email, as Rust templates::invitation (S6b's mailer part).
+	// Fork: the workspace logo in the email.
 	email := mailer.InvitationWithLogo(invitation.Email, workspaceName, channels, link,
 		h.invitationLogoImage(ctx, workspaceID))
 	if err := h.Mailer.Send(ctx, email); err != nil {

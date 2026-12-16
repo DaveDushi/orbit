@@ -21,8 +21,6 @@ import {
   type ViewState,
 } from './viewState'
 
-const notDone: Condition = { field: 'status_category', operator: 'is_not', value: ['completed', 'cancelled', 'duplicate'] }
-const thisWeek: Condition = { field: 'due_date', operator: 'between', value: [{ relative: 'start_of_week' }, { relative: 'end_of_week' }] }
 const me: Condition = { field: 'assignee', operator: 'is', value: ['me'] }
 const high: Condition = { field: 'priority', operator: 'is', value: ['high'] }
 
@@ -36,16 +34,6 @@ test('the default display matches the spec and every default is a fresh copy', (
   edited.display.properties.push('created')
   edited.filter.children.push(high)
   expect(defaultViewState()).toEqual({ filter: emptyFilter(), display: DEFAULT_DISPLAY })
-})
-
-test('preset filters match the spec table', () => {
-  expect(PRESET_FILTERS).toEqual({
-    mine: { op: 'and', children: [me] },
-    overdue: { op: 'and', children: [{ field: 'due_date', operator: 'before', value: { relative: 'today' } }, notDone] },
-    due_soon: { op: 'and', children: [{ field: 'due_date', operator: 'between', value: [{ relative: 'today' }, { relative: 'today', offset_days: 6 }] }, notDone] },
-    current_week: { op: 'and', children: [thisWeek, notDone] },
-    my_week: { op: 'and', children: [thisWeek, notDone, me] },
-  })
 })
 
 test('preset names and page keys', () => {

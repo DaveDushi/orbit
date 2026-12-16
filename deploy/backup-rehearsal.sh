@@ -7,7 +7,7 @@ set -euo pipefail
 backup_id="${1:?backup-id}"
 scratch="${2:?scratch directory for the restored copy}"
 
-orbit_bin="${ORBIT_BIN:-./target/release/orbit}"
+orbit_bin="${ORBIT_BIN:-./target/orbit}"
 unset ORBIT_BIN # Orbit rejects unknown ORBIT_ variables.
 [[ -x "$orbit_bin" ]] || fail_bin() { echo "set ORBIT_BIN to the orbit binary" >&2; exit 1; }
 [[ -x "$orbit_bin" ]] || fail_bin

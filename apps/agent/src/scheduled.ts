@@ -1,7 +1,7 @@
 /**
- * Routines, reminders, send later, saved scripts and test runs (`apps/server/src/scheduled/`). The tools list and create, as the driver,
+ * Routines, reminders, send later, saved scripts and test runs (`server/internal/scheduled`). The tools list and create, as the driver,
  * change, pause, resume and delete a routine, attach or detach its saved script, and repair a routine's failed script in
- * its own run; people also do all that in Settings → Agentic → Routines and in the chat composer (`agent::scope` refuses
+ * its own run; people also do all that in Settings → Agentic → Routines and in the chat composer (`server/internal/agent/scope.go` refuses
  * the direct routes from an agent session). Every write goes to `/agent-tools/scheduled`: a routine, a change of one or
  * a message posted as the driver happens only after the driver's "yes" in the thread to exactly that action (Orbit
  * keeps and checks the approval); a reminder, a DM to the driver only, needs none. A routine runs later as its creator, with the creator's
@@ -41,7 +41,7 @@ const at = Type.String({
 const timeZone = Type.Optional(Type.String({ description: "IANA time zone, e.g. Europe/Berlin. Default: the driver's profile time zone." }));
 
 /** A conversation id for `post_in`: this one, an id, or a channel the driver is in, by name. */
-export async function conversationFor(as: As, state: ThreadState, value: string | undefined): Promise<string | null> {
+async function conversationFor(as: As, state: ThreadState, value: string | undefined): Promise<string | null> {
 	const wanted = value?.trim() ?? "";
 	if (!wanted || wanted.toLowerCase() === "here") return state.conversationId;
 	const id = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(wanted);
@@ -95,12 +95,12 @@ function scriptView(script: Json, withCode = false): Json {
 	};
 }
 
-export function followupView(followup: Json): Json {
+function followupView(followup: Json): Json {
 	const { id, title, note, schedule, time_zone, next_run_at, last_run_at, last_error, place, agent_name } = followup;
 	return { id, title, note, when: schedule ? `cron ${schedule} (${time_zone})` : "once", next_run_at: iso(next_run_at), last_run_at: iso(last_run_at), last_error, where: place, agent: agent_name, manage: "Settings → Agentic → Routines → Set by the agent" };
 }
 
-export function heartbeatView(heartbeat: Json): Json {
+function heartbeatView(heartbeat: Json): Json {
 	const { enabled, every_hours, start_hour, end_hour, work_days_text, time_zone, beats_per_day, next_beat_at, last_outcome } = heartbeat;
 	return { enabled, every_hours, hours: `${start_hour}:00–${end_hour}:00`, days: work_days_text, time_zone, beats_per_day, next_beat_at: iso(next_beat_at), last_outcome, manage: "Settings → Agentic → You → Heartbeat" };
 }
@@ -129,7 +129,7 @@ async function scriptFor(as: As, value: string): Promise<Json | undefined> {
 }
 
 /** Lines of `after` that `before` does not have, and the reverse: a short size of a script change. */
-export function lineChanges(before: string, after: string): { added: number; removed: number } {
+function lineChanges(before: string, after: string): { added: number; removed: number } {
 	const count = (text: string) => {
 		const lines = new Map<string, number>();
 		for (const line of text.split("\n")) lines.set(line, (lines.get(line) ?? 0) + 1);

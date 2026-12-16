@@ -32,7 +32,7 @@ var shrinking = make(chan struct{}, 2)
 // BlobReferenceCount counts the references to one blob (bind its id twice): task/comment attachments, docs page
 // files, chat files, profile pictures, project icons, custom emoji, stickers, received mail and the files of
 // outgoing mail. The second parameter is used for all of the newer tables. Fork: also old docs page file versions,
-// workspace logos, voice notes' copies and the files that file previews made (Rust BLOB_REFERENCE_COUNT); without them reconcile deletes
+// workspace logos, voice notes' copies and the files that file previews made; without them reconcile deletes
 // those blobs.
 const BlobReferenceCount = "SELECT (SELECT COUNT(*) FROM attachment_references WHERE blob_id = $1) " +
 	"+ (SELECT COUNT(*) FROM page_files WHERE blob_id = $2) " +
@@ -58,7 +58,7 @@ var blobReferenceTables = [...]string{
 }
 
 // InlineImageTypes are raster image types that are served inline; everything else downloads as an attachment.
-// Fork: only these (Rust INLINE_IMAGE_TYPES); upstream also served video, audio and plain text inline.
+// Fork: only these; upstream also served video, audio and plain text inline.
 var InlineImageTypes = [...]string{"image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"}
 
 // WorkspaceStorageUsed is the bytes of files a workspace stores: each blob once, however many references it has.
@@ -912,7 +912,7 @@ func (s *UploadService) installClaimedBytes(ctx context.Context, scopeID id.ID, 
 	sum := sha256.Sum256(data)
 	staged := &StagedUpload{
 		ID: id.New(), WorkspaceID: scopeID, OwnerID: id.New(), SHA256: hex.EncodeToString(sum[:]),
-		SizeBytes: uint64(len(data)), DetectedMediaType: DetectMediaTypeNamed(data, ""), temporaryPath: temporaryPath, // Fork: as Rust.
+		SizeBytes: uint64(len(data)), DetectedMediaType: DetectMediaTypeNamed(data, ""), temporaryPath: temporaryPath, // Fork: named detection.
 	}
 	claimed, err := s.claimBlob(ctx, staged, kind)
 	if err != nil {
@@ -1225,7 +1225,7 @@ func queryRows(ctx context.Context, pool *sql.DB, scan func(*sql.Rows) error, qu
 	return rows.Err()
 }
 
-// DownloadMetadataFor is the response headers of a blob. Fork: as Rust download_metadata: the stored media type,
+// DownloadMetadataFor is the response headers of a blob. Fork: the stored media type,
 // inline only InlineImageTypes, everything else an attachment (upstream turned `octet-stream` with a player or
 // text extension into that type and served video, audio and plain text inline).
 func DownloadMetadataFor(mediaType, displayName string) DownloadMetadata {

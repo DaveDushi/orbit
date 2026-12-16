@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 
-export const FAVICON = '/favicon.svg'
-export const FAVICON_UNREAD = '/favicon-unread.svg'
+const FAVICON = '/favicon.svg'
+const FAVICON_UNREAD = '/favicon-unread.svg'
 
 /** The tab icon: the plain mark, or the mark with a dot while something is unread. */
 export function faviconHref(unreadCount: number): string {

@@ -231,7 +231,7 @@ func copyAndVerify(upload *StagedUpload, destination string, output *os.File) er
 		return ioError(destination, err)
 	}
 	if sizeBytes != upload.SizeBytes || hex.EncodeToString(digest.Sum(nil)) != upload.SHA256 ||
-		DetectMediaTypeNamed(sniffed, upload.DisplayName) != upload.DetectedMediaType { // Fork: as Rust.
+		DetectMediaTypeNamed(sniffed, upload.DisplayName) != upload.DetectedMediaType { // Fork: named detection.
 		return ErrStagedContentChanged
 	}
 	return nil

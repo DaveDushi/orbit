@@ -143,7 +143,7 @@ export function planningDates(planning: TimelinePlanning | null): Date[] {
   ]
 }
 
-export const DEFAULT_DUE_HOUR = 9
+const DEFAULT_DUE_HOUR = 9
 
 export interface TaskSpan {
   start: Date

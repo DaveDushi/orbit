@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// webURL is an absolute http(s) URL in the WHATWG serialization that Rust's url crate gives (lower-case scheme
+// webURL is an absolute http(s) URL in the WHATWG serialization, which stored app URLs use (lower-case scheme
 // and host, no default port, "/" for an empty path, the path, query and fragment percent-encode sets).
 type webURL struct {
 	scheme, username, password, host, port, path string

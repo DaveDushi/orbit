@@ -1,6 +1,6 @@
 package agent
 
-// Docs pages and tasks to the Trash for the team agent (Rust agent/trash.rs): POST …/agent-tools/trash, for agent
+// Docs pages and tasks to the Trash for the team agent: POST …/agent-tools/trash, for agent
 // sessions of the driver of a running thread only. One tool, move_to_trash, takes pages and tasks together, so a
 // batch needs one approval with the whole list. It runs the web's own soft deletes as the driver: a page takes its
 // live sub-pages along, a task its live sub-issues, and members restore them from the Trash for 30 days.

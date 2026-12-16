@@ -20,9 +20,9 @@ pub fn script(origin: &str) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     /// Show an OS notification; `id` goes back to the page on a click.
-    Notify { id: u64, title: String, body: String, tag: String },
+    Notify { id: u64, title: String, body: String },
     Badge(Badge),
-    /// A link to another site: open it outside (after `route::route`).
+    /// A link to another site: the browser panel or the default browser (after `route::route`).
     Open(String),
     /// The text of `/downloads/desktop/latest.json`.
     Latest(String),
@@ -30,7 +30,7 @@ pub enum Message {
     Server(String),
     /// A line for the diagnostics log (the web app's voice input errors).
     Log(String),
-    /// Voice input on Windows' own recognizer.
+    /// Voice input: the local Whisper recognizer (`speech.rs`, Windows).
     Speech(speech::Command),
     /// The bridge started on a page: it wants the app's state (`__orbitDesktop.setState`).
     Ready,
@@ -127,8 +127,6 @@ enum Wire {
         title: String,
         #[serde(default)]
         body: String,
-        #[serde(default)]
-        tag: String,
     },
     Badge {
         count: Option<f64>,
@@ -206,12 +204,12 @@ const MAX_AGENT: usize = 64_000;
 pub fn parse(text: &str) -> Option<Message> {
     let wire: Wire = serde_json::from_str(text).ok()?;
     Some(match wire {
-        Wire::Notify { id, title, body, tag } => {
+        Wire::Notify { id, title, body } => {
             let title = clip(title.trim(), MAX_TITLE);
             if title.is_empty() {
                 return None;
             }
-            Message::Notify { id, title, body: clip(body.trim(), MAX_BODY), tag: clip(&tag, MAX_TITLE) }
+            Message::Notify { id, title, body: clip(body.trim(), MAX_BODY) }
         }
         // The Badging API: a negative or broken number is an error there, zero clears.
         Wire::Badge { count: None } => Message::Badge(Badge::Flag),
@@ -222,7 +220,7 @@ pub fn parse(text: &str) -> Option<Message> {
         Wire::Server { url } if url.len() <= MAX_URL => Message::Server(url),
         Wire::Log { text } => Message::Log(clip(text.trim(), MAX_BODY)),
         Wire::Speech { action, id, lang } => Message::Speech(match action.as_str() {
-            // A language tag only (`de-CH`): it goes to Windows and the log.
+            // A language tag only (`de-CH`): it goes to Whisper and the log.
             "start" => speech::Command::Start { id, lang: if lang.len() <= 35 && lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { lang } else { String::new() } },
             "stop" => speech::Command::Stop { id },
             "abort" => speech::Command::Abort { id },
@@ -358,15 +356,15 @@ mod tests {
 
     #[test]
     fn notifications_are_read_and_clipped() {
+        // the page's `tag` and `url` are for its own click handler; the app reads neither
         assert_eq!(
             parse(r#"{"kind":"notify","id":3,"title":" Ada in #general ","body":"Lunch?","tag":"c1","url":"/chat/c1"}"#),
-            Some(Message::Notify { id: 3, title: "Ada in #general".into(), body: "Lunch?".into(), tag: "c1".into() })
+            Some(Message::Notify { id: 3, title: "Ada in #general".into(), body: "Lunch?".into() })
         );
         let long = format!(r#"{{"kind":"notify","id":1,"title":"{}","body":"{}"}}"#, "é".repeat(500), "x".repeat(5000));
-        let Some(Message::Notify { title, body, tag, .. }) = parse(&long) else { panic!("a long notice is still a notice") };
+        let Some(Message::Notify { title, body, .. }) = parse(&long) else { panic!("a long notice is still a notice") };
         assert_eq!(title.chars().count(), MAX_TITLE + 1, "clipped on a character, with an ellipsis");
         assert_eq!(body.chars().count(), MAX_BODY + 1);
-        assert_eq!(tag, "");
         assert_eq!(parse(r#"{"kind":"notify","id":1,"title":"   "}"#), None, "nothing to show");
         assert_eq!(parse(r#"{"kind":"notify","title":"no id"}"#), None);
     }

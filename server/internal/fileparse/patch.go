@@ -46,7 +46,7 @@ type PatchRequest struct {
 	Edits []CellEdit `json:"edits"`
 }
 
-// PatchError is why a workbook did not change. Kind is the Rust variant (snake case); Cell or Sheet its value.
+// PatchError is why a workbook did not change. Kind is the snake-case kind the API answers; Cell or Sheet its value.
 type PatchError struct {
 	Kind  string `json:"kind"`
 	Value string `json:"value,omitempty"`
@@ -235,7 +235,7 @@ func cellXML(context *sheetContext, at position, style, oldType *string, value s
 		` xml:space="preserve">` + escapeXML(value) + "</" + t + "></" + is + "></" + c + ">"
 }
 
-// edits is the pending edits in cell order (the BTreeMap of Rust).
+// edits is the pending edits in cell order.
 type edits struct {
 	values map[position]string
 }

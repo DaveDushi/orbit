@@ -1,5 +1,5 @@
 /**
- * Orbit Drive tools. Every call goes to `/agent-tools/drive` as the driver (`apps/server/src/agent/drive.rs`), which runs
+ * Orbit Drive tools. Every call goes to `/agent-tools/drive` as the driver (`server/internal/agent/drive_tools.go`), which runs
  * the Drive tools of MCP clients with the driver's permissions. Moving to the trash and making a public link run only
  * after the driver's "yes" in the thread: Orbit keeps that approval and checks it, as for integration writes.
  */

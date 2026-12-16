@@ -16,7 +16,6 @@ export const MAX_BUTTON_ACTIONS = 5
 export const BUTTON_ME = 'me'
 export const BUTTON_TODAY = 'today'
 export const BUTTON_NOW = 'now'
-export const BUTTON_THIS_ROW = 'this_row'
 
 /** Reads a stored config; anything malformed falls back to the defaults. */
 export function parseButtonConfig(config: Record<string, unknown>): ButtonConfig {

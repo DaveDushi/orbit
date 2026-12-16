@@ -1,6 +1,6 @@
 package scheduled
 
-// The runs of routines (Rust scheduled/runs.rs): each scheduled or test run keeps a row with its result, the tool
+// The runs of routines: each scheduled or test run keeps a row with its result, the tool
 // calls the agent made and, for a dry run, what it would have done. The newest RunsKept per routine stay.
 
 import (

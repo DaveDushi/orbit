@@ -13,7 +13,7 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
 | Crate | What |
 |---|---|
 | `orbit-desktop` | The app. `shell.rs`: the main window (tao + wry), tray (`tray-icon`), notifications (`notify-rust`), badge, downloads. `instance.rs`: one app per person. `app_id.rs`: the Windows AppUserModelID. `build.rs`: the icon in `Orbit.exe`. `bridge.rs` + `assets/bridge.js`: the script the web view runs on the server's pages and the messages it sends. `route.rs`: links and download names. `browser.rs` + `panel.rs` + `assets/browser.html`: the Orbit browser panel (0.1.12). `agent.rs` + `agent_run.rs` + `control.rs` + `assets/agent.js`: agents use the Orbit browser (0.1.13). `settings.rs`: server, autostart flag, window place. `autostart.rs`: the OS entries. `signin.rs` + `check.rs`: the gateway sign-in window and `--check-gateway`. |
-| `orbit-client` | `/api/v1` types, the blocking HTTP client and sockets, the gateway rules, the hand-off of gateway cookies (`cookies.rs`), the update check (`update.rs`), the fixture backend and the contract test against `packages/api/src/generated/openapi.json`. The app uses `update.rs` and the server address rules; `--check-gateway` uses the rest. |
+| `orbit-client` | The `/api/v1` types `--check-gateway` reads, the blocking HTTP client and sockets, the gateway rules, the hand-off of gateway cookies (`cookies.rs`), the update check (`update.rs`) and the contract test of the sign-in routes against `packages/api/src/generated/openapi.json`. The app uses `update.rs` and the server address rules; `--check-gateway` uses the rest. |
 
 ## How it works
 
@@ -52,8 +52,8 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
     Windows: an overlay on the taskbar button, a red circle with the number (1 to 9, then 9+; a small red dot for
     `setAppBadge()` without a number), drawn at 16 px × the display scale (`src/overlay.rs`); macOS: the Dock
     badge; Linux: the Unity launcher count where there is one. The tray icon gets a red dot and its tooltip says the count.
-  - Links: a click on a link to another site opens in the **Orbit browser** panel (0.1.12, below) or, with the
-    setting off, in the default browser; `target="_blank"` and `window.open` too (`route.rs`). `mailto:` and `tel:` go to their OS apps; `javascript:`, `file:` and others do nothing.
+  - Links: a click on a link to another site opens in the **Orbit browser** panel (0.1.12, below; until 0.1.23 a
+    setting could send them to the default browser instead); `target="_blank"` and `window.open` too (`route.rs`). `mailto:` and `tel:` go to their OS apps; `javascript:`, `file:` and others do nothing.
     A blank popup (`window.open('about:blank')`) is the exception: it opens as the web view's own window, in the
     same profile, because the web app loads an embedded app's sign-in in it ("Sign in to app"), and the app in
     the frame reads that sign-in's cookies from this web view, not from the browser (until 0.1.2 it was refused,
@@ -78,22 +78,22 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   right half of the main window (the whole window below 760 logical px): tabs (at most 12; then a link loads in the
   front tab), back, forward, reload, an address bar (an address, a host name, or a DuckDuckGo search), "Open in your
   default browser" (closes the panel) and close (Esc; the tabs stay for the next link). Keys in the toolbar: Ctrl+L,
-  Ctrl+T, F5, Alt+Left/Right. The setting "Open links in Orbit browser" (tray, and the web app's account menu →
-  Desktop app, state field `links`, action `links`) is on by default; off, links go to the default browser as before
-  (`links_outside` in `settings.json`). The pages are strangers to Orbit: their own web view profile
+  Ctrl+T, F5, Alt+Left/Right. Since 0.1.23 links always open here: the switch "Open links in Orbit browser"
+  (`links_outside` in `settings.json`) is gone, and the state field `links` stays `true` for older web apps.
+  The pages are strangers to Orbit: their own web view profile
   (`<data dir>/orbit-desktop/browser`, own cookies and sign-ins, never Orbit's session), no bridge script, no IPC
   handler (Windows: web messages and host objects off), only `http(s)`, `about:`, `blob:` and `data:` pages (no `file:`,
   no custom scheme; `mailto:`/`tel:` go to the OS), a new window becomes a tab and a blank popup is refused (a
   sign-in that needs its opener: use "Open in your default browser"). Downloads go to the Downloads folder after a
   Yes/No question (Windows; macOS and Linux save without one). Windows and macOS shrink Orbit's page to the left half;
   on Linux Orbit's page is packed in a GTK box and cannot move, so the panel covers its right half. No remote
-  debugging port: agent control (phase 3) will use the in-process DevTools protocol of one tab (`src/control.rs`,
+  debugging port: agent control (below) uses the in-process DevTools protocol of the agent's own tab (`src/control.rs`,
   `ICoreWebView2::CallDevToolsProtocolMethod`), relayed through the Orbit page's own live socket; a CDP port has no
   authentication and would give any local process the whole profile.
 - **Agents use the Orbit browser** (0.1.13, `src/agent.rs` rules, `src/agent_run.rs` runner, `assets/agent.js` page
-  script; whole path in `docs/agent-browser.md`). With "Let Orbit agents use this browser" on (tray and account menu;
-  off by default) the Orbit page announces the desktop to the server every 30 s and relays the server's commands to the
-  app and the results back (`bridge.js`). The app asks in the panel's pink agent bar: each run ("Allow for this task"),
+  script; whole path in `docs/agent-browser.md`). The Orbit page announces the desktop to the server every 30 s and
+  relays the server's commands to the app and the results back (`bridge.js`); until 0.1.23 a switch "Let Orbit agents
+  use this browser" (off by default) gated this, now the person's yes per task and site does. The app asks in the panel's pink agent bar: each run ("Allow for this task"),
   each new site ("Allow once", "Always allow", "Deny"); it refuses password and payment fields, local networks without an
   "Always allow", Orbit's own host, and a click that leads to a site the run may not use. The agent's tab is marked
   "· agent"; the bar shows the step, Take control (commands refused until Give back) and Stop. After each step a small
@@ -107,9 +107,9 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   handed to the Orbit page (`__orbitDesktop.signIn` → `POST /api/v1/apps/sign-in` with the page's session → `signedIn`
   with the app's callback), because the panel's profile has no Orbit session; when that fails, the tab goes to
   Orbit's own sign-in once.
-- **Passwords and the hidden panel** (0.1.15, `docs/agent-browser.md`): "Save passwords in Orbit browser" (tray and
-  account menu, Windows, on by default; `passwords_off` in `settings.json`) sets WebView2's password autosave and
-  autofill for the panel's tabs (`panel::password_saving`); the agent's tab only under Take control. "Clear saved
+- **Passwords and the hidden panel** (0.1.15, `docs/agent-browser.md`): the panel's tabs save and fill passwords
+  (WebView2's password autosave and autofill, Windows, `panel::password_saving`; until 0.1.23 a switch "Save passwords
+  in Orbit browser", `passwords_off` in `settings.json`, could turn it off); the agent's tab only under Take control. "Clear saved
   passwords" clears them from the panel's profile (`ClearBrowsingData`). Before each picture `assets/agent.js` masks
   password and payment fields (`mask`/`unmask`). The panel hides without stopping an agent (✕, Esc, Ctrl+Shift+B,
   the chat chip's Hide browser: `Panel::user_hidden`); the bridge shows a pulsing "still working" note meanwhile
@@ -285,7 +285,7 @@ terminal. GETs only, plus one sign-in and one sign-out; it prints no secret and 
 | `FORWARDED` | Orbit got the bearer on HTTP, `/live` and `/events`. The M1 design works as is. |
 | `STRIPPED` | The proxy removed `Authorization`. |
 | `REJECTED` | The proxy answered `401` itself: it reads `Authorization` as its own token even with valid cookies. |
-| `COOKIE FORWARDED` | Sign-in got `403 origin_forbidden`: the proxy passes its own cookie to Orbit, and Orbit refuses a request without `Origin` that has any cookie (`crates/platform/src/http/security.rs:112-127`). |
+| `COOKIE FORWARDED` | Sign-in got `403 origin_forbidden`: the proxy passes its own cookie to Orbit, and Orbit refuses a request without `Origin` that has any cookie (`server/internal/httpx/platform.go`). |
 
 Options if it is not `FORWARDED` (none changes the server in M1; the user decides):
 1. **Browser mode, no server change** (the web-view app since 2026-11-09 is this by nature: a browser on the server's own origin): send `Origin: <server>` and use Orbit's own session cookie
@@ -297,8 +297,6 @@ Options if it is not `FORWARDED` (none changes the server in M1; the user decide
 
 **Not done in M1:** gateway cookie refresh from `Set-Cookie` (when the cookies expire the app opens the window
 again); typing and presence frames; tested on Linux only (macOS and Windows build in CI).
-On Linux without a Secret Service (a bare VM) the keychain save fails: the app logs the entry name and keeps
-the secrets in memory only, so it asks again after a restart.
 
 ## M0 findings (2026-11-08)
 
@@ -316,14 +314,6 @@ the secrets in memory only, so it asks again after a restart.
   token never expires. `ssh exe.dev ssh-key generate-api-key --vm=<vm> --exp=30d` sets one. Revoke by removing the
   signing ssh key from exe.dev. No replay protection. An expired token gets the same `401` as a bad one.
 
-**Outbox dedupe:** the server dedupes on `nonce` (1–64 bytes, required on `POST …/messages`):
-`apps/server/src/repositories/chat/messages.rs:251-286` (`send_message` returns the first message for a repeated
-`(conversation, author, nonce)`), `sent_before` at `:923`, unique index `chat_messages_nonce`
-(`apps/server/migrations/0037_chat.sql:136`, Postgres `0046_baseline.sql:2173`), test
-`apps/server/tests/chat_api.rs:425`. The old native outbox (`orbit-store`, removed 2026-11-09) gave each entry one nonce for its life and sent one head per
-conversation.
-
-**Notifications (macOS, ad-hoc signed; found with Rune, before the switch to GPUI):** `rune-notify` posts only from a bundle (`mac.rs` `bundled()`: a bundle id
-and a `.app` path) and asks permission on the first post. Rune's own installer signs ad hoc by default
-(`scripts/mac_app_install.py`, `MAC_APP_SIGN` defaults to `-`). Reports say an ad-hoc-signed bundle can get
+**Notifications (macOS, ad-hoc signed):** macOS posts notifications only from a bundle (a bundle id and a `.app`
+path) and asks permission on the first post. Reports say an ad-hoc-signed bundle (what the workflow makes) can get
 permission; a bare binary cannot. Not tested on a Mac yet.

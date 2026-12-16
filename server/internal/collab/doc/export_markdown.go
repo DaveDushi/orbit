@@ -58,7 +58,7 @@ func (KeepLinks) MemberName(string) (string, bool) { return "", false }
 
 func (KeepLinks) DatabaseTable(string, string) (string, bool) { return "", false }
 
-// Fork: Drive file blocks (Rust export/markdown.rs DriveFileLink, drive_file).
+// Fork: Drive file blocks.
 
 // DriveFileState is what the reader may see of the Drive file of a `driveFile` block.
 type DriveFileState int

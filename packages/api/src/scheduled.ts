@@ -1,6 +1,6 @@
 /**
  * Routines, reminders and scheduled messages (`/api/v1/workspaces/{id}/routines` and `/scheduled-messages`). Like the
- * agent's other routes they are not in the OpenAPI contract; see `apps/server/src/scheduled/`.
+ * agent's other routes they are not in the OpenAPI contract; see `server/internal/scheduled/`.
  */
 import type { Client } from './generated/client/index'
 
@@ -64,7 +64,7 @@ export interface RoutineChange {
 }
 
 /** One tool call of a routine run; `would_do` is a write that a test run did not make. */
-export interface RoutineRunCall {
+interface RoutineRunCall {
   name: string
   args: string
   status: 'ok' | 'error' | 'dry_run'
@@ -146,10 +146,10 @@ export async function testRoutine(client: Client, workspaceId: string, id: strin
 /** How a trigger checks a delivery; `orbit-mail`: no URL, each new mail in one Orbit Mail mailbox starts a run. */
 export type TriggerVerify = 'shopify' | 'hmac-sha256' | 'token-only' | 'orbit-mail'
 
-export type TriggerEventStatus = 'queued' | 'claimed' | 'started' | 'filtered' | 'ignored' | 'skipped' | 'failed'
+type TriggerEventStatus = 'queued' | 'claimed' | 'started' | 'filtered' | 'ignored' | 'skipped' | 'failed'
 
 /** One delivery to a trigger, without its payload. */
-export interface TriggerEvent {
+interface TriggerEvent {
   id: string
   status: TriggerEventStatus
   topic: string | null
@@ -337,7 +337,7 @@ export async function deleteScheduled(client: Client, workspaceId: string, id: s
 }
 
 /** A follow-up that an agent set for itself in one of the person's runs (Settings → Agentic → Routines → Set by the agent). */
-export interface AgentFollowup {
+interface AgentFollowup {
   id: string
   agent_user_id: string
   agent_name: string
@@ -429,7 +429,7 @@ export function heartbeatTimes(beat: Pick<AgentHeartbeat, 'every_hours' | 'start
 }
 
 /** The person's work days for the heartbeat (Agentic → You → Heartbeat): their choice, else their time zone's. */
-export interface WorkDays {
+interface WorkDays {
   days: number[]
   default_days: number[]
   is_default: boolean

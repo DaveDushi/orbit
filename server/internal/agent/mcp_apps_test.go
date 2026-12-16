@@ -1,6 +1,6 @@
 package agent
 
-// The Rust unit tests of agent/mcp_apps.rs.
+// Unit tests of the MCP Apps rules (mcp_apps.go).
 
 import (
 	"strings"

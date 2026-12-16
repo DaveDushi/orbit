@@ -1,6 +1,6 @@
 package agent
 
-// The driver's "yes" to one write of the agent (Rust integrations.rs approve, is_yes, canonical, hash): bound to
+// The driver's "yes" to one write of the agent: bound to
 // the driver, the thread, the integration (or the workspace's Drive, routines, send later, Trash), the tool and the
 // hash of the arguments.
 

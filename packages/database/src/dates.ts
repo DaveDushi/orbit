@@ -164,7 +164,7 @@ export function localParts(point: DatePoint): { day: string; time: string } {
 }
 
 /** A local day, with a local `HH:MM` time or none, as the point the server stores. */
-export function localPoint(day: string, time: string | null): DatePoint {
+function localPoint(day: string, time: string | null): DatePoint {
   if (time === null) return { kind: 'day', day }
   const date = new Date(`${day}T${time}:00`)
   const iso = date.toISOString().replace(/\.\d{3}Z$/, 'Z')

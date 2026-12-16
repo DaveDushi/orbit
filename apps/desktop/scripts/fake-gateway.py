@@ -120,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.origin_allowed()
 
     def origin_allowed(self):
-        """Orbit's rule (crates/platform/src/http/security.rs): GETs pass; a POST or upgrade without
+        """Orbit's rule (server/internal/httpx/platform.go): GETs pass; a POST or upgrade without
         Origin passes only without cookies and with a bearer (or as a sign-in)."""
         if self.command == "GET" and not self.headers.get("Upgrade"):
             return True

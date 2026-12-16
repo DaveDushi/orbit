@@ -1,6 +1,6 @@
 package agent_test
 
-// The agent cards over HTTP (Rust agent/profiles.rs): create, list for an owner and for a member, update with a
+// The agent cards over HTTP: create, list for an owner and for a member, update with a
 // rename (new @handle), access lists, delete.
 
 import (

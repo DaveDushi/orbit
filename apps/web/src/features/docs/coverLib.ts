@@ -10,7 +10,7 @@ export interface Size {
   h: number
 }
 
-export const CENTERED_COVER: CoverPos = { x: 50, y: 50 }
+const CENTERED_COVER: CoverPos = { x: 50, y: 50 }
 
 const clampPct = (n: number): number => (n < 0 ? 0 : n > 100 ? 100 : n)
 

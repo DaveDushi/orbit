@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** What the other members see of somebody who does not show as offline. */
-export type PresenceStatus = 'online' | 'idle' | 'dnd'
+type PresenceStatus = 'online' | 'idle' | 'dnd'
 
 export interface PresenceEntry {
   status: PresenceStatus

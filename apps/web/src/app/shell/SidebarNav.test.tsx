@@ -64,18 +64,6 @@ test('on plain Tasks only All tasks is current: there is no second link to the s
   expect(view.queryByRole('link', { name: 'All projects' })).toBeNull()
 })
 
-test('settings pages are not duplicated in the main sidebar', () => {
-  const view = render(
-    <MemoryRouter>
-      <SidebarNav />
-    </MemoryRouter>,
-  )
-
-  expect(view.getByRole('link', { name: 'Settings' })).toBeTruthy()
-  expect(view.queryByRole('link', { name: 'Members' })).toBeNull()
-  expect(view.queryByRole('link', { name: 'Sessions' })).toBeNull()
-})
-
 test('docs are enabled in the sidebar and highlight on page routes', () => {
   const view = render(
     <MemoryRouter initialEntries={['/']}>

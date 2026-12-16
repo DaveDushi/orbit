@@ -19,7 +19,7 @@ export function insertTaskLink(editor: LinkInserter, task: TaskReference) {
   editor.insertInlineContent([{ type: 'link', href: `${window.location.origin}${task.path}`, content: `${task.identifier} ${task.title}` }, ' '])
 }
 
-export function taskSuggestionItems(tasks: readonly TaskReference[], group: string, insert: (task: TaskReference) => void): DefaultReactSuggestionItem[] {
+function taskSuggestionItems(tasks: readonly TaskReference[], group: string, insert: (task: TaskReference) => void): DefaultReactSuggestionItem[] {
   return tasks.map((task) => ({
     title: task.title,
     subtext: task.projectName ? `${task.identifier} · ${task.projectName}` : task.identifier,

@@ -1,7 +1,6 @@
 package tasks
 
-// Fork (S4b): the team agent's rules in task writes (Rust repositories/tasks.rs validate_agents_usable,
-// starts_agent_runs). The hooks are S7's (hooks/zz_s7.go).
+// Fork (S4b): the team agent's rules in task writes. The hooks are in hooks/zz_s7.go.
 
 import (
 	"context"

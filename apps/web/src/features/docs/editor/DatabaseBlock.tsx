@@ -14,7 +14,7 @@ import { DatabaseSurface } from '../database/DatabaseSurface'
 import { usePageEditorContext, type DatabaseBlockHost } from './pageEditorContext'
 
 /** Rows a table in a page shows before "Load more", and cards per board column before "Show more" (spec 3.5). */
-export const BLOCK_ROW_LIMIT = 25
+const BLOCK_ROW_LIMIT = 25
 
 type DatabaseBlockProps = { databaseId: string; linkId: string }
 type DatabaseBlockViewProps = { block: { id: string; props: DatabaseBlockProps }; editor: Pick<BlockNoteEditor<any, any, any>, 'updateBlock'> }

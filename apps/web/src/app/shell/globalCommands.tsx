@@ -7,7 +7,7 @@ import { useMailEnabled } from '@/features/mail/enabled'
 import { chatEnabled, docsHidden, guestMayOpen } from './productNavigation'
 
 /** Where each navigation command goes. */
-export const NAVIGATION: ReadonlyArray<{ id: CommandId; to: string }> = [
+const NAVIGATION: ReadonlyArray<{ id: CommandId; to: string }> = [
   { id: 'nav.inbox', to: '/activity' },
   { id: 'nav.tasks', to: '/tasks' },
   { id: 'nav.mine', to: '/tasks?view=mine' },

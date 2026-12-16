@@ -3,7 +3,6 @@ import type { ChatFile } from "./files.ts";
 import type { PageContext } from "./page.ts";
 import type { ThreadLine } from "./reply-check.ts";
 
-/** An Orbit answer that is not 2xx. `problem` is Orbit's Problem Details body when it sent one. */
 /**
  * How long a request to Orbit may take. A tool call may wait for a token, the API, a new token and one retry, each up
  * to 30 seconds on Orbit's side, and Orbit does not time it out; the rest answer well within 40 seconds.
@@ -11,6 +10,7 @@ import type { ThreadLine } from "./reply-check.ts";
 // A browser call waits for the driver's desktop app and their answer there (the server gives up after 110 s).
 export const requestTimeoutMs = (path: string) => (path.endsWith("/agent-tools/call") || path.endsWith("/agent-tools/browser") ? 130_000 : 40_000);
 
+/** An Orbit answer that is not 2xx. `problem` is Orbit's Problem Details body when it sent one. */
 export class OrbitError extends Error {
 	readonly status: number;
 	readonly problem: { code?: string; detail?: string } | undefined;
@@ -406,12 +406,12 @@ export class OrbitClient {
 		await this.internal("PUT", `/routine-runs/${runId}`, report);
 	}
 
-	/** Logs a heartbeat's check: the model, whether it decided to act, its tokens, and an answer that was not valid JSON. */
 	/** Logs the check of a followed thread's reply (no content). */
 	async recordReplyCheck(messageId: string, check: { model: string; respond: boolean; tokens: number; invalid: boolean }): Promise<void> {
 		await this.internal("PUT", `/inputs/${messageId}/reply-check`, check);
 	}
 
+	/** Logs a heartbeat's check: the model, whether it decided to act, its tokens, and an answer that was not valid JSON. */
 	async recordTriage(runId: string, triage: { model: string; act: boolean; tokens: number; invalid: boolean; items?: readonly string[] }): Promise<void> {
 		await this.internal("PUT", `/wake-runs/${runId}/triage`, triage);
 	}

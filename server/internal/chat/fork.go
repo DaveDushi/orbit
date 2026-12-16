@@ -1,8 +1,7 @@
 package chat
 
-// Fork: chat features of the Rust fork that upstream lacks: deleting a DM for good (repositories/chat/
-// conversations.rs delete_dm, dm_deletion), "Can read this channel" on a webhook (webhooks.rs set_webhook_read)
-// and the caller's sent actions on an agent card (interactions.rs sent_agent_actions).
+// Fork: chat features that upstream lacks: deleting a DM for good, "Can read this channel" on a webhook and the
+// caller's sent actions on an agent card.
 
 import (
 	"context"

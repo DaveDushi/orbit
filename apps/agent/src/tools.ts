@@ -66,7 +66,7 @@ async function thread(api: Api, context: Context): Promise<ThreadState & { drive
 }
 
 /** A write that a dry run (a routine's test run) did not make: Orbit refused it, or an agent tool route said what it would do. */
-export class DryRunRefusal extends Error {
+class DryRunRefusal extends Error {
 	readonly action: string | undefined;
 	constructor(action: string | undefined) {
 		super("dry run");
@@ -81,18 +81,18 @@ const wholeReadScripts = new Set<string>();
 const seenCalls = new Map<string, { name: string; args: string }>();
 
 /** Compact JSON of a call's arguments, cut for the run history. */
-export function argsText(args: unknown): string {
+function argsText(args: unknown): string {
 	const text = JSON.stringify(args ?? {});
 	return text.length > 300 ? `${text.slice(0, 297)}...` : text;
 }
 
 /** What a dry run would have done: Orbit's own words when it said, else the tool and its arguments. */
-export function wouldDoText(name: string, args: string, action: string | undefined): string {
+function wouldDoText(name: string, args: string, action: string | undefined): string {
 	return action?.trim() || `${name} ${args}`;
 }
 
 /** The result a tool gives for a write that a dry run did not make; a script goes on with it. */
-export function dryRunResult(wouldDo: string): ToolExecutionResult {
+function dryRunResult(wouldDo: string): ToolExecutionResult {
 	return { output: [{ type: "text", text: `Test run: Orbit did not do this write. Would do: ${wouldDo}\nGo on as if it was done; the driver gets the list of what you would do.` }] };
 }
 
@@ -1304,13 +1304,13 @@ const MAIL_TOOLS = mailTools(asDriver, () => deps().orbit);
 /** The driver's Orbit desktop browser (./browser.ts). */
 const BROWSER_TOOLS = browserTools(asDriver);
 export const MEDIA_TOOLS = mediaTools(asDriver, () => deps().sandbox);
-/** `sandbox_shell`: only custom agents that have it ticked (Orbit checks it again), never the default agent for now. */
+/** `sandbox_shell`: a custom agent with the tool ticked, or the default agent with its Code sandbox switch on (`Agent.#startRun`; Orbit checks it again). */
 export const SANDBOX_TOOLS = sandboxTools(asDriver, () => deps().orbit, () => deps().agentSandbox);
 const SCHEDULED_TOOLS = scheduledTools(asDriver, () => deps().orbit);
 /** `load_skill` and `read_skill_file`: every agent has them, like code mode (./skills.ts). */
-export const SKILL_TOOLS = skillTools(asDriver, () => deps().sandbox);
+const SKILL_TOOLS = skillTools(asDriver, () => deps().sandbox);
 /** `plan_job` and `run_job` (./jobs.ts): every agent has them; Orbit checks a job's writes against the agent's tools. */
-export const JOB_TOOLS = jobTools(asDriver, () => deps().orbit);
+const JOB_TOOLS = jobTools(asDriver, () => deps().orbit);
 /** `repair_routine_script`: offered to the model only in a scheduled run of a routine's script (`Agent.#startRun`). */
 export const REPAIR_SCRIPT = SCHEDULED_TOOLS.find((tool) => tool.name === REPAIR_SCRIPT_TOOL)!;
 

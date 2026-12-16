@@ -2,8 +2,7 @@ package apitokens
 
 import "slices"
 
-// Fork: the Rust fork's extra scopes (ApiTokenScope in apps/server/src/repositories/api_tokens.rs) and their
-// rules.
+// Fork: the fork's extra API token scopes and their rules.
 const (
 	// TasksManage, with tasks:write: deletes, the project trash and project setup (name, color, statuses). Never
 	// part of tasks:write, so a credential from before it does not gain deletes.

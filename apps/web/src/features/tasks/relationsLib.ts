@@ -3,9 +3,9 @@ import type { Task, TaskStatusDef } from '@/features/tasks/api/models'
 
 /** What the picker chooses a task for. `blocked_by` is stored server-side as "the other task blocks this one". */
 export type RelationKind = 'duplicate' | 'blocks' | 'blocked_by' | 'related'
-export type RelationGroupKey = 'duplicate_of' | 'blocked_by' | 'blocks' | 'related' | 'duplicated_by'
+type RelationGroupKey = 'duplicate_of' | 'blocked_by' | 'blocks' | 'related' | 'duplicated_by'
 
-export const RELATION_GROUP_LABEL: Record<RelationGroupKey, string> = {
+const RELATION_GROUP_LABEL: Record<RelationGroupKey, string> = {
   duplicate_of: 'Duplicate of',
   blocked_by: 'Blocked by',
   blocks: 'Blocks',
@@ -22,7 +22,7 @@ export interface RelationGroup {
 }
 
 /** Section of a relation seen from the viewed task; null for types this client does not know. */
-export function relationGroupOf({ type, direction }: Pick<TaskRelationRecord, 'type' | 'direction'>): RelationGroupKey | null {
+function relationGroupOf({ type, direction }: Pick<TaskRelationRecord, 'type' | 'direction'>): RelationGroupKey | null {
   if (type === 'duplicate') return direction === 'outgoing' ? 'duplicate_of' : 'duplicated_by'
   if (type === 'blocks') return direction === 'outgoing' ? 'blocks' : 'blocked_by'
   if (type === 'related') return 'related'

@@ -20,7 +20,7 @@ export interface ImprovementContext {
   revision: string
 }
 
-export interface ImprovementScreenshot {
+interface ImprovementScreenshot {
   /** Readable by the author and installation admins (cookie or bearer session). */
   url: string
   content_type: string
@@ -43,7 +43,7 @@ export interface ImprovementRequest {
   screenshot: ImprovementScreenshot | null
 }
 
-export interface ImprovementSettings {
+interface ImprovementSettings {
   enabled: boolean
   max_text_chars: number
   /** How many members' requests wait for an installation admin's approval. */
@@ -51,7 +51,7 @@ export interface ImprovementSettings {
 }
 
 /** What the app needs to offer Suggest a change to the signed-in person. */
-export interface ImprovementSenderSettings {
+interface ImprovementSenderSettings {
   /** The switch is on and this person may send (an installation admin, or a member of a workspace). */
   enabled: boolean
   /** Their requests wait for an installation admin's approval. */

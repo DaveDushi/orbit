@@ -78,7 +78,7 @@ func (m *Mount) MaintenanceStep(kind, failure string, run func(ctx context.Conte
 // order.
 var maintenanceOrder = map[string][]string{
 	WorkspaceRetention: {"workspace export cleanup failed", "retention maintenance failed", "OAuth client pruning failed"},
-	// Fork: only the Notion step, as the Rust fork; the other importers are off (fork_upstream_only.go). Turning one
+	// Fork: only the Notion step; the other importers are off (fork_upstream_only.go). Turning one
 	// on puts its step back here: upstream's order is Notion, Asana, Linear, Trello, Obsidian, Orbit.
 	ImportCleanup: {"Notion import cleanup failed"},
 }

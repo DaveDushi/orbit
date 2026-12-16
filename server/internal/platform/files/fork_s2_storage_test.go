@@ -11,7 +11,7 @@ import (
 )
 
 // The wellrox-cloud Worker keeps its files as blobs/<id> in the installation's bucket (Drive imports them): the
-// mover and reconcile must never move or list them as attachments (Rust list_attachments).
+// mover and reconcile must never move or list them as attachments.
 func TestForkWorkerKeysAreNotAttachments(t *testing.T) {
 	ctx := context.Background()
 	storage := NewObjectStorage()
@@ -72,9 +72,8 @@ func TestForkBucketOriginsForTheCSP(t *testing.T) {
 	}
 }
 
-// Admin and workspace storage show checking (status not known) while the first pass waits for S3, and once it failed
-// the error in Rust's (reqwest's) words: on a production copy without network Rust took ~5 s per failed request
-// and showed checking=true where Go had already failed (round 3, S2c).
+// Admin and workspace storage show checking (status not known) while the first pass waits for S3, and once it
+// failed, the error.
 func TestForkMoveStatusWhileS3HangsThenFails(t *testing.T) {
 	ctx := context.Background()
 	release := make(chan struct{})

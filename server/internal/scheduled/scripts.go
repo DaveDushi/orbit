@@ -1,6 +1,6 @@
 package scheduled
 
-// Saved scripts (Rust scheduled/scripts.rs): JavaScript that an agent saved for a person, which the agent's code
+// Saved scripts: JavaScript that an agent saved for a person, which the agent's code
 // mode runs in a sandbox and which calls only that agent's own tools. A routine can run one on each run; its writes
 // need the creator's yes to that exact code (the routine keeps the approved code_hash).
 

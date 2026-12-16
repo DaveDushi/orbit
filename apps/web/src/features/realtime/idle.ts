@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** No input for this long and the tab counts as idle. */
-export const IDLE_AFTER_MS = 10 * 60_000
+const IDLE_AFTER_MS = 10 * 60_000
 
 const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const
 
@@ -43,7 +43,7 @@ export function watchIdle(report: (idle: boolean) => void, idleMs = IDLE_AFTER_M
 
 /** The choices for how long a window may be out of focus before the user counts as not looking at it, in minutes. */
 export const AWAY_MINUTES = [1, 2, 3, 5, 10] as const
-export const DEFAULT_AWAY_MINUTES = 1
+const DEFAULT_AWAY_MINUTES = 1
 const AWAY_KEY = 'orbit:away-minutes'
 
 /** The stored choice; anything that is not one of the choices becomes the default. */
@@ -55,7 +55,7 @@ export function parseAwayMinutes(raw: string | null): number {
 const awayListeners = new Set<() => void>()
 
 /** The setting belongs to the device (it is about this window), so it is in `localStorage`. */
-export function getAwayMinutes(): number {
+function getAwayMinutes(): number {
   try {
     return parseAwayMinutes(window.localStorage.getItem(AWAY_KEY))
   } catch {
@@ -63,7 +63,7 @@ export function getAwayMinutes(): number {
   }
 }
 
-export function setAwayMinutes(minutes: number) {
+function setAwayMinutes(minutes: number) {
   try {
     window.localStorage.setItem(AWAY_KEY, String(parseAwayMinutes(String(minutes))))
   } catch {

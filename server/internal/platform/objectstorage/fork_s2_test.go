@@ -14,7 +14,7 @@ import (
 // Production's storage settings (2026-12-06): the installation's bucket holds the backups only (attachments on
 // disk), and S0 recorded that bucket as the attachment files bucket (upstream's backfill). Go must start on these
 // settings, keep the files on disk, never move the wellrox-cloud Worker's blobs/<id> objects, and forget the record
-// only once no attachment file is left in the bucket. Rust ignores the record, so forgetting it is safe.
+// only once no attachment file is left in the bucket (nothing else reads the record, so forgetting it is safe).
 func TestForkProductionSettingsKeepFilesOnDisk(t *testing.T) {
 	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
 		ctx := context.Background()

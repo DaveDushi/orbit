@@ -94,7 +94,7 @@ export function pageSlashItems(actions: PageSlashActions): DefaultReactSuggestio
 }
 
 /** "Callout" (Basic blocks): turns the empty line into a callout, or inserts one below. */
-export function calloutSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
+function calloutSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
   return {
     title: 'Callout',
     subtext: 'Make writing stand out',
@@ -110,7 +110,7 @@ export function calloutSlashItem(editor: PageEditorInstance): DefaultReactSugges
 }
 
 /** "Mermaid diagram" (Basic blocks): a code block with the language `mermaid`, which shows its diagram below the code. */
-export function mermaidSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
+function mermaidSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
   return {
     title: 'Mermaid diagram',
     subtext: 'Draw a diagram from text',
@@ -128,7 +128,7 @@ export function mermaidSlashItem(editor: PageEditorInstance): DefaultReactSugges
 }
 
 /** "Math" (Basic blocks): a code block with the language `latex`, which shows the formula. */
-export function mathSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
+function mathSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
   return {
     title: 'Math',
     subtext: 'Write a formula',
@@ -146,7 +146,7 @@ export function mathSlashItem(editor: PageEditorInstance): DefaultReactSuggestio
 }
 
 /** "Inline math" (Basic blocks): a formula in the current sentence. */
-export function inlineMathSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
+function inlineMathSlashItem(editor: PageEditorInstance): DefaultReactSuggestionItem {
   return {
     title: 'Inline math',
     subtext: 'Formula inside a sentence',
@@ -160,7 +160,7 @@ export function inlineMathSlashItem(editor: PageEditorInstance): DefaultReactSug
 }
 
 /** Inserts `item` right after the default item with `key` (e.g. Callout after Quote), else at the group start. */
-export function insertAfterKey<T extends { group?: string; key?: string }>(items: readonly T[], key: string, item: T): T[] {
+function insertAfterKey<T extends { group?: string; key?: string }>(items: readonly T[], key: string, item: T): T[] {
   const index = items.findIndex((candidate) => candidate.key === key && candidate.group === item.group)
   if (index === -1) return mergeSlashItems(items, [item], item.group)
   return [...items.slice(0, index + 1), item, ...items.slice(index + 1)]

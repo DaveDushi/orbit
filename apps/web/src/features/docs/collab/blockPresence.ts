@@ -15,7 +15,7 @@ interface BlockUser {
 }
 
 /** The marker text of a block: the first person's initials, then "+n" for the others. */
-export function presenceLabel(users: readonly BlockUser[]): string {
+function presenceLabel(users: readonly BlockUser[]): string {
   const first = initials(users[0].name) || '?'
   return users.length > 1 ? `${first} +${users.length - 1}` : first
 }

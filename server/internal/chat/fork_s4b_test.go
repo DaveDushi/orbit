@@ -10,8 +10,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
 
-// Fork (S4b): the web app's search filters (Rust repositories/chat/search.rs mentions_me, has_link, threads_only,
-// oldest_first).
+// Fork (S4b): the web app's search filters (mentions_me, has_link, threads_only, oldest_first).
 func TestSearchFiltersOfTheWebApp(t *testing.T) {
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		w, owner := newWorld(t, database)
@@ -62,7 +61,7 @@ func TestSearchFiltersOfTheWebApp(t *testing.T) {
 }
 
 // Fork (S4b): an agent that the caller may not use (S7's hooks) cannot be DMed, and a DM with it takes no new
-// message (Rust conversations.rs open_dm may_use, safety.rs require_dm_agents_usable).
+// message.
 func TestDmsWithAnAgentTheCallerMayNotUse(t *testing.T) {
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		w, owner := newWorld(t, database)

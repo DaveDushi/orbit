@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { absoluteViewUrl, frameDocument, frameEvent, isOpenableLink, metaPolicy, policyNonce } from './mail-frame'
 
-// the header `csp_header` in crates/mail/src/html.rs writes
+// the header `CspHeader` in server/internal/mail/html.go writes
 const HEADER =
   "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'nonce-abc123'; img-src https://orbit.test data:; style-src 'unsafe-inline'; font-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors https://orbit.test"
 

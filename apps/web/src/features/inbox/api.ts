@@ -255,12 +255,12 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
 }
 
 /** An installation admin's item about someone else's suggestion that waits for approval (not the author's own). */
-export function isImprovementReview(notification: NotificationRecord): boolean {
+function isImprovementReview(notification: NotificationRecord): boolean {
   return notification.kind === 'improvement_status' && !!notification.improvement_author_id && notification.improvement_author_id !== notification.recipient_user_id
 }
 
 /** How a notice names a suggestion's status ("Your suggestion is live"). */
-export function improvementStatusWords(status: string | null | undefined): string {
+function improvementStatusWords(status: string | null | undefined): string {
   switch (status) {
     case 'pending_approval':
       return 'waiting for approval'

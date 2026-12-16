@@ -1,6 +1,6 @@
 package agent
 
-// The job agent.sign_in_notices (Rust mcp_oauth::send_notices): emails workspace admins when the sign-in of a
+// The job agent.sign_in_notices: emails workspace admins when the sign-in of a
 // connected MCP server ends within 14 days, or stopped working.
 
 import (

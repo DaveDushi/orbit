@@ -1,7 +1,6 @@
-// Package supportmail is the mail side of the fork's support desk (Rust apps/server/src/support/{inbound,html,
-// thread}.rs): a raw inbound email parsed into what a ticket keeps, its HTML body cleaned, and the signed
-// Message-IDs that thread replies. It sits under mail/ to use the ports of mail-parser 0.11.9 (mimeparse) and
-// ammonia (sanitize) that the Rust fork uses.
+// Package supportmail is the mail side of the fork's support desk: a raw inbound email parsed into what a ticket
+// keeps, its HTML body cleaned, and the signed Message-IDs that thread replies. It sits under mail/ to use the
+// MIME parser (mimeparse) and the HTML sanitizer (sanitize) there.
 package supportmail
 
 import (

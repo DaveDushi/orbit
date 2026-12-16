@@ -8,14 +8,15 @@ just evals                       # or: evals/run.sh — perf + security, about 6
 evals/run.sh --quick             # fewer runs and requests, no git-history secret scan
 evals/run.sh --perf              # only performance
 evals/run.sh --security          # only security
-evals/run.sh --build             # first a clean release build (about 18 minutes, 1 job), and record its time and memory
+evals/run.sh --build             # first build the web app (measured) and the binary under test
 evals/run.sh --no-prod           # no requests to production
 evals/run.sh --noise[=N]         # N perf runs of this commit (default 5), writes evals/noise.json (about 4 minutes each)
 bun evals/src/compare.ts <before.json> <after.json>   # compare two stored results again
 ```
 
-The run needs the release binary `target/release/orbit` (with the web build embedded). Make it once with `--build`;
-later runs reuse it and report the build numbers that `--build` stored in `target/evals-build.json` for that commit.
+The run needs the binary `target/orbit` (with the web build embedded, as `just build` makes it). Make it once with
+`--build`; later runs reuse it and report the web build numbers that `--build` stored in `target/evals-build.json` for
+that commit.
 
 Exit code: `0` all good; `1` a metric is over its budget, a perf metric got worse than the previous result beyond its
 noise (below), or a high/critical finding that the previous result did not have; `2` a step failed (see the log).
@@ -61,8 +62,8 @@ The method comes from Ember's `perf/src/compare.ts` and its README section "Did 
 
 ## Rules it keeps
 
-- **Shared VM.** On the build VM the whole run re-executes itself through `orbit-build` (global lock, build slice), and
-  cargo uses `CARGO_INCREMENTAL=0`. It waits for another session's build; it never bypasses the lock.
+- **Shared VM.** On the build VM the whole run re-executes itself through `orbit-build` (global lock, build slice). It
+  waits for another session's build; it never bypasses the lock.
 - **Active tests only on an isolated instance.** The run starts its own server on a free loopback port with a new data
   directory and a random app key under `/tmp/orbit-evals.*`, seeds it, and deletes it at the end.
 - **Production: read-only.** `security-prod.ts` sends only `GET`/`HEAD` and a TLS handshake to
@@ -74,14 +75,14 @@ The method comes from Ember's `perf/src/compare.ts` and its README section "Did 
 
 | Step | Script | What |
 | --- | --- | --- |
-| Build | `lib/build.sh` | `--build` only: web build (`bun --bun`, as the VM's Node 18 cannot run Vite) and clean `cargo build --release`, wall time and peak RSS (`/usr/bin/time -v`) |
+| Build | `lib/build.sh` | `--build` only: web build (`bun --bun`, as the VM's Node 18 cannot run Vite), wall time and peak RSS (`/usr/bin/time -v`), then the Go binary under test (not measured) and its size |
 | Bundle | `src/bundle.ts` | gzip-9 and brotli-11 of the entry JS/CSS (index.html plus static imports) and of every lazy chunk; lazy chunks over 100 kB gzip |
 | Server | `run.sh` | Start to first healthy `/health/ready` (fresh database and seeded database), RSS idle, after the latency run and after the page loads |
 | API latency | `src/latency.ts` | `oha`, 10 connections, 500 requests per endpoint (100 with `--quick`), signed in: session, workspaces, docs list/read/search, app list, tasks list/read, file read |
 | Page load | `src/pageload.ts` | Playwright Chromium, cold cache, median of 3: FCP, LCP, TBT, CLS, transfer, JS/CSS per page for login, home, tasks (app page) and a doc. Desktop: 40 ms RTT, 10 Mbit/s. Phone: 412×823, 150 ms RTT, 1.6 Mbit/s, CPU 4× slower. Also checks asset compression and CSP console errors |
-| Supply chain | `src/supply-chain.ts` | `cargo audit`, `cargo deny` (config `deny.toml`), `bun audit` (root workspace), `npm audit` (apps/agent), gitleaks on the tree and the git history (config `gitleaks.toml`) |
+| Supply chain | `src/supply-chain.ts` | `bun audit` (root workspace), `npm audit` (apps/agent), gitleaks on the tree and the git history (config `gitleaks.toml`). The Go module has no advisory check here yet |
 | Production | `src/security-prod.ts` | HSTS, http→https, TLS 1.3 and no TLS 1.0/1.1; security headers, CSP quality, cookie flags and console errors when the pages are public |
-| Active checks | `src/security-local.ts` | On the production-mode test instance: headers and CSP, cookie flags, unauthenticated access to every route (from the Rust router with its `.nest` prefixes, `src/routes.ts`), IDOR between workspaces A and B, API token / MCP / OAuth scope, CSRF and cross-site WebSocket, upload size and active content, path traversal, SSRF (link previews and agent integrations, with a loopback canary), login and reset enumeration, logout, rate limits |
+| Active checks | `src/security-local.ts` | On the production-mode test instance: headers and CSP, cookie flags, unauthenticated access to every operation of the OpenAPI contract (`src/routes.ts`), IDOR between workspaces A and B, API token / MCP / OAuth scope, CSRF and cross-site WebSocket, upload size and active content, path traversal, SSRF (link previews and agent integrations, with a loopback canary), login and reset enumeration, logout, rate limits |
 
 Lighthouse is not used (not installed on the VM, large download); the page metrics come from the browser's own
 performance entries. TBT is summed from FCP to the end of the observation window, so it can be a little higher than
@@ -89,7 +90,7 @@ Lighthouse's.
 
 ## Test instance
 
-`run.sh` starts the release binary twice on one throwaway database:
+`run.sh` starts the binary twice on one throwaway database:
 
 - **Development mode** (`http://127.0.0.1:<port>`) for seeding, latency and page loads, with
   `ORBIT_RATE_LIMIT_GENERAL_PER_MINUTE=1000000` so the load is not throttled.
@@ -113,7 +114,7 @@ cookies and console.
 - `budgets.json` — upper limits per metric (dotted path in the result). Lower a limit when a fix lands.
 - `noise.json` — run-to-run noise per perf metric (commit, run count, date, machine); `run.sh --noise` writes it.
 - `src/compare.ts` — the noise-aware comparison (thresholds and floors in `RULES`); tests: `bun test evals/src`.
-- `deny.toml`, `gitleaks.toml` — scanner configs. gitleaks allows only triaged false positives; keep entries narrow.
+- `gitleaks.toml` — scanner config. gitleaks allows only triaged false positives; keep entries narrow.
 - `results/` — one JSON per run: commit, date, machine, every metric, every check with evidence, and the comparison.
-- `lib/install-tools.sh` — installs pinned `cargo-audit`, `cargo-deny`, `gitleaks` and `oha` release binaries into
-  `~/.cargo/bin` when they are missing (checksums where the project publishes them).
+- `lib/install-tools.sh` — installs pinned `gitleaks` and `oha` release binaries into `~/.cargo/bin` (the directory
+  `run.sh` puts on `PATH`) when they are missing (checksums where the project publishes them).

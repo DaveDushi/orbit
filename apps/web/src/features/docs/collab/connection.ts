@@ -9,7 +9,7 @@ export type CollabConnect = (target: CollabTarget) => Promise<CollabConnection>
  * The real connection: `WebsocketProvider` on `/api/v1/workspaces/{ws}/{pages|tasks}/{id}/collab?v=1&epoch=…` (same
  * origin, so the session cookie rides along). yjs + y-websocket load on demand, next to the lazy editor chunk.
  */
-export const connectDoc: CollabConnect = async (target) => {
+const connectDoc: CollabConnect = async (target) => {
   const [Y, { WebsocketProvider }] = await Promise.all([import('yjs'), import('y-websocket')])
   const doc = new Y.Doc()
   const { serverUrl, room, params } = collabSocket(window.location.origin, target)

@@ -434,7 +434,7 @@ test("proxy: a password dies with its call (background processes too), and never
 	await busy;
 });
 
-test("phase 9: a bare LF in a request to orbit.internal never reaches Orbit (no smuggled header)", { skip: skipProxy }, async () => {
+test("a bare LF in a request to orbit.internal never reaches Orbit (no smuggled header)", { skip: skipProxy }, async () => {
 	const claims = claimsFor(newWork());
 	const script = [
 		"import base64, os, socket, urllib.parse",
@@ -455,7 +455,7 @@ test("phase 9: a bare LF in a request to orbit.internal never reaches Orbit (no 
 	assert.ok(!seenPaths.includes("/phase9-register"));
 });
 
-test("phase 9: a TLS name (SNI) other than the CONNECT host is blocked before a byte goes up", { skip: skipProxy, timeout: 60_000 }, async () => {
+test("a TLS name (SNI) other than the CONNECT host is blocked before a byte goes up", { skip: skipProxy, timeout: 60_000 }, async () => {
 	const claims = claimsFor(newWork());
 	// curl asks the proxy for example.com (allowed) but speaks TLS for www.iana.org (not allowed).
 	const result = await call(claims.work, "curl -s -o /dev/null -w '%{http_connect} %{http_code}' --max-time 15 --connect-to www.iana.org:443:example.com:443 https://www.iana.org/; echo \" $?\"", { claims });
@@ -465,7 +465,7 @@ test("phase 9: a TLS name (SNI) other than the CONNECT host is blocked before a 
 	assert.ok(report && /SNI/.test(String(report.blocked)) && report.bytes_up === 0, JSON.stringify(report));
 });
 
-test("phase 9: CPU time of background processes between calls counts at the next call", { skip, timeout: 60_000 }, async () => {
+test("CPU time of background processes between calls counts at the next call", { skip, timeout: 60_000 }, async () => {
 	const work = newWork();
 	const first = await call(work, "setsid -f bash -c 'end=$((SECONDS+3)); while [ $SECONDS -lt $end ]; do :; done' </dev/null >/dev/null 2>&1; true");
 	assert.equal(first.exit, 0, first.stderr);
@@ -477,7 +477,7 @@ test("phase 9: CPU time of background processes between calls counts at the next
 	assert.ok((third.cpu_ms ?? 0) < 1000, `counted once: ${third.cpu_ms} ms`);
 });
 
-test("phase 10: the call token, proxy password and script never stand in a host command line or environment", { skip, timeout: 60_000 }, async () => {
+test("the call token, proxy password and script never stand in a host command line or environment", { skip, timeout: 60_000 }, async () => {
 	const claims = claimsFor(newWork());
 	const marker = `script-${randomBytes(6).toString("hex")}`;
 	// Every host process, as root and as nobody (any host user), while the call runs.
@@ -509,7 +509,7 @@ except OSError: print("refused")`]);
 	assert.deepEqual(made.trim().split("\n"), ["0o600 0", "refused"]);
 });
 
-test("phase 10: a call through the spec file keeps the sandbox user, its limits and no capabilities", { skip }, async () => {
+test("a call through the spec file keeps the sandbox user, its limits and no capabilities", { skip }, async () => {
 	const result = await call(newWork(), "id -u; id -g; ulimit -u; ulimit -n; ulimit -c; grep -E '^Cap(Eff|Prm|Bnd)' /proc/self/status; pwd; grep NoNewPrivs /proc/self/status");
 	assert.equal(result.exit, 0, result.stderr);
 	const lines = result.stdout.trim().split("\n");
@@ -519,7 +519,7 @@ test("phase 10: a call through the spec file keeps the sandbox user, its limits 
 	assert.match(result.stdout, /^\/work$/m);
 });
 
-test("phase 9: the broker's and the proxy's calls to Orbit say https (production Orbit refuses plain loopback calls)", { skip: skipProxy }, async () => {
+test("the broker's and the proxy's calls to Orbit say https (production Orbit refuses plain loopback calls)", { skip: skipProxy }, async () => {
 	const claims = claimsFor(newWork());
 	const before = serviceProtos.length;
 	await call(claims.work, "curl -s -o /dev/null --max-time 15 https://example.com/ https://api.unknown.test/", { claims });

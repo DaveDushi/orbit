@@ -1,7 +1,7 @@
 package scheduled
 
 // /api/v1/workspaces/{workspace_id}/routines, /scheduled-messages and /scripts for the web app and the agent
-// (Rust scheduled/routes.rs). The agent creates through /agent-tools/scheduled, in a run of its driver: a reminder at
+// The agent creates through /agent-tools/scheduled, in a run of its driver: a reminder at
 // once, a routine or a message posted as the driver only after the driver's "yes" in the thread to exactly that
 // action. The sidecar reports the end of a routine run on /api/internal/agent/routine-runs/{run_id}. Like the
 // agent's other routes, they are not in the OpenAPI contract.

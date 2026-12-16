@@ -443,7 +443,7 @@ function rounded(number: number): number {
   return Number(number.toPrecision(15))
 }
 
-/** Rust's `str::parse::<f64>` for finite numbers: no commas, no hex, no inner spaces. */
+/** The server's number syntax, finite numbers only: no commas, no hex, no inner spaces. */
 function parseNumber(text: string): number | null {
   if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text)) return null
   const number = Number(text)

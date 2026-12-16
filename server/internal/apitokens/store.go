@@ -29,7 +29,7 @@ func (s *Scope) UnmarshalText(text []byte) error {
 	return errors.New("unknown api token scope")
 }
 
-// ValidCombination is the scope check of ApiTokenRepository::create. Fork: the Rust fork's rule: at least one
+// ValidCombination is the scope check of ApiTokenRepository::create. Fork: the fork's rule: at least one
 // scope, no manage scope without its write scope, and a service account gets task scopes (and not tasks:manage)
 // only.
 func ValidCombination(scopes []Scope, serviceAccount bool) bool {

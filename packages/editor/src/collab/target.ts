@@ -1,7 +1,7 @@
 /** The Y.Doc fragment BlockNote binds to; the server's converter reads and writes the same name. */
 export const COLLAB_FRAGMENT = 'prosemirror'
-/** `?v=` of the collab socket (`PROTOCOL_VERSION` in `apps/server/src/collab/mod.rs`). */
-export const COLLAB_PROTOCOL_VERSION = '1'
+/** `?v=` of the collab socket (`ProtocolVersion` in `server/internal/collab/collab.go`). */
+const COLLAB_PROTOCOL_VERSION = '1'
 
 /** The REST collection of a collaborative document: a docs page or a task (its description). */
 export type CollabKind = 'pages' | 'tasks'

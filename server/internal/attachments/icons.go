@@ -128,8 +128,7 @@ func (h *iconRoutes) put(c *httpx.Ctx) error {
 			found = true
 		}
 	}
-	// Fork: only a missing "file" field is invalid_multipart; an empty one is invalid_icon (422), as Rust's
-	// read_image_upload (d2a-icons step 13).
+	// Fork: only a missing "file" field is invalid_multipart; an empty one is invalid_icon (422).
 	if !found {
 		return invalidMultipart
 	}

@@ -1,6 +1,6 @@
 package push
 
-// fork_devices.go (Fork, F8): the iPhone app's pushes as the Rust fork sends them (apps/server/src/push/apns.rs).
+// fork_devices.go (Fork, F8): the iPhone app's pushes.
 // One table, push_devices, for the app's APNs tokens; one APNs host for every device (ORBIT_APNS_SANDBOX picks the
 // development one); each push carries the app icon's badge (fork_badge.go), and a push without a notice changes
 // the badge only. Upstream's apns_devices and fcm_devices are not used.

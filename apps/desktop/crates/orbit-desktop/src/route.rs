@@ -1,8 +1,9 @@
 //! Where links and downloads go.
 //!
 //! The main window shows the server's own pages and the gateway's sign-in only. A link to
-//! another site (a click in a message, a `target="_blank"` link, `window.open`) opens in the
-//! default browser; `mailto:` and `tel:` go to their OS apps. A blank popup is the exception: the
+//! another site (a click in a message, a `target="_blank"` link, `window.open`) is `External`: the
+//! shell opens it in the Orbit browser panel, or in the default browser when the panel cannot;
+//! `mailto:` and `tel:` go to their OS apps. A blank popup is the exception: the
 //! web app opens one for an embedded app's sign-in and then loads the app's login in it, and that
 //! sign-in must happen in this app's web view, where the embedded app reads its cookies. Top-level navigations between
 //! pages are left alone (the gateway sign-in can pass through exe.dev and an identity provider,
@@ -16,7 +17,7 @@ use orbit_client::ServerUrl;
 pub enum Route {
     /// Load it in the main window.
     InApp,
-    /// Hand it to the OS: the default browser, mail or phone app.
+    /// Not the server's: a web page for the browser panel (or the default browser), or the OS mail or phone app.
     External,
     /// Neither (`javascript:`, `file:`, unknown schemes).
     Deny,

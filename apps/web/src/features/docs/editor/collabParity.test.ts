@@ -1,17 +1,18 @@
-// Parity goldens for the server's BlockNote JSON <-> Yjs converter (`apps/server/src/collab/blocknote.rs`).
+// Parity goldens for the server's BlockNote JSON <-> Yjs converter (`server/internal/collab/doc/blocknote.go`).
 //
 // The server builds a page's collaborative document from `pages.content_json` and projects it back to JSON, so its
 // converter must produce exactly what BlockNote + y-prosemirror produce for this editor schema. This test:
-// 1. regenerates the schema table the Rust converter reads (`blocknote-schema.json`) from the real `pageEditorSchema`
-//    and fails when the checked-in copy drifted (BlockNote upgrade, schema change);
+// 1. regenerates the schema table the server's converter reads (`blocknote-schema.json`) from the real
+//    `pageEditorSchema` and fails when the checked-in copy drifted (BlockNote upgrade, schema change);
 // 2. writes `{ blocks, y_update, expected }` for every Notion golden plus an editor-exercise document:
-//    `y_update` = `blocksToYXmlFragment` (what an editor would have), `expected` = `yDocToBlocks` of it. Rust asserts
-//    `fragment_to_blocks(y_update) == expected` and that its own `blocks_to_update(blocks)` projects to `expected`;
-// 3. loads the Rust-built updates (`rust/<name>.json`, written by `cargo test --test collab_convert`) with
-//    `yDocToBlocks` and expects `expected` again.
+//    `y_update` = `blocksToYXmlFragment` (what an editor would have), `expected` = `yDocToBlocks` of it. The Go test
+//    `blocknote_fixtures_test.go` asserts that its projection of `y_update` is `expected` and that its own update of
+//    `blocks` projects to `expected`;
+// 3. loads the updates the Orbit 0.5.1 server made (`rust/<name>.json`, fixed fixtures) with `yDocToBlocks` and
+//    expects `expected` again, so a document written by that server still opens unchanged.
 //
-// Regenerate: `UPDATE_COLLAB_GOLDENS=1 bun test src/features/docs/editor/collabParity.test.ts`, then
-// `UPDATE_COLLAB_GOLDENS=1 cargo test -p orbit-server --test collab_convert`, then rerun this test.
+// Regenerate: `UPDATE_COLLAB_GOLDENS=1 bun test src/features/docs/editor/collabParity.test.ts`, then run the Go
+// tests in `server/internal/collab/doc`.
 import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,10 +26,10 @@ import { schemaTable } from '@orbit/editor/schemaTable'
 import { toEditorContent } from './content'
 import { EDITOR_BLOCK_TYPES, pageEditorSchema } from './schema'
 
-const SERVER = join(import.meta.dir, '../../../../../server')
-const SCHEMA_FILE = join(SERVER, 'src/collab/blocknote-schema.json')
-const NOTION_GOLDENS = join(SERVER, 'tests/fixtures/notion/expected')
-const COLLAB_GOLDENS = join(SERVER, 'tests/fixtures/collab')
+const SERVER = join(import.meta.dir, '../../../../../../server')
+const SCHEMA_FILE = join(SERVER, 'internal/collab/doc/blocknote-schema.json')
+const NOTION_GOLDENS = join(SERVER, 'testdata/fixtures/notion/expected')
+const COLLAB_GOLDENS = join(SERVER, 'testdata/fixtures/collab')
 /** Documents with editor-only marks (comments): the server must read them and keep the marks, never write them. */
 const MARK_GOLDENS = join(COLLAB_GOLDENS, 'marks')
 const FRAGMENT = 'prosemirror'
@@ -198,7 +199,7 @@ function writeJson(path: string, value: unknown) {
   writeFileSync(path, `${JSON.stringify(value, null, 1)}\n`)
 }
 
-describe('collaborative converter parity (server Rust port vs BlockNote + y-prosemirror)', () => {
+describe('collaborative converter parity (server converter vs BlockNote + y-prosemirror)', () => {
   test('the schema table matches the editor schema', () => {
     const table = schemaTable(pageEditorSchema)
     if (UPDATE) writeJson(SCHEMA_FILE, table)
@@ -233,7 +234,7 @@ describe('collaborative converter parity (server Rust port vs BlockNote + y-pros
       Y.applyUpdate(doc, fromBase64(stored.y_update))
       expect(JSON.parse(JSON.stringify(yDocToBlocks(editor(), doc, FRAGMENT)))).toEqual(stored.expected)
 
-      // The Rust converter's update for the same blocks projects to the same document in BlockNote.
+      // The Orbit 0.5.1 server's update for the same blocks projects to the same document in BlockNote.
       const rustPath = join(COLLAB_GOLDENS, 'rust', `${name}.json`)
       if (existsSync(rustPath)) {
         const rust = JSON.parse(readFileSync(rustPath, 'utf8')) as { update: string }
@@ -241,7 +242,7 @@ describe('collaborative converter parity (server Rust port vs BlockNote + y-pros
         Y.applyUpdate(rustDoc, fromBase64(rust.update))
         expect(JSON.parse(JSON.stringify(yDocToBlocks(editor(), rustDoc, FRAGMENT)))).toEqual(stored.expected)
       } else if (!UPDATE) {
-        throw new Error(`missing ${rustPath}: run UPDATE_COLLAB_GOLDENS=1 cargo test -p orbit-server --test collab_convert`)
+        throw new Error(`missing fixture ${rustPath}`)
       }
     })
   }

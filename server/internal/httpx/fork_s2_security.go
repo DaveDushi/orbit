@@ -1,6 +1,6 @@
 package httpx
 
-// Fork (S2): request rules of the Rust fork (crates/platform/src/http/{security,log_path}.rs) that upstream lacks.
+// Fork (S2): the fork's request rules (security headers, log path redaction) that upstream lacks.
 
 import (
 	"net/http"

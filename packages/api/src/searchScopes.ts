@@ -99,7 +99,7 @@ export function targetQuery(target: ScopeTarget | null, typed: string): string {
 }
 
 /** The longest query the server takes, in code points (`GET /search` and `/search/task-ids`). */
-export const MAX_QUERY_CHARS = 200
+const MAX_QUERY_CHARS = 200
 
 /** `typed` trimmed and cut to the server's limit by code point, so a cut never splits an emoji's surrogate pair. */
 export function searchText(typed: string): string {

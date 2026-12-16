@@ -8,7 +8,7 @@ const FLASH_CLASSES = ['rounded-md', 'bg-primary/10']
 const TIMEOUT_MS = 8_000
 
 /** The editor's DOM node of a block (BlockNote marks each block container with `data-id`). */
-export function findBlockElement(root: ParentNode, blockId: string): HTMLElement | null {
+function findBlockElement(root: ParentNode, blockId: string): HTMLElement | null {
   const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(blockId) : blockId.replace(/["\\]/g, '\\$&')
   return root.querySelector<HTMLElement>(`[data-node-type="blockContainer"][data-id="${escaped}"]`)
 }

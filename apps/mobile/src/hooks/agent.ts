@@ -73,11 +73,6 @@ export function useAgentStatus(enabled = true) {
   })
 }
 
-/** The server runs the team agent: its Account settings page is shown. */
-export function useAgentEnabled(): boolean {
-  return useAgentStatus().data?.enabled === true
-}
-
 export function useStartChatgptLogin() {
   const { client } = useOrbit()
   const queryClient = useQueryClient()

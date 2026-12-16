@@ -4,7 +4,7 @@ import type { CellValue, DatabaseFilterGroup, DatabaseFilterRule, Property, Row,
 import { apiValue, parseValue } from './values'
 
 /** What `POST …/rows` needs so a new row passes the filter: its title and its values by property id. */
-export type NewRowFill = { title: string; values: Record<string, unknown> }
+type NewRowFill = { title: string; values: Record<string, unknown> }
 
 /**
  * The title and values a new row needs to match the view's filter, as in Notion: `Status is

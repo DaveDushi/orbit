@@ -23,7 +23,7 @@ export const HOME_CARDS: Record<string, { title: string; viewAllTo?: string }> =
 }
 
 /** Rows a card shows when the layout does not say; the server keeps a limit in 3–20. */
-export const DEFAULT_CARD_LIMIT = 7
+const DEFAULT_CARD_LIMIT = 7
 export const CARD_LIMITS = [3, 5, 7, 10, 15, 20] as const
 
 export function cardLimit(card: HomeCardEntry): number {

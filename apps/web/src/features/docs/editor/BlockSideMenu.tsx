@@ -132,7 +132,7 @@ function BlockDragMenu() {
 }
 
 /** The default block handle (+ and drag) with "Turn into" in its menu. */
-export function BlockSideMenu(props: SideMenuProps) {
+function BlockSideMenu(props: SideMenuProps) {
   return <SideMenu {...props} dragHandleMenu={BlockDragMenu} />
 }
 

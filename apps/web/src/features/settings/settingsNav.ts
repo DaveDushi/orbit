@@ -9,7 +9,7 @@ import { useAgentStatus } from '@/features/agent/api'
 import { useMailEnabled } from '@/features/mail/enabled'
 
 /** The API & MCP page: MCP setup, API tokens and connected apps. `/settings/api-tokens` redirects here. */
-export const API_MCP_PATH = '/settings/api'
+const API_MCP_PATH = '/settings/api'
 
 export interface SettingsNavItem {
   to: string

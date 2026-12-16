@@ -56,7 +56,7 @@ export interface Attachment {
 }
 
 /** A voice note: its player's source, waveform and transcript. */
-export interface VoiceNote {
+interface VoiceNote {
   durationMs: number
   /** 0 to 255, at most 64 levels. */
   waveform: number[]
@@ -106,7 +106,7 @@ export interface Mentions {
 }
 
 /** The newest reply of a thread, shown under its root in the conversation. */
-export interface ReplyPreview {
+interface ReplyPreview {
   authorId: string
   body: string
   /** The reply has a sticker. Missing on a row cached before stickers existed. */
@@ -117,7 +117,7 @@ export interface ReplyPreview {
 }
 
 /** `pin`, `join` and `leave` are one-line system rows; `authorId` is the member who did it. */
-export type MessageKind = 'message' | 'pin' | 'join' | 'leave'
+type MessageKind = 'message' | 'pin' | 'join' | 'leave'
 
 /** The message that a reply quotes, shown on one line above the reply. */
 export interface ReplyQuote {

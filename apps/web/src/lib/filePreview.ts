@@ -66,7 +66,7 @@ export function previewView(file: PreviewFile): PreviewView {
 }
 
 /** A file kept in Drive opens in the browser with `?inline=true` (else its URL makes the browser save it). */
-export function inlineUrl(url: string): string {
+function inlineUrl(url: string): string {
   return url.includes('?') ? `${url}&inline=true` : `${url}?inline=true`
 }
 

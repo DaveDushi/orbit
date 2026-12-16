@@ -11,7 +11,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
-// Fork (S4b): Rust tests/task_doc_links.rs (the rules without a private project) as a Go test.
+// Fork (S4b): the rules of task doc links (without a private project).
 func TestMembersLinkOnlyWhatTheySeeAndSeeOnlyTheirLinks(t *testing.T) {
 	eachFollowEnv(t, func(e followEnv) {
 		ctx := context.Background()

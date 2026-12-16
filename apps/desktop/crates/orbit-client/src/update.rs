@@ -1,10 +1,10 @@
-//! The update check (design decision D7, option 1): the app reads
-//! `https://<server>/downloads/desktop/latest.json`, a static file next to the server (behind the
-//! gateway like the rest), and shows "Update available" when that version is newer than its own.
-//! It downloads nothing itself: the link opens in the browser.
+//! The update check: the app reads `https://<server>/downloads/desktop/latest.json`, a static file
+//! next to the server (behind the gateway like the rest, written by `.github/workflows/desktop.yml`),
+//! and shows "Update available" when that version is newer than its own. What happens with the
+//! download is the app's business (`shell.rs`: Windows installs it, the others open the link).
 //!
 //! ```json
-//! { "version": "0.2.0", "notes": "…", "macos": "https://…/Orbit-0.2.0.dmg", "windows": "https://…/Orbit-0.2.0-windows.zip" }
+//! { "version": "0.2.0", "notes": "…", "macos": "https://…/Orbit-0.2.0.dmg", "windows": "https://…/Orbit-0.2.0-windows-x64-setup.exe" }
 //! ```
 
 use std::cmp::Ordering;

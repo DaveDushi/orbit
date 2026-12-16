@@ -24,8 +24,6 @@ import {
   listMailDrafts,
   listMailOutbound,
   listMailSnippets,
-  listMailSendPolicies,
-  getMailSendTiers,
   listMailSuppressions,
   listWorkspaceMailSendRoutes,
   searchMailContacts,
@@ -174,7 +172,7 @@ export function useViewUrl(messageId: string | null | undefined, loadImages: boo
 }
 
 /** **Show original**: the message as received, as text (at most `RAW_TEXT_CHARS`; the `.eml` download has it all). */
-export const RAW_TEXT_CHARS = 1_000_000
+const RAW_TEXT_CHARS = 1_000_000
 
 export function useRawMessage(messageId: string | null | undefined) {
   const workspaceId = useWorkspaceId()
@@ -503,18 +501,3 @@ export function useSendPolicy(enabled = true) {
   })
 }
 
-/** Every workspace's tier, use, rates and pause, paused ones first (root user). */
-export function useSendPolicies() {
-  return useQuery({
-    queryKey: queryKeys.adminMailSendPolicies,
-    queryFn: async () => required((await listMailSendPolicies({ client: apiClient, throwOnError: true })).data),
-  })
-}
-
-/** The limits of the New and Standard tiers (root user). */
-export function useSendTiers() {
-  return useQuery({
-    queryKey: queryKeys.adminMailSendTiers,
-    queryFn: async () => required((await getMailSendTiers({ client: apiClient, throwOnError: true })).data),
-  })
-}

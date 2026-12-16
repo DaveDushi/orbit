@@ -29,27 +29,6 @@ export function isImage(att: Pick<Attachment, 'mimeType'>): boolean {
   return att.mimeType.startsWith('image/')
 }
 
-/** the chat reference isMedia: images and videos */
-export function isMedia(att: Pick<Attachment, 'mimeType'>): boolean {
-  return att.mimeType.startsWith('image/') || att.mimeType.startsWith('video/')
-}
-
-export function fileExtension(fileName: string): string {
-  const ext = fileName.split('.').pop()?.slice(0, 4)
-  return ext || 'FILE'
-}
-
-/** Wraps a picked / dropped / pasted file as a local attachment (object URL, no upload). */
-export function fileToAttachment(file: File): Attachment {
-  return {
-    id: `att_${crypto.randomUUID()}`,
-    fileName: file.name || `pasted-${Date.now()}.${(file.type.split('/')[1] || 'bin').replace(/[^a-z0-9]/gi, '')}`,
-    mimeType: file.type || 'application/octet-stream',
-    fileSize: file.size,
-    url: URL.createObjectURL(file),
-  }
-}
-
 /** Files carried by a paste event (screenshots, copied images, files from the file manager), de-duplicated. */
 export function clipboardFiles(event: ClipboardEvent<HTMLElement>): File[] {
   const data = event.clipboardData

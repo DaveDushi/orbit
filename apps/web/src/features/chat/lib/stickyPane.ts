@@ -9,7 +9,7 @@ const KEY = 'orbit.chat.pane'
 const PANES: readonly string[] = ['members', 'pins', 'files', 'threads']
 const listeners = new Set<() => void>()
 
-export function getStickyPane(): ChatPane | null {
+function getStickyPane(): ChatPane | null {
   try {
     const value = globalThis.localStorage?.getItem(KEY)
     return value && PANES.includes(value) ? (value as ChatPane) : null

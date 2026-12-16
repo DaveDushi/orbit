@@ -6,7 +6,7 @@ import { useWorkspace, WorkspaceContext } from './workspaceContext'
 
 /**
  * Whether the caller holds `permission` in the current workspace, from their role or custom role. The list comes with the
- * workspace record (rules: `crates/orbit/src/policy.rs`), so this never makes a request.
+ * workspace record (rules: `server/internal/policy/policy.go`), so this never makes a request.
  * It only decides what to show: the server checks the same table on every call.
  */
 export function useCan(permission: Permission): boolean {

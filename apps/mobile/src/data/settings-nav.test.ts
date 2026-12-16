@@ -3,7 +3,7 @@ import type { Permission } from '@orbit/api/generated/types.gen'
 
 import { ACCOUNT_NAV, ADMIN_NAV, allowedNav, settingsSections, WORKSPACE_NAV } from './settings-nav'
 
-// the server's `Policy::can` (crates/orbit/src/policy.rs), for the permissions these links use
+// the server's `policy.Can` (server/internal/policy/policy.go), for the permissions these links use
 const ADMIN: Permission[] = ['workspace.update', 'members.manage', 'api_tokens.manage', 'integrations.manage', 'chat.manage', 'apps.manage', 'workspace.export']
 const OWNER: Permission[] = [...ADMIN, 'workspace.delete', 'workspace.transfer', 'billing.manage']
 const labels = (items: readonly { label: string }[]) => items.map((item) => item.label)

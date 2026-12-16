@@ -108,7 +108,7 @@ function linkifyText(text: string, keyPrefix: string): React.ReactNode[] {
   return parts.length > 0 ? parts : [emojify(text, `${keyPrefix}-text-0`)]
 }
 
-export function mentionifyText(text: string, keyPrefix: string, mentionTokens: MentionToken[]): React.ReactNode[] {
+function mentionifyText(text: string, keyPrefix: string, mentionTokens: MentionToken[]): React.ReactNode[] {
   if (mentionTokens.length === 0) return linkifyText(text, keyPrefix)
 
   const sortedTokens = [...mentionTokens]
@@ -199,7 +199,7 @@ export type MarkdownOptions = { chat?: boolean }
  * (`<https://…>`) is the link alone, as in Discord: the brackets do not show and the host draws no chip or card for it.
  * `||text||` is a spoiler in chat and `***text***` is bold italic. A style can hold another one (`**bold with *italic* inside**`).
  */
-export function renderMarkdownText(text: string, keyPrefix: string, mentionTokens: MentionToken[] = [], options: MarkdownOptions = {}): React.ReactNode[] {
+function renderMarkdownText(text: string, keyPrefix: string, mentionTokens: MentionToken[] = [], options: MarkdownOptions = {}): React.ReactNode[] {
   const tokenRegex =
     /(\\[!-/:-@[-`{-~]|<https?:\/\/[^\s<>]+>|<img\b[^>]*>|!\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|:[a-z0-9_+-]+:|`[^`]+`|\|\|.+?\|\||\*\*\*[^*]+?\*\*\*|\*\*(?!\*)(?:[^*]|\*(?!\*))+?\*\*|__(?!_)(?:[^_]|_(?!_))+?__|~~[^~]+?~~|\*[^*\s](?:[^*]|\*\*[^*]+?\*\*)*?\*(?!\*)|\*[^*\s][^*]*?\*|_[^_\s][^_]*?_)/g
   const parts: React.ReactNode[] = []

@@ -14,11 +14,11 @@ export const TODAY = { start: 'today', end: null } as const
  */
 export type Template = Row & { name: string; today: readonly string[] }
 
-export function isToday(raw: unknown): boolean {
+function isToday(raw: unknown): boolean {
   return typeof raw === 'object' && raw !== null && (raw as { start?: unknown }).start === TODAY.start
 }
 
-export function parseTemplate(template: DatabaseTemplate, properties: readonly Property[]): Template {
+function parseTemplate(template: DatabaseTemplate, properties: readonly Property[]): Template {
   const today = properties.filter((property) => property.type === 'date' && isToday(template.values[property.id])).map((property) => property.id)
   return { ...parseRow(template, properties), name: template.name, today }
 }

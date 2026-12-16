@@ -8,7 +8,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/tasks"
 )
 
-// Fork (S6): the Rust tests of support/outbound.rs.
+// Fork (S6): the support desk's outbound mail rules.
 
 func outgoing() *tasks.SupportOutgoing {
 	parent := "abc@example.org"

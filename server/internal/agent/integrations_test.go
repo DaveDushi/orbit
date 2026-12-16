@@ -1,6 +1,6 @@
 package agent
 
-// The Rust unit tests of integrations.rs, outbound.rs, graphql.rs, jobs.rs and mcp_oauth.rs.
+// Unit tests of integrations, outbound calls, the GraphQL read check, jobs and MCP OAuth.
 
 import (
 	"net/url"

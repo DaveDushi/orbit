@@ -6,7 +6,7 @@ import type { EditorView } from '@tiptap/pm/view'
  * The position of the block content node of a `types` block whose row the point (`x`, `y`) is beside: in the page
  * margin left or right of it, not on it. `null` elsewhere.
  */
-export function marginBlockAt(view: EditorView, types: ReadonlySet<string>, x: number, y: number): number | null {
+function marginBlockAt(view: EditorView, types: ReadonlySet<string>, x: number, y: number): number | null {
   for (const content of view.dom.querySelectorAll<HTMLElement>('[data-content-type]')) {
     if (!types.has(content.dataset.contentType ?? '')) continue
     const box = content.getBoundingClientRect()

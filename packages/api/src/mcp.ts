@@ -38,4 +38,4 @@ export function mcpSetup(origin: string, mcpAddress?: string | null): { url: str
 export type OAuthConnections = { items: OAuthConnection[]; mcp_url?: string | null }
 
 /** An MCP client the signed-in person approved (`GET /api/v1/oauth/grants`). */
-export type OAuthConnection = { id: string; client_name: string; workspace_name: string; project_names: string[]; all_projects: boolean; scope: string; created_at: number }
+type OAuthConnection = { id: string; client_name: string; workspace_name: string; project_names: string[]; all_projects: boolean; scope: string; created_at: number }

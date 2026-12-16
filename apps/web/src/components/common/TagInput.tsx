@@ -4,7 +4,7 @@ import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
 
 /** The new values in `text` (split on commas and white space), without ones already in `values`. */
-export function addTags(values: string[], text: string): string[] {
+function addTags(values: string[], text: string): string[] {
   const next = [...values]
   for (const part of text.split(/[\s,]+/)) {
     const value = part.trim()

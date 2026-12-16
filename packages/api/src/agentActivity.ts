@@ -53,7 +53,7 @@ export function activityBody(body: string, activity: AgentActivity | null): stri
 /** The kind of a step, for its icon. */
 export type StepKind = 'search' | 'read' | 'write' | 'message' | 'code' | 'integration' | 'memory'
 
-export function stepKind(tool: string): StepKind {
+function stepKind(tool: string): StepKind {
   if (tool.startsWith('memory_')) return 'memory'
   if (tool.includes('search') || tool.startsWith('find_')) return 'search'
   if (/^(use_integration|drive_image_to_shopify)$/.test(tool)) return 'integration'
@@ -106,7 +106,7 @@ const PAST: Record<string, string> = {
   Using: 'Used',
 }
 
-export interface StepView {
+interface StepView {
   /** What it did: "Searched tasks" (a working run's last step: "Searching tasks"). */
   text: string
   /** What it did it on, from the label's closing quote: "onboarding". */
@@ -142,7 +142,7 @@ export function formatDuration(ms: number): string {
 }
 
 /** How many calls the run made, with the ones left out. */
-export const stepCount = (activity: AgentActivity) => activity.steps.reduce((sum, step) => sum + Math.max(1, step.count ?? 1), 0) + (activity.omitted ?? 0)
+const stepCount = (activity: AgentActivity) => activity.steps.reduce((sum, step) => sum + Math.max(1, step.count ?? 1), 0) + (activity.omitted ?? 0)
 
 /** The collapsed line of a finished run: "6 steps · 1 failed · 42 s". */
 export function activitySummary(activity: AgentActivity): string {

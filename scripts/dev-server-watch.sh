@@ -36,12 +36,12 @@ start_backend() {
         trap 'stop_child; exit 0' INT TERM
         trap stop_child EXIT
 
-        ORBIT_ENV=development cargo run -p orbit-server -- migrate run --seed &
+        ORBIT_ENV=development go run ./server/cmd/orbit migrate run --seed &
         child_pid=$!
         wait "$child_pid" || exit $?
         child_pid=""
 
-        ORBIT_ENV=development cargo run -p orbit-server -- serve --listen "127.0.0.1:${api_port}" --origin "$public_origin" &
+        ORBIT_ENV=development go run ./server/cmd/orbit serve --listen "127.0.0.1:${api_port}" --origin "$public_origin" &
         child_pid=$!
         wait "$child_pid"
     ) &
@@ -50,11 +50,8 @@ start_backend() {
 
 changed_sources() {
     find \
-        Cargo.toml Cargo.lock rust-toolchain.toml \
-        apps/server/Cargo.toml apps/server/src apps/server/migrations \
-        crates/orbit/Cargo.toml crates/orbit/src \
-        crates/platform/Cargo.toml crates/platform/src \
-        -type f \( -name '*.rs' -o -name '*.sql' -o -name '*.toml' -o -name 'Cargo.lock' \) \
+        go.mod go.sum server apps/server/migrations packages/api/embed.go packages/api/src/generated/openapi.json \
+        -type f \( -name '*.go' -o -name '*.sql' -o -name 'go.mod' -o -name 'go.sum' -o -name 'openapi.json' \) \
         -newer "$marker" -print -quit | grep -q .
 }
 

@@ -1,6 +1,6 @@
 // The BlockNote schema of Orbit's page and task documents. Web and mobile build their editors from
 // `createEditorSchemas`: the block configs here decide the ProseMirror schema both bind to the same Y.Doc, and the
-// server's converter reads it (`apps/server/src/collab/blocknote-schema.json`). Hosts only choose how blocks look.
+// server's converter reads it (`server/internal/collab/doc/blocknote-schema.json`). Hosts only choose how blocks look.
 import {
   BlockNoteSchema,
   defaultBlockSpecs,
@@ -73,7 +73,7 @@ const pageBlockConfig = {
  * A file of Orbit Drive, shown from Drive on every read (a reference, never a copy): `workspaceId` is the Drive's
  * workspace, `nodeId` the file. Page documents only; the server checks the reader's Drive access each time.
  */
-export const DRIVE_FILE_BLOCK_TYPE = 'driveFile'
+const DRIVE_FILE_BLOCK_TYPE = 'driveFile'
 const driveFileBlockConfig = {
   type: DRIVE_FILE_BLOCK_TYPE,
   propSchema: {
@@ -206,7 +206,7 @@ export function createEditorSchemas(views: EditorViews) {
 }
 
 type EditorSchemas = ReturnType<typeof createEditorSchemas>
-export type PageEditorSchema = EditorSchemas['pageEditorSchema']
+type PageEditorSchema = EditorSchemas['pageEditorSchema']
 export type TaskEditorSchema = EditorSchemas['taskEditorSchema']
 export type PageEditorInstance = BlockNoteEditor<
   PageEditorSchema['blockSchema'],

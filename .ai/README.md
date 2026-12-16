@@ -13,7 +13,7 @@ This directory is the fast-start guide for a new maintainer and their AI agent. 
 
 ## Current status in one paragraph
 
-Orbit now ships a Rust, Axum, SQLx, and SQLite (or Postgres; see [`AGENTS.md`](../AGENTS.md)) foundation with persistent setup, authentication, workspaces, tasks, collaborative docs, chat, activity, profile, audit, backups, and operations. The matching React build is embedded in one production binary. Customer email is the helpdesk built into Tasks (`docs/support.md`); the mock Mail page is removed. The built-in AI assistant is planned; AI clients use tasks and docs, and read chat, through the scoped MCP endpoint (`docs/mcp.md`).
+Orbit ships a Go server (`server/`, `net/http` with `database/sql` on SQLite or Postgres; see [`AGENTS.md`](../AGENTS.md)) with persistent setup, authentication, workspaces, tasks, collaborative docs, chat, activity, profile, audit, backups, and operations. Production runs the Go server since 2026-12-07; the Rust server it replaced was removed on 2026-12-16 (history: [`go-port.md`](./go-port.md)). The matching React build is embedded in one production binary. Customer email is the helpdesk built into Tasks (`docs/support.md`); the mock Mail page is removed. The built-in AI assistant is planned; AI clients use tasks and docs, and read chat, through the scoped MCP endpoint (`docs/mcp.md`).
 
 ## First commands
 

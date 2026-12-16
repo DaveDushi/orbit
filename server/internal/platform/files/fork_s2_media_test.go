@@ -11,8 +11,8 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
 
-// Rust download_metadata_allows_only_safe_images_inline_and_always_uses_nosniff: the stored type is served as is,
-// only InlineImageTypes are inline.
+// Download metadata allows only safe images inline and always uses nosniff: the stored type is served as is, only
+// InlineImageTypes are inline.
 func TestForkDownloadMetadataServesStoredTypeAndOnlyImagesInline(t *testing.T) {
 	for _, mediaType := range InlineImageTypes {
 		metadata := DownloadMetadataFor(mediaType, "photo")
@@ -37,7 +37,7 @@ func TestForkDownloadMetadataServesStoredTypeAndOnlyImagesInline(t *testing.T) {
 	}
 }
 
-// Rust upload.rs tests: bytes decide, the name only tells apart look-alike containers and CSV text.
+// Media type detection: bytes decide, the name only tells apart look-alike containers and CSV text.
 func TestForkDetectMediaTypeNamed(t *testing.T) {
 	ftyp := func(brand string) []byte {
 		return append(append([]byte{0, 0, 0, 0x20}, "ftyp"+brand...), make([]byte, 20)...)
@@ -88,7 +88,7 @@ func TestForkDetectMediaTypeNamed(t *testing.T) {
 	}
 }
 
-// The local store checks the staged bytes again with the same name-based detection (Rust local.rs): a staged CSV
+// The local store checks the staged bytes again with the same name-based detection: a staged CSV
 // or video installs, a changed file does not.
 func TestForkLocalInstallUsesNamedDetection(t *testing.T) {
 	store := NewLocalBlobStore(t.TempDir())

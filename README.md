@@ -29,14 +29,14 @@ Orbit is licensed under the [Apache License 2.0](LICENSE).
 
 ### How it works
 
-Orbit is one binary. A Rust server serves the API and the embedded React web
+Orbit is one binary. A Go server serves the API and the embedded React web
 application from one HTTP listener. Data is kept in SQLite (default) or
 Postgres. Attachments can be kept on local disk or in S3-compatible storage.
 Orbit can make scheduled, verified backups. Put a reverse proxy in front of Orbit for HTTPS.
 
 ### Development
 
-You need Rust 1.97.1, Bun 1.4.4 or later, and [Just](https://just.systems/).
+You need Go 1.27, Bun 1.4.4 or later, and [Just](https://just.systems/).
 
 ```bash
 just setup

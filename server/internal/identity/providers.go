@@ -135,7 +135,7 @@ func (h *routes) providerCredentials(ctx context.Context, provider instance.Prov
 	return credentials, nil
 }
 
-// registerProviders adds the provider sign-in and connected-account routes. Fork: the Rust fork has no provider
+// registerProviders adds the provider sign-in and connected-account routes. Fork: the fork has no provider
 // sign-in (Google, GitHub, OIDC) and no connected accounts, so none of them is mounted.
 func (h *routes) registerProviders(r *httpx.Router) {
 	if forkNoProviderSignIn {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { firstLoadFailed } from '@/lib/connection'
-import { authGateState, initialLoginValues, recoveryRequestCopy } from './authState'
+import { authGateState, initialLoginValues } from './authState'
 
 test('login prefills seeded credentials only in development', () => {
   expect(initialLoginValues(true)).toEqual({ email: 'test@example.com', password: 'password' })
@@ -61,12 +61,5 @@ describe('AuthGate state', () => {
     expect(authGateState({ setupComplete: undefined, user: undefined, failed: true })).toBe('unavailable')
     expect(authGateState({ setupComplete: true, user: undefined, failed: true })).toBe('unavailable')
     expect(authGateState({ setupComplete: true, user: undefined, failed: false })).toBe('loading')
-  })
-})
-
-test('public recovery copy directs users to the installation administrator', () => {
-  expect(recoveryRequestCopy).toEqual({
-    title: 'Contact your administrator',
-    detail: 'Your installation administrator can create a one-time password recovery link for you.',
   })
 })

@@ -43,8 +43,9 @@ termination signals while retaining the lock until the child exits. These are co
 controls for trusted VM users, not a security sandbox. Do not grant untrusted users unrestricted sudo.
 Missing setup or scope creation failures fail closed; they never silently run an unguarded build.
 
-Merge (do not overwrite unrelated existing configuration) the following into **both**
-`/root/.cargo/config.toml` and `/home/exedev/.cargo/config.toml`:
+The server is Go, but the desktop app (`apps/desktop`) is still a Cargo workspace. For it, merge (do not overwrite
+unrelated existing configuration) the following into **both** `/root/.cargo/config.toml` and
+`/home/exedev/.cargo/config.toml`:
 
 ```toml
 [build]
@@ -52,13 +53,11 @@ jobs = 1
 rustc-wrapper = "/usr/local/bin/orbit-build"
 ```
 
-Keep `/usr/local/bin` ahead of `/usr/bin` in both users' `PATH`. The installed Cargo wrapper catches
-raw Cargo compiler invocations, including probes, but wrap whole native build/check/test recipes with
-`orbit-build` as well so Cargo, linkers, and test processes share the same scope/lock. The reentry
-marker is set only inside that scope, so nested Cargo/rustc wrappers do not deadlock. Do not set
+Keep `/usr/local/bin` ahead of `/usr/bin` in both users' `PATH`. The installed Cargo wrapper catches raw Cargo
+compiler invocations, including probes, but wrap whole build/check/test commands (Go, Cargo, the web build) with
+`orbit-build` as well, so compilers, linkers and test processes share the same scope/lock. The reentry marker is set
+only inside that scope, so a nested Cargo `rustc-wrapper` call does not deadlock. Do not set
 `ORBIT_DEV_BUILD_GUARD_ACTIVE` yourself or override the jobs/wrapper configuration.
-With raw Cargo, the small Cargo parent remains outside the slice and individual compiler invocations
-are serialized; `orbit-build cargo test …` also caps the test executables and the whole Cargo process.
 
 ### Isolated Docker worker
 
@@ -88,23 +87,20 @@ sudo -H -u exedev /usr/bin/docker buildx inspect orbit-limited --bootstrap
 Creation commands are one-time steps: inspect existing containers/builders instead of recreating
 them blindly. The privileged worker is dedicated to trusted local builds; expose no BuildKit TCP port.
 Systemd owns restart behavior (`--restart=no` on the container). `--memory-swap=8g` equals its 8 GiB
-memory limit, disabling additional swap allowance. The release compile of `orbit-server` needed about 5 GiB in
-November and 7.2 GiB with Docs databases: with 4 GiB it thrashed for 2 hours and was killed (2026-11-13), and with
-6 GiB it thrashed for about an hour (2026-12-03: `memory.events` `max` in the millions, disk reads of 2-3 GB/s) until
-`docker update --memory=8g --memory-swap=8g orbit-buildkit` (it changes a running container; 8 GiB is the
-`orbit-builds.slice` `memory.high`). The Dockerfile builds with `CARGO_BUILD_JOBS=4`, which needs up to about 6.3 GiB
-(peak anonymous memory, 2026-12-04). BuildKit schedules one OCI build operation at a time. Its GC rules reserve
+memory limit, disabling additional swap allowance. The 8 GiB was sized for the Rust release compile (it thrashed
+and was killed at 4 and 6 GiB in November 2026); the Go build needs far less, and 8 GiB is the `orbit-builds.slice`
+`memory.high`, so the limit stays. BuildKit schedules one OCI build operation at a time. Its GC rules reserve
 512 MB, target at most 12 GB cache, and aim for 2 GB free disk; these are GC targets, **not hard disk quotas**, so
 keep about 12 GB free disk for a build.
 
-The Dockerfile builds the Rust dependencies in a cargo-chef layer (`cargo chef cook`). That layer changes only
-when `Cargo.toml` or `Cargo.lock` change, so a code-only build reuses it and compiles only Orbit's own crates.
-With the old 6 GB GC limit, GC removed the layer right after each build (2026-12-04). The rules are explicit
-because BuildKit's default first rule also removes cache entries unused for 48 hours when they use more than
-512 MB. If `docker buildx du` shows the cache near the limit, raise it.
+The Dockerfile has three stages: the web build (`oven/bun`), the Go build (`golang:1.27-alpine`, `go mod download` in
+its own layer that changes only with `go.mod`/`go.sum`, the compile cache in a `--mount=type=cache` mount) and the
+Alpine runtime image with the static `/orbit` binary. The GC rules are explicit because BuildKit's default first rule
+removes cache entries unused for 48 hours when they use more than 512 MB, which once removed the dependency layer after
+every build (2026-12-04). If `docker buildx du` shows the cache near the limit, raise it.
 
-Image build times on this VM (4 CPUs, 8 GiB, 2026-12-04): a code-only change takes about 17 minutes (Orbit's
-crates); a `Cargo.toml` or `Cargo.lock` change, or a cold cache, about 25 minutes (7 for the dependencies).
+Image build time on this VM (4 CPUs): about 3 minutes since the Go cutover (2026-12-07: 2 min 34 s, 191 MB image);
+the Rust image took 17–25 minutes.
 
 After changing BuildKit config, restart `orbit-buildkit.service`. Container memory/cgroup/image changes
 require stopping the service and deliberately recreating the container with the same state volume.
@@ -113,8 +109,8 @@ Do not remove `orbit-buildkit-state` unless intentionally discarding the build c
 ### Run and verify
 
 ```sh
-orbit-build cargo test --workspace
-just limited cargo build --release --workspace
+orbit-build go test ./server/...
+just limited go build -tags webdist -o target/orbit ./server/cmd/orbit
 docker build --build-arg ORBIT_BUILD_REVISION="$(git rev-parse HEAD)" -t orbit:local .
 docker buildx build --builder=orbit-limited --load -t orbit:local .
 # Explicit equivalent, without relying on the installed Docker PATH wrapper:
@@ -168,7 +164,7 @@ For Tailscale-only hosting, use an existing Tailscale HTTPS proxy instead of the
 
 ## Single executable
 
-The image contains a statically linked Linux executable with all frontend assets embedded. It needs no Node, Bun, Rust installation, or separate web directory at runtime.
+The image contains a statically linked Linux executable (`CGO_ENABLED=0`) with all frontend assets embedded. It needs no Node, Bun, Go installation, or separate web directory at runtime.
 
 ```sh
 docker build -t orbit:local .

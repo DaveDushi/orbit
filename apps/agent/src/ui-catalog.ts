@@ -3,7 +3,7 @@
  * json-render spec, a flat map of elements and the `root` one, made of these components only. The sidecar checks a
  * card here before it posts it; the web and phone apps check it again before they render (and show the text answer
  * alone when it fails). Orbit's server
- * checks the same shape and limits on its own (`apps/server/src/repositories/chat/ui.rs`): keep the three in step.
+ * checks the same shape and limits on its own (`server/internal/chat/fork_ui.go`): keep the three in step.
  *
  * This file is shared: the web app imports it too, so it imports only `@json-render/core` and `zod`.
  */

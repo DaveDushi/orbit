@@ -12,9 +12,8 @@ import {
   useCreateTeamspace,
   useDeleteTeamspace,
   useMoveTeamspace,
-  useRenameTeamspace,
-  useTeamspaces,
   useUpdateTeamspace,
+  useTeamspaces,
 } from './teamspaces'
 
 const originalFetch = globalThis.fetch
@@ -84,7 +83,7 @@ test('rename patches the name with expected_version and replaces the cached team
   const calls = mockFetch((call) => (call.method === 'PATCH' ? Response.json(teamspace('t1', 'Team', 0, 2)) : new Promise<Response>(() => {})))
   const { client, wrapper } = setupClient()
   client.setQueryData(key, [teamspace('t1', 'General', 0)])
-  const view = renderHook(() => useRenameTeamspace('workspace-1'), { wrapper })
+  const view = renderHook(() => useUpdateTeamspace('workspace-1'), { wrapper })
   await act(async () => {
     await view.result.current.mutateAsync({ teamspaceId: 't1', version: 1, name: 'Team' })
   })

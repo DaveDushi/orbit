@@ -1,6 +1,6 @@
 package databases
 
-// Fork (S4b): for the token API's agent rules (Rust token_api/databases.rs related_page_id).
+// Fork (S4b): for the token API's agent rules (tokenapi/fork_agent_databases.go).
 
 // RelatedPageID is the page id of a related page {id, title} in an agent row value (a relation item, or a page that a
 // rollup or formula shows); false for any other value.

@@ -1,8 +1,8 @@
 package chat
 
-// Fork: the team agent's card block (`ui`, Rust MessageBlock::Ui). Only the agent posts it, with its answer as the
-// message body; a payload cannot (postableTypes leaves it out). The card's checks (check_ui) and clicks come with
-// the agent port (S7/S8); here it is stored, read and shown as Rust does.
+// Fork: the team agent's card block (`ui`). Only the agent posts it, with its answer as the message body; a payload
+// cannot (postableTypes leaves it out). The card's checks and clicks are in fork_s7_cards.go and fork_s8_agent.go;
+// here it is stored, read and shown.
 
 import (
 	"math"

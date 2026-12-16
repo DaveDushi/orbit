@@ -61,7 +61,7 @@ export function themeName(theme: CustomTheme | null): string {
   return CUSTOM_THEME_PRESETS.find((preset) => serializeCustomTheme(preset.theme) === code)?.name ?? 'Your colors'
 }
 
-export function appSectionOf(pathname: string): AppSection | null {
+function appSectionOf(pathname: string): AppSection | null {
   if (/^\/docs(\/|$)/.test(pathname)) return 'docs'
   if (/^\/chat(\/|$)/.test(pathname)) return 'chat'
   if (/^\/(tasks|views)(\/|$)/.test(pathname)) return 'tasks'

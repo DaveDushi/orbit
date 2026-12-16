@@ -101,7 +101,7 @@ def log(message: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Tickets (Orbit signs them: apps/server/src/agent/sandbox.rs). Keys are derived from the one broker key file.
+# Tickets (Orbit signs them: server/internal/agent/sandbox.go). Keys are derived from the one broker key file.
 
 def derived(label: bytes) -> bytes:
     with open(KEY_FILE, "rb") as file:

@@ -1,7 +1,7 @@
 /** Durations of time tracking, shared by the web and mobile apps. */
 
 /** The most one time entry can hold: a whole day. */
-export const MAX_ENTRY_MINUTES = 1440
+const MAX_ENTRY_MINUTES = 1440
 
 const HOURS_MINUTES = /^(?:(\d+(?:\.\d+)?|\.\d+)\s*h)?\s*(?:(\d+)\s*m)?$/
 

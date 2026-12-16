@@ -1,5 +1,4 @@
-// Dependency advisories, licenses and a secret scan: cargo audit, cargo deny, bun audit (root workspace), npm audit
-// (apps/agent), gitleaks (working tree, and git history unless --quick). Secrets are redacted by gitleaks and never
+// Dependency advisories and a secret scan: bun audit (root workspace), npm audit (apps/agent), gitleaks (working tree, and git history unless --quick). Secrets are redacted by gitleaks and never
 // copied: findings keep rule, file, line and commit only. Writes $EVALS_WORK/parts/supply-chain.json.
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -14,71 +13,7 @@ type Severity = NonNullable<Check['severity']>
 const findings: { tool: string; id: string; package?: string; title: string; severity: Severity; url?: string }[] = []
 const checks: Check[] = []
 
-/** Severity from a CVSS 3.x vector (base score), or `null` without one. */
-function cvssSeverity(vector: string | null | undefined): Severity | null {
-  if (!vector?.startsWith('CVSS:3')) return null
-  const m = Object.fromEntries(vector.split('/').slice(1).map((part) => part.split(':')))
-  const scopeChanged = m.S === 'C'
-  const av = { N: 0.85, A: 0.62, L: 0.55, P: 0.2 }[m.AV as 'N'] ?? 0.85
-  const ac = { L: 0.77, H: 0.44 }[m.AC as 'L'] ?? 0.77
-  const pr = (scopeChanged ? { N: 0.85, L: 0.68, H: 0.5 } : { N: 0.85, L: 0.62, H: 0.27 })[m.PR as 'N'] ?? 0.85
-  const ui = { N: 0.85, R: 0.62 }[m.UI as 'N'] ?? 0.85
-  const cia = (key: string) => ({ H: 0.56, L: 0.22, N: 0 })[m[key] as 'H'] ?? 0
-  const iss = 1 - (1 - cia('C')) * (1 - cia('I')) * (1 - cia('A'))
-  const impact = scopeChanged ? 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15 : 6.42 * iss
-  const exploitability = 8.22 * av * ac * pr * ui
-  const roundUp = (value: number) => Math.ceil(value * 10) / 10
-  const score = impact <= 0 ? 0 : roundUp(Math.min(scopeChanged ? 1.08 * (impact + exploitability) : impact + exploitability, 10))
-  return score >= 9 ? 'critical' : score >= 7 ? 'high' : score >= 4 ? 'medium' : score > 0 ? 'low' : 'info'
-}
 const npmSeverity = (value: string): Severity => (value === 'moderate' ? 'medium' : (value as Severity))
-
-// cargo audit
-{
-  const result = run('cargo', ['audit', '--json'])
-  try {
-    const report = JSON.parse(result.stdout)
-    for (const item of report.vulnerabilities?.list ?? []) {
-      findings.push({ tool: 'cargo-audit', id: item.advisory.id, package: `${item.package.name}@${item.package.version}`, title: item.advisory.title, severity: cvssSeverity(item.advisory.cvss) ?? 'medium', url: `https://rustsec.org/advisories/${item.advisory.id}` })
-    }
-    for (const [kind, list] of Object.entries<any[]>(report.warnings ?? {})) {
-      for (const item of list) findings.push({ tool: 'cargo-audit', id: item.advisory?.id ?? kind, package: `${item.package.name}@${item.package.version}`, title: `${kind}: ${item.advisory?.title ?? ''}`.trim(), severity: kind === 'unsound' ? 'low' : 'info', url: item.advisory ? `https://rustsec.org/advisories/${item.advisory.id}` : undefined })
-    }
-    checks.push(check('deps.cargo-audit', 'dependencies', 'cargo audit: no vulnerable Rust crates', (report.vulnerabilities?.count ?? 0) === 0, 'high', [`${report.vulnerabilities?.count ?? 0} vulnerabilities, ${Object.values<any[]>(report.warnings ?? {}).flat().length} warnings, ${report.lockfile?.['dependency-count']} crates`]))
-  } catch {
-    checks.push(check('deps.cargo-audit', 'dependencies', 'cargo audit ran', 'skip', 'info', [result.stderr.trim().split('\n').slice(-3).join(' ')]))
-  }
-}
-
-// cargo deny (advisories are covered above; licenses, bans, sources here, and advisories as a cross-check)
-{
-  const result = run('cargo', ['deny', '--format', 'json', '--config', 'evals/deny.toml', 'check', 'advisories', 'licenses', 'bans', 'sources'])
-  const counts: Record<string, { error: number; warning: number }> = {}
-  const errors: string[] = []
-  for (const text of result.stderr.split('\n')) {
-    let entry: any
-    try {
-      entry = JSON.parse(text)
-    } catch {
-      continue
-    }
-    if (entry.type !== 'diagnostic') continue
-    const { severity, code, message } = entry.fields
-    const kind = String(code ?? 'other')
-    const bucket = (counts[kind] ??= { error: 0, warning: 0 })
-    if (severity === 'error') {
-      bucket.error++
-      const crate = entry.fields.graphs?.[0]?.Krate
-      errors.push(`${kind}: ${message}${crate ? ` (${crate.name}@${crate.version})` : ''}`)
-    } else if (severity === 'warning') bucket.warning++
-  }
-  const total = Object.values(counts).reduce((sum, bucket) => sum + bucket.error, 0)
-  const licenseErrors = errors.filter((text) => /license|rejected|unlicensed/i.test(text))
-  const otherErrors = errors.filter((text) => !licenseErrors.includes(text) && !/^(vulnerability|unmaintained|unsound|notice|yanked)/.test(text))
-  checks.push(check('deps.cargo-deny-licenses', 'dependencies', 'cargo deny: all crate licenses on the allow list', licenseErrors.length === 0, 'low', licenseErrors.length ? licenseErrors.slice(0, 15) : ['ok'], 'Review the license, then allow it in evals/deny.toml or replace the crate.'))
-  checks.push(check('deps.cargo-deny-bans-sources', 'dependencies', 'cargo deny: no banned crates or unknown sources', otherErrors.length === 0, 'medium', otherErrors.length ? otherErrors.slice(0, 15) : ['ok']))
-  checks.push(check('deps.cargo-deny-summary', 'dependencies', 'cargo deny ran', result.status === null ? 'skip' : true, 'info', [`errors ${total}; by code: ${Object.entries(counts).map(([code, bucket]) => `${code} ${bucket.error}e/${bucket.warning}w`).join(', ') || 'none'}`]))
-}
 
 // bun audit (root workspace: web, mobile, packages)
 {

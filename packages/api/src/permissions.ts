@@ -1,7 +1,7 @@
 import type { Permission } from './generated/types.gen'
 
 /** What each permission lets a member do, in words. */
-export const PERMISSION_LABELS: Record<Permission, { label: string; help: string }> = {
+const PERMISSION_LABELS: Record<Permission, { label: string; help: string }> = {
   'workspace.update': { label: 'Change the workspace name and logo', help: 'Rename the workspace and change its logo.' },
   'workspace.delete': { label: 'Delete the workspace', help: 'Move the workspace to the trash.' },
   'workspace.transfer': { label: 'Transfer ownership', help: 'Make another member the owner.' },
@@ -40,7 +40,7 @@ type Grants = { permissions: Permission[]; project_permissions?: { project_id: s
 
 /**
  * Whether the caller holds `permission` in one project: workspace-wide, or through a grant for that project (from a
- * custom role or direct). Mirrors `can_in` in `crates/orbit/src/policy.rs`.
+ * custom role or direct). Mirrors `Actor.CanIn` in `server/internal/policy/actor.go`.
  */
 export function canIn(workspace: Grants, permission: Permission, projectId: string | undefined): boolean {
   if (workspace.permissions.includes(permission)) return true

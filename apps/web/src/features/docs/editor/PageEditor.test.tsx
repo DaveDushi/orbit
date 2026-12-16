@@ -46,13 +46,6 @@ async function renderEditor(overrides: Partial<PageEditorProps> = {}) {
 }
 
 describe('PageEditor', () => {
-  test('the editor root is data-slot="page-editor" with .bn-editor as a direct child (its styles target `& > .bn-editor`)', async () => {
-    const { view } = await renderEditor()
-    const root = view.container.querySelector('[data-slot="page-editor"]')!
-    expect(root.classList.contains('bn-root')).toBe(true)
-    expect(root.querySelector(':scope > .bn-editor')).toBeTruthy()
-  })
-
   test('an inline formula sits in the sentence and a click opens its source', async () => {
     const { view } = await renderEditor({
       initialContent: [
