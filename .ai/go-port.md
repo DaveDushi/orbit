@@ -41,9 +41,9 @@ git diff 051fba0fa upstream/main -- server go.mod go.sum apps/web/embed.go apps/
    issuers (base origin, the orbit-hooks MCP host `ORBIT_PUBLIC_MCP_URL`, the app host `ORBIT_PUBLIC_APP_URL`) and
    the sidecar (`apps/agent`) internal API contracts. The diffharness (Rust fork = A, Go fork = B, one DB) is the judge.
 2. Upstream server commits after `ef3cbaad7` come in as Go directly on this branch (sync above).
-3. A server feature that lands on `main` (Rust) during the port must also be ported to Go here. List:
-   `scripts/go-port-ledger` (open Rust server commits on local `main` after `a319ab14c`; mark one with
-   `scripts/go-port-ledger done <sha>`, ledger `.ai/go-port-ledger.txt`). Also add it to "Ported twice" below.
+3. (Ended with the Rust removal, 2026-12-16.) During the port, a server feature that landed on `main` (Rust) was
+   also ported to Go here; `scripts/go-port-ledger` tracked the open commits (removed with the Rust sources). See
+   "Ported twice" below.
 4. Go builds: the Go toolchain directly (`go version` = 1.27.2 at `/usr/local/go`; go.mod says `go 1.27`).
    `go env -w GOMODCACHE=/root/.cache/go-mod GOTOOLCHAIN=local` is set for root; GOCACHE = `/root/.cache/go-build`.
    Run builds and tests through `orbit-build` (shared lock with Rust builds; when a Rust build holds the lock,
@@ -75,7 +75,7 @@ git diff 051fba0fa upstream/main -- server go.mod go.sum apps/web/embed.go apps/
 | S7 | Donna core (F1), sandbox/egress (F2), routines (F4) | 9–12 | **done** (S7c merged 2026-12-07) |
 | S8 | External agents (F3) + fork MCP `tools.json` (switched to the fork's list) | 2 | **done** (S8c merged, round 3) |
 | S9 | Tests: harness Rust fork vs Go fork, `routes`, MCP sweep, `apps/agent` tests against Go, web e2e, iPhone on a test instance, Jean bridge live check | 4–5 | **done** 2026-12-07 (see "Merge of S7c and S9 end-to-end") |
-| S10 | Soak 1 week on nightly prod copies, then cutover (`Dockerfile.go` → `Dockerfile`, remove Rust) | 1 week + 2 | **done 2026-12-07**: user chose to switch at once after the first CLEAN soak; production runs Go `6cddef70` since 11:25:38 UTC (see "Cutover (S10)"); Rust sources removed after 2026-12-14 |
+| S10 | Soak 1 week on nightly prod copies, then cutover (`Dockerfile.go` → `Dockerfile`, remove Rust) | 1 week + 2 | **done 2026-12-07**: user chose to switch at once after the first CLEAN soak; production runs Go `6cddef70` since 11:25:38 UTC (see "Cutover (S10)"); Rust sources removed 2026-12-16 (commit `10d143046`: `apps/server/src`, `apps/server/tests`, `crates/`, Cargo files, `rust-toolchain.toml`, `.cargo/`, the ledger; `apps/server/migrations` stays) |
 
 ## Fork-only features (study §2) and target Go packages
 

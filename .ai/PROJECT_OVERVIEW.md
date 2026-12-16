@@ -2,7 +2,7 @@
 
 ## Product and milestone status
 
-Orbit is a self-hosted workspace application with a Rust server and a React web client. It keeps tasks, docs, and chat for a team in one place, in SQLite (default) or Postgres. The product goal is an AI assistant with the full context of the workspace. Because Orbit is self-hosted, that context stays on the team's own server.
+Orbit is a self-hosted workspace application with a Go server and a React web client. It keeps tasks, docs, and chat for a team in one place, in SQLite (default) or Postgres. The product goal is an AI assistant with the full context of the workspace. Because Orbit is self-hosted, that context stays on the team's own server.
 
 The production binary embeds the matching Vite build. It serves the SPA and `/api/v1` from one HTTP listener. Operators terminate HTTPS at a reverse proxy.
 
@@ -16,7 +16,7 @@ These routes use the production API and the database:
 - `/chat` (channels, DMs, threads); `/dm/*` redirects to `/chat`
 - `/activity` (`/inbox` redirects to it), `/profile`, `/settings`, and `/admin`
 
-There is no Mail page: customer email is the helpdesk in Tasks (support mailboxes, `docs/support.md`), and `/mail` redirects to `/tasks`. `mail.rs` on the server sends account email (invitations, registration, recovery) through the instance SMTP server; support replies use each mailbox's own SMTP server (`support/outbound.rs`).
+There is no Mail page: customer email is the helpdesk in Tasks (support mailboxes, `docs/support.md`), and `/mail` redirects to `/tasks`. The server's `mailer` package sends account email (invitations, registration, recovery) through the instance SMTP server; support replies use each mailbox's own SMTP server (`support`).
 
 AI: there is no built-in assistant yet. AI clients use tasks and docs, and read chat, through the scoped MCP endpoint (`/mcp`, see `docs/mcp.md`).
 
@@ -39,17 +39,22 @@ One Orbit process owns a SQLite database (file lock); on Postgres, servers share
 ## Repository layout
 
 ```text
-apps/web/       React, Vite, generated API client, unit tests, Playwright
-apps/server/    orbit binary, Axum routes, SQLx repositories, composition
-crates/orbit/   domain rules and ports
-crates/platform reusable config, DB, jobs, files, backup, HTTP, health
-config/         deployment configuration example
-docs/           design, implementation plan, operations, traceability
+apps/web/           React, Vite, generated API client, unit tests, Playwright
+apps/mobile/        Expo app (iPhone)
+apps/agent/         team agent sidecar (Node)
+apps/desktop/       desktop app (Rust, wry; its own Cargo workspace)
+apps/server/        migrations only (the Go server embeds them)
+server/cmd/orbit    the orbit binary (CLI and server)
+server/internal/    one package per area (tasks, pages, chat, agent, mcp, …), app wiring, httpx, policy
+server/internal/platform  config, DB, jobs, files, backup, integrity, ids
+packages/           api (generated client + OpenAPI), editor, database
+deploy/             image, compose, VM operator files
+docs/               operations, feature guides, specs
 ```
 
 ## Product rules to preserve
 
-- Purple is the accent in light and dark mode.
+- Pink (`--primary`) is the accent in light and dark mode.
 - The UI is flat-first. Hairline borders divide panes; page-sized card wrappers do not.
 - The backend enforces workspace boundaries and roles. UI visibility is not authorization.
 - Migrated routes never fall back to mock data on an API error.

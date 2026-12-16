@@ -149,7 +149,7 @@ agent has:
 
 | Field | Notes |
 |---|---|
-| Name | The same rules as the default agent's name; no other account may have it. People `@mention` it by name or by its handle: the name in lowercase with hyphens (`Research Bot` → `@research-bot`, `-2` on a clash in the workspace), kept in sync on a rename. The handle is the part before `@` of the bot user's email `<handle>@agents.orbit.invalid` (never shown; `apps/server/src/agent/handle.rs`). External agents get one the same way. |
+| Name | The same rules as the default agent's name; no other account may have it. People `@mention` it by name or by its handle: the name in lowercase with hyphens (`Research Bot` → `@research-bot`, `-2` on a clash in the workspace), kept in sync on a rename. The handle is the part before `@` of the bot user's email `<handle>@agents.orbit.invalid` (never shown; `server/internal/agent/handle.go`). External agents get one the same way. |
 | Avatar | PNG, JPEG or WebP, at most 512 KiB (the form makes a 256 px square). |
 | Instructions | At most 8,000 characters. They go into the system prompt in an `<agent-instructions>` block after the fixed rules and About Orbit, and cannot change the rules or the approvals. |
 | Tools | A subset of the default agent's tools. **Orbit enforces it**: an agent session of this agent reaches only the routes its tools need (`agent::profiles::route_need`, checked in `agent::scope`; any other route is refused), the Drive route checks the exact tool, and the sidecar offers the model only these tools and blocks any other call. The form has **Select all** / **Clear all** for the whole tool list and a checkbox per tool group (checked, unchecked or mixed); ticking all gives no more than the ticked names: the driver's role still limits every call. |
@@ -532,7 +532,7 @@ dropped `agent_preferences`.
   cannot be posted any more (the person left the channel, it was archived) stays in the list as not sent with the
   reason. At most 100 waiting messages and reminders per person, up to one year ahead.
 - **Guests** cannot use routines, reminders, send later, scripts or test runs.
-- **How it runs.** Each server runs a loop every 10 seconds (`apps/server/src/scheduled/runner.rs`). A routine run is
+- **How it runs.** Each server runs a loop every 10 seconds (`server/internal/scheduled/runner.go`). A routine run is
   claimed with a compare-and-set on `next_run_at`, which moves to the next run after *now*, so a routine that was due
   while the server was down runs once, and two servers never run it twice. The claim keeps `pending_run_id`, which is
   the nonce of the run's first message and the id of its agent input, so a run that a restart interrupts is finished
@@ -870,6 +870,10 @@ missing or ended, Orbit first renews the token with the refresh token; only when
 credential answers 401) the call answers `sign_in_required` (`server/internal/agent/signin.go`). The agent then posts a
 card for the driver (nonce `signin:<integration_id>:…`) and stops; it does not retry.
 
+To try the whole Connect and sign-in flow locally, `node scripts/mcp-oauth-demo/server.mjs` is a mock remote MCP server with
+its own OAuth server (port 4310; Orbit needs `ORBIT_AGENT_INTEGRATION_TEST_HOSTS=127.0.0.1`), and
+`scripts/mcp-oauth-demo/e2e.mjs` drives it in a browser.
+
 - Owners and admins get a **Sign in to <service>** button (web: a popup; iPhone: the in-app browser). It opens
   `/agent-sign-in`, which starts the same Connect with `POST …/agent-integrations/{id}/oauth {"message_id"}`. Orbit
   checks that the card is an agent's message the caller can read, names this integration, and mentions the caller;
@@ -1008,7 +1012,7 @@ and `place`, it then sets the image as the article's image (`articleUpdate` with
 never reach the agent service or the model. The store needs the `write_files` scope, and `write_content` for
 articles. The role rule and the agent's tick of the integration apply; a custom agent also needs the tool ticked.
 Audit: `agent_integration.shopify_image` (Drive node, article, Shopify file id, approval; no URLs of the upload, no
-bodies). Route: `POST /api/v1/workspaces/{id}/agent-tools/shopify-image` (`apps/server/src/agent/shopify.rs`).
+bodies). Route: `POST /api/v1/workspaces/{id}/agent-tools/shopify-image` (`server/internal/agent/shopify.go`).
 
 **GraphQL reads without approval (HTTP APIs).** This setting is off by default, per integration. When it is on, a POST
 to the one exact **GraphQL path** runs without the driver's approval only if Orbit's own GraphQL parser finds a read in

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the web app and the release `orbit` binary, and records wall time and peak memory of each step.
+# Builds the web app (measured: wall time and peak memory) and the `orbit` binary under test, as `just build` does.
 # Usage: evals/lib/build.sh. Writes target/evals-build.json next to the binary, so later runs without --build can
 # report the numbers of the build that made it. Runs every heavy step through orbit-build when it is installed.
 set -euo pipefail
@@ -8,7 +8,6 @@ root=$(git rev-parse --show-toplevel)
 out="$root/target/evals-build.json"
 log_dir=$(mktemp -d)
 trap 'rm -rf "$log_dir"' EXIT
-export CARGO_INCREMENTAL=0
 guard=()
 [ -x /usr/local/bin/orbit-build ] && guard=(/usr/local/bin/orbit-build)
 revision=$(git -C "$root" rev-parse HEAD)
@@ -26,21 +25,17 @@ measure() {
     { tail -40 "$log_dir/web.out" >&2; exit 1; }
 read -r web_wall web_rss < <(measure "$log_dir/web")
 
-# A clean release build, so the numbers do not depend on what an earlier build left.
-rm -rf "$root/target/release"
-(cd "$root" && ORBIT_BUILD_REVISION="$revision" "${guard[@]}" /usr/bin/time -v -o "$log_dir/cargo" cargo build --release -p orbit-server >"$log_dir/cargo.out" 2>&1) ||
-    { tail -40 "$log_dir/cargo.out" >&2; exit 1; }
-read -r cargo_wall cargo_rss < <(measure "$log_dir/cargo")
+# The binary under test, with the web build embedded (the same flags as `just build`); its build time is not a metric.
+binary="$root/target/orbit"
+mkdir -p "$root/target"
+(cd "$root" && "${guard[@]}" go build -trimpath -tags webdist -ldflags "-s -w -X main.revision=$revision" -o "$binary" ./server/cmd/orbit >"$log_dir/go.out" 2>&1) ||
+    { tail -40 "$log_dir/go.out" >&2; exit 1; }
 
-binary="$root/target/release/orbit"
 cat >"$out" <<JSON
 {
   "revision": "$revision",
   "web_build_seconds": $web_wall,
   "web_build_peak_rss_mb": $((web_rss / 1024)),
-  "release_build_seconds": $cargo_wall,
-  "release_build_peak_rss_mb": $((cargo_rss / 1024)),
-  "release_binary_mb": $(($(stat -c %s "$binary") / 1048576)),
-  "cargo_jobs": ${CARGO_BUILD_JOBS:-1}
+  "release_binary_mb": $(($(stat -c %s "$binary") / 1048576))
 }
 JSON

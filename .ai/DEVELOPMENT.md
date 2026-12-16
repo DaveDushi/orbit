@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Rust 1.97.1 from `rust-toolchain.toml`
+- Go 1.27 (`go.mod`; the image builds with the newest 1.27 patch release)
 - Bun 1.4.4 or later
 - Node 22.19 or later, only for the team agent sidecar (`apps/agent`, see `docs/agent.md`)
 - Just
@@ -15,7 +15,7 @@ just setup
 just dev
 ```
 
-`just dev` starts Orbit at `http://127.0.0.1:8080` and Vite at `http://127.0.0.1:8888`. Vite proxies `/api`, `/mcp`, OAuth discovery, and OAuth protocol endpoints to the Rust server. The backend public origin follows the web port for OAuth redirects. Vite updates frontend code with hot module replacement. A lightweight watcher rebuilds and restarts the Rust server when backend source, migration, or Cargo files change. It runs pending migrations and idempotent development seeding before each backend start, so schema changes do not require a manual restart. The recipe records and stops only its own child processes.
+`just dev` starts Orbit at `http://127.0.0.1:8080` and Vite at `http://127.0.0.1:8888`. Vite proxies `/api`, `/mcp`, OAuth discovery, and OAuth protocol endpoints to the Go server. The backend public origin follows the web port for OAuth redirects. Vite updates frontend code with hot module replacement. A lightweight watcher (`scripts/dev-server-watch.sh`) rebuilds and restarts the Go server (`go run ./server/cmd/orbit`) when a Go source, migration, `go.mod`/`go.sum` or `openapi.json` file changes. It runs pending migrations and idempotent development seeding (`migrate run --seed`) before each backend start, so schema changes do not require a manual restart. The recipe records and stops only its own child processes.
 
 `just db-reset` is an explicit development-only destructive reset. `just seed` is idempotent and prints the local seed account credentials after creating a representative workspace, project, workflow, and task. Each seed run also turns on **Open registration**, so new accounts can be tried in development; a change in **Admin → Settings** lasts only until the next backend restart. When no mail server is set, the seed sets the local Mailpit (see [`AGENTS.md`](../AGENTS.md)).
 
@@ -26,7 +26,7 @@ cd apps/web
 bun install --frozen-lockfile
 bun run dev -- --host 127.0.0.1 --port 8888 --strictPort
 
-ORBIT_ENV=development ORBIT_APP_KEY=b3JiaXQtZGV2ZWxvcG1lbnQta2V5LW5vdC1zZWNyZXQ= cargo run -p orbit-server -- \
+ORBIT_ENV=development ORBIT_APP_KEY=b3JiaXQtZGV2ZWxvcG1lbnQta2V5LW5vdC1zZWNyZXQ= go run ./server/cmd/orbit \
   --database data/development.sqlite \
   --attachments data/attachments \
   --backups backups \
@@ -43,28 +43,31 @@ just check
 just e2e
 ```
 
-`just check` runs Rust formatting, Clippy, all Rust tests, frontend lint and tests, deterministic OpenAPI/client drift checks, the Vite production build, embedded-asset drift detection, and release compilation. `just e2e` uses isolated SQLite and storage paths and exercises the setup-to-task flow in Playwright.
+`just check` runs the version check, the Vite production build, `gofmt`, `go vet`, all Go tests, frontend lint and tests, the API, agent and editor package tests, the mobile typecheck, the deterministic OpenAPI/client drift check (`just api-check`), and a release compilation with the embedded web app (`-tags webdist`). `just e2e` uses isolated SQLite and storage paths and exercises the setup-to-task flow in Playwright.
 
 Direct commands remain supported:
 
 ```bash
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit cargo test --workspace  # same suite on Postgres
+gofmt -l server            # must print nothing
+go vet ./server/...
+go test ./server/...
+ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit go test ./server/...  # same suite on Postgres
 cd apps/web && bun run lint && bun run test && bun run build
 ```
 
+Run only the packages that cover your change while you work (`go test ./server/internal/<pkg>/...`, see
+[`AGENTS.md`](../AGENTS.md)); `just check` is the full run.
+
 ## Shared build VM resource limits
 
-The portable repository defaults to one Cargo job (`.cargo/config.toml`); the Docker Rust build stage
-also sets `CARGO_BUILD_JOBS=1`. Normal developer recipes remain unchanged. On the configured shared
-Linux VM, use the installed helper for **all heavy native builds, checks, and tests**:
+Normal developer recipes remain unchanged. On the configured shared Linux VM, use the installed helper for
+**all heavy native builds, checks, and tests** (Go, the web build, the desktop app's Cargo, Docker):
 
 ```bash
-orbit-build cargo test --workspace
-orbit-build just build
-just limited cargo build --release --workspace
+orbit-build go test ./server/...
+orbit-build go build -tags webdist -o target/orbit ./server/cmd/orbit
+PATH=/root/.local/node/bin:$PATH orbit-build bun --bun run build   # in apps/web
+just limited go vet ./server/...
 docker build -t orbit:local .
 docker buildx build --builder=orbit-limited --load -t orbit:local .
 ```
@@ -72,15 +75,15 @@ docker buildx build --builder=orbit-limited --load -t orbit:local .
 `orbit-build` (the installed `scripts/build-limited.sh`) serializes heavy commands across users and
 worktrees via `/var/lib/orbit-builds/build.lock`. It runs them in `orbit-builds.slice`, separate from
 Jean, with an aggregate 8 GiB soft / 10 GiB hard memory budget. It preserves the invoking UID/GID, cwd,
-environment, stdio, status, and normal termination signals, and forces `CARGO_BUILD_JOBS=1`.
-The inherited reentry marker prevents nested Cargo/rustc wrappers from reacquiring the lock.
-Do not set that marker yourself, override job limits, or restart Jean for build memory pressure.
+environment, stdio, status, and normal termination signals. It also forces `CARGO_BUILD_JOBS=1` for the
+desktop app's Cargo builds (`apps/desktop`), and the inherited reentry marker keeps a nested Cargo `rustc-wrapper`
+call from reacquiring the lock. Do not set that marker yourself, override job limits, or restart Jean for build
+memory pressure.
 
-Both root and exedev have a global Cargo `rustc-wrapper` pointing to the helper as a backstop for raw
-Cargo commands. This serializes individual compiler invocations (including probes); the small Cargo
-parent stays outside the slice. Guard the whole Cargo invocation so linkers, tests, and all children
-are capped too. The helper fails explicitly when VM prerequisites are unavailable; use normal recipes
-on other machines, not this opt-in helper. `just limited` forwards its arguments to the helper.
+Both root and exedev have a global Cargo `rustc-wrapper` pointing to the helper as a backstop for raw Cargo commands
+of the desktop app. Guard the whole command anyway, so the Go compiler, linkers, tests and all children are capped
+too. The helper fails explicitly when VM prerequisites are unavailable; use normal recipes on other machines, not
+this opt-in helper. `just limited` forwards its arguments to the helper.
 
 The VM's installed Docker PATH wrapper sends `docker build` and `docker buildx build` through the
 same lock and dedicated `orbit-limited` builder, rejecting conflicting builder flags. The actual
@@ -100,7 +103,8 @@ tests: `bash scripts/test-deploy-guard.sh`.
 
 ## Native production build
 
-Build the frontend first because Cargo embeds `apps/web/dist`:
+`just build` builds the frontend first, because the Go build embeds `apps/web/dist` (`-tags webdist`), and writes the
+static binary to `target/orbit`:
 
 ```bash
 just build
@@ -109,9 +113,9 @@ export ORBIT_ENV=production \
   ORBIT_PUBLIC_ORIGIN=https://orbit.example.com \
   ORBIT_TRUSTED_PROXIES=127.0.0.1/32,::1/128 \
   ORBIT_APP_KEY_FILE=/etc/orbit/app-key
-./target/release/orbit config check
-./target/release/orbit config show
-./target/release/orbit serve
+./target/orbit config check
+./target/orbit config show
+./target/orbit serve
 ```
 
 Orbit reads its configuration only from `ORBIT_*` environment variables. For the full list and the defaults, see [Configuration](../docs/operations.md#configuration).
@@ -119,7 +123,7 @@ Orbit reads its configuration only from `ORBIT_*` environment variables. For the
 On a fresh database, the server prints one `Initial setup URL` to stderr. Open it in the browser, complete the Owner and workspace form, and store no copy of the token. If it expires before use, stop the server and run:
 
 ```bash
-./target/release/orbit setup-token rotate
+./target/orbit setup-token rotate
 ```
 
 ## OCI image

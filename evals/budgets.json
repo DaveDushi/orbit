@@ -43,8 +43,6 @@
     "perf.server.cold_start_ms": 1000,
     "perf.server.rss_idle_mb": 80,
     "perf.server.rss_peak_mb": 180,
-    "perf.build.release_build_seconds": 1300,
-    "perf.build.release_build_peak_rss_mb": 3700,
     "perf.build.web_build_peak_rss_mb": 2600
   }
 }

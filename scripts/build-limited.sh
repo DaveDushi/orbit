@@ -13,8 +13,8 @@ if (( $# == 0 )); then
 fi
 
 export CARGO_BUILD_JOBS=1
-# Only the command inside the scope receives this marker. In particular, a Cargo
-# rustc-wrapper invocation must not try to reacquire its parent's global lock.
+# Only the command inside the scope receives this marker. In particular, a Cargo rustc-wrapper
+# invocation (the desktop app, apps/desktop) must not try to reacquire its parent's global lock.
 # Use Orbit's ignored ORBIT_DEV_* namespace so child app configuration accepts it.
 if [[ ${ORBIT_DEV_BUILD_GUARD_ACTIVE:-} == 1 ]]; then
     exec "$@"

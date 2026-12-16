@@ -55,7 +55,7 @@ export const flatten = (value: unknown, prefix = '', out: Record<string, number>
   return out
 }
 // Settings of the run, not measurements.
-const ignored = (path: string) => /^perf\.(pageload\.(runs|presets)|latency\.(requests|concurrency)|build\.cargo_jobs|bundle\.chunk_count)/.test(path)
+const ignored = (path: string) => /^perf\.(pageload\.(runs|presets)|latency\.(requests|concurrency)|bundle\.chunk_count)/.test(path)
 /** The perf metrics of a result JSON, by dotted path. */
 export const perfMetrics = (result: { perf?: unknown } | null | undefined): Record<string, number> =>
   Object.fromEntries(Object.entries(flatten({ perf: result?.perf ?? {} })).filter(([path]) => !ignored(path)))

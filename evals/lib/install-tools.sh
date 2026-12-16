@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs the pinned scanners as prebuilt release binaries into ~/.cargo/bin when they are missing.
+# Installs the pinned tools (gitleaks, oha) as prebuilt release binaries into ~/.cargo/bin when they are missing
+# (the directory run.sh puts on PATH; it predates the Go server).
 # No compile step, so this is light on the shared VM. Linux x86_64 only.
 set -euo pipefail
 
@@ -8,30 +9,11 @@ mkdir -p "$bin_dir"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-CARGO_AUDIT=0.22.2
-CARGO_DENY=0.20.2
 GITLEAKS=8.30.1
 OHA=1.16.0
 
 # fetch <url> <file>
 fetch() { curl -fsSL --retry 3 -o "$work/$2" "$1"; }
-
-if ! command -v cargo-audit >/dev/null; then
-    name="cargo-audit-x86_64-unknown-linux-musl-v$CARGO_AUDIT"
-    fetch "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$CARGO_AUDIT/$name.tgz" audit.tgz
-    mkdir "$work/audit" && tar -xzf "$work/audit.tgz" -C "$work/audit"
-    install -m 0755 "$(find "$work/audit" -type f -name cargo-audit | head -1)" "$bin_dir/cargo-audit"
-fi
-
-if ! command -v cargo-deny >/dev/null; then
-    name="cargo-deny-$CARGO_DENY-x86_64-unknown-linux-musl"
-    base="https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY/$name.tar.gz"
-    fetch "$base" deny.tgz
-    fetch "$base.sha256" deny.sha256
-    (cd "$work" && echo "$(awk '{print $1}' deny.sha256)  deny.tgz" | sha256sum -c --quiet)
-    mkdir "$work/deny" && tar -xzf "$work/deny.tgz" -C "$work/deny"
-    install -m 0755 "$(find "$work/deny" -type f -name cargo-deny | head -1)" "$bin_dir/cargo-deny"
-fi
 
 if ! command -v gitleaks >/dev/null; then
     name="gitleaks_${GITLEAKS}_linux_x64.tar.gz"
