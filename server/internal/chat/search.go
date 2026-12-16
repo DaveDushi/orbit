@@ -945,7 +945,7 @@ func (input SearchInput) direction() (string, string) {
 	return "DESC", "<"
 }
 
-// voiceMatches is the messages with a voice note whose transcript has every word, with the same access checks
+// voiceMatches is the messages with a voice note (or huddle notes) whose transcript has every word, with the same access checks
 // and filters as the text search, in the chosen order (newest first for Relevant), at most limit. Rank 0: after
 // every text match of the index.
 func (s *Store) voiceMatches(ctx context.Context, q db.Querier, workspaceID id.ID, actor string, input SearchInput,
@@ -960,12 +960,18 @@ func (s *Store) voiceMatches(ctx context.Context, q db.Querier, workspaceID id.I
 		Push(" AND m.kind = 'message' AND m.deleted_at IS NULL AND (" + publicFor(actor) +
 			" OR EXISTS (SELECT 1 FROM chat_members WHERE chat_members.conversation_id = c.id " +
 			"AND chat_members.user_id = " + actor + ")) AND " + reachableDm +
-			" AND EXISTS (SELECT 1 FROM chat_message_files vf JOIN chat_voice_notes vn " +
+			" AND (EXISTS (SELECT 1 FROM chat_message_files vf JOIN chat_voice_notes vn " +
 			"ON vn.source_blob_id = vf.blob_id WHERE vf.message_id = m.id")
 	for _, word := range words {
 		sql.Push(" AND lower(vn.transcript) LIKE ").PushBind("%" + word + "%").Push(` ESCAPE '\'`)
 	}
-	sql.Push(")")
+	// Fork: a "Huddle notes" message whose transcript has every word (.ai/huddle-notes.md).
+	sql.Push(") OR EXISTS (SELECT 1 FROM huddle_notes hn WHERE hn.message_id = m.id")
+	for _, word := range words {
+		sql.Push(" AND EXISTS (SELECT 1 FROM huddle_note_segments hs WHERE hs.notes_id = hn.id AND lower(hs.text) LIKE ").
+			PushBind("%" + word + "%").Push(` ESCAPE '\')`)
+	}
+	sql.Push("))")
 	if input.ConversationID != nil {
 		sql.Push(" AND m.conversation_id = ").PushBind(*input.ConversationID)
 	}

@@ -65,6 +65,9 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 	if err := s.expireRings(ctx, now); err != nil {
 		return err
 	}
+	if err := s.sweepNotes(ctx, now); err != nil {
+		return err
+	}
 	return s.countUsage(ctx, now)
 }
 

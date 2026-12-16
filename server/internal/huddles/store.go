@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -99,6 +100,8 @@ type Huddle struct {
 	StartedBy      id.ID            `json:"started_by"`
 	StartedAt      timestamp.Millis `json:"started_at"`
 	Participants   []Participant    `json:"participants"`
+	// Notes is the huddle's notes while they take the transcript (.ai/huddle-notes.md); nil when they are off.
+	Notes *NotesOn `json:"notes"`
 }
 
 // Started is a huddle that a join began, for the push notification.
@@ -121,6 +124,10 @@ type Store struct {
 	// OnRing is told who a change rang (the push that rings a phone); nil tells nobody.
 	OnRing  func(Rung)
 	started time.Time
+	// notes is what huddle notes need (SetNotes); nil: notes cannot start.
+	notes *Notes
+	// retainedAt is the sweeper's last look for notes past their retention (per server).
+	retainedAt time.Time
 }
 
 // NewStore is the huddles of database. appKey seals the Cloudflare secrets; without one huddles cannot be set up.
@@ -135,6 +142,8 @@ type event struct {
 	body    map[string]any
 	// missed is not an event of the socket: after the commit the DM gets its "Missed huddle" message.
 	missed *missedNote
+	// notes is not an event of the socket either: notes that ended get their message and agent run after the commit.
+	notes *id.ID
 }
 
 func updated(readers live.Recipients, huddle *Huddle) event {
@@ -171,10 +180,15 @@ func (s *Store) write(ctx context.Context, workspaceID id.ID, change func(ctx co
 	var (
 		published []live.NewEvent
 		notes     []missedNote
+		ended     []id.ID
 	)
 	for _, e := range events {
 		if e.missed != nil {
 			notes = append(notes, *e.missed)
+			continue
+		}
+		if e.notes != nil {
+			ended = append(ended, *e.notes)
 			continue
 		}
 		published = append(published, live.NewEvent{Recipients: e.readers, Topic: Topic, Event: e.body})
@@ -191,6 +205,12 @@ func (s *Store) write(ctx context.Context, workspaceID id.ID, change func(ctx co
 			slog.Warn("missed huddle message", "error", err.Error())
 		}
 	}
+	for _, notesID := range ended {
+		// The sweeper tries again when this fails.
+		if err := s.afterNotes(ctx, notesID); err != nil {
+			slog.Warn("huddle notes after their end", "notes_id", notesID, "error", err.Error())
+		}
+	}
 	return nil
 }
 
@@ -202,8 +222,9 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 		one, oneParticipants = " AND id = $2", " AND p.huddle_id = $2"
 		args = append(args, *only)
 	}
-	rows, err := q.QueryContext(ctx, "SELECT id, conversation_id, started_by, started_at FROM huddles "+
-		"WHERE workspace_id = $1"+one+" ORDER BY started_at, id", args...)
+	rows, err := q.QueryContext(ctx, "SELECT h.id, h.conversation_id, h.started_by, h.started_at, n.id, n.started_by, "+
+		"n.started_at FROM huddles h LEFT JOIN huddle_notes n ON n.huddle_id = h.id AND n.status = 'live' "+
+		"WHERE h.workspace_id = $1"+strings.ReplaceAll(one, "id", "h.id")+" ORDER BY h.started_at, h.id", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -211,9 +232,17 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 	index := map[id.ID]int{}
 	for rows.Next() {
 		h := Huddle{Participants: []Participant{}}
-		if err := rows.Scan(&h.ID, &h.ConversationID, &h.StartedBy, &h.StartedAt); err != nil {
+		var (
+			notesID, notesBy *id.ID
+			notesAt          *int64
+		)
+		if err := rows.Scan(&h.ID, &h.ConversationID, &h.StartedBy, &h.StartedAt, &notesID, &notesBy,
+			&notesAt); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if notesID != nil && notesAt != nil {
+			h.Notes = &NotesOn{ID: *notesID, StartedBy: notesBy, StartedAt: timestamp.Millis(*notesAt)}
 		}
 		index[h.ID] = len(huddles)
 		huddles = append(huddles, h)
@@ -612,6 +641,12 @@ func (s *Store) removeIn(ctx context.Context, tx *sql.Tx, p participant, reason 
 		if err != nil {
 			return nil, err
 		}
+		// Notes that are on end with it: the agent writes them.
+		notes, err := s.endNotesIn(ctx, tx, p.workspaceID, p.huddleID, actorID, requestID, now)
+		if err != nil {
+			return nil, err
+		}
+		rings = append(rings, notes...)
 		var startedAt, peak int64
 		if err := tx.QueryRowContext(ctx, "SELECT started_at, peak_participants FROM huddles WHERE id = $1",
 			p.huddleID).Scan(&startedAt, &peak); err != nil {

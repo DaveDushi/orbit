@@ -430,3 +430,48 @@ func VoiceSettingsReady(settings Settings) bool {
 	info, err := os.Stat(settings.WhisperModel)
 	return err == nil && info.Mode().IsRegular()
 }
+
+// ChunkMaxMillis is the longest piece of a huddle's transcript (huddle notes, .ai/huddle-notes.md).
+const ChunkMaxMillis = 35_000
+
+// TranscribeChunk is the text of a short audio piece of a huddle (huddle notes): decoded to WAV and transcribed in
+// directory, which the caller deletes. The encoder's context fits the piece (whisper.cpp encodes 30 s otherwise),
+// which makes a 10 s piece about a quarter faster. Empty text for silence.
+func TranscribeChunk(ctx context.Context, settings Settings, input, directory string) (string, error) {
+	wav := filepath.Join(directory, "speech.wav")
+	if err := decodeSpeech(ctx, settings, input, wav); err != nil {
+		return "", err
+	}
+	info, err := os.Stat(wav)
+	if err != nil {
+		return "", err
+	}
+	duration := WavMillis(info.Size())
+	if duration > ChunkMaxMillis {
+		return "", failed("the piece is longer than " + strconv.Itoa(ChunkMaxMillis/1000) + " s")
+	}
+	program, err := FindProgram(settings.Whisper)
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(settings.WhisperModel); err != nil || !info.Mode().IsRegular() {
+		return "", &ToolError{Kind: "missing", Detail: "the speech model " + settings.WhisperModel}
+	}
+	prefix := filepath.Join(directory, "transcript")
+	args := append(WhisperArgs(settings, wav, prefix), "-ac", strconv.FormatInt(ChunkAudioContext(duration), 10))
+	if _, err := run(ctx, nice(program, args...), settings.WhisperTimeout); err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(prefix + ".json")
+	if err != nil {
+		return "", failed("whisper wrote no transcript")
+	}
+	text, _, err := ParseWhisper(data)
+	return text, err
+}
+
+// ChunkAudioContext is whisper's encoder context for milliseconds of audio: one position per 20 ms, a margin, at
+// least 384 and at most the whole window of 1500 (as the desktop app's audio_ctx).
+func ChunkAudioContext(milliseconds int64) int64 {
+	return min(max(milliseconds/20+128, 384), 1500)
+}

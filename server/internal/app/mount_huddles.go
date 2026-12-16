@@ -1,8 +1,13 @@
 package app
 
 import (
+	"context"
+	"log/slog"
+
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/huddles"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/previews"
 	"github.com/coollabsio/orbit/server/internal/push"
 )
 
@@ -21,6 +26,20 @@ func init() {
 		}
 		store.OnRing = func(rung huddles.Rung) {
 			notifications.HuddleRing(rung.WorkspaceID, rung.ConversationID, rung.FromUserID, rung.UserIDs)
+		}
+		// Huddle notes (.ai/huddle-notes.md): this server's whisper.cpp, the agent's run and the transcript link.
+		speech, err := previews.SettingsFromEnv()
+		if err != nil {
+			return err
+		}
+		store.SetNotes(huddles.Notes{Speech: speech, SpeechReady: previews.VoiceSettingsReady(speech),
+			AgentEnabled: func() bool { return agentService != nil && agentService.Enabled() },
+			PublicOrigin: m.Config.HTTP.PublicOrigin})
+		if !previews.VoiceSettingsReady(speech) {
+			slog.Info("huddle notes are off: no speech model (ORBIT_MEDIA_WHISPER, ORBIT_MEDIA_WHISPER_MODEL)")
+		}
+		chat.OnAgentAnswer = func(ctx context.Context, workspaceID, messageID id.ID, body string) {
+			store.AgentAnswered(ctx, workspaceID, messageID, body)
 		}
 		huddles.Register(m.Router, m.Auth, store)
 		m.Service("huddle sweep", store.RunSweeper)

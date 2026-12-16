@@ -296,6 +296,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	update_page: () => "Updating a page",
 	read_messages: () => "Reading messages",
 	search_messages: (args) => (args.query ? `Searching messages for “${args.query}”` : "Searching messages"),
+	read_huddle_notes: () => "Reading huddle notes",
 	ask_teammate: (args) => `Asking ${args.person}`,
 	send_direct_message: (args) => `Messaging ${args.to}`,
 	orbit_api_search: (args) => `Looking up Orbit operations for “${args.query}”`,

@@ -12862,6 +12862,10 @@ export type Huddle = {
     started_by: string;
     started_at: string;
     participants: Array<HuddleParticipant>;
+    /**
+     * The notes when they are on, else null.
+     */
+    notes: null | HuddleNotesOn;
 };
 
 export type HuddleList = {
@@ -13081,6 +13085,120 @@ export type HuddleRing = {
      * The person is in the huddle's channel or DM. False: they may join this huddle only.
      */
     member: boolean;
+};
+
+/**
+ * A huddle's notes while they take the transcript (.ai/huddle-notes.md).
+ */
+export type HuddleNotesOn = {
+    id: string;
+    started_by: string | null;
+    started_at: string;
+};
+
+export type HuddleNotesStarted = {
+    notes: HuddleNotesOn;
+};
+
+/**
+ * One piece of a huddle's transcript: what one person said.
+ */
+export type HuddleNotesSegment = {
+    id: string;
+    user_id: string | null;
+    started_at: string;
+    ended_at: string;
+    text: string;
+};
+
+export type HuddleNotesSegmentInput = {
+    text: string;
+    started_at: string;
+    ended_at: string;
+};
+
+export type HuddleNotesSegmentsBody = {
+    participant_id: string;
+    /**
+     * Text the person's own desktop app transcribed of their own microphone. Empty: only marks the person as present.
+     */
+    segments: Array<HuddleNotesSegmentInput>;
+};
+
+export type HuddleNotesSegments = {
+    segments: Array<HuddleNotesSegment>;
+};
+
+export type HuddleNotesAudioResult = {
+    /**
+     * null: nothing was said.
+     */
+    segment: null | HuddleNotesSegment;
+};
+
+export type HuddleNotesStatus = 'live' | 'writing' | 'done' | 'failed' | 'empty';
+
+/**
+ * Huddle notes: the agent's notes and the transcript of a huddle.
+ */
+export type HuddleNotes = {
+    id: string;
+    conversation_id: string;
+    huddle_id: string;
+    started_by: string | null;
+    started_at: string;
+    ended_at: string | null;
+    stopped_by: string | null;
+    status: HuddleNotesStatus;
+    agent_user_id: string | null;
+    message_id: string | null;
+    /**
+     * The agent's notes (Markdown) when done.
+     */
+    summary: string | null;
+    /**
+     * Why there are no notes, when failed.
+     */
+    detail: string | null;
+    /**
+     * Who was in the huddle while it took notes.
+     */
+    people: Array<string>;
+    /**
+     * The transcript in time order; not in a list.
+     */
+    segments?: Array<HuddleNotesSegment>;
+};
+
+export type HuddleNotesList = {
+    items: Array<HuddleNotes>;
+};
+
+export type HuddleNotesDraft = {
+    body: string;
+    updated_at: string | null;
+};
+
+export type HuddleNotesDraftBody = {
+    body: string;
+};
+
+export type HuddleNotesSettings = {
+    enabled: boolean;
+    /**
+     * Notes older than this many days are deleted; null keeps them.
+     */
+    retention_days: number | null;
+    /**
+     * This server has a speech model.
+     */
+    available: boolean;
+    can_edit: boolean;
+};
+
+export type HuddleNotesSettingsBody = {
+    enabled: boolean;
+    retention_days: number | null;
 };
 
 export type CreateDiscordEventData = {
@@ -61273,3 +61391,547 @@ export type DeclineChatHuddleResponses = {
 };
 
 export type DeclineChatHuddleResponse = DeclineChatHuddleResponses[keyof DeclineChatHuddleResponses];
+
+export type StartChatHuddleNotesData = {
+    body: HuddleParticipantBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/notes';
+};
+
+export type StartChatHuddleNotesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, huddle_notes_off, huddles_off
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type StartChatHuddleNotesError = StartChatHuddleNotesErrors[keyof StartChatHuddleNotesErrors];
+
+export type StartChatHuddleNotesResponses = {
+    200: HuddleNotesStarted;
+};
+
+export type StartChatHuddleNotesResponse = StartChatHuddleNotesResponses[keyof StartChatHuddleNotesResponses];
+
+export type StopChatHuddleNotesData = {
+    body: HuddleParticipantBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/notes/stop';
+};
+
+export type StopChatHuddleNotesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, huddles_off
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type StopChatHuddleNotesError = StopChatHuddleNotesErrors[keyof StopChatHuddleNotesErrors];
+
+export type StopChatHuddleNotesResponses = {
+    204: void;
+};
+
+export type StopChatHuddleNotesResponse = StopChatHuddleNotesResponses[keyof StopChatHuddleNotesResponses];
+
+export type AddChatHuddleNotesAudioData = {
+    /**
+     * One piece of the caller's own microphone, at most 1 MB and 35 s. Transcribed and forgotten: no audio is kept.
+     */
+    body: Blob | File;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query: {
+        /**
+         * The caller's participant.
+         */
+        participant_id: string;
+        /**
+         * When the piece began, Unix milliseconds.
+         */
+        started_at: number;
+        /**
+         * When it ended, Unix milliseconds.
+         */
+        ended_at: number;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/notes/audio';
+};
+
+export type AddChatHuddleNotesAudioErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, huddle_notes_off, huddles_off
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * huddle_notes_busy
+     */
+    503: TaskProblem;
+};
+
+export type AddChatHuddleNotesAudioError = AddChatHuddleNotesAudioErrors[keyof AddChatHuddleNotesAudioErrors];
+
+export type AddChatHuddleNotesAudioResponses = {
+    200: HuddleNotesAudioResult;
+};
+
+export type AddChatHuddleNotesAudioResponse = AddChatHuddleNotesAudioResponses[keyof AddChatHuddleNotesAudioResponses];
+
+export type AddChatHuddleNotesSegmentsData = {
+    body: HuddleNotesSegmentsBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/notes/segments';
+};
+
+export type AddChatHuddleNotesSegmentsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, huddle_notes_off, huddles_off
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type AddChatHuddleNotesSegmentsError = AddChatHuddleNotesSegmentsErrors[keyof AddChatHuddleNotesSegmentsErrors];
+
+export type AddChatHuddleNotesSegmentsResponses = {
+    200: HuddleNotesSegments;
+};
+
+export type AddChatHuddleNotesSegmentsResponse = AddChatHuddleNotesSegmentsResponses[keyof AddChatHuddleNotesSegmentsResponses];
+
+export type ListChatHuddleNotesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: {
+        /**
+         * Only the notes of this conversation.
+         */
+        conversation_id?: string;
+        /**
+         * 1 to 100, default 20.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddle-notes';
+};
+
+export type ListChatHuddleNotesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * huddle_notes_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type ListChatHuddleNotesError = ListChatHuddleNotesErrors[keyof ListChatHuddleNotesErrors];
+
+export type ListChatHuddleNotesResponses = {
+    200: HuddleNotesList;
+};
+
+export type ListChatHuddleNotesResponse = ListChatHuddleNotesResponses[keyof ListChatHuddleNotesResponses];
+
+export type GetChatHuddleNotesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        notes_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddle-notes/{notes_id}';
+};
+
+export type GetChatHuddleNotesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * huddle_notes_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type GetChatHuddleNotesError = GetChatHuddleNotesErrors[keyof GetChatHuddleNotesErrors];
+
+export type GetChatHuddleNotesResponses = {
+    200: HuddleNotes;
+};
+
+export type GetChatHuddleNotesResponse = GetChatHuddleNotesResponses[keyof GetChatHuddleNotesResponses];
+
+export type GetChatHuddleNotesDraftData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        notes_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddle-notes/{notes_id}/draft';
+};
+
+export type GetChatHuddleNotesDraftErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * huddle_notes_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type GetChatHuddleNotesDraftError = GetChatHuddleNotesDraftErrors[keyof GetChatHuddleNotesDraftErrors];
+
+export type GetChatHuddleNotesDraftResponses = {
+    200: HuddleNotesDraft;
+};
+
+export type GetChatHuddleNotesDraftResponse = GetChatHuddleNotesDraftResponses[keyof GetChatHuddleNotesDraftResponses];
+
+export type SaveChatHuddleNotesDraftData = {
+    body: HuddleNotesDraftBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        notes_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddle-notes/{notes_id}/draft';
+};
+
+export type SaveChatHuddleNotesDraftErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, huddle_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_notes_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type SaveChatHuddleNotesDraftError = SaveChatHuddleNotesDraftErrors[keyof SaveChatHuddleNotesDraftErrors];
+
+export type SaveChatHuddleNotesDraftResponses = {
+    200: HuddleNotesDraft;
+};
+
+export type SaveChatHuddleNotesDraftResponse = SaveChatHuddleNotesDraftResponses[keyof SaveChatHuddleNotesDraftResponses];
+
+export type GetHuddleNotesSettingsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/settings/huddle-notes';
+};
+
+export type GetHuddleNotesSettingsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type GetHuddleNotesSettingsError = GetHuddleNotesSettingsErrors[keyof GetHuddleNotesSettingsErrors];
+
+export type GetHuddleNotesSettingsResponses = {
+    200: HuddleNotesSettings;
+};
+
+export type GetHuddleNotesSettingsResponse = GetHuddleNotesSettingsResponses[keyof GetHuddleNotesSettingsResponses];
+
+export type SaveHuddleNotesSettingsData = {
+    body: HuddleNotesSettingsBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/settings/huddle-notes';
+};
+
+export type SaveHuddleNotesSettingsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, huddle_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type SaveHuddleNotesSettingsError = SaveHuddleNotesSettingsErrors[keyof SaveHuddleNotesSettingsErrors];
+
+export type SaveHuddleNotesSettingsResponses = {
+    200: HuddleNotesSettings;
+};
+
+export type SaveHuddleNotesSettingsResponse = SaveHuddleNotesSettingsResponses[keyof SaveHuddleNotesSettingsResponses];

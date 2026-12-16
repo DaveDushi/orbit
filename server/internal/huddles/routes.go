@@ -40,6 +40,7 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	r.Handle("GET /api/v1/admin/settings/huddles", h.getSettings)
 	r.Handle("PUT /api/v1/admin/settings/huddles", h.saveSettings)
 	r.Handle("DELETE /api/v1/admin/settings/huddles", h.removeSettings)
+	registerNotes(r, h)
 }
 
 // problem maps the store's errors. cloudflareDetail: the problem carries Cloudflare's own reason (the admin's save);

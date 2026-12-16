@@ -90,6 +90,11 @@ func Allows(workspaceID, method, path string) bool {
 		n == 4 && parts[1] == "conversations" && parts[3] == "huddle") {
 		return false
 	}
+	// A person's rough notes of a huddle are theirs alone (.ai/huddle-notes.md): a shared thread's transcript keeps
+	// what a run reads.
+	if segment == "chat" && n == 4 && parts[1] == "huddle-notes" && parts[3] == "draft" {
+		return false
+	}
 	// Pins too: the agent pins as itself, after the driver's yes (pin_message, /agent-tools/pin).
 	if segment == "chat" && method == http.MethodPut && n == 4 && parts[1] == "messages" && parts[3] == "pin" {
 		return false

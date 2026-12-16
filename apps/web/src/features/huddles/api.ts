@@ -1,6 +1,15 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/api/client'
 import {
+  addChatHuddleNotesAudio,
+  addChatHuddleNotesSegments,
+  getChatHuddleNotes,
+  getChatHuddleNotesDraft,
+  getHuddleNotesSettings,
+  saveChatHuddleNotesDraft,
+  saveHuddleNotesSettings,
+  startChatHuddleNotes,
+  stopChatHuddleNotes,
   declineChatHuddle,
   heartbeatChatHuddle,
   inviteToChatHuddle,
@@ -18,7 +27,7 @@ import {
   unpublishChatHuddleTracks,
   unsubscribeChatHuddleTracks,
 } from '@orbit/api/generated/sdk.gen'
-import type { Huddle, HuddleSettingsBody } from '@orbit/api/generated/types.gen'
+import type { Huddle, HuddleNotesSegmentInput, HuddleNotesSettingsBody, HuddleSettingsBody } from '@orbit/api/generated/types.gen'
 import type { HuddleApi } from '@orbit/api/huddle'
 import { ApiProblem } from '@orbit/api/problem'
 
@@ -117,4 +126,79 @@ export async function declineHuddle(workspaceId: string, huddleId: string): Prom
 /** Add people: asks workspace members into the huddle the person is in. Each gets a ring. */
 export async function inviteToHuddle(workspaceId: string, huddleId: string, participantId: string, userIds: string[]): Promise<void> {
   await inviteToChatHuddle({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId, user_ids: userIds }, throwOnError: true })
+}
+
+/** Huddle notes (`.ai/huddle-notes.md`): on and off in the huddle, by anyone in it. */
+export async function startHuddleNotes(workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await startChatHuddleNotes({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+export async function stopHuddleNotes(workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await stopChatHuddleNotes({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+/** Text of the person's own microphone (the desktop app's model); none only marks the person as present. */
+export async function addHuddleNotesSegments(workspaceId: string, huddleId: string, participantId: string, segments: HuddleNotesSegmentInput[]): Promise<void> {
+  await addChatHuddleNotesSegments({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId, segments }, throwOnError: true })
+}
+
+/**
+ * One audio piece of the person's own microphone, transcribed by the server. The answer's status decides what the
+ * queue does (0: no answer).
+ */
+export async function sendHuddleNotesAudio(workspaceId: string, huddleId: string, participantId: string, piece: { audio: Blob; type: string; startedAt: number; endedAt: number }): Promise<number> {
+  try {
+    const { response } = await addChatHuddleNotesAudio({
+      client: apiClient,
+      path: { workspace_id: workspaceId, huddle_id: huddleId },
+      query: { participant_id: participantId, started_at: Math.round(piece.startedAt), ended_at: Math.round(piece.endedAt) },
+      body: piece.audio,
+      headers: { 'Content-Type': piece.type },
+    })
+    return response?.status ?? 0
+  } catch {
+    return 0
+  }
+}
+
+export const huddleNotesKey = (workspaceId: string, notesId: string) => ['huddle-notes', workspaceId, notesId] as const
+
+/** Huddle notes with their transcript; again every 10 s while the agent writes them. */
+export function useHuddleNotes(workspaceId: string, notesId: string | null) {
+  return useQuery({
+    queryKey: huddleNotesKey(workspaceId, notesId ?? ''),
+    queryFn: async () => required((await getChatHuddleNotes({ client: apiClient, path: { workspace_id: workspaceId, notes_id: notesId! }, throwOnError: true })).data),
+    enabled: notesId !== null,
+    refetchInterval: (query) => (query.state.data?.status === 'writing' || query.state.data?.status === 'live' ? 10_000 : false),
+  })
+}
+
+/** The person's own rough notes. */
+export function useHuddleNotesDraft(workspaceId: string, notesId: string) {
+  return useQuery({
+    queryKey: [...huddleNotesKey(workspaceId, notesId), 'draft'],
+    queryFn: async () => required((await getChatHuddleNotesDraft({ client: apiClient, path: { workspace_id: workspaceId, notes_id: notesId }, throwOnError: true })).data),
+    staleTime: Infinity,
+  })
+}
+
+export async function saveHuddleNotesDraft(workspaceId: string, notesId: string, body: string): Promise<void> {
+  await saveChatHuddleNotesDraft({ client: apiClient, path: { workspace_id: workspaceId, notes_id: notesId }, body: { body }, throwOnError: true })
+}
+
+const notesSettingsKey = (workspaceId: string) => ['huddle-notes-settings', workspaceId] as const
+
+export function useHuddleNotesSettings(workspaceId: string) {
+  return useQuery({
+    queryKey: notesSettingsKey(workspaceId),
+    queryFn: async () => required((await getHuddleNotesSettings({ client: apiClient, path: { workspace_id: workspaceId }, throwOnError: true })).data),
+  })
+}
+
+export function useSaveHuddleNotesSettings(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: HuddleNotesSettingsBody) => required((await saveHuddleNotesSettings({ client: apiClient, path: { workspace_id: workspaceId }, body, throwOnError: true })).data),
+    onSuccess: (view) => queryClient.setQueryData(notesSettingsKey(workspaceId), view),
+  })
 }

@@ -127,8 +127,9 @@
         if (typeof this.onprogress === 'function') this.onprogress({ phase: event.phase, percent: event.percent })
         else voiceStatus(event.phase === 'download' ? `Downloading the speech model (60 MB, only once)… ${event.percent}%` : 'Transcribing…')
       } else if (event.type === 'final') {
-        this._finals.push(event.text)
-        const results = this._finals.map((transcript) => ({ isFinal: true, length: 1, 0: { transcript } }))
+        this._finals.push({ text: event.text, start: event.start, end: event.end })
+        // orbitStart/orbitEnd: the part's times in Unix milliseconds, for huddle notes (0.1.27)
+        const results = this._finals.map((part) => ({ isFinal: true, length: 1, 0: { transcript: part.text }, orbitStart: part.start, orbitEnd: part.end }))
         if (typeof this.onresult === 'function') this.onresult({ resultIndex: 0, results })
       } else if (event.type === 'error') {
         if (typeof this.onerror === 'function') this.onerror({ error: event.error, message: event.message || '' })
@@ -161,6 +162,8 @@
     const dictation = event && dictations.get(event.id)
     if (dictation) dictation._event(event)
   }
+  // Huddle notes (0.1.27): a dictation runs as long as the huddle, and each part has its times.
+  DesktopSpeechRecognition.orbitHuddle = true
   if (NATIVE_SPEECH) {
     window.SpeechRecognition = DesktopSpeechRecognition
     window.webkitSpeechRecognition = DesktopSpeechRecognition

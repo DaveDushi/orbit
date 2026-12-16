@@ -708,6 +708,11 @@ export class HuddleCall {
     if (this.state.notice) this.set({ notice: null })
   }
 
+  /** The microphone track the call sends, for huddle notes (`./huddleNotes`); `null` while there is none. */
+  microphone(): MediaStreamTrack | null {
+    return this.published.get('audio')?.track ?? null
+  }
+
   /** Leaves the huddle. */
   async leave() {
     if (!this.live) return

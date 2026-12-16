@@ -1005,6 +1005,13 @@ turns its routes, navigation and shortcuts off.
   decline (the caller sees "X declined"), the timeout or the caller's leave; nobody answered: "📞 Missed huddle" in
   the DM. A channel's huddle does not ring. "Add people" in the bar rings chosen workspace members; a person from
   outside the conversation joins this one huddle only and reads none of its messages. "Do not disturb": no ring.
+  Huddle notes (since 2026-12-16, `.ai/huddle-notes.md`): the bar's Notes button (anyone in the huddle starts or
+  stops them; everybody sees "Notes on"); each client transcribes only its own microphone (web: 10–20 s pieces to
+  the server's whisper.cpp, nothing stored but text; Windows desktop 0.1.27+: its own model, text only; iPhone:
+  opt-in "Include my voice"); private rough notes; at the end the Team PA (channels) or the starter's default agent
+  (DMs) writes notes, posted as one "Huddle notes" card (transcript page `/chat/huddle-notes/<id>`, "Create tasks").
+  Readers: the conversation's readers and the people who were in the huddle. Settings → General: on/off and
+  retention. Chat search finds notes by their transcript; agents read them with `read_huddle_notes`.
 - A lost connection keeps the app on screen (`lib/connection.ts`, `app/shell/ConnectionBanner.tsx`):
   a banner shows while the sockets and core queries reconnect; after a minute "Orbit is unavailable" covers
   the app (`app/ConnectionScreen.tsx`, the animated logo and Retry) until the connection is back. A page

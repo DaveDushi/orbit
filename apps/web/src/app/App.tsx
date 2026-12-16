@@ -47,6 +47,7 @@ const TrashedTaskPage = lazy(() => loadTasks().then((module) => ({ default: modu
 const TrashedProjectPage = lazy(() => loadTasks().then((module) => ({ default: module.TrashedProjectPage })))
 const DocsPage = lazy(() => loadDocs().then((module) => ({ default: module.DocsPage })))
 const DrivePage = lazy(() => loadDrive().then((module) => ({ default: module.DrivePage })))
+const HuddleNotesPage = lazy(() => import('@/features/huddles/HuddleNotesPage').then((module) => ({ default: module.HuddleNotesPage })))
 const BrowserPage = lazy(() => import('@/features/browser/BrowserPage').then((module) => ({ default: module.BrowserPage })))
 const AccountLayout = lazy(() => loadSettings().then((module) => ({ default: module.AccountLayout })))
 const AdminLayout = lazy(() => loadSettings().then((module) => ({ default: module.AdminLayout })))
@@ -200,6 +201,7 @@ export default function App() {
                     <Route path="chat" element={<ChatPage />} />
                     <Route path="chat/unreads" element={<ChatPage />} />
                     <Route path="chat/threads" element={<ChatPage />} />
+                    <Route path="chat/huddle-notes/:notesId" element={<HuddleNotesPage />} />
                     <Route path="chat/:conversationId" element={<ChatPage />} />
                     <Route path="chat/:conversationId/thread/:messageId" element={<ChatPage />} />
                   </>

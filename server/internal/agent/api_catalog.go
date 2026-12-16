@@ -87,6 +87,7 @@ const (
 	denyGitHubKey = "A person's own GitHub connection and the workspace's GitHub app are for people only."
 	denyVisits    = "Recent items are what the person opened in the app: the agent does not record visits."
 	denyHuddle    = "A huddle is a live call between people: an agent cannot join one or act in it."
+	denyDraft     = "A person's rough notes of a huddle are private to them."
 )
 
 // deniedOperations are workspace operations no agent may call, with their reason.
@@ -111,7 +112,9 @@ var deniedOperations = map[string]string{
 	"subscribe_chat_huddle_tracks": denyHuddle, "renegotiate_chat_huddle": denyHuddle,
 	"unsubscribe_chat_huddle_tracks": denyHuddle, "set_chat_huddle_state": denyHuddle, "heartbeat_chat_huddle": denyHuddle,
 	"leave_chat_huddle": denyHuddle, "join_chat_huddle_by_id": denyHuddle, "invite_to_chat_huddle": denyHuddle,
-	"decline_chat_huddle": denyHuddle,
+	"decline_chat_huddle": denyHuddle, "start_chat_huddle_notes": denyHuddle, "stop_chat_huddle_notes": denyHuddle,
+	"add_chat_huddle_notes_audio": denyHuddle, "add_chat_huddle_notes_segments": denyHuddle,
+	"get_chat_huddle_notes_draft": denyDraft, "save_chat_huddle_notes_draft": denyDraft,
 }
 
 // deniedSegments are first path segments (after the workspace) that no agent reaches.
@@ -135,7 +138,7 @@ var riskyBySegment = map[string]string{
 
 // riskyOperations are other risky writes.
 var riskyOperations = map[string]string{
-	"rename_workspace": RiskAccess, "set_task_properties": RiskAccess, "add_chat_members": RiskAccess,
+	"rename_workspace": RiskAccess, "set_task_properties": RiskAccess, "save_huddle_notes_settings": RiskDeletes, "add_chat_members": RiskAccess,
 	"remove_chat_member": RiskAccess, "add_project_member": RiskAccess, "remove_project_member": RiskAccess,
 	"create_drive_share": RiskSends, "set_mailbox_status": RiskAccess, "add_mailbox_member": RiskAccess,
 	"save_github_project_connection": RiskAccess, "update_chat_webhook": RiskSends,
