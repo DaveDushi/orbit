@@ -984,6 +984,48 @@ func TestTheSweeperRemovesSilentParticipantsAndCountsTheEgressEstimate(t *testin
 	})
 }
 
+// A call shorter than one sweep is counted too: each change settles the time before it.
+func TestTheEstimateCountsUpToEachChangeOfAHuddle(t *testing.T) {
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		w, owner := newWorld(t, database)
+		anna := w.join("anna", "member")
+		w.setUp(owner)
+		room := owner.channel("room", "private", anna)
+		ctx := context.Background()
+		usage := func() float64 {
+			return owner.rawMust(http.StatusOK, "GET", "/api/v1/admin/settings/huddles", nil)["usage_bytes"].(float64)
+		}
+		// age moves the huddle's counted time into the past, as if seconds went by.
+		age := func(seconds int64) {
+			if _, err := database.Pool().ExecContext(ctx, "UPDATE huddles SET usage_at = usage_at - $1", seconds*1000); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		ownerSeat := owner.enter(room)
+		ownerSeat.publish("audio")
+		age(10)
+		// Alone for 10 s: nobody receives, nothing is counted at the join of the second person.
+		annaSeat := anna.enter(room)
+		if got := usage(); got != 0 {
+			t.Fatalf("estimate of a huddle of one: %v", got)
+		}
+		age(10)
+		// 10 s with one microphone and one receiver (40 kbit/s = 5 kB/s), counted when the second one publishes.
+		annaSeat.publish("audio")
+		if got := usage(); got < 50_000 || got > 55_000 {
+			t.Fatalf("estimate after 10 s of one track: %v", got)
+		}
+		age(10)
+		// 10 s with two microphones, counted at the leave; the huddle then ends with all of its time counted.
+		annaSeat.mustPost(http.StatusNoContent, "leave", nil)
+		if got := usage(); got < 150_000 || got > 165_000 {
+			t.Fatalf("estimate after 10 s more with two tracks: %v", got)
+		}
+		ownerSeat.mustPost(http.StatusNoContent, "leave", nil)
+	})
+}
+
 func TestCloudflareDownIsAnUnavailableCallService(t *testing.T) {
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		w, owner := newWorld(t, database)

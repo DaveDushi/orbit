@@ -6,6 +6,8 @@ package huddles
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -63,77 +65,97 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 // countUsage adds the egress estimate of every live huddle since its usage_at. It reads first: with no huddle it
 // writes nothing.
 func (s *Store) countUsage(ctx context.Context, now time.Time) error {
-	type live struct {
-		id           id.ID
-		usageAt      int64
-		participants int64
-	}
-	rows, err := s.db.Pool().QueryContext(ctx, "SELECT h.id, h.usage_at, "+
-		"(SELECT COUNT(*) FROM huddle_participants p WHERE p.huddle_id = h.id) FROM huddles h WHERE h.usage_at <= $1",
-		now.Add(-HeartbeatEvery).UnixMilli())
+	ids, err := s.liveHuddles(ctx, "h.usage_at <= $1", now.Add(-HeartbeatEvery).UnixMilli())
 	if err != nil {
 		return err
 	}
-	var huddles []live
-	for rows.Next() {
-		var h live
-		if err := rows.Scan(&h.id, &h.usageAt, &h.participants); err != nil {
-			rows.Close()
-			return err
-		}
-		huddles = append(huddles, h)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, h := range huddles {
-		var bitsPerSecond int64
-		if h.participants > 1 {
-			tracks, err := s.db.Pool().QueryContext(ctx, "SELECT t.kind, COUNT(*) FROM huddle_tracks t "+
-				"JOIN huddle_participants p ON p.id = t.participant_id WHERE p.huddle_id = $1 GROUP BY t.kind", h.id)
-			if err != nil {
-				return err
-			}
-			for tracks.Next() {
-				var (
-					kind  string
-					count int64
-				)
-				if err := tracks.Scan(&kind, &count); err != nil {
-					tracks.Close()
-					return err
-				}
-				// Each track goes to every other participant.
-				bitsPerSecond += count * (h.participants - 1) * estimateBitsPerSecond[kind]
-			}
-			tracks.Close()
-			if err := tracks.Err(); err != nil {
-				return err
-			}
-		}
-		// The claim: only the server that moves usage_at counts this time.
-		claimed, err := s.db.Pool().ExecContext(ctx, "UPDATE huddles SET usage_at = $1 WHERE id = $2 AND usage_at = $3",
-			now.UnixMilli(), h.id, h.usageAt)
-		if err != nil {
-			return err
-		}
-		if n, err := claimed.RowsAffected(); err != nil || n == 0 {
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		elapsed := min(now.Sub(time.UnixMilli(h.usageAt)), maxUsageGap)
-		bytes := bitsPerSecond / 8 * elapsed.Milliseconds() / 1000
-		if bytes <= 0 {
-			continue
-		}
-		if _, err := s.db.Pool().ExecContext(ctx, "INSERT INTO huddle_usage (month, egress_bytes) VALUES ($1, $2) "+
-			"ON CONFLICT (month) DO UPDATE SET egress_bytes = huddle_usage.egress_bytes + excluded.egress_bytes",
-			month(now), bytes); err != nil {
+	for _, huddleID := range ids {
+		if err := s.settle(ctx, huddleID, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *Store) liveHuddles(ctx context.Context, where string, args ...any) ([]id.ID, error) {
+	rows, err := s.db.Pool().QueryContext(ctx, "SELECT h.id FROM huddles h WHERE "+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []id.ID
+	for rows.Next() {
+		var huddleID id.ID
+		if err := rows.Scan(&huddleID); err != nil {
+			return nil, err
+		}
+		ids = append(ids, huddleID)
+	}
+	return ids, rows.Err()
+}
+
+// settle adds the egress estimate of one huddle from its usage_at to now, with the participants and tracks it has
+// now. The sweeper calls it every round, and every change of a huddle (a join, a publish, an unpublish, a removal)
+// calls it before the change, so each stretch of time is counted with the state it had.
+func (s *Store) settle(ctx context.Context, huddleID id.ID, now time.Time) error {
+	var usageAt, participants int64
+	err := s.db.Pool().QueryRowContext(ctx, "SELECT h.usage_at, "+
+		"(SELECT COUNT(*) FROM huddle_participants p WHERE p.huddle_id = h.id) FROM huddles h WHERE h.id = $1",
+		huddleID).Scan(&usageAt, &participants)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && usageAt >= now.UnixMilli() {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var bitsPerSecond int64
+	if participants > 1 {
+		tracks, err := s.db.Pool().QueryContext(ctx, "SELECT t.kind, COUNT(*) FROM huddle_tracks t "+
+			"JOIN huddle_participants p ON p.id = t.participant_id WHERE p.huddle_id = $1 GROUP BY t.kind", huddleID)
+		if err != nil {
+			return err
+		}
+		for tracks.Next() {
+			var (
+				kind  string
+				count int64
+			)
+			if err := tracks.Scan(&kind, &count); err != nil {
+				tracks.Close()
+				return err
+			}
+			// Each track goes to every other participant.
+			bitsPerSecond += count * (participants - 1) * estimateBitsPerSecond[kind]
+		}
+		tracks.Close()
+		if err := tracks.Err(); err != nil {
+			return err
+		}
+	}
+	// The claim: only the caller that moves usage_at counts this time (another server, or a change at the same moment).
+	claimed, err := s.db.Pool().ExecContext(ctx, "UPDATE huddles SET usage_at = $1 WHERE id = $2 AND usage_at = $3",
+		now.UnixMilli(), huddleID, usageAt)
+	if err != nil {
+		return err
+	}
+	if n, err := claimed.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	elapsed := min(now.Sub(time.UnixMilli(usageAt)), maxUsageGap)
+	bytes := bitsPerSecond / 8 * elapsed.Milliseconds() / 1000
+	if bytes <= 0 {
+		return nil
+	}
+	_, err = s.db.Pool().ExecContext(ctx, "INSERT INTO huddle_usage (month, egress_bytes) VALUES ($1, $2) "+
+		"ON CONFLICT (month) DO UPDATE SET egress_bytes = huddle_usage.egress_bytes + excluded.egress_bytes",
+		month(now), bytes)
+	return err
+}
+
+// settleNow is settle before a change of the huddle. A failure costs only a part of the estimate: it is logged, and
+// the change goes on.
+func (s *Store) settleNow(ctx context.Context, huddleID id.ID) {
+	if err := s.settle(context.WithoutCancel(ctx), huddleID, time.Now()); err != nil {
+		slog.Warn("huddle egress estimate", "error", err.Error())
+	}
 }

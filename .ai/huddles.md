@@ -43,7 +43,9 @@ Estimated egress = receivers × received tracks × bit rate. Orbit sets these li
 case, Orbit keeps an **estimate** of the month's egress (`huddle_usage`, an upper bound from the published tracks and
 the number of receivers) and refuses new joins and new video or screen tracks when the estimate reaches the cap
 (default 900 GB, Admin → Huddles). Running audio goes on. A cap above 1,000 GB is a cost decision of the admin. The
-real number is in the Cloudflare dashboard (Realtime → usage); the estimate is higher than the real use.
+real number is in the Cloudflare dashboard (Realtime → usage); the estimate is higher than the real use. The
+estimate is counted in stretches: the sweeper counts every 15 s, and every change of a huddle (a join, a publish, an
+unpublish, a removal) first counts the time up to it with the state before the change, so a short call counts too.
 
 No paid plan is needed. A Cloudflare account with Realtime turned on can be billed for use above 1,000 GB, so the cap
 stays below it.
@@ -202,8 +204,9 @@ without media is collected after 30 s.
   state. The audio route is set with `expo-audio` after the call connects (speaker by default) and given back to the
   voice notes when it ends. Not tested on a device before the first build: the audio route, the background and the
   return to voice notes are the things to check (section 12).
-- **Push**: "X started a huddle in #channel" for the members by their notify level (a DM as a direct message, a
-  channel as a channel message); a tap opens the conversation with the Join prompt.
+- **Push**: "X started a huddle in #channel" for every other member who did not mute the conversation (a DM as a
+  direct message, a channel as a channel message, so each person's notification switches and "do not disturb"
+  hold); a tap opens the conversation with the Join prompt.
 
 ## 10. Hooks for later (not built)
 

@@ -345,7 +345,7 @@ function Stage({ active, people }: { active: ActiveCall; people: readonly User[]
     return screen ? [{ participant, screen }] : []
   })
   return (
-    <div data-slot="huddle-stage" className="flex max-h-[min(34rem,calc(100svh-14rem))] flex-col gap-2 overflow-y-auto">
+    <div data-slot="huddle-stage" className="-m-0.5 flex max-h-[min(34rem,calc(100svh-14rem))] flex-col gap-2 overflow-y-auto p-0.5">
       {screens.map(({ participant, screen }) => (
         <figure key={participant.id} className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-black">
           <TrackVideo track={screen} />

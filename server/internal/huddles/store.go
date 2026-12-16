@@ -341,6 +341,15 @@ func (s *Store) Join(ctx context.Context, workspaceID, actorID, conversationID i
 		replaced []string
 		started  bool
 	)
+	// The estimate up to now, for the huddle that gets a participant and for the ones the caller leaves.
+	changing, err := s.liveHuddles(ctx, "h.conversation_id = $1 OR h.id IN (SELECT p.huddle_id FROM huddle_participants p "+
+		"WHERE p.workspace_id = $2 AND p.user_id = $3)", conversationID, workspaceID, actorID)
+	if err != nil {
+		return nil, err
+	}
+	for _, huddleID := range changing {
+		s.settleNow(ctx, huddleID)
+	}
 	now := timestamp.Now()
 	err = s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
 		access, err := s.memberAccess(ctx, tx, workspaceID, actorID, conversationID)
@@ -557,6 +566,7 @@ func (s *Store) Remove(ctx context.Context, p participant, reason string, actorI
 
 // remove is Remove without the call to Cloudflare.
 func (s *Store) remove(ctx context.Context, p participant, reason string, actorID *id.ID, requestID string) error {
+	s.settleNow(ctx, p.huddleID)
 	return s.write(ctx, p.workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
 		return s.removeIn(ctx, tx, p, reason, actorID, requestID, timestamp.Now(), false)
 	})
@@ -699,6 +709,7 @@ func (s *Store) Publish(ctx context.Context, workspaceID, actorID, huddleID, par
 	if len(rows) == 0 {
 		return published, nil
 	}
+	s.settleNow(ctx, p.huddleID)
 	err = s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
 		// The participant can be gone by now (it left, or the sweeper took it): then nothing is recorded.
 		if _, err := own(ctx, tx, workspaceID, actorID, huddleID, participantID); err != nil {
@@ -790,6 +801,7 @@ func (s *Store) Unpublish(ctx context.Context, workspaceID, actorID, huddleID, p
 			return err
 		}
 	}
+	s.settleNow(ctx, p.huddleID)
 	return s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
 		for _, kind := range unpublish {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM huddle_tracks WHERE participant_id = $1 AND kind = $2",
