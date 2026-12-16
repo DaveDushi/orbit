@@ -1,6 +1,6 @@
 //! The main window: the server's own web UI in a system web view (WebView2 on Windows, WKWebView
-//! on macOS, WebKitGTK on Linux), with a tray icon, OS notifications, the unread badge, downloads
-//! and "Start with Windows" around it.
+//! on macOS, WebKitGTK on Linux), with a tray icon, OS notifications, the unread badge, downloads,
+//! the Orbit browser panel (`panel.rs`) and "Start with Windows" around it.
 //!
 //! The web view keeps its cookies in the same per-server profile as the gateway sign-in window
 //! (`signin::data_dir`), so the exe.dev sign-in and then Orbit's own sign-in happen in the window,
@@ -630,11 +630,11 @@ const CLOSE_HINT: &str = if cfg!(windows) {
     "Orbit keeps running in the background, so notifications still come. To quit, use Quit Orbit in the account menu."
 };
 
-/// Sends the app's state to the page (the account menu's "Desktop app" items and the update banner).
 /// What the Orbit page shows of the browser panel: whether it is open, and the agent that works in it.
 /// 0.1.22: also its mode (full or side) and its tabs, for the page's `/browser` page and sidebar.
 type BrowserState = (bool, Option<String>, serde_json::Value);
 
+/// Sends the app's state to the page (the account menu's "Desktop app" items and the update banner).
 fn push_state(webview: &WebView, settings: &Settings, update: Option<&Update>, updating: bool, browser: &BrowserState) {
     let state = serde_json::json!({
         "app": VERSION,

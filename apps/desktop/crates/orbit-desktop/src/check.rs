@@ -109,7 +109,7 @@ pub fn run(server: &str) -> i32 {
         Err(ApiError::Problem(403, p)) if p.code == "origin_forbidden" => {
             println!("403 origin_forbidden: no session was made.");
             println!("\nRisk 4b: COOKIE FORWARDED: the proxy passes its own cookie on to Orbit, and Orbit refuses a request");
-            println!("without Origin that carries cookies (crates/platform/src/http/security.rs). Stop here (see apps/desktop/README.md).");
+            println!("without Origin that carries cookies (Orbit's origin rule). Stop here (see apps/desktop/README.md).");
             return 1;
         }
         Err(e) => { println!("{e}: stopped"); return 1; }

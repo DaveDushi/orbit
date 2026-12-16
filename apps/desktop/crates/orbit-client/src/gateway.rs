@@ -1,5 +1,5 @@
 //! The exe.dev auth proxy in front of a hosted Orbit. The app passes it with the cookies of its
-//! browser sign-in, which a web view window hands over (`cookies.rs`, decision D1 = G2).
+//! browser sign-in, which a web view window hands over (`cookies.rs`).
 //!
 //! What the proxy answers (seen on orbit.wellrox.com, 2026-11-08, HTTP and WebSocket upgrades alike):
 //! - no credentials: `307` to `/__exe.dev/login?…` (its browser sign-in);

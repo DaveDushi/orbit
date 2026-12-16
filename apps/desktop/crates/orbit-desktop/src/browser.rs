@@ -262,7 +262,6 @@ impl Tabs {
         self.list.iter_mut().find(|t| t.id == id)
     }
 
-    /// What the toolbar shows (`render` in `assets/browser.html`).
     /// The tabs for the Orbit page's sidebar (0.1.22): id, title, address, the agent's, the one in front.
     pub fn for_page(&self) -> Vec<serde_json::Value> {
         self.list
@@ -279,6 +278,7 @@ impl Tabs {
             .collect()
     }
 
+    /// What the toolbar shows (`render` in `assets/browser.html`).
     pub fn state(&self, back: bool, forward: bool, agent_bar: Option<&serde_json::Value>, wide: bool) -> serde_json::Value {
         serde_json::json!({
             "tabs": self.list.iter().map(|t| serde_json::json!({

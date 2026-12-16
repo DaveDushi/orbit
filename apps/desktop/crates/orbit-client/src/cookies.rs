@@ -17,7 +17,7 @@ use crate::server::ServerUrl;
 
 pub const HAND_OFF_VERSION: u32 = 1;
 
-/// One cookie as the helper writes it and the keychain keeps it.
+/// One cookie as the helper writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GatewayCookie {
     pub name: String,

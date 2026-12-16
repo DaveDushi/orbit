@@ -1,6 +1,6 @@
 //! Orbit desktop: the team's Orbit web UI in a native window (wry), with a tray icon, OS
 //! notifications, an unread badge on the taskbar / dock icon, downloads to the Downloads folder,
-//! external links in the default browser and "Start with Windows" (see `shell.rs`).
+//! links to other sites in the Orbit browser panel and "Start with Windows" (see `shell.rs`).
 //!
 //! - no arguments: opens the app (the start page asks for the server the first time).
 //! - `--hidden`: starts in the tray, without a window (the autostart entry uses it).
