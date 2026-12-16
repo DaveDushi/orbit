@@ -19,6 +19,7 @@ import { useAnnounceSent, useUndoSendShortcut } from './undoSend'
 import { useArchiveAfterSend, useComposerDock, useNewEmail } from './useComposerDock'
 import type { SentHandler } from './useComposerSend'
 import { useAskBarCover } from '@/features/askDonna/askBarState'
+import { setEmailCompose } from '@/lib/navigateBridge'
 
 const subscribeResize = (onChange: () => void) => {
   window.addEventListener('resize', onChange)
@@ -41,6 +42,12 @@ export function ComposerDock() {
   // the mail page has C for this (and its own ⌘K entry): elsewhere ⌘K offers "New email"
   useCommand('mail.composeAnywhere', () => void newEmail(), { enabled: canCompose && !pathname.startsWith('/mail') })
   useUndoSendShortcut()
+  // an email address in a message opens a new message here (else its `mailto:` link)
+  useEffect(() => {
+    if (!canCompose) return
+    setEmailCompose((to) => void newEmail([to]))
+    return () => setEmailCompose(null)
+  }, [canCompose, newEmail])
 
   // Drafts sent or deleted elsewhere since the last visit leave the dock before their windows show.
   const [checked, setChecked] = useState(() => checkedWorkspaces.has(workspaceId) || store.restoredIds().length === 0)

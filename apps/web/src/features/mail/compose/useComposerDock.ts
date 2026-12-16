@@ -87,7 +87,10 @@ export function useArchiveAfterSend() {
   )
 }
 
-/** Starts a new message from the user's first address that can send (else the first: Send then says why) in a window. */
+/**
+ * Starts a new message (to `to`, when given) from the user's first address that can send (else the first: Send then
+ * says why) in a window.
+ */
 export function useNewEmail() {
   const queryClient = useQueryClient()
   const workspaceId = useWorkspace().workspace.id
@@ -97,7 +100,7 @@ export function useNewEmail() {
   useEffect(() => {
     createAsync.current = create.mutateAsync
   })
-  return useCallback(async () => {
+  return useCallback(async (to?: string[]) => {
     if (busy.current) return
     busy.current = true
     try {
@@ -107,7 +110,7 @@ export function useNewEmail() {
         toast.error('You have no address to send from. Ask an admin for a mailbox.')
         return
       }
-      const draft = await createAsync.current({ mode: 'new', from_address_id: from.address_id })
+      const draft = await createAsync.current({ mode: 'new', from_address_id: from.address_id, to })
       dockStoreFor(workspaceId).open(draft.id)
     } catch (error) {
       toast.error(problemText(error, 'The new message could not be started.'))

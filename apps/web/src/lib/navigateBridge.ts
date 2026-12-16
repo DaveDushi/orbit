@@ -11,6 +11,20 @@ export function appNavigate(to: string) {
   else window.location.assign(to)
 }
 
+// The mail dock mounts its "new message to" here while the user has a mailbox; email links in text use it.
+let composeFn: ((to: string) => void) | null = null
+
+export function setEmailCompose(fn: ((to: string) => void) | null) {
+  composeFn = fn
+}
+
+/** Opens a new Orbit Mail message to `to`. False when the user has no mailbox here (the link's `mailto:` then opens). */
+export function composeEmail(to: string): boolean {
+  if (!composeFn) return false
+  composeFn(to)
+  return true
+}
+
 /** The in-app path of a link to this app (same origin), or null for any other link. */
 export function internalPath(url: string): string | null {
   const origin = window.location.origin
