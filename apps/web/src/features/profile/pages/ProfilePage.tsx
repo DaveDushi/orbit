@@ -17,6 +17,7 @@ import { EmailChangeDialog } from '@/features/profile/components/EmailChangeDial
 import { PROFILE_LIMITS, phoneValid, profileChanges, profileDirty, profileFormOf, type ProfileForm } from '@/features/profile/profileLib'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { FieldGrid, RequiredMark } from '@/features/settings/components/SettingsParts'
+import { CopyIdField } from '@/features/settings/components/CopyId'
 
 
 function PasswordField({
@@ -198,6 +199,7 @@ export function ProfilePage() {
                     </div>
                     {options.data && !emailEnabled ? <FieldDescription>This Orbit cannot send email, so the email cannot be changed. Ask an administrator.</FieldDescription> : null}
                   </Field>
+                  {me ? <CopyIdField id="profile-user-id" label="User ID" value={me.id} help="Sent as user in events Orbit pushes to a connected agent, so the agent can link your messages to your account there." /> : null}
                   <Field>
                     <FieldLabel htmlFor="profile-title">Title</FieldLabel>
                     <Input id="profile-title" maxLength={PROFILE_LIMITS.title} placeholder="Product designer" value={form.title} onChange={(e) => set({ title: e.target.value })} />

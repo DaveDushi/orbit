@@ -172,6 +172,8 @@ type channelView struct {
 // ExternalCard is an external agent's part of its card (Rust external::ExternalView, S8). The credential fields
 // are for owners and admins only: the list clears them for others.
 type ExternalCard struct {
+	WorkspaceID string          `json:"workspace_id"`
+	AgentID     string          `json:"agent_id"`
 	Scopes      []string        `json:"scopes"`
 	AllowDms    bool            `json:"allow_dms"`
 	Projects    json.RawMessage `json:"projects"`

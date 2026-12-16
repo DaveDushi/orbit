@@ -204,3 +204,17 @@ test('the root account has no delete button', () => {
   expect(view.getByText('The root account cannot be deleted.')).toBeTruthy()
   expect(view.queryAllByRole('button', { name: 'Delete account' })).toHaveLength(0)
 })
+
+test('the profile shows your user ID with a copy button', async () => {
+  const { view } = setup()
+  expect((await view.findByLabelText(/User ID/) as HTMLInputElement).value).toBe('user-1')
+  const clipboard = navigator.clipboard
+  const originalWrite = clipboard.writeText
+  let copied = ''
+  try {
+    clipboard.writeText = async (text) => { copied = text }
+    fireEvent.click(view.getByRole('button', { name: 'Copy user id' }))
+    await view.findByText('Copied')
+    expect(copied).toBe('user-1')
+  } finally { clipboard.writeText = originalWrite }
+})

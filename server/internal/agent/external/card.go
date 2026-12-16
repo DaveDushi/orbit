@@ -250,13 +250,13 @@ func RevokeAll(ctx context.Context, q db.Querier, profileID id.ID, now timestamp
 // internal agent. Tokens, connections and push are for owners and admins only (the profiles list clears them).
 func View(ctx context.Context, q db.Querier, profileID string) (map[string]any, error) {
 	var (
-		scopes              string
+		workspaceID, scopes string
 		allowDMs            db.Flag
 		lastSeen            sql.NullInt64
 		pushURL, pushFormat sql.NullString
 	)
-	err := q.QueryRowContext(ctx, "SELECT scopes, allow_dms, last_seen_at, push_url, push_format FROM agent_profiles "+
-		"WHERE id = $1 AND kind = 'external'", profileID).Scan(&scopes, &allowDMs, &lastSeen, &pushURL, &pushFormat)
+	err := q.QueryRowContext(ctx, "SELECT workspace_id, scopes, allow_dms, last_seen_at, push_url, push_format FROM agent_profiles "+
+		"WHERE id = $1 AND kind = 'external'", profileID).Scan(&workspaceID, &scopes, &allowDMs, &lastSeen, &pushURL, &pushFormat)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -335,7 +335,8 @@ func View(ctx context.Context, q db.Querier, profileID string) (map[string]any, 
 			pushState = "retrying"
 		}
 	}
-	return map[string]any{"scopes": strings.Fields(scopes), "allow_dms": bool(allowDMs), "projects": projects,
+	return map[string]any{"workspace_id": workspaceID, "agent_id": profileID,
+		"scopes": strings.Fields(scopes), "allow_dms": bool(allowDMs), "projects": projects,
 		"last_seen_at": nullInt(lastSeen), "tokens": tokens, "connections": connections,
 		"push_url": nullString(pushURL), "push_format": nullString(pushFormat), "push_state": pushState,
 		"deliveries": deliveries}, nil
