@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: 6fa8ae2, Merge branch 'huddle-notes': huddle notes, a transcript without a recording (each client its own microphone, whisper.cpp, no audio kept) and the agent's notes in the conversation (1 migration(s): 20261216164532_huddle_notes)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T172731Z-3183811`, log `/root/ops/deploy/runs/20261216T172731Z-6fa8ae2/deploy.log`. `main` eaa73c2 → 6fa8ae2 (59 files; areas: agent desktop docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 6 changed + 13 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:6fa8ae2` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 50 ms (expected 1), schema now 20261216164532|198
+Switch: snapshot `01a27fe9-b0c9-7d23-a4a9-cef6b89e38a6` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-6fa8ae2.sqlite`; schema 20261216152539|197 → 20261216164532|198; sidecar code swapped (old: `/opt/orbit-agent.before-6fa8ae2`); down **27s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216164532|198, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 141s; 3 image+smoke+sidecar dir 295s; 2+3 wall time (parallel) 295s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 31s; 7 smoke 6s; total 336s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback eaa73c2
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261216164532_huddle_notes.sqlite.sql newest first; install the eaa73c2 binary and its proxy copy; /opt/orbit-agent.before-6fa8ae2 back; start; vm-health.conf.before-6fa8ae2 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-eaa73c2 /usr/local/bin/orbit
+# Only for a data problem (work after 17:32 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-6fa8ae2.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: eaa73c2, Merge branch 'image-zoom': image zoom works on touch, mouse and iPhone (double tap/click, drag pan, pinch, 1-5x; Drive previews zoom too) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T164349Z-3158693`, log `/root/ops/deploy/runs/20261216T164349Z-eaa73c2/deploy.log`. `main` da24ba1 → eaa73c2 (10 files; areas: docs mobile web).
