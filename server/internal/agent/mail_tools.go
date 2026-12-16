@@ -27,7 +27,9 @@ import (
 var (
 	// MailTools are the sidecar's mail tools (ToolCatalog group Mail).
 	MailTools     = []string{"mail_list", "mail_search", "mail_read", "mail_draft", "mail_attach", "mail_send"}
-	mailReadTools = []string{"mail_list", "mail_search", "mail_read"}
+	mailReadTools = []string{"mail_list", "mail_search", "mail_read", "work_from_mail"}
+	// mailRouteTools reach /agent-tools/mail: the mail tools, and work_from_mail (group Media: it needs the sandbox).
+	mailRouteTools = append(slices.Clone(MailTools), "work_from_mail")
 )
 
 const (
@@ -211,6 +213,8 @@ func (s *Service) mailCall(c *httpx.Ctx) error {
 		return s.mailAttach(c, driver, &body, arguments)
 	case "mail_send":
 		return s.mailSend(c, driver, &body, arguments)
+	case "work_from_mail":
+		return s.mailToWork(c, driver, &body, arguments)
 	}
 	return refusedJSON(c, "Unknown mail tool.")
 }

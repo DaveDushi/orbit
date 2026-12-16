@@ -132,3 +132,64 @@ test("view_image refuses a chat image over the size limit before it reads the by
 	assert.deepEqual(written, []);
 	assert.equal(read, false);
 });
+
+/** work_from_mail against a fake Orbit and a fake sandbox: what Orbit was asked as whom, and what reached /work. */
+function mailHarness(answer: unknown, conversation: { conversationKind: string; conversationMembers: number }) {
+	const calls: { userId: string; path: string; body: Record<string, unknown> }[] = [];
+	const written: { path: string; bytes: Buffer }[] = [];
+	const orbit = {
+		asUser: async (userId: string, _workspaceId: string, _method: string, path: string, body: Record<string, unknown>) => {
+			calls.push({ userId, path, body });
+			return answer;
+		},
+	} as unknown as OrbitClient;
+	const sandbox = {
+		run: async (_work: string, _script: string, options: { args?: string[]; stdin?: Buffer }) => {
+			written.push({ path: options.args![0], bytes: options.stdin! });
+			return { exit: 0, signal: null, timedOut: false, stdout: Buffer.from(String(options.stdin!.length)), stderr: Buffer.alloc(0), stdoutTruncated: false, stderrTruncated: false };
+		},
+	} as unknown as Sandbox;
+	orbitExtension({ orbit, publicUrl: "https://orbit.test", maxToolCalls: 10, botUserId: () => undefined, sandbox });
+	const api = {
+		conversationId: "c1",
+		callId: "call-1",
+		snapshot: async () => ({ driverId: "ann", driverName: "Ann", workspaceId: "w1", conversationId: "c1", rootMessageId: "r1", toolCalls: 0, ...conversation }),
+		commit: async () => undefined,
+	};
+	const tool = MEDIA_TOOLS.find((candidate) => candidate.name === "work_from_mail") as unknown as {
+		execute(args: unknown, api: unknown, context: unknown): Promise<{ output: { type: string; text?: string }[]; isError?: boolean }>;
+	};
+	return { calls, written, copy: (args: unknown) => tool.execute(args, api, {}) };
+}
+
+test("work_from_mail copies the attachment's bytes as the driver, under a safe name, only in a DM of two", async () => {
+	// A .docx (a zip) that the sender labeled application/octet-stream: the bytes go as they are.
+	const docx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x10, 0x80]);
+	const ok = { status: "ok", label: "mail:attachment_file", result: { name: "../../.Report.docx", size: docx.length, content_type: "application/octet-stream", data: docx.toString("base64") } };
+	const ids = { thread_id: "t1", message_id: "m1", attachment_id: "a1" };
+	const dm = mailHarness(ok, { conversationKind: "dm", conversationMembers: 2 });
+	const result = await dm.copy(ids);
+	assert.equal(result.isError, undefined);
+	assert.deepEqual(dm.calls, [{ userId: "ann", path: "/agent-tools/mail", body: { tool: "work_from_mail", arguments: ids, conversation_id: "c1", root_message_id: "r1" } }]);
+	assert.deepEqual(dm.written, [{ path: "Report.docx", bytes: docx }]);
+	assert.match(result.output[0].text!, /\/work\/Report\.docx/);
+	assert.ok(!result.output[0].text!.includes(ok.result.data), "the bytes never reach the model");
+	// A path the model chose stays inside /work.
+	const named = mailHarness(ok, { conversationKind: "dm", conversationMembers: 2 });
+	await named.copy({ ...ids, name: "../../etc/passwd" });
+	assert.deepEqual(named.written.map((file) => file.path), ["Report.docx"]);
+	// In a channel or a group DM other people read the thread: refused before Orbit is asked.
+	for (const conversation of [{ conversationKind: "channel", conversationMembers: 5 }, { conversationKind: "dm", conversationMembers: 3 }]) {
+		const shared = mailHarness(ok, conversation);
+		const refused = await shared.copy(ids);
+		assert.equal(refused.isError, true);
+		assert.match(refused.output[0].text!, /direct message/);
+		assert.deepEqual([shared.calls, shared.written], [[], []]);
+	}
+	// Orbit's refusal is shown and nothing is written.
+	const gone = mailHarness({ status: "failed", detail: "The attachment is not available to the driver." }, { conversationKind: "dm", conversationMembers: 2 });
+	const failed = await gone.copy(ids);
+	assert.equal(failed.isError, true);
+	assert.match(failed.output[0].text!, /not available to the driver/);
+	assert.deepEqual(gone.written, []);
+});

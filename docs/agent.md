@@ -65,7 +65,10 @@ reasons: `.ai/agent-design.md`.
   touches the file. `read_page` shows these blocks as `[Drive file <node id> (block <id>)]`.
 - With the **media sandbox** (`AGENT_SANDBOX_SOCKET`, set up by `deploy/donna-sandbox/setup.sh`) it works with images,
   video and scanned PDFs: `media_shell` runs bash with ffmpeg, ffprobe, ImageMagick, ghostscript, poppler and exiftool
-  in the conversation's `/work`; `work_from_drive` copies a Drive file there; `view_image` sends images from `/work`,
+  in the conversation's `/work`; `work_from_drive` copies a Drive file there; `work_from_mail` copies the original bytes
+  of one attachment of the driver's mail there (thread, message and attachment ids from `mail_read`; the same checks as
+  `mail_read`: the driver reads the thread now and the run is their DM with the agent alone; the attachment must be on
+  that message of that thread; at most 64 MiB; no Drive copy; audit `agent_mail.attachment_to_work`); `view_image` sends images from `/work`,
   Drive or chat to the model as image blocks (at most 4 per call, at most 2048 px, converted in the sandbox); `work_to_drive` saves
   a file as a **new** Drive file. It chooses video frames itself (scene changes, chosen times, contact sheets) and renders
   scan pages to images. It cannot hear audio. Drive bytes move through `/agent-tools/drive` tools only the sidecar uses
@@ -314,7 +317,7 @@ draft of the driver's or removes them; it asks like `mail_draft` (rule `orbit:ma
 | Copy | After the yes, each file's bytes are read again as the driver and staged as a new upload of the driver's (`StageOriginal`, exact bytes), then `mailstore.AddDraftFile`: the source is never moved or changed. |
 | Size | A file over the upload limit (`ORBIT_UPLOAD_MAX_FILE_BYTES`, as the composer) is refused, with "share it with `drive_share`". New files that make the email too large for the From address's send route (`mailstore.EncodedSize` against `FromAddress.MaxMessageBytes`) go as download links, largest first (`as_link`, the composer's rule). |
 | Question | `mail_send`'s card lists each file: name, size, source ("from Drive", "from chat", "from a task", "from a doc", "from mail") and "as a link"; the drafts question too. Always allow stays per recipient. |
-| Reading | `mail_read` lists each message's attachments (`id`, `name`, `content_type`, `size`, `inline`); with `attachment_id` (and `offset`) it reads that attachment's text (PDF, Word, spreadsheets, text) like `drive_read`. |
+| Reading | `mail_read` lists each message's attachments (`id`, `name`, `content_type`, `size`, `inline`); with `attachment_id` (and `offset`) it reads that attachment's text (PDF, Word, spreadsheets, text) like `drive_read`. `work_from_mail` copies its original bytes into the private `/work` (media sandbox). |
 
 Custom agents that had `mail_draft` got `mail_attach` (migration `20261215120346_agent_mail_attach`; rollback
 `scripts/rollback/20261215120346_agent_mail_attach.*.sql`).
