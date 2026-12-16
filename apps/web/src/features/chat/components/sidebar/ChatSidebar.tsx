@@ -22,6 +22,7 @@ import { NewMessageDialog } from '@/features/chat/components/dialogs/NewMessageD
 import { customSidebarVariables, setAppLook, setCustomTheme, useCustomTheme, useCustomThemeChoice } from '@/lib/customTheme'
 import { buildSidebarSections, conversationBadge, dropBefore, unjoinedChannelCount, type SidebarSection } from '@/features/chat/lib/sidebar'
 import { useChatLocation } from '@/features/chat/useChatNavigation'
+import { useHuddles } from '@/features/huddles/api'
 import { useMembers } from '@/features/workspaces/api'
 import { ChatRow, ChatRowEnd, ChatRowLink, ChatRowName, CountBadge } from './ChatRow'
 import { CustomThemeDialog } from '@/features/profile/components/CustomThemeDialog'
@@ -194,6 +195,7 @@ export function ChatSidebar() {
   const categories = useCategories().data
   const states = useConversationStates().data
   const people = useMembers(workspaceId).data ?? []
+  const liveHuddles = new Set(useHuddles(workspaceId).data?.items.map((huddle) => huddle.conversation_id))
   const badges = useChatBadges()
   const admin = useIsChatAdmin()
   // a guest is only in the private channels it was added to: it browses and makes none
@@ -412,6 +414,7 @@ export function ChatSidebar() {
                   conversation={conversation}
                   people={people}
                   active={conversation.id === activeId}
+                  huddle={liveHuddles.has(conversation.id)}
                   drag={
                     sortable
                       ? {

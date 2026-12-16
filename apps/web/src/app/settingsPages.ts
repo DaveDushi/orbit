@@ -3,6 +3,7 @@ export { AccountLayout, AdminLayout, SettingsLayout } from '@/features/settings/
 export { AdminAuditPage } from '@/features/admin/pages/AdminAuditPage'
 export { AdminBackupsPage } from '@/features/admin/pages/AdminBackupsPage'
 export { AdminEmailPage } from '@/features/admin/pages/AdminEmailPage'
+export { AdminHuddlesPage } from '@/features/admin/pages/AdminHuddlesPage'
 export { AdminJobsPage } from '@/features/admin/pages/AdminJobsPage'
 export { AdminLimitsPage } from '@/features/admin/pages/AdminLimitsPage'
 export { AdminStoragePage } from '@/features/admin/pages/AdminStoragePage'

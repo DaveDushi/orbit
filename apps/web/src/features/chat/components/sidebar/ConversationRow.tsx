@@ -1,5 +1,5 @@
 import { useState, type PointerEvent } from 'react'
-import { Edit, MoreH } from 'reicon-react'
+import { Edit, Headphones, MoreH } from 'reicon-react'
 import { Button } from '@/components/ui/button'
 import { Tip } from '@/components/common/Tip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -31,6 +31,7 @@ export function ConversationRow({
   conversation,
   people,
   active,
+  huddle = false,
   drag,
   onEdit,
 }: {
@@ -38,6 +39,8 @@ export function ConversationRow({
   people: readonly User[]
   /** The open conversation, also while one of its threads is in full view. */
   active: boolean
+  /** A huddle is live in the conversation. */
+  huddle?: boolean
   drag?: ConversationRowDrag
   onEdit: (conversationId: string) => void
 }) {
@@ -71,7 +74,7 @@ export function ConversationRow({
         className={drag ? 'select-none [-webkit-touch-callout:none]' : undefined}
         onPointerDown={drag?.onPointerDown}
         aria-current={active ? 'page' : undefined}
-        aria-label={rowLabel(title, badge, actions.state?.notify, draft)}
+        aria-label={rowLabel(title, badge, actions.state?.notify, draft) + (huddle ? ', huddle live' : '')}
       >
         {draft ? (
           <span data-slot="conversation-icon" className="flex size-[18px] shrink-0 items-center justify-center text-muted-foreground">
@@ -81,6 +84,7 @@ export function ConversationRow({
           <ConversationIcon conversation={conversation} people={people} currentUserId={currentUserId} size={conversation.kind === 'dm' ? 20 : 18} />
         )}
         <ChatRowName>{title}</ChatRowName>
+        {huddle ? <Headphones data-slot="huddle-live" className="size-3.5 shrink-0 text-primary" aria-hidden="true" /> : null}
       </ChatRowLink>
       <ChatRowEnd>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>

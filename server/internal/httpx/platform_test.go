@@ -50,7 +50,7 @@ func assertSecurityHeaders(t *testing.T, header http.Header) {
 		}
 	}
 	// Fork: Orbit's own pages may use the microphone (voice notes, voice input); nothing else may.
-	if got := header.Get("Permissions-Policy"); got != "" && got != "camera=(), microphone=(self), geolocation=(), payment=()" {
+	if got := header.Get("Permissions-Policy"); got != "" && got != "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()" {
 		t.Errorf("Permissions-Policy %q", got)
 	}
 }

@@ -10,6 +10,7 @@ import { useCommand } from '@/shortcuts/useCommand'
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { useWorkspaceEvents } from '@/features/realtime/useWorkspaceEvents'
 import { ChatProvider } from '@/features/chat/api/ChatProvider'
+import { HuddleDock } from '@/features/huddles/HuddleDock'
 import { emitMailEvent, resyncMail } from '@/features/mail/api/events'
 import { useMailInboxUnread } from '@/features/mail/api/queries'
 import { useMailEnabled } from '@/features/mail/enabled'
@@ -286,6 +287,8 @@ function Shell() {
       {/* a pull request opens over any page (`?pr=owner/repo/n`) */}
       {!guest ? <PullOverlay /> : null}
       <SequenceHint />
+      {/* the huddle of this tab stays on every page: its audio, its bar and the Join card */}
+      {chatEnabled ? <HuddleDock /> : null}
       {/* the floating mail composers stay open on every page (Mail on; a guest has no mailbox) */}
       {mailEnabled && !guest ? (
         <ErrorBoundary resetKey={workspace.id} fallback={<ComposerDockError />}>

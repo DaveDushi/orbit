@@ -8,6 +8,7 @@ import { View } from 'react-native'
 import { AddPeopleSheet } from '../../components/chat/ChannelSheets'
 import { Composer, useComposer } from '../../components/chat/Composer'
 import { ConversationOptions } from '../../components/chat/ConversationOptions'
+import { HuddleBar, HuddleButton } from '../../components/chat/Huddle'
 import { PinnedBar } from '../../components/chat/PinnedBar'
 import { type ListRow, MessageList, useMessageSheet } from '../../components/chat/MessageList'
 import { buildMessageRows, conversationPermissions, conversationTitle, dmWithUnavailableAgent, hasGuests, UNAVAILABLE_AGENT_NOTICE } from '../../data/chat'
@@ -15,6 +16,7 @@ import * as chat from '../../data/chat-api'
 import { fullDate, timeOfDay } from '../../data/format'
 import type { ConversationRecord } from '../../data/orbit'
 import { useChatWrite, useIsChatAdmin, useMessages } from '../../hooks/chat'
+import { huddles, huddlesSupported } from '../../huddle'
 import { useItemVisit } from '../../hooks/search'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useReceipts } from '../../hooks/receipts'
@@ -37,10 +39,17 @@ export default function ConversationScreen() {
 
 function ConversationScreenContent() {
   // `?m=` is the web's form ("Copy link", a link that opens the app)
-  const params = useLocalSearchParams<{ id: string; message?: string; m?: string }>()
+  const params = useLocalSearchParams<{ id: string; message?: string; m?: string; huddle?: string }>()
   const { id } = params
   const around = params.message ?? params.m
   const { client, workspaceId, user } = useOrbit()
+  // A notification of a new huddle opens the conversation with the Join card: the microphone opens only after the tap.
+  const askedIn = params.huddle === 'join'
+  useEffect(() => {
+    if (!askedIn) return
+    if (huddlesSupported()) huddles(client).invite({ workspaceId, conversationId: id })
+    router.setParams({ huddle: undefined })
+  }, [askedIn, client, id, workspaceId])
   useItemVisit('conversation', id)
   const queryClient = useQueryClient()
   const { colors } = useTheme()
@@ -113,12 +122,15 @@ function ConversationScreenContent() {
           </Text>
         </View>
         <View className="flex-row gap-0.5">
+          {conversation && member ? <HuddleButton conversation={conversation} /> : null}
           <IconButton icon="search" label="Search" size={32} iconSize={20} color={colors.mutedForeground} onPress={() => router.push(`/chat/${id}/search`)} />
           <IconButton icon="people" label="Members" size={32} iconSize={20} color={colors.mutedForeground} onPress={() => router.push(`/chat/${id}/members`)} />
           <IconButton icon="more" label={`Options for ${name}`} size={32} iconSize={20} color={colors.mutedForeground} disabled={!conversation} onPress={() => setOptions(true)} />
         </View>
       </View>
       {conversation ? <PinnedBar key={id} conversationId={id} /> : null}
+      {/* the huddle of this app, or the Join card of the huddle a notification named */}
+      <HuddleBar />
       <KeyboardView className="flex-1">
         {!messages.data ? (
           messages.isError ? (

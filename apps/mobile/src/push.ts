@@ -112,7 +112,7 @@ export function usePushNotifications(client: OrbitClient) {
     // The list opens at its newest message: a copy from the disk cache that is not yet stale (the app killed less
     // than 30 s before the tap) does not have the new message, so it loads again.
     const thread = /^\/chat\/thread\/([\w-]+)$/.exec(tapped.path)?.[1]
-    const conversation = /^\/chat\/([\w-]+)$/.exec(tapped.path)?.[1]
+    const conversation = /^\/chat\/([\w-]+)(\?huddle=join)?$/.exec(tapped.path)?.[1]
     if (thread) void queryClient.invalidateQueries({ queryKey: chatQueryKeys.thread(workspaceId, thread) })
     else if (conversation) void queryClient.invalidateQueries({ queryKey: keys.messages(workspaceId, conversation) })
     // a mail thread opens over the Mail list, so Back goes to the list; its copy is read again (a new message)

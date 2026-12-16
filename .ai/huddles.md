@@ -1,0 +1,239 @@
+# Huddles (audio calls with optional video and screen share)
+
+Design of 2026-12-16 (request: David, coordinator Jean a249c63d). Slack-style huddles in channels and DMs. The media
+goes through Cloudflare Realtime; Orbit does the signaling, the access rules and the state.
+
+## 1. Why Cloudflare, and which product
+
+The production VM sits behind the exe.dev HTTPS proxy and has no open UDP port, so no media server can run on it
+(a self-hosted LiveKit was refused for this reason). Cloudflare carries the media from its edge.
+
+| Option | What it is | Price | Decision |
+|---|---|---|---|
+| **Realtime SFU** (sessions/tracks HTTPS API, app id + app secret) | A plain SFU: one WebRTC connection per client, tracks pushed and pulled by name. Rooms, permissions, state and UI are ours. | $0.05 per GB sent from Cloudflare to clients; the first 1,000 GB each month are free (shared with TURN). Data sent to Cloudflare is free. | **Used.** It fits: Orbit has the members, the conversations, a live socket and its own UI, and the same browser API works in the desktop web views and in `react-native-webrtc`. |
+| **RealtimeKit** (meeting SDK, UI kit, presets) | A hosted meeting product on top of the SFU: its own participants, tokens, UI components, recording. | Free in beta; after GA $0.002 per participant minute (audio/video), $0.0005 (audio only). No free tier is documented after GA, and one user reported charges during the beta. | Not used: a second identity and room model beside Orbit's, a per-minute price with no free tier, and its SDK does not match our UI or the desktop web views. |
+| **TURN** (short-lived credentials from a TURN key) | A relay for clients whose network blocks UDP. | Same $0.05 per GB, same shared 1,000 GB; TURN ↔ SFU traffic is not charged twice. STUN is free. | **Used when a TURN key is saved** (optional): Orbit mints credentials for each join. Without a key the clients use Cloudflare STUN only. |
+
+Sources: [SFU pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/),
+[RealtimeKit pricing](https://developers.cloudflare.com/realtime/realtimekit/pricing/),
+[TURN FAQ](https://developers.cloudflare.com/realtime/turn/faq/),
+[TURN credentials](https://developers.cloudflare.com/realtime/turn/generate-credentials/),
+[SFU API (OpenAPI)](https://developers.cloudflare.com/realtime/static/realtime-api-2024-05-21.yaml),
+[connection patterns](https://developers.cloudflare.com/realtime/sfu/get-started/connection-patterns/),
+[negotiation and reconnect](https://developers.cloudflare.com/realtime/sfu/concepts/negotiation/),
+[sessions and tracks](https://developers.cloudflare.com/realtime/sfu/concepts/sessions-tracks/),
+[limits](https://developers.cloudflare.com/realtime/sfu/platform/limits/),
+[best practices](https://developers.cloudflare.com/realtime/sfu/best-practices/),
+[Orange Meets](https://github.com/cloudflare/orange) (Cloudflare's reference app),
+[Slack huddles](https://slack.com/help/articles/4402059015315).
+
+### Cost: the free tier and the guard
+
+Estimated egress = receivers × received tracks × bit rate. Orbit sets these limits in the client: microphone Opus
+(about 32 kbit/s, counted as 40), camera 640×360 at 15 fps with at most 400 kbit/s, screen at most 1,500 kbit/s.
+
+| Huddle | Egress per hour |
+|---|---|
+| 3 people, audio | about 0.1 GB |
+| 15 people, audio | about 3.8 GB |
+| 3 people, audio + 3 cameras | about 1.2 GB |
+| 15 people, audio + 4 cameras + 1 screen | about 28 GB |
+
+1,000 GB is about 10,000 hours of a 3-person audio huddle. To hold the "free tier by default" rule also in the bad
+case, Orbit keeps an **estimate** of the month's egress (`huddle_usage`, an upper bound from the published tracks and
+the number of receivers) and refuses new joins and new video or screen tracks when the estimate reaches the cap
+(default 900 GB, Admin → Huddles). Running audio goes on. A cap above 1,000 GB is a cost decision of the admin. The
+real number is in the Cloudflare dashboard (Realtime → usage); the estimate is higher than the real use. The
+estimate is counted in stretches: the sweeper counts every 15 s, and every change of a huddle (a join, a publish, an
+unpublish, a removal) first counts the time up to it with the state before the change, so a short call counts too.
+
+No paid plan is needed. A Cloudflare account with Realtime turned on can be billed for use above 1,000 GB, so the cap
+stays below it.
+
+## 2. Architecture
+
+```
+ Browser / desktop web view / iPhone                Orbit (Go, one VM, HTTPS only)            Cloudflare Realtime
+ ┌──────────────────────────────┐   HTTPS /api/v1   ┌───────────────────────────────┐  HTTPS  ┌──────────────────┐
+ │ HuddleCall (@orbit/api/huddle)│──join, publish──▶│ huddles routes                │────────▶│ SFU API           │
+ │  one RTCPeerConnection        │  subscribe, …    │  auth + membership + IDOR     │ app     │ rtc.live.cloud…   │
+ │  mic / camera / screen        │◀─SDP, ICE servers│  Cloudflare client (secret)   │ secret  │ sessions, tracks  │
+ │                               │                  │  huddles + participants (DB)  │────────▶│ TURN credentials  │
+ │                               │◀── live socket ──│  live hub: topic "huddle"     │         └──────────────────┘
+ │                               │   huddle.updated │  sweeper (stale, usage)       │                 ▲
+ └──────────────┬───────────────┘                   └───────────────────────────────┘                 │
+                └────────────── WebRTC media (UDP, or TURN over TCP/TLS 443) ─────────────────────────┘
+```
+
+- Media never touches the VM. Orbit talks to Cloudflare only over HTTPS, before or after its database transactions
+  (never inside one).
+- One Cloudflare **session** = one `RTCPeerConnection` = one **participant** row. A client publishes its microphone
+  (and camera, screen) to its session and pulls the other participants' tracks into the same session.
+- The Cloudflare session id and the track names are **server-side only**. A client names things by Orbit ids:
+  huddle id, participant id and a track kind (`audio`, `video`, `screen`). The server maps them and refuses anything
+  outside the caller's own huddle. This follows Cloudflare's rule "avoid an unrestricted SFU proxy".
+- State changes reach the clients on the existing live socket, as numbered events of the new topic `huddle` (replayed
+  after a reconnect; a `resync` reads `GET …/chat/huddles` again).
+
+## 3. Data model (migration `20261216…_huddles`, SQLite and Postgres)
+
+Rows exist only while a huddle is live; the history is in the audit log.
+
+| Table | Columns |
+|---|---|
+| `huddles` | `id`, `workspace_id` (FK, cascade), `conversation_id` (FK, cascade, **unique**: one live huddle per conversation), `started_by`, `started_at`, `peak_participants`, `usage_at` (the time up to which the egress estimate is counted) |
+| `huddle_participants` | `id` (the public participant id), `huddle_id` (FK, cascade), `workspace_id`, `user_id` (FK, cascade), `session_id` (Cloudflare, never in an answer), `muted` 0/1, `joined_at`, `last_seen_at`; unique `(huddle_id, user_id)` |
+| `huddle_tracks` | `id` (the public id of the publication: a new one each time the kind is published again, so a client knows that what it pulled is over), `participant_id` (FK, cascade), `kind` (`audio`/`video`/`screen`), `track_name` (Cloudflare, server only), `mid`; primary key `(participant_id, kind)` |
+| `huddle_settings` | one row (`id = 1`): `app_id`, `app_secret` (sealed with the app key), `turn_key_id`, `turn_key_token` (sealed), `egress_cap_gb`, `updated_at` |
+| `huddle_usage` | `month` (`YYYY-MM`, primary key), `egress_bytes` (estimate) |
+
+Rules: a person is in a huddle once (a join from a second device replaces the first: the first device sees that its
+participant id is gone and stops); a person is in one huddle of a workspace at a time (a join leaves the other).
+
+## 4. API (session-authenticated, under `/api/v1/workspaces/{workspace_id}/chat`)
+
+| Route | Does |
+|---|---|
+| `GET /huddles` | `{enabled, items}`: the live huddles of conversations the caller can read; `enabled` is false when no Cloudflare app is saved. |
+| `POST /conversations/{conversation_id}/huddle` | Join, or start when none is live. Members only. Answers `{huddle, participant_id, ice_servers}`. |
+| `POST /huddles/{huddle_id}/publish` | `{participant_id, offer, tracks: [{mid, kind}]}` → `{answer, tracks}`: publishes the caller's tracks. |
+| `POST /huddles/{huddle_id}/unpublish` | `{participant_id, kinds}`: closes the caller's tracks. |
+| `POST /huddles/{huddle_id}/subscribe` | `{participant_id, tracks: [{participant_id, kind}]}` → `{offer, tracks: [{participant_id, kind, mid}]}`: pulls tracks of other participants of the same huddle. |
+| `POST /huddles/{huddle_id}/renegotiate` | `{participant_id, answer}`: the answer to a subscribe offer. |
+| `POST /huddles/{huddle_id}/unsubscribe` | `{participant_id, mids}`: closes pulled tracks. |
+| `POST /huddles/{huddle_id}/state` | `{participant_id, muted}`: what the others see. |
+| `POST /huddles/{huddle_id}/heartbeat` | `{participant_id}` every 15 s → `{huddle}`. Checks membership again; a removed member is taken out. |
+| `POST /huddles/{huddle_id}/leave` | `{participant_id}`. The huddle ends when the last participant leaves. |
+| `GET/PUT/DELETE /api/v1/admin/settings/huddles` | Installation admins: app id, app secret, TURN key id and token (write-only), egress cap; the answer has the month's estimate. `PUT` checks the credentials against Cloudflare first. |
+
+Errors: `404 huddle_not_found` (unknown id, another workspace, a conversation the caller cannot read, or a
+participant that is not the caller's: all the same answer), `403 chat_forbidden` (not a member of the channel),
+`409 huddles_off`, `409 huddle_full` (15 people), `409 huddle_quota_reached`, `502 huddle_unavailable` (Cloudflare
+did not answer or refused).
+
+Live events (topic `huddle`, to the readers of the conversation): `{type: "huddle.updated", huddle}` and
+`{type: "huddle.ended", huddle_id, conversation_id}`. A huddle is
+`{id, conversation_id, started_by, started_at, participants: [{id, user_id, joined_at, muted, tracks: [{id, kind}]}]}`.
+
+## 5. Signaling flows
+
+- **Join**: the server checks access, creates a Cloudflare session (`POST sessions/new`), mints TURN credentials
+  (`generate-ice-servers`, TTL 6 h), then writes the participant in one workspace transaction and publishes
+  `huddle.updated`. The client makes its `RTCPeerConnection` with the ICE servers.
+- **Publish** (client offer): `addTransceiver(track, sendonly)` → `createOffer` → `publish` → the server calls
+  `tracks/new` with `location: local` and a new track name → the client applies the answer. The server records the
+  track and publishes `huddle.updated`.
+- **Subscribe** (SFU offer): the client asks for `{participant, kind}` pairs it sees in the huddle state → the server
+  maps them to `{sessionId, trackName}` of the same huddle and calls `tracks/new` with `location: remote` → the client
+  applies the offer, answers, and sends the answer through `renegotiate`.
+- **One queue per call**: every mutation of the session (publish, subscribe, close) runs in order and ends only after
+  its SDP exchange (Cloudflare answers 406 to overlapping exchanges).
+- **Mute**: `track.enabled = false` (the sender keeps sending silence, so Cloudflare does not collect the track after
+  30 s without media) and `state {muted}` for the others' UI.
+- **Camera or screen off**: stop the track and `unpublish`; on again is a new publish.
+- **Speaking**: client-side only, from `getStats()` audio levels (remote `inbound-rtp`, own `media-source`), polled
+  4 times a second with a hold time. No server traffic.
+- **Reconnect**: when the connection fails (or stays disconnected for 5 s) the client drops it and joins again: a new
+  session and participant id, publishes its tracks again and pulls again. Cloudflare's session reuse window is 30 s and
+  an ICE restart is not offered by the API; a new session is the documented recovery. At most 5 tries with backoff,
+  then the call ends with a message.
+- **Devices**: `enumerateDevices`, `replaceTrack` for a new microphone or camera (no renegotiation), `setSinkId` for
+  the speaker where the web view has it; a removed device falls back to the default one.
+- **Audio quality**: `echoCancellation`, `noiseSuppression`, `autoGainControl` on the microphone.
+- **Bandwidth**: camera 640×360 at 15 fps, `maxBitrate` 400 kbit/s; screen `maxBitrate` 1,500 kbit/s; video and
+  screen are pulled only while the huddle view is expanded (the small bar pulls audio only). No simulcast in this
+  version: with at most 15 people and small tiles one layer is enough, and it keeps the egress estimate simple.
+
+## 6. Security
+
+- Start and join: members of the channel or DM only (`chat` access rules: a private channel or DM the caller is not in
+  answers 404; a public channel the caller has not joined answers 403; guests only in their own conversations). An
+  archived channel cannot start a huddle.
+- Every route checks the workspace, the huddle and that the participant id is the caller's own live participant. A
+  foreign or unknown id answers exactly like a missing one.
+- The app secret and the TURN key token are sealed with the app key (`secretbox`), are write-only in the admin API,
+  and are sent only in `Authorization` headers to Cloudflare. No answer, live event, log line or audit entry carries
+  them. Cloudflare session ids and track names stay on the server too: no answer, live event or audit entry has one
+  (a log line can quote Cloudflare's own error text). Clients get only short-lived TURN credentials (6 h).
+- A person who leaves, is removed or is replaced has every track of that session closed at Cloudflare
+  (`tracks/close`, `force`), also what the session pulled: a client that keeps its connection open after "leave"
+  hears nothing more.
+- Agents: an agent session cannot use the huddle routes (`agent/scope.go`), and the routes are on the `orbit_api`
+  deny list (the join answer holds credentials).
+- A member who is removed from the conversation or the workspace during a huddle is taken out at the next heartbeat
+  or by the sweeper: the server closes that session's tracks at Cloudflare (`tracks/close`, `force`).
+- `Permissions-Policy` now allows `camera=(self)`, `microphone=(self)` and `display-capture=(self)` for Orbit's own
+  pages only.
+- SDP from a client is passed to Cloudflare as text (size limit 64 kB); Orbit does not parse it.
+
+## 7. Failure modes
+
+| Failure | What happens |
+|---|---|
+| Cloudflare API down or slow (10 s timeout) | The call answers `502 huddle_unavailable`; the client shows it and may retry. No database lock is held during the call. |
+| Client closes the tab or loses the network | No heartbeat for 45 s: the sweeper (every 15 s, reads before it writes) removes the participant and ends an empty huddle. |
+| Orbit restarts (deploy) | The media goes on (it does not pass Orbit). Heartbeats fail for some seconds; the sweeper only counts time since the server is up. The live socket reconnects and replays events. |
+| Several servers on one Postgres | All state is in the database; removal is one conditional `DELETE`, so one server publishes the event. The usage interval is claimed with a compare-and-set on `huddles.usage_at`. |
+| Microphone refused | The person joins as a listener (pull only) and sees why. |
+| Events missed | Numbered events are replayed; after `resync` and with each heartbeat the client gets the full huddle again. |
+| Quota estimate reached | No new joins, video or screen; a clear message; running audio goes on. |
+
+## 8. Limits
+
+15 participants per huddle; 1 camera and 1 screen track per participant; SDP at most 64 kB; heartbeat 15 s, stale
+after 45 s; TURN credentials 6 h (a reconnect gets new ones); Cloudflare: 50 API calls per second per session, a track
+without media is collected after 30 s.
+
+## 9. Clients
+
+- **Engine** (`packages/api/src/huddle.ts`, shared by web and iPhone): `HuddleCall` holds the peer connection, the
+  operation queue, the reconcile of subscriptions against the huddle state, the speaking detector and the reconnect.
+  The platform gives it `RTCPeerConnection`, `getUserMedia`, `getDisplayMedia` and the API calls.
+- **Web and desktop**: a headphones button in the channel and DM header, a "huddle live" mark in the sidebar, and a
+  floating bar that stays while the person moves through the app (participants with a speaking ring, mute, camera,
+  screen share, devices, leave; it expands to show video and screens). A DM huddle and a notification link
+  (`?huddle=join`) show a Join prompt; the microphone opens only after the click.
+- **Desktop**: Windows (WebView2) allows microphone and camera for the server's pages (`microphone.rs`); the screen
+  picker is WebView2's own. macOS (WKWebView) grants microphone and camera through wry (macOS asks once; the
+  `Info.plist` has both usage texts); `getDisplayMedia` is not available in WKWebView with a capture delegate, so the
+  screen button says so.
+- **iPhone**: `react-native-webrtc` 155 + `@config-plugins/react-native-webrtc` 15 (native code: it ships with the
+  first App Store build after 2026-12-16; older builds hide the button), audio only in this version: join, leave,
+  mute, speaker or earpiece, who is in the huddle and who speaks. The `audio` background mode keeps a running huddle
+  alive when the app is in the background; there the live socket is closed and the 15 s heartbeat brings the huddle's
+  state. The audio route is set with `expo-audio` after the call connects (speaker by default) and given back to the
+  voice notes when it ends. Not tested on a device before the first build: the audio route, the background and the
+  return to voice notes are the things to check (section 12).
+- **Push**: "X started a huddle in #channel" for every other member who did not mute the conversation (a DM as a
+  direct message, a channel as a channel message, so each person's notification switches and "do not disturb"
+  hold); a tap opens the conversation with the Join prompt.
+
+## 10. Hooks for later (not built)
+
+- Agents in a huddle (audio in and out): a participant whose session is made by the sidecar through Cloudflare's
+  WebSocket adapter; `huddles.Store.Join` takes any user id, and the access rule is one function.
+- CallKit and incoming-call screens on the iPhone (`react-native-callkeep`, the `voip` mode and VoIP pushes).
+- Simulcast and layer choice (`tracks/update`, `preferredRid`), an active-speaker video layout.
+- A "huddle happened" message in the conversation, recordings, captions.
+- The real egress from Cloudflare's analytics API instead of the estimate.
+
+## 11. Where the code is
+
+| Part | Files |
+|---|---|
+| Server | `server/internal/huddles/` (`cloudflare.go`, `store.go`, `settings.go`, `sweep.go`, `routes.go`, tests), `chat/fork_huddles.go` (access), `push/fork_huddle.go`, `app/mount_huddles.go`, `agent/scope.go` + `api_catalog.go` (deny), `httpx/security.go` (`Permissions-Policy`) |
+| Schema | `apps/server/migrations/20261216131110_huddles.sql` (+ `postgres/`), rollback `scripts/rollback/20261216131110_huddles.*.sql` |
+| Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddle.test.ts` |
+| Web, desktop | `apps/web/src/features/huddles/` (`api.ts`, `call.ts`, `events.ts`, `HuddleButton.tsx`, `HuddleDock.tsx`), `features/admin/pages/AdminHuddlesPage.tsx`; `apps/desktop` 0.1.25 (`microphone.rs`, `packaging/macos/Info.plist`) |
+| iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json` |
+| End-to-end | `scripts/huddles/e2e.ts`: two headless browsers with fake devices through the real Cloudflare app |
+
+## 12. Phases
+
+1. Server: tables, Cloudflare client, store, routes, sweeper, admin settings, push, audit, tests with a fake
+   Cloudflare API (SQLite and Postgres), OpenAPI and SDK.
+2. Shared engine and its tests.
+3. Web: button, sidebar mark, floating bar, devices, Admin → Huddles; desktop permissions.
+4. iPhone: audio huddles.
+5. End-to-end: two headless browsers with fake media through the real Cloudflare app on a test instance.
+6. Merge, deploy, check on production, note in #orbit-updates.

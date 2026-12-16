@@ -983,6 +983,22 @@ turns its routes, navigation and shortcuts off.
   the mic to stop", and a level meter when the recognizer reports levels: the Windows app's `onlevel`); transcribing
   (a tap stops at once; a spinner until the recognizer ends); the model's download percent; denied and not available
   (crossed-out mic; a tap explains). A refusal or error also shows beside the mic for 6 s (`VoiceStatus`). Firefox and Linux WebKitGTK have no recognizer.
+- Huddles (since 2026-12-16, design and limits in `.ai/huddles.md`): audio calls with optional camera and screen share
+  in a channel or DM, through Cloudflare Realtime (SFU and TURN); Orbit carries no media. Off until an installation
+  admin saves a Cloudflare Realtime app in Admin → Huddles (`features/admin/pages/AdminHuddlesPage.tsx`: app id,
+  secret, optional TURN key, monthly data limit with the month's estimate; secrets sealed, write-only).
+  Server: `server/internal/huddles` (routes under `/chat/huddles` and `/chat/conversations/{id}/huddle`, the
+  Cloudflare client, the sweeper for participants without a heartbeat, the egress estimate), live events on the
+  socket's `huddle` topic, push "X started a huddle in #channel" (`push/fork_huddle.go`), audit `huddle.*`.
+  Members of the conversation only; one live huddle per conversation, 15 people, one huddle per person and workspace;
+  agents cannot join. Web and desktop (`features/huddles`): the headphones button in the header
+  (`HuddleButton`: start, join with the count, leave), a headphones mark on the sidebar row, and `HuddleDock` in the
+  app shell: the others' audio, the floating bar (people with a speaking ring, mute, camera, screen, devices, leave;
+  it can be moved; expanded it shows cameras and screens, and only then pulls them), and the Join card for a DM's new
+  huddle and for a notification's link (`/chat/<id>?huddle=join`); the microphone opens only after a click. The call
+  engine and store are shared with the iPhone app (`packages/api/src/huddle.ts`, `huddleStore.ts`). iPhone: audio
+  only (`src/huddle.ts`, `components/chat/Huddle.tsx`: header button, bar above the dock and in the conversation,
+  mute, speaker, leave), with `react-native-webrtc`; in builds without its native code the button does not show.
 - A lost connection keeps the app on screen (`lib/connection.ts`, `app/shell/ConnectionBanner.tsx`):
   a banner shows while the sockets and core queries reconnect; after a minute "Orbit is unavailable" covers
   the app (`app/ConnectionScreen.tsx`, the animated logo and Retry) until the connection is back. A page

@@ -32,6 +32,13 @@ It is made from the classifier in `server/internal/agent/api_catalog.go` (dump: 
 - **File uploads and downloads do not go through orbit_api: use the Drive, Docs and chat file tools.** (34): `create_chat_emoji`, `get_chat_emoji_image`, `upload_chat_file`, `download_chat_file`, `get_chat_file_preview_file`, `download_chat_voice_copy`, `create_chat_sticker`, `get_chat_sticker_image`, `create_drive_downloads`, `get_drive_download`, `begin_drive_media`, `complete_drive_media`, `start_drive_upload`, `cancel_drive_upload`, `complete_drive_upload`, `sign_drive_upload_parts`, `download_workspace_export`, `get_workspace_logo`, `upload_workspace_logo`, `download_mail_attachment`, `upload_mail_draft_file`, `get_mail_draft_file`, `download_mail_message`, `export_page`, `upload_page_file`, `download_page_file`, `download_page_file_version`, `project_icon`, `upload_project_icon`, `upload_task_attachments`, `download_task_attachment`, `create_attachment_comment`, `upload_comment_attachments`, `download_comment_attachment`
 - **A person's own GitHub connection and the workspace's GitHub app are for people only.** (7): `github_workspace_settings`, `save_github_app_client`, `start_github_manifest`, `github_connection`, `start_github_connection`, `delete_github_connection`, `finish_github_connection`
 
+- **A huddle is a live call between people: an agent cannot join one or act in it.** (9, since 2026-12-16; the join
+  answers with TURN credentials): `join_chat_huddle`, `publish_chat_huddle_tracks`, `unpublish_chat_huddle_tracks`,
+  `subscribe_chat_huddle_tracks`, `renegotiate_chat_huddle`, `unsubscribe_chat_huddle_tracks`,
+  `set_chat_huddle_state`, `heartbeat_chat_huddle`, `leave_chat_huddle`. `list_chat_huddles` is a read; the three
+  `*_huddle_settings` operations are instance administration. An agent session is refused the same routes by
+  `agent/scope.go`.
+
 Also denied by path (none of them is in the contract today): `agent`, `agents`, `agent-*`, `bots`, `apps`, `workspace-apps`, `mcp-apps`, `live` segments.
 
 ## Risky (asks every time, no Always allow)

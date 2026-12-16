@@ -172,6 +172,42 @@ or `iPhone push (APNs) is off` with the reason when a setting is wrong (Orbit st
 apps of the team and for both APNs environments; only `ORBIT_APNS_SANDBOX` picks the environment. **Account →
 Notifications → Send a test notification** in a browser (`POST /api/v1/push/test`) counts the iPhones that took the push too.
 
+## Huddles (Cloudflare Realtime)
+
+Huddles are audio calls with optional camera and screen share in channels and DMs (design: `.ai/huddles.md`). The
+media goes from the clients to Cloudflare Realtime and back; Orbit needs no open UDP port and carries no media. Orbit
+calls `https://rtc.live.cloudflare.com` over HTTPS for the signaling.
+
+Set up (an installation admin, once):
+
+1. In the Cloudflare dashboard, open **Realtime → SFU** and create an app. Note its **App ID** and **App secret**.
+2. Optional, for people on networks that block UDP: open **Realtime → TURN** and create a TURN key. Note its
+   **key ID** and **API token**. Without a key the clients use Cloudflare's free STUN only.
+3. In Orbit, open **Admin → Huddles**, enter the values and save. Orbit checks them against Cloudflare (a new session,
+   new TURN credentials) and refuses values that Cloudflare refuses. The secrets are sealed with the app key
+   (`ORBIT_APP_KEY`), are write-only, and are sent only to Cloudflare.
+
+Both can also be made with the API (`POST /accounts/{account}/calls/apps`, `POST /accounts/{account}/calls/turn_keys`)
+with an API token that has the **Realtime** permission.
+
+Cost: Cloudflare bills $0.05 for each GB it sends to clients (SFU and TURN together); the first 1,000 GB of a month
+are free. Orbit keeps an estimate of the month's data (an upper bound, from the published tracks and the number of
+receivers) and refuses new joins, cameras and screen shares when the estimate reaches the **monthly data limit**
+(default 900 GB, on the same page). Running audio goes on. A limit above 1,000 GB can cost money. The real number is
+in the Cloudflare dashboard under Realtime.
+
+Operation:
+
+- A participant whose client sends no heartbeat for 45 seconds is removed by the sweeper (every 15 seconds); an empty
+  huddle ends. A deploy does not cut the media: the clients reconnect to Orbit, and the sweeper waits 45 seconds
+  after a start.
+- `502 huddle_unavailable`: Cloudflare did not answer or refused. The log line `Cloudflare Realtime` has the status
+  and Cloudflare's reason (never a secret).
+- **Turn huddles off** (Admin → Huddles) removes the saved app and ends every live huddle.
+- The audit log has `huddle.started`, `huddle.joined`, `huddle.left` (with the reason: `left`, `timeout`, `replaced`,
+  `access_lost`, `huddles_off`) and `huddle.ended` (seconds, most participants), and `instance.huddles_updated`.
+- Rollback to a binary before migration `20261216131110_huddles`: `scripts/rollback/20261216131110_huddles.*.sql`.
+
 ## Postgres
 
 With `ORBIT_DATABASE_URL`, the database is on another host. `ORBIT_APP_KEY` encrypts saved secrets, the S3 secret among them, so every server and every new server needs the same key. Keep it with the database credentials.
