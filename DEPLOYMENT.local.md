@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: fb1cdb6, Merge branch 'iphone-multi-account': several accounts in the iPhone app, user_id in every push (upstream 6fdfc2be) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T090634Z-2858953`, log `/root/ops/deploy/runs/20261216T090634Z-fb1cdb6/deploy.log`. `main` 8582947 → fb1cdb6 (35 files; areas: docs mobile server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 1 direct dependents; web tsc 0, mobile tsc 1, agent tests 0. Image `orbit:fb1cdb6` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 58 ms (expected 0), schema now 20261215162600|194
+Switch: snapshot `01a27e1e-a439-7144-8a6f-6aa6b1ece302` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-fb1cdb6.sqlite`; schema 20261215162600|194 → 20261215162600|194; sidecar code unchanged; down **26s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215162600|194, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 5s; 2 checks 135s; 3 image+smoke+sidecar dir 266s; 2+3 wall time (parallel) 266s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 28s; 7 smoke 6s; total 306s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 8582947
+# = stop orbit-agent orbit; install the 8582947 binary and its proxy copy; start; vm-health.conf.before-fb1cdb6 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-8582947 /usr/local/bin/orbit
+# Only for a data problem (work after 09:11 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-fb1cdb6.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 15, 2026 fast deploy: 8582947, Merge branch 'shipments-mailbox': mail triggers start a routine on each new mail of a mailbox (1 migration(s): 20261215162600_routine_mail_triggers)
 
 `deploy/fast-deploy.sh`, deploy id `20261215T165855Z-2734075`, log `/root/ops/deploy/runs/20261215T165855Z-8582947/deploy.log`. `main` 887f863 → 8582947 (20 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
