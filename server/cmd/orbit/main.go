@@ -17,9 +17,9 @@ import (
 
 // version is the app version that schema_migrations records. A release build sets it with
 // -ldflags "-X main.version=<version>".
-var version = "0.1.0" // Fork: [workspace.package] version of Cargo.toml, as the Rust fork records it.
+var version = "0.1.0" // Fork: must equal the version of apps/web/package.json (just version-check).
 
-// revision is the git revision of the build (fork: ORBIT_BUILD_REVISION of the Rust build). A release build sets it
+// revision is the git revision of the build (fork: ORBIT_BUILD_REVISION). A release build sets it
 // with -ldflags "-X main.revision=<sha>"; the embedded web build's orbit-build.json must name the same revision.
 var revision = "development"
 
