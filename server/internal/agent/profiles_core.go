@@ -124,6 +124,7 @@ var ToolCatalog = []ToolEntry{
 	{"drive_image_to_shopify", "Connected services", true},
 	{"media_shell", "Media", true},
 	{"work_from_drive", "Media", false},
+	{"work_from_mail", "Media", false},
 	{"view_image", "Media", false},
 	{"work_to_drive", "Media", true},
 	// Runs code in the agent's own gVisor sandbox: a custom agent with the tool ticked, the default agent with its
@@ -254,7 +255,7 @@ func routeNeed(method, rest string) ([]string, bool) {
 	case n == 2 && is(0, "agent-tools") && is(1, "drive") && method == http.MethodPost:
 		return driveRouteTools, true
 	case n == 2 && is(0, "agent-tools") && is(1, "mail") && method == http.MethodPost:
-		return MailTools, true
+		return mailRouteTools, true
 	case n == 2 && is(0, "agent-tools") && is(1, "trash") && method == http.MethodPost:
 		return []string{"move_to_trash"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "message") && method == http.MethodPost:

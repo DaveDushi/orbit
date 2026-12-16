@@ -274,11 +274,11 @@ test("a find_tools script reads only the agent's catalog: no tool call, no Orbit
 
 test("without a media sandbox, find_tools and scripts do not show or reach the media tools", async () => {
 	const found: string[] = [];
-	const ctx = await start([() => call("find_tools", { query: "image shell media work drive" }), keep(found, answer())], { sandbox: false });
+	const ctx = await start([() => call("find_tools", { query: "image shell media work drive mail" }), keep(found, answer())], { sandbox: false });
 	try {
 		await ctx.run("Look at an image.");
 		assert.ok(!ctx.requests[0].offered.has("view_image"));
-		assert.doesNotMatch(found[0], /^(view_image|media_shell|work_from_drive|work_to_drive):/m);
+		assert.doesNotMatch(found[0], /^(view_image|media_shell|work_from_drive|work_from_mail|work_to_drive):/m);
 	} finally {
 		await ctx.stop();
 	}
