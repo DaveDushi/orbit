@@ -576,8 +576,8 @@ type Handover struct {
 }
 
 // HandOver makes the receiver's follow-up. custom is the session's custom agent (nil: the default agent); conversation
-// and root are the sender's running thread. The receiver works in its own place, with its own memory: the Team PA in
-// the team channel when the person is in it, any other agent in its DM with the person. It reads only the note.
+// and root are the sender's running thread. The receiver works with its own memory and reads only the note; it answers
+// where handoverPlace says, never in the Team PA's team channel by default.
 func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom *id.ID, conversation string, root *string,
 	input Handover, now int64) (*FollowupRecord, error) {
 	pool := s.db.Pool()
@@ -675,35 +675,15 @@ func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom 
 	if err != nil {
 		return nil, err
 	}
-	var place id.ID
-	if team != nil && receiver == *team {
-		var channelText sql.NullString
-		if err := pool.QueryRowContext(ctx, "SELECT conversation_id FROM agent_team_pa WHERE workspace_id = $1",
-			workspaceID).Scan(&channelText); err != nil {
-			return nil, err
-		}
-		var channel *id.ID
-		if channelText.Valid {
-			if parsed, err := id.Parse(channelText.String); err == nil {
-				channel = &parsed
-			}
-		} else if channel, err = defaultChannel(ctx, pool, workspaceID); err != nil {
-			return nil, err
-		}
-		if channel != nil {
-			if problem, err := targetProblem(ctx, pool, workspaceID, userID, *channel, nil); err != nil {
-				return nil, err
-			} else if problem == "" {
-				place = *channel
-			}
-		}
+	place, placeRoot, err := s.handoverPlace(ctx, workspaceID, userID, receiver, conversation, root)
+	if err != nil {
+		return nil, err
 	}
-	if place == (id.ID{}) {
-		if place, err = s.agentDM(ctx, workspaceID, userID, receiver); err != nil {
-			return nil, err
-		}
+	base := place
+	if placeRoot != nil {
+		base = *placeRoot
 	}
-	threadKey := agent.AgentThreadKey(receiverCustom, place).String()
+	threadKey := agent.AgentThreadKey(receiverCustom, base).String()
 	followupID := id.New()
 	tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
 	if err != nil {
@@ -729,14 +709,54 @@ func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom 
 	// Due now: the receiver takes it on the runner's next round.
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_followups (id, workspace_id, agent_user_id, user_id, "+
 		"conversation_id, root_message_id, thread_key, title, note, schedule, time_zone, status, next_run_at, created_at, "+
-		"updated_at, handover_depth) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, NULL, $9, 'active', $10, $10, $10, $11)",
-		followupID, workspaceID, receiver, userID, place, threadKey, title, note, zone, now, depth+1); err != nil {
+		"updated_at, handover_depth) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, 'active', $11, $11, $11, $12)",
+		followupID, workspaceID, receiver, userID, place, placeRoot, threadKey, title, note, zone, now, depth+1); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return s.loadFollowup(ctx, workspaceID, userID, followupID)
+}
+
+// handoverPlace is where the receiver of a handover answers the driver: the sender's channel thread when the driver
+// asked there (the receiver joins the channel, as when mentioned), else the driver's DM with the receiver (opened when
+// missing). A handover is the driver's own job and may be private (mail), so never the Team PA's team channel, a
+// channel's main list, or a group DM.
+func (s *Store) handoverPlace(ctx context.Context, workspaceID, userID, receiver id.ID, conversation string,
+	root *string) (id.ID, *id.ID, error) {
+	pool := s.db.Pool()
+	if root != nil {
+		conversationID, errC := id.Parse(conversation)
+		rootID, errR := id.Parse(*root)
+		var kind string
+		if errC == nil && errR == nil {
+			err := pool.QueryRowContext(ctx, "SELECT c.kind FROM chat_conversations c JOIN chat_messages m "+
+				"ON m.conversation_id = c.id AND m.id = $3 WHERE c.id = $1 AND c.workspace_id = $2", conversationID,
+				workspaceID, rootID).Scan(&kind)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return id.ID{}, nil, err
+			}
+		}
+		if kind != "" && kind != "dm" {
+			problem, err := targetProblem(ctx, pool, workspaceID, userID, conversationID, &receiver)
+			if err != nil {
+				return id.ID{}, nil, err
+			}
+			if problem == "" {
+				if _, err := pool.ExecContext(ctx, "INSERT INTO chat_members (conversation_id, user_id, workspace_id, "+
+					"notify, last_read_message_id, read_count, joined_at) SELECT c.id, $2, c.workspace_id, 'mentions', "+
+					"NULL, c.message_count, $3 FROM chat_conversations c WHERE c.id = $1 AND EXISTS (SELECT 1 FROM "+
+					"memberships m WHERE m.workspace_id = c.workspace_id AND m.user_id = $2) "+
+					"ON CONFLICT (conversation_id, user_id) DO NOTHING", conversationID, receiver, now()); err != nil {
+					return id.ID{}, nil, err
+				}
+				return conversationID, &rootID, nil
+			}
+		}
+	}
+	dm, err := s.agentDM(ctx, workspaceID, userID, receiver)
+	return dm, nil, err
 }
 
 // agentNamed is the agent of usable (the agents the person may use) named to: a user id, <@id>, or a name with or

@@ -310,12 +310,14 @@ func TestAPAHandsAJobOverToTheOtherAsItsOwnFollowup(t *testing.T) {
 			t.Fatalf("handover: %v", got)
 		}
 		record := got["result"].(map[string]any)
-		if record["agent_user_id"] != f.nora.String() || record["title"] != "Handover from Orbit Agent: Deploy checklist" &&
-			!strings.HasPrefix(record["title"].(string), "Handover from ") || record["conversation_id"] != f.general ||
+		// From the driver's DM with Donna: Nora answers in the driver's DM with Nora, never the team channel.
+		noraDM := noraDMOf(t, f)
+		if record["agent_user_id"] != f.nora.String() || !strings.HasPrefix(record["title"].(string), "Handover from ") ||
+			record["conversation_id"] != noraDM || record["conversation_id"] == f.general ||
 			!strings.Contains(record["note"].(string), "[task:"+task.String()+"]") {
 			t.Fatalf("record: %v", record)
 		}
-		// It is due now: Nora wakes up with it in the team channel, as the person who handed it over.
+		// It is due now: Nora wakes up with it in that DM, as the person who handed it over.
 		f.setThread("idle")
 		for _, input := range f.pending() {
 			f.ack(input["message_id"].(string))
@@ -325,7 +327,7 @@ func TestAPAHandsAJobOverToTheOtherAsItsOwnFollowup(t *testing.T) {
 		}
 		inputs := f.pending()
 		if len(inputs) != 1 || inputs[0]["agent"].(map[string]any)["user_id"] != f.nora.String() ||
-			inputs[0]["wake"].(map[string]any)["kind"] != "followup" || inputs[0]["conversation_id"] != f.general {
+			inputs[0]["wake"].(map[string]any)["kind"] != "followup" || inputs[0]["conversation_id"] != noraDM {
 			t.Fatalf("receiver input: %v", inputs)
 		}
 		// The handover is not "handled": Nora is not told to stay quiet about its own job.

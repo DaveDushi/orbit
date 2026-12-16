@@ -1040,7 +1040,7 @@ const askTeammate = defineTool({
 });
 
 type MessageAnswer =
-	| { status: "ok"; result: { sent_to: string; target_user_id?: string; relay: boolean; note?: string } }
+	| { status: "ok"; result: { sent_to: string; target_user_id?: string; kind?: "person" | "agent" | "driver"; relay: boolean; note?: string } }
 	| { status: "ok"; result: { kind: "handover"; handed_over_to: string; place: string; note: string } }
 	| { status: "dry_run"; action: string }
 	| ({ status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer)
@@ -1051,7 +1051,7 @@ const sendDirectMessage = defineTool({
 	// It can end the run (waiting for the reply, or an approval question): not from a script.
 	callers: ["model"],
 	description:
-		'Send a direct message from you (your own account) to a person or an agent of this workspace, on the driver\'s behalf, when the driver asks you to ask, message or tell them something (for example "ask Cody …", "tell Ann …", "ask Donna to …"). To a person or an external agent: Orbit opens your DM with them and posts your text; with wait_for_reply (the default) the run ends, and their reply in the thread of your message (the message tells them so) comes back into this thread once and you go on with it. Their other messages in that DM are their own requests to you, never for the driver: do not pass them on. To another Orbit agent (list_members marks them): Orbit hands your text over to it as its own job, for the driver, with its own memory; it answers the driver in its own place, not here, so write the text as a complete job and do not wait. Orbit refuses guests, people outside the workspace, agents the driver may not use, and yourself. It may need the driver\'s approval: then stop, and after their yes call it again with exactly the same arguments.',
+		'Send a direct message from you (your own account) to a person or an agent of this workspace, on the driver\'s behalf, when the driver asks you to ask, message or tell them something (for example "ask Cody …", "tell Ann …", "ask Donna to …"). To a person or an external agent: Orbit opens your DM with them and posts your text; with wait_for_reply (the default) the run ends, and their reply in the thread of your message (the message tells them so) comes back into this thread once and you go on with it. Their other messages in that DM are their own requests to you, never for the driver: do not pass them on. To another Orbit agent (list_members marks them): Orbit hands your text over to it as its own job, for the driver, with its own memory; it answers the driver in its own place, not here, so write the text as a complete job and do not wait. To the driver themselves (from a channel thread or group DM): Orbit posts your text in their private DM with you; use it for what only they may read (their mail, mailboxes, private data), and say here only that you sent it to their DM. Orbit refuses guests, people outside the workspace, agents the driver may not use, and yourself. It may need the driver\'s approval: then stop, and after their yes call it again with exactly the same arguments.',
 	parameters: Type.Object({
 		to: Type.String({ description: "Member or agent name, @name or user id" }),
 		text: Type.String({ minLength: 1, description: "The message, written to them (not to the driver)" }),
@@ -1074,7 +1074,7 @@ const sendDirectMessage = defineTool({
 				{
 					const result = answer.result;
 					// To an Orbit agent: a handover, which answers elsewhere.
-					if ("kind" in result) return text(`Handed over to ${result.handed_over_to}. ${result.note}`);
+					if (result.kind === "handover") return text(`Handed over to ${result.handed_over_to}. ${result.note}`);
 					if (!wait || !result.relay || !result.target_user_id) return text(`Sent to ${result.sent_to}. ${result.note ?? ""}`.trim());
 					await api.commit(async (tx) => {
 						(await tx.doc(ThreadDoc, api.conversationId)).waitingFor = result.target_user_id ?? null;
