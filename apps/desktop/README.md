@@ -163,6 +163,12 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   permission request (kind, page, answer), the page's voice input errors (`__orbitDesktop.log`), every menu action,
   the update steps, the connect page's failures, the first close to the tray and refused `file:` pages. No message text
   and no cookies. The update check runs at the start and every 6 hours (before 0.1.6: at the start only).
+  0.1.26: above 64 KB the log moves to `diagnostics.old.log` (it was deleted before). A panic on any thread writes
+  `PANIC on thread … at <file:line>: <message>` and a backtrace line before the app ends (`diagnostics::log_panics`;
+  a panic in a window or WebView2 callback ends the whole process). The run marker `<local app data>/orbit-desktop/running`
+  is removed by a quit, an update or a restart; when the next start finds it, it logs "last run ended unexpectedly"
+  (a crash in native code, a kill, or Windows shutting down). The web app's error screens log
+  `page: page error: <error> in <components>` (`ErrorBoundary`).
 - **Downloads.** Every download goes to the Downloads folder (the home folder when there is none), with
   " (2)", " (3)" … when the name is taken; a notification says where, and a click on it shows the file
   (Explorer `/select`, Finder `open -R`, the folder on Linux). No save dialog.
@@ -182,6 +188,20 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   WebView2 environment (a reload alone stays in the hung renderer) and reloads the page when the renderer is gone; a
   renderer that ends by itself (out of memory) is reloaded too. At most 3 recoveries in 10 minutes. Each step is in
   the diagnostics log.
+  0.1.26: every other `ProcessFailed` goes to the log with its kind's name, reason, exit code and process description
+  (a huddle's audio service is a utility process). When WebView2's browser process ends, the web view is dead: the
+  app starts again (not in its first minute, so a failure at each start cannot loop).
+- **Huddle mini window** (0.1.26, `src/mini.rs`, `assets/mini.html`). While the Orbit page is in a huddle and the main
+  window is minimized, hidden or not the foreground window (checked every 400 ms during a huddle), a 300 × 150
+  always-on-top window without a taskbar button shows the huddle: title, status, up to 6 people (initials, a green
+  ring while they speak, a muted mark), Mute, Camera, Leave and Back to Orbit (a click on its background too). It
+  shows without taking the focus (`SW_SHOWNOACTIVATE`). The call stays in the main web view: the page sends
+  `__orbitDesktop.huddle(state)` (`{kind:"huddle"}`, clipped in `bridge.rs`), the app renders it in the mini page, and
+  its buttons go back as `__orbitDesktop.huddleCommand(name)` to the handler of `__orbitDesktop.onHuddle`
+  (`apps/web/src/features/huddles/HuddleMini.tsx`). It hides when the main window is in front again and closes when
+  the huddle ends or the page reloads. Its close button hides it until the main window was in front once more. Its
+  place is saved (`huddle_window`) and used again when its title bar is still on a monitor; the first place is the
+  bottom right corner. No avatars: the page has no origin, so the session cookie does not go with image requests.
 - **Window and tray.** Closing the window hides it to the tray (the first time, a notification says that Orbit
   still runs; `close_hint_shown` in the settings); Quit Orbit (tray or account menu) ends the app. macOS: ⌘W
   closes, ⌘M minimizes (Window menu). A left click on

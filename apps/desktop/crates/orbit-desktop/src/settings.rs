@@ -20,6 +20,8 @@ pub struct Settings {
     // that still has them reads as all on (serde skips the unknown keys; the next save drops them).
     /// The browser panel's last view mode (0.1.16): full screen (`true`) or the side panel; absent until chosen.
     pub browser_full: Option<bool>,
+    /// The huddle mini window's last place (outer position, physical pixels; 0.1.26).
+    pub huddle_window: Option<(i32, i32)>,
 }
 
 /// The main window in physical pixels: the outer position and the inner size.
@@ -175,7 +177,7 @@ mod tests {
         assert!(!fresh.start_with_os, "off by default");
         assert_eq!(fresh, Settings::default());
 
-        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, browser_full: Some(true) };
+        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, browser_full: Some(true), huddle_window: Some((-1200, 40)) };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
 

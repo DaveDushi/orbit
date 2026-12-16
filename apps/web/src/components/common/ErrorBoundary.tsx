@@ -1,6 +1,8 @@
-import { Component, type ReactNode } from 'react'
+import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Danger } from 'reicon-react'
 import { Button } from '@/components/ui/button'
+import { desktopLog } from '@/lib/desktopApp'
+import { errorLine } from './errorLine'
 import { EmptyState } from './EmptyState'
 
 interface ErrorBoundaryProps {
@@ -23,6 +25,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, { error: unknow
     return props.resetKey === state.resetKey ? null : { error: null, resetKey: props.resetKey }
   }
 
+  /** The desktop app keeps a line in its diagnostics log: "Orbit crashed" reports then say where. */
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    desktopLog(errorLine(error, info.componentStack))
+  }
+
   render() {
     if (!this.state.error) return this.props.children
     if (this.props.fallback !== undefined) return this.props.fallback
@@ -38,3 +45,4 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, { error: unknow
     )
   }
 }
+

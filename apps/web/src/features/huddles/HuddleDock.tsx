@@ -16,6 +16,7 @@ import { useMembers } from '@/features/workspaces/api'
 import type { User } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useConversationHuddle } from './api'
+import { HuddleMini } from './HuddleMini'
 import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type DeviceKind, huddles, useHuddleCall, useSpeaker } from './call'
 
 /**
@@ -41,6 +42,21 @@ export function HuddleDock() {
         {active ? <HuddleBar active={active} expanded={expanded} onDragStart={onDragStart} /> : null}
       </div>
     </>
+  )
+}
+
+/** In place of the huddle bar when it stopped working (an error boundary in the app shell): leave, or reload the page. */
+export function HuddleDockError() {
+  return (
+    <div role="alert" className="fixed right-4 bottom-24 z-40 flex items-center gap-2 rounded-lg border bg-popover py-2 pr-2 pl-4 text-[0.8125rem] text-popover-foreground shadow-lg">
+      The huddle bar stopped working.
+      <Button size="sm" variant="ghost" onClick={() => void huddles.leave()}>
+        Leave
+      </Button>
+      <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+        Reload
+      </Button>
+    </div>
   )
 }
 
@@ -323,6 +339,7 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
             {pictures && !expanded ? <span data-slot="huddle-pictures" className="absolute -top-1 -right-1 size-2 rounded-full bg-primary" /> : null}
           </span>
         </ControlButton>
+        <HuddleMini active={active} title={title} status={statusText(active, participants.length)} people={people} />
         <span className="ml-auto">
           <ControlButton label="Leave the huddle" danger onClick={() => void huddles.leave()}>
             <PhoneHangup size={20} />
