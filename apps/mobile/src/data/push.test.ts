@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { appPathOf, isOpenOnScreen, notificationUrl, shouldRegister, thisDeviceState, workspaceOf } from './push'
+import { appPathOf, isOpenOnScreen, notificationUrl, notificationUserId, pushTarget, shouldRegister, thisDeviceState, workspaceOf } from './push'
 
 describe('appPathOf', () => {
   test('a chat notification opens its conversation, or the thread of a reply', () => {
@@ -72,5 +72,26 @@ describe('workspaceOf and isOpenOnScreen', () => {
     expect(isOpenOnScreen('/chat/1', '/chat/3')).toBe(false)
     expect(isOpenOnScreen('/activity', '/activity')).toBe(false)
     expect(isOpenOnScreen('/chat/1', null)).toBe(false)
+  })
+})
+
+describe('accounts', () => {
+  test('reads the user a notification is for from body, then from the payload', () => {
+    expect(notificationUserId({ url: '/chat/1', user_id: 'u1' }, null)).toBe('u1')
+    expect(notificationUserId({}, { type: 'push', payload: { url: '/chat/1', user_id: 'u2' } })).toBe('u2')
+    expect(notificationUserId({ url: '/activity' }, { type: 'push', payload: {} })).toBeNull()
+    expect(notificationUserId({ user_id: 7 }, null)).toBeNull()
+  })
+
+  test('opens here, switches to the account it is for, or drops a push for no account on this phone', () => {
+    const accounts = [{ userId: 'a' }, { userId: 'b' }]
+    expect(pushTarget('a', 'a', accounts, false)).toEqual({ kind: 'here' })
+    // a server that sends no user: the open account, as before accounts
+    expect(pushTarget(null, 'a', accounts, false)).toEqual({ kind: 'here' })
+    expect(pushTarget('b', 'a', accounts, false)).toEqual({ kind: 'switch', index: 1 })
+    // signed out of that account on this phone: never shown in another
+    expect(pushTarget('c', 'a', accounts, false)).toEqual({ kind: 'drop' })
+    // the switch ended in another account (its session ended): dropped, not opened there
+    expect(pushTarget('b', 'a', accounts, true)).toEqual({ kind: 'drop' })
   })
 })

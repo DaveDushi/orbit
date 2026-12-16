@@ -17,6 +17,7 @@ import type { MessageRecord } from '../../data/orbit'
 import { useAuthOptions } from '../../hooks/account'
 import { confirmAction, showError } from '../../hooks/chat'
 
+import { onAccountChange } from '../../data/account-reset'
 import { canScheduleFrom } from '../../data/scheduled'
 import { useScheduleMessage } from '../../hooks/scheduled'
 import { useIsGuest, useOrbit } from '../../orbit-context'
@@ -51,6 +52,7 @@ const DEFAULT_MESSAGE_MAX_LENGTH = 20_000
 const CONFIRM_FROM_MEMBERS = 6
 /** Unsent text per workspace, conversation and thread, while the app runs. */
 const drafts = new Map<string, string>()
+onAccountChange(() => drafts.clear())
 
 /** A message the server has not confirmed yet. */
 export interface PendingMessage {

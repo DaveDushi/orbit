@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 
-import { saveWorkspaceId } from '../session'
-import { useSignedIn } from '../session-context'
+import { useSession, useSignedIn } from '../session-context'
 import { Button, EmptyState, Screen } from '../ui'
 import { DeleteAccountDialog } from './settings/DeleteAccountDialog'
 import { CreateWorkspaceDialog, JoinWorkspaceDialog } from './WorkspaceDialogs'
@@ -14,6 +13,7 @@ import { CreateWorkspaceDialog, JoinWorkspaceDialog } from './WorkspaceDialogs'
  */
 export function NoWorkspace() {
   const { user, signOut } = useSignedIn()
+  const { setWorkspace } = useSession()
   const [dialog, setDialog] = useState<'create' | 'join' | 'delete' | null>(null)
   const close = () => setDialog(null)
   return (
@@ -31,8 +31,8 @@ export function NoWorkspace() {
           </View>
         }
       />
-      <CreateWorkspaceDialog visible={dialog === 'create'} onClose={close} onCreated={(created) => void saveWorkspaceId(created.id)} />
-      <JoinWorkspaceDialog visible={dialog === 'join'} onClose={close} onJoined={(id) => void saveWorkspaceId(id)} />
+      <CreateWorkspaceDialog visible={dialog === 'create'} onClose={close} onCreated={(created) => setWorkspace(created.id)} />
+      <JoinWorkspaceDialog visible={dialog === 'join'} onClose={close} onJoined={(id) => setWorkspace(id)} />
       {dialog === 'delete' ? <DeleteAccountDialog onClose={close} /> : null}
     </Screen>
   )

@@ -5,6 +5,8 @@
  */
 import { useSyncExternalStore } from 'react'
 
+import { onAccountChange } from './account-reset'
+
 export type ShownPresence = 'online' | 'idle' | 'dnd' | 'offline'
 
 export interface PresenceEntry {
@@ -82,6 +84,8 @@ export function setPresenceMap(next: PresenceMap) {
 export const resetPresence = () => {
   if (presence.size > 0) setPresenceMap(new Map())
 }
+
+onAccountChange(resetPresence)
 
 export const currentPresence = () => presence
 

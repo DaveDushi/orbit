@@ -22,7 +22,7 @@ test('only the workspace content is kept on disk: no settings with secrets, no i
 
 test('the cache comes back for the same person, never for another, and sign-out deletes it for good', async () => {
   const storage = memory()
-  const store = createQueryStore(storage, 5)
+  const store = createQueryStore(storage, 'orbit-query-cache-a', 5)
   const before = new QueryClient()
   const buster = cacheBuster('https://orbit.example.com', 'u1')
   await store.restore(before, buster)

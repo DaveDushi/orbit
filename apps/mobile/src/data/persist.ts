@@ -47,15 +47,15 @@ export const cacheBuster = (server: string, userId: string) => `v1|${server}|${u
 export const isWorkspaceQuery = (queryKey: readonly unknown[], workspaceId: string) => queryKey.includes(workspaceId)
 
 /**
- * The cache on disk of the signed-in session. `restore` loads it (a cache of another server or person is deleted, not
+ * The cache on disk of one account, under `key`. `restore` loads it (a cache of another server or person is deleted, not
  * shown), `keep` saves every change from then on (at most every 2 seconds), and `forget` deletes it: no save that was
  * still waiting writes it again, until the next `restore`.
  */
-export function createQueryStore(storage: AsyncStorage<string>, throttleTime = 2000) {
+export function createQueryStore(storage: AsyncStorage<string>, key: string, throttleTime = 2000) {
   let writable = false
   let writing: Promise<unknown> = Promise.resolve()
   const persister = createAsyncStoragePersister({
-    key: 'orbit-query-cache',
+    key,
     throttleTime,
     storage: {
       getItem: (key) => storage.getItem(key),
