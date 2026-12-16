@@ -110,7 +110,8 @@ var deniedOperations = map[string]string{
 	"join_chat_huddle": denyHuddle, "publish_chat_huddle_tracks": denyHuddle, "unpublish_chat_huddle_tracks": denyHuddle,
 	"subscribe_chat_huddle_tracks": denyHuddle, "renegotiate_chat_huddle": denyHuddle,
 	"unsubscribe_chat_huddle_tracks": denyHuddle, "set_chat_huddle_state": denyHuddle, "heartbeat_chat_huddle": denyHuddle,
-	"leave_chat_huddle": denyHuddle,
+	"leave_chat_huddle": denyHuddle, "join_chat_huddle_by_id": denyHuddle, "invite_to_chat_huddle": denyHuddle,
+	"decline_chat_huddle": denyHuddle,
 }
 
 // deniedSegments are first path segments (after the workspace) that no agent reaches.

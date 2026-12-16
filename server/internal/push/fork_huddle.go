@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
 
@@ -78,5 +79,49 @@ func (s *Service) HuddleStartedNow(ctx context.Context, workspaceID, conversatio
 		})
 	}
 	wg.Wait()
+	return nil
+}
+
+// HuddleRing rings the people who were asked into a huddle: "X is calling" on every device, as a direct message, so
+// each person's notification switch and "do not disturb" hold. A tap opens Orbit, where the incoming-huddle card
+// has Join and Decline.
+func (s *Service) HuddleRing(workspaceID, conversationID, fromID id.ID, userIDs []id.ID) {
+	go func() {
+		if err := s.HuddleRingNow(context.Background(), workspaceID, conversationID, fromID, userIDs); err != nil {
+			slog.Warn("huddle ring push", "error", err.Error())
+		}
+	}()
+}
+
+// HuddleRingNow is HuddleRing, done when it returns.
+func (s *Service) HuddleRingNow(ctx context.Context, workspaceID, conversationID, fromID id.ID, userIDs []id.ID) error {
+	var caller string
+	var avatarUpdatedAt *int64
+	err := s.database.Pool().QueryRowContext(ctx, "SELECT users.display_name, user_avatars.updated_at FROM users "+
+		"LEFT JOIN user_avatars ON user_avatars.user_id = users.id WHERE users.id = $1", fromID).Scan(&caller, &avatarUpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, userID := range userIDs {
+		// A person from outside the conversation cannot open it: Chat opens, with the card.
+		var member db.Flag
+		if err := s.database.Pool().QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM chat_members "+
+			"WHERE conversation_id = $1 AND user_id = $2)", conversationID, userID).Scan(&member); err != nil {
+			return err
+		}
+		url := "/chat?workspace=" + workspaceID.String()
+		if member {
+			url = "/chat/" + conversationID.String() + "?workspace=" + workspaceID.String() + "&huddle=join"
+		}
+		notice := Notice{Title: caller + " is calling", Body: "Huddle: open Orbit to join.", URL: url,
+			Tag: "huddle:" + conversationID.String(), Sound: DirectMessages.sound(), Icon: avatarURL(fromID, avatarUpdatedAt),
+			Ring: true}
+		if err := s.Notify(ctx, userID, DirectMessages, notice); err != nil {
+			slog.Warn("huddle ring push", "error", err.Error())
+		}
+	}
 	return nil
 }

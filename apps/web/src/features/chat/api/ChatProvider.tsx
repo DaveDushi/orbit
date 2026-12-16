@@ -48,8 +48,8 @@ function clientFor(workspaceId: string, currentUserId: string, queryClient: Quer
       onNotify: (notice) => void handleNotice(notice).catch(() => {}),
       // Mail shares the live socket: its topic keeps the mail lists, threads and counts current.
       onMailEvent: (event) => liveHandlers.onMailEvent?.(queryClient, workspaceId, event),
-      // Huddles: the list of live huddles, the call this tab is in, and the invitation to a DM's new huddle.
-      onHuddleEvent: (event) => huddleChanged(queryClient, workspaceId, currentUserId, event),
+      // Huddles: the list of live huddles and of the person's rings, and the call this tab is in.
+      onHuddleEvent: (event) => huddleChanged(queryClient, workspaceId, event),
     })
     clients.set(key, client)
   }

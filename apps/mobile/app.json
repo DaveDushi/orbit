@@ -16,6 +16,9 @@
         "UIBackgroundModes": [
           "audio"
         ]
+      },
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
       }
     },
     "android": {
@@ -44,7 +47,10 @@
       [
         "expo-notifications",
         {
-          "mode": "production"
+          "mode": "production",
+          "sounds": [
+            "./assets/sounds/huddle-ring.wav"
+          ]
         }
       ],
       [

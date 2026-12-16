@@ -99,6 +99,32 @@ export function useHuddleCall(): HuddleSnapshot {
   )
 }
 
+/** Somebody the person asked into their huddle declined: a short line in the bar, gone after 6 seconds. */
+let declined: string | null = null
+const declinedListeners = new Set<() => void>()
+let declinedTimer: ReturnType<typeof setTimeout> | undefined
+
+export function noteDeclined(huddleId: string, name: string) {
+  if (store?.running()?.state.huddle?.id !== huddleId) return
+  declined = `${name} declined the huddle`
+  for (const listener of declinedListeners) listener()
+  clearTimeout(declinedTimer)
+  declinedTimer = setTimeout(() => {
+    declined = null
+    for (const listener of declinedListeners) listener()
+  }, 6000)
+}
+
+export function useDeclinedNote(): string | null {
+  return useSyncExternalStore(
+    (listener) => {
+      declinedListeners.add(listener)
+      return () => declinedListeners.delete(listener)
+    },
+    () => declined,
+  )
+}
+
 /** The store, when one exists: for events of the live socket, which must not make one. */
 export const currentHuddles = (): HuddleStore | null => store
 
@@ -107,5 +133,6 @@ onAccountChange(() => {
   void store?.leave()
   store = null
   client = null
+  declined = null
   for (const listener of storeListeners) listener()
 })

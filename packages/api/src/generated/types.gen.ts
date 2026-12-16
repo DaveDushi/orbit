@@ -12870,6 +12870,10 @@ export type HuddleList = {
      */
     enabled: boolean;
     items: Array<Huddle>;
+    /**
+     * The caller's open invitations: the ones that ring now, and for a person from outside the conversation also the ones that do not.
+     */
+    rings: Array<HuddleRing>;
 };
 
 /**
@@ -13048,6 +13052,35 @@ export type HuddleSettingsBody = {
      * 1 to 100000; absent is 900.
      */
     egress_cap_gb?: number | null;
+};
+
+export type HuddleInviteBody = {
+    /**
+     * The caller's own participant of this huddle, from the join.
+     */
+    participant_id: string;
+    /**
+     * 1 to 15 active workspace members; no agents.
+     */
+    user_ids: Array<string>;
+};
+
+/**
+ * An invitation to a live huddle, as its person sees it.
+ */
+export type HuddleRing = {
+    huddle_id: string;
+    conversation_id: string;
+    from_user_id: string;
+    /**
+     * Ring now, until ring_until. False: asked without a ring (do not disturb), or the ring is over.
+     */
+    ringing: boolean;
+    ring_until: string;
+    /**
+     * The person is in the huddle's channel or DM. False: they may join this huddle only.
+     */
+    member: boolean;
 };
 
 export type CreateDiscordEventData = {
@@ -61087,3 +61120,156 @@ export type SaveHuddleSettingsResponses = {
 };
 
 export type SaveHuddleSettingsResponse = SaveHuddleSettingsResponses[keyof SaveHuddleSettingsResponses];
+
+export type JoinChatHuddleByIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/join';
+};
+
+export type JoinChatHuddleByIdErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, huddles_off, huddle_full, huddle_quota_reached
+     */
+    409: TaskProblem;
+    /**
+     * huddle_unavailable
+     */
+    502: TaskProblem;
+};
+
+export type JoinChatHuddleByIdError = JoinChatHuddleByIdErrors[keyof JoinChatHuddleByIdErrors];
+
+export type JoinChatHuddleByIdResponses = {
+    200: HuddleJoined;
+};
+
+export type JoinChatHuddleByIdResponse = JoinChatHuddleByIdResponses[keyof JoinChatHuddleByIdResponses];
+
+export type InviteToChatHuddleData = {
+    body: HuddleInviteBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/invite';
+};
+
+export type InviteToChatHuddleErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, huddles_off
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type InviteToChatHuddleError = InviteToChatHuddleErrors[keyof InviteToChatHuddleErrors];
+
+export type InviteToChatHuddleResponses = {
+    204: void;
+};
+
+export type InviteToChatHuddleResponse = InviteToChatHuddleResponses[keyof InviteToChatHuddleResponses];
+
+export type DeclineChatHuddleData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/decline';
+};
+
+export type DeclineChatHuddleErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+};
+
+export type DeclineChatHuddleError = DeclineChatHuddleErrors[keyof DeclineChatHuddleErrors];
+
+export type DeclineChatHuddleResponses = {
+    204: void;
+};
+
+export type DeclineChatHuddleResponse = DeclineChatHuddleResponses[keyof DeclineChatHuddleResponses];

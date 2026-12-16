@@ -1,7 +1,10 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/api/client'
 import {
+  declineChatHuddle,
   heartbeatChatHuddle,
+  inviteToChatHuddle,
+  joinChatHuddleById,
   huddleSettings,
   joinChatHuddle,
   leaveChatHuddle,
@@ -55,7 +58,12 @@ export function resyncHuddles(queryClient: QueryClient, workspaceId: string) {
 export function huddleApi(workspaceId: string): HuddleApi {
   const at = (huddleId: string) => ({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true as const })
   return {
-    join: async (conversationId) => required((await joinChatHuddle({ client: apiClient, path: { workspace_id: workspaceId, conversation_id: conversationId }, throwOnError: true })).data),
+    join: async (conversationId, huddleId) =>
+      required(
+        huddleId
+          ? (await joinChatHuddleById(at(huddleId))).data
+          : (await joinChatHuddle({ client: apiClient, path: { workspace_id: workspaceId, conversation_id: conversationId }, throwOnError: true })).data,
+      ),
     publish: async (huddleId, body) => required((await publishChatHuddleTracks({ ...at(huddleId), body })).data),
     unpublish: async (huddleId, body) => void (await unpublishChatHuddleTracks({ ...at(huddleId), body })),
     subscribe: async (huddleId, body) => required((await subscribeChatHuddleTracks({ ...at(huddleId), body })).data),
@@ -99,4 +107,14 @@ export function useRemoveHuddleSettings() {
       void queryClient.invalidateQueries({ queryKey: ['chat-huddles'] })
     },
   })
+}
+
+/** Declines the invitation to a huddle: the ring ends on every device of the person. */
+export async function declineHuddle(workspaceId: string, huddleId: string): Promise<void> {
+  await declineChatHuddle({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true })
+}
+
+/** Add people: asks workspace members into the huddle the person is in. Each gets a ring. */
+export async function inviteToHuddle(workspaceId: string, huddleId: string, participantId: string, userIds: string[]): Promise<void> {
+  await inviteToChatHuddle({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId, user_ids: userIds }, throwOnError: true })
 }
