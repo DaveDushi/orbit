@@ -454,7 +454,7 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 	const handover = defineTool({
 		name: "handover",
 		description:
-			"Hand a job over to another Orbit agent of this workspace: it takes it as its own follow-up at once, for the driver, with its own memory, in its own place (the driver's DM with it; the Team PA in the team channel). to names the agent (list_members marks the agents); without to, the other PA (the personal PA ↔ the Team PA, see Roles). Use it when the driver asks you to get another agent to do something, or the job belongs to the other's role; then tell the driver in one line who takes it. A job already handed over twice cannot be handed on. No approval.",
+			"Hand a job over to another Orbit agent of this workspace: it takes it as its own follow-up at once, for the driver, with its own memory, and answers the driver in this thread when this is a channel thread, else in the driver's DM with it (never the team channel). to names the agent (list_members marks the agents); without to, the other PA (the personal PA ↔ the Team PA, see Roles). Use it when the driver asks you to get another agent to do something, or the job belongs to the other's role; then tell the driver in one line who takes it. A job already handed over twice cannot be handed on. No approval.",
 		parameters: Type.Object({
 			to: Type.Optional(Type.String({ description: "The agent: name, @name or user id. Default: the other PA" })),
 			title: Type.String({ minLength: 1, maxLength: 80, description: "Short, e.g. Deploy checklist" }),

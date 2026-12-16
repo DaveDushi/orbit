@@ -8,8 +8,9 @@ package agent
 // closes; after relayLifetimeMs it closes with a note. Any other message of the target in the DM is the target's own
 // message to the agent, never sent to the driver (an external agent target may also answer at top level).
 //
-// Rules: the target is a member of the workspace, never a guest, a suspended or deleted account, or the agent
-// itself; the target has not blocked the driver. An agent target must be one the driver may use (its card's "Who can
+// To the driver themselves (messageDriver): the text goes into the driver's own DM with the agent, so a run in a
+// channel thread can tell them something private there. Rules for anyone else: the target is a member of the
+// workspace, never a guest, a suspended or deleted account, or the agent itself; the target has not blocked the driver. An agent target must be one the driver may use (its card's "Who can
 // use this agent"), and an external one that takes DMs. The driver approves each message (ask_all), or an "Always
 // allow" rule or risky_only lets it run; every sent message is audited.
 //
@@ -159,7 +160,8 @@ func resolveTarget(ctx context.Context, q db.Querier, workspaceID, driver, sende
 	target := &match.target
 	switch {
 	case target.userID == driver:
-		return nil, &errTarget{"That is the driver: answer them here."}
+		// The driver: messageDriver posts in their DM with the agent.
+		return target, nil
 	case target.userID == sender:
 		return nil, &errTarget{"That is you: do it yourself."}
 	case match.role == "guest":
@@ -290,6 +292,9 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
+	if target.userID == driver.UserID {
+		return s.messageDriver(c, driver, sender, text, body, originConversation)
+	}
 	if target.agent != "" && target.agent != "external" {
 		return s.handOverMessage(c, driver, target, text, body)
 	}
@@ -399,6 +404,75 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 	return c.OK(map[string]any{"status": "ok", "result": map[string]any{"sent_to": target.name,
 		"target_user_id": target.userID, "kind": what, "conversation_id": dm, "message_id": message.ID,
 		"relay": true}})
+}
+
+// messageDriver posts text as the agent in the driver's own DM with it (opened when missing), from a run elsewhere (a
+// channel thread, a group DM): what only the driver may read (their mail, their private data) goes there, never into a
+// shared thread. No approval: it is the driver's own private DM. The driver's answer there is a new message to the
+// agent in that DM, so nothing comes back into this thread.
+func (s *Service) messageDriver(c *httpx.Ctx, driver *Driver, sender id.ID, text string, body directMessageBody,
+	origin id.ID) error {
+	ctx := c.Context()
+	dm, err := s.chat.OpenDm(ctx, driver.WorkspaceID, driver.UserID, []id.ID{sender})
+	if err != nil {
+		if chat.IsUnavailable(err) {
+			return unavailable(err)
+		}
+		slog.Warn("agent message to its driver refused", "step", "open", "error", err.Error())
+		return refusedJSON(c, "Orbit could not open the driver's DM with you. Nothing was sent.")
+	}
+	if dm == origin {
+		return refusedJSON(c, "That is the driver, and this is your DM with them: answer them here. Nothing was sent.")
+	}
+	if scope := agentctx.Of(ctx); scope != nil && scope.DryRun {
+		return c.OK(map[string]any{"status": "dry_run", "action": "Send the driver a private message in their DM " +
+			"with you: " + text})
+	}
+	nonce := "dm-driver:" + Hash(body.ConversationID+"\n"+text)
+	if body.CallID != "" {
+		nonce = "dm-driver:" + body.CallID
+	}
+	message, err := s.chat.Send(ctx, driver.WorkspaceID, sender, chat.SendInput{ConversationID: dm, Body: text,
+		Nonce: truncate(nonce, 64)}, true)
+	if err != nil {
+		if chat.IsUnavailable(err) {
+			return unavailable(err)
+		}
+		slog.Warn("agent message to its driver refused", "step", "send", "error", err.Error())
+		return refusedJSON(c, "Orbit refused the message in the driver's DM with you. Nothing was sent.")
+	}
+	now := timestamp.Now()
+	request := c.RequestID()
+	if request == "" {
+		request = "agent-message"
+	}
+	err = func() error {
+		tx, err := s.db.WorkspaceTransaction(ctx, driver.WorkspaceID.String())
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := audit.Record(ctx, tx, driver.WorkspaceID, audit.Entry{ActorID: &driver.UserID,
+			Action: "agent_message.sent", Outcome: audit.Success, ResourceType: "chat_conversation", ResourceID: &dm,
+			RequestID: request, Metadata: map[string]any{"tool": MessageTool, "requested_by": driver.UserID.String(),
+				"sender_user_id": sender.String(), "target_user_id": driver.UserID.String(), "target_kind": "driver",
+				"message_id": message.ID.String(), "conversation_id": body.ConversationID,
+				"root_message_id": body.RootMessageID}, Now: now}); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}()
+	if err != nil {
+		slog.Warn("agent message to its driver audit", "error", err.Error())
+	}
+	driverName, err := displayName(ctx, s.db.Pool(), driver.UserID)
+	if err != nil {
+		driverName = "the driver"
+	}
+	return c.OK(map[string]any{"status": "ok", "result": map[string]any{"sent_to": driverName, "kind": "driver",
+		"conversation_id": dm, "message_id": message.ID, "relay": false,
+		"note": "Sent to their private DM with you; they answer you there. Here, say only that you sent it to " +
+			"their DM, never its private content."}})
 }
 
 // handOverMessage hands a message to an Orbit agent over as its own job (HandOverFunc).

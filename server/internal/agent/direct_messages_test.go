@@ -142,7 +142,6 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 		refused(token, root, "Bea", "does not take messages")
 		refused(token, root, "Olga", "No member")
 		refused(token, root, "nobody", "No member")
-		refused(token, root, "@David", "driver")
 		refused(token, root, guest.String(), "guest")
 		refused(token, root, "Quiet", "does not take direct messages")
 		refused(token, root, "Ivy", "handovers are off")
@@ -358,6 +357,14 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 		normal(later)
 		if inOrigin("10k") != 0 || inOrigin("May.") != 0 {
 			t.Fatalf("an answered or expired relay took a reply")
+		}
+		// David himself: from the channel thread, the text goes into his private DM with the agent, unasked.
+		toDriver := send(token, root, "@David", "Your mailbox: 2 unread.", true)
+		toDriverResult, _ := toDriver["result"].(map[string]any)
+		if toDriver["status"] != "ok" || toDriverResult["kind"] != "driver" || inOrigin("2 unread") != 0 ||
+			count("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = $1 AND body = 'Your mailbox: 2 unread.'",
+				toDriverResult["conversation_id"]) != 1 {
+			t.Fatalf("to the driver: %v", toDriver)
 		}
 	})
 }

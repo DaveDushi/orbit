@@ -179,3 +179,124 @@ func noraDMOf(t *testing.T, f *teamFixture) string {
 	}
 	return body["result"].(map[string]any)["id"].(string)
 }
+
+// channelRun starts the default agent's run for the owner in a new thread of #general and returns (root, session
+// token).
+func channelRun(t *testing.T, f *teamFixture) (string, string) {
+	t.Helper()
+	status, body := call(t, f.server, "POST", f.ws+"/chat/conversations/"+f.general+"/messages", f.ownerToken,
+		map[string]any{"body": "Can someone look at the supplier mailboxes?", "nonce": id.New().String()})
+	if status != 200 && status != 201 {
+		t.Fatalf("channel message: %d %v", status, body)
+	}
+	root := body["result"].(map[string]any)["id"].(string)
+	if code, _ := call(t, f.server, "PUT", "/api/internal/agent/threads/"+root, approvalSecret, map[string]any{
+		"workspace_id": f.workspace, "conversation_id": f.general, "root_message_id": root, "status": "running",
+		"driver_user_id": f.owner, "waiting_for_user_id": nil}); code != 204 {
+		t.Fatalf("channel thread: %d", code)
+	}
+	status, session := call(t, f.server, "POST", "/api/internal/agent/sessions", approvalSecret, map[string]any{
+		"user_id": f.owner, "workspace_id": f.workspace, "thread_key": root})
+	if status != 200 {
+		t.Fatalf("channel session: %d %v", status, session)
+	}
+	return root, session["token"].(string)
+}
+
+// A handover answers the driver where they asked: from a channel thread in that thread, from a DM in the driver's DM
+// with the receiver; never in the Team PA's team channel (2026-12-16: Nora answered a DM's mailbox job in #general).
+func TestAHandoverAnswersTheDriverWhereTheyAskedNeverTheTeamChannel(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_handover_place_", func(t *testing.T, database *db.Database) {
+		f := newTeamFixture(t, database)
+		ctx := context.Background()
+		f.setTeamPA(1)
+		place := func(followup string) (string, *string, string) {
+			t.Helper()
+			var conversation, key string
+			var root *string
+			if err := database.Pool().QueryRowContext(ctx, "SELECT conversation_id, root_message_id, thread_key "+
+				"FROM agent_followups WHERE id = $1", followup).Scan(&conversation, &root, &key); err != nil {
+				t.Fatal(err)
+			}
+			return conversation, root, key
+		}
+		// From the driver's DM with Donna, also by send_direct_message: the driver's DM with Nora.
+		status, got := call(t, f.server, "POST", f.ws+"/agent-tools/message", f.agentToken, map[string]any{
+			"tool": "send_direct_message", "to": "Nora", "text": "Create product.team@mail.wellrox.com.",
+			"call_id": id.New().String(), "conversation_id": f.thread, "root_message_id": nil})
+		if status != 200 || got["status"] != "ok" {
+			t.Fatalf("dm handover: %d %v", status, got)
+		}
+		noraDM := noraDMOf(t, f)
+		conversation, root, key := place(got["result"].(map[string]any)["followup_id"].(string))
+		if conversation != noraDM || root != nil || key != agent.AgentThreadKey(&f.nora, id.MustParse(noraDM)).String() {
+			t.Fatalf("from a DM: %s %v %s", conversation, root, key)
+		}
+
+		// From a thread of a channel the driver is in: that thread, Nora joins the channel.
+		threadRoot, token := channelRun(t, f)
+		status, got = call(t, f.server, "POST", f.ws+"/agent-tools/scheduled", token, map[string]any{
+			"tool": "handover", "arguments": map[string]any{"to": "Nora", "title": "Mailboxes", "note": "Check them."},
+			"conversation_id": f.general, "root_message_id": threadRoot})
+		if status != 200 || got["status"] != "ok" {
+			t.Fatalf("thread handover: %d %v", status, got)
+		}
+		conversation, root, key = place(got["result"].(map[string]any)["id"].(string))
+		if conversation != f.general || root == nil || *root != threadRoot ||
+			key != agent.AgentThreadKey(&f.nora, id.MustParse(threadRoot)).String() {
+			t.Fatalf("from a thread: %s %v %s", conversation, root, key)
+		}
+		if n := f.count("SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1 AND user_id = $2", f.general, f.nora); n != 1 {
+			t.Fatalf("nora joined: %d", n)
+		}
+		// No follow-up of any handover sits at the team channel's top level.
+		if n := f.count("SELECT COUNT(*) FROM agent_followups WHERE handover_depth > 0 AND conversation_id = $1 "+
+			"AND root_message_id IS NULL", f.general); n != 0 {
+			t.Fatalf("team channel follow-ups: %d", n)
+		}
+	})
+}
+
+// From a run in a channel thread, the agent can message its own driver: the text goes into their private DM with the
+// agent, never into the thread ("Orbit won't let me message you from this thread", 2026-12-16).
+func TestTheAgentMessagesItsDriverPrivatelyFromAChannelRun(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_message_driver_", func(t *testing.T, database *db.Database) {
+		f := newTeamFixture(t, database)
+		ctx := context.Background()
+		message := func(token, conversation string, root *string, text string) map[string]any {
+			t.Helper()
+			status, body := call(t, f.server, "POST", f.ws+"/agent-tools/message", token, map[string]any{
+				"tool": "send_direct_message", "to": f.owner.String(), "text": text, "call_id": id.New().String(),
+				"conversation_id": conversation, "root_message_id": root})
+			if status != 200 {
+				t.Fatalf("message: %d %v", status, body)
+			}
+			return body
+		}
+		threadRoot, token := channelRun(t, f)
+		got := message(token, f.general, &threadRoot, "Supplier mailbox: 3 unread mails from Acme.")
+		result, _ := got["result"].(map[string]any)
+		if got["status"] != "ok" || result["conversation_id"] != f.thread || result["kind"] != "driver" {
+			t.Fatalf("to the driver: %v", got)
+		}
+		var author, conversation string
+		if err := database.Pool().QueryRowContext(ctx, "SELECT author_id, conversation_id FROM chat_messages WHERE id = $1",
+			result["message_id"]).Scan(&author, &conversation); err != nil {
+			t.Fatal(err)
+		}
+		if author != f.bot || conversation != f.thread {
+			t.Fatalf("posted: %s in %s", author, conversation)
+		}
+		if n := f.count("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = $1 AND body LIKE '%Acme%'", f.general); n != 0 {
+			t.Fatalf("private text in the channel: %d", n)
+		}
+		if n := f.count("SELECT COUNT(*) FROM agent_drive_approvals"); n != 0 {
+			t.Fatalf("asked for approval: %d", n)
+		}
+		// In the driver's DM with the agent itself: answer there.
+		got = message(f.agentToken, f.thread, nil, "hi")
+		if got["status"] != "refused" || !strings.Contains(got["detail"].(string), "answer them here") {
+			t.Fatalf("in the DM: %v", got)
+		}
+	})
+}

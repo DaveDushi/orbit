@@ -219,7 +219,8 @@ text, as the agent. An external agent gets it as a normal DM event (`wait_for_me
 
 | Rule | Detail |
 | --- | --- |
-| Targets | A member of the workspace, by user id or display name. Never a guest, a suspended or deleted account, someone who blocked the driver or the agent, the driver or the agent itself. |
+| Targets | A member of the workspace, by user id or display name. Never a guest, a suspended or deleted account, someone who blocked the driver or the agent, or the agent itself. |
+| The driver | From a run outside the driver's DM with the agent (a channel thread, a group DM), the text goes into that DM, opened when missing (`messageDriver`): for what only the driver may read. No approval, no relay; audited with `target_kind = driver`. In that DM itself: "answer them here". |
 | Agents | Only agents the **driver** may use ("Who can use this agent"; others answer like an unknown member), and external ones whose card takes DMs. A message to an agent that runs in Orbit (the default agent, the Team PA, a custom agent) is a **handover** (see "Agents ask each other"), not a DM. |
 | Approval | Not risky. `ask_all`: the driver's yes in the thread, then the same call again. `risky_only` or "Always allow" runs it unasked. Two rules: `orbit:send_direct_message:person` ("Message people for you") and `…:agent` ("Message agents for you"). |
 | Audit | `agent_message.sent` per message: the driver, the target, the DM, the thread, the approval. |
@@ -654,8 +655,8 @@ A workspace can have two PAs that do not step on each other (`server/internal/sc
   those items out and list them under "Handled lately by another agent"; a follow-up's pack lists them too. Items in
   every pack carry their tag.
 - **Handover.** `handover` (optional `to`, title, note, optional item; `/agent-tools/scheduled`, no approval): the
-  receiver gets a follow-up of its own, due at once, for the same person: the Team PA in the team channel (when the
-  person is in it, else its DM with them), any other agent in its DM with the person. Without `to`, the other PA (the
+  receiver gets a follow-up of its own, due at once, for the same person, where "Agents ask each other" says (never the
+  team channel by default). Without `to`, the other PA (the
   personal PA ↔ the Team PA). Custom agents with `set_followup` got the tool in the migration.
 - Migration `20261208115224_agent_team_pa` (rollback `scripts/rollback/20261208115224_agent_team_pa.sqlite.sql`): `agent_team_pa`,
   `agent_nudges`, `agent_wake_runs.team`.
@@ -707,8 +708,11 @@ onboard you" in a DM with Nora makes Nora hand the job to Donna.
 
 - **How.** `send_direct_message` to an Orbit agent, or `handover` with `to`, makes a handover (`HandOver` in
   `server/internal/scheduled/team_pa.go`; the agent package calls it through `Service.SetHandOver`): the receiver
-  runs the text as its own follow-up at once, for the same driver (their permissions), and answers the driver in its
-  own place. It does not answer in the sender's thread; the sender tells the driver in one line who takes it.
+  runs the text as its own follow-up at once, for the same driver (their permissions). It answers in the sender's
+  thread when that is a channel thread the driver is in (it joins the channel, as when mentioned), else in the
+  driver's DM with the receiver (opened when missing). Never the Team PA's team channel, a channel's main list or a
+  group DM: a handover is the driver's own job and may be private (mail; on 2026-12-16 a handover from a DM made
+  the Team PA answer about mailboxes in #general). The sender tells the driver in one line who takes it.
 - **Privacy.** The receiver reads only the handed-over text, with its own memory; it never reads the sender's private
   memory, and the sender never reads the receiver's. Only agents the driver may use ("Who can use this agent"); an
   agent that cannot run for the driver (no ChatGPT sign-in and not workspace-billed) is refused at once.
