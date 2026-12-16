@@ -1,3 +1,5 @@
+import { mailtoHref, splitEmails } from '@orbit/editor/emailLinks'
+
 /**
  * Markdown (task descriptions, comments, chat) to readable plain text: paragraphs and list bullets stay, the markup
  * goes. Code keeps its text as written.
@@ -70,7 +72,7 @@ function tableCells(line: string): string[] | null {
   return line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'))
 }
 
-/** A run of inline text with its styles. `href` is an http(s) address. */
+/** A run of inline text with its styles. `href` is an http(s) address, or the `mailto:` link of a bare `email`. */
 export interface Span {
   text: string
   bold?: boolean
@@ -79,6 +81,7 @@ export interface Span {
   strike?: boolean
   code?: boolean
   href?: string
+  email?: string
 }
 
 /** A list line: its nesting depth (0 = top) and its marker (`•`, `3.`, `☐`, `☑`). */
@@ -119,13 +122,18 @@ export function inlineSpans(text: string, style: Style = {}): Span[] {
     else spans.push(span)
   }
   const plain = (value: string, extra: Style = {}) => add({ ...style, ...extra, text: value })
+  // A bare email address links too (as on the web), but not inside a link's label.
+  const words = (value: string) => {
+    if (style.href) return plain(value)
+    for (const run of splitEmails(value)) plain(run.text, run.email ? { href: mailtoHref(run.text) ?? undefined, email: run.text } : {})
+  }
   const nested = (value: string, extra: Style) => inlineSpans(value, { ...style, ...extra }).forEach(add)
   // A new regex for each call: the calls nest, and a shared one would share its `lastIndex`.
   const pattern = new RegExp(INLINE.source, 'g')
   let last = 0
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const token = match[0]
-    plain(text.slice(last, match.index))
+    words(text.slice(last, match.index))
     last = match.index + token.length
     if (token.startsWith('\\')) plain(token.slice(1))
     else if (token.startsWith('<')) plain(token.slice(1, -1), { href: token.slice(1, -1) })
@@ -149,7 +157,7 @@ export function inlineSpans(text: string, style: Style = {}): Span[] {
       pattern.lastIndex = last
     }
   }
-  plain(text.slice(last))
+  words(text.slice(last))
   return spans
 }
 
