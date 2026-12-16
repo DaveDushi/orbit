@@ -4,8 +4,10 @@ import { usedBrowser } from '@orbit/api/agentBrowser'
 import { approvalQuestion, approvalText, isApprovalBlock } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
+import { huddleNotesIdOf } from '@orbit/api/huddleNotes'
 import { Attachments } from '@/components/common/Attachments'
 import { Button } from '@/components/ui/button'
+import { HuddleNotesCard } from '@/features/huddles/HuddleNotesCard'
 import { CustomEmojiContext } from '@/lib/customEmojiContext'
 import { InternalLinkContext } from '@/lib/internalLinkContext'
 import { renderMarkdownBlocks } from '@/lib/markdown'
@@ -66,6 +68,16 @@ export function MessageBody({ message }: { message: Message }) {
       <p data-slot="message-body" data-deleted="" className="text-muted-foreground italic">
         This message was deleted
       </p>
+    )
+  }
+
+  // A huddle's notes (.ai/huddle-notes.md) show as their card; its text is for previews, search and older apps.
+  const notesId = huddleNotesIdOf(message.body)
+  if (notesId) {
+    return (
+      <div data-slot="message-body" className="min-w-0">
+        <HuddleNotesCard notesId={notesId} fallback={() => <div className="leading-[1.5] wrap-anywhere text-foreground/85">{renderMarkdownBlocks(message.body, message.id, people.tokens, { chat: true })}</div>} />
+      </div>
     )
   }
 

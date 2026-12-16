@@ -147,6 +147,9 @@ func (a *AgentChat) EditAgentMessage(ctx context.Context, workspaceID, actorID, 
 	}
 	if notify {
 		PushChatMessage(store.db, &written.Value)
+		if OnAgentAnswer != nil {
+			OnAgentAnswer(ctx, workspaceID, messageID, written.Value.Body)
+		}
 	}
 	return nil
 }

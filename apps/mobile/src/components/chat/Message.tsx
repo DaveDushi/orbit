@@ -1,6 +1,7 @@
 import { activityBody, activityOf } from '@orbit/api/agentActivity'
 import { approvalQuestion, approvalText } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
+import { huddleNotesIdOf } from '@orbit/api/huddleNotes'
 import { signInCard } from '@orbit/api/agentSignIn'
 import { getDriveDownload } from '@orbit/api/generated/sdk.gen'
 import { extractPullRefs } from '@orbit/api/github'
@@ -27,6 +28,7 @@ import { AgentBrowserPreview } from './AgentBrowserPreview'
 import { AgentCard } from './AgentCard'
 import { ApprovalCard } from './ApprovalCard'
 import { EgressCard } from './EgressCard'
+import { NotesActions } from './HuddleNotes'
 import { SignInCard } from './SignInCard'
 import { LinkCards } from './LinkCards'
 import { McpAppCard } from './McpAppCard'
@@ -111,6 +113,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
   // A working run's placeholder gives way to its live line, and a question's reply instructions to its card's buttons.
   const body = message.deleted ? 'Message deleted.' : handlers.linked(question ? approvalText(message.body).text : activityBody(message.body, activity))
   const signIn = signInCard(message.nonce, message.body)
+  const notesId = huddleNotesIdOf(message.body)
   const receipt = handlers.receipts && handlers.receipts.messageId === message.id ? receiptView(message, handlers.receipts.data) : null
   const { onSwipeReply } = handlers
   const row = (
@@ -172,6 +175,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           {!message.deleted && isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversation_id} messageId={message.id} /> : null}
           {!message.deleted && question ? <ApprovalCard message={message} question={question} /> : null}
           {!message.deleted && signIn ? <SignInCard message={message} card={signIn} /> : null}
+          {!message.deleted && notesId ? <NotesActions notesId={notesId} /> : null}
           {message.deleted || guest ? null : extractPullRefs(message.body).map((ref) => <GithubPullCard key={`${ref.owner}/${ref.repo}#${ref.number}`} pullRef={ref} />)}
           {message.sticker ? <Sticker url={message.sticker.url} name={message.sticker.name} /> : message.sticker_id && !message.deleted ? <Text className="text-[12px] text-muted-foreground">Sticker was deleted</Text> : null}
           {!message.deleted && message.attachments.length > 0 ? <Attachments files={message.attachments} hasText={body !== ''} /> : null}

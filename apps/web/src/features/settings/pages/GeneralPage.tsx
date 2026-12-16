@@ -13,6 +13,7 @@ import { SettingsCard } from '@/components/common/SettingsCard'
 import { FieldGrid } from '@/features/settings/components/SettingsParts'
 import { WorkspaceLeave } from '@/features/settings/components/WorkspaceLeave'
 import { CopyIdField } from '@/features/settings/components/CopyId'
+import { HuddleNotesSettings } from '@/features/huddles/HuddleNotesSettings'
 import { useSlowPending } from '@/lib/useDebouncedValue'
 
 export function GeneralPage() {
@@ -51,6 +52,8 @@ export function GeneralPage() {
           <CopyIdField id="workspace-id" label="Workspace ID" value={workspace.id} help="Sent as team_id in events Orbit pushes to a connected agent. Give it to the agent's setup." />
         </FieldGrid>
       </SettingsCard>
+
+      <HuddleNotesSettings workspaceId={workspace.id} />
 
       <WorkspaceLeave key={workspace.id} />
       {dirty ? (

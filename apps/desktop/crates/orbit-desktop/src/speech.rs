@@ -8,8 +8,12 @@
 //!
 //! The model (Whisper base, multilingual, 5-bit: [`MODEL`]) is downloaded once, at the first use, from a pinned URL and
 //! checked against its SHA-256; it records meanwhile. The page gets the microphone's `level` (10 times a second),
-//! `progress` events (download, transcribing), each part's text (`final`), an `error` (a Web Speech error code and a
-//! text for the person) and `end`. Every step and its time go to the diagnostics log, never the words.
+//! `progress` events (download, transcribing), each part's text (`final`, with its `start` and `end` in Unix
+//! milliseconds), an `error` (a Web Speech error code and a text for the person) and `end`. Every step and its time go
+//! to the diagnostics log, never the words.
+//!
+//! A dictation can run for hours (huddle notes, 0.1.27): the audio of each part is dropped once it is sent to the
+//! transcriber, so only what is not transcribed yet is kept (at most [`MAX_SECONDS`]).
 
 // The page's commands are read everywhere; only Windows runs them.
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -40,8 +44,15 @@ pub const MODEL: Model = Model {
 /// Whisper's input rate.
 pub const RATE: u32 = 16_000;
 
-/// The longest recording kept (Whisper works through it in 30-second windows).
+/// The most audio kept that is not transcribed yet: more waits only while the transcriber falls behind.
 pub const MAX_SECONDS: u32 = 300;
+
+/// The start and end of a part in Unix milliseconds: the recording started at `started_ms`, and the part is the samples
+/// `from..to` (at `rate`) of all it recorded.
+pub fn part_times(started_ms: u64, from: u64, to: u64, rate: u32) -> (u64, u64) {
+    let at = |samples: u64| started_ms + samples * 1000 / u64::from(rate.max(1));
+    (at(from), at(to))
+}
 
 /// Mono audio at `rate` to Whisper's 16 kHz: each output sample is the mean of the input samples it covers
 /// (a simple low-pass for 44.1/48 kHz microphones); a slower input repeats its samples.
@@ -131,7 +142,7 @@ mod native {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream};
@@ -139,7 +150,7 @@ mod native {
     use sha2::{Digest, Sha256};
     use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-    use super::{Command, MAX_SECONDS, MODEL, RATE, audio_ctx, clean_text, is_silence, padded, part_end, to_whisper_rate, whisper_language};
+    use super::{Command, MAX_SECONDS, MODEL, RATE, audio_ctx, clean_text, is_silence, padded, part_end, part_times, to_whisper_rate, whisper_language};
     use crate::diagnostics;
 
     type Sender = Arc<dyn Fn(Value) + Send + Sync>;
@@ -224,7 +235,8 @@ mod native {
         }
         let (parts, transcriber) = Transcriber::start(model, whisper_language(lang), events.clone());
         let rate = recording.rate;
-        let (mut done, mut heard) = (0, 0);
+        // `dropped`: the samples already sent to the transcriber and taken out of the buffer.
+        let (mut dropped, mut heard) = (0u64, 0);
         while !stopped {
             match commands.recv_timeout(Duration::from_millis(100)) {
                 Ok(Control::Stop) => stopped = true,
@@ -234,35 +246,45 @@ mod native {
                     return Ok(());
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let samples = recording.samples.lock().unwrap_or_else(|e| e.into_inner());
-                    let level = samples[heard..].iter().fold(0f32, |peak, s| peak.max(s.abs()));
+                    let mut samples = recording.samples.lock().unwrap_or_else(|e| e.into_inner());
+                    let level = samples[heard.min(samples.len())..].iter().fold(0f32, |peak, s| peak.max(s.abs()));
                     heard = samples.len();
-                    let end = (!transcriber.busy.load(Ordering::Relaxed)).then(|| part_end(&samples[done..], rate)).flatten();
-                    let part = end.map(|end| to_whisper_rate(&samples[done..done + end], rate));
+                    let end = (!transcriber.busy.load(Ordering::Relaxed)).then(|| part_end(&samples, rate)).flatten();
+                    let part = end.map(|end| to_whisper_rate(&samples[..end], rate));
+                    if let Some(end) = end {
+                        samples.drain(..end);
+                        heard -= end;
+                    }
                     drop(samples);
                     events.send("level", json!({ "level": (level.min(1.0) * 100.0).round() / 100.0 }));
                     if let (Some(end), Some(part)) = (end, part) {
-                        done += end;
+                        let times = part_times(recording.started_ms, dropped, dropped + end as u64, rate);
+                        dropped += end as u64;
                         transcriber.busy.store(true, Ordering::Relaxed);
-                        let _ = parts.send(part);
+                        let _ = parts.send((part, times));
                     }
                 }
             }
         }
         let stop = Instant::now();
+        let started_ms = recording.started_ms;
         let (samples, rate) = recording.finish();
         events.send("progress", json!({ "phase": "transcribing" }));
-        let last = to_whisper_rate(&samples[done.min(samples.len())..], rate);
+        let times = part_times(started_ms, dropped, dropped + samples.len() as u64, rate);
+        let last = to_whisper_rate(&samples, rate);
         diagnostics::log(&format!("speech {id}: recording stopped, {:.1} s, {:.1} s left to transcribe", samples.len() as f32 / rate as f32, last.len() as f32 / RATE as f32));
         // A click on the mic and at once again: Whisper would invent words for half a second of noise.
-        if !is_silence(&last) && samples.len() >= rate as usize / 2 {
-            let _ = parts.send(last);
+        if !is_silence(&last) && (dropped > 0 || samples.len() >= rate as usize / 2) {
+            let _ = parts.send((last, times));
         }
         drop(parts);
         let text = transcriber.thread.join().unwrap_or_else(|_| Err(Failure("failed", "The speech model stopped.".into())))?;
         diagnostics::log(&format!("speech {id}: stop to text {:.2} s ({} characters in all)", stop.elapsed().as_secs_f32(), text.chars().count()));
         Ok(())
     }
+
+    /// A part's audio (16 kHz) and its start and end (Unix milliseconds).
+    type Part = (Vec<f32>, (u64, u64));
 
     /// Transcribes the parts it gets in order, on its own thread: it loads the model first (once per app run), while
     /// the person speaks. Ends when the parts' sender is dropped, with the whole text.
@@ -272,14 +294,14 @@ mod native {
     }
 
     impl Transcriber {
-        fn start(model: PathBuf, language: String, events: Events) -> (mpsc::Sender<Vec<f32>>, Self) {
-            let (parts, received) = mpsc::channel::<Vec<f32>>();
+        fn start(model: PathBuf, language: String, events: Events) -> (mpsc::Sender<Part>, Self) {
+            let (parts, received) = mpsc::channel::<Part>();
             let busy = Arc::new(AtomicBool::new(false));
             let idle = busy.clone();
             let thread = std::thread::spawn(move || {
                 let context = load(&model, events.id)?;
                 let mut text = String::new();
-                for part in received {
+                for (part, (start, end)) in received {
                     if events.aborted.load(Ordering::Relaxed) {
                         break;
                     }
@@ -288,7 +310,7 @@ mod native {
                         let said = transcribe(&context, &padded(&part), &language, &text)?;
                         diagnostics::log(&format!("speech {}: transcribed {:.1} s of audio in {:.2} s", events.id, part.len() as f32 / RATE as f32, started.elapsed().as_secs_f32()));
                         if !said.is_empty() {
-                            events.send("final", json!({ "text": said }));
+                            events.send("final", json!({ "text": said, "start": start, "end": end }));
                             text = if text.is_empty() { said } else { format!("{text} {said}") };
                         }
                     }
@@ -300,11 +322,12 @@ mod native {
         }
     }
 
-    /// The default microphone, as mono `f32` samples at its own rate.
+    /// The default microphone, as mono `f32` samples at its own rate, from `started_ms` (Unix milliseconds) on.
     struct Recording {
         stream: Stream,
         samples: Arc<Mutex<Vec<f32>>>,
         rate: u32,
+        started_ms: u64,
     }
 
     impl Recording {
@@ -325,7 +348,8 @@ mod native {
             stream.play().map_err(|e| no_mic(e.to_string()))?;
             let name = device.description().map(|d| d.to_string()).unwrap_or_default();
             diagnostics::log(&format!("speech {id}: recording from \"{name}\", {} Hz, {} channels", config.sample_rate, config.channels));
-            Ok(Recording { stream, samples, rate: config.sample_rate })
+            let started_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+            Ok(Recording { stream, samples, rate: config.sample_rate, started_ms })
         }
 
         fn finish(self) -> (Vec<f32>, u32) {
@@ -521,6 +545,13 @@ mod tests {
         assert_eq!(audio_ctx(7 * 16_000), 478);
         assert_eq!(audio_ctx(10 * 16_000), 628);
         assert_eq!(audio_ctx(60 * 16_000), 1500, "never more than Whisper's 30 s window");
+    }
+
+    #[test]
+    fn a_part_has_its_times_from_the_start_of_the_recording() {
+        // 48 kHz: the samples 48,000..96,000 are the second second.
+        assert_eq!(part_times(1_000_000, 48_000, 96_000, 48_000), (1_001_000, 1_002_000));
+        assert_eq!(part_times(5, 0, 0, 0), (5, 5));
     }
 
     #[test]

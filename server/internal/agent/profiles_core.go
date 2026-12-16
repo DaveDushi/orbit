@@ -79,6 +79,7 @@ var ToolCatalog = []ToolEntry{
 	{"mail_send", "Mail", true},
 	{"read_messages", "Chat", false},
 	{"search_messages", "Chat", false},
+	{"read_huddle_notes", "Chat", false},
 	{"read_chat_file", "Chat", false},
 	{"send_chat_files", "Chat", true},
 	{"list_pins", "Chat", false},
@@ -242,6 +243,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"read_messages"}, true
 	case n == 2 && is(0, "chat") && is(1, "search") && get:
 		return []string{"search_messages"}, true
+	case (n == 2 || n == 3) && is(0, "chat") && is(1, "huddle-notes") && get:
+		return []string{"read_huddle_notes"}, true
 	case n == 4 && is(0, "chat") && is(1, "files") && is(3, "content") && get:
 		return []string{"read_chat_file"}, true
 	case n == 3 && is(0, "chat") && is(1, "files") && get:

@@ -144,7 +144,11 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   Whisper's (`en-US` → `en`). `.cargo/config.toml` builds ggml for AVX2 (not the CI runner's CPU) and links the C
   runtime statically (no Visual C++ Redistributable). Every step (recording device and rate, download, model load
   time, each part's transcribe time, the time from stop to the text, errors, never the words) goes to the
-  diagnostics log. The app still saves "allow" for the
+  diagnostics log. 0.1.27 (huddle notes, `.ai/huddle-notes.md`): the audio of a part is dropped once the part goes to
+  the transcriber, so a dictation can run for a whole huddle (before: 5 minutes in all; now 5 minutes not yet
+  transcribed); each `final` has the part's `start` and `end` (Unix ms), given to the page as `orbitStart`/`orbitEnd`
+  on the result, and the recognizer class says `orbitHuddle = true`: the web app then sends only the text of the
+  person's own microphone to Orbit (`features/huddles/notesDesktop.ts`). The app still saves "allow" for the
   microphone of the server's origin in WebView2 (`src/microphone.rs`), for `getUserMedia`. When the recognizer says
   `not-allowed`, the web app checks the microphone itself (`getUserMedia`) and tries once more, and the toast names
   the cause, the error text and the app version (`__orbitDesktop.app`). macOS: WKWebView uses Apple's speech

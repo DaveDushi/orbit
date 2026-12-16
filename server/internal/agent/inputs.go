@@ -504,7 +504,7 @@ func rawJSON(text sql.NullString) json.RawMessage {
 func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]PendingInput, error) {
 	rows, err := database.Pool().QueryContext(ctx, "SELECT i.message_id, i.workspace_id, i.conversation_id, i.thread_key, "+
 		"i.root_message_id, i.author_id, i.kind, i.created_at, i.action, i.page_context, u.display_name, "+
-		"COALESCE(m.body, r.prompt, tc.body, w.context, '') AS body, r.id AS routine_id, r.name AS routine_name, "+
+		"COALESCE(m.body, r.prompt, tc.body, w.context, hn.prompt, '') AS body, r.id AS routine_id, r.name AS routine_name, "+
 		"r.schedule AS routine_schedule, r.time_zone AS routine_time_zone, r.script_state AS routine_state, "+
 		"rr.test AS run_test, rr.writes AS run_writes, rr.script_id AS run_script_id, "+
 		"rr.script_name AS run_script_name, rr.script_code AS run_script_code, rr.script_hash AS run_script_hash, "+
@@ -540,6 +540,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"LEFT JOIN agent_sandbox_usage su ON su.agent_user_id = i.agent_user_id AND su.month = $2 "+
 		"LEFT JOIN agent_model_keys mk ON mk.workspace_id = i.workspace_id AND mk.provider = 'anthropic' "+
 		"LEFT JOIN agent_wake_runs w ON w.id = i.message_id LEFT JOIN agent_followups wf ON wf.id = w.followup_id "+
+		// Fork: a huddle notes run (huddles/notes_run.go): its instruction is the notes' prompt.
+		"LEFT JOIN huddle_notes hn ON hn.id = i.message_id "+
 		"LEFT JOIN agent_team_pa tpa ON tpa.workspace_id = i.workspace_id LEFT JOIN users tpu ON tpu.id = tpa.agent_user_id "+
 		"WHERE i.acked_at IS NULL AND (p.kind IS NULL OR p.kind <> 'external' OR i.refused IS NOT NULL) "+
 		"AND "+voiceWaitSQL+" ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()),

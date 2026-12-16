@@ -3,6 +3,13 @@
  * store are shared with the web (`@orbit/api/huddle`, `@orbit/api/huddleStore`). No React.
  */
 import {
+  addChatHuddleNotesAudio,
+  addChatHuddleNotesSegments,
+  getChatHuddleNotes,
+  getChatHuddleNotesDraft,
+  saveChatHuddleNotesDraft,
+  startChatHuddleNotes,
+  stopChatHuddleNotes,
   declineChatHuddle,
   heartbeatChatHuddle,
   inviteToChatHuddle,
@@ -17,13 +24,13 @@ import {
   unpublishChatHuddleTracks,
   unsubscribeChatHuddleTracks,
 } from '@orbit/api/generated/sdk.gen'
-import type { Huddle, HuddleList } from '@orbit/api/generated/types.gen'
+import type { Huddle, HuddleList, HuddleNotes, HuddleNotesDraft } from '@orbit/api/generated/types.gen'
 import type { HuddleApi } from '@orbit/api/huddle'
 import { ApiProblem } from '@orbit/api/problem'
 
 import type { OrbitClient } from './orbit'
 
-export type { Huddle, HuddleList }
+export type { Huddle, HuddleList, HuddleNotes }
 
 export const huddlesKey = (workspaceId: string) => ['chat-huddles', workspaceId] as const
 
@@ -73,4 +80,46 @@ export async function inviteToHuddle(client: OrbitClient, workspaceId: string, h
 /** Who "Add people" offers: active people of the workspace who are no agents and not in the huddle. */
 export function huddleAddable<T extends { user_id: string; email: string; suspended_at?: string | null; agent_unavailable?: boolean }>(members: readonly T[], inHuddle: readonly string[]): T[] {
   return members.filter((member) => !member.suspended_at && !/\.invalid$/i.test(member.email.trim()) && !inHuddle.includes(member.user_id))
+}
+
+/** Huddle notes (`.ai/huddle-notes.md`): on and off in the huddle, by anyone in it. */
+export async function startHuddleNotes(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await startChatHuddleNotes({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+export async function stopHuddleNotes(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await stopChatHuddleNotes({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+/** Marks the person as present in the notes (they may read them later). */
+export async function markNotesPresent(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await addChatHuddleNotesSegments({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId, segments: [] }, throwOnError: true })
+}
+
+/** One audio piece of the person's own microphone (M4A bytes); the answer's status (0: no answer). */
+export async function sendNotesAudio(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string, piece: { audio: Uint8Array; type: string; startedAt: number; endedAt: number }): Promise<number> {
+  try {
+    const { response } = await addChatHuddleNotesAudio({
+      client,
+      path: { workspace_id: workspaceId, huddle_id: huddleId },
+      query: { participant_id: participantId, started_at: Math.round(piece.startedAt), ended_at: Math.round(piece.endedAt) },
+      body: piece.audio as unknown as Blob,
+      headers: { 'Content-Type': piece.type },
+    })
+    return response?.status ?? 0
+  } catch {
+    return 0
+  }
+}
+
+export async function getHuddleNotes(client: OrbitClient, workspaceId: string, notesId: string): Promise<HuddleNotes> {
+  return (await getChatHuddleNotes({ client, path: { workspace_id: workspaceId, notes_id: notesId }, throwOnError: true })).data
+}
+
+export async function getNotesDraft(client: OrbitClient, workspaceId: string, notesId: string): Promise<HuddleNotesDraft> {
+  return (await getChatHuddleNotesDraft({ client, path: { workspace_id: workspaceId, notes_id: notesId }, throwOnError: true })).data
+}
+
+export async function saveNotesDraft(client: OrbitClient, workspaceId: string, notesId: string, body: string): Promise<void> {
+  await saveChatHuddleNotesDraft({ client, path: { workspace_id: workspaceId, notes_id: notesId }, body: { body }, throwOnError: true })
 }

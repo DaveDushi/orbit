@@ -228,7 +228,8 @@ without media is collected after 30 s.
   WebSocket adapter; `huddles.Store.Join` takes any user id, and the access rule is one function.
 - CallKit and incoming-call screens on the iPhone (`react-native-callkeep`, the `voip` mode and VoIP pushes); the ring is a time-sensitive push for now (10a).
 - Simulcast and layer choice (`tracks/update`, `preferredRid`), an active-speaker video layout.
-- A "huddle happened" message in the conversation, recordings, captions.
+- A "huddle happened" message in the conversation, recordings, captions. (Transcripts and agent notes without a
+  recording are built: `.ai/huddle-notes.md`.)
 - The real egress from Cloudflare's analytics API instead of the estimate.
 
 ## 10a. Ringing and invitations (part 2, 2026-12-16)

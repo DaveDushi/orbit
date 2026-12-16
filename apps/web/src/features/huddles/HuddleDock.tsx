@@ -22,6 +22,8 @@ import { isPickable, type User } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { declineHuddle, inviteToHuddle, useConversationHuddle, useHuddles } from './api'
 import { HuddleMini } from './HuddleMini'
+import { NotesButton, NotesMark, NotesNotice, NotesPanel } from './HuddleNotes'
+import { useNotesTranscription } from './notes'
 import { useRingtone } from './ringtone'
 import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type DeviceKind, huddles, useHuddleCall, useSpeaker } from './call'
 
@@ -36,6 +38,8 @@ export function HuddleDock() {
   const workspaceId = useWorkspace().workspace.id
   const [dismissed, setDismissed] = useState<readonly string[]>([])
   useHuddleLink()
+  // the person's part of the huddle's notes, while they are on
+  useNotesTranscription(active && active.state.status !== 'ended' ? active : null)
   const inCall = (conversationId: string) => active !== null && active.state.status !== 'ended' && active.workspaceId === workspaceId && active.state.conversationId === conversationId
   // the rings of this workspace, and the quiet cards of huddles the person was asked into from outside
   const rings = (useHuddles(workspaceId).data?.rings ?? []).filter((ring) => !dismissed.includes(ring.huddle_id) && !inCall(ring.conversation_id))
@@ -359,6 +363,8 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
   const participants = state.huddle?.participants ?? []
   const person = (participant: HuddleParticipant) => people.find((candidate) => candidate.id === participant.user_id)
   const [adding, setAdding] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const notesOn = Boolean(state.huddle?.notes)
   // a shared screen gets the room it needs: text in a small box is not readable
   const screens = participants.some((participant) => participant.tracks.some((track) => track.kind === 'screen'))
   const pictures = participants.some((participant) => participant.tracks.some((track) => track.kind !== 'audio'))
@@ -392,6 +398,7 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
         <Link to={conversationPath(state.conversationId)} className="min-w-0 truncate rounded-sm text-[0.8125rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
           {title}
         </Link>
+        <NotesMark active={active} />
         <span role="status" className="ml-auto shrink-0 text-xs text-muted-foreground">
           {statusText(active, participants.length)}
         </span>
@@ -430,6 +437,8 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
         </p>
       ) : null}
 
+      <NotesNotice active={active} />
+
       <div className="flex items-center gap-1">
         <ControlButton label={state.muted ? 'Unmute' : 'Mute'} pressed={state.muted} disabled={Boolean(state.microphoneError)} onClick={() => void call.setMuted(!state.muted)}>
           {state.muted ? <MicOff size={20} /> : <Mic size={20} />}
@@ -451,6 +460,7 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
         <ControlButton label="Add people" onClick={() => setAdding(true)}>
           <UserAdd size={20} />
         </ControlButton>
+        <NotesButton active={active} open={notesOpen} onOpen={setNotesOpen} />
         <DeviceMenu />
         <ControlButton label={expanded ? 'Show the small bar' : pictures ? 'Show cameras and screens' : 'Show the large view'} onClick={() => huddles.setExpanded(!expanded)}>
           <span className="relative flex">
@@ -458,13 +468,14 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
             {pictures && !expanded ? <span data-slot="huddle-pictures" className="absolute -top-1 -right-1 size-2 rounded-full bg-primary" /> : null}
           </span>
         </ControlButton>
-        <HuddleMini active={active} title={title} status={statusText(active, participants.length)} people={people} />
+        <HuddleMini active={active} title={title} status={notesOn ? `${statusText(active, participants.length)} · Notes on` : statusText(active, participants.length)} people={people} />
         <span className="ml-auto">
           <ControlButton label="Leave the huddle" danger onClick={() => void huddles.leave()}>
             <PhoneHangup size={20} />
           </ControlButton>
         </span>
       </div>
+      {notesOpen && notesOn ? <NotesPanel active={active} people={people} /> : null}
       {adding ? <AddPeopleDialog active={active} onClose={() => setAdding(false)} /> : null}
     </section>
   )

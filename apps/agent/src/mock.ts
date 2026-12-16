@@ -17,6 +17,7 @@
  *   show model (answers with the run's model and thinking level)
  *   hit usage limit (the model call fails with ChatGPT's usage limit error: the agent shows as offline until a run succeeds)
  *   what's new (answers with the version section of the system prompt)
+ *   <huddle-transcript> (huddle notes: answers with notes made of the transcript's lines)
  *   remember "Fact"                 remember privately "Fact"             recall "words"
  *   recall privately "words"        what do you remember about "word"
  *   use <integration>__<tool> with {"json": "arguments"}
@@ -561,6 +562,13 @@ function respond(transcript: readonly Message[], modelId = "mock", thinking?: st
 		const note = /Your note \(why you set it, what to do now\):\n([^\n]+)/.exec(instruction)?.[1] ?? "";
 		const title = /follow-up “([^”]+)”/.exec(instruction)?.[1] ?? "";
 		return fauxAssistantMessage(fauxText(/stay quiet/i.test(note) ? "[quiet]" : `Following up on “${title}”: ${note}`));
+	}
+	// Huddle notes (.ai/huddle-notes.md): notes from the transcript's lines, in the sections the instruction asks for.
+	const huddle = /<huddle-transcript>\n([\s\S]*?)<\/huddle-transcript>/.exec(instruction);
+	if (huddle) {
+		const lines = huddle[1].split("\n").filter((line) => /^\[\d+:\d+\] /.test(line)).map((line) => line.replace(/^\[\d+:\d+\] /, ""));
+		const said = (line: string) => line.slice(line.indexOf(": ") + 2);
+		return fauxAssistantMessage(fauxText([`**Summary**: (mock ${modelId}) ${lines.length} things were said.`, "**Decisions**", ...lines.slice(0, 3).map((line) => `- ${said(line)}`), "**Action items**", ...lines.slice(0, 2).map((line) => `- [ ] ${said(line)} — ${line.slice(0, line.indexOf(": "))}`)].join("\n")));
 	}
 	if (/show a broken card/i.test(instruction)) {
 		return fauxAssistantMessage(fauxText(`Here is a card.\n\n\`\`\`spec\n{"op":"add","path":"/root","value":"x"}\n{"op":"add","path":"/elements/x","value":{"type":"Iframe","props":{}}}\n\`\`\``));

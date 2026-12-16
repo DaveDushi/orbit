@@ -4,10 +4,14 @@ package chat
 
 import (
 	"context"
+	"errors"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/live"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
 // HuddleAccess is the caller in a conversation that it can read.
@@ -64,3 +68,92 @@ func (s *Store) SendHuddleNote(ctx context.Context, workspaceID, callerID, conve
 	}
 	return nil
 }
+
+// SendHuddleNotes posts the "Huddle notes" message of a huddle (.ai/huddle-notes.md) as authorID, with its live
+// events and without a push: the push comes with the agent's notes (EditHuddleNotes). nonce makes a second post a
+// repeat; the answer is the message's id.
+func (s *Store) SendHuddleNotes(ctx context.Context, workspaceID, authorID, conversationID id.ID, nonce, body string) (id.ID, error) {
+	h := &routes{store: s, hub: live.Of(s.db)}
+	written, _, err := publish(ctx, h, workspaceID, authorID, func(ctx context.Context) (*Written[MessageRecord], error) {
+		return s.SendMessage(ctx, workspaceID, authorID, SendInput{ConversationID: conversationID, Body: body, Nonce: nonce})
+	})
+	if err != nil {
+		return id.ID{}, err
+	}
+	return written.Value.ID, nil
+}
+
+// EditHuddleNotes replaces the text of a "Huddle notes" message as the server (its author need not be a member any
+// more), with its live events; notify sends the push of a new message (the notes are ready). A message that is gone
+// is left alone. The body is cut to the chat message limit.
+func (s *Store) EditHuddleNotes(ctx context.Context, workspaceID, messageID id.ID, body string, notify bool) error {
+	h := &routes{store: s, hub: live.Of(s.db)}
+	var author id.ID
+	written, _, err := publish(ctx, h, workspaceID, author, func(ctx context.Context) (*Written[MessageRecord], error) {
+		maxChars, err := s.MessageMaxChars(ctx)
+		if err != nil {
+			return nil, err
+		}
+		body = cutBody(body, maxChars)
+		now := timestamp.Now()
+		tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback()
+		message, err := s.loadMessage(ctx, tx, messageID)
+		if err != nil {
+			return nil, err
+		}
+		if message == nil || message.Deleted || message.Kind != KindMessage {
+			return nil, ErrNotFound
+		}
+		var inWorkspace db.Flag
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM chat_conversations WHERE id = $1 "+
+			"AND workspace_id = $2)", message.ConversationID, workspaceID).Scan(&inWorkspace); err != nil {
+			return nil, err
+		}
+		if !inWorkspace {
+			return nil, ErrNotFound
+		}
+		if message.Body == body {
+			return nil, errUnchanged
+		}
+		e, next, err := s.rewriteMessage(ctx, tx, message, body, nil, &now)
+		if err != nil {
+			return nil, err
+		}
+		return finish(ctx, tx, e, *next)
+	})
+	if errors.Is(err, ErrNotFound) || errors.Is(err, errUnchanged) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if notify {
+		PushChatMessage(s.db, &written.Value)
+	}
+	return nil
+}
+
+var errUnchanged = errors.New("unchanged")
+
+// cutBody is body in at most maxChars characters, cut at a line end where it can, with a mark that it goes on.
+func cutBody(body string, maxChars int) string {
+	body = strings.TrimSpace(body)
+	if maxChars <= 0 || utf8.RuneCountInString(body) <= maxChars {
+		return body
+	}
+	const more = "\n\n… (more in the full notes)"
+	runes := []rune(body)[:max(maxChars-utf8.RuneCountInString(more), 0)]
+	cut := string(runes)
+	if at := strings.LastIndex(cut, "\n"); at > len(cut)/2 {
+		cut = cut[:at]
+	}
+	return cut + more
+}
+
+// OnAgentAnswer is told about each answer an agent edits into its message with a push (the end of a run): huddle
+// notes take their text from it. Set once at start.
+var OnAgentAnswer func(ctx context.Context, workspaceID, messageID id.ID, body string)

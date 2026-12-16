@@ -11,6 +11,8 @@ import { conversationTitle } from '../../data/chat'
 import { declineHuddle, huddleAddable, huddlesKey, huddleStatusText, inviteToHuddle, listHuddles } from '../../data/huddles'
 import type { ConversationRecord } from '../../data/orbit'
 import { huddles, huddlesSupported, setSpeaker, useDeclinedNote, useHuddleCall, useSpeaker } from '../../huddle'
+import { useNotesTranscription } from '../../huddle-notes'
+import { askToStartNotes, NotesSheet, startNotes } from './HuddleNotes'
 import { MemberPicker } from './ChannelSheets'
 import { FormSheet } from './Sheet'
 import { useOrbit } from '../../orbit-context'
@@ -82,7 +84,10 @@ export function HuddleBar() {
   const nameOf = (participant: HuddleParticipant) => people.find((person) => person.id === participant.user_id)?.name ?? 'Member'
   const [dismissed, setDismissed] = useState<readonly string[]>([])
   const [adding, setAdding] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
   const declined = useDeclinedNote()
+  // the person's part of the huddle's notes, while they are on
+  useNotesTranscription(client, active && active.state.status !== 'ended' ? active : null)
 
   // the person's rings in this workspace, and the quiet cards of huddles they were asked into from outside
   const inCall = (conversationId: string) => active !== null && active.state.status !== 'ended' && active.workspaceId === workspaceId && active.state.conversationId === conversationId
@@ -165,11 +170,20 @@ export function HuddleBar() {
             </Text>
             <Text numberOfLines={1} className="text-[11px] leading-[14px] text-muted-foreground">
               {huddleStatusText(state.status, participants.length, state.microphoneError !== null)}
+              {state.huddle?.notes ? ' · Notes on' : ''}
             </Text>
           </View>
         </Pressable>
         <IconButton icon={state.muted ? 'micOff' : 'mic'} label={state.muted ? 'Unmute' : 'Mute'} size={32} iconSize={20} disabled={state.microphoneError !== null} color={state.muted ? colors.foreground : colors.mutedForeground} onPress={() => void call.setMuted(!state.muted)} />
         <IconButton icon="volume" label={speaker ? 'Use the earpiece' : 'Use the speaker'} size={32} iconSize={20} color={speaker ? colors.foreground : colors.mutedForeground} onPress={() => setSpeaker(!speaker)} />
+        <IconButton
+          icon="clipboardText"
+          label={state.huddle?.notes ? 'Huddle notes' : 'Take notes'}
+          size={32}
+          iconSize={20}
+          color={state.huddle?.notes ? colors.primary : colors.mutedForeground}
+          onPress={() => (state.huddle?.notes ? setNotesOpen(true) : askToStartNotes(() => startNotes(client, active).then(() => setNotesOpen(true))))}
+        />
         <IconButton icon="userAdd" label="Add people" size={32} iconSize={20} color={colors.mutedForeground} disabled={active.workspaceId !== workspaceId} onPress={() => setAdding(true)} />
         <IconButton icon="phoneHangup" label="Leave the huddle" size={32} iconSize={20} color={colors.destructive} onPress={() => void huddles(client).leave()} />
       </View>
@@ -198,6 +212,7 @@ export function HuddleBar() {
       ) : null}
     </View>
     {adding ? <AddToHuddleSheet active={active} onClose={() => setAdding(false)} /> : null}
+    {notesOpen && state.huddle?.notes ? <NotesSheet active={active} onClose={() => setNotesOpen(false)} /> : null}
     </>
   )
 }
