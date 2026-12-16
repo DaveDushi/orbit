@@ -92,7 +92,13 @@ export interface HuddleCallOptions {
 
 /** What the clients limit, so the egress estimate of the server holds (`.ai/huddles.md`). */
 export const CAMERA = { width: 640, height: 360, frameRate: 15, maxBitrate: 400_000 }
-export const SCREEN = { frameRate: 10, maxBitrate: 1_500_000 }
+/**
+ * A shared screen is text: it is sent at the screen's own size (no width or height asked), with up to 3 Mbit/s, and
+ * when the network or the processor is short the sender drops frames, never pixels (`maintain-resolution`). VP9 first:
+ * it keeps text sharper than VP8 at the same bit rate, Cloudflare's SFU forwards it, and Chrome, Edge, Firefox and
+ * Safari decode it. A platform without it keeps its own order.
+ */
+export const SCREEN = { frameRate: 15, maxBitrate: 3_000_000, codecs: ['video/VP9', 'video/AV1'] as readonly string[] }
 
 const HEARTBEAT_MS = 15_000
 const STATS_MS = 250
@@ -324,6 +330,7 @@ export class HuddleCall {
       if (entry.transceiver) continue
       const sendEncodings = this.encodings(kind)
       const transceiver = pc.addTransceiver(entry.track, { direction: 'sendonly', ...(sendEncodings ? { sendEncodings } : {}) })
+      if (kind === 'screen') preferCodecs(transceiver, SCREEN.codecs)
       fresh.push({ kind, entry, transceiver })
     }
     if (fresh.length === 0) return
@@ -349,6 +356,7 @@ export class HuddleCall {
     await pc.setRemoteDescription({ type: 'answer', sdp: answer.answer })
     for (const { kind, entry, transceiver } of fresh) {
       const result = answer.tracks.find((track) => track.kind === kind)
+      if (result && !result.error && kind === 'screen') await keepResolution(transceiver.sender)
       if (result && !result.error) entry.transceiver = transceiver
       else {
         this.forget(kind)
@@ -715,6 +723,32 @@ export class HuddleCall {
     for (const entry of this.published.values()) entry.track.stop()
     this.published.clear()
     this.set({ status: 'ended', end, notice, remote: {}, local: {}, speaking: [], camera: false, screen: false })
+  }
+}
+
+/** Puts the codecs with these MIME types first, in this order, when the platform can send them; the others stay behind. */
+function preferCodecs(transceiver: RTCRtpTransceiver, wanted: readonly string[]) {
+  try {
+    const all = (globalThis.RTCRtpSender as typeof RTCRtpSender | undefined)?.getCapabilities?.('video')?.codecs
+    if (!all || typeof transceiver.setCodecPreferences !== 'function') return
+    const rank = (codec: { mimeType: string }) => {
+      const at = wanted.findIndex((type) => type.toLowerCase() === codec.mimeType.toLowerCase())
+      return at === -1 ? wanted.length : at
+    }
+    if (!all.some((codec) => rank(codec) < wanted.length)) return
+    transceiver.setCodecPreferences([...all].sort((a, b) => rank(a) - rank(b)))
+  } catch {
+    // the platform's own order
+  }
+}
+
+/** A sender that is short of bandwidth or processor time drops frames, not pixels: text stays readable. */
+async function keepResolution(sender: RTCRtpSender) {
+  try {
+    const parameters = sender.getParameters()
+    await sender.setParameters({ ...parameters, degradationPreference: 'maintain-resolution' })
+  } catch {
+    // the platform's default (balanced)
   }
 }
 

@@ -20,7 +20,17 @@ class FakeTrack {
 
 class FakeTransceiver {
   stopped = false
-  sender = { replaced: [] as unknown[], replaceTrack: async (track: unknown) => void this.sender.replaced.push(track) }
+  preferred: string[] = []
+  sender = {
+    replaced: [] as unknown[],
+    parameters: { encodings: [{}] } as Record<string, unknown>,
+    replaceTrack: async (track: unknown) => void this.sender.replaced.push(track),
+    getParameters: () => this.sender.parameters,
+    setParameters: async (parameters: Record<string, unknown>) => void (this.sender.parameters = parameters),
+  }
+  setCodecPreferences(codecs: { mimeType: string }[]) {
+    this.preferred = codecs.map((codec) => codec.mimeType)
+  }
   constructor(
     public mid: string,
     public track: FakeTrack,
@@ -305,6 +315,26 @@ describe('HuddleCall', () => {
     await call.setCamera(true)
     expect(peer().log.at(-1)).toBe('local rollback')
     expect(call.getState()).toMatchObject({ status: 'connected', camera: false, notice: 'The installation reached this month’s limit for huddles.' })
+  })
+
+  test('a shared screen keeps its resolution and prefers VP9; the camera keeps the defaults', async () => {
+    const globals = globalThis as { RTCRtpSender?: unknown }
+    const before = globals.RTCRtpSender
+    globals.RTCRtpSender = { getCapabilities: () => ({ codecs: [{ mimeType: 'video/VP8' }, { mimeType: 'video/rtx' }, { mimeType: 'video/H264' }, { mimeType: 'video/VP9' }] }) }
+    try {
+      const { call, server, peer } = start()
+      await call.start()
+      await call.setCamera(true)
+      await call.setScreen(true)
+      expect(server.calls.at(-1)).toBe('publish me-1 screen@m2')
+      const [, camera, screen] = peer().transceivers
+      expect(screen.sender.parameters.degradationPreference).toBe('maintain-resolution')
+      expect(screen.preferred).toEqual(['video/VP9', 'video/VP8', 'video/rtx', 'video/H264'])
+      expect(camera.sender.parameters.degradationPreference).toBeUndefined()
+      expect(camera.preferred).toEqual([])
+    } finally {
+      globals.RTCRtpSender = before
+    }
   })
 
   test('no screen share where the platform has none', async () => {

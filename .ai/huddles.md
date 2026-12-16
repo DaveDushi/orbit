@@ -30,14 +30,14 @@ Sources: [SFU pricing](https://developers.cloudflare.com/realtime/sfu/platform/p
 ### Cost: the free tier and the guard
 
 Estimated egress = receivers × received tracks × bit rate. Orbit sets these limits in the client: microphone Opus
-(about 32 kbit/s, counted as 40), camera 640×360 at 15 fps with at most 400 kbit/s, screen at most 1,500 kbit/s.
+(about 32 kbit/s, counted as 40), camera 640×360 at 15 fps with at most 400 kbit/s, screen at most 3,000 kbit/s (1,500 until 2026-12-16).
 
 | Huddle | Egress per hour |
 |---|---|
 | 3 people, audio | about 0.1 GB |
 | 15 people, audio | about 3.8 GB |
 | 3 people, audio + 3 cameras | about 1.2 GB |
-| 15 people, audio + 4 cameras + 1 screen | about 28 GB |
+| 15 people, audio + 4 cameras + 1 screen | about 37 GB |
 
 1,000 GB is about 10,000 hours of a 3-person audio huddle. To hold the "free tier by default" rule also in the bad
 case, Orbit keeps an **estimate** of the month's egress (`huddle_usage`, an upper bound from the published tracks and
@@ -140,7 +140,12 @@ Live events (topic `huddle`, to the readers of the conversation): `{type: "huddl
 - **Devices**: `enumerateDevices`, `replaceTrack` for a new microphone or camera (no renegotiation), `setSinkId` for
   the speaker where the web view has it; a removed device falls back to the default one.
 - **Audio quality**: `echoCancellation`, `noiseSuppression`, `autoGainControl` on the microphone.
-- **Bandwidth**: camera 640×360 at 15 fps, `maxBitrate` 400 kbit/s; screen `maxBitrate` 1,500 kbit/s; video and
+- **Bandwidth**: camera 640×360 at 15 fps, `maxBitrate` 400 kbit/s; screen `maxBitrate` 3,000 kbit/s at the screen's own size and 15 fps, `contentHint: detail`,
+  `degradationPreference: maintain-resolution` (frames drop, pixels do not) and VP9 before VP8 (Cloudflare's SFU
+  forwards H.264, H.265, VP8, VP9 and AV1, see [limits](https://developers.cloudflare.com/realtime/sfu/platform/limits/);
+  it does not transcode, so the codec must be one every receiver decodes: VP9 is in Chrome, Edge, Firefox and Safari);
+  a shared screen widens the large view and has a full-screen button, since a 2560 px screen in a 710 px box was the
+  main cause of "blurry" (measured 2026-12-16); video and
   screen are pulled only while the huddle view is expanded (the small bar pulls audio only). No simulcast in this
   version: with at most 15 people and small tiles one layer is enough, and it keeps the egress estimate simple.
 

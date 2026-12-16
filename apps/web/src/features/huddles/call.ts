@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { HuddlePlatform } from '@orbit/api/huddle'
+import { type HuddlePlatform, SCREEN } from '@orbit/api/huddle'
 import { createHuddleStore, type HuddleSnapshot } from '@orbit/api/huddleStore'
 import { CONTRACT_ID } from '@/api/client'
 import { desktopAppState, inDesktopApp } from '@/lib/desktopApp'
@@ -50,7 +50,8 @@ export function cameraBlocked(): string | null {
   return major > 0 || minor > 1 || (minor === 1 && patch >= 25) ? null : 'Update the Orbit desktop app to use the camera in a huddle.'
 }
 
-const shareScreen = () => navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false })
+// No width or height: the screen is captured at its own size, so text stays sharp.
+const shareScreen = () => navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: SCREEN.frameRate, max: SCREEN.frameRate } }, audio: false })
 
 const platform: HuddlePlatform = {
   createPeerConnection: (config) => new RTCPeerConnection(config),
