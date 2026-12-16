@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: 0e57d1a, Merge branch 'mail-attachment-to-work': work_from_mail copies a mail attachment into the agent's private /work (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T151255Z-3110205`, log `/root/ops/deploy/runs/20261216T151255Z-0e57d1a/deploy.log`. `main` e515008 → 0e57d1a (14 files; areas: agent docs other server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:0e57d1a` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 38 ms (expected 0), schema now 20261216131110|196
+Switch: snapshot `01a27f6d-3698-7a98-985e-842a686ded9e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-0e57d1a.sqlite`; schema 20261216131110|196 → 20261216131110|196; sidecar code swapped (old: `/opt/orbit-agent.before-0e57d1a`); down **26s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216131110|196, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 122s; 3 image+smoke+sidecar dir 216s; 2+3 wall time (parallel) 216s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 28s; 7 smoke 6s; total 252s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback e515008
+# = stop orbit-agent orbit; install the e515008 binary and its proxy copy; /opt/orbit-agent.before-0e57d1a back; start; vm-health.conf.before-0e57d1a back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-e515008 /usr/local/bin/orbit
+# Only for a data problem (work after 15:16 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-0e57d1a.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: e515008, Merge branch 'huddles-cloudflare': huddles, audio calls with optional camera and screen share through Cloudflare Realtime (1 migration(s): 20261216131110_huddles)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T145653Z-3084413`, log `/root/ops/deploy/runs/20261216T145653Z-e515008/deploy.log`. `main` 6bad95f → e515008 (65 files; areas: desktop docs js-deps migrations migrations-postgres mobile ops packages server web).
