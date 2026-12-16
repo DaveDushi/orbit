@@ -8,6 +8,7 @@ import { APP_ROLES } from '../../data/apps'
 import { workspaceAppsKey } from '../../hooks/apps'
 import { useOrbit } from '../../orbit-context'
 import { Button, Text } from '../../ui'
+import { onAccountChange } from '../../data/account-reset'
 import { CheckRow } from './Fields'
 import { FieldLabel, OptionHint, OptionText, SettingsCard, Toggle } from './Shell'
 
@@ -31,6 +32,7 @@ const setAppSecret = (next: AppSecret) => {
   secret = next
   for (const listener of listeners) listener()
 }
+onAccountChange(() => setAppSecret(null))
 
 /**
  * The one-time secret, shared by the list and an app's screen. Only in this module's memory: never in a URL, storage

@@ -6,8 +6,14 @@
 import { useSyncExternalStore } from 'react'
 import { type BrowserFrame, browserFrameOf, frameIsFor } from '@orbit/api/agentBrowser'
 
+import { onAccountChange } from './account-reset'
+
 const frames = new Map<string, BrowserFrame>()
 const listeners = new Set<() => void>()
+onAccountChange(() => {
+  frames.clear()
+  for (const listener of listeners) listener()
+})
 
 export function applyBrowserEvent(event: unknown) {
   const frame = browserFrameOf(event)

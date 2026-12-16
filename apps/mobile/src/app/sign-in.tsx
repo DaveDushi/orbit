@@ -1,7 +1,9 @@
+import { router } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useState } from 'react'
 import { Linking, ScrollView, View } from 'react-native'
 
+import { accountKey, serverHost } from '../data/accounts'
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../data/legal'
 import { createClient, DEFAULT_SERVER, normalizeServer, signIn as signInWithPassword, signInSecondFactor } from '../data/orbit'
 import { loadLastServer } from '../session'
@@ -12,7 +14,9 @@ import { Button, Input, KeyboardView, Text } from '../ui'
 type Step = { name: 'credentials' } | { name: 'two_factor'; server: string; twoFactorToken: string }
 
 export default function SignInScreen() {
-  const { state, signIn } = useSession()
+  const { state, signIn, accounts, switchAccount } = useSession()
+  // `/add-account`: the same form over the open account, which stays saved
+  const adding = state.status === 'signed_in'
   const { colors } = useTheme()
   const [step, setStep] = useState<Step>({ name: 'credentials' })
   const [server, setServer] = useState(DEFAULT_SERVER)
@@ -67,9 +71,13 @@ export default function SignInScreen() {
         {/* the web `AuthForm`: a header, then an inset panel with the fields and actions */}
         <View className="w-full max-w-115 self-center rounded-xl border border-border bg-card shadow-lg">
           <View className="gap-1 px-6 pt-6 pb-5">
-            <Text className="font-noto-semibold text-[20px] leading-[28px]">{credentials ? 'Orbit' : 'Two-factor code'}</Text>
+            <Text className="font-noto-semibold text-[20px] leading-[28px]">{credentials ? (adding ? 'Add account' : 'Orbit') : 'Two-factor code'}</Text>
             <Text className="text-[13px] leading-[19.5px] text-muted-foreground">
-              {credentials ? 'Sign in to your tasks, docs, mail and chat.' : 'Enter the 6-digit code from your authenticator app, or a recovery code.'}
+              {credentials
+                ? adding
+                  ? 'Sign in to another account, on this server or another one.'
+                  : 'Sign in to your tasks, docs, mail and chat.'
+                : 'Enter the 6-digit code from your authenticator app, or a recovery code.'}
             </Text>
           </View>
           <View className="-mx-px -mb-px gap-4 rounded-xl border border-border bg-background/40 p-6">
@@ -137,6 +145,27 @@ export default function SignInScreen() {
             )}
           </View>
         </View>
+        {adding ? (
+          <View className="mt-2 items-center">
+            <Button label="Cancel" variant="ghost" muted disabled={busy} onPress={() => router.back()} />
+          </View>
+        ) : null}
+        {/* accounts still saved on this phone (the open one's session ended): open one without a password */}
+        {!adding && credentials && accounts.length > 0 ? (
+          <View className="mt-4 w-full max-w-115 gap-2 self-center">
+            <Text className="text-center text-[13px] leading-[19.5px] text-muted-foreground">Or continue with a saved account</Text>
+            {accounts.map((account) => (
+              <Button
+                key={accountKey(account)}
+                label={`${account.email ?? 'Account'} · ${serverHost(account.server)}`}
+                variant="outline"
+                block
+                disabled={busy}
+                onPress={() => void switchAccount(accountKey(account))}
+              />
+            ))}
+          </View>
+        ) : null}
         {TERMS_OF_SERVICE_URL || PRIVACY_POLICY_URL ? (
           <Text className="mt-4 w-full max-w-115 self-center text-center text-[12px] leading-[18px] text-muted-foreground">
             By signing in, you agree to the{' '}

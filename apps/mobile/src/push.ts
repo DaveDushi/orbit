@@ -14,9 +14,11 @@ import { Keyboard, Linking, Platform } from 'react-native'
 import { chatQueryKeys } from './chat-cache'
 import { keys, mailKeys } from './data/keys'
 import type { OrbitClient } from './data/orbit'
-import { appBadge, appPathOf, isOpenOnScreen, notificationUrl, PUSH_OFF_KEY, registerDevice, shouldRegister, thisDeviceState, type ThisDevice, unregisterDevice, workspaceOf } from './data/push'
+import { accountKey } from './data/accounts'
+import { appBadge, appPathOf, isOpenOnScreen, notificationUrl, notificationUserId, PUSH_OFF_KEY, pushTarget, registerDevice, shouldRegister, thisDeviceState, type ThisDevice, unregisterDevice, workspaceOf } from './data/push'
 import { useIsGuest, useOrbit } from './orbit-context'
 import { useChatBadge, useUnreadNotifications } from './queries'
+import { useSession } from './session-context'
 import { storage } from './storage'
 
 /** The screen on show, so a push about it does not show a banner over it. */
@@ -30,6 +32,9 @@ Notifications.setNotificationHandler({
     return { shouldShowBanner: !open, shouldShowList: true, shouldPlaySound: !open, shouldSetBadge: true }
   },
 })
+
+/** The tapped notification that a switch to its account started: that account's screens open it, or it is dropped. */
+let switchedFor: string | null = null
 
 /** The token this app registered for the current session, so sign-out can remove it. */
 let registered: string | null = null
@@ -73,15 +78,26 @@ export function usePushNotifications(client: OrbitClient) {
 
   // A tap opens its screen in the push's workspace: when that is not the open one, the app switches first, and opens
   // the screen once the switch is done.
-  const { workspaceId, workspaces, selectWorkspace } = useOrbit()
+  const { workspaceId, workspaces, selectWorkspace, user } = useOrbit()
+  const { accounts, switchAccount } = useSession()
   const queryClient = useQueryClient()
   const [tapped, setTapped] = useState<{ path: string; workspaceId: string | null } | null>(null)
   const response = Notifications.useLastNotificationResponse()
   useEffect(() => {
     if (!response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return
-    const { content, trigger } = response.notification.request
-    const url = notificationUrl(content.data, trigger)
+    const { content, trigger, identifier } = response.notification.request
+    // A notification for another account on this phone opens that account first; this hook in its screens then opens
+    // it. One for no account saved here (signed out of it) never opens in the open account.
+    const account = pushTarget(notificationUserId(content.data, trigger), user.id, accounts, switchedFor === identifier)
+    if (account.kind === 'switch') {
+      switchedFor = identifier
+      void switchAccount(accountKey(accounts[account.index]))
+      return
+    }
+    switchedFor = null
     Notifications.clearLastNotificationResponse()
+    if (account.kind === 'drop') return
+    const url = notificationUrl(content.data, trigger)
     const target = workspaceOf(url)
     const known = target !== null && workspaces.some((workspace) => workspace.id === target)
     setTapped({ path: appPathOf(url), workspaceId: known ? target : null })

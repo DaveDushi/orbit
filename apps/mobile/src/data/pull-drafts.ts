@@ -2,7 +2,10 @@
  * Comment drafts for pull requests (the web keeps them in localStorage). The app has no key-value store for UI state,
  * so drafts live in memory: they survive closing a sheet or leaving a screen, not quitting the app. No React.
  */
+import { onAccountChange } from './account-reset'
+
 const drafts = new Map<string, string>()
+onAccountChange(() => drafts.clear())
 
 export function readDraft(key: string): string {
   return drafts.get(key) ?? ''

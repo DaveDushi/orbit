@@ -10,6 +10,7 @@ import { mailKeys, type ThreadFilter } from '../data/keys'
 import { changedThread, filterOfKey, patchRows, type ThreadChange } from '../data/mail'
 import * as mail from '../data/mail-api'
 import type { MailThreadDetail, MailThreadPage, MailThreadSummary } from '../data/mail-api'
+import { onAccountChange } from '../data/account-reset'
 import { useOrbit } from '../orbit-context'
 import { errorMessage } from '../session-context'
 
@@ -222,6 +223,9 @@ export function setPendingSend(next: PendingSend | null) {
   pending = next
   for (const listener of listeners) listener()
 }
+
+// a held message of another account: its Undo would go to the wrong account
+onAccountChange(() => setPendingSend(null))
 
 export function usePendingSend(): PendingSend | null {
   return useSyncExternalStore(subscribe, () => pending)

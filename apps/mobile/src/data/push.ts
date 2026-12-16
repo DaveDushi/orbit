@@ -80,6 +80,27 @@ export function notificationUrl(data: unknown, trigger: unknown): unknown {
   return push?.type === 'push' ? push.payload?.url : undefined
 }
 
+/**
+ * The user a tapped notification is for (Orbit sends `user_id` in `body` and at the top level), or `null` from a
+ * server that sends none.
+ */
+export function notificationUserId(data: unknown, trigger: unknown): string | null {
+  const push = trigger as { type?: unknown; payload?: { user_id?: unknown } } | null | undefined
+  const value = (data as { user_id?: unknown } | null | undefined)?.user_id ?? (push?.type === 'push' ? push.payload?.user_id : undefined)
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+/**
+ * What a tap does with a phone of several accounts: opens here (the open account's, or a server that sends no user),
+ * switches to the saved account it is for (whose screens then open it), or drops it: it is for no account saved on
+ * this phone, or the switch to its account did not open it (`switched`).
+ */
+export function pushTarget(userId: string | null, openUserId: string, accounts: readonly { userId?: string }[], switched: boolean): { kind: 'here' } | { kind: 'switch'; index: number } | { kind: 'drop' } {
+  if (!userId || userId === openUserId) return { kind: 'here' }
+  const index = accounts.findIndex((account) => account.userId === userId)
+  return index < 0 || switched ? { kind: 'drop' } : { kind: 'switch', index }
+}
+
 /** The person turned notifications off on this phone (Settings → Notifications); the app then does not register it. */
 export const PUSH_OFF_KEY = 'orbit.push.off'
 

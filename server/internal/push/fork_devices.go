@@ -30,7 +30,7 @@ const badgeCollapseID = "badge"
 // DeviceSender sends a device's push: the notice and the app icon's badge, to the device token. A push without a
 // notice changes the badge only: nothing shows and nothing sounds.
 type DeviceSender interface {
-	Send(ctx context.Context, token string, notice *Notice, badge int64) error
+	Send(ctx context.Context, token string, userID id.ID, notice *Notice, badge int64) error
 }
 
 // PushDeviceRecord is a phone the user gets pushes on.
@@ -56,8 +56,10 @@ func NormalizedToken(token string) (string, bool) {
 
 // DevicePayload is the APNs body of a notice: the alert, the app icon's badge, and the page to open (url) for the
 // app. Without a notice, the badge only. The app's expo-notifications reads a remote push's data from its body
-// object only, so url and tag are there too (at the top level for an app that reads the whole payload).
-func DevicePayload(notice *Notice, badge int64) []byte {
+// object only, so url and tag are there too (at the top level for an app that reads the whole payload). user_id is
+// the recipient: an app with several accounts opens the one the notice is for, and drops it for an account it does
+// not have.
+func DevicePayload(userID id.ID, notice *Notice, badge int64) []byte {
 	badge = max(badge, 0)
 	if notice == nil {
 		payload, _ := jsonx.Marshal(map[string]any{"aps": map[string]any{"badge": badge}})
@@ -70,9 +72,10 @@ func DevicePayload(notice *Notice, badge int64) []byte {
 			"thread-id": notice.Tag,
 			"badge":     badge,
 		},
-		"url":  notice.URL,
-		"tag":  notice.Tag,
-		"body": map[string]any{"url": notice.URL, "tag": notice.Tag},
+		"url":     notice.URL,
+		"tag":     notice.Tag,
+		"user_id": userID.String(),
+		"body":    map[string]any{"url": notice.URL, "tag": notice.Tag, "user_id": userID.String()},
 	})
 	return payload
 }
@@ -113,8 +116,8 @@ func NewDeviceClient(cfg *config.APNSConfig) (*DeviceClient, error) {
 	return &DeviceClient{client: apns.client, credentials: apns.credentials, host: host}, nil
 }
 
-func (d *DeviceClient) Send(ctx context.Context, token string, notice *Notice, badge int64) error {
-	body := DevicePayload(notice, badge)
+func (d *DeviceClient) Send(ctx context.Context, token string, userID id.ID, notice *Notice, badge int64) error {
+	body := DevicePayload(userID, notice, badge)
 	if len(body) > ApnsMaxPayloadBytes {
 		return failed("the notice is too large")
 	}
@@ -238,7 +241,7 @@ func (s *Service) deliverDevices(ctx context.Context, userID id.ID, notice *Noti
 	}
 	results := sendAll(len(devices), func(i int) error {
 		// A busy APNs gets the push once more.
-		return sendTwice(ctx, func() error { return sender.Send(ctx, devices[i].token, notice, badge) })
+		return sendTwice(ctx, func() error { return sender.Send(ctx, devices[i].token, userID, notice, badge) })
 	})
 	pool := s.database.Pool()
 	sent := 0

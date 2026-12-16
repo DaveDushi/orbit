@@ -22,6 +22,7 @@ import (
 
 type devicePush struct {
 	token  string
+	user   id.ID
 	notice *Notice
 	badge  int64
 }
@@ -34,7 +35,7 @@ type fakeDevices struct {
 	tried []string
 }
 
-func (f *fakeDevices) Send(_ context.Context, token string, notice *Notice, badge int64) error {
+func (f *fakeDevices) Send(_ context.Context, token string, userID id.ID, notice *Notice, badge int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	earlier := strings.Count(strings.Join(f.tried, " "), token)
@@ -47,7 +48,7 @@ func (f *fakeDevices) Send(_ context.Context, token string, notice *Notice, badg
 	case strings.HasPrefix(token, "b0") && earlier == 0:
 		return busy("busy")
 	}
-	f.sent = append(f.sent, devicePush{token, notice, badge})
+	f.sent = append(f.sent, devicePush{token, userID, notice, badge})
 	return nil
 }
 
@@ -126,17 +127,19 @@ func TestADeviceThatApnsNoLongerKnowsIsGoneAndABusyApnsIsTriedAgain(t *testing.T
 
 func TestThePayloadHasTheAlertTheBadgeAndThePageToOpen(t *testing.T) {
 	notice := &Notice{Title: "Ada", Body: "hello", URL: "/chat/1", Tag: "chat:1", Sound: "message"}
-	// serde_json sorts the keys of json!(…) objects: the bytes are the Rust fork's.
+	user := id.New()
+	// The keys are sorted. user_id is the recipient, so an app with several accounts opens the right one.
 	want := `{"aps":{"alert":{"body":"hello","title":"Ada"},"badge":3,"sound":"default","thread-id":"chat:1"},` +
-		`"body":{"tag":"chat:1","url":"/chat/1"},"tag":"chat:1","url":"/chat/1"}`
-	if got := string(DevicePayload(notice, 3)); got != want {
+		`"body":{"tag":"chat:1","url":"/chat/1","user_id":"` + user.String() + `"},"tag":"chat:1","url":"/chat/1",` +
+		`"user_id":"` + user.String() + `"}`
+	if got := string(DevicePayload(user, notice, 3)); got != want {
 		t.Fatalf("payload %s", got)
 	}
 	// A badge-only payload has the badge and nothing that shows or sounds.
-	if got := string(DevicePayload(nil, 4)); got != `{"aps":{"badge":4}}` {
+	if got := string(DevicePayload(user, nil, 4)); got != `{"aps":{"badge":4}}` {
 		t.Fatalf("badge only %s", got)
 	}
-	if got := string(DevicePayload(nil, -1)); got != `{"aps":{"badge":0}}` {
+	if got := string(DevicePayload(user, nil, -1)); got != `{"aps":{"badge":0}}` {
 		t.Fatalf("negative badge %s", got)
 	}
 }
@@ -175,16 +178,17 @@ func TestTheDeviceClientSendsToTheSandboxHostWithTheForkHeaders(t *testing.T) {
 	client.host = server.URL
 	ctx := context.Background()
 	token := strings.Repeat("ab", 32)
+	user := id.New()
 
 	notice := &Notice{Title: "Ada", Body: "hi", URL: "/chat/1", Tag: "chat:1"}
-	if err := client.Send(ctx, token, notice, 2); err != nil {
+	if err := client.Send(ctx, token, user, notice, 2); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Send(ctx, token, nil, 5); err != nil {
+	if err := client.Send(ctx, token, user, nil, 5); err != nil {
 		t.Fatal(err)
 	}
 	long := &Notice{Title: "x", Tag: "inbox:" + strings.Repeat("y", 64)}
-	if err := client.Send(ctx, token, long, 0); err != nil {
+	if err := client.Send(ctx, token, user, long, 0); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 3 {
@@ -194,7 +198,7 @@ func TestTheDeviceClientSendsToTheSandboxHostWithTheForkHeaders(t *testing.T) {
 	if alert.path != "/3/device/"+token || alert.header.Get("apns-topic") != "com.easytomanage.orbit" ||
 		alert.header.Get("apns-push-type") != "alert" || alert.header.Get("apns-priority") != "10" ||
 		!strings.HasPrefix(alert.header.Get("authorization"), "bearer ") ||
-		alert.body != string(DevicePayload(notice, 2)) {
+		alert.body != string(DevicePayload(user, notice, 2)) {
 		t.Fatalf("alert %+v", alert)
 	}
 	if badge.header.Get("apns-priority") != "5" || badge.header.Get("apns-push-type") != "alert" ||
@@ -216,7 +220,7 @@ func TestTheDeviceClientSendsToTheSandboxHostWithTheForkHeaders(t *testing.T) {
 		_, _ = w.Write([]byte(`{"reason":"ExpiredProviderToken"}`))
 	}
 	mu.Unlock()
-	if kind, _ := sendKind(client.Send(ctx, token, notice, 1)); kind != Busy || client.credentials.token != "" {
+	if kind, _ := sendKind(client.Send(ctx, token, user, notice, 1)); kind != Busy || client.credentials.token != "" {
 		t.Fatalf("expired: %v %q", kind, client.credentials.token)
 	}
 	mu.Lock()
@@ -225,12 +229,12 @@ func TestTheDeviceClientSendsToTheSandboxHostWithTheForkHeaders(t *testing.T) {
 		_, _ = w.Write([]byte(`{"reason":"Unregistered"}`))
 	}
 	mu.Unlock()
-	if kind, _ := sendKind(client.Send(ctx, token, notice, 1)); kind != Gone {
+	if kind, _ := sendKind(client.Send(ctx, token, user, notice, 1)); kind != Gone {
 		t.Fatalf("unregistered: %v", kind)
 	}
 	// A payload over 4 KiB is refused before it goes.
 	before := len(got)
-	if kind, _ := sendKind(client.Send(ctx, token, &Notice{Title: strings.Repeat("x", 5000)}, 1)); kind != Failed ||
+	if kind, _ := sendKind(client.Send(ctx, token, user, &Notice{Title: strings.Repeat("x", 5000)}, 1)); kind != Failed ||
 		len(got) != before {
 		t.Fatalf("too large: %v", kind)
 	}
@@ -317,7 +321,7 @@ func TestIphonesGetEveryPushWithTheBadgeAndABadgeOnlyPushWhenItChanged(t *testin
 		}
 		notify(DirectMessages)
 		got := phones.take()
-		if len(got) != 1 || got[0].token != phone || got[0].badge != 3 || got[0].notice == nil ||
+		if len(got) != 1 || got[0].token != phone || got[0].user != f.owner || got[0].badge != 3 || got[0].notice == nil ||
 			got[0].notice.Tag != "chat:1" || len(f.sender.take()) != 1 {
 			t.Fatalf("push %v", got)
 		}
