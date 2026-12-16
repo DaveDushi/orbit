@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: 0138343, Merge branch 'mailbox-cloudflare-rules': Orbit manages the Cloudflare routing rule of each mail address (1 migration(s): 20261216112619_mail_cloudflare_rules)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T115133Z-2919282`, log `/root/ops/deploy/runs/20261216T115133Z-0138343/deploy.log`. `main` 867d454 → 0138343 (24 files; areas: docs migrations migrations-postgres ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 6 changed + 25 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:0138343` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 94 ms (expected 1), schema now 20261216112619|195
+Switch: snapshot `01a27eb2-ddce-7839-931e-220425d807d3` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-0138343.sqlite`; schema 20261215162600|194 → 20261216112619|195; sidecar code unchanged; down **25s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216112619|195, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 84s; 3 image+smoke+sidecar dir 9s; 2+3 wall time (parallel) 84s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 29s; 7 smoke 5s; total 121s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 867d454
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261216112619_mail_cloudflare_rules.sqlite.sql newest first; install the 867d454 binary and its proxy copy; start; vm-health.conf.before-0138343 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-867d454 /usr/local/bin/orbit
+# Only for a data problem (work after 11:53 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-0138343.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: 867d454, Merge branch 'handover-reply-place': handovers answer where the driver asked; agents can DM their driver (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T100905Z-2889907`, log `/root/ops/deploy/runs/20261216T100905Z-867d454/deploy.log`. `main` a561c53 → 867d454 (10 files; areas: agent docs server).
