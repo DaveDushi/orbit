@@ -26,7 +26,8 @@ cd apps/web
 bun install --frozen-lockfile
 bun run dev -- --host 127.0.0.1 --port 8888 --strictPort
 
-ORBIT_ENV=development ORBIT_APP_KEY=b3JiaXQtZGV2ZWxvcG1lbnQta2V5LW5vdC1zZWNyZXQ= go run ./server/cmd/orbit \
+# ORBIT_APP_KEY: the justfile exports the public development key; export the same value here.
+ORBIT_ENV=development ORBIT_APP_KEY="$ORBIT_APP_KEY" go run ./server/cmd/orbit \
   --database data/development.sqlite \
   --attachments data/attachments \
   --backups backups \

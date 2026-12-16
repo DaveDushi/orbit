@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: b4274fd, Merge branch 'code-cleanup': remove the Rust server, dead code and noise comments (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T143334Z-3032624`, log `/root/ops/deploy/runs/20261216T143334Z-b4274fd/deploy.log`. `main` 0138343 → b4274fd (1112 files; areas: agent desktop docs image mobile ops other packages server web).
+Checks: go build; go vet + go test (SQLite) on all (go.mod/go.sum changed); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:b4274fd` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 140 ms (expected 0), schema now 20261216112619|195
+Switch: snapshot `01a27f4c-2683-7950-8673-6bb79bbfddc2` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-b4274fd.sqlite`; schema 20261216112619|195 → 20261216112619|195; sidecar code swapped (old: `/opt/orbit-agent.before-b4274fd`); down **40s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216112619|195, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 337s; 3 image+smoke+sidecar dir 406s; 2+3 wall time (parallel) 406s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 43s; 7 smoke 6s; total 460s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 0138343
+# = stop orbit-agent orbit; install the 0138343 binary and its proxy copy; /opt/orbit-agent.before-b4274fd back; start; vm-health.conf.before-b4274fd back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-0138343 /usr/local/bin/orbit
+# Only for a data problem (work after 14:40 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-b4274fd.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: 0138343, Merge branch 'mailbox-cloudflare-rules': Orbit manages the Cloudflare routing rule of each mail address (1 migration(s): 20261216112619_mail_cloudflare_rules)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T115133Z-2919282`, log `/root/ops/deploy/runs/20261216T115133Z-0138343/deploy.log`. `main` 867d454 → 0138343 (24 files; areas: docs migrations migrations-postgres ops packages server web).
