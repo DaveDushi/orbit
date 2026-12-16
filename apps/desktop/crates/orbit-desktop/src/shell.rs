@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use orbit_client::ServerUrl;
 use orbit_client::update::{Latest, newer};
@@ -30,7 +31,7 @@ use crate::instance::Instance;
 use crate::panel::{self, Panel};
 use crate::route::{self, Route};
 use crate::settings::{Area, MIN_HEIGHT, MIN_WIDTH, Settings, WindowState};
-use crate::{agent, agent_run, autostart, diagnostics, signin};
+use crate::{agent, agent_run, autostart, diagnostics, mini, signin};
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/orbit-64.png");
 const PICK_HTML: &str = include_str!("../assets/pick.html");
@@ -60,7 +61,16 @@ enum UserEvent {
     Browser(panel::Event),
     /// An agent's step in the Orbit browser: a page's answer, a timer, a picture (`agent_run.rs`).
     Agent(agent_run::AgentEvent),
+    /// A button of the huddle's mini window (`mini.rs`).
+    Mini(String),
+    /// WebView2's browser process ended: the web view is dead, the app starts again (`recover.rs`).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WebViewGone,
 }
+
+/// How often the mini window checks whether the main window is in front, while a huddle runs (Windows reports no event
+/// when the window goes behind another app while its web view has the keyboard focus).
+const MINI_CHECK: Duration = Duration::from_millis(400);
 
 /// What a click on an OS notification does.
 enum Click {
@@ -152,6 +162,13 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
     {
         crate::stale::free_profile_or_exit(dir);
     }
+    // "last run ended unexpectedly" on the next start, unless this run ends normally
+    let marker = diagnostics::RunMarker::start(VERSION);
+    let finish = move || {
+        if let Some(marker) = &marker {
+            marker.finish();
+        }
+    };
     let mut context = WebContext::new(profile);
     // The update installer's URL while it downloads: it goes to the temp folder, not to Downloads.
     let pending: Arc<Mutex<Option<String>>> = Arc::default();
@@ -197,9 +214,15 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
         })
     };
 
-    event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        let _keep = &context;
+    // The huddle the Orbit page is in, and its mini window; `mini_closed`: its close button, until the main window is in
+    // front again.
+    let mut huddle: Option<bridge::HuddleView> = None;
+    let mut mini: Option<mini::Mini> = None;
+    let (mut mini_closed, mut mini_failed) = (false, false);
+
+    event_loop.run(move |event, target, control_flow| {
+        // while a huddle runs, the mini window's check below comes back on its own
+        *control_flow = if huddle.is_some() { ControlFlow::WaitUntil(Instant::now() + MINI_CHECK) } else { ControlFlow::Wait };
         let before = unread;
         // The Windows overlay is lost while the window is hidden (its taskbar button is gone):
         // set it again when the window is back in front.
@@ -214,6 +237,16 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     show(&window);
                 }
             }
+            Event::LoopDestroyed => finish(),
+            Event::WindowEvent { window_id, event, .. } if mini.as_ref().is_some_and(|m| m.id() == window_id) => match event {
+                WindowEvent::CloseRequested => {
+                    mini_closed = true;
+                    diagnostics::log("huddle mini window: closed");
+                }
+                WindowEvent::Moved(_) => settings.huddle_window = mini.as_ref().and_then(mini::Mini::position),
+                _ => {}
+            },
+            Event::WindowEvent { window_id, .. } if window_id != window.id() => {}
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => {
                     if tray.is_some() {
@@ -285,6 +318,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                             save_window(&mut settings, &window, normal);
                             // Free the lock first, or the new start hands itself back to this one.
                             drop(instance.take());
+                            finish();
                             restart(hidden);
                             *control_flow = ControlFlow::Exit;
                         }
@@ -297,6 +331,9 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     _ if !from_orbit => {}
                     Message::Action(a) => action = Some(a),
                     Message::Ready => {
+                        // a new page is in no huddle until it says so (a reload ends the call)
+                        huddle = None;
+                        mini = None;
                         // a new page: it reports its room for the panel again (an older web app never does)
                         if let Some(panel) = browser_panel.as_mut() {
                             panel.in_page = false;
@@ -398,6 +435,17 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                             place(&window, &webview, browser_panel.as_ref());
                         }
                     }
+                    Message::Huddle(view) => {
+                        match (&view, &mini) {
+                            (Some(view), Some(mini)) => mini.render(view),
+                            (None, Some(_)) => {
+                                settings.save();
+                                mini = None;
+                            }
+                            _ => {}
+                        }
+                        huddle = view;
+                    }
                     Message::Agent(json) => match agent::parse(&json) {
                         Some(command) => {
                             if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (true, settings.browser_full)) {
@@ -408,6 +456,28 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                         None => diagnostics::log("agent browser: a command the app does not take"),
                     },
                 }
+            }
+            Event::UserEvent(UserEvent::Mini(body)) => match mini::Command::parse(&body) {
+                Some(mini::Command::Ready) => {
+                    if let (Some(mini), Some(view)) = (&mini, &huddle) {
+                        mini.render(view);
+                    }
+                }
+                Some(mini::Command::Show) => show(&window),
+                Some(command) => {
+                    if let Some(name) = command.page_name() {
+                        let _ = webview.evaluate_script(&format!("window.__orbitDesktop && window.__orbitDesktop.huddleCommand && window.__orbitDesktop.huddleCommand('{name}')"));
+                    }
+                }
+                None => {}
+            },
+            Event::UserEvent(UserEvent::WebViewGone) => {
+                save_window(&mut settings, &window, normal);
+                drop(instance.take());
+                finish();
+                restart(hidden);
+                *control_flow = ControlFlow::Exit;
+                return;
             }
             Event::UserEvent(UserEvent::Speech(json)) => {
                 let _ = webview.evaluate_script(&format!("window.__orbitDesktop && window.__orbitDesktop.speech({json})"));
@@ -489,6 +559,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                             diagnostics::log("update: installer started, Orbit quits");
                             save_window(&mut settings, &window, normal);
                             drop(instance.take());
+                            finish();
                             *control_flow = ControlFlow::Exit;
                             return;
                         }
@@ -620,6 +691,31 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
         }
         if unread != before || redraw_badge {
             show_badge(&window, tray.as_ref(), &unread, &icon_rgba, icon_size);
+        }
+        // the huddle's mini window: while the main window is not in front
+        if huddle.is_some() && *control_flow != ControlFlow::Exit {
+            let front = mini::in_front(&window);
+            mini_closed &= !front;
+            let want = !front && !mini_closed;
+            if want && mini.is_none() && !mini_failed {
+                let monitors: Vec<Area> = target.available_monitors().map(|m| Area { x: m.position().x, y: m.position().y, width: m.size().width, height: m.size().height }).collect();
+                let proxy = proxy.clone();
+                match mini::Mini::new(target, &mut context, settings.huddle_window, &monitors, move |body| {
+                    let _ = proxy.send_event(UserEvent::Mini(body));
+                }) {
+                    Ok(made) => mini = Some(made),
+                    Err(e) => {
+                        mini_failed = true;
+                        diagnostics::log(&format!("huddle mini window: cannot open: {e}"));
+                    }
+                }
+            }
+            if let Some(mini) = mini.as_mut() {
+                if mini.shown() && !want {
+                    settings.save();
+                }
+                mini.set_shown(want);
+            }
         }
     })
 }
@@ -765,7 +861,10 @@ fn build_webview(window: &Window, context: &mut WebContext, server: Option<&Serv
         if let Some(server) = server {
             crate::microphone::allow(&webview, server);
         }
-        crate::recover::watch(&webview);
+        let gone = proxy.clone();
+        crate::recover::watch(&webview, move || {
+            let _ = gone.send_event(UserEvent::WebViewGone);
+        });
         Ok(webview)
     }
     #[cfg(target_os = "macos")]
@@ -1058,6 +1157,7 @@ fn mac_app_menu() -> Menu {
 
 fn fail(message: &str) -> ! {
     eprintln!("orbit-desktop: {message}");
+    diagnostics::log(&format!("cannot start: {message}"));
     std::process::exit(1);
 }
 

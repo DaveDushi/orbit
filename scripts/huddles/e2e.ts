@@ -205,6 +205,27 @@ try {
   await bar(ada.page).getByRole('button', { name: 'Unmute', exact: true }).click()
   check((await hears(ben.page)) > 0.001, 'after unmute Ben hears Ada again')
 
+  step('Ada pops the huddle out (Document Picture-in-Picture) and mutes from there')
+  if (await ada.page.evaluate(() => 'documentPictureInPicture' in window)) {
+    const opened = ada.page.context().waitForEvent('page')
+    await bar(ada.page).getByRole('button', { name: 'Pop out in a small window' }).click()
+    const pip = await opened
+    const mini = pip.locator('[data-slot="huddle-mini"]')
+    await mini.waitFor({ timeout: 10_000 })
+    check((await mini.locator('li').count()) === 2, 'the small window shows both people')
+    if (shots) await pip.screenshot({ path: join(shots, '1b-huddle-pip.png') })
+    await mini.getByRole('button', { name: 'Mute', exact: true }).click()
+    await bar(ben.page).getByLabel('Muted').waitFor({ timeout: 15_000 })
+    check(true, "its Mute mutes Ada's call in the tab")
+    await mini.getByRole('button', { name: 'Unmute', exact: true }).click()
+    await mini.getByRole('button', { name: 'Back to Orbit' }).click()
+    await ada.page.waitForFunction(() => (window as Window & { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window === null, undefined, { timeout: 10_000 })
+    check(true, 'Back to Orbit closes it')
+    check((await hears(ben.page)) > 0.001, 'Ben hears Ada again after the unmute in the small window')
+  } else {
+    console.log('  (skipped: this Chromium has no Document Picture-in-Picture)')
+  }
+
   step('Ada turns the camera on; Ben opens the large view')
   await bar(ada.page).getByRole('button', { name: 'Turn the camera on' }).click()
   await bar(ben.page).locator('[data-slot="huddle-pictures"]').waitFor({ timeout: 20_000 })

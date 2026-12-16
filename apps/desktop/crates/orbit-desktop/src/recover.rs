@@ -4,12 +4,34 @@
 //! and reloads the page when WebView2 reports the renderer gone. A renderer that ends by itself (out of memory) is
 //! reloaded too. At most `MAX` recoveries in `WINDOW`, so a page that hangs again at once cannot loop; each step goes
 //! to the diagnostics log (2026-12-09: a page loop had frozen the app).
+//!
+//! 0.1.26: every other failure goes to the log with its kind's name, reason, exit code and process (the audio service
+//! of a huddle is a utility process), and when WebView2's browser process ends, the web view is dead for good: the
+//! app starts again (once its run is older than [`RESTART_AFTER`], so a failure at each start cannot loop).
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 const MAX: usize = 3;
 const WINDOW: Duration = Duration::from_secs(10 * 60);
+/// The browser process failed this soon after the start: no restart (it would fail again).
+pub const RESTART_AFTER: Duration = Duration::from_secs(60);
+
+/// The name of a `COREWEBVIEW2_PROCESS_FAILED_KIND` for the log.
+pub fn kind_name(kind: i32) -> &'static str {
+    match kind {
+        0 => "browser process exited",
+        1 => "page renderer exited",
+        2 => "page unresponsive",
+        3 => "frame renderer exited",
+        4 => "utility process exited",
+        5 => "sandbox helper exited",
+        6 => "GPU process exited",
+        7 => "plugin process exited",
+        8 => "plugin broker exited",
+        _ => "unknown process exited",
+    }
+}
 
 /// The recoveries of the last `WINDOW`.
 #[derive(Default)]
@@ -36,22 +58,26 @@ pub use win::watch;
 mod win {
     use std::time::{Duration, Instant};
 
+    use webview2_com::CoTaskMemPWSTR;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_REASON, ICoreWebView2ProcessFailedEventArgs, ICoreWebView2ProcessFailedEventArgs2,
         COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE, COREWEBVIEW2_PROCESS_KIND,
         COREWEBVIEW2_PROCESS_KIND_RENDERER, ICoreWebView2Environment8,
     };
     use webview2_com::ProcessFailedEventHandler;
-    use windows::core::Interface;
+    use windows::core::{Interface, PWSTR};
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
     use wry::{WebView, WebViewExtWindows};
 
-    use super::Budget;
+    use super::{Budget, RESTART_AFTER, kind_name};
     use crate::diagnostics;
 
-    /// Watches the main web view's processes for the rest of the app's life.
-    pub fn watch(webview: &WebView) {
+    /// Watches the main web view's processes for the rest of the app's life. `restart`: WebView2's browser process
+    /// ended; the app starts again.
+    pub fn watch(webview: &WebView, restart: impl Fn() + 'static) {
+        let started = Instant::now();
         let environment = webview.environment().cast::<ICoreWebView2Environment8>().ok();
         let mut budget = Budget::default();
         // When the app ended the renderers: their exit is the recovery already counted. WebView2 repeats "unresponsive"
@@ -64,6 +90,10 @@ mod win {
                     let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
                     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                     args.ProcessFailedKind(&mut kind)?;
+                    // a hung page repeats its event and has its own lines below
+                    if kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
+                        diagnostics::log(&format!("web view: {} (kind {}){}", kind_name(kind.0), kind.0, details(&args)));
+                    }
                     if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
                         if ending.is_some_and(|at| at.elapsed() < Duration::from_secs(30)) {
                             return Ok(());
@@ -86,8 +116,13 @@ mod win {
                         } else {
                             diagnostics::log("page renderer gone: no reload (3 in the last 10 minutes)");
                         }
-                    } else {
-                        diagnostics::log(&format!("web view process failed: kind {}", kind.0));
+                    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                        if started.elapsed() >= RESTART_AFTER {
+                            diagnostics::log("web view gone: Orbit starts again");
+                            restart();
+                        } else {
+                            diagnostics::log("web view gone right after the start: no restart (quit and open Orbit again)");
+                        }
                     }
                     Ok(())
                 })),
@@ -97,6 +132,19 @@ mod win {
         if let Err(e) = added {
             diagnostics::log(&format!("cannot watch the page for hangs: {e}"));
         }
+    }
+
+    /// The failure's reason, exit code and process, when the runtime has them (`…EventArgs2`, runtime 1.0.1072+).
+    fn details(args: &ICoreWebView2ProcessFailedEventArgs) -> String {
+        let Ok(args) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() else { return String::new() };
+        let (mut reason, mut code, mut description) = (COREWEBVIEW2_PROCESS_FAILED_REASON::default(), 0i32, PWSTR::null());
+        unsafe {
+            let _ = args.Reason(&mut reason);
+            let _ = args.ExitCode(&mut code);
+            let _ = args.ProcessDescription(&mut description);
+        }
+        let description = CoTaskMemPWSTR::from(description).to_string();
+        format!(": reason {}, exit code {code:#x}{}", reason.0, if description.is_empty() { String::new() } else { format!(", process \"{description}\"") })
     }
 
     /// Ends the renderer processes of this app's WebView2 environment. Returns how many it ended.

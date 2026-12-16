@@ -197,6 +197,15 @@ without media is collected after 30 s.
   picker is WebView2's own. macOS (WKWebView) grants microphone and camera through wry (macOS asks once; the
   `Info.plist` has both usage texts); `getDisplayMedia` is not available in WKWebView with a capture delegate, so the
   screen button says so.
+- **Out of sight** (desktop 0.1.26, web): the desktop app shows a small always-on-top window with the huddle while its
+  main window is minimized or behind another app (`apps/desktop/.../mini.rs`, a local page; the call stays in the main
+  web view, state and buttons go over the bridge). Chromium browsers get Document Picture-in-Picture
+  (`HuddleMini.tsx`): it opens by itself when the person leaves the tab (Media Session `enterpictureinpicture`,
+  Chrome 120+) and closes when they come back, or by hand with the bar's pop-out button. WebView2 documents no Document
+  PiP, and Chromium opens it by itself only on a tab switch, never on a minimize: so the desktop window is native.
+  Sources: https://developer.chrome.com/docs/web-platform/document-picture-in-picture,
+  https://developer.chrome.com/blog/automatic-picture-in-picture. The huddle bar has its own error boundary
+  (`HuddleDockError`): an error there no longer replaces the whole app with "Something went wrong".
 - **iPhone**: `react-native-webrtc` 155 + `@config-plugins/react-native-webrtc` 15 (native code: it ships with the
   first App Store build after 2026-12-16; older builds hide the button), audio only in this version: join, leave,
   mute, speaker or earpiece, who is in the huddle and who speaks. The `audio` background mode keeps a running huddle

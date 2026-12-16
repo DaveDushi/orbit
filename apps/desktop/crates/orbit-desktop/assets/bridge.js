@@ -38,6 +38,7 @@
   }
   const shown = new Map()
   let next = 1
+  let huddleHandler = null
 
   const notify = (title, options, notification) => {
     const id = next++
@@ -319,6 +320,15 @@
         post({ kind: 'browser', op: String(m.op || ''), x: number(m.x), y: number(m.y), width: number(m.width), height: number(m.height), dpr: number(m.dpr), mode: String(m.mode || ''), id: number(m.id), url: String(m.url || ''), theme: m.theme || null })
       },
       signIn,
+      // 0.1.26: the huddle's mini window (src/mini.rs). The page sends its huddle (`null`: none) and takes the window's
+      // buttons ('mute', 'camera', 'leave') through the handler it gives `onHuddle`.
+      huddle: (state) => post({ kind: 'huddle', state: state || null }),
+      onHuddle: (handler) => {
+        huddleHandler = typeof handler === 'function' ? handler : null
+      },
+      huddleCommand: (name) => {
+        if (huddleHandler) huddleHandler(String(name))
+      },
     }),
   })
 

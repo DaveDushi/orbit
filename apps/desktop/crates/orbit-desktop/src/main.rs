@@ -28,6 +28,7 @@ mod filepick;
 mod instance;
 #[cfg(windows)]
 mod microphone;
+mod mini;
 // The taskbar overlay is a Windows thing; its tests run everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod overlay;
@@ -44,6 +45,7 @@ mod signin;
 mod stale;
 
 fn main() {
+    diagnostics::log_panics();
     let args: Vec<String> = std::env::args().collect();
     #[cfg(windows)]
     if args.iter().any(|a| matches!(a.as_str(), "--check-gateway" | "--version")) {

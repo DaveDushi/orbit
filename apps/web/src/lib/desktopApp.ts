@@ -73,6 +73,18 @@ type Bridge = {
   action?: (name: DesktopAction, on?: boolean) => void
   openApp?: (key: string, name: string, url: string) => void
   browser?: (message: DesktopBrowserMessage) => void
+  log?: (text: string) => void
+  huddle?: (view: DesktopHuddleView | null) => void
+  onHuddle?: (handler: ((command: string) => void) | null) => void
+}
+
+/** What the desktop app's huddle mini window shows (0.1.26+, `bridge.js` `huddle`). */
+export interface DesktopHuddleView {
+  title: string
+  status: string
+  muted: boolean
+  camera: boolean
+  people: { name: string; speaking: boolean; muted: boolean }[]
 }
 
 /** In the desktop app (any version). */
@@ -110,4 +122,20 @@ export function desktopBrowser(message: DesktopBrowserMessage) {
 /** The app's state now, outside React (a page that leaves reads it in its cleanup). */
 export function desktopAppState(): DesktopAppState | null {
   return bridge()?.getState?.() ?? null
+}
+
+/** A line in the desktop app's diagnostics log (0.1.6+); nothing in a browser. */
+export function desktopLog(text: string) {
+  bridge()?.log?.(text)
+}
+
+/**
+ * The desktop app's huddle mini window (0.1.26+): `null` when this app has none. `show` sends the huddle (`null`: none);
+ * `listen` takes the window's buttons ('mute', 'camera', 'leave') until it is called with `null`.
+ */
+export function desktopHuddleWindow(): { show: (view: DesktopHuddleView | null) => void; listen: (handler: ((command: string) => void) | null) => void } | null {
+  const app = bridge()
+  const { huddle, onHuddle } = app ?? {}
+  if (!app || !huddle || !onHuddle) return null
+  return { show: (view) => huddle(view), listen: (handler) => onHuddle(handler) }
 }

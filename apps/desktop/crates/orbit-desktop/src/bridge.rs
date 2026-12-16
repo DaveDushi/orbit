@@ -44,6 +44,46 @@ pub enum Message {
     SignedIn { tab: u32, location: Option<String>, url: String },
     /// The browser panel inside Orbit's content area (0.1.22).
     Browser(BrowserMessage),
+    /// The huddle the page is in, for the mini window (`mini.rs`, 0.1.26); `None`: none (any more).
+    Huddle(Option<HuddleView>),
+}
+
+/// What the mini window shows of the page's huddle. Clipped; the mini page puts the texts in as text only.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct HuddleView {
+    pub title: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub camera: bool,
+    #[serde(default)]
+    pub people: Vec<HuddlePerson>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct HuddlePerson {
+    pub name: String,
+    #[serde(default)]
+    pub speaking: bool,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+/// More people than the mini window can name (it shows "+n" for the rest).
+const MAX_HUDDLE_PEOPLE: usize = 50;
+
+impl HuddleView {
+    fn clipped(mut self) -> HuddleView {
+        self.title = clip(self.title.trim(), 80);
+        self.status = clip(self.status.trim(), 40);
+        self.people.truncate(MAX_HUDDLE_PEOPLE);
+        for person in &mut self.people {
+            person.name = clip(person.name.trim(), 60);
+        }
+        self
+    }
 }
 
 /// What the Orbit page says about the browser panel (0.1.22, `apps/web/src/features/browser`).
@@ -185,6 +225,10 @@ enum Wire {
         #[serde(default)]
         url: String,
     },
+    Huddle {
+        #[serde(default)]
+        state: Option<HuddleView>,
+    },
     #[serde(rename = "signedIn")]
     SignedIn {
         tab: u32,
@@ -275,6 +319,7 @@ pub fn parse(text: &str) -> Option<Message> {
             "open" if url.len() <= MAX_URL => BrowserMessage::Open(crate::browser::address(&url)?),
             _ => return None,
         }),
+        Wire::Huddle { state } => Message::Huddle(state.map(HuddleView::clipped)),
         Wire::Open { .. } | Wire::Latest { .. } | Wire::Server { .. } | Wire::Agent { .. } | Wire::OpenApp { .. } | Wire::SignedIn { .. } => return None,
     })
 }
@@ -377,6 +422,20 @@ mod tests {
         assert_eq!(parse(r#"{"kind":"badge","count":2.9}"#), Some(Message::Badge(Badge::Count(2))));
         assert_eq!(parse(r#"{"kind":"badge","count":-1}"#), None);
         assert_eq!(parse(r#"{"kind":"badge","count":"many"}"#), None);
+    }
+
+    #[test]
+    fn the_page_reports_its_huddle_for_the_mini_window() {
+        let long = "n".repeat(500);
+        let text = serde_json::json!({ "kind": "huddle", "state": { "title": " #launch ", "status": "2 people", "muted": true,
+            "people": [{ "name": long, "speaking": true }, { "name": "Ada" }] } }).to_string();
+        let Some(Message::Huddle(Some(view))) = parse(&text) else { panic!("{text}") };
+        assert_eq!((view.title.as_str(), view.muted, view.camera), ("#launch", true, false));
+        assert_eq!(view.people[0].name.chars().count(), 61, "clipped, with an ellipsis");
+        assert!(view.people[0].speaking && !view.people[1].speaking);
+        assert_eq!(parse(r#"{"kind":"huddle","state":null}"#), Some(Message::Huddle(None)));
+        assert_eq!(parse(r#"{"kind":"huddle"}"#), Some(Message::Huddle(None)));
+        assert_eq!(parse(r#"{"kind":"huddle","state":{"people":[]}}"#), None, "no title");
     }
 
     #[test]
