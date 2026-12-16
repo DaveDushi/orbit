@@ -34,6 +34,9 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	r.Handle("POST "+huddle+"/state", h.setState)
 	r.Handle("POST "+huddle+"/heartbeat", h.heartbeat)
 	r.Handle("POST "+huddle+"/leave", h.leave)
+	r.Handle("POST "+huddle+"/join", h.joinHuddle)
+	r.Handle("POST "+huddle+"/invite", h.invite)
+	r.Handle("POST "+huddle+"/decline", h.decline)
 	r.Handle("GET /api/v1/admin/settings/huddles", h.getSettings)
 	r.Handle("PUT /api/v1/admin/settings/huddles", h.saveSettings)
 	r.Handle("DELETE /api/v1/admin/settings/huddles", h.removeSettings)
@@ -153,7 +156,11 @@ func (h *routes) list(c *httpx.Ctx) error {
 	if err != nil {
 		return problem(c, err, false)
 	}
-	return c.OK(map[string]any{"enabled": enabled, "items": huddles})
+	rings, err := h.store.Rings(c.Context(), k.workspaceID, k.actorID)
+	if err != nil {
+		return problem(c, err, false)
+	}
+	return c.OK(map[string]any{"enabled": enabled, "items": huddles, "rings": rings})
 }
 
 func (h *routes) join(c *httpx.Ctx) error {
@@ -301,6 +308,59 @@ func (h *routes) leave(c *httpx.Ctx) error {
 		return err
 	}
 	if err := h.store.Leave(c.Context(), k.workspaceID, k.actorID, k.huddleID, k.participantID, c.RequestID()); err != nil {
+		return problem(c, err, false)
+	}
+	return c.NoContent()
+}
+
+// joinHuddle joins a live huddle by its id: the way in for a person who was asked into it.
+func (h *routes) joinHuddle(c *httpx.Ctx) error {
+	k, err := h.enter(c)
+	if err != nil {
+		return err
+	}
+	huddleID, err := pathID(c, "huddle_id")
+	if err != nil {
+		return err
+	}
+	joined, err := h.store.JoinHuddle(c.Context(), k.workspaceID, k.actorID, huddleID, c.RequestID())
+	if err != nil {
+		return problem(c, err, false)
+	}
+	return c.OK(joined)
+}
+
+func (h *routes) invite(c *httpx.Ctx) error {
+	var body struct {
+		ParticipantID string   `json:"participant_id"`
+		UserIDs       []string `json:"user_ids"`
+	}
+	k, err := h.enterHuddle(c, &body, &body.ParticipantID)
+	if err != nil {
+		return err
+	}
+	users := make([]id.ID, len(body.UserIDs))
+	for i, text := range body.UserIDs {
+		if users[i], err = id.Parse(text); err != nil {
+			return httpx.Validation("user_ids")
+		}
+	}
+	if err := h.store.Invite(c.Context(), k.workspaceID, k.actorID, k.huddleID, k.participantID, users, c.RequestID()); err != nil {
+		return problem(c, err, false)
+	}
+	return c.NoContent()
+}
+
+func (h *routes) decline(c *httpx.Ctx) error {
+	k, err := h.enter(c)
+	if err != nil {
+		return err
+	}
+	huddleID, err := pathID(c, "huddle_id")
+	if err != nil {
+		return err
+	}
+	if err := h.store.Decline(c.Context(), k.workspaceID, k.actorID, huddleID); err != nil {
 		return problem(c, err, false)
 	}
 	return c.NoContent()

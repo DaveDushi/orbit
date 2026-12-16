@@ -16,7 +16,8 @@ export type { Huddle, HuddleParticipant, HuddleTrackKind }
 
 /** The huddle routes of one workspace. A failed call throws; `gone` tells a "not found" from other failures. */
 export interface HuddleApi {
-  join(conversationId: string): Promise<HuddleJoined>
+  /** Joins the conversation's huddle or starts one; with `huddleId`, joins that live huddle only (an invitation). */
+  join(conversationId: string, huddleId?: string): Promise<HuddleJoined>
   publish(huddleId: string, body: { participant_id: string; offer: string; tracks: { mid: string; kind: HuddleTrackKind }[] }): Promise<HuddlePublished>
   unpublish(huddleId: string, body: { participant_id: string; kinds: HuddleTrackKind[] }): Promise<void>
   subscribe(huddleId: string, body: { participant_id: string; tracks: { participant_id: string; kind: HuddleTrackKind }[] }): Promise<HuddleSubscribed>
@@ -72,6 +73,8 @@ export interface HuddleCallOptions {
   api: HuddleApi
   platform: HuddlePlatform
   conversationId: string
+  /** The huddle the person was asked into: the call joins this one only, also from outside its conversation. */
+  huddleId?: string
   /** The person's user id: a participant of theirs with another id means "joined on another device". */
   userId: string
   /** Start with the microphone off. */
@@ -231,7 +234,7 @@ export class HuddleCall {
     const attempt = ++this.attempt
     let joined: HuddleJoined
     try {
-      joined = await this.api.join(this.options.conversationId)
+      joined = await this.api.join(this.options.conversationId, this.options.huddleId)
     } catch (error) {
       if (attempt !== this.attempt || !this.live) return
       // The first join says why it failed (huddles off, full, no access); a reconnect tries again.

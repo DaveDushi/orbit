@@ -19,6 +19,9 @@ func init() {
 		store.OnStarted = func(started huddles.Started) {
 			notifications.HuddleStarted(started.WorkspaceID, started.ConversationID, started.StarterID)
 		}
+		store.OnRing = func(rung huddles.Rung) {
+			notifications.HuddleRing(rung.WorkspaceID, rung.ConversationID, rung.FromUserID, rung.UserIDs)
+		}
 		huddles.Register(m.Router, m.Auth, store)
 		m.Service("huddle sweep", store.RunSweeper)
 		return nil

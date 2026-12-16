@@ -35,7 +35,8 @@ It is made from the classifier in `server/internal/agent/api_catalog.go` (dump: 
 - **A huddle is a live call between people: an agent cannot join one or act in it.** (9, since 2026-12-16; the join
   answers with TURN credentials): `join_chat_huddle`, `publish_chat_huddle_tracks`, `unpublish_chat_huddle_tracks`,
   `subscribe_chat_huddle_tracks`, `renegotiate_chat_huddle`, `unsubscribe_chat_huddle_tracks`,
-  `set_chat_huddle_state`, `heartbeat_chat_huddle`, `leave_chat_huddle`. `list_chat_huddles` is a read; the three
+  `set_chat_huddle_state`, `heartbeat_chat_huddle`, `leave_chat_huddle`, and (part 2) `join_chat_huddle_by_id`,
+  `invite_to_chat_huddle`, `decline_chat_huddle`. `list_chat_huddles` is a read; the three
   `*_huddle_settings` operations are instance administration. An agent session is refused the same routes by
   `agent/scope.go`.
 

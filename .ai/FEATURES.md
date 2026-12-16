@@ -999,6 +999,12 @@ turns its routes, navigation and shortcuts off.
   engine and store are shared with the iPhone app (`packages/api/src/huddle.ts`, `huddleStore.ts`). iPhone: audio
   only (`src/huddle.ts`, `components/chat/Huddle.tsx`: header button, bar above the dock and in the conversation,
   mute, speaker, leave), with `react-native-webrtc`; in builds without its native code the button does not show.
+  Ringing and invitations (`huddles/rings.go`, table `huddle_invites`): a DM's huddle rings its other people for 30 s
+  on every device (web and desktop: the "X is calling" card with Join and Decline and a Web Audio ring; iPhone: the
+  card in the huddle bar and a time-sensitive push with the ring sound); it stops on an answer on any device, a
+  decline (the caller sees "X declined"), the timeout or the caller's leave; nobody answered: "📞 Missed huddle" in
+  the DM. A channel's huddle does not ring. "Add people" in the bar rings chosen workspace members; a person from
+  outside the conversation joins this one huddle only and reads none of its messages. "Do not disturb": no ring.
 - A lost connection keeps the app on screen (`lib/connection.ts`, `app/shell/ConnectionBanner.tsx`):
   a banner shows while the sockets and core queries reconnect; after a minute "Orbit is unavailable" covers
   the app (`app/ConnectionScreen.tsx`, the animated logo and Retry) until the connection is back. A page

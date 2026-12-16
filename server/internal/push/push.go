@@ -118,6 +118,8 @@ type Notice struct {
 	Sound string `json:"sound"`
 	// The picture of who caused it, as a path of the app; nil when they have none (the app's icon shows then).
 	Icon *string `json:"icon"`
+	// Fork: a huddle's ring. A phone plays the ring sound and shows it also in a Focus (time-sensitive).
+	Ring bool `json:"ring,omitempty"`
 }
 
 // clamped is the notice with a title and a body short enough for a push message: a task or page title can be of

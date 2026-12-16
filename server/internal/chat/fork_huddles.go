@@ -48,3 +48,19 @@ func (s *Store) ConversationReaders(ctx context.Context, q db.Querier, conversat
 	}
 	return emitted[0].Recipients, nil
 }
+
+// SendHuddleNote posts a one-line message about a huddle as its caller ("Missed huddle" in a DM), with its live
+// events and its push. nonce makes a second post of the same note a repeat.
+func (s *Store) SendHuddleNote(ctx context.Context, workspaceID, callerID, conversationID id.ID, nonce, body string) error {
+	h := &routes{store: s, hub: live.Of(s.db)}
+	written, _, err := publish(ctx, h, workspaceID, callerID, func(ctx context.Context) (*Written[MessageRecord], error) {
+		return s.SendMessage(ctx, workspaceID, callerID, SendInput{ConversationID: conversationID, Body: body, Nonce: nonce})
+	})
+	if err != nil {
+		return err
+	}
+	if !written.Repeat {
+		PushChatMessage(s.db, &written.Value)
+	}
+	return nil
+}

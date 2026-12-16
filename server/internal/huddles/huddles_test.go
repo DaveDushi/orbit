@@ -252,6 +252,7 @@ type world struct {
 	fake      *fakeCloudflare
 	workspace id.ID
 	started   []huddles.Started
+	rung      []huddles.Rung
 	// output is every answer body the server gave, to search for secrets.
 	output bytes.Buffer
 }
@@ -273,6 +274,7 @@ func newWorld(t *testing.T, database *db.Database) (*world, user) {
 	chat.Register(router, auth, chatStore, chat.Services{PublicOrigin: "https://orbit.test", Development: true})
 	w.store = huddles.NewStore(database, chatStore, w.fake.client(), &testAppKey)
 	w.store.OnStarted = func(started huddles.Started) { w.started = append(w.started, started) }
+	w.store.OnRing = func(rung huddles.Rung) { w.rung = append(w.rung, rung) }
 	huddles.Register(router, auth, w.store)
 	w.server = httptest.NewServer(router)
 	t.Cleanup(w.server.Close)
@@ -1049,5 +1051,305 @@ func TestCloudflareDownIsAnUnavailableCallService(t *testing.T) {
 			t.Fatalf("after the failures: %v", list)
 		}
 		inCall.mustPost(http.StatusOK, "heartbeat", nil)
+	})
+}
+
+// dm opens the DM of the caller and these people.
+func (u user) dm(with ...user) string {
+	u.w.t.Helper()
+	ids := []string{}
+	for _, m := range with {
+		ids = append(ids, m.id.String())
+	}
+	opened := u.must(http.StatusOK, "POST", "/dms", map[string]any{"user_ids": ids})
+	return opened["result"].(map[string]any)["id"].(string)
+}
+
+// rings is the caller's open invitations, from the list of huddles.
+func (u user) rings() []map[string]any {
+	u.w.t.Helper()
+	list := []map[string]any{}
+	for _, ring := range u.must(http.StatusOK, "GET", "/huddles", nil)["rings"].([]any) {
+		list = append(list, ring.(map[string]any))
+	}
+	return list
+}
+
+// eventsFor is the huddle events of one type that reach the user, as their frames.
+func (w *world) eventsFor(userID id.ID, kind string) []string {
+	var frames []string
+	for _, event := range w.huddleEvents() {
+		if event.Recipients.Includes(userID, false) && strings.Contains(event.Frame, `"type":"`+kind+`"`) {
+			frames = append(frames, event.Frame)
+		}
+	}
+	return frames
+}
+
+// bodies is the texts of the conversation's messages.
+func (u user) bodies(conversation string) []string {
+	u.w.t.Helper()
+	page := u.must(http.StatusOK, "GET", "/conversations/"+conversation+"/messages", nil)
+	texts := []string{}
+	for _, item := range page["items"].([]any) {
+		texts = append(texts, item.(map[string]any)["body"].(string))
+	}
+	return texts
+}
+
+func TestAHuddleInADmRingsTheOtherPersonUntilTheyAnswerDeclineOrMissIt(t *testing.T) {
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		w, owner := newWorld(t, database)
+		anna, ben, dana := w.join("anna", "member"), w.join("ben", "member"), w.join("dana", "member")
+		w.setUp(owner)
+		ctx := context.Background()
+
+		// A channel's huddle notifies and rings nobody.
+		room := owner.channel("room", "private", anna)
+		inRoom := owner.enter(room)
+		if len(w.rung) != 0 || len(w.started) != 1 || len(anna.rings()) != 0 {
+			t.Fatalf("a channel's huddle rang: %v, started %v", w.rung, w.started)
+		}
+		inRoom.mustPost(http.StatusNoContent, "leave", nil)
+
+		// A DM's huddle rings the other person, and only them; it is not a "started" notice.
+		direct := owner.dm(anna)
+		call := owner.enter(direct)
+		if len(w.rung) != 1 || len(w.rung[0].UserIDs) != 1 || w.rung[0].UserIDs[0] != anna.id || w.rung[0].FromUserID != owner.id || len(w.started) != 1 {
+			t.Fatalf("ring of a DM's huddle: %+v, started %d", w.rung, len(w.started))
+		}
+		rings := anna.rings()
+		if len(rings) != 1 || rings[0]["huddle_id"] != call.huddle || rings[0]["ringing"] != true || rings[0]["member"] != true || rings[0]["from_user_id"] != owner.id.String() {
+			t.Fatalf("anna's rings: %v", rings)
+		}
+		if len(w.eventsFor(anna.id, "huddle.ring")) != 1 || len(w.eventsFor(owner.id, "huddle.ring")) != 0 || len(w.eventsFor(ben.id, "huddle.ring")) != 0 || len(owner.rings()) != 0 {
+			t.Fatal("the ring did not go to the called person alone")
+		}
+		// She answers on one device: the ring ends on all of hers.
+		answer := anna.enter(direct)
+		if len(anna.rings()) != 0 || len(w.eventsFor(anna.id, "huddle.ring_ended")) != 1 || !strings.Contains(w.eventsFor(anna.id, "huddle.ring_ended")[0], `"reason":"answered"`) {
+			t.Fatalf("after the answer: rings %v, events %v", anna.rings(), w.eventsFor(anna.id, "huddle.ring_ended"))
+		}
+		answer.mustPost(http.StatusNoContent, "leave", nil)
+		call.mustPost(http.StatusNoContent, "leave", nil)
+		if texts := owner.bodies(direct); len(texts) != 0 {
+			t.Fatalf("an answered huddle left a message: %v", texts)
+		}
+
+		// Decline: the ring ends for her, the caller gets a quiet note, and it works once.
+		call = owner.enter(direct)
+		someone := id.New().String()
+		if status, problem := ben.call("POST", "/huddles/"+call.huddle+"/decline", nil); status != http.StatusNotFound || problem["code"] != "huddle_not_found" {
+			t.Fatalf("decline without an invitation: %d %v", status, problem)
+		}
+		if status, _ := anna.call("POST", "/huddles/"+someone+"/decline", nil); status != http.StatusNotFound {
+			t.Fatalf("decline of an unknown huddle: %d", status)
+		}
+		anna.must(http.StatusNoContent, "POST", "/huddles/"+call.huddle+"/decline", nil)
+		declined := w.eventsFor(owner.id, "huddle.declined")
+		if len(declined) != 1 || !strings.Contains(declined[0], anna.id.String()) || len(w.eventsFor(anna.id, "huddle.declined")) != 0 || len(anna.rings()) != 0 {
+			t.Fatalf("after the decline: %v, rings %v", declined, anna.rings())
+		}
+		if status, _ := anna.call("POST", "/huddles/"+call.huddle+"/decline", nil); status != http.StatusNotFound {
+			t.Fatalf("a second decline: %d", status)
+		}
+		// A decline is no missed huddle, also when the time runs out; she can still join.
+		if err := w.store.Sweep(ctx, time.Now().Add(31*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if texts := owner.bodies(direct); len(texts) != 0 {
+			t.Fatalf("a declined huddle left a message: %v", texts)
+		}
+		anna.enter(direct).mustPost(http.StatusNoContent, "leave", nil)
+		call.mustPost(http.StatusNoContent, "leave", nil)
+
+		// No answer for 30 seconds: the ring ends, and the DM gets one "Missed huddle" message from the caller.
+		call = owner.enter(direct)
+		if err := w.store.Sweep(ctx, time.Now().Add(20*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if len(anna.rings()) != 1 {
+			t.Fatal("the ring ended before its time")
+		}
+		for range 2 {
+			if err := w.store.Sweep(ctx, time.Now().Add(31*time.Second)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		timeouts := 0
+		for _, frame := range w.eventsFor(anna.id, "huddle.ring_ended") {
+			if strings.Contains(frame, `"reason":"timeout"`) {
+				timeouts++
+			}
+		}
+		texts := anna.bodies(direct)
+		if timeouts != 1 || len(anna.rings()) != 0 || len(texts) != 1 || !strings.Contains(texts[0], "Missed huddle") {
+			t.Fatalf("after the timeout: %d timeouts, rings %v, messages %v", timeouts, anna.rings(), texts)
+		}
+		call.mustPost(http.StatusNoContent, "leave", nil)
+		if texts := anna.bodies(direct); len(texts) != 1 {
+			t.Fatalf("the end of a missed huddle wrote again: %v", texts)
+		}
+
+		// The caller gives up while it rings: the ring ends, and it is a missed huddle.
+		other := owner.dm(ben)
+		call = owner.enter(other)
+		call.mustPost(http.StatusNoContent, "leave", nil)
+		ended := w.eventsFor(ben.id, "huddle.ring_ended")
+		if len(ended) != 1 || !strings.Contains(ended[0], `"reason":"ended"`) || len(ben.rings()) != 0 {
+			t.Fatalf("after the caller left: %v", ended)
+		}
+		if texts := ben.bodies(other); len(texts) != 1 || !strings.Contains(texts[0], "Missed huddle") {
+			t.Fatalf("messages after the caller left: %v", texts)
+		}
+
+		// "Do not disturb": no ring; the huddle is still hers to join.
+		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO user_status (user_id, presence, updated_at) VALUES ($1, 'dnd', 0)", dana.id); err != nil {
+			t.Fatal(err)
+		}
+		rungBefore := len(w.rung)
+		quiet := owner.dm(dana)
+		call = owner.enter(quiet)
+		if len(w.rung) != rungBefore || len(dana.rings()) != 0 || len(w.eventsFor(dana.id, "huddle.ring")) != 0 {
+			t.Fatalf("a ring in do not disturb: %v", dana.rings())
+		}
+		dana.enter(quiet)
+	})
+}
+
+func TestAddPeopleRingsThemAndLetsAnOutsiderIntoThisHuddleOnly(t *testing.T) {
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		w, owner := newWorld(t, database)
+		anna, ben, guest := w.join("anna", "member"), w.join("ben", "member"), w.join("guest", "guest")
+		agent := user{w, testdb.User(t, database, "helper@agents.orbit.invalid"), ""}
+		testdb.Member(t, database, w.workspace, agent.id, "member")
+		stranger := user{w, testdb.User(t, database, "stranger@example.com"), ""}
+		stranger.token = testdb.Session(t, database, stranger.id)
+		w.setUp(owner)
+		room := owner.channel("room", "private", anna)
+		owner.must(http.StatusOK, "POST", "/conversations/"+room+"/messages", map[string]any{"body": "for members only", "nonce": "n1"})
+		seat1 := owner.enter(room)
+		seat1.publish("audio")
+		join := "/huddles/" + seat1.huddle + "/join"
+
+		// Without an invitation the huddle of a channel he is not in does not exist for Ben: by id as by any id.
+		status, problem := ben.call("POST", join, nil)
+		statusRandom, problemRandom := ben.call("POST", "/huddles/"+id.New().String()+"/join", nil)
+		if status != http.StatusNotFound || statusRandom != http.StatusNotFound || problem["detail"] != problemRandom["detail"] || problem["code"] != problemRandom["code"] {
+			t.Fatalf("join without an invitation: %d %v / %d %v", status, problem, statusRandom, problemRandom)
+		}
+		if len(ben.huddles()) != 0 || len(ben.rings()) != 0 {
+			t.Fatal("an outsider sees the huddle")
+		}
+
+		// Only a participant adds people, and only active people of the workspace who are no agents.
+		invite := func(from seat, users ...id.ID) int {
+			ids := []string{}
+			for _, userID := range users {
+				ids = append(ids, userID.String())
+			}
+			status, _ := from.post("invite", map[string]any{"user_ids": ids})
+			return status
+		}
+		if got := invite(seat{anna, seat1.huddle, seat1.participant}, ben.id); got != http.StatusNotFound {
+			t.Fatalf("invite with another person's participant: %d", got)
+		}
+		if got := invite(seat{ben, seat1.huddle, id.New().String()}, anna.id); got != http.StatusNotFound {
+			t.Fatalf("invite by an outsider: %d", got)
+		}
+		for name, target := range map[string]id.ID{"a stranger": stranger.id, "an agent": agent.id, "a guest outside the channel": guest.id, "themselves": owner.id, "nobody known": id.New()} {
+			if got := invite(seat1, target); got != http.StatusUnprocessableEntity {
+				t.Fatalf("invite of %s: %d", name, got)
+			}
+		}
+		if got := invite(seat1); got != http.StatusUnprocessableEntity {
+			t.Fatalf("invite of nobody: %d", got)
+		}
+		if len(w.rung) != 0 {
+			t.Fatalf("a refused invite rang: %v", w.rung)
+		}
+
+		// Ben and Anna are added: both ring; Ben's ring says that he is not in the channel.
+		if got := invite(seat1, ben.id, anna.id); got != http.StatusNoContent {
+			t.Fatalf("invite: %d", got)
+		}
+		if len(w.rung) != 1 || len(w.rung[0].UserIDs) != 2 {
+			t.Fatalf("rung: %+v", w.rung)
+		}
+		rings := ben.rings()
+		if len(rings) != 1 || rings[0]["member"] != false || rings[0]["ringing"] != true || rings[0]["huddle_id"] != seat1.huddle {
+			t.Fatalf("ben's rings: %v", rings)
+		}
+		if rings := anna.rings(); len(rings) != 1 || rings[0]["member"] != true {
+			t.Fatalf("anna's rings: %v", rings)
+		}
+		if list := ben.huddles(); len(list) != 1 || list[0]["id"] != seat1.huddle {
+			t.Fatalf("the invited outsider's huddles: %v", list)
+		}
+		// The ring runs out: Ben keeps the card (his only way in), Anna has the channel.
+		if err := w.store.Sweep(context.Background(), time.Now().Add(31*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if rings := ben.rings(); len(rings) != 1 || rings[0]["ringing"] != false {
+			t.Fatalf("ben's card after the ring: %v", rings)
+		}
+		if len(anna.rings()) != 0 || len(owner.bodies(room)) != 1 {
+			t.Fatalf("after the ring in a channel: %v, %v", anna.rings(), owner.bodies(room))
+		}
+
+		// Ben joins this huddle, hears the others, and still reads nothing of the channel.
+		joined := ben.must(http.StatusOK, "POST", join, nil)
+		benSeat := seat{ben, seat1.huddle, joined["participant_id"].(string)}
+		benSeat.publish("audio")
+		pulled := benSeat.mustPost(http.StatusOK, "subscribe", map[string]any{"tracks": []any{map[string]any{"participant_id": seat1.participant, "kind": "audio"}}})
+		if pulled["offer"] == nil {
+			t.Fatalf("the invited person pulls nothing: %v", pulled)
+		}
+		benSeat.mustPost(http.StatusOK, "heartbeat", nil)
+		if len(ben.rings()) != 0 {
+			t.Fatal("the card stays after the join")
+		}
+		for _, path := range []string{"/conversations/" + room + "/messages", "/conversations/" + room + "/pins"} {
+			if status, _ := ben.call("GET", path, nil); status != http.StatusNotFound {
+				t.Fatalf("the invited outsider reads %s: %d", path, status)
+			}
+		}
+		if status, _ := ben.call("POST", "/conversations/"+room+"/huddle", nil); status != http.StatusNotFound {
+			t.Fatalf("the invited outsider joins by the conversation: %d", status)
+		}
+		// He gets the huddle's events now; an outsider without an invitation never does.
+		events := w.huddleEvents()
+		last := events[len(events)-1]
+		if !last.Recipients.Includes(ben.id, false) || last.Recipients.Includes(stranger.id, false) || !last.Recipients.Includes(anna.id, false) {
+			t.Fatalf("recipients of the huddle's events: %+v", last.Recipients)
+		}
+		// A member can also join by the huddle's id.
+		annaJoined := anna.must(http.StatusOK, "POST", join, nil)
+		seat{anna, seat1.huddle, annaJoined["participant_id"].(string)}.mustPost(http.StatusNoContent, "leave", nil)
+
+		// The invitation is for this huddle: when it is over, the next one in the channel is closed to him again.
+		benSeat.mustPost(http.StatusNoContent, "leave", nil)
+		seat1.mustPost(http.StatusNoContent, "leave", nil)
+		if status, _ := ben.call("POST", join, nil); status != http.StatusNotFound {
+			t.Fatalf("join of the ended huddle: %d", status)
+		}
+		next := owner.enter(room)
+		if status, _ := ben.call("POST", "/huddles/"+next.huddle+"/join", nil); status != http.StatusNotFound || len(ben.huddles()) != 0 {
+			t.Fatalf("join of the next huddle with the old invitation: %d", status)
+		}
+		// Removed from the workspace during a huddle he was invited to: the invitation is void.
+		if got := invite(next, ben.id); got != http.StatusNoContent {
+			t.Fatalf("second invite: %d", got)
+		}
+		again := ben.must(http.StatusOK, "POST", "/huddles/"+next.huddle+"/join", nil)
+		if _, err := database.Pool().ExecContext(context.Background(), "DELETE FROM memberships WHERE workspace_id = $1 AND user_id = $2", w.workspace, ben.id); err != nil {
+			t.Fatal(err)
+		}
+		if status, _ := (seat{ben, next.huddle, again["participant_id"].(string)}).post("heartbeat", nil); status != http.StatusNotFound {
+			t.Fatalf("heartbeat after the removal from the workspace: %d", status)
+		}
+		if list := owner.huddles(); len(participantsOf(list[0])) != 1 {
+			t.Fatalf("the removed person is still in the huddle: %v", list)
+		}
 	})
 }
