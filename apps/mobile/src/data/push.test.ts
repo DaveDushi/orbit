@@ -8,6 +8,13 @@ describe('appPathOf', () => {
     expect(appPathOf('/chat/0193a?thread=0193b')).toBe('/chat/thread/0193b')
   })
 
+  test('a new huddle opens its conversation with the Join card', () => {
+    expect(appPathOf('/chat/0193a?workspace=0193w&huddle=join')).toBe('/chat/0193a?huddle=join')
+    expect(appPathOf('/chat/0193a?workspace=0193w&huddle=other')).toBe('/chat/0193a')
+    // the banner of a huddle shows also while its conversation is open
+    expect(isOpenOnScreen('/chat/0193a?workspace=0193w&huddle=join', '/chat/0193a')).toBe(false)
+  })
+
   test('inbox and test notifications open their screens', () => {
     expect(appPathOf('/activity')).toBe('/activity')
     expect(appPathOf('/profile/notifications')).toBe('/settings/notifications')

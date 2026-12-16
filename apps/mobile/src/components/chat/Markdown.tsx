@@ -6,6 +6,7 @@ import { inlineSpans, type MarkdownBlock, markdownBlocks, type MarkdownTable as 
 import { unmarkMentions } from '../../data/chat'
 import { columnWidths } from '../../data/table-columns'
 import { unmarkTaskIds } from '../../data/task-links'
+import { useWriteTo } from '../../hooks/mail'
 import { useTheme } from '../../theme'
 import { Text } from '../../ui'
 import { NativeText, useTextScale } from '../../ui/scaled'
@@ -33,6 +34,7 @@ export function Spans({ spans }: { spans: readonly Span[] }) {
       .filter(Boolean)
       .join(' ')
     if (!classes) return <Fragment key={index}>{content}</Fragment>
+    if (span.email) return <EmailText key={index} address={span.email} className={classes} />
     const href = span.href
     return (
       <NativeText key={index} className={classes} accessibilityRole={href ? 'link' : undefined} onPress={href ? () => openUrl(href) : undefined}>
@@ -40,6 +42,16 @@ export function Spans({ spans }: { spans: readonly Span[] }) {
       </NativeText>
     )
   })
+}
+
+/** A bare email address: a tap writes to it in Orbit Mail, or opens the phone's mail app. */
+function EmailText({ address, className }: { address: string; className: string }) {
+  const writeTo = useWriteTo()
+  return (
+    <NativeText className={className} accessibilityRole="link" onPress={() => void writeTo(address)}>
+      {address}
+    </NativeText>
+  )
 }
 
 const plainText = (cell: string) => unmark(inlineSpans(cell).map((span) => span.text).join(''))

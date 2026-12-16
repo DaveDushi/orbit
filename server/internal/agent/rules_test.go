@@ -226,3 +226,30 @@ func TestMonthIsUTC(t *testing.T) {
 		t.Fatal(month(1_798_761_600_000))
 	}
 }
+
+// Fork: a huddle is a call between people. An agent session reads who is in one, and nothing more: the join
+// answers with TURN credentials.
+func TestHuddleRoutesAreReadOnlyForAnAgentSession(t *testing.T) {
+	for _, c := range [][2]string{{"POST", "/chat/conversations/abc/huddle"}, {"POST", "/chat/huddles/abc/publish"},
+		{"POST", "/chat/huddles/abc/subscribe"}, {"POST", "/chat/huddles/abc/renegotiate"},
+		{"POST", "/chat/huddles/abc/unpublish"}, {"POST", "/chat/huddles/abc/unsubscribe"},
+		{"POST", "/chat/huddles/abc/state"}, {"POST", "/chat/huddles/abc/heartbeat"}, {"POST", "/chat/huddles/abc/leave"}} {
+		if Allows(testWorkspace, c[0], wsPath(c[1])) {
+			t.Errorf("%s %s allowed", c[0], c[1])
+		}
+	}
+	if !Allows(testWorkspace, http.MethodGet, wsPath("/chat/huddles")) {
+		t.Error("GET /chat/huddles refused")
+	}
+	for _, id := range []string{"join_chat_huddle", "publish_chat_huddle_tracks", "subscribe_chat_huddle_tracks",
+		"renegotiate_chat_huddle", "unpublish_chat_huddle_tracks", "unsubscribe_chat_huddle_tracks",
+		"set_chat_huddle_state", "heartbeat_chat_huddle", "leave_chat_huddle", "save_huddle_settings",
+		"remove_huddle_settings", "huddle_settings"} {
+		if op := APICatalog().Operation(id); op == nil || op.Kind != APIDenied {
+			t.Errorf("orbit_api operation %s: %+v, want denied", id, op)
+		}
+	}
+	if op := APICatalog().Operation("list_chat_huddles"); op == nil || op.Kind != APIRead {
+		t.Errorf("orbit_api operation list_chat_huddles: %+v, want a read", op)
+	}
+}

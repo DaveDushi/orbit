@@ -5,6 +5,7 @@ import { View } from 'react-native'
 
 import { AskDonnaBar } from '../../components/AskDonna'
 import { BillingBanner } from '../../components/BillingBanner'
+import { HuddleBar } from '../../components/chat/Huddle'
 import { ConnectionBanner } from '../../components/ConnectionBanner'
 import { Dock } from '../../components/Dock'
 import { DrawerProvider } from '../../components/Drawer'
@@ -38,6 +39,7 @@ export default function TabsLayout() {
       <Tabs activityEnabled screenLayout={partScreenLayout} tabBar={(props) => (
           <OpenColorScope>
             <ConnectionBanner status={live} />
+            <HuddleBar />
             <AskDonnaBar />
             <MailServerBanner />
             <BillingBanner />

@@ -84,6 +84,12 @@ func Allows(workspaceID, method, path string) bool {
 		(method == http.MethodPatch || method == http.MethodPut) && n == 3 && parts[1] == "messages") {
 		return false
 	}
+	// Huddles are live calls between people (and a join answers with TURN credentials): an agent session only
+	// reads who is in one.
+	if segment == "chat" && method != http.MethodGet && (n >= 2 && parts[1] == "huddles" ||
+		n == 4 && parts[1] == "conversations" && parts[3] == "huddle") {
+		return false
+	}
 	// Pins too: the agent pins as itself, after the driver's yes (pin_message, /agent-tools/pin).
 	if segment == "chat" && method == http.MethodPut && n == 4 && parts[1] == "messages" && parts[3] == "pin" {
 		return false

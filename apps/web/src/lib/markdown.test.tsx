@@ -3,7 +3,7 @@ import { fireEvent, render } from '@testing-library/react'
 import { CustomEmojiContext } from './customEmojiContext'
 import { InternalLinkContext } from './internalLinkContext'
 import { renderMarkdownBlocks } from './markdown'
-import { setAppNavigate } from './navigateBridge'
+import { setAppNavigate, setEmailCompose } from './navigateBridge'
 
 function preview(source: string) {
   return render(<div>{renderMarkdownBlocks(source, 'test')}</div>)
@@ -242,4 +242,35 @@ test('__text__ is underline with the option, also in a list, a quote and a table
   expect(Array.from(other.querySelectorAll('strong')).map((node) => node.textContent)).toEqual(['a', 'b', 'c', 'd', 'e'])
   expect(other.querySelector('u')).toBeNull()
   expect(render(<div>{renderMarkdownBlocks('**x**', 'test', [], { chat: true })}</div>).container.querySelector('strong')?.textContent).toBe('x')
+})
+
+test('bare email addresses are mailto links, outside code, URLs and link labels', () => {
+  const view = preview('product.team@mail.wellrox.com, `a@b.com` https://user@host.com [c@d.com](https://x.com) **E@F.io**\n```\ng@h.com\n```')
+  const links = view.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])
+  expect(links).toEqual([
+    ['product.team@mail.wellrox.com', 'mailto:product.team@mail.wellrox.com'],
+    ['https://user@host.com', 'https://user@host.com'],
+    ['c@d.com', 'https://x.com'],
+    ['E@F.io', 'mailto:E@F.io'],
+  ])
+})
+
+test('an address wins over a mention of its domain', () => {
+  const view = render(<div>{renderMarkdownBlocks('team@mail.x.com', 'test', [{ kind: 'user', label: 'mail', color: '#000' }])}</div>)
+  expect(view.getByRole('link').getAttribute('href')).toBe('mailto:team@mail.x.com')
+  expect(view.container.querySelector('[data-slot="mention"]')).toBeNull()
+})
+
+test('a click on an address writes to it in Orbit Mail when the user has a mailbox, else follows mailto:', () => {
+  const compose = mock((_to: string) => {})
+  const click = () => fireEvent.click(preview('mail a@b.com').getAllByRole('link').at(-1)!)
+  expect(click()).toBe(true)
+  expect(compose).not.toHaveBeenCalled()
+  setEmailCompose(compose)
+  try {
+    expect(click()).toBe(false)
+    expect(compose).toHaveBeenCalledWith('a@b.com')
+  } finally {
+    setEmailCompose(null)
+  }
 })

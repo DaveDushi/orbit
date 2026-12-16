@@ -1,0 +1,26 @@
+package app
+
+import (
+	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/huddles"
+	"github.com/coollabsio/orbit/server/internal/push"
+)
+
+// Fork: huddles, audio calls with optional video and screen share through Cloudflare Realtime (.ai/huddles.md):
+// the routes, the push notification of a new huddle, and the loop that removes participants without a heartbeat.
+func init() {
+	register(func(m *Mount) error {
+		var appKey *[32]byte
+		if m.Config.AppKey != nil {
+			appKey = (*[32]byte)(m.Config.AppKey)
+		}
+		store := huddles.NewStore(m.DB, chat.NewStore(m.DB), huddles.NewClient(), appKey)
+		notifications := push.Of(m.DB)
+		store.OnStarted = func(started huddles.Started) {
+			notifications.HuddleStarted(started.WorkspaceID, started.ConversationID, started.StarterID)
+		}
+		huddles.Register(m.Router, m.Auth, store)
+		m.Service("huddle sweep", store.RunSweeper)
+		return nil
+	})
+}

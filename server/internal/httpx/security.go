@@ -335,8 +335,9 @@ func addSecurityHeaders(header http.Header, secure bool, csp cspSources, _ []str
 	if _, ok := header["Referrer-Policy"]; !ok {
 		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	}
-	// Fork: the microphone for Orbit's own pages (voice notes, voice input); frames and other origins get none.
-	header.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=()")
+	// Fork: the microphone for Orbit's own pages (voice notes, voice input), and with it the camera and the screen
+	// for huddles; frames and other origins get none.
+	header.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()")
 	if secure {
 		header.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 	}

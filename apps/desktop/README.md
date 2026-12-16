@@ -151,6 +151,13 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   recognition and needs `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` in
   `packaging/macos/Info.plist`; wry grants the media capture, macOS asks. Linux (WebKitGTK) has no recognizer: the
   mic shows "not available".
+- **Huddles** (0.1.25, `.ai/huddles.md`): a huddle's microphone and camera use `getUserMedia`, its screen share
+  `getDisplayMedia`. Windows: `src/microphone.rs` saves "allow" for the microphone and the camera of the server's
+  origin and answers its pages' requests; the screen share shows WebView2's own picker. macOS: wry grants microphone
+  and camera, macOS asks once (`NSMicrophoneUsageDescription`, `NSCameraUsageDescription` in
+  `packaging/macos/Info.plist`: without the camera text macOS stops the app, so the web app offers the camera only from
+  0.1.25); WKWebView refuses `getDisplayMedia` when the app answers capture requests, so the web app says "use a
+  browser" for a screen share.
 - **Diagnostics log** (tray or account menu → "Open diagnostics log", `<local app data>/orbit-desktop/diagnostics.log`, 64 KB max):
   start lines (version, server), the WebView2 runtime version, the saved microphone permission, every WebView2
   permission request (kind, page, answer), the page's voice input errors (`__orbitDesktop.log`), every menu action,

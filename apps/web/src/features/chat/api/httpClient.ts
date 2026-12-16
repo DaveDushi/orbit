@@ -95,6 +95,8 @@ export interface HttpChatClientOptions {
   onNotify?: (notice: Notice) => void
   /** An event of the live socket's `mail` topic (Mail shares the socket). */
   onMailEvent?: (event: unknown) => void
+  /** An event of the live socket's `huddle` topic: a huddle changed or ended. */
+  onHuddleEvent?: (event: unknown) => void
   /** Opens the live socket; tests put their own in. */
   openSocket?: (options: LiveSocketOptions) => LiveSocket
   /** How long a send that could not reach the server waits for the connection to come back. Default 60000. */
@@ -226,6 +228,8 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
           window.dispatchEvent(new CustomEvent(AGENT_BROWSER_EVENT, { detail: event }))
         } else if (topic === 'mail') {
           options.onMailEvent?.(event)
+        } else if (topic === 'huddle') {
+          options.onHuddleEvent?.(event)
         } else if (topic === 'receipts') {
           if (isReceiptSignal(event)) emit({ type: 'receipt', signal: event })
         } else if (topic === 'chat') {
