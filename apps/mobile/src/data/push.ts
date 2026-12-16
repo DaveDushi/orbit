@@ -33,8 +33,11 @@ export function appPathOf(url: unknown): string {
   const [path = '', query = ''] = url.split('?')
   const chat = /^\/chat\/([\w-]+)$/.exec(path)
   if (chat) {
-    const thread = new URLSearchParams(query).get('thread')
-    return thread && /^[\w-]+$/.test(thread) ? `/chat/thread/${thread}` : `/chat/${chat[1]}`
+    const params = new URLSearchParams(query)
+    const thread = params.get('thread')
+    if (thread && /^[\w-]+$/.test(thread)) return `/chat/thread/${thread}`
+    // a new huddle: the conversation opens with its Join card
+    return params.get('huddle') === 'join' ? `/chat/${chat[1]}?huddle=join` : `/chat/${chat[1]}`
   }
   if (path === '/activity') {
     // a pull request notice (`?pr=owner/repo/n`) opens the pull request over the current tab

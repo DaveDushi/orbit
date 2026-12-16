@@ -12,7 +12,10 @@
       "backgroundColor": "#0a0a0a",
       "bundleIdentifier": "com.easytomanage.orbit",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "audio"
+        ]
       }
     },
     "android": {
@@ -49,7 +52,7 @@
         {
           "photosPermission": "Orbit attaches the photos and videos you pick to messages, tasks and pages.",
           "cameraPermission": "Orbit attaches the photos you take to messages, tasks and pages.",
-          "microphonePermission": "Orbit uses the microphone to turn your speech into text, to record voice notes, and to record sound with the videos you take for messages, tasks and pages."
+          "microphonePermission": "Orbit uses the microphone for huddles (calls with your team), to turn your speech into text, to record voice notes, and to record sound with the videos you take for messages, tasks and pages."
         }
       ],
       "expo-status-bar",
@@ -72,14 +75,21 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Orbit uses the microphone to turn your speech into text, to record voice notes, and to record sound with the videos you take for messages, tasks and pages.",
+          "microphonePermission": "Orbit uses the microphone for huddles (calls with your team), to turn your speech into text, to record voice notes, and to record sound with the videos you take for messages, tasks and pages.",
           "speechRecognitionPermission": "Orbit turns what you say into text in the message field. On iPhones that support it, this happens on the device."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Orbit uses the microphone to turn your speech into text, to record voice notes, and to record sound with the videos you take for messages, tasks and pages."
+          "microphonePermission": "Orbit uses the microphone for huddles (calls with your team), to turn your speech into text, to record voice notes, and to record sound with the videos you take for messages, tasks and pages."
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Orbit attaches the photos you take to messages, tasks and pages.",
+          "microphonePermission": "Orbit uses the microphone for huddles (calls with your team), to turn your speech into text, to record voice notes, and to record sound with the videos you take for messages, tasks and pages."
         }
       ]
     ],
