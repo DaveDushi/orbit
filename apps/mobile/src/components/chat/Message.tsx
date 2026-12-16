@@ -35,6 +35,7 @@ import { BotAvatar, BotBadge } from './BotAvatar'
 import { GithubPullCard } from '../pulls/GithubPullCard'
 import { Emoji } from './EmojiPicker'
 import { VoiceNoteCard } from './VoiceNote'
+import { ZoomableImage } from './ZoomableImage'
 import { ReceiptMark } from './ReceiptMark'
 import { expoAudio } from '../../hooks/voice-note'
 
@@ -453,7 +454,7 @@ export function ImageGallery({ images, children }: { images: readonly ChatFileRe
   )
 }
 
-/** Images over the whole screen: a swipe to the side goes to the previous or next one; the bar has Close and Open (save or share). */
+/** Images over the whole screen: pinch or double tap to zoom; at 100% a swipe to the side goes to the previous or next one; the bar has Close and Open (save or share). */
 function ImageViewer({ file, images, onClose }: { file: ChatFileRecord | null; images: readonly ChatFileRecord[]; onClose: () => void }) {
   // Read outside the Modal: a SafeAreaView inside a full-screen iOS Modal measures no insets, and the bar sat under the status bar.
   const insets = useSafeAreaInsets()
@@ -472,10 +473,13 @@ function ImagePager({ file, images, onClose }: { file: ChatFileRecord; images: r
   const list = useRef<FlatList<ChatFileRecord>>(null)
   const [index, setIndex] = useState(() => Math.max(0, images.findIndex((candidate) => candidate.id === file.id)))
   const [size, setSize] = useState({ width: 0, height: 0 })
+  // A zoomed image pans with one finger: the list swipes to the next image only at 100%.
+  const [zoomed, setZoomed] = useState(false)
   const shown = images[Math.min(index, images.length - 1)] ?? file
   const go = (next: number) => {
     if (next < 0 || next >= images.length) return
     setIndex(next)
+    setZoomed(false)
     list.current?.scrollToIndex({ index: next, animated: true })
   }
   return (
@@ -500,6 +504,7 @@ function ImagePager({ file, images, onClose }: { file: ChatFileRecord; images: r
             keyExtractor={(item) => item.id}
             horizontal
             pagingEnabled
+            scrollEnabled={!zoomed}
             showsHorizontalScrollIndicator={false}
             initialScrollIndex={index}
             getItemLayout={(_, at) => ({ length: size.width, offset: size.width * at, index: at })}
@@ -509,7 +514,7 @@ function ImagePager({ file, images, onClose }: { file: ChatFileRecord; images: r
             accessibilityValue={{ text: `${index + 1} of ${images.length}` }}
             accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
             onAccessibilityAction={(event) => go(index + (event.nativeEvent.actionName === 'increment' ? 1 : -1))}
-            renderItem={({ item }) => <Image accessibilityIgnoresInvertColors source={image(item.url)} style={size} resizeMode="contain" />}
+            renderItem={({ item }) => <ZoomableImage source={image(item.url)} size={size} onZoomed={setZoomed} />}
           />
         ) : null}
       </View>

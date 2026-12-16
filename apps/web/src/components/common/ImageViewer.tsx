@@ -1,35 +1,17 @@
 // Port of the chat reference ImageViewer: full-screen overlay with filename, zoom %, download, ± / reset / close,
 // and previous / next through a list of images (arrow keys, buttons, a swipe).
-import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type TouchEvent } from 'react'
+import { useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { ArrowLeft2, ArrowRight2, Copy, Download, Xmark as X } from 'reicon-react'
 import { cn } from 'cn'
 import { toast } from 'sonner'
 import { copyImage } from '@/lib/copyImage'
 import type { Attachment } from '@/lib/attachmentLib'
 import { arrowStep } from '@/lib/viewerNav'
+import { MAX_ZOOM, MIN_ZOOM, RESET_VIEW, zoomAround, type ZoomView } from '@/lib/zoomPan'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Tip } from '@/components/common/Tip'
-
-const MIN_ZOOM = 0.5
-const MAX_ZOOM = 4
-/** A one-finger move this far to the side (px) on an image at 100% goes to the previous or next image. */
-const SWIPE_DISTANCE = 60
-
-type Point = { x: number; y: number }
-/** The touch gesture in progress: where it started, with the zoom and pan it started from, and where it is now. */
-type Gesture = { distance: number; center: Point; zoom: number; pan: Point; last: Point }
-
-const clampZoom = (value: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value))
-
-function touchCenter(touches: TouchEvent['touches']): Point {
-  const [a, b = a] = [touches[0], touches[1]]
-  return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }
-}
-
-function touchDistance(touches: TouchEvent['touches']): number {
-  return touches.length < 2 ? 0 : Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
-}
+import { ZoomableImage } from '@/components/common/ZoomableImage'
 
 /** A light-on-dark control in the viewer's top bar. */
 function ViewerBarButton({ className, size = 'icon-lg', title, ...props }: ComponentProps<typeof Button>) {
@@ -67,30 +49,21 @@ export function ImageViewer({ attachment, images, onLoadOlder, onLoadNewer, onCl
   const [waiting, setWaiting] = useState<-1 | 0 | 1>(0)
   const hasPrevious = index > 0 || Boolean(onLoadOlder)
   const hasNext = index < list.length - 1 || Boolean(onLoadNewer)
-  const [zoom, setZoomState] = useState(1)
-  const [pan, setPan] = useState<Point>({ x: 0, y: 0 })
-  const [gesturing, setGesturing] = useState(false)
-  const gesture = useRef<Gesture | null>(null)
-  // The wheel handler reads the newest zoom and pan here: several wheel events can come before one render.
-  const view = useRef({ zoom, pan })
-  const [stage, setStage] = useState<HTMLElement | null>(null)
+  const [view, setView] = useState<ZoomView>(RESET_VIEW)
+  const zoom = view.zoom
   // Closing plays the dialog's exit first; the caller unmounts the viewer once it has finished.
   const [open, setOpen] = useState(true)
   const close = () => setOpen(false)
 
-  // Back at 100% or less there is nothing to pan to, so the image goes back to the center.
-  function setZoom(value: number, nextPan: Point = pan) {
-    const next = clampZoom(value)
-    view.current = { zoom: next, pan: next <= 1 ? { x: 0, y: 0 } : nextPan }
-    setZoomState(view.current.zoom)
-    setPan(view.current.pan)
+  // The bar's buttons and keys zoom around the center; `ZoomableImage` keeps the pan inside the image on its next move.
+  function zoomBy(delta: number) {
+    setView(delta === 0 ? RESET_VIEW : (current) => zoomAround(current, current.zoom + delta, { x: 0, y: 0 }))
   }
 
-  // Another image starts at 100%, centered (the wheel's copy of the zoom is reset in its effect).
+  // Another image starts at 100%, centered.
   function show(next: Attachment) {
     setShown(next)
-    setZoomState(1)
-    setPan({ x: 0, y: 0 })
+    setView(RESET_VIEW)
   }
 
   function step(delta: -1 | 1) {
@@ -110,56 +83,6 @@ export function ImageViewer({ attachment, images, onLoadOlder, onLoadNewer, onCl
     show(arrived)
   }
 
-  // The mouse wheel (and a trackpad pinch) zooms around the pointer. A native listener, because React's
-  // wheel listener is passive and cannot stop the page from scrolling.
-  useEffect(() => {
-    view.current = { zoom: 1, pan: { x: 0, y: 0 } }
-    if (!stage) return
-    function onWheel(event: WheelEvent) {
-      event.preventDefault()
-      const { zoom, pan } = view.current
-      const next = clampZoom(zoom * Math.exp(-event.deltaY * 0.002))
-      const rect = stage!.getBoundingClientRect()
-      const at = { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 }
-      setZoom(next, { x: at.x - ((at.x - pan.x) * next) / zoom, y: at.y - ((at.y - pan.y) * next) / zoom })
-    }
-    stage.addEventListener('wheel', onWheel, { passive: false })
-    return () => stage.removeEventListener('wheel', onWheel)
-  }, [stage, shown.id])
-
-  // Two fingers pinch to zoom (and move the image with them); one finger pans a zoomed image.
-  function startGesture(event: TouchEvent) {
-    const center = touchCenter(event.touches)
-    gesture.current = { distance: touchDistance(event.touches), center, zoom, pan, last: center }
-    setGesturing(true)
-  }
-
-  function moveGesture(event: TouchEvent) {
-    const start = gesture.current
-    if (!start) return
-    const center = touchCenter(event.touches)
-    start.last = center
-    const distance = touchDistance(event.touches)
-    const pinching = event.touches.length >= 2 && start.distance > 0
-    if (!pinching && start.zoom <= 1) return
-    setZoom(pinching ? (start.zoom * distance) / start.distance : start.zoom, {
-      x: start.pan.x + center.x - start.center.x,
-      y: start.pan.y + center.y - start.center.y,
-    })
-  }
-
-  function endGesture(event: TouchEvent) {
-    // Lifting one of two fingers goes on as a pan from where the image is now.
-    if (event.touches.length > 0) return startGesture(event)
-    const start = gesture.current
-    gesture.current = null
-    setGesturing(false)
-    // One finger to the side on an image at 100% or less: the next image (to the left) or the previous one.
-    if (!start || start.distance > 0 || start.zoom > 1) return
-    const dx = start.last.x - start.center.x
-    if (Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dx) > Math.abs(start.last.y - start.center.y)) step(dx < 0 ? 1 : -1)
-  }
-
   // Escape, focus trap and scroll lock come from the Dialog; focus stays inside it, so zoom keys bubble here.
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const delta = arrowStep(event.nativeEvent)
@@ -167,9 +90,9 @@ export function ImageViewer({ attachment, images, onLoadOlder, onLoadNewer, onCl
       event.preventDefault()
       return step(delta)
     }
-    if (event.key === '+' || event.key === '=') setZoom(zoom + 0.25)
-    if (event.key === '-' || event.key === '_') setZoom(zoom - 0.25)
-    if (event.key === '0') setZoom(1)
+    if (event.key === '+' || event.key === '=') zoomBy(0.5)
+    if (event.key === '-' || event.key === '_') zoomBy(-0.5)
+    if (event.key === '0') zoomBy(0)
   }
 
   return (
@@ -218,13 +141,13 @@ export function ImageViewer({ attachment, images, onLoadOlder, onLoadNewer, onCl
                 <Download className="size-4" />
               </a>
             </Tip>
-            <ViewerBarButton className="text-lg font-bold" title="Zoom out" aria-label="Zoom out" onClick={() => setZoom(zoom - 0.25)}>
+            <ViewerBarButton className="text-lg font-bold" title="Zoom out" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} focusableWhenDisabled onClick={() => zoomBy(-0.5)}>
               −
             </ViewerBarButton>
-            <ViewerBarButton size="lg" className="px-3 text-xs font-bold" title="Reset zoom" onClick={() => setZoom(1)}>
+            <ViewerBarButton size="lg" className="px-3 text-xs font-bold" title="Reset zoom" onClick={() => zoomBy(0)}>
               Reset
             </ViewerBarButton>
-            <ViewerBarButton className="text-lg font-bold" title="Zoom in" aria-label="Zoom in" onClick={() => setZoom(zoom + 0.25)}>
+            <ViewerBarButton className="text-lg font-bold" title="Zoom in" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} focusableWhenDisabled onClick={() => zoomBy(0.5)}>
               +
             </ViewerBarButton>
             <ViewerBarButton title="Close image viewer" aria-label="Close image viewer" onClick={close}>
@@ -233,29 +156,17 @@ export function ImageViewer({ attachment, images, onLoadOlder, onLoadNewer, onCl
           </div>
         </div>
         <div className="relative flex min-h-0 flex-1">
-          <Button type="button" variant="ghost" className="flex h-auto min-h-0 w-full flex-1 shrink! cursor-zoom-out items-center justify-center overflow-auto rounded-none border-0 p-2 font-normal whitespace-normal select-auto hover:bg-transparent touch-none sm:p-6 dark:hover:bg-transparent active:not-aria-[haspopup]:translate-y-0"
-            ref={setStage}
-            title="Close image viewer"
-            onClick={close}
-            onTouchStart={startGesture}
-            onTouchMove={moveGesture}
-            onTouchEnd={endGesture}
-            onTouchCancel={endGesture}
-          >
-            <img
-              key={shown.id}
-              src={shown.url}
-              alt={shown.fileName}
-              draggable={false}
-              className={cn(
-                'max-h-full max-w-full origin-center rounded-md object-contain shadow-[0_25px_50px_-12px_rgba(0,0,0,0.6)] select-none duration-200 animate-in fade-in zoom-in-95 motion-reduce:animate-none',
-                // No transition while a finger moves the image: it must follow the finger without lag.
-                gesturing ? 'transition-none' : 'transition-transform',
-              )}
-              style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-              onClick={(e) => e.stopPropagation()}
-            />
-          </Button>
+          <ZoomableImage
+            key={shown.id}
+            src={shown.url}
+            alt={shown.fileName}
+            view={view}
+            onView={setView}
+            onSwipe={step}
+            onBackgroundClick={close}
+            className="p-2 sm:p-6"
+            imageClassName="rounded-md shadow-[0_25px_50px_-12px_rgba(0,0,0,0.6)] duration-200 animate-in fade-in zoom-in-95 motion-reduce:animate-none"
+          />
           {hasPrevious || hasNext ? (
             <>
               <ViewerBarButton
