@@ -371,7 +371,7 @@ func (s *Store) Create(ctx context.Context, actorID id.ID, name, requestID strin
 	if err := ensureMayOwnAnother(ctx, tx, actorID); err != nil {
 		return Workspace{}, err
 	}
-	// Fork: no trials (the Rust fork leaves workspaces.trial_started_at at 0 and users.trial_started_at NULL). The
+	// Fork: no trials (workspaces.trial_started_at stays 0 and users.trial_started_at NULL). The
 	// root user's first workspace is exempt from billing.
 	trial := int64(0)
 	if _, err := tx.ExecContext(ctx, "INSERT INTO workspaces (id, name, version, owner_membership_id, created_at, updated_at, "+

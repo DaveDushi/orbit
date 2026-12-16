@@ -14,8 +14,8 @@ import (
 	"github.com/coollabsio/orbit/server/internal/tokenapi"
 )
 
-// Fork (merge round 1): an external agent's credential reads and writes only the docs and databases of the
-// teamspaces on its card (global ones and its projects'), as Rust's token_api agent_teamspaces / doc_allowed.
+// Fork: an external agent's credential reads and writes only the docs and databases of the
+// teamspaces on its card (global ones and its projects').
 func TestAnAgentCardLimitsDocsAndDatabases(t *testing.T) {
 	eachContentBackend(t, func(t *testing.T, database *db.Database) {
 		f := contentSetup(t, database)
@@ -103,8 +103,8 @@ func TestAnAgentCardLimitsDocsAndDatabases(t *testing.T) {
 	})
 }
 
-// Fork (S4b, security): an agent's database rows stay inside its card (Rust token_api/databases.rs
-// relation_targets_allowed, hide_related_for_agent), and a doc shows Drive names only with drive:read (doc_links).
+// Fork (S4b, security): an agent's database rows stay inside its card, and a doc shows Drive names only with
+// drive:read.
 func TestAnAgentCardHidesRelatedRowsAndDriveNames(t *testing.T) {
 	eachContentBackend(t, func(t *testing.T, database *db.Database) {
 		f := contentSetup(t, database)

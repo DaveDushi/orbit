@@ -411,7 +411,7 @@ func (a *Authorized) CreateProject(ctx context.Context, name, key string, color 
 	project, err := a.granted().CreateProject(ctx, p.WorkspaceID, p.ActorID, name, normalized, colorValue, false,
 		a.requestID, timestamp.Now())
 	if errors.Is(err, tasks.ErrConflict) {
-		// Fork: a taken key is an invalid request (400), as in the Rust fork.
+		// Fork: a taken key is an invalid request (400).
 		return tasks.ProjectRecord{}, invalid("A project with this key already exists")
 	}
 	return project, taskErr(err)

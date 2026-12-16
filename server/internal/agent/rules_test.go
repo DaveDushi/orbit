@@ -1,6 +1,6 @@
 package agent
 
-// Ports of the Rust unit tests of scope.rs, inputs.rs, routes.rs, settings.rs, sandbox.rs and profiles.rs.
+// Unit tests of the scope layer, inputs, routes, settings, sandbox and profile rules.
 
 import (
 	"net/http"
@@ -166,7 +166,8 @@ func TestPlainRepliesCountOnlyWhileTheAgentWaitsOrFromTheDriver(t *testing.T) {
 	}
 }
 
-func TestACustomAgentsThreadKeyIsTheRustOne(t *testing.T) {
+// A custom agent's thread key is stored, so its derivation must never change.
+func TestACustomAgentsThreadKeyIsStable(t *testing.T) {
 	agent := id.MustParse("0199c3a0-0000-7000-8000-000000000001")
 	base := id.MustParse("0199c3a0-0000-7000-8000-000000000002")
 	if got := AgentThreadKey(&agent, base).String(); got != "8a958182-836b-7c95-93f2-02dc3e5fd446" {

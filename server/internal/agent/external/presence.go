@@ -191,9 +191,6 @@ func OnlineAgents(ctx context.Context, database *db.Database, workspaceID id.ID)
 	return out, nil
 }
 
-// AgentShown is Shown::agent: an agent that can answer: online, with no custom status.
-func AgentShown(userID id.ID) live.Shown { return live.Shown{UserID: userID, Status: "online"} }
-
 // Announce is announce: tells the members of every workspace of the agent whether it is online now. A failure
 // only costs the frame: the next connection gets the right list.
 func Announce(ctx context.Context, database *db.Database, userID id.ID) {

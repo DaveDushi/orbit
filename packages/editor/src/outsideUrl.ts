@@ -1,5 +1,5 @@
 /** Orbit's route that loads an outside image for a signed-in user (`GET /api/v1/image?u=…`). */
-export const IMAGE_PROXY_PATH = '/api/v1/image'
+const IMAGE_PROXY_PATH = '/api/v1/image'
 
 /**
  * True for a URL on another server. Orbit's own files are relative (`/api/…`), and `blob:` and `data:` URLs come

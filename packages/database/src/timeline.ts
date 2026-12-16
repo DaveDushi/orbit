@@ -10,14 +10,14 @@ export type TimelineZoom = (typeof ZOOMS)[number]
 export const ZOOM_LABELS: Record<TimelineZoom, string> = { day: 'Day', week: 'Week', month: 'Month', quarter: 'Quarter', year: 'Year' }
 
 /** Pixels per day at each zoom. */
-export const DAY_WIDTH: Record<TimelineZoom, number> = { day: 96, week: 36, month: 12, quarter: 4, year: 1.5 }
+const DAY_WIDTH: Record<TimelineZoom, number> = { day: 96, week: 36, month: 12, quarter: 4, year: 1.5 }
 
 /** How far a timeline reaches past its bars and today, and the most it reaches from today. */
 const PAD_DAYS: Record<TimelineZoom, number> = { day: 14, week: 42, month: 120, quarter: 365, year: 730 }
 const MAX_REACH_DAYS = 5 * 366
 
 /** A date property: the only type whose value a bar drag can write. */
-export type TimelineDateProperty = Property & { type: 'date' }
+type TimelineDateProperty = Property & { type: 'date' }
 
 /** A timeline view's fields with defaults filled in and properties resolved (spec P3 16.2). */
 export type Timeline = {

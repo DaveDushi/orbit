@@ -6,7 +6,7 @@ import { findTaskIds } from '../messages/taskIds'
  * How the box draws a piece of formatted text. `marker` is the syntax itself (`**`, `> `, a fence line), which stays in
  * the text and is dimmed; `muted` is quoted text and subtext.
  */
-export type ComposerMark = 'strong' | 'em' | 'underline' | 'strike' | 'code' | 'spoiler' | 'muted' | 'marker'
+type ComposerMark = 'strong' | 'em' | 'underline' | 'strike' | 'code' | 'spoiler' | 'muted' | 'marker'
 
 /** A piece of the text in the message box, as the box shows it. The pieces join back to the exact text. */
 export type ComposerSegment = (

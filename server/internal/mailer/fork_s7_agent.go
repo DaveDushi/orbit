@@ -1,6 +1,6 @@
 package mailer
 
-// Fork (S7): the team agent's mail (Rust mail.rs agent_tool_sign_in).
+// Fork (S7): the team agent's mail.
 
 import "fmt"
 

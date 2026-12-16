@@ -1,6 +1,6 @@
 package agent
 
-// The agent's routes (Rust agent/routes.rs): the person's ChatGPT connection and the sidecar's internal API.
+// The agent's routes: the person's ChatGPT connection and the sidecar's internal API.
 
 import (
 	"context"
@@ -143,7 +143,7 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 	if err := s.sidecarOnly(c); err != nil {
 		return err
 	}
-	// Rust's InputsQuery ignores other parameters; a wait that is not a number is refused.
+	// Other parameters are ignored; a wait that is not a number is refused.
 	var query inputsQuery
 	if raw, ok := httpx.ParseQuery(c.R.URL.RawQuery)["wait"]; ok {
 		wait, err := strconv.ParseUint(raw[len(raw)-1], 10, 64)

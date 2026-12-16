@@ -67,8 +67,8 @@ const ws = (id: string) => `/api/v1/workspaces/${id}`
   const errors: string[] = []
   let tested = 0
   let rateLimited = 0
-  // /metrics is served on its own loopback listener (ORBIT_METRICS_LISTEN), not on the app port.
-  for (const route of routes().filter((route) => !route.file.endsWith('metrics.rs'))) {
+  // Every operation of the OpenAPI contract (/metrics is on its own loopback listener and not in the contract).
+  for (const route of routes()) {
     const path = route.path.replace(/\{([a-z_]+)\}/g, (_, name: string) => ids[name] ?? '0000000000000000000000000')
     let status: number
     try {

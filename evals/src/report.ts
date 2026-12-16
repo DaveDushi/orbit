@@ -48,8 +48,7 @@ const result = {
     memory_gb: Math.round(os.totalmem() / 2 ** 30),
     kernel: os.release(),
     bun: Bun.version,
-    rustc: shell('rustc --version'),
-    cargo_build_jobs: Number(process.env.CARGO_BUILD_JOBS ?? 0) || undefined,
+    go: shell('go version'),
     build_slice: existsSync('/etc/systemd/system/orbit-builds.slice'),
   },
   perf: {
@@ -127,7 +126,7 @@ for (const page of Object.keys(result.perf.pageload?.pages ?? {})) show(`LCP ${p
 for (const endpoint of Object.keys(result.perf.latency?.endpoints ?? {})) show(`p95 ${endpoint}`, `perf.latency.endpoints.${endpoint}.p95_ms`, ' ms')
 show('cold start', 'perf.server.cold_start_ms', ' ms')
 show('RSS idle', 'perf.server.rss_idle_mb', ' MB')
-show('release build', 'perf.build.release_build_seconds', ' s')
+show('web build', 'perf.build.web_build_seconds', ' s')
 const s = result.security.summary
 console.log(`  security checks: ${s.pass} pass, ${s.fail} fail, ${s.warn} warn, ${s.skip} skip; findings ${JSON.stringify(s.findings_by_severity)}`)
 for (const item of checks.filter((check) => check.result === 'fail')) console.log(`  FAIL [${item.severity}] ${item.id}: ${item.title}`)

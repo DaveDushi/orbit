@@ -461,6 +461,6 @@ func taskPatch(ctx context.Context, api *tokenapi.Authorized, a updateTaskArgs) 
 	if patch.ParentTaskID, err = optionalTask(ctx, api, a.ParentTaskID); err != nil {
 		return patch, err
 	}
-	// Fork: update_task has no duplicate_of_id (the Rust fork's tools.json).
+	// Fork: update_task has no duplicate_of_id (the fork's tools.json).
 	return patch, nil
 }

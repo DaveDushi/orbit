@@ -1,6 +1,6 @@
 package agent
 
-// Agent Skills for the workspace's agents (Rust agent/skills.rs). Owners and admins add a skill from GitHub or
+// Agent Skills for the workspace's agents. Owners and admins add a skill from GitHub or
 // skills.sh, a .zip, or write one in Settings → Agentic → Skills, and turn it on per agent (the default agent and each
 // custom agent have their own list). The agent reads its skills through /agent-tools/skills…, only with an agent
 // session, and only the skills turned on for its own agent. A skill is text: it gives no permission.
@@ -51,7 +51,7 @@ func init() {
 }
 
 func skillInvalid(detail string) error {
-	// Rust's problem(…).with_detail: the title is the status's reason phrase.
+	// The title is the status's reason phrase; the detail says what is wrong.
 	return httpx.NewError(http.StatusUnprocessableEntity, "validation_failed", "Unprocessable Entity", detail)
 }
 

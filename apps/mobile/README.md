@@ -12,7 +12,7 @@ The app signs in to an Orbit server and works in one workspace at a time. It fol
 - Activity (from the drawer): notifications with All, Unread and Mentions.
 - Settings: workspace General and Members, the account pages (Profile, Notifications, Security, Sessions), and Admin for instance admins.
 - Ask Donna: an "Ask Donna…" bar above the dock on every tab but Chat opens a sheet with the person's DM with the agent. Each message carries the page context (the area, and the open task or Docs page). Same rule as the web's Ask bar: not for guests, and only while the person's ChatGPT is connected (`src/data/ask-donna.ts`).
-- Push notifications (iPhone): after sign-in the app asks for permission and registers its APNs device token (`POST /api/v1/push/devices`); sign-out removes it first. The server pushes through APNs itself (`apps/server/src/push/apns.rs`, settings in `docs/operations.md`). A tap opens the conversation, the thread, the mail thread or Activity (`src/push.ts`, `src/data/push.ts`). The icon badge is the unread count: each push carries it, the server sends it alone after a read, and the app sets it itself when it opens and when its counts change.
+- Push notifications (iPhone): after sign-in the app asks for permission and registers its APNs device token (`POST /api/v1/push/devices`); sign-out removes it first. The server pushes through APNs itself (`server/internal/push/apns.go`, settings in `docs/operations.md`). A tap opens the conversation, the thread, the mail thread or Activity (`src/push.ts`, `src/data/push.ts`). The icon badge is the unread count: each push carries it, the server sends it alone after a read, and the app sets it itself when it opens and when its counts change.
 
 Every action runs in the app; nothing opens the web.
 
@@ -33,7 +33,7 @@ Every action runs in the app; nothing opens the web.
 - The app keeps the token in the device keychain (`expo-secure-store`). It sends the token as `Authorization: Bearer <token>` on every request and on the WebSocket upgrade.
 - The token is a normal Orbit session. It shows in Account → Sessions, and you can revoke it there.
 
-The server side lives in `apps/server` of the same repo.
+The server side is the Go server in `server/` of the same repo.
 
 ## Develop
 
@@ -53,7 +53,7 @@ Requirements: Bun, the Orbit dev server (`just dev` at the repo root), and a pho
 
    The phone must reach this URL. Use one of these:
 
-   - **Tailscale** (recommended). Put the phone on the same tailnet and use the dev server's `https://<host>.ts.net:<port>` URL. The Vite dev server proxies `/api` and WebSockets to the Rust server.
+   - **Tailscale** (recommended). Put the phone on the same tailnet and use the dev server's `https://<host>.ts.net:<port>` URL. The Vite dev server proxies `/api` and WebSockets to the Orbit server.
    - **LAN.** Use `http://<computer-LAN-IP>:8888`. Vite must listen on `0.0.0.0`.
 
 3. Sign in to Expo. iOS Expo Go only opens a project when Expo CLI and Expo Go use the same account. On a remote server, `bunx expo login` opens a browser that calls back to `localhost`, so use `bunx expo login --no-browser`, or put a **personal** access token in `.env.local` as `EXPO_TOKEN` (a robot token does not work). Sign in to the same account in Expo Go.
@@ -124,5 +124,4 @@ To add an icon, add its reicon name to `ICONS` in `scripts/generate-icons.ts` an
 ## Next steps
 
 - Push needs the EAS build: Expo Go cannot register for APNs (the app skips it there). Android push (FCM) is not done.
-- Drive is not in the app yet (Ask Donna sends no Drive folder).
 - Browser-sheet sign-in for passkeys and SSO.

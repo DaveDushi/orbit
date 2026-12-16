@@ -1,6 +1,6 @@
 package scheduled
 
-// The Rust tests of scheduled/schedule.rs.
+// Tests of schedule.go: the next run of a cron expression and the parsing of written times.
 
 import (
 	"errors"

@@ -32,8 +32,6 @@ export const queryKeys = {
   adminMailCertificate: ['admin', 'mail', 'certificate'] as const,
   adminMailProviders: ['admin', 'mail', 'providers'] as const,
   adminMailSendRoutes: ['admin', 'mail', 'send-routes'] as const,
-  adminMailSendPolicies: ['admin', 'mail', 'send-policies'] as const,
-  adminMailSendTiers: ['admin', 'mail', 'send-tiers'] as const,
   adminMailTest: (testId: string) => ['admin', 'mail', 'test', testId] as const,
   workspace,
   workspaces: ['workspaces'] as const,

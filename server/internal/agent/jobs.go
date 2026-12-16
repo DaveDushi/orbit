@@ -1,6 +1,6 @@
 package agent
 
-// Jobs of the team agent (Rust agent/jobs.rs): one approval for a whole piece of work (an import of 2,000
+// Jobs of the team agent: one approval for a whole piece of work (an import of 2,000
 // customers) instead of one "yes" per write. The agent plans the job, the driver answers one question built by
 // Orbit, the agent starts it and gets the stored script back, and each write of the script names the job and the
 // hash of its code: ApproveInJob lets it run without a new "yes" only inside the job.
@@ -32,7 +32,7 @@ const (
 	MaxJobCalls = 1_000
 	// jobTool is the approval's tool name: an approval of a job is never one of a single call.
 	jobTool = "job"
-	// ScriptMaxChars is the longest script (Rust scheduled::scripts::SCRIPT_MAX_CHARS).
+	// ScriptMaxChars is the longest script (saved scripts, package scheduled, use the same limit).
 	ScriptMaxChars = 20_000
 )
 

@@ -3,7 +3,7 @@ import type { Message } from '../../api/types'
 import { isOwnMessage } from '../../lib/bot'
 
 /** A message longer than this many lines collapses behind "Show more". */
-export const COLLAPSE_AFTER_LINES = 20
+const COLLAPSE_AFTER_LINES = 20
 /** The text measure: a source line longer than this wraps. */
 const MEASURE = 90
 const DEFAULT_QUICK_REACTIONS = ['👍', '👀', '😂']

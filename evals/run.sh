@@ -31,8 +31,6 @@ if [[ -x /usr/local/bin/orbit-build && ${ORBIT_DEV_BUILD_GUARD_ACTIVE:-} != 1 ]]
     exec /usr/local/bin/orbit-build "$0" "$@"
 fi
 
-export CARGO_INCREMENTAL=0
-
 # Noise: the same perf run N times in a row under this one lock, then the spread of every metric.
 if [[ $noise -gt 0 ]]; then
     [[ $build == 1 ]] && "$root/evals/lib/build.sh"
@@ -51,6 +49,7 @@ if [[ $noise -gt 0 ]]; then
     bun "$root/evals/src/noise.ts" "$runs"/*.json
     exit 0
 fi
+# lib/install-tools.sh puts gitleaks and oha in ~/.cargo/bin.
 export PATH="$HOME/.cargo/bin:$PATH"
 # On the shared VM node/npm live in ~/.local/node/bin (npm audit of apps/agent needs both).
 if ! command -v npm >/dev/null && [[ -x $HOME/.local/node/bin/npm ]]; then export PATH="$HOME/.local/node/bin:$PATH"; fi
@@ -64,7 +63,7 @@ EVALS_QUICK=$quick
 EVALS_PORT=$(bun -e 'const s = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }); console.log(s.port); s.stop(true)')
 # A fresh key for the throwaway data only; it never leaves $EVALS_WORK's process environment.
 APP_KEY=$(openssl rand -base64 32)
-ORBIT_BIN="$root/target/release/orbit"
+ORBIT_BIN="$root/target/orbit"
 export EVALS_WORK EVALS_QUICK
 SERVER_PID=
 source "$root/evals/lib/instance.sh"
@@ -95,7 +94,7 @@ step() {
 "$root/evals/lib/install-tools.sh"
 [[ $build == 1 ]] && step build "$root/evals/lib/build.sh"
 if [[ ! -x $ORBIT_BIN ]]; then
-    echo "no release binary at target/release/orbit: run evals/run.sh --build once" >&2
+    echo "no binary at target/orbit: run evals/run.sh --build (or just build) once" >&2
     exit 2
 fi
 # Build numbers of the binary under test, if a build of this commit measured them.

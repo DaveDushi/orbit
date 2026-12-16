@@ -120,7 +120,7 @@ export class FakeProvider implements CollabProviderLike {
   }
 }
 
-export interface FakeConnection extends CollabConnection {
+interface FakeConnection extends CollabConnection {
   provider: FakeProvider
   target: CollabTarget
 }

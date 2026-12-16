@@ -1,6 +1,6 @@
 package agent
 
-// OAuth client credentials for HTTP agent tools (Rust agent/oauth.rs): Orbit gets the access token with the sealed
+// OAuth client credentials for HTTP agent tools: Orbit gets the access token with the sealed
 // client ID and secret and renews it. The token stays in memory, per server: a new server just asks for a new one.
 
 import (

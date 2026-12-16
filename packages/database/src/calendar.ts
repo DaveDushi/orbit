@@ -36,7 +36,7 @@ export function localeWeekStart(locale?: string): Weekday {
 }
 
 /** The weekday of a `YYYY-MM-DD` day. */
-export function weekdayOf(day: string): Weekday {
+function weekdayOf(day: string): Weekday {
   return new Date(`${day}T00:00:00Z`).getUTCDay() as Weekday
 }
 

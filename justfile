@@ -5,7 +5,7 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 export ORBIT_APP_KEY := env("ORBIT_APP_KEY", "b3JiaXQtZGV2ZWxvcG1lbnQta2V5LW5vdC1zZWNyZXQ=")
 
 setup:
-    cargo --version
+    go version
     bun --version
     just --version
     bun install --frozen-lockfile
@@ -53,7 +53,7 @@ mobile:
 
 test:
     just version-check
-    cargo test --workspace
+    go test ./server/...
     cd apps/web && bun run test
     cd packages/api && bun run test
     just agent-test
@@ -79,20 +79,20 @@ agent-test:
 version-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    cargo_version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+    server_version=$(sed -n 's/^var version = "\([^"]*\)".*$/\1/p' server/cmd/orbit/main.go)
     web_version=$(bun -e 'console.log(require("./apps/web/package.json").version)')
-    test -n "$cargo_version"
-    test "$web_version" = "$cargo_version" || {
-        echo "version mismatch: Cargo workspace is $cargo_version, web app is $web_version" >&2
+    test -n "$server_version"
+    test "$web_version" = "$server_version" || {
+        echo "version mismatch: server is $server_version, web app is $web_version" >&2
         exit 1
     }
 
 check:
     just version-check
     cd apps/web && bun run build
-    cargo fmt --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace
+    test -z "$(gofmt -l server)" || { gofmt -l server; exit 1; }
+    go vet ./server/...
+    go test ./server/...
     cd apps/web && bun run lint
     cd apps/web && bun run test
     cd packages/api && bun run test
@@ -100,10 +100,10 @@ check:
     cd packages/editor && bun run test && bun run typecheck
     cd apps/mobile && bunx tsc --noEmit
     just api-check
-    cargo build --release --workspace
+    go build -tags webdist -o /dev/null ./server/cmd/orbit
 
 api:
-    cargo run -p orbit-server -- openapi --output packages/api/src/generated/openapi.json
+    go run ./server/cmd/orbit openapi --output packages/api/src/generated/openapi.json
     cd apps/web && bun run api:generate
 
 api-check:
@@ -114,7 +114,7 @@ api-check:
     trap 'rm -rf "$first" "$second"' EXIT
     generate() {
         local output=$1
-        cargo run -q -p orbit-server -- openapi --output "$output/openapi.json" >/dev/null
+        go run ./server/cmd/orbit openapi --output "$output/openapi.json" >/dev/null
         (cd apps/web && bun run scripts/generate-api.ts "$output/openapi.json" "$output")
     }
     generate "$first"
@@ -136,10 +136,10 @@ new-migration name kind="":
     echo "apps/server/migrations/postgres/$file"
 
 db-reset:
-    ORBIT_ENV=development cargo run -p orbit-server -- db-reset --yes
+    ORBIT_ENV=development go run ./server/cmd/orbit db-reset --yes
 
 seed:
-    ORBIT_ENV=development cargo run -p orbit-server -- seed
+    ORBIT_ENV=development go run ./server/cmd/orbit seed
 
 e2e:
     #!/usr/bin/env bash
@@ -158,8 +158,8 @@ e2e:
     }
     trap cleanup EXIT
     trap 'exit 0' INT TERM
-    setup_url=$(ORBIT_ENV=development cargo run -q -p orbit-server -- --database "$data_dir/orbit.sqlite" setup-token init --origin http://127.0.0.1:8888)
-    ORBIT_ENV=development cargo run -p orbit-server -- --database "$data_dir/orbit.sqlite" --attachments "$data_dir/attachments" --backups "$data_dir/backups" serve --listen 127.0.0.1:18080 --origin http://127.0.0.1:8888 &
+    setup_url=$(ORBIT_ENV=development go run ./server/cmd/orbit --database "$data_dir/orbit.sqlite" setup-token init --origin http://127.0.0.1:8888)
+    ORBIT_ENV=development go run ./server/cmd/orbit --database "$data_dir/orbit.sqlite" --attachments "$data_dir/attachments" --backups "$data_dir/backups" serve --listen 127.0.0.1:18080 --origin http://127.0.0.1:8888 &
     server_pid=$!
     (cd apps/web && ORBIT_SETUP_URL="$setup_url" bun x playwright test) &
     e2e_pid=$!
@@ -170,7 +170,8 @@ build:
     set -euo pipefail
     revision=$(git rev-parse HEAD)
     (cd apps/web && ORBIT_BUILD_REVISION="$revision" bun run build)
-    ORBIT_BUILD_REVISION="$revision" cargo build --release --workspace
+    mkdir -p target
+    go build -trimpath -tags webdist -ldflags "-s -w -X main.revision=$revision" -o target/orbit ./server/cmd/orbit
 
 release-image tag="orbit:milestone-1":
     docker build --build-arg ORBIT_BUILD_REVISION="$(git rev-parse HEAD)" -t "{{ tag }}" .

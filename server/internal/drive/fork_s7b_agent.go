@@ -1,6 +1,6 @@
 package drive
 
-// Fork (S7b): what the team agent's Drive route (agent/drive_tools.go, Rust agent/drive.rs) needs of Drive.
+// Fork (S7b): what the team agent's Drive route (agent/drive_tools.go) needs of Drive.
 
 import (
 	"crypto/rand"
@@ -27,7 +27,7 @@ func IsRefusal(err error) bool {
 	return false
 }
 
-// NewShareToken is a public link's token and its hash (Rust drive_share_routes::new_token).
+// NewShareToken is a public link's token and its hash.
 func NewShareToken() (token, hash string) {
 	var bytes [32]byte
 	_, _ = rand.Read(bytes[:])

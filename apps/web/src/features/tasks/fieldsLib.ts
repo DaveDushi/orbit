@@ -3,7 +3,7 @@ import type { TaskFieldKind, TaskFieldOption } from '@orbit/api/generated/types.
 import type { Task } from '@/features/tasks/api/models'
 import { LABEL_COLORS } from '@/features/tasks/components/TaskLabels'
 
-export { FIELD_KINDS, fieldKindLabel, fieldValueText, hasOptions, newFieldKinds, parseFieldInput, selectedOptions, storesValues, timeTrackingField } from '@orbit/api/taskFields'
+export { FIELD_KINDS, fieldKindLabel, fieldValueText, hasOptions, newFieldKinds, parseFieldInput, selectedOptions, storesValues } from '@orbit/api/taskFields'
 
 /** The next option's colour: the palette in turn. */
 export function nextOptionColor(options: readonly Pick<TaskFieldOption, 'color'>[]): string {

@@ -1,6 +1,6 @@
 package agent
 
-// Tools outside Orbit for the team agent (Rust agent/integrations.rs): remote MCP servers and HTTP APIs that
+// Tools outside Orbit for the team agent: remote MCP servers and HTTP APIs that
 // workspace owners and admins set up. Orbit keeps the one shared credential of each (sealed with the app key) and
 // makes every external call itself (outbound.go); the sidecar only names a tool and its arguments with the driver's
 // agent session.
@@ -811,7 +811,7 @@ func (s *Service) applyInput(current *Integration, input *integrationInput) (*In
 				return nil, invalid("Turn on only tools the server listed at the last test.")
 			}
 		}
-		// Rust's Vec::dedup: consecutive repeats only.
+		// Only consecutive repeats go; the order stays.
 		next.enabledTools = slices.Compact(slices.Clone(*input.EnabledTools))
 	}
 	next.dropConnection = current != nil && current.connection != nil && next.connection == nil
@@ -1270,7 +1270,7 @@ func (s *Service) connectStart(c *httpx.Ctx) error {
 func (s *Service) connectCallback(c *httpx.Ctx) error {
 	page := "/settings/agentic/workspace?agent_tool_connect="
 	back := func(outcome string) error {
-		// A 303 without a body, as Rust's Redirect::to (http.Redirect adds an HTML link).
+		// A 303 without a body (http.Redirect would add an HTML link).
 		c.W.Header().Set("Location", page+outcome)
 		return c.Status(http.StatusSeeOther)
 	}
@@ -1425,7 +1425,7 @@ type Driver struct {
 	Agent *id.ID
 }
 
-// DriverOf is the caller as the driver of a run, with an agent session of this workspace (Rust driver_access).
+// DriverOf is the caller as the driver of a run, with an agent session of this workspace.
 func (s *Service) DriverOf(c *httpx.Ctx) (*Driver, error) {
 	current, err := s.auth.Require(c)
 	if err != nil {

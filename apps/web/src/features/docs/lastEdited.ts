@@ -34,7 +34,7 @@ export function lastEditedLabel(edit: LastEdit, selfId: string | null, now: numb
   return `Edited ${relativeEditTime(edit.at, now)} by ${who}`
 }
 
-export function serverLastEdit(page: Page): LastEdit {
+function serverLastEdit(page: Page): LastEdit {
   return { userId: page.updated_by_user.id, name: page.updated_by_user.display_name, at: Date.parse(page.updated_at) }
 }
 
@@ -44,7 +44,7 @@ interface UpdateTransaction {
 }
 
 /** Client ids whose state advanced in a Yjs transaction (the authors of the change). */
-export function authorsOf(transaction: UpdateTransaction): number[] {
+function authorsOf(transaction: UpdateTransaction): number[] {
   const authors: number[] = []
   for (const [client, clock] of transaction.afterState) {
     if (clock > (transaction.beforeState.get(client) ?? 0)) authors.push(client)

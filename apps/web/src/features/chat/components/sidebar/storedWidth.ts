@@ -6,7 +6,7 @@ export interface WidthRange {
   initial: number
 }
 
-export const clampWidth = (width: number, range: WidthRange) => Math.round(Math.min(range.max, Math.max(range.min, width)))
+const clampWidth = (width: number, range: WidthRange) => Math.round(Math.min(range.max, Math.max(range.min, width)))
 
 /** A pane width the user can change; it is remembered in `localStorage` under `key`. */
 export function useStoredWidth(key: string, range: WidthRange): [number, (width: number) => void] {

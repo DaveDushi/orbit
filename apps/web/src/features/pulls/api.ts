@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createGithubReviewComment, deleteGithubPullBranch, deleteGithubReviewComment, discardGithubReview, getGithubPull, getGithubPullContents, listGithubProjectPulls, listGithubPullConversation, listGithubPullFiles, listGithubPullThreads, markGithubFileViewed, mergeGithubPull, replyGithubReviewThread, resolveGithubReviewThread, submitGithubReview, unmarkGithubFileViewed, unresolveGithubReviewThread, updateGithubReviewComment } from '@orbit/api/generated/sdk.gen'
+import { createGithubReviewComment, deleteGithubPullBranch, deleteGithubReviewComment, discardGithubReview, getGithubPull, listGithubProjectPulls, listGithubPullConversation, listGithubPullFiles, listGithubPullThreads, markGithubFileViewed, mergeGithubPull, replyGithubReviewThread, resolveGithubReviewThread, submitGithubReview, unmarkGithubFileViewed, unresolveGithubReviewThread, updateGithubReviewComment } from '@orbit/api/generated/sdk.gen'
 import type { GithubMergePull, GithubPullFile, GithubPullThreads, GithubReviewComment, GithubReviewThread, GithubSubmitReview } from '@orbit/api/generated/types.gen'
 import type { CommentTarget, PullRef } from '@orbit/api/github'
 import { ApiProblem } from '@orbit/api/problem'
@@ -62,17 +62,6 @@ export function usePullThreads(workspaceId: string, ref: PullRef, enabled = true
 
 export function usePullConversation(workspaceId: string, ref: PullRef, enabled = true) {
   return useQuery({ ...shared, enabled, queryKey: pullKeys.conversation(workspaceId, ref), queryFn: async () => (await listGithubPullConversation({ client: apiClient, path: path(workspaceId, ref), throwOnError: true })).data })
-}
-
-/** A file at a commit, loaded when the reader expands hidden lines. `text` is `null` for binary or large files. */
-export function useFileContents(workspaceId: string, ref: PullRef, file: string, sha: string, enabled: boolean) {
-  return useQuery({
-    ...shared,
-    enabled,
-    staleTime: Infinity,
-    queryKey: pullKeys.contents(workspaceId, ref, file, sha),
-    queryFn: async () => (await getGithubPullContents({ client: apiClient, path: path(workspaceId, ref), query: { path: file, ref: sha }, throwOnError: true })).data,
-  })
 }
 
 /** Marks a file viewed on GitHub; the tick changes at once and goes back when GitHub refuses. */

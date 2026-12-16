@@ -1,7 +1,7 @@
 package agent
 
-// The parts of the agent sandboxes (Rust agent/sandbox.rs) that the inputs poll and chat need: the pending
-// sandbox stops and the typed yes. The broker, egress and usage routes come with the sandbox port.
+// The parts of the agent sandboxes that the inputs poll and chat need: the pending sandbox stops and the typed
+// yes. The broker, egress and usage routes are in sandbox.go.
 
 import (
 	"context"
@@ -81,7 +81,7 @@ func (s *Service) stopDone(c *httpx.Ctx) error {
 	return c.NoContent()
 }
 
-// SandboxTool is the tool that runs commands in the agent's sandbox (Rust sandbox::TOOL).
+// SandboxTool is the tool that runs commands in the agent's sandbox.
 const SandboxTool = "sandbox_shell"
 
 // sandboxLifeMs is a thread sandbox's longest life.
@@ -101,7 +101,7 @@ func interruptCalls(ctx context.Context, q db.Querier, agent *string, reason str
 	return result.RowsAffected()
 }
 
-// SwitchOffSandbox is the kill path (Rust sandbox::switch_off), in the caller's transaction: the agent's running
+// SwitchOffSandbox is the kill path, in the caller's transaction: the agent's running
 // calls end now, and when a thread sandbox of the agent may still live, a stop for the broker is queued (the sidecar
 // takes it with its inputs).
 func SwitchOffSandbox(ctx context.Context, q db.Querier, agent id.ID, reason string, now int64) error {

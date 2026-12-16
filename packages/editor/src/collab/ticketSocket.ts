@@ -6,21 +6,21 @@
 export type TicketResult = { ok: true; ticket: string } | { ok: false; status: number }
 
 /** The close code a failed ticket request reports to y-websocket. */
-export function ticketFailureCode(status: number): number {
+function ticketFailureCode(status: number): number {
   // The session is gone: terminal (4401), like a socket the server closes for an ended session.
   if (status === 401) return 4401
   // Offline, a timeout or a server error: an abnormal close, which y-websocket retries with backoff.
   return 1006
 }
 
-export function withTicket(url: string, ticket: string): string {
+function withTicket(url: string, ticket: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}ticket=${encodeURIComponent(ticket)}`
 }
 
 type Listener<E> = ((event: E) => void) | null
 
 /** The part of the WebSocket constructor this wrapper uses (the browser's, or a fake in tests). */
-export interface SocketConstructor {
+interface SocketConstructor {
   new (url: string, protocols?: string | string[]): WebSocket
 }
 

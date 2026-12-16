@@ -15,7 +15,7 @@ import { queryKeys } from '@/api/queryKeys'
 type ApiClient = ReturnType<typeof createApiClient>
 
 /** How often an import that is still working is polled. */
-export const NOTION_IMPORT_POLL_MS = 2000
+const NOTION_IMPORT_POLL_MS = 2000
 
 /** A job is working on it: poll. */
 export function isActiveImport(status: NotionImportStatus | undefined): boolean {

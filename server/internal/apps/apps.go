@@ -1,4 +1,4 @@
-// Package apps is the fork's custom web apps of a workspace (Rust apps/mod.rs): one place to open them, with one
+// Package apps is the fork's custom web apps of a workspace: one place to open them, with one
 // login. Orbit does not host them. Owners and admins set them up (/workspace-apps); members with an allowed role
 // list them and open a same-origin wrapper document (/apps/{slug}/frame) with its own CSP. Every other member gets
 // a 404. oidc.go is "Sign in with Orbit". Like the agent's routes, these are not in the OpenAPI contract.

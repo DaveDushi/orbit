@@ -13,7 +13,7 @@ import (
 // GithubLinks is the GitHub issues and pull requests of a task (github_links). The caller checks first that the
 // actor sees the task.
 func (s *Store) GithubLinks(ctx context.Context, workspaceID, taskID id.ID) ([]GithubLink, error) {
-	// Fork (S6b): repository, number and project_repositories (Rust github_links.rs).
+	// Fork (S6b): repository, number and project_repositories.
 	rows, err := s.db.Pool().QueryContext(ctx, "SELECT kind, repository || '#' || issue_number AS title, "+
 		"'https://github.com/' || repository || CASE kind WHEN 'pull_request' THEN '/pull/' ELSE '/issues/' END "+
 		"|| issue_number AS url, CASE WHEN sync_paused = 1 THEN 'paused' WHEN kind = 'pull_request' THEN pull_state "+

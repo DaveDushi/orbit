@@ -1,6 +1,6 @@
 /**
  * Whether BlockNote blocks say nothing: no text other than whitespace, no mention, no formula, no uploaded image or file. The
- * server applies the same rule to comments (`has_content` in `apps/server/src/repositories/tasks.rs`).
+ * server applies the same rule to comments (`hasContent` in `server/internal/tasks/social_comments.go`).
  */
 export function isEmptyRichText(blocks: readonly unknown[]): boolean {
   return !hasContent(blocks)

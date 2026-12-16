@@ -6,7 +6,7 @@ import type { DisplayOptions, GroupBy } from './viewState'
 
 /** Layout glue between display options, `groupTasks` and the task mutations. Pure: no React, no fetch. */
 
-export type GroupField = Exclude<GroupBy, 'none'>
+type GroupField = Exclude<GroupBy, 'none'>
 type GroupValue = { field: GroupField; value: string | null }
 /** Outer group first, then the sub-group (list) or swim lane (board). */
 export type GroupValues = GroupValue[]

@@ -1,6 +1,6 @@
 package agent
 
-// The people's side of the agent sandboxes (Rust agent/sandbox.rs, second half): the answer to an egress card, a
+// The people's side of the agent sandboxes: the answer to an egress card, a
 // typed yes, the cards of a conversation, and the agent card's sandbox settings and Internet access page (owners
 // and admins).
 

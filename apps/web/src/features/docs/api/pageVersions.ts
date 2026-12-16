@@ -15,7 +15,7 @@ function required<T>(data: T | undefined, message: string): T {
   return data
 }
 
-export async function fetchPageVersions(
+async function fetchPageVersions(
   client: ApiClient,
   workspaceId: string,
   pageId: string,
@@ -30,7 +30,7 @@ export async function fetchPageVersions(
   return required(data, 'Page versions response was empty.')
 }
 
-export async function fetchPageVersion(client: ApiClient, workspaceId: string, pageId: string, versionId: string): Promise<PageVersion> {
+async function fetchPageVersion(client: ApiClient, workspaceId: string, pageId: string, versionId: string): Promise<PageVersion> {
   const { data } = await getPageVersion({
     client,
     path: { workspace_id: workspaceId, page_id: pageId, version_id: versionId },
@@ -40,7 +40,7 @@ export async function fetchPageVersion(client: ApiClient, workspaceId: string, p
 }
 
 /** Puts a version back on the page; resolves to the page as saved (409 when `expectedVersion` is stale). */
-export async function restorePageVersionRequest(
+async function restorePageVersionRequest(
   client: ApiClient,
   workspaceId: string,
   pageId: string,

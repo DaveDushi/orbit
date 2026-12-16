@@ -14,7 +14,7 @@ export type BoardGroup = {
 }
 
 /** A lane: its group, and the board's columns with only the lane's rows. */
-export type BoardLane = BoardGroup & { columns: BoardGroup[] }
+type BoardLane = BoardGroup & { columns: BoardGroup[] }
 
 type GroupConfig = Pick<ViewConfig, 'group_order' | 'hidden_groups'> & Partial<Pick<ViewConfig, 'hide_empty_groups'>>
 type Members = ReadonlyMap<string, string>

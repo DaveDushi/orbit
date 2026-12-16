@@ -447,7 +447,7 @@ export function serverHeaders(server: string, url: string, token: string): Recor
 
 // ---- incoming webhooks (the web's Edit channel → Integrations): channel creator, workspace owners and admins
 
-export type { ChatWebhookWithUrl, DeliveryRecord as WebhookDelivery, WebhookRecord }
+export type { ChatWebhookWithUrl, WebhookRecord }
 
 const hook = (client: OrbitClient, workspaceId: string, conversationId: string, webhookId: string) => ({
   client,

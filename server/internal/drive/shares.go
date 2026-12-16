@@ -388,7 +388,7 @@ type shareRoutes struct {
 	publicOrigin string
 }
 
-// RegisterShares adds the share routes (drive_share_router); only with an app key, as Rust.
+// RegisterShares adds the share routes; only with an app key (the tokens are signed with it).
 func RegisterShares(r *httpx.Router, auth *session.Authenticator, drive *Service, appKey [32]byte, publicOrigin string) error {
 	passwords, err := password.NewExecutor(password.NewService(), 2)
 	if err != nil {

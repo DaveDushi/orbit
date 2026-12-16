@@ -44,7 +44,7 @@ export function threadsOutsideDiff<T extends { path: string; line?: number | nul
 }
 
 /** A line range as the diff renderer reports it: where the drag started and ended, on which side. */
-export type LineRange = { start: number; end: number; side?: 'additions' | 'deletions'; endSide?: 'additions' | 'deletions' }
+type LineRange = { start: number; end: number; side?: 'additions' | 'deletions'; endSide?: 'additions' | 'deletions' }
 
 const githubSide = (side: LineRange['side']): 'LEFT' | 'RIGHT' => (side === 'deletions' ? 'LEFT' : 'RIGHT')
 

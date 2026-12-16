@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderWithProviders, savedView, stubFetch } from '../testUtils'
 import type { ViewStateController } from '../useViewState'
 import { defaultViewState, emptyFilter } from '../viewState'
-import { ViewHeader, ViewNotFound, ViewStateBanner } from './ViewHeader'
+import { ViewHeader } from './ViewHeader'
 
 const originalFetch = globalThis.fetch
 afterEach(() => {
@@ -63,16 +63,4 @@ test('deleting from the view menu asks first, then leaves the page', async () =>
   await userEvent.click(view.getByRole('button', { name: 'Delete view' }))
   await waitFor(() => expect(deleted).toBe(1))
   expect(requests.some((request) => request.method === 'DELETE' && request.path.endsWith('/views/view-1'))).toBe(true)
-})
-
-test('explains unreadable settings and missing views', () => {
-  const { view } = renderWithProviders(
-    <>
-      <ViewStateBanner />
-      <ViewNotFound />
-    </>,
-  )
-  expect(view.getByText("This view has settings Orbit can't read. Update the view to reset them.")).toBeTruthy()
-  expect(view.getByText('View not found')).toBeTruthy()
-  expect(view.getByRole('link', { name: 'Go to views' }).getAttribute('href')).toBe('/views')
 })

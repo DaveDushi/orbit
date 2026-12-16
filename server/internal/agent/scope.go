@@ -1,6 +1,6 @@
 package agent
 
-// Agent sessions act as one person, but only on the work of one workspace (Rust agent/scope.rs). A request that
+// Agent sessions act as one person, but only on the work of one workspace. A request that
 // carries an agent token (`Authorization: Bearer orbit-agent.…`) passes this layer only for routes of that workspace
 // that are not about accounts, access or administration. Everything after the layer is the normal session path, so
 // every permission rule of the person still applies.

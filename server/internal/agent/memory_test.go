@@ -1,6 +1,6 @@
 package agent
 
-// Ports of the Rust tests of agent/memory.rs.
+// The memory's block arithmetic and rules (memory.go).
 
 import (
 	"math/bits"

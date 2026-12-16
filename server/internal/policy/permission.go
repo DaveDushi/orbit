@@ -57,7 +57,7 @@ const (
 )
 
 // allPermissions is every permission: display order, and the bit index of each permission. Fork: the order and
-// the list of the Rust fork's Permission::ALL (the API publishes it). MailManage and WorkspaceExportPersonal stay
+// the list of the fork's permissions (the API publishes it). MailManage and WorkspaceExportPersonal stay
 // as constants for upstream-only code, but are not permissions here: not published, not parsed, never granted.
 var allPermissions = [...]Permission{
 	WorkspaceUpdate,

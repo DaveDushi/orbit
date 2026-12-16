@@ -2,7 +2,7 @@
 // three are open; one more minimizes the one opened longest ago. The list is kept in local storage for each workspace,
 // so a reload keeps it (the drafts themselves are on the server). Pure state functions plus a small store for React.
 
-export type DockWindowState = 'open' | 'minimized' | 'full'
+type DockWindowState = 'open' | 'minimized' | 'full'
 
 export interface DockWindow {
   draftId: string
@@ -30,7 +30,7 @@ export interface DockState {
 export const EMPTY_DOCK: DockState = { windows: [] }
 
 /** Open windows (full screen counts) at the same time. */
-export const MAX_OPEN_WINDOWS = 3
+const MAX_OPEN_WINDOWS = 3
 
 export const dockStorageKey = (workspaceId: string) => `orbit.mail.dock.${workspaceId}`
 
@@ -116,8 +116,8 @@ export function layoutDock(state: DockState, capacity: number): { windows: strin
 }
 
 /** Window width and the gap between windows, in px (the dock's CSS uses the same). */
-export const DOCK_WINDOW_WIDTH = 520
-export const DOCK_GAP = 12
+const DOCK_WINDOW_WIDTH = 520
+const DOCK_GAP = 12
 const DOCK_MARGIN = 32
 /** The "Message sent" toast sits at the bottom left (Sonner: 356 px wide, 24 px in): windows stay clear of it. */
 const TOAST_RESERVE = 24 + 356 + 12

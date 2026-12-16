@@ -69,7 +69,7 @@ function SendLimitsCard() {
 }
 
 /** A workspace's tier, limits, use and rates (read only). */
-export function PolicyRows({ policy }: { policy: MailSendPolicy }) {
+function PolicyRows({ policy }: { policy: MailSendPolicy }) {
   return (
     <div className="flex flex-col divide-y">
       <SettingsRow className="flex-nowrap">

@@ -10,7 +10,7 @@ import { useSyncExternalStore } from 'react'
 const DATABASE = 'orbit-cache'
 const STORE = 'entries'
 /** The same name as in `public/sw.js`. */
-export const MEDIA_CACHE = 'orbit-media-v1'
+const MEDIA_CACHE = 'orbit-media-v1'
 /** The response header in which the service worker notes the size of a cached file. */
 const SIZE_HEADER = 'x-orbit-size'
 const OWNER_KEY = 'orbit:cache:owner'
@@ -75,7 +75,7 @@ async function clearEntries() {
 
 /** The choices for how much space the cached images may take, in megabytes. */
 export const MEDIA_LIMITS_MB = [100, 250, 500, 1000] as const
-export const DEFAULT_MEDIA_LIMIT_MB = 250
+const DEFAULT_MEDIA_LIMIT_MB = 250
 const LIMIT_KEY = 'orbit:cache:media_limit_mb'
 
 export function parseMediaLimit(raw: string | null): number {
@@ -86,7 +86,7 @@ export function parseMediaLimit(raw: string | null): number {
 const limitListeners = new Set<() => void>()
 
 /** The limit belongs to the device (it is about its disk), so it is in `localStorage`. */
-export function getMediaLimit(): number {
+function getMediaLimit(): number {
   try {
     return parseMediaLimit(window.localStorage.getItem(LIMIT_KEY))
   } catch {
@@ -94,7 +94,7 @@ export function getMediaLimit(): number {
   }
 }
 
-export function setMediaLimit(megabytes: number) {
+function setMediaLimit(megabytes: number) {
   try {
     window.localStorage.setItem(LIMIT_KEY, String(parseMediaLimit(String(megabytes))))
   } catch {

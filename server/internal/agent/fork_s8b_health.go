@@ -1,6 +1,6 @@
 package agent
 
-// Fork (S8b): the sidecar's health report (Rust agent/presence.rs report): the end of one run. A failure on the
+// Fork (S8b): the sidecar's health report: the end of one run. A failure on the
 // model provider's usage limit takes the agent offline; a run that succeeds brings it back. Other failures change
 // nothing. The presence rules themselves are in agent/external (presence.go).
 

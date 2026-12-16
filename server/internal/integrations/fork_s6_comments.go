@@ -1,6 +1,6 @@
 package integrations
 
-// Fork (S6): GitHub comment sync (Rust github_comments.rs). Inbound: an issue_comment webhook delivery becomes a
+// Fork (S6): GitHub comment sync. Inbound: an issue_comment webhook delivery becomes a
 // note of the synced task (tasks.ApplyGithubComment). Outbound: the github.comment job posts, edits or deletes a
 // member's note on GitHub with an installation token of the workspace's GitHub App.
 
@@ -167,8 +167,6 @@ type apiFailure struct {
 	retry  bool
 }
 
-func (f *apiFailure) Error() string { return fmt.Sprintf("status %d", f.status) }
-
 func (s *CommentSyncer) call(ctx context.Context, method, path, token string, body any) (map[string]any, *apiFailure) {
 	var reader io.Reader
 	if body != nil {
@@ -270,7 +268,7 @@ func (s *CommentSyncer) installationToken(ctx context.Context, appID int64, priv
 	return token, nil
 }
 
-// Run is the github.comment job handler (Rust sync_note).
+// Run is the github.comment job handler.
 func (s *CommentSyncer) Run(ctx context.Context, job jobs.JobContext) error {
 	var payload map[string]any
 	_ = json.Unmarshal(job.Job.Payload, &payload)

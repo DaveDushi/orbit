@@ -11,7 +11,7 @@ export interface SwipeSettings {
   right: SwipeAction
 }
 
-export const DEFAULT_SWIPES: SwipeSettings = { left: 'archive', right: 'reply_all' }
+const DEFAULT_SWIPES: SwipeSettings = { left: 'archive', right: 'reply_all' }
 
 export const SWIPE_LABELS: Record<SwipeAction, string> = {
   none: 'Nothing',
@@ -41,7 +41,7 @@ export function parseSwipes(raw: string | null): SwipeSettings {
 }
 
 /** What a swipe does to one thread: a change of the thread, or a reply under it. */
-export type SwipeOutcome = { change: ThreadChange } | { reply: 'reply' | 'reply_all' }
+type SwipeOutcome = { change: ThreadChange } | { reply: 'reply' | 'reply_all' }
 export type SwipeIcon = 'archive' | 'inbox' | 'trash' | 'restore' | 'read' | 'unread' | 'star' | 'spam' | 'reply'
 
 export interface SwipeStep {

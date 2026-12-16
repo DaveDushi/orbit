@@ -85,19 +85,3 @@ test('a request arriving during the exit opens only after it, with focus on Canc
   fireEvent.click(view.getByRole('button', { name: 'Cancel' }))
   expect(await second).toBe(false)
 })
-
-test('custom labels and neutral styling work in Strict Mode', async () => {
-  const { StrictMode } = await import('react')
-  const view = render(
-    <StrictMode>
-      <ConfirmationModalHost />
-    </StrictMode>,
-  )
-  let result!: Promise<boolean>
-  act(() => {
-    result = confirmAction({ title: 'Refresh task?', confirmLabel: 'Refresh', cancelLabel: 'Keep editing' })
-  })
-  expect(view.getByRole('button', { name: 'Refresh' }).className).toContain('bg-primary')
-  fireEvent.click(view.getByRole('button', { name: 'Keep editing' }))
-  expect(await result).toBe(false)
-})

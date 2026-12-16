@@ -1,6 +1,6 @@
 package agent
 
-// Agent Skills packages (Rust agent/skill_package.rs, https://agentskills.io/specification): a folder with
+// Agent Skills packages (https://agentskills.io/specification): a folder with
 // SKILL.md (YAML front matter with name and description, then a Markdown body) and optional files such as scripts/,
 // references/ and assets/. Read from a .zip or a public GitHub folder (also a skills.sh entry). A package is
 // untrusted input: paths stay below the skill folder, symbolic links are refused, and every size is limited before

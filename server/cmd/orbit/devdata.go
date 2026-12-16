@@ -150,7 +150,7 @@ func attachments(ctx context.Context, cfg config.Config, path string, flags map[
 	}
 	database, err := openDatabase(ctx, cfg.Data, db.Exclusive)
 	if errors.Is(err, db.ErrOwned) {
-		if path == "attachments compress" { // Fork: the Rust fork's text
+		if path == "attachments compress" { // Fork: the fork's text
 			return "", errors.New("Orbit is running: use Admin → Storage → Compress images instead, or stop it first")
 		}
 		return "", errors.New("Orbit is running: stop it first (to compress images while it runs, use Admin → " +
@@ -401,7 +401,7 @@ func redactedConfig(cfg config.Config) string {
 		"ORBIT_BIND=" + cfg.HTTP.Bind.String(),
 		fmt.Sprintf("ORBIT_PORT=%d", cfg.HTTP.Port),
 		"ORBIT_PUBLIC_ORIGIN=" + cfg.HTTP.PublicOrigin,
-		// Fork: the hooks and MCP hosts, as the Rust fork prints them.
+		// Fork: the hooks and MCP hosts.
 		"ORBIT_PUBLIC_HOOKS_URL=" + cfg.HTTP.HooksOrigin(),
 		"ORBIT_PUBLIC_MCP_URL=" + cfg.HTTP.MCPOrigin(),
 		"ORBIT_TRUSTED_PROXIES=" + strings.Join(proxies, ","),
@@ -449,7 +449,7 @@ func redactedConfig(cfg config.Config) string {
 	} else {
 		lines = append(lines, "ORBIT_CLOUD=false")
 	}
-	// Fork: the Rust fork's output ends here. Settings only the Go server reads are shown when they are set.
+	// Fork: the settings below are shown only when they are set.
 	if !cfg.NoUpdateCheck {
 		lines = append(lines, "ORBIT_UPDATE_CHECK=true")
 	}

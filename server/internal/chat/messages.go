@@ -414,8 +414,8 @@ func (s *Store) SendMessage(ctx context.Context, workspaceID, actorID id.ID, inp
 	if err := s.adjustMentions(ctx, tx, message, mentioned, 1); err != nil {
 		return nil, err
 	}
-	// Fork: a driver's answer to the agent's question goes on the question; then (S7) a message for an agent queues
-	// its input in this transaction (Rust agent::inputs::record).
+	// Fork: a driver's answer to the agent's question goes on the question; then a message for an agent queues its
+	// input in this transaction (RecordAgentInput).
 	agentInput := AgentInput{WorkspaceID: workspaceID, ConversationID: conversationID,
 		IsDm: a.conversation.Kind == KindDm, Message: message, PageContext: input.PageContext,
 		TypedByPerson: input.TypedByPerson, Answer: input.Answer}

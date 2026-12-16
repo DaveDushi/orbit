@@ -1,6 +1,6 @@
 package agent
 
-// The @handle of an agent's bot user (Rust agent/handle.rs). People see the part of a member's email before `@` as
+// The @handle of an agent's bot user. People see the part of a member's email before `@` as
 // their handle, so an agent's bot user has the email `<handle>@agents.orbit.invalid`, with the handle made from the
 // agent's name: `Research Bot` is `@research-bot`. A handle is unique in the agent's workspace (`-2`, `-3` … on a
 // clash with another member) and across all agents (the email is unique). Mentions, DMs and MCP use the user id,
@@ -47,7 +47,8 @@ func Slug(name string) string {
 	return text
 }
 
-// lowerRunes is Rust's char::to_lowercase (one rune for all but a few; İ gives i + U+0307).
+// lowerRunes is the full Unicode lower-case mapping (one rune for all but a few; İ gives i + U+0307), which
+// unicode.ToLower lacks; stored handles depend on it.
 func lowerRunes(r rune) []rune {
 	if r == 'İ' {
 		return []rune{'i', '̇'}

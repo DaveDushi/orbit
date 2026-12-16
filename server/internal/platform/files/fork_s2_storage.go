@@ -1,6 +1,6 @@
 package files
 
-// Fork (S2): storage behavior of the Rust fork (crates/platform/src/files/{tiered,s3}.rs) that upstream lacks.
+// Fork (S2): the fork's tiered storage and S3 behavior that upstream lacks.
 
 import (
 	"context"

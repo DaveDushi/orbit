@@ -1,6 +1,6 @@
 package agent
 
-// Orbit Drive for the team agent (Rust agent/drive.rs): POST …/agent-tools/drive, for agent sessions of the driver
+// Orbit Drive for the team agent: POST …/agent-tools/drive, for agent sessions of the driver
 // of a running thread only. It runs the Drive tools of MCP clients (drive.Service.RunTool) as the driver, so every
 // Drive permission of that person applies. drive_trash (a list, one approval for the whole list) and drive_share (a
 // public link without a password) run only after the driver's "yes". Four tools are for the agent's media sandbox

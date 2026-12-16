@@ -1,6 +1,6 @@
 package agent
 
-// Orbit's calls to tools outside Orbit for the agent (Rust agent/outbound.rs): a remote MCP server (Streamable HTTP)
+// Orbit's calls to tools outside Orbit for the agent: a remote MCP server (Streamable HTTP)
 // or an HTTP API. Only HTTPS to public addresses: every address a host name resolves to must be public, IP literals
 // are checked, redirects are not followed and no proxy is used. Answers are cut at a size limit and every call has a
 // timeout. Hosts in ORBIT_AGENT_INTEGRATION_TEST_HOSTS skip the address check and may use plain HTTP: for local
@@ -48,14 +48,15 @@ const (
 	mcpProtocolVersion = "2025-06-18"
 	// mcpUnsupportedVersion is the JSON-RPC code of UnsupportedProtocolVersionError (2026-07-28).
 	mcpUnsupportedVersion = -32022
-	// cargoVersion is the Rust fork's CARGO_PKG_VERSION, in the user agent and the MCP client info.
+	// cargoVersion is the version in the user agent and the MCP client info; it is fixed, so remote servers see
+	// one client across releases.
 	cargoVersion = "0.1.0"
 )
 
 // mcpModernVersions are the modern (stateless) MCP versions Orbit speaks, newest first.
 var mcpModernVersions = []string{"2026-07-28"}
 
-// OutboundError kinds (Rust OutboundError).
+// Outbound error kinds.
 type outboundKind int
 
 const (
@@ -143,7 +144,7 @@ func (t TestHosts) contains(host string) bool {
 	return false
 }
 
-// urlString writes u as the WHATWG URL serializer of Rust's url crate does for the URLs Orbit keeps: lowercase
+// urlString writes u in the WHATWG URL serialization, which stored integration URLs use: lowercase
 // scheme and host, the scheme's default port dropped, an empty path as "/".
 func urlString(u *url.URL) string {
 	copied := *u
@@ -166,7 +167,7 @@ func urlString(u *url.URL) string {
 	return copied.String()
 }
 
-// parseURL is a URL with a scheme and a host (Rust Url::parse of an absolute URL).
+// parseURL is an absolute URL with a scheme and a host.
 func parseURL(raw string) (*url.URL, error) {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || parsed.Scheme == "" || parsed.Opaque != "" {
@@ -208,7 +209,8 @@ func CheckURL(raw string, testHosts TestHosts) (*url.URL, error) {
 	return parsed, nil
 }
 
-// formEncode is application/x-www-form-urlencoded byte serialization (Rust form_urlencoded::byte_serialize).
+// formEncode is the application/x-www-form-urlencoded byte serializer of the URL standard (space as '+', the
+// unreserved set of that algorithm, not url.QueryEscape's).
 func formEncode(value string) string {
 	var out strings.Builder
 	for i := 0; i < len(value); i++ {

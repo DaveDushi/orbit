@@ -1,6 +1,6 @@
 package tasks
 
-// Fork (S6): GitHub task labels (Rust sync_github_labels_in_tx): a synced issue's or pull request's GitHub labels
+// Fork (S6): GitHub task labels: a synced issue's or pull request's GitHub labels
 // become task labels, one way (GitHub → Orbit).
 
 import (

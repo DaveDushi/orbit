@@ -1,6 +1,6 @@
 package agent
 
-// Chat messages for the agent (Rust agent/inputs.rs). Record runs in the transaction that sends a message, so a
+// Chat messages for the agent. Record runs in the transaction that sends a message, so a
 // message that is for the agent is never lost; the sidecar reads the queue and acknowledges each row after Pi
 // stored it.
 
@@ -96,7 +96,7 @@ func AgentThreadKey(agent *id.ID, base id.ID) id.ID {
 // month is the month a use counts in (UTC, YYYY-MM): the key of the monthly limits.
 func month(now int64) string { return time.UnixMilli(now).UTC().Format("2006-01") }
 
-// typedAnswer handles a typed yes to the sandbox's internet access card (sandbox port: Rust sandbox::typed_answer).
+// typedAnswer handles a typed yes to the sandbox's internet access card (sandbox.go sets it).
 // It reports whether it answered the one waiting request, or the hosts when several wait.
 var typedAnswer = func(ctx context.Context, tx *sql.Tx, workspaceID, threadKey, author, messageID id.ID) (answered bool, several []string, err error) {
 	return false, nil, nil

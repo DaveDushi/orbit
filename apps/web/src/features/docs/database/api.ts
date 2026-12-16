@@ -32,7 +32,6 @@ import type {
   DatabaseRow,
   DatabaseRowDetail,
   DatabaseView,
-  DatabaseViewConfig,
   UpdateDatabasePropertyBody,
   UpdateDatabaseViewBody,
 } from '@orbit/api/generated/types.gen'
@@ -204,7 +203,7 @@ function withTemplate(detail: Detail, rowId: string, change: (row: DatabaseRow) 
 }
 
 /** A changed row put where each loaded query shows it (a board column it joined or left). */
-export function placeChangedRow(data: RowPages, request: RowsRequest, rowId: string, change: (row: DatabaseRow) => DatabaseRow, context: RowsContext): RowPages {
+function placeChangedRow(data: RowPages, request: RowsRequest, rowId: string, change: (row: DatabaseRow) => DatabaseRow, context: RowsContext): RowPages {
   const row = context.cached.find((candidate) => candidate.id === rowId)
   return row ? placeRow(data, request, change(row), context) : data
 }
@@ -499,4 +498,3 @@ export async function createLink(workspaceId: string, databaseId: string, body: 
   return required(data, 'Create link response was empty.')
 }
 
-export type { DatabaseViewConfig }

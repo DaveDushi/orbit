@@ -52,7 +52,7 @@ export type FilterOptions = {
 }
 
 /** How a field's values are picked. `missing`: a custom field that was deleted (the condition can only be removed). */
-export type FieldKind = 'list' | 'date' | 'text' | 'task' | 'number' | 'boolean' | 'missing'
+type FieldKind = 'list' | 'date' | 'text' | 'task' | 'number' | 'boolean' | 'missing'
 
 /** The Parent filter's "no parent" value. */
 export const NO_PARENT = 'none'
@@ -88,7 +88,7 @@ export const FIELD_META: Record<BuiltinFilterField, FieldMeta> = {
   estimate: { label: 'Estimate', plural: 'estimates', icon: Triangle, kind: 'list', operators: ['is_empty', 'is_not_empty'], defaultOperator: 'is_empty' },
 }
 
-export const FIELD_ORDER: BuiltinFilterField[] = ['status', 'status_category', 'assignee', 'creator', 'label', 'priority', 'project', 'milestone', 'cycle', 'estimate', 'parent', 'sub_issues', 'due_date', 'created_at', 'updated_at', 'text']
+const FIELD_ORDER: BuiltinFilterField[] = ['status', 'status_category', 'assignee', 'creator', 'label', 'priority', 'project', 'milestone', 'cycle', 'estimate', 'parent', 'sub_issues', 'due_date', 'created_at', 'updated_at', 'text']
 
 /** What a condition tests: a built-in field, or one custom field by id. */
 export type FilterTarget = Pick<Condition, 'field' | 'field_id'>
@@ -106,7 +106,7 @@ const CUSTOM_OPERATORS: Record<TaskFieldKind, { kind: FieldKind; operators: Filt
   time_tracking: { kind: 'missing', operators: [] },
 }
 
-export function customFieldMeta(field: Pick<TaskField, 'name' | 'kind'>): FieldMeta {
+function customFieldMeta(field: Pick<TaskField, 'name' | 'kind'>): FieldMeta {
   const { kind, operators } = CUSTOM_OPERATORS[field.kind]
   return { label: field.name, plural: kind === 'list' ? 'options' : 'values', icon: FIELD_KIND_ICON[field.kind], kind, operators, defaultOperator: operators[0] ?? 'is_empty' }
 }
@@ -304,7 +304,7 @@ export function isFilterNumber(value: unknown): value is number {
 }
 
 /** `1,500` style text of a number value. */
-export function numberLabel(value: number): string {
+function numberLabel(value: number): string {
   return value.toLocaleString()
 }
 
@@ -316,7 +316,7 @@ export function isDateValue(value: unknown): value is DateValue {
 
 const RELATIVE_LABEL = { today: 'Today', start_of_week: 'Start of week', end_of_week: 'End of week' } as const
 
-export function dateValueLabel(value: DateValue): string {
+function dateValueLabel(value: DateValue): string {
   if ('absolute' in value) return format(parseISO(value.absolute), 'MMM d, yyyy')
   const offset = value.offset_days ?? 0
   if (value.relative === 'today') {
@@ -402,7 +402,7 @@ export function valueSummary(condition: Condition, options: FilterOptions): stri
 }
 
 /** The starting value of a new condition. Numbers and checkboxes start blank, so their picker asks for one. */
-export function defaultValue(kind: FieldKind, operator: FilterOperator): unknown {
+function defaultValue(kind: FieldKind, operator: FilterOperator): unknown {
   if (!operatorNeedsValue(operator)) return undefined
   if (kind === 'text') return ''
   if (kind === 'date') return operator === 'between' ? [{ relative: 'start_of_week' }, { relative: 'end_of_week' }] : { relative: 'today' }

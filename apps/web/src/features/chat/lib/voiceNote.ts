@@ -4,16 +4,16 @@
 /** The longest voice note: the recorder stops by itself at 5 minutes. */
 export const VOICE_MAX_MS = 5 * 60 * 1000
 /** A shorter recording is a slip, not a note: it is dropped. */
-export const VOICE_MIN_MS = 700
+const VOICE_MIN_MS = 700
 /** Levels sent with the upload (the server keeps at most 64). */
-export const WAVEFORM_LEVELS = 64
+const WAVEFORM_LEVELS = 64
 
 /**
  * What MediaRecorder is asked for, best first: AAC in MP4 plays on every client, also in the iPhone app (Safari, and
  * Chrome and Edge where the system has an encoder); Opus in WebM or Ogg elsewhere (Firefox, Chrome on Linux), which
  * the server copies to M4A for iPhones.
  */
-export const RECORDER_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm']
+const RECORDER_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm']
 
 /** The first type the browser records; '' lets it choose. */
 export function pickRecorderType(isTypeSupported: (type: string) => boolean): string {

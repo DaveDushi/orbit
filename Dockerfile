@@ -36,7 +36,7 @@ COPY packages/api/embed.go packages/api/
 COPY packages/api/src/generated/openapi.json packages/api/src/generated/
 COPY apps/web/embed.go apps/web/embed_none.go apps/web/
 COPY --from=web /src/apps/web/dist/ apps/web/dist/
-# Fork: the version is main.version (0.1.0, as Cargo.toml); the revision must match the web build's orbit-build.json.
+# Fork: the version is main.version (server/cmd/orbit/main.go, = apps/web/package.json); the revision must match the web build's orbit-build.json.
 ARG ORBIT_BUILD_REVISION TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webdist \

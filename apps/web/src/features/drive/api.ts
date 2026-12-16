@@ -158,10 +158,6 @@ export async function createFolder(workspaceId: string, parentId: string | null,
   return data
 }
 
-export function useCreateFolder(workspaceId: string) {
-  return useDriveMutation(workspaceId, ({ parentId, name }: { parentId: string | null; name: string }) => createFolder(workspaceId, parentId, name))
-}
-
 export function useRenameNode(workspaceId: string) {
   return useDriveMutation(workspaceId, async ({ nodeId, name }: { nodeId: string; name: string }) => {
     const { data } = await renameDriveNode({ client: apiClient, path: { workspace_id: workspaceId, node_id: nodeId }, body: { name }, throwOnError: true })

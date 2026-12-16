@@ -5,7 +5,6 @@ import type { AttachmentRecord, CreateTaskBody, TaskCycle, TaskMilestone, TaskRe
 import { shortDate } from './format'
 import type { LabelRecord, ProjectRecord, StatusRecord, TaskRecord } from './orbit'
 
-export type StatusCategory = 'unstarted' | 'started' | 'completed' | 'cancelled' | 'duplicate'
 export type Priority = 'none' | 'low' | 'medium' | 'high' | 'urgent'
 
 /** The workflow order of the web: a status sorts by its category, then by its position. */

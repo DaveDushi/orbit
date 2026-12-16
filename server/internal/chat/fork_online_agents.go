@@ -1,8 +1,8 @@
 package chat
 
-// Fork (merge round 1, S8's need): agents hold no socket; the external agents that can answer show as online in the
-// live socket's hello frame (Rust live/socket.rs, agent::presence::online_agents). The agent package sets the
-// source with SetOnlineAgents (a setter, so chat does not import agent/external, which imports chat).
+// Fork: agents hold no socket; the external agents that can answer show as online in the live socket's hello
+// frame. The agent package sets the source with SetOnlineAgents (a setter, so chat does not import
+// agent/external, which imports chat).
 
 import (
 	"context"

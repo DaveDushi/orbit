@@ -133,7 +133,7 @@ export function latestOwnMessageId<T extends { id: string }>(messages: readonly 
   return null
 }
 
-export const RECEIPT_LABELS: Record<ReceiptStatus, string> = {
+const RECEIPT_LABELS: Record<ReceiptStatus, string> = {
   sending: 'Sending',
   sent: 'Sent',
   delivered: 'Delivered',

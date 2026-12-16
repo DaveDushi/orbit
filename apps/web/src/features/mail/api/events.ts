@@ -5,11 +5,11 @@ import { mailKeys } from './keys'
  * What the `mail` topic of the live socket sends: a thread of a mailbox the user reads changed or arrived, or a
  * message of the user's that is not sent yet changed (a release failed; a new message has no thread yet).
  */
-export type MailLiveEvent =
+type MailLiveEvent =
   | { type: 'thread.updated'; mailbox_id: string; thread_id: string }
   | { type: 'outbound.updated'; mailbox_id: string; outbound_id: string }
 
-export function parseMailEvent(value: unknown): MailLiveEvent | null {
+function parseMailEvent(value: unknown): MailLiveEvent | null {
   if (!value || typeof value !== 'object') return null
   const event = value as Record<string, unknown>
   if (typeof event.mailbox_id !== 'string') return null

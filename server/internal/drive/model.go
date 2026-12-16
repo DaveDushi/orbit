@@ -287,5 +287,5 @@ func likeEscape(text string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(text)
 }
 
-// lower is Rust's str::to_lowercase (Unicode lower case of every character).
+// lower is the Unicode lower case of every character.
 func lower(text string) string { return strings.ToLower(text) }

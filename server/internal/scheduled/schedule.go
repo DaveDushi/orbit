@@ -1,9 +1,9 @@
-// Package scheduled is work that runs later (Rust apps/server/src/scheduled): the agent's routines (a recurring
+// Package scheduled is work that runs later: the agent's routines (a recurring
 // job that the agent does as its creator and posts in a conversation), reminders (a one-time DM from the agent) and
 // scheduled messages (posted as their author). Design notes: .ai/agent-design.md, "Routines".
 package scheduled
 
-// When a routine runs next, and what a time that a person or the agent wrote means (Rust scheduled/schedule.rs).
+// When a routine runs next, and what a time that a person or the agent wrote means.
 // Routines use a 5-field cron expression (minute hour day month weekday) in a named IANA time zone, so 9:00 stays
 // 9:00 across clock changes. All results are UTC milliseconds.
 

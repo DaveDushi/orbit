@@ -6,7 +6,7 @@ import { PRIVATE_SPACE, childrenOf, defaultTeamspace, rootsOf, spaceRequest, tea
 export const TOP_LEVEL = '__top__'
 
 /** The `destination` body of a Docs import's `start`. */
-export type ImportDestinationBody = { parent_page_id: string } | ReturnType<typeof spaceRequest>
+type ImportDestinationBody = { parent_page_id: string } | ReturnType<typeof spaceRequest>
 
 /** Pages of one space in tree order, with their depth (the "Inside page" options). */
 function spacePages(pages: readonly PageSummary[], space: SpaceKey): { page: PageSummary; depth: number }[] {

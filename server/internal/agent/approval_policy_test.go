@@ -1,6 +1,6 @@
 package agent
 
-// Ports of the Rust unit tests of approval_policy.rs, and the scope rule that keeps an agent from writing a "yes".
+// The approval policy, and the scope rule that keeps an agent from writing a "yes".
 
 import (
 	"net/http"

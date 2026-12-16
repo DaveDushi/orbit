@@ -1,7 +1,6 @@
 // Package agentctx holds what the agent scope layer (package agent) puts on a request that carries an agent
 // session token: the agent, its tools, and whether the session is a dry run. A leaf package, so chat, tasks and the
-// other packages read it without importing the agent package (Rust request extensions SessionAgent, AgentTools,
-// DryRun).
+// other packages read it without importing the agent package.
 package agentctx
 
 import (
@@ -38,7 +37,7 @@ func Of(ctx context.Context) *Session {
 	return s
 }
 
-// IsAgentToken: the request's bearer token is an agent session's (Rust token.starts_with(TOKEN_PREFIX)).
+// IsAgentToken: the request's bearer token is an agent session's (it starts with TokenPrefix).
 func IsAgentToken(header http.Header) bool {
 	token, ok := httpx.BearerToken(header)
 	return ok && strings.HasPrefix(token, TokenPrefix)

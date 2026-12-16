@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Fork (S6): the Rust tests of apps/mod.rs.
+// Fork (S6): the rules of workspace apps.
 
 const orbit = "https://orbit.example.com"
 

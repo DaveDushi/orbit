@@ -72,7 +72,7 @@ export interface AgentIntegrationConnection {
 
 export type AgentIntegrationConnectStart = { ok: true; authorize_url: string } | { ok: false; detail: string }
 
-export interface AgentIntegrationList {
+interface AgentIntegrationList {
   items: AgentIntegration[]
   /** The server has an app key, so it can keep secrets. */
   can_keep_secrets: boolean
@@ -100,7 +100,7 @@ export interface AgentIntegrationInput {
   allowed_methods?: AgentIntegrationMethod[]
 }
 
-export interface AgentIntegrationTest {
+interface AgentIntegrationTest {
   ok: boolean
   detail: string
   integration: AgentIntegration

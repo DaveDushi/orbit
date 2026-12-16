@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { mentionableMembers } from './mentionable'
-import { commentEditorSchema, mentionItems } from './mentions'
+import { mentionItems } from './mentions'
 
 const members = [
   { id: 'me', name: 'Test User', handle: 'test' },
@@ -32,9 +32,4 @@ describe('mention picker', () => {
     expect(mentionItems(many, 'user', () => {})).toHaveLength(8)
   })
 
-  test('the comment editor schema has paragraphs and the mention node', () => {
-    expect(Object.keys(commentEditorSchema.blockSchema)).toEqual(['paragraph'])
-    expect(commentEditorSchema.inlineContentSchema.mention.propSchema).toEqual({ userId: { default: '' }, name: { default: '' } })
-    expect('textColor' in commentEditorSchema.styleSchema).toBe(false)
-  })
 })

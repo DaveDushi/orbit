@@ -38,7 +38,7 @@ func (f *fixture) notification(recipient id.ID, kind string, taskID *id.ID, gith
 		// Fork: a notice from GitHub has no Orbit actor (actor_user_id and actor_github_login: one of them).
 		repository, number, login, state, actor = github[0], github[1], github[2], github[3], nil
 	}
-	// Fork: the Rust fork writes a GitHub notice's login to actor_github_login (and github_actor_login, S0).
+	// Fork: a GitHub notice's login is written to actor_github_login (and github_actor_login).
 	f.exec("INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_user_id, kind, task_id, dedupe_key, "+
 		"created_at, github_repository, github_pull_number, github_actor_login, github_review_state, actor_github_login) "+
 		"VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $10, $11, $10)",

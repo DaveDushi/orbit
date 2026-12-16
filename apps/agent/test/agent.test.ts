@@ -272,7 +272,6 @@ async function until(what: string, check: () => boolean, ms = 15_000): Promise<v
 }
 
 const progressOf = (orbit: FakeOrbit, messageId: string) => orbit.messages.get(`agent:${messageId}`)?.body ?? "";
-/** A long answer: the progress message and the chunks posted after it. */
 /** The whole answer: the progress message, then every chunk posted after it. */
 const answerOf = (orbit: FakeOrbit, messageId: string) => {
 	const parts = [progressOf(orbit, messageId)];

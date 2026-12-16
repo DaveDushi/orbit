@@ -1,11 +1,11 @@
-// Package external is the Rust fork's external agents (agent/external.rs, external_files.rs, external_push.rs,
-// presence.rs): an agent profile with kind = 'external' that an outside client runs (Claude Code, Codex, a
+// Package external is the fork's external agents: an agent profile with kind = 'external' that an outside client
+// runs (Claude Code, Codex, a
 // server, the Jean bridge). It is a bot user like the other agents, but Orbit never runs it: the client connects
 // to /mcp as the bot user with an orb_agent_ token (or an OAuth grant "as agent"), pulls its inputs with
 // wait_for_messages and answers with send_message.
 //
-// The agent core tables (agent_profiles, agent_inputs, agent_task_runs) and the recording of inputs are S7's
-// (agent core); this package reads them and acknowledges inputs. Hooks lets S7 plug in what Rust calls there.
+// The agent core tables (agent_profiles, agent_inputs, agent_task_runs) and the recording of inputs belong to
+// package agent; this package reads them and acknowledges inputs. Hooks lets the agent core plug in its calls.
 package external
 
 import (
@@ -49,7 +49,7 @@ const (
 	waitPollInterval = 500
 )
 
-// Hooks are the agent core calls (S7) that Rust makes from the external agents' tools. A nil hook is skipped.
+// Hooks are the agent core's calls from the external agents' tools; package agent sets them. A nil hook is skipped.
 type Hooks struct {
 	// StartQueuedTaskRuns is task_runs::start_queued_for: the agent's queued task runs become inputs. Never
 	// fatal.

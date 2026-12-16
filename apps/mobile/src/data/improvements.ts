@@ -1,4 +1,4 @@
-/** The page context of "Suggest a change", in the form the server accepts (`apps/server/src/improvements.rs`, `checked_context`). */
+/** The page context of "Suggest a change", in the form the server accepts (`server/internal/improvements/improvements.go`, `CheckedContext`). */
 import type { ImprovementContext, ImprovementRequest } from '@orbit/api/improvements'
 
 /** Path: from `/`, no white space; viewport `WIDTHxHEIGHT`; revision: letters, digits, `.`, `-` and `_` only (at most 64). */

@@ -1,7 +1,7 @@
 package workspaces
 
-// Fork: the workspace features of the Rust fork that upstream lacks: the workspace logo, each person's Home layout
-// and member suspension (repositories/workspaces.rs, repositories/workspaces/home_layout.rs, workspace_routes.rs).
+// Fork: the workspace features that upstream lacks: the workspace logo, each person's Home layout and member
+// suspension.
 
 import (
 	"context"
@@ -741,7 +741,7 @@ func (h *Routes) invitationLogo(ctx context.Context, workspaceID id.ID) *string 
 	return &url
 }
 
-// invitationLogoImage is the workspace's logo for the invitation page and email (Rust invitation_logo); nil without
+// invitationLogoImage is the workspace's logo for the invitation page and email; nil without
 // one or when it cannot be read.
 func (h *Routes) invitationLogoImage(ctx context.Context, workspaceID id.ID) *mailer.EmailImage {
 	if h.Uploads == nil {

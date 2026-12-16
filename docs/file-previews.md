@@ -1,13 +1,12 @@
 # Chat media, big chat files and file previews
 
 Operator and developer notes for videos in chat, chat files larger than the upload limit, and previews of office
-files. Code: `apps/server/src/previews/`, `apps/server/src/repositories/chat/files.rs`, `apps/server/src/repositories/drive.rs`
-(`chat_folder`, `Visible`), migration `0098_chat_media_previews.sql`.
+files. Code: `server/internal/previews`, `server/internal/chat/files.go`, `server/internal/drive`, migration
+`0098_chat_media_previews.sql`.
 
 ## What people see
 
-- **File types from the content.** Orbit knows a file's type from its first bytes (`detect_media_type` in
-  `crates/platform/src/files/upload.rs`): videos (MP4, QuickTime `.mov`, WebM, Matroska, AVI, 3GP), audio, HEIC, and
+- **File types from the content.** Orbit knows a file's type from its first bytes (`server/internal/platform/files/media.go`): videos (MP4, QuickTime `.mov`, WebM, Matroska, AVI, 3GP), audio, HEIC, and
   office files (the ZIP or OLE container; the name only says which office type). The client's label is never used.
 - **Videos in chat** show a player with a poster in the message. The server makes a playable copy (MP4, H.264 + AAC,
   `+faststart`): an H.264 video is only remuxed, any other is encoded again. Until the copy is ready the message says

@@ -1,6 +1,6 @@
 package agent
 
-// MCP Apps (io.modelcontextprotocol/ui, spec 2026-01-26; Rust agent/mcp_apps.rs on branch mcp-apps-host): an MCP
+// MCP Apps (io.modelcontextprotocol/ui, spec 2026-01-26): an MCP
 // server links a tool to a ui:// HTML resource, and the host shows it with the tool's result. Here the host is chat:
 // when the team agent calls such a tool, Orbit reads the resource, checks and stores it, and posts an `mcp_app` block
 // in the run's thread as the agent. The web app frames it and speaks the spec's JSON-RPC with it over postMessage

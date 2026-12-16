@@ -17,14 +17,6 @@ export function isClosedCategory(category: StatusCategory | undefined): boolean 
   return category === 'completed' || category === 'cancelled' || category === 'duplicate'
 }
 
-/** Default statuses every new project starts with. */
-export const DEFAULT_STATUS_TEMPLATES: { key: string; name: string; category: StatusCategory; color: string }[] = [
-  { key: 'todo', name: 'Todo', category: 'unstarted', color: '#8b8f98' },
-  { key: 'in_progress', name: 'In Progress', category: 'started', color: '#f2c94c' },
-  { key: 'done', name: 'Done', category: 'completed', color: '#4cb782' },
-  { key: 'cancelled', name: 'Cancelled', category: 'cancelled', color: '#8b8f98' },
-]
-
 /** Preset colors offered in the status editor. */
 export const STATUS_COLORS = ['#8b8f98', '#5e6ad2', '#26b5ce', '#4cb782', '#f2c94c', '#f2994a', '#f7c8c1', '#eb5757', '#a78bfa']
 

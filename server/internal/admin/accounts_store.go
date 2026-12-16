@@ -176,13 +176,13 @@ type ActiveUserCounts struct {
 	Monthly int64 `json:"monthly"`
 }
 
-// personAccount (fork, Rust person_account!) is the SQL condition that a users row is a person's account: not
+// personAccount (Fork) is the SQL condition that a users row is a person's account: not
 // deleted, and not the bot user of the team agent or of an agent card.
 const personAccount = "users.deleted_at IS NULL " +
 	"AND NOT EXISTS (SELECT 1 FROM agent_bot WHERE agent_bot.user_id = users.id) " +
 	"AND NOT EXISTS (SELECT 1 FROM agent_profiles WHERE agent_profiles.user_id = users.id)"
 
-// CountUsers is the people's accounts on this instance (fork: agent bot users left out, as Rust count_users).
+// CountUsers is the people's accounts on this instance (Fork: agent bot users left out).
 func (s *AccountStore) CountUsers(ctx context.Context) (int64, error) {
 	return count(ctx, s.db.Pool(), "SELECT COUNT(*) FROM users WHERE "+personAccount)
 }
@@ -202,7 +202,7 @@ func (s *AccountStore) ActiveUserCounts(ctx context.Context) (ActiveUserCounts, 
 		"FROM (SELECT MAX(sessions.last_activity_at) AS last_active_at "+
 		"FROM sessions JOIN users ON users.id = sessions.user_id "+
 		"WHERE "+personAccount+" AND NOT EXISTS (SELECT 1 FROM agent_sessions WHERE agent_sessions.session_id = sessions.id) "+
-		"GROUP BY sessions.user_id) AS active", // Fork: people only, no agent sessions (Rust active_user_counts).
+		"GROUP BY sessions.user_id) AS active", // Fork: people only, no agent sessions.
 		now.Int64()-day, now.Int64()-7*day, now.Int64()-30*day).Scan(&counts.Daily, &counts.Weekly, &counts.Monthly)
 	return counts, err
 }

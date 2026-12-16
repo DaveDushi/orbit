@@ -62,7 +62,8 @@
  *   sandbox [for <host,host>]: <bash command> [then send <file>] (sandbox_shell, a custom agent's own sandbox, `hosts`,
  *     `send_files` with the file;
  *     when the answer to its internet access card allows a host, the newest command that names the host runs again)
- * AGENT_MOCK_TOKENS_PER_SECOND slows the streamed text (default 400), to watch a card build.
+ * AGENT_MOCK_TOKENS_PER_SECOND slows the streamed text (default 400), to watch a card build. AGENT_MOCK_DEBUG logs what
+ * the model sees at each turn.
  *
  * A "yes" to an approval question (an answer, or the driver's next message in a DM) calls the last integration,
  * drive_image_to_shopify, drive_trash, drive_share, move_to_trash, schedule_routine, update_routine, send_later, mail_draft, mail_attach or mail_send tool again with the same arguments.
@@ -195,7 +196,7 @@ function runResults(messages: readonly Message[]): Message[] {
 }
 
 /** The next step of the media demo (MEDIA_REQUEST), or its final answer. */
-export function mediaStep(instruction: string, messages: readonly Message[]): { name: string; args: { [key: string]: unknown } } | { text: string } | undefined {
+function mediaStep(instruction: string, messages: readonly Message[]): { name: string; args: { [key: string]: unknown } } | { text: string } | undefined {
 	const match = MEDIA_REQUEST.exec(instruction);
 	if (!match) return undefined;
 	const [, video, image] = match;
@@ -250,7 +251,7 @@ const CARD_REQUEST = /show (?:me )?(?:my )?(?:open )?tasks as a (?:table|card|ch
  * The demo answer for CARD_REQUEST, from a search_tasks result: a short text, then a ```spec fence that builds a card of
  * the open tasks (a table filled row by row, a bar chart by status, buttons, a form), as json-render's inline mode does.
  */
-export function taskCard(result: string): string {
+function taskCard(result: string): string {
 	const json = /<orbit-data[^>]*>\n([\s\S]*)\n<\/orbit-data>/.exec(result)?.[1] ?? "[]";
 	const tasks = (JSON.parse(json) as { ref: string; title: string; status: string; assignees: string[] }[]).filter((task) => !/^(done|cancell?ed|duplicate)$/i.test(task.status));
 	const counts = new Map<string, number>();
@@ -484,7 +485,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 }
 
 /** One scripted answer for the transcript so far. */
-export function respond(transcript: readonly Message[], modelId = "mock", thinking?: string): AssistantMessage {
+function respond(transcript: readonly Message[], modelId = "mock", thinking?: string): AssistantMessage {
 	const messages = unwrapScripts(transcript);
 	if (process.env.AGENT_MOCK_DEBUG) console.log("mock model sees", JSON.stringify(messages.map((m) => ({ role: m.role, tool: m.toolName, text: textOf(m.content).slice(0, 120), raw: JSON.stringify(m).slice(0, 700) }))));
 	// Pi's compaction asks for a summary of the older conversation: never act on what that conversation said.

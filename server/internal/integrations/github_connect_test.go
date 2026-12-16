@@ -156,7 +156,7 @@ func TestUpgradeAddsClientToOldAppAndKeepsItsLinks(t *testing.T) {
 // Re-creating an old app replaces it and drops its installations, links and member connections; a current app
 // cannot be re-registered.
 func TestRecreateReplacesOldAppAndItsLinks(t *testing.T) {
-	t.Skip("Fork (S6): an existing App is changed in place, never re-created (Rust start_github_manifest)")
+	t.Skip("Fork (S6): an existing App is changed in place, never re-created")
 	each(t, func(t *testing.T, f *fixture) {
 		f.seedApp(false)
 		f.connect(f.user, githubUser{1, "octo"}, "ghu_old", nil, nil)

@@ -615,7 +615,7 @@ func docxText(data []byte) (string, error) {
 
 // PDF -------------------------------------------------------------------------------------------------------------
 
-// pdfText is the text of every page. The fork's Rust server used pdf_extract: line breaks and spaces can differ.
+// pdfText is the text of every page.
 func pdfText(data []byte) (text string, err error) {
 	defer func() {
 		if recover() != nil {
@@ -634,7 +634,8 @@ func pdfText(data []byte) (text string, err error) {
 	return string(all), err
 }
 
-// formatFloat is a number as Rust's f64 Display writes it: the shortest text that reads back, never an exponent.
+// formatFloat is the shortest text that reads back as the number, never with an exponent (stored content and the
+// file content answers use this form).
 func formatFloat(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }

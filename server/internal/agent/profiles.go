@@ -1,6 +1,6 @@
 package agent
 
-// The agent cards (Rust agent/profiles.rs, second half): /api/v1/workspaces/{id}/agents — the list, custom agents
+// The agent cards: /api/v1/workspaces/{id}/agents — the list, custom agents
 // (create, update, delete, avatar) and the default agent's card. Every member reads the list (the routine form
 // picks an agent); only owners and admins change it. External agents (kind = 'external') have their own form and
 // routes (S8, agent/external); their part of the card comes from ExternalCardView.
@@ -98,7 +98,7 @@ func checkedAnswerLevel(raw *string) (*string, error) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Save errors (Rust SaveError)
+// Save errors
 
 var (
 	errNameTaken            = errors.New("agent name taken")
@@ -112,7 +112,7 @@ func forbiddenAgents() error {
 	return apiError(http.StatusForbidden, "forbidden", "Only owners and admins can manage agents.")
 }
 
-// SaveFailure is the problem of a card save (Rust save_failure).
+// SaveFailure is the problem of a card save.
 func SaveFailure(err error) error {
 	var invalidErr errInvalid
 	switch {
@@ -169,7 +169,7 @@ type channelView struct {
 	viewerIn bool
 }
 
-// ExternalCard is an external agent's part of its card (Rust external::ExternalView, S8). The credential fields
+// ExternalCard is an external agent's part of its card. The credential fields
 // are for owners and admins only: the list clears them for others.
 type ExternalCard struct {
 	WorkspaceID string          `json:"workspace_id"`
@@ -186,8 +186,8 @@ type ExternalCard struct {
 	Deliveries  json.RawMessage `json:"deliveries"`
 }
 
-// ExternalCardView is the external part of profile profileID's card, nil for an internal agent (Rust
-// external::view). S8 (agent/external) sets it; while it is nil no card has an external part.
+// ExternalCardView is the external part of profile profileID's card, nil for an internal agent. agent/external
+// sets it (through app/mount_mcp.go); while it is nil no card has an external part.
 var ExternalCardView func(ctx context.Context, q db.Querier, profileID string) (*ExternalCard, error)
 
 type agentView struct {
@@ -583,8 +583,7 @@ func IsExternal(ctx context.Context, q db.Querier, profileID id.ID) (bool, error
 	return bool(external), err
 }
 
-// RevokeExternal stops every grant and token of the agent at once (Rust external::revoke_all), in the delete's
-// transaction.
+// RevokeExternal stops every grant and token of the agent at once, in the delete's transaction.
 func RevokeExternal(ctx context.Context, q db.Querier, profileID id.ID, now timestamp.Millis) error {
 	for _, statement := range []string{
 		"UPDATE oauth_grants SET revoked_at = $1 WHERE agent_profile_id = $2 AND revoked_at IS NULL",
@@ -1177,8 +1176,8 @@ func (s *Service) agentUser(c *httpx.Ctx) (id.ID, error) {
 	return agent.UserID, nil
 }
 
-// multipartBoundary is the boundary of a multipart/form-data request; without one Rust's Multipart extractor
-// answers a plain-text 400 before the handler.
+// multipartBoundary is the boundary of a multipart/form-data request; without one the answer is a plain-text 400
+// before the handler runs.
 func multipartBoundary(c *httpx.Ctx) (string, bool) {
 	mediaType, params, err := mime.ParseMediaType(c.R.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
@@ -1195,7 +1194,7 @@ const maxAvatarBytes = 512 * 1024
 // setAvatar is the avatar of user: a PNG, JPEG or WebP image of at most 512 KiB in the multipart field `file`.
 func (s *Service) setAvatar(c *httpx.Ctx, boundary string, user id.ID) error {
 	bad := apiError(http.StatusBadRequest, "invalid_multipart", `Send the image as the multipart field "file".`)
-	// Rust's default body limit (2 MiB) ends a larger upload as a multipart error.
+	// The body limit is 2 MiB; a larger upload ends as a multipart error.
 	reader := multipart.NewReader(http.MaxBytesReader(c.W, c.R.Body, 2<<20), boundary)
 	var image []byte
 	found := false

@@ -45,7 +45,7 @@ export function formulaBase(property: FormulaProperty): Property {
 }
 
 /** The type whose filter operators fit the formula, as the server's `filter_type`: lists, people and pages only filter on empty. */
-export function formulaFilterType(property: FormulaProperty): 'number' | 'text' | 'checkbox' | 'date' | 'formula' {
+function formulaFilterType(property: FormulaProperty): 'number' | 'text' | 'checkbox' | 'date' | 'formula' {
   switch (property.config.result_type) {
     case 'number':
       return 'number'

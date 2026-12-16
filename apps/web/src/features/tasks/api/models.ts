@@ -31,7 +31,7 @@ export interface TaskRef {
 }
 
 
-export interface Attachment {
+interface Attachment {
   id: string
   fileName: string
   mimeType: string
@@ -339,7 +339,7 @@ export function refIdentifier(ref: Pick<TaskKeyRef, 'id' | 'projectKey' | 'numbe
 
 type WireRef = { id: string; title: string; project_key: string; number?: number }
 /** Sub-issue fields as the API sends them (`ancestors`: GET /tasks/{id} only). Read structurally. */
-export type SubIssueWire = {
+type SubIssueWire = {
   parent_task_id?: string | null
   parent?: WireRef | null
   sub_issue_count?: number

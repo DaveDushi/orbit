@@ -79,7 +79,7 @@ function fieldOf(latest: RefObject<Latest>, hooks: Hooks) {
  * speech model's one-time download in percent (the Orbit app on Windows) and `level` the microphone's level. `notice`
  * is the last refusal or error for a few seconds, to show beside the mic.
  */
-export function useVoiceInput(text: string, setText: (text: string) => void, onNotice: (notice: VoiceNotice, detail?: string) => void) {
+function useVoiceInput(text: string, setText: (text: string) => void, onNotice: (notice: VoiceNotice, detail?: string) => void) {
   const latest = useRef<Latest>({ text, setText, onNotice })
   const [status, setStatus] = useState<VoiceStatus>(() => (speechRecognition() ? 'idle' : 'unavailable'))
   const [since, setSince] = useState(0)

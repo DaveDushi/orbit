@@ -1,10 +1,10 @@
-// The schema facts the server's BlockNote JSON <-> Yjs converter reads (`apps/server/src/collab/blocknote-schema.json`).
+// The schema facts the server's BlockNote JSON <-> Yjs converter reads (`server/internal/collab/doc/blocknote-schema.json`).
 // Every host's editor schema must produce the checked-in table, or co-editing alters documents.
 import { BlockNoteEditor, type BlockNoteSchema } from '@blocknote/core'
 
 type Json = Record<string, unknown>
 
-/** Schema facts the Rust converter needs: PM attr order and defaults per block, table cell attrs, style kinds. */
+/** Schema facts the server's converter needs: PM attr order and defaults per block, table cell attrs, style kinds. */
 export function schemaTable(schema: BlockNoteSchema<any, any, any>) {
   const instance = BlockNoteEditor.create({ schema, _tiptapOptions: { injectCSS: false } })
   const pm = instance.pmSchema

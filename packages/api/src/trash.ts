@@ -2,7 +2,7 @@ import type { ProjectRecord, TaskRecord } from './generated/types.gen'
 
 const DAY_MILLIS = 24 * 60 * 60 * 1000
 /** The server's `TRASH_RETENTION_MILLIS`: the trash keeps records for 30 days. */
-export const TRASH_RETENTION_DAYS = 30
+const TRASH_RETENTION_DAYS = 30
 
 /** Whole days until the retention purge deletes a record trashed at `deletedAt`, never below 0. */
 export function daysUntilPurge(deletedAt: string, now = Date.now()): number {

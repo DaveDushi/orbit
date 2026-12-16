@@ -87,11 +87,6 @@ export function useHasDraft(workspaceId: string, conversationId: string): boolea
   return useSyncExternalStore(subscribeDrafts, () => getDraft(workspaceId, conversationId) !== '')
 }
 
-/** Live draft text, for a composer that is not the one being typed in (pane and full view share a draft). */
-export function useDraft(workspaceId: string, conversationId: string, threadRootId?: string | null): string {
-  return useSyncExternalStore(subscribeDrafts, () => getDraft(workspaceId, conversationId, threadRootId))
-}
-
 export function getLastOpenedConversation(workspaceId: string): string | null {
   try {
     return storage()?.getItem(lastOpenedKey(workspaceId)) ?? null

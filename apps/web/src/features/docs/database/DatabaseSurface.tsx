@@ -37,7 +37,7 @@ const SEARCH_DELAY_MS = 250
 const PEEK_BLOCK_PARAM = 'row_block'
 
 /** The parts a host lays out: the view tabs, toolbar and filter bar, then the table or board. */
-export interface SurfaceParts {
+interface SurfaceParts {
   controls: ReactNode
   content: ReactNode
   board: boolean

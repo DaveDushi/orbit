@@ -9,7 +9,6 @@ import {
   dueDateLabel,
   dueOn,
   dueWeek,
-  fileSize,
   groupRelations,
   labelChoices,
   matchingLabelIds,
@@ -185,10 +184,4 @@ test('a comment body with files round-trips through bodyWithFiles and splitInlin
   })
   expect(bodyWithFiles('', [{ name: 'a.pdf', path, image: false }])).toBe(`[a.pdf](${path})`)
   expect(splitInlineFiles('See [the docs](https://example.com/a) and ![x](https://example.com/x.png)').files).toEqual([])
-})
-
-test('fileSize', () => {
-  expect(fileSize(70)).toBe('70 B')
-  expect(fileSize(1536)).toBe('1.5 KB')
-  expect(fileSize(25 * 1024 * 1024)).toBe('25 MB')
 })

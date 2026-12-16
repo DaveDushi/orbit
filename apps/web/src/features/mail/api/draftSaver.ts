@@ -3,7 +3,7 @@ import { applyDraftConflict, type DraftText } from '../mailLib'
 export type DraftChange = DraftText
 
 /** What a save ended with, when it did not save. */
-export type DraftSaveProblem = 'sending' | 'error'
+type DraftSaveProblem = 'sending' | 'error'
 
 export interface DraftSaverState {
   saving: boolean

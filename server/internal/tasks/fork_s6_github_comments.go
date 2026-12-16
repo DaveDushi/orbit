@@ -1,6 +1,6 @@
 package tasks
 
-// Fork (S6): GitHub comment sync (Rust repositories/github_comments.rs). A comment on a synced GitHub issue or pull
+// Fork (S6): GitHub comment sync. A comment on a synced GitHub issue or pull
 // request becomes a note of its task (authored by the GitHub service account, github_author_login set); a member's
 // note on a synced task is queued as a github.comment job that posts, edits or deletes its copy on GitHub.
 
@@ -116,8 +116,7 @@ func (s *Store) ApplyGithubComment(ctx context.Context, workspaceID, actorID id.
 	return true, tx.Commit()
 }
 
-// notifyFromGithub writes notifications whose actor is a GitHub login (Rust notify_users with
-// NotificationActor::Github).
+// notifyFromGithub writes notifications whose actor is a GitHub login, not an Orbit user.
 func notifyFromGithub(ctx context.Context, tx *sql.Tx, workspaceID id.ID, login, kind string, taskID id.ID,
 	commentID *id.ID, recipients []id.ID, now timestamp.Millis) error {
 	for _, recipient := range recipients {
@@ -338,7 +337,7 @@ func deleteGithubNote(ctx context.Context, tx *sql.Tx, workspaceID, taskID, acto
 		requestID, now)
 }
 
-// GithubNoteBody is a note's markdown for GitHub, signed with its Orbit author (Rust github_body). Mentions become
+// GithubNoteBody is a note's markdown for GitHub, signed with its Orbit author. Mentions become
 // code spans, so @Name does not notify a GitHub user of that name.
 func GithubNoteBody(body string, bodyJSON *string, author string) string {
 	text := body

@@ -199,7 +199,7 @@ func IsReadError(err error) bool {
 	return errors.As(err, &parseErr) || errors.Is(err, ErrBusy)
 }
 
-// Content is the content fields of a file's content answer, in the Rust order after `file`.
+// Content is the content fields of a file's content answer; the field order is the answer's (after `file`).
 type Content struct {
 	Sheets       []string    `json:"sheets"`
 	Sheet        *string     `json:"sheet"`

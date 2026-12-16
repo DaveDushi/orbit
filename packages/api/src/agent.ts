@@ -6,7 +6,7 @@ import type { Client } from './generated/client/index'
 import { formDataBodySerializer } from './generated/client/index'
 
 /** A ChatGPT sign-in in progress (device code) or its result. */
-export interface AgentLogin {
+interface AgentLogin {
   state: 'pending' | 'connected' | 'failed'
   user_code?: string
   verification_uri?: string
@@ -87,7 +87,7 @@ export interface AgentMemoryLine {
   created_at: string | null
 }
 
-export interface AgentMemoryWake {
+interface AgentMemoryWake {
   total: number
   lines: AgentMemoryLine[]
   text: string
@@ -304,18 +304,18 @@ export function agentSummaryLine(agent: { summary?: string; instructions: string
 }
 
 /** "Who can use this agent" on an agent's card, internal or external. */
-export interface AgentAccessInput {
+interface AgentAccessInput {
   selected_users_only?: boolean
   /** The people who can use it when `selected_users_only`; the creator by default on create. */
   user_ids?: string[]
 }
 
 /** The permissions an external agent can have. `tasks:read` is always on. */
-export const EXTERNAL_AGENT_SCOPES = ['tasks:read', 'tasks:write', 'docs:read', 'docs:write', 'chat:read', 'chat:write', 'drive:read', 'drive:write'] as const
+const EXTERNAL_AGENT_SCOPES = ['tasks:read', 'tasks:write', 'docs:read', 'docs:write', 'chat:read', 'chat:write', 'drive:read', 'drive:write'] as const
 export type ExternalAgentScope = (typeof EXTERNAL_AGENT_SCOPES)[number]
 
 /** What an external agent's card adds: its limits and, for owners and admins, its credentials. */
-export interface ExternalAgentCard {
+interface ExternalAgentCard {
   scopes: ExternalAgentScope[]
   allow_dms: boolean
   projects: { id: string; name: string }[]
@@ -394,13 +394,13 @@ export interface DefaultAgent {
 }
 
 /** A connected service of the workspace (Agentic → Workspace), for the ticks on agent cards. */
-export interface AgentIntegrationOption {
+interface AgentIntegrationOption {
   id: string
   name: string
   kind: 'mcp' | 'http'
 }
 
-export interface AgentToolInfo {
+interface AgentToolInfo {
   name: string
   group: string
   /** It writes, posts or changes something. */
@@ -586,7 +586,7 @@ export const AGENT_BILLINGS: { value: AgentBilling; label: string; help: string 
 ]
 
 /** A model a workspace key can use, with Anthropic's list prices in US dollars per million tokens. */
-export interface WorkspaceModelPrice {
+interface WorkspaceModelPrice {
   id: string
   name: string
   input_usd_per_mtok: number

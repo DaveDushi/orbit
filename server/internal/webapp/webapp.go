@@ -37,7 +37,7 @@ type Assets struct {
 }
 
 // Verified checks the build in files (StaticAssets::verified). Fork: the manifest's revision must be
-// expectedRevision, as in the Rust fork.
+// expectedRevision.
 func Verified(files fs.FS, expectedContract, expectedRevision string) (*Assets, error) {
 	manifestBytes, err := fs.ReadFile(files, "orbit-build.json")
 	if err != nil {

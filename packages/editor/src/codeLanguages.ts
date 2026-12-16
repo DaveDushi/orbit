@@ -9,7 +9,7 @@ export type { TokenType }
 export const MERMAID_LANGUAGE = 'mermaid'
 /** A block with this language shows its formula. Fence names `tex`, `math` and `katex` are the same language. */
 export const MATH_LANGUAGE = 'latex'
-export const PLAIN_LANGUAGE = 'text'
+const PLAIN_LANGUAGE = 'text'
 
 const NAMES: Record<string, string> = {
   javascript: 'JavaScript',
@@ -80,7 +80,7 @@ export function detectLanguage(code: string): string {
   return lines.length > 1 && MERMAID_START.test(lines[0]!.trim()) ? MERMAID_LANGUAGE : PLAIN_LANGUAGE
 }
 
-export interface CodeToken {
+interface CodeToken {
   type: TokenType
   value: string
 }

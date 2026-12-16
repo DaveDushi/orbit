@@ -1,6 +1,6 @@
 package supportmail
 
-// How a customer's reply finds its ticket (Rust support/thread.rs). Replies that Orbit sends carry a Message-ID
+// How a customer's reply finds its ticket. Replies that Orbit sends carry a Message-ID
 // with the task id and an HMAC of it under the app key (orbit.<task>.<random>.<tag>@<domain>); the second way is
 // the [#KEY-123] tag in the subject, which the inbound path accepts only from the ticket's own customer.
 

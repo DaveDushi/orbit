@@ -1,6 +1,6 @@
 /**
  * Tools outside Orbit (remote MCP servers, HTTP APIs) that workspace admins set up. Orbit keeps their credentials and
- * makes every call (`apps/server/src/agent/integrations.rs`); the sidecar only lists the driver's tools at the start
+ * makes every call (`server/internal/agent/integrations.go`); the sidecar only lists the driver's tools at the start
  * of a run and names a tool and its arguments, as the driver. A write runs only after the driver answered "yes" in
  * the thread, which Orbit checks itself. Design: .ai/agent-design.md, "Integrations".
  */
@@ -50,7 +50,7 @@ export async function loadIntegrations(as: As): Promise<IntegrationTool[]> {
 type McpContent = { type: string; text?: string; mimeType?: string; resource?: { uri?: string; text?: string } };
 
 /** An MCP `tools/call` result as text for the model. */
-export function mcpText(result: { content?: McpContent[]; structuredContent?: unknown } | undefined): string {
+function mcpText(result: { content?: McpContent[]; structuredContent?: unknown } | undefined): string {
 	const parts = (result?.content ?? []).map((part) => {
 		if (part.type === "text") return part.text ?? "";
 		if (part.type === "resource") return part.resource?.text ?? `(resource ${part.resource?.uri ?? ""})`;
@@ -71,7 +71,7 @@ export function approvalQuestion(driverId: string, action: string, what = "to ru
 	return `<@${driverId}> I need your approval ${what}:\n${asked}\nReply **yes** in this thread within 30 minutes to allow it once. Any other answer does not allow it.${offerText(offer)}`;
 }
 
-/** What Orbit's question offers beyond "yes" (`agent::approval_policy`): a rule to always allow it, and why it is risky. */
+/** What Orbit's question offers beyond "yes" (`server/internal/agent/approval_policy.go`): a rule to always allow it, and why it is risky. */
 export type ApprovalOffer = { always_allow?: string | null; risky?: string | null };
 
 function offerText({ always_allow, risky }: ApprovalOffer): string {
@@ -152,12 +152,12 @@ export async function askForApproval(
 export type SignInRequired = { status: "sign_in_required"; integration_id: string; integration: string; can_sign_in: boolean; detail: string; reason?: string | null };
 
 /** The sign-in card's nonce: the apps show its Sign in button by it (`@orbit/api/agentSignIn`), for the run's input. */
-export function signInNonce(integrationId: string, runId: string | null | undefined): string {
+function signInNonce(integrationId: string, runId: string | null | undefined): string {
 	return `signin:${integrationId}:${(runId ?? "run").slice(-12)}`.slice(0, 64);
 }
 
 /** The card's text: it starts with the driver's mention, which the apps and Orbit read as the one who may sign in. */
-export function signInQuestion(driverId: string, answer: SignInRequired): string {
+function signInQuestion(driverId: string, answer: SignInRequired): string {
 	const name = answer.integration.replaceAll("*", "\\*");
 	// Why the last sign-in ended (Orbit keeps only letters, digits and plain punctuation of the service's error).
 	const why = answer.reason ? ` The last sign-in ended: ${answer.reason}.` : "";
@@ -170,7 +170,7 @@ export function signInQuestion(driverId: string, answer: SignInRequired): string
  * The service needs a sign-in: post the card for the driver and end the run. An owner or admin gets the Sign in button,
  * and Orbit starts their run again after it; a member is told to ask one. Never call the service again in this run.
  */
-export async function askForSignIn(api: ToolExecutionApi, context: Context, orbit: OrbitClient, state: ThreadState, answer: SignInRequired): Promise<ToolExecutionResult> {
+async function askForSignIn(api: ToolExecutionApi, context: Context, orbit: OrbitClient, state: ThreadState, answer: SignInRequired): Promise<ToolExecutionResult> {
 	const driverId = state.driverId as string;
 	await orbit.postMessage({
 		workspaceId: state.workspaceId,
@@ -249,7 +249,7 @@ type ShopifyImageAnswer =
 	| { status: "refused" | "failed"; detail: string };
 
 /**
- * A Drive image to a Shopify store in one call (`apps/server/src/agent/shopify.rs`): Orbit reads the file as the driver,
+ * A Drive image to a Shopify store in one call (`server/internal/agent/shopify.go`): Orbit reads the file as the driver,
  * uploads it to the store's Files, and can set it as an article's image or add it to the article's body. The bytes never
  * reach the model. It needs the driver's "yes" each time.
  */

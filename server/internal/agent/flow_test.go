@@ -106,7 +106,7 @@ func TestTheSidecarAPI(t *testing.T) {
 			t.Fatalf("send: %d %v", status, body)
 		}
 		messageID := id.MustParse(body["result"].(map[string]any)["id"].(string))
-		// S4 calls the hook in SendMessage; until then the test calls it as SendMessage would.
+		// The test calls the hook as SendMessage does, to control the transaction.
 		tx, err := database.ImmediateTransaction(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -244,7 +244,7 @@ func TestTheSidecarAPI(t *testing.T) {
 		if queued, err := store.QueueAgentAction(ctx, workspace, owner, answerID, "ui0", "go", nil); !queued || err != nil {
 			t.Fatalf("click: %v %v", queued, err)
 		}
-		status, body = c.call("GET", "/api/internal/agent/inputs", secret, nil)
+		_, body = c.call("GET", "/api/internal/agent/inputs", secret, nil)
 		inputs = body["inputs"].([]any)
 		if len(inputs) != 1 || inputs[0].(map[string]any)["kind"] != "action" ||
 			inputs[0].(map[string]any)["action"].(map[string]any)["label"] != "Go" ||

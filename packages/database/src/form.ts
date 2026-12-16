@@ -79,7 +79,7 @@ export function movedQuestion(form: DatabaseFormConfig, propertyId: string, inde
 export type FormAnswers = Readonly<Record<string, unknown>>
 
 /** What a question's answer is: none, one that does not fit the property (a typed URL that is not one), or a value. */
-export type AnswerState = 'empty' | 'invalid' | 'filled'
+type AnswerState = 'empty' | 'invalid' | 'filled'
 
 export function answerState(property: Property, raw: unknown): AnswerState {
   if (raw === null || raw === undefined || raw === false || (typeof raw === 'string' && raw.trim() === '') || (Array.isArray(raw) && raw.length === 0)) return 'empty'

@@ -15,7 +15,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/tokenapi"
 )
 
-// Fork: tools.json is the Rust fork's tools/list (all scopes), tools_agent.json the external agents' own tools
+// Fork: tools.json is the fork's tools/list (all scopes), tools_agent.json the external agents' own tools
 // (agent/external), which only an agent credential lists.
 //
 //go:embed tools.json
@@ -91,7 +91,7 @@ func withWorkspaceArgument(tool, schema json.RawMessage) json.RawMessage {
 	return append(out, tool[at+len(schema):]...)
 }
 
-// agentDefinitions are the external agents' tools in the order Rust lists them (external::tools):
+// agentDefinitions are the external agents' tools in the contract's order:
 // wait_for_messages, get_message_file, send_message, upload_file, set_status.
 var agentDefinitions = loadAgentDefinitions()
 

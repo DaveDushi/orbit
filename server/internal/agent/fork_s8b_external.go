@@ -1,6 +1,6 @@
 package agent
 
-// Fork (S8b): the external agent card routes (Rust agent/external.rs router, external_push.rs router): create and
+// Fork (S8b): the external agent card routes: create and
 // update an external agent, its tokens, its OAuth connections and its push signing secret. Owners and admins only
 // (agents.manage). The card's data rules are in agent/external (card.go).
 
@@ -519,9 +519,8 @@ func (s *Service) signingSecret(c *httpx.Ctx, rotate bool) error {
 	return c.JSON(http.StatusOK, map[string]any{"signing_secret": secret})
 }
 
-// externalSaveFailure is save_failure for the card routes: S7b's SaveFailure, plus the card's own errors
-// (external.Invalid, external.ErrNotFound). Merge round 2 kept S7b's profile helpers (profiles.go, handle.go) and
-// removed S8b's copies (fork_s8b_profiles.go).
+// externalSaveFailure is SaveFailure for the card routes, plus the card's own errors (external.Invalid,
+// external.ErrNotFound).
 func externalSaveFailure(err error) error {
 	var invalidCard external.Invalid
 	switch {
@@ -541,8 +540,8 @@ func boolInt(value bool) int64 {
 	return 0
 }
 
-// ExternalCardOf is the external part of a card in the agents list and in one card (Rust external::view): the
-// value of S7b's hook ExternalCardView, which app/mount_mcp.go sets.
+// ExternalCardOf is the external part of a card in the agents list and in one card: the value of the hook
+// ExternalCardView, which app/mount_mcp.go sets.
 func ExternalCardOf(ctx context.Context, q db.Querier, profileID string) (*ExternalCard, error) {
 	view, err := external.View(ctx, q, profileID)
 	if err != nil || view == nil {

@@ -1,6 +1,6 @@
 package agent
 
-// The agent's settings that people change (Rust agent/settings.rs): its model and thinking level (one for the
+// The agent's settings that people change: its model and thinking level (one for the
 // installation, set by an installation admin), and each workspace's team instructions (set by owners and admins,
 // read by every member). Agent sessions reach neither: the scope layer refuses /agent of a workspace and every
 // /api/v1/admin route. Not in the OpenAPI contract.
@@ -57,7 +57,8 @@ func CheckedName(raw string) (string, error) {
 	return name, nil
 }
 
-// isAlphanumeric is Rust's char::is_alphanumeric: Alphabetic or Numeric.
+// isAlphanumeric is the Unicode Alphabetic or Numeric property (wider than IsLetter || IsNumber), so saved
+// handles keep matching.
 func isAlphanumeric(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.Other_Alphabetic, r) ||
 		unicode.Is(unicode.Nl, r)

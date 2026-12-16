@@ -12,7 +12,7 @@ import (
 // Push notifications (D6): the push routes, the chat hook, the APNs sender and the inbox loop.
 //
 // Fork (F8): the iPhone app's push_devices and badge, one APNs host (ORBIT_APNS_SANDBOX); no FCM. A wrong APNs
-// key turns iPhone push off with an error in the log, as the Rust fork does; the server still starts.
+// key turns iPhone push off with an error in the log; the server still starts.
 func init() {
 	register(func(m *Mount) error {
 		service := push.Of(m.DB)

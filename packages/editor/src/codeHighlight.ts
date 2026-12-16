@@ -7,7 +7,7 @@ const defaultCodeBlock = defaultBlockSpecs.codeBlock
 
 type CodeBlockImplementation = typeof defaultCodeBlock.implementation
 /** The node view of a code block: `dom`, `contentDOM` and the ProseMirror node view hooks. */
-export type CodeBlockView = ReturnType<CodeBlockImplementation['render']>
+type CodeBlockView = ReturnType<CodeBlockImplementation['render']>
 
 export interface CodeBlockOptions {
   /** The class of a syntax token (`undefined`: no class). */

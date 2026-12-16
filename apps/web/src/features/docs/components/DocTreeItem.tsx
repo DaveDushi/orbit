@@ -27,7 +27,7 @@ export interface DocTreeFavorites {
 }
 
 /** What a row shows of its page: a favorite outside the tree (a database row) has no tree summary. */
-export type DocTreeItemPage = Pick<PageSummary, 'id' | 'kind' | 'title' | 'icon'>
+type DocTreeItemPage = Pick<PageSummary, 'id' | 'kind' | 'title' | 'icon'>
 
 interface DocTreeItemProps {
   page: DocTreeItemPage

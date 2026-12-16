@@ -1,8 +1,7 @@
 package scheduled
 
 // The loop that runs due routines, follow-ups and heartbeats (proactive.go), and sends due messages and reminders
-// (Rust scheduled/runner.rs). Every server
-// runs it; the database decides who does what, so nothing runs twice: a routine run is claimed with a
+// Every server runs it; the database decides who does what, so nothing runs twice: a routine run is claimed with a
 // compare-and-set on next_run_at (pending_run_id is the nonce of the agent's first message and the id of the agent
 // input), and a message or reminder is posted with the nonce scheduled:<id>.
 

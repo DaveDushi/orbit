@@ -22,7 +22,7 @@ export type Shape =
   | { kind: 'redact'; from: Point; to: Point }
 
 /** Quarter turns clockwise. */
-export type Rotation = 0 | 1 | 2 | 3
+type Rotation = 0 | 1 | 2 | 3
 
 export interface EditState {
   rotation: Rotation
@@ -134,7 +134,7 @@ export function redo(history: EditHistory): EditHistory {
 }
 
 /** The two lines of an arrow's head at `to`. */
-export function arrowHead(from: Point, to: Point, size: number): [Point, Point] {
+function arrowHead(from: Point, to: Point, size: number): [Point, Point] {
   const angle = Math.atan2(to.y - from.y, to.x - from.x)
   const length = Math.max(size * 4, 12)
   const side = (offset: number) => ({ x: to.x - length * Math.cos(angle + offset), y: to.y - length * Math.sin(angle + offset) })
@@ -145,7 +145,7 @@ export function arrowHead(from: Point, to: Point, size: number): [Point, Point] 
 export const textFontSize = (size: number) => Math.max(14, size * 6)
 
 /** The text font: the system UI font, so the web and the phone draw the same letters. */
-export const textFont = (size: number) => `600 ${textFontSize(size)}px system-ui, -apple-system, "Segoe UI", sans-serif`
+const textFont = (size: number) => `600 ${textFontSize(size)}px system-ui, -apple-system, "Segoe UI", sans-serif`
 
 /**
  * Paints the edited image into `context`: the part `region` of the rotated image at `scale` canvas pixels per image
@@ -171,7 +171,7 @@ export function paintEdit(context: CanvasRenderingContext2D, image: CanvasImageS
   context.restore()
 }
 
-export function paintShape(context: CanvasRenderingContext2D, shape: Shape, region: Rect, scale: number) {
+function paintShape(context: CanvasRenderingContext2D, shape: Shape, region: Rect, scale: number) {
   context.lineCap = 'round'
   context.lineJoin = 'round'
   switch (shape.kind) {

@@ -1,5 +1,5 @@
-// Validates the server's Notion → BlockNote converter output (golden files written by
-// `cargo test -p orbit-server --test notion_convert`) against the real editor schema: every golden must load into
+// Validates the server's Notion → BlockNote converter output (the golden files under
+// `server/testdata/fixtures/notion/expected`) against the real editor schema: every golden must load into
 // BlockNote without throwing and come back with the same block tree, props that matter and text.
 import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { BlockNoteEditor } from '@blocknote/core'
 import { toEditorContent } from './content'
 import { EDITOR_BLOCK_TYPES, pageEditorSchema } from './schema'
 
-const GOLDEN_DIR = join(import.meta.dir, '../../../../../server/tests/fixtures/notion/expected')
+const GOLDEN_DIR = join(import.meta.dir, '../../../../../../server/testdata/fixtures/notion/expected')
 
 type Json = Record<string, unknown>
 

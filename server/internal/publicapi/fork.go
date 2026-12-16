@@ -1,9 +1,9 @@
 package publicapi
 
-// Fork: the Rust fork's public API differs from upstream's in two ways. Some upstream routes do not exist there
+// Fork: the fork's public API differs from upstream's in two ways. Some upstream routes do not exist there
 // (forkOff: they answer route_not_found, or 405 where another method of the path exists), and some writes need the
 // fork's manage scopes (forkManage: tasks:manage, docs:manage), checked after the workspace check and before the
-// body, as Rust's input! does.
+// body.
 
 import (
 	"regexp"

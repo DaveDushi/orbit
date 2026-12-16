@@ -1,7 +1,7 @@
 /**
  * Orbit pages are BlockNote blocks. The agent reads and writes Markdown; this converts the common block
  * kinds both ways, with GFM tables and links in the shape of the server's Markdown import
- * (`collab/markdown_import.rs`). Other inline styles become plain text; Orbit's server fills missing
+ * (`server/internal/collab/doc/markdown_import.go`). Other inline styles become plain text; Orbit's server fills missing
  * block props and drops links with other schemes.
  */
 

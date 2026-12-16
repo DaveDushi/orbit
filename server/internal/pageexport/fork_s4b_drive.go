@@ -1,6 +1,6 @@
 package pageexport
 
-// Fork (S4b): Rust repositories/page_export.rs load_drive_files.
+// Fork (S4b): the Drive files of a page export.
 
 import (
 	"context"

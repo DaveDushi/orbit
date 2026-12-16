@@ -7,7 +7,7 @@ import {
 import type { SupportMailboxBody, SupportMailboxResponse, SupportMessage, SupportSmtpTest, SupportTicket } from '@orbit/api/generated/types.gen'
 import { queryKeys } from '@/api/queryKeys'
 
-export type { SupportMailbox, SupportMessage, SupportTicket } from '@orbit/api/generated/types.gen'
+export type { SupportMessage, SupportTicket } from '@orbit/api/generated/types.gen'
 
 // Under the workspace key: every write (an email in, a reply sent) refreshes them through the change feed.
 const ticketKey = (workspaceId: string, taskId: string) => [...queryKeys.workspace(workspaceId), 'support', 'task', taskId] as const

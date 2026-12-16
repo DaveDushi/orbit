@@ -5,19 +5,19 @@
 export const IMPORT_ACCEPT = '.docx,.md,.markdown,.txt,.html,.htm'
 
 /** Larger files are refused before they are read. */
-export const IMPORT_LIMIT = 25_000_000
+const IMPORT_LIMIT = 25_000_000
 
 /** The largest import (its encoded Yjs update): under the server's 1 MiB collab frame and page body limit, with room for the sync header. */
 export const IMPORT_SYNC_LIMIT = 1_000_000
 
-export type ImportKind = 'docx' | 'markdown' | 'html' | 'text'
+type ImportKind = 'docx' | 'markdown' | 'html' | 'text'
 
 export interface ImportedDocument {
   format: 'html' | 'markdown'
   text: string
 }
 
-export type UploadImage = (file: File) => Promise<string>
+type UploadImage = (file: File) => Promise<string>
 
 export class ImportError extends Error {}
 
@@ -42,10 +42,10 @@ export async function readImportFile(file: File, uploadImage: UploadImage): Prom
 }
 
 /** A Word file can expand to at most this many bytes. A small archive can hold gigabytes of repeated XML. */
-export const DOCX_EXPANDED_LIMIT = 100_000_000
+const DOCX_EXPANDED_LIMIT = 100_000_000
 
 /** Word to HTML. Images stay data URLs (`uploadDataImages` uploads them). */
-export async function docxToHtml(data: ArrayBuffer): Promise<string> {
+async function docxToHtml(data: ArrayBuffer): Promise<string> {
   await checkExpandedSize(data, DOCX_EXPANDED_LIMIT)
   const { default: mammoth } = await import('mammoth')
   try {
@@ -109,7 +109,7 @@ export function textToHtml(text: string): string {
  * Uploads each `data:` image and points it at the page file. An image that fails to upload, or that is not a PNG,
  * JPEG, GIF or WebP picture, is left out.
  */
-export async function uploadDataImages(html: string, uploadImage: UploadImage): Promise<string> {
+async function uploadDataImages(html: string, uploadImage: UploadImage): Promise<string> {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const images = [...doc.querySelectorAll('img')].filter((image) => image.getAttribute('src')?.startsWith('data:'))
   if (images.length === 0) return html

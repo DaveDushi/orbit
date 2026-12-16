@@ -57,7 +57,7 @@ export function pageContextFor(pathname: string, item: PageItem | null): PageCon
 let current: PageItem | null = null
 const listeners = new Set<() => void>()
 
-export function setPageItem(item: PageItem | null) {
+function setPageItem(item: PageItem | null) {
   if (item === current) return
   current = item
   for (const listener of listeners) listener()

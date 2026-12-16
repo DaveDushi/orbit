@@ -545,7 +545,7 @@ func (s *Store) updateManyTasks(ctx context.Context, workspaceID, actorID id.ID,
 			}
 		}
 	}
-	// Fork: through recordWrite, as Rust's record_write (a token's write names the token).
+	// Fork: through recordWrite (a token's write names the token).
 	if err := s.recordWrite(ctx, tx, workspaceID, actorID, action, "workspace", workspaceID, requestID, nil, now); err != nil {
 		return BulkUpdateOutcome{}, err
 	}

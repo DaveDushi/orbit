@@ -5,7 +5,7 @@
  */
 const KEYBOARD_SHORTFALL = 120
 
-export function isStandaloneDisplay(
+function isStandaloneDisplay(
   matches: (query: string) => boolean = (query) => typeof window !== 'undefined' && window.matchMedia(query).matches,
   iosStandalone = typeof navigator !== 'undefined' && (navigator as { standalone?: boolean }).standalone === true,
 ) {
@@ -81,7 +81,7 @@ export function scrollIntoPane(field: HTMLElement, pane: HTMLElement, margin = 0
  * `scrollIntoView` for a field above the keyboard, without panning the page: iOS Safari would pan it too, which leaves
  * the short shell above an empty band. Every scrolling pane around the field moves, nearest first.
  */
-export function revealField(field: HTMLElement) {
+function revealField(field: HTMLElement) {
   for (const pane of scrollingPanes(field)) scrollIntoPane(field, pane, 12)
   if (window.scrollY || window.visualViewport?.offsetTop) window.scrollTo(0, 0)
 }

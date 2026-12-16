@@ -56,7 +56,7 @@ export function useRevokeDriveShare(workspaceId: string, nodeId: string) {
 
 /** The pass of a link with a password, for this tab only. */
 const passKey = (token: string) => `orbit.drive.share-pass.${token}`
-export const sharePass = (token: string) => sessionStorage.getItem(passKey(token))
+const sharePass = (token: string) => sessionStorage.getItem(passKey(token))
 
 const passHeaders = (token: string) => {
   const pass = sharePass(token)

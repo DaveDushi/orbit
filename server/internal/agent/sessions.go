@@ -1,6 +1,6 @@
 package agent
 
-// Short sessions for the agent to act as one person in one workspace (Rust agent/sessions.rs). They are normal
+// Short sessions for the agent to act as one person in one workspace. They are normal
 // sessions rows, so the whole API judges them like the person's browser; agent_sessions marks them for the scope
 // layer (scope.go).
 

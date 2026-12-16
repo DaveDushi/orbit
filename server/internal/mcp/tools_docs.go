@@ -262,8 +262,8 @@ func init() {
 		if input.Cursor, err = optionalID(a.Cursor); err != nil {
 			return nil, err
 		}
-		// Fork: an external agent's card, after the query length check (500 characters) as in Rust. Its search
-		// in SQL (only the conversations on the card) is S4's (chat.SearchInput).
+		// Fork: an external agent's card, after the query length check (500 characters). Its search in SQL (only
+		// the conversations on the card) is chat.SearchInput's.
 		if input.ConversationID != nil && utf8.RuneCountInString(a.Query) <= 500 {
 			if err := cardConversation(ctx, api, *input.ConversationID); err != nil {
 				return nil, err

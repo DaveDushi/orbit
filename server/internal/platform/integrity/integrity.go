@@ -148,7 +148,7 @@ func fts5Table(line string) (string, string, bool) {
 		schema, table, ok = strings.Cut(name, ".")
 	} else if name, ok = strings.CutPrefix(line, `fts5: checksum mismatch for table "`); ok {
 		// Fork: SQLite 3.54 (modernc) reports this for a pooled connection whose FTS5 cache is older than another
-		// connection's write, while the index is fine (Rust's SQLite 3.46 does not). The FTS5 command confirms it
+		// connection's write, while the index is fine (SQLite 3.46 did not). The FTS5 command confirms it
 		// under the write lock; without this the weekly check stopped the server (S4c, d4-export-errors).
 		schema = "main"
 		table, ok = strings.CutSuffix(name, `"`)

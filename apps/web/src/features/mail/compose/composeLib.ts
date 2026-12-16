@@ -9,7 +9,7 @@ const domainOf = (address: string) => lower(address).split('@').at(-1) ?? ''
 
 // Pre-send checks
 
-export type WarningKind = 'missing_attachment' | 'empty_subject' | 'placeholder' | 'new_outside_recipient' | 'reply_all_over_10' | 'suppressed'
+type WarningKind = 'missing_attachment' | 'empty_subject' | 'placeholder' | 'new_outside_recipient' | 'reply_all_over_10' | 'suppressed'
 
 export interface Warning {
   kind: WarningKind
@@ -51,7 +51,7 @@ export interface PreSendInput {
 const ATTACHMENT_WORD = /\battach(ed|ment|ments)?\b/i
 const PLACEHOLDER = /\{[^}]+\}/
 /** Reply all to more people than this asks first. */
-export const REPLY_ALL_LIMIT = 10
+const REPLY_ALL_LIMIT = 10
 
 /** Distinct recipients in the order they were entered (the first spelling of each address). */
 function distinctRecipients(input: Pick<PreSendInput, 'to' | 'cc' | 'bcc'>): string[] {
@@ -182,7 +182,7 @@ export function linkRefusal(file: { source_attachment_id?: string | null; conten
 }
 
 /** The size limits of the send routes (bytes, encoded): Postmark, direct/SMTP/Mailgun/PostShiba, Cloudflare, SES. */
-export const ROUTE_LIMITS = [10_000_000, 25_000_000, 26_214_400, 40_000_000] as const
+const ROUTE_LIMITS = [10_000_000, 25_000_000, 26_214_400, 40_000_000] as const
 
 /**
  * The server says only that a message is too large for its route. The limit it was over is most likely the largest

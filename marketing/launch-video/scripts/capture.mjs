@@ -1,8 +1,7 @@
 // Captures marketing screenshots of the Orbit web app for the launch video.
 // Usage (from apps/web so playwright-core resolves):
 //   cd apps/web && bun ../../marketing/launch-video/scripts/capture.mjs [shotName ...]
-// Mail / Chat / DM shots (mail mailReply chat chatThread dm) need the Vite from scripts/vite.capture.config.ts
-// (enables the hidden routes + marketing seed in memory); docsImportFlow mocks the Notion import API itself.
+// docsImportFlow mocks the Notion import API itself.
 // Env: ORBIT_URL (default http://127.0.0.1:18889), CHROME_PATH (auto-detected from ~/.cache/ms-playwright).
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -668,7 +667,6 @@ const docShots = {
 }
 Object.assign(shots, docShots)
 
-// ---------- mail / chat (upcoming; needs the Vite from vite.capture.config.ts, which enables the routes) ----------
 // Box of the nearest ancestor of `selector` (inclusive) whose class matches `classRe`, or whose parent matches `parentSel`.
 async function ancestorBox(page, selector, { classRe = null, parentSel = null } = {}) {
   const r = await page.evaluate(([selector, classSrc, parentSel]) => {
@@ -688,118 +686,6 @@ async function ancestorBox(page, selector, { classRe = null, parentSel = null } 
   const w = Math.min(1600, r.x + r.width) - x, h = Math.min(1000, r.y + r.height) - y
   return w > 0 && h > 0 ? { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : null
 }
-
-async function assertRoute(page, prefix) {
-  if (!new URL(page.url()).pathname.startsWith(prefix)) {
-    throw new Error(`redirected to ${page.url()}: is the capture Vite (scripts/vite.capture.config.ts) running on ${BASE}?`)
-  }
-}
-
-async function openMailThread(page) {
-  await go(page, '/mail/m_1?folder=f_inbox')
-  await assertRoute(page, '/mail/')
-  await page.locator('[data-slot="mail-message"]').first().waitFor()
-  await page.waitForTimeout(300)
-}
-
-async function mailRegions(page) {
-  return {
-    folders: await box(page.locator('.group\\/mail > nav').first()),
-    threadList: await box(page.locator('.group\\/mail > section').nth(0)),
-    reader: await box(page.locator('.group\\/mail > section').nth(1)),
-    selectedThread: await box(page.locator('.group\\/mail > section').nth(0).locator('.group\\/row[data-active="true"]')),
-    readerToolbar: await box(page.locator('.group\\/mail > section').nth(1).locator('> div').first()),
-    sidebar: await sidebar(page),
-  }
-}
-
-const chatShots = {
-  async mail(page) {
-    await openMailThread(page)
-    const regions = await mailRegions(page)
-    regions.expandedMessage = await box(page.locator('[data-slot="mail-message"][data-expanded="true"]'))
-    await shoot(page, 'mail.png')
-    record('mail.png', 'Mail (upcoming, mock data): folder rail, inbox thread list, reader open on a 4-message customer thread (last one expanded).', regions, {
-      replyButton: center(await box(page.locator('[data-slot="mail-message"][data-expanded="true"]').getByRole('button', { name: 'Reply' }))),
-      selectedThread: center(regions.selectedThread),
-      mailNav: center(await box(page.getByRole('link', { name: 'Mail' }).first())),
-    })
-  },
-
-  async mailReply(page) {
-    await openMailThread(page)
-    await page.locator('[data-slot="mail-message"][data-expanded="true"]').getByRole('button', { name: 'Reply' }).click()
-    const textarea = page.getByPlaceholder('Write a reply…')
-    await textarea.waitFor()
-    await textarea.evaluate((el) => { el.spellcheck = false }) // no red squiggles in the shot
-    await textarea.pressSequentially(process.env.MAIL_REPLY ?? 'Thursday at 15:00 CET works great! I will send an invite, and we can run the Notion import live on a copy of your wiki.\n\nSee you then,\nMaya', { delay: 2 })
-    // bring the whole composer (incl. Send) into view
-    await page.evaluate(() => { const el = document.querySelector('.group\\/mail > section:nth-of-type(2) .overflow-y-auto'); if (el) el.scrollTop = el.scrollHeight })
-    await page.waitForTimeout(900)
-    const composer = await ancestorBox(page, 'textarea[placeholder="Write a reply…"]', { classRe: /\bmt-6\b/ })
-    const regions = { composer, reader: await box(page.locator('.group\\/mail > section').nth(1)), threadList: await box(page.locator('.group\\/mail > section').nth(0)) }
-    await shoot(page, 'mail-reply.png', { mouse: { x: 1590, y: 990 } })
-    record('mail-reply.png', 'Mail thread with the inline reply composer open and a short reply typed (not sent).', regions, {
-      sendButton: center(await box(page.getByRole('button', { name: 'Send', exact: true }))),
-      composer: center(composer),
-    })
-  },
-
-  async chat(page) {
-    await go(page, '/chat/c_engineering')
-    await assertRoute(page, '/chat/')
-    await page.locator('#message-cm_reactions').waitFor()
-    await page.waitForTimeout(400)
-    const regions = {
-      channelSidebar: await box(page.locator('.group\\/chat > div').first()),
-      messages: await ancestorBox(page, '#message-cm_reactions', { classRe: /\boverflow-y-auto\b/ }),
-      composer: await ancestorBox(page, 'textarea[placeholder="Message #engineering"]', { classRe: /\bpx-3 pb-2\b/ }),
-      reactionMessage: await box(page.locator('#message-cm_reactions')),
-      codeBlock: await box(page.locator('#message-cm_code pre')),
-      githubChip: await box(page.locator('[id^="message-"] a[href*="github.com/orbit-hq"]')),
-      mention: await box(page.locator('[data-mention="true"]')),
-    }
-    await shoot(page, 'chat.png')
-    record('chat.png', 'Chat (upcoming, mock data): #engineering with grouped messages, a Rust code block, GitHub PR chip + GitHub bot post, reactions, @mention highlight, thread preview card, member list.', regions, {
-      reactionMessage: center(regions.reactionMessage),
-      threadPreview: center(await box(page.locator('#message-cm_thread_root').getByRole('button').filter({ hasText: /Messages/ }))),
-      composer: center(regions.composer),
-    })
-  },
-
-  async chatThread(page) {
-    await go(page, '/chat/c_engineering?thread=cm_thread_root')
-    await assertRoute(page, '/chat/')
-    await page.getByRole('button', { name: 'Close thread' }).waitFor()
-    await page.waitForTimeout(400)
-    await page.evaluate(() => document.activeElement?.blur?.()) // thread composer autofocuses (focus ring)
-    const regions = {
-      threadPanel: await ancestorBox(page, 'button[aria-label="Close thread"]', { parentSel: '.group\\/chat' }),
-      messages: await ancestorBox(page, '#message-cm_reactions', { classRe: /\boverflow-y-auto\b/ }),
-      channelSidebar: await box(page.locator('.group\\/chat > div').first()),
-      threadRoot: await box(page.locator('#message-cm_thread_root').first()),
-    }
-    await shoot(page, 'chat-thread.png')
-    record('chat-thread.png', 'Chat thread "Rebase stale text patches?" open in the side panel next to #engineering (6 replies, code snippet, reactions).', regions, {
-      closeThread: center(await box(page.getByRole('button', { name: 'Close thread' }))),
-    })
-  },
-
-  async dm(page) {
-    await go(page, '/dm/dm_andras')
-    await assertRoute(page, '/dm/')
-    await page.locator('[id^="message-"]').first().waitFor()
-    await page.waitForTimeout(400)
-    const regions = {
-      dmList: await box(page.locator('.group\\/chat > aside').first()),
-      conversation: await box(page.locator('.group\\/chat > div').first()),
-      composer: await ancestorBox(page, '.group\\/chat textarea', { classRe: /\bpx-3 pb-2\b/ }),
-    }
-    await shoot(page, 'dm.png')
-    record('dm.png', 'Direct messages (upcoming, mock data): conversation with Leo about the 0.9 release (code block, GitHub issue chip, reactions).', regions, {})
-  },
-}
-Object.assign(shots, chatShots)
 
 // ---------- Notion import flow (API mocked with page.route; no token is ever sent anywhere) ----------
 const IMPORT_ID = '0192f1a4-7c3e-7d21-9b8e-5e1f4a6c2d90'

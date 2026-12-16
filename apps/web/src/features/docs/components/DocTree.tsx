@@ -85,7 +85,7 @@ const collapsedKey = (workspaceId: string) => `orbit:docs_collapsed_spaces:${wor
 /** Collapse key of the Favorites section (stored with the space keys). */
 const FAVORITES_SECTION = 'favorites'
 /** dataTransfer type of a dragged teamspace header; page rows use `text/page-id`, so drops never mix them up. */
-export const TEAMSPACE_DRAG_TYPE = 'application/x-orbit-teamspace'
+const TEAMSPACE_DRAG_TYPE = 'application/x-orbit-teamspace'
 
 function readCollapsed(workspaceId: string): ReadonlySet<string> {
   try {

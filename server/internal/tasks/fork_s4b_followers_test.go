@@ -13,7 +13,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/testdb"
 )
 
-// Fork (S4b): Rust tests/task_followers_api.rs as Go tests (business rules of task followers).
+// Fork (S4b): the business rules of task followers.
 
 type followEnv struct {
 	writesEnv

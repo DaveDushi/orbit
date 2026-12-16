@@ -6,7 +6,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/mail/internal/sanitize"
 )
 
-// SanitizeHTML cleans a customer email's HTML body (Rust support/html.rs, ammonia): an allow list of tags and
+// SanitizeHTML cleans a customer email's HTML body: an allow list of tags and
 // attributes, links that open in a new tab without a referrer, and cid: images rewritten to the attachment URL in
 // inlineImages (Content-ID without angle brackets → URL); a cid: image without an attachment loses its source.
 func SanitizeHTML(html string, inlineImages map[string]string) string {

@@ -21,7 +21,7 @@ import { commentEditorSchema } from './mentions'
 import type { OrbitThreadMetadata } from './threadStore'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
 
-export const FORMER_MEMBER = 'Former member'
+const FORMER_MEMBER = 'Former member'
 
 /** Popups opened from a card (menus) carry this, so the floating thread does not treat clicks there as "outside". */
 export const COMMENT_POPUP_ATTR = 'data-comment-popup'

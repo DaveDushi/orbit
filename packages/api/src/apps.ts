@@ -18,7 +18,7 @@ export interface WorkspaceApp {
   frame?: AppFrame
 }
 
-export type AppFrame = 'allowed' | 'blocked' | 'unknown'
+type AppFrame = 'allowed' | 'blocked' | 'unknown'
 
 /** One of a person's own bookmarks in a workspace (only they see it). */
 export interface Bookmark {
@@ -41,7 +41,7 @@ export function openPlan(item: { open_mode?: AppOpenMode; frame?: AppFrame }, de
   return item.frame === 'blocked' ? 'blocked' : 'frame'
 }
 
-export interface AppSignIn {
+interface AppSignIn {
   client_id: string
   redirect_uris: string[]
   issuer: string
@@ -60,7 +60,7 @@ export interface ManagedApp extends WorkspaceApp {
   client_secret?: string
 }
 
-export interface ManagedAppList {
+interface ManagedAppList {
   items: ManagedApp[]
   /** The server has `ORBIT_APP_KEY`, which sign-in needs. */
   can_sign_in: boolean

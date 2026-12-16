@@ -2,8 +2,8 @@ package fileparse
 
 // xlsx.go: a streaming reader of xlsx workbooks, cell by cell (calamine's worksheet_cells_reader): it never
 // allocates the rectangle between the first and the last cell, which a crafted file makes as large as it wants.
-// Cell text follows file_parse.rs cell_text: dates as 2026-10-30 (or with the time), numbers as Rust writes them,
-// booleans as TRUE/FALSE, errors as #ERROR.
+// Cell text: dates as 2026-10-30 (or with the time), numbers with formatFloat, booleans as TRUE/FALSE, errors as
+// #ERROR.
 
 import (
 	"archive/zip"

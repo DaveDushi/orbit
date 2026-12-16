@@ -53,7 +53,7 @@ function stringLength(rest: string): number {
 }
 
 /** The text of a string literal token. */
-export function stringValue(token: string): string {
+function stringValue(token: string): string {
   const inner = token.endsWith('"') && token.length > 1 ? token.slice(1, -1) : token.slice(1)
   return inner.replace(/\\(["\\n])/g, (_, char: string) => (char === 'n' ? '\n' : char))
 }
@@ -63,7 +63,7 @@ export function quote(text: string): string {
 }
 
 /** The property a `prop("…")` text names: an id first, then a name (as the server resolves it). */
-export function findProperty(reference: string, properties: readonly Property[]): Property | null {
+function findProperty(reference: string, properties: readonly Property[]): Property | null {
   return properties.find((property) => property.id === reference) ?? properties.find((property) => property.name === reference) ?? null
 }
 

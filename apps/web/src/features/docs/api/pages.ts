@@ -88,7 +88,7 @@ export function patchTreePage(queryClient: QueryClient, workspaceId: string, pag
   )
 }
 
-export async function fetchPageTree(client: ApiClient, workspaceId: string): Promise<PageSummary[]> {
+async function fetchPageTree(client: ApiClient, workspaceId: string): Promise<PageSummary[]> {
   const { data } = await listPages({ client, path: { workspace_id: workspaceId }, throwOnError: true })
   return required(data, 'Pages response was empty.').items
 }
@@ -240,14 +240,6 @@ export function useCreatePage(workspaceId: string) {
       // Appending renumbers nothing, but an explicit position shifts later siblings.
       void queryClient.invalidateQueries({ queryKey: queryKeys.pages.tree(workspaceId) })
     },
-  })
-}
-
-export function useUpdatePage(workspaceId: string) {
-  const queryClient = useQueryClient()
-  return useMutation<Page, Error, { pageId: string; body: PageMetadataUpdate }>({
-    mutationFn: ({ pageId, body }) => savePage(apiClient, workspaceId, pageId, body),
-    onSuccess: (page) => reconcilePage(queryClient, workspaceId, page),
   })
 }
 

@@ -27,7 +27,7 @@ test('instructionsSummary', () => {
 })
 
 test('modelAccessSummary', () => {
-  const models = [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', input_usd_per_mtok: 3, output_usd_per_mtok: 15 }]
+  const models = [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', input_usd_per_mtok: 3, output_usd_per_mtok: 15, cache_read_usd_per_mtok: 0.3, cache_write_usd_per_mtok: 3.75 }]
   expect(modelAccessSummary({ configured: false, key_last4: null, model: 'claude-sonnet-5-5', models, budget_usd: null, spent_usd: 0 })).toBe('No key')
   expect(modelAccessSummary({ configured: true, key_last4: 'abcd', model: 'claude-sonnet-5-5', models, budget_usd: 100, spent_usd: 12.4 }))
     .toBe(`Claude Sonnet 5.5 · key …abcd · ${(12.4).toLocaleString(undefined, { style: 'currency', currency: 'USD' })} of ${(100).toLocaleString(undefined, { style: 'currency', currency: 'USD' })} this month`)

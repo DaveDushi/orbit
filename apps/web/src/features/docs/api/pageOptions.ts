@@ -1,23 +1,17 @@
 import { useEffect } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient, type createApiClient } from '@/api/client'
-import { listRecentPages, recordPageVisit, setPageLock } from '@orbit/api/generated/sdk.gen'
-import type { Page, RecentPage } from '@orbit/api/generated/types.gen'
-import { ApiProblem } from '@orbit/api/problem'
+import { recordPageVisit, setPageLock } from '@orbit/api/generated/sdk.gen'
+import type { Page } from '@orbit/api/generated/types.gen'
 import { queryKeys } from '@/api/queryKeys'
 import { reconcilePage } from './pages'
 
 type ApiClient = ReturnType<typeof createApiClient>
 
 /** A page stays open this long before it counts as visited (skims through the tree do not). */
-export const VISIT_AFTER_MS = 1500
-export const RECENT_PALETTE_LIMIT = 6
+const VISIT_AFTER_MS = 1500
 
-export function isPageLocked(error: unknown): boolean {
-  return error instanceof ApiProblem && error.status === 423
-}
-
-export async function lockPage(client: ApiClient, workspaceId: string, pageId: string, locked: boolean): Promise<Page> {
+async function lockPage(client: ApiClient, workspaceId: string, pageId: string, locked: boolean): Promise<Page> {
   const { data } = await setPageLock({ client, path: { workspace_id: workspaceId, page_id: pageId }, body: { locked }, throwOnError: true })
   if (!data) throw new Error('Lock response was empty.')
   return data
@@ -33,22 +27,6 @@ export function useSetPageLock(workspaceId: string) {
     mutationFn: ({ pageId, locked }) => lockPage(apiClient, workspaceId, pageId, locked),
     onSuccess: (page) => reconcilePage(queryClient, workspaceId, page),
   })
-}
-
-export function recentPagesQueryOptions(workspaceId: string, limit = RECENT_PALETTE_LIMIT, client: ApiClient = apiClient) {
-  return {
-    queryKey: [...queryKeys.pages.recent(workspaceId), limit] as const,
-    queryFn: async (): Promise<RecentPage[]> => {
-      const { data } = await listRecentPages({ client, path: { workspace_id: workspaceId }, query: { limit }, throwOnError: true })
-      if (!data) throw new Error('Recent pages response was empty.')
-      return data.items
-    },
-  }
-}
-
-/** The caller's recently opened pages (live, visible ones only), newest first. */
-export function useRecentPages(workspaceId: string, enabled = true, limit = RECENT_PALETTE_LIMIT) {
-  return useQuery({ ...recentPagesQueryOptions(workspaceId, limit), enabled })
 }
 
 /**

@@ -4,7 +4,7 @@
 // - Notifications: `Notification` and `ServiceWorkerRegistration.showNotification` become OS
 //   notifications. The permission is "granted": the app is the person's own install.
 // - The unread badge: `navigator.setAppBadge` / `clearAppBadge` (the Badging API).
-// - Links: a click on a link to another site goes to the app, which opens the default browser.
+// - Links: a click on a link to another site goes to the app, which opens it in the Orbit browser panel.
 // - The update check: `/downloads/desktop/latest.json`, read with the page's own gateway cookies, at the start and
 //   every 6 hours (the app often runs for days).
 // - `__orbitDesktop.app` (the app's version) and `.log(text)` (a line in the diagnostics log), for voice input reports.
@@ -222,10 +222,10 @@
     pill.shadowRoot.querySelector('span').textContent = `${state.agentWorking} is still working in the browser`
   }
 
-  // Agents and the Orbit browser (0.1.13; src/agent_run.rs). While "Let Orbit agents use this browser" is on, the page
-  // tells the server every 30 s that this desktop is open; the server's commands come on the live socket (the web
-  // app hands them over as the `orbit-agent-browser` event) and go to the app; the app's result is posted back with
-  // the page's own session.
+  // Agents and the Orbit browser (0.1.13; src/agent_run.rs). While the app's state says `agentBrowser` (always since
+  // 0.1.23), the page tells the server every 30 s that this desktop is open; the server's commands come on the live
+  // socket (the web app hands them over as the `orbit-agent-browser` event) and go to the app; the app's result is
+  // posted back with the page's own session.
   const API = { 'content-type': 'application/json', 'x-orbit-contract': 'orbit-api-v1' }
   let beat = null
   const announce = () =>

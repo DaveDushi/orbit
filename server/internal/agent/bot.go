@@ -1,6 +1,6 @@
 package agent
 
-// The agent's chat identity (Rust agent/bot.rs): one bot user with a membership in every workspace. It has no
+// The agent's chat identity: one bot user with a membership in every workspace. It has no
 // password that any sign-in accepts and no sessions; Orbit writes its messages only for the sidecar. Its role does
 // not matter: the agent's tools never act as the bot, only as the person who drives a run.
 

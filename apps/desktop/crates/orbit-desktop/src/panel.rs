@@ -1,7 +1,7 @@
-//! The Orbit browser panel (0.1.12): links to other sites open beside Orbit, in the right half of the main window,
-//! instead of in the default browser (the setting "Open links in Orbit browser"). A toolbar web view (tabs, back,
-//! forward, reload, address bar, open in the default browser, close; `assets/browser.html`) sits above one web view
-//! per tab. The rules are in `browser.rs`.
+//! The Orbit browser panel (0.1.12): links to other sites open beside Orbit, in the right half of the main window
+//! (or over it), instead of in the default browser. A toolbar web view (tabs, back, forward, reload, address bar,
+//! open in the default browser, close; `assets/browser.html`) sits above one web view per tab. The rules are in
+//! `browser.rs`.
 //!
 //! The pages are strangers to Orbit:
 //! - Their own web view profile (`<data dir>/orbit-desktop/browser`): their cookies and sign-ins are not Orbit's, and
@@ -12,7 +12,8 @@
 //!   handler). `mailto:` and `tel:` go to the OS. A new window (`target="_blank"`, `window.open`) becomes a tab; a
 //!   blank popup is refused (a sign-in that needs its opener: "Open in your default browser").
 //! - Downloads go to the Downloads folder (" (2)" when the name is taken), after a question (Windows).
-//! - No remote debugging port. The agent control of phase 3 will use the in-process CDP of one tab (`control.rs`).
+//! - No remote debugging port: an agent's input and pictures go through the in-process CDP of its own tab
+//!   (`control.rs`).
 //!
 //! Windows and macOS shrink Orbit's page to the left half; Linux (WebKitGTK) packs Orbit's page in a box and cannot
 //! move it, so the panel covers its right half there.
@@ -346,8 +347,7 @@ impl Panel {
         }
     }
 
-    /// The agent's tab, if it is open.
-    /// The agent tab the agent uses now.
+    /// The tab the agent uses now, if it has one.
     pub fn agent_tab(&self) -> Option<u32> {
         self.agent_tab
     }

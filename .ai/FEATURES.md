@@ -116,7 +116,7 @@ Core files: `TasksPage.tsx`, `components/TaskList.tsx`, `components/TaskBoard.ts
 
 ### Sub-issues
 
-Core files: `apps/server/src/repositories/sub_issues.rs` (parent checks, tree walks, auto-close), `features/views/taskTree.ts`,
+Core files: `server/internal/tasks/core_subissues.go` (parent checks, tree walks, auto-close), `features/views/taskTree.ts`,
 `components/TreeGutter.tsx`, `components/TaskSubIssues.tsx`, `useParentActions.ts`, `views/nestDrop.ts` + `useNestDrop.ts`.
 
 - `tasks.parent_task_id` (migration 0034): unlimited depth, parent may be in another project of the same workspace. Self-parent
@@ -320,12 +320,12 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   `exported_at`), `# Title`, the cover as an image, then the body. Links: `page` blocks and `/docs/<id>` links to exported
   pages → relative `.md` paths, page files of exported pages → relative asset paths (all percent-encoded); other visible
   pages and files → absolute URLs on the configured public origin; pages the caller cannot see → "*Missing page*" (no
-  title leak); external links unchanged. Converter (`apps/server/src/export/markdown.rs`, BlockNote JSON → GFM,
+  title leak); external links unchanged. Converter (`server/internal/collab/doc/export_markdown.go`, BlockNote JSON → GFM,
   deterministic): headings 1-6 (toggle headings too), paragraphs, bulleted/numbered (with `start`)/check lists and toggle
   lists with nesting, quotes, code fences with language (longer fences when the code has backticks), dividers, GFM tables
   (first row as header, `\|` escaped, colspans padded, newlines `<br>`), images `![name](path)` + italic caption, files
   as links, callouts as `> 💡 text` blockquotes with their children, bold/italic/strike/code/`<u>` underline, links, hard
-  breaks (`\`), Markdown punctuation escaped; colors and alignment dropped. Goldens: `apps/server/tests/fixtures/export/`
+  breaks (`\`), Markdown punctuation escaped; colors and alignment dropped. Goldens: `server/internal/collab/doc/testdata/`
   (`UPDATE_EXPORT_GOLDENS=1`). Web: `features/docs/pageExport.ts` (SDK blob download with progress/success/error toasts;
   413 shows the server's message). PDF = `printPage`: adds `orbit-print-doc` to `<html>` and the page title as document
   title, calls `window.print()`, restores on `afterprint`; `@media print` rules in `src/index.css` keep only
@@ -428,7 +428,7 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   `create_database_row`, `update_database_row`, `trash_database_rows` and REST `GET /docs/{id}/database`, `POST
   /docs/{id}/database/query`, `POST /docs/{id}/rows`, `PATCH /docs/{id}/rows/{row}`, `POST /docs/{id}/rows/trash` under the
   docs scopes (personal tokens only). Keys are property names or ids, options go by name, people by id, email or "me";
-  results name options and show people as `{id, name}`. Queries filter and sort in Rust in memory
+  results name options and show people as `{id, name}`. Queries filter and sort on the server in memory
   (`repositories/databases/query.rs`, the rules of `@orbit/database` filter/sort; shared cases in
   `packages/database/cases/`), 100 rows per page with an opaque cursor; name translation is
   `repositories/databases/agent.rs`. `get_doc` of a row adds `values`.
@@ -608,7 +608,7 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   `POST /pages/{id}/versions/{vid}/restore` `{ expected_version }` → `Page` (409 on a stale version, audited
   `page.restored_version` with `version_id`). Visibility = the page's: hidden or trashed pages answer `page_not_found`
   like unknown ids; an unknown version of a visible page is `page_version_not_found`. Cover and place are not versioned.
-- Real-time co-editing, server side (`apps/server/src/collab/`, migration 0029 `page_collab_*`; web side above): one in-memory Yjs document ("room", yrs 0.28) per open page, always on.
+- Real-time co-editing, server side (`server/internal/collab`, migration 0029 `page_collab_*`; web side above): one in-memory Yjs document ("room", yrs 0.28) per open page, always on.
   Socket `GET /api/v1/workspaces/{ws}/pages/{id}/collab?v=1&epoch=<Page.collab_epoch>` speaks y-sync v1 (y-websocket 3:
   `new WebsocketProvider(origin + '/api/v1/workspaces/{ws}/pages/{id}', 'collab', doc, { params: { v: '1', epoch } })`,
   fragment `prosemirror`). Handshake: one allowed `Origin` (platform layer, 403), session cookie (401), then membership +
@@ -625,8 +625,8 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   Awareness: the server echoes updates to everyone incl. the sender, overwrites `state.user` with
   `{ id, name: display name, color: one of 8 by user id }`, lets a socket speak only for its own client ids (≤ 4) and
   broadcasts their removal when it closes.
-  Storage: first open converts `content_json` in Rust (`collab/blocknote.rs`, schema table `blocknote-schema.json`
-  generated from `pageEditorSchema`; parity goldens in `apps/server/tests/fixtures/collab`, both directions) inside the
+  Storage: first open converts `content_json` on the server (`collab/doc/blocknote.go`, schema table `blocknote-schema.json`
+  generated from `pageEditorSchema`; parity goldens in `server/internal/collab/doc/testdata`, both directions) inside the
   room lock, so no client ever binds to an empty document. Updates are applied in memory, broadcast, and written as one
   merged row per 150 ms / 64 updates; the log is folded into the snapshot every 500 updates or 1 MiB and on eviction
   (30 s after the last socket closes, LRU above the budget). Shutdown writes everything and closes sockets with 1012;
@@ -681,7 +681,7 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   recipient's reach, and go when the comment is deleted. Every change is audited (`page.thread_created|resolved|reopened|
   deleted`, `page.comment_created|updated|deleted`), so other viewers refresh through workspace events.
   Anchors: BlockNote's `comment` mark (`threadId`, `orphan`) inside the collaborative document (y-prosemirror key
-  `comment--<hash>`), set by the author's editor; the JSON projection never contains it (Rust converter ignores it; golden
+  `comment--<hash>`), set by the author's editor; the JSON projection never contains it (the server's converter ignores it; golden
   `tests/fixtures/collab/marks/comment_marks.json`). Every collaborative editor loads `CommentsExtension` (without the
   mark y-prosemirror would drop the anchored text) and mounts only after the threads query settled (an empty store would
   flip every anchor to orphan). Resolved/deleted threads keep their mark as `orphan` (no highlight; reopen restores it).
@@ -706,7 +706,7 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   under the hint "Only you can see this private page"), filtered by name/handle/email (≤ 10), avatar initials, keyboard
   navigable; picking inserts a non-editable chip "@Name" (primary text on a subtle primary wash) plus a space. Chips show the
   member's current name, the stored one while members load, "Unknown user" once the member is gone. Works in co-editing:
-  the Rust converter (`collab/blocknote.rs`) writes/reads mentions as y-prosemirror atom elements (`inline` section of
+  the server's converter (`collab/doc/blocknote.go`) writes/reads mentions as y-prosemirror atom elements (`inline` section of
   `blocknote-schema.json`; parity golden `tests/fixtures/collab/editor_mentions.json`); `sanitize.rs` keeps only a UUID
   `userId` (lowercased) and a ≤ 100-char `name` (invalid ones become `@name` text in JSON and are removed from live
   documents). `content_text` has "@Name" (search finds mentions); Markdown export writes "@<current name>".
@@ -910,7 +910,7 @@ turns its routes, navigation and shortcuts off.
 - A mention in a channel makes an Inbox item; reading the channel reads it.
 - `features/chat/api/client.ts` is the contract and `httpClient.ts` is its implementation.
 - URLs in a message get a card (`components/messages/LinkEmbed.tsx`). The server reads the page
-  (`GET …/chat/link-preview`, `apps/server/src/link_preview.rs`): an X post through the FxTwitter API
+  (`GET …/chat/link-preview`, `server/internal/linkpreview`): an X post through the FxTwitter API
   (its video plays in the card), a YouTube video through oEmbed (player on click), any other page
   through its Open Graph tags. Only public addresses are read (SSRF). The CSP names the two media
   hosts (`frame-src` YouTube, `media-src` `video.twimg.com`).
@@ -1035,7 +1035,7 @@ turns its routes, navigation and shortcuts off.
 - Workspace Settings: General, Members, Roles, Sessions.
 - Custom roles (#73, upstream 632519e9; migrations 20261122200100-200400): Settings → Roles (owner/admin, `roles.manage`)
   makes workspace roles: extra permissions that an ordinary member holds on top of the member role (`workspace_roles`,
-  `memberships.custom_role_id`; `Actor::with_custom_role` in `crates/orbit/src/policy.rs`). Project-scoped permissions
+  `memberships.custom_role_id`; `server/internal/policy/actor.go`). Project-scoped permissions
   (`Permission::is_project_scoped`: `comments.moderate`, `tasks.purge`, `projects.view_private`, `projects.manage`) can
   also be held for single projects, by a role (`workspace_role_projects`) or directly by a member
   (`member_project_grants`, "Project access"); `Actor::can_in` checks them.
@@ -1075,7 +1075,7 @@ turns its routes, navigation and shortcuts off.
   `POST /workspaces/{id}/exports` queues a `workspace.export` job (one queued/running export per workspace, else 409
   `export_in_progress`; adjustable job limits); `GET …/exports` lists unexpired ones (polled while active);
   `GET …/exports/{export_id}/download` streams the ZIP (owner/admin only, audited `workspace.export_downloaded`).
-  The job (`apps/server/src/workspace_export/`) writes `workspace.json`, `tasks/<KEY>-<n>.json` (comments,
+  The job (`server/internal/workspaceexport`) writes `workspace.json`, `tasks/<KEY>-<n>.json` (comments,
   attachments, activity, trash flag), `pages/<Teamspace|Private>/…md` (page-export converter) + `pages/comments.json`,
   `chat/<channel>.json` (public channels plus private channels/DMs the requester is in), `files/<blob>/<name>` and
   `README.txt`, streamed to a temp file, then stored at `exports/{ws}/{id}.zip` in the attachment tier (workspace

@@ -37,14 +37,3 @@ export function dayLabel(iso: string): string {
   if (date.toDateString() === yesterday.toDateString()) return 'Yesterday'
   return fullDate(iso)
 }
-
-/** ISO timestamp n minutes/hours/days in the past — for mock data. */
-export function ago(amount: number, unit: 'm' | 'h' | 'd'): string {
-  const ms = unit === 'm' ? amount * MINUTE : unit === 'h' ? amount * HOUR : amount * DAY
-  return new Date(Date.now() - ms).toISOString()
-}
-
-/** ISO timestamp n days in the future — for mock due dates. */
-export function inDays(days: number): string {
-  return new Date(Date.now() + days * DAY).toISOString()
-}

@@ -53,7 +53,7 @@ export function calculationsFor(type: DatabasePropertyType): DatabaseCalculation
 }
 
 /** A footer result: the text it shows, and the number behind it (`null` when there is none, as the average of no rows). */
-export type Calculated = { value: string; raw: number | null }
+type Calculated = { value: string; raw: number | null }
 
 /** A footer result before formatting, as the server's query returns it (`DatabaseCalculationResult`). */
 export type CalculationResult = DatabaseCalculationResult

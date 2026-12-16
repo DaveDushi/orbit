@@ -1,6 +1,6 @@
 package agent
 
-// The Rust unit tests of skill_package.rs and shopify.rs.
+// Unit tests of skill packages and the Shopify upload.
 
 import (
 	"archive/zip"

@@ -1,6 +1,6 @@
 package databases
 
-// Fork: a database by names, for the built-in agent's tools (apps/agent; Rust database_routes/agent.rs): the
+// Fork: a database by names, for the built-in agent's tools (apps/agent): the
 // schema, filtered rows, and rows written with property and option names, as the MCP tools and the public API
 // take them. The agent acts as its driver (an agent session), so access is the driver's.
 

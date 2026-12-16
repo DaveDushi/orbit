@@ -35,7 +35,7 @@ export interface DesktopAppState {
   browserTabs?: DesktopBrowserTab[]
 }
 
-export interface DesktopBrowserTab {
+interface DesktopBrowserTab {
   id: number
   title: string
   url: string

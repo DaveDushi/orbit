@@ -21,7 +21,7 @@ const PageEditor = lazy(() => import('@/features/docs/editor/PageEditor').then((
 const CURRENT = 'current'
 
 /** The page as it is now (the live editor state), shown as the "Current version" entry. */
-export interface CurrentPageState {
+interface CurrentPageState {
   title: string
   icon: string | null
   content: unknown[]

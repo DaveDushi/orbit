@@ -217,7 +217,7 @@ func TestExportsAreForOwnersAndAdminsAndOnlyTheRequesterSeesThem(t *testing.T) {
 		if problem := f.json(f.owner, "POST", f.path("/exports"), "", 409); problem["code"] != "export_in_progress" {
 			t.Fatalf("second: %v", problem)
 		}
-		// Fork: one export of the workspace at a time, whoever started it (Rust create).
+		// Fork: one export of the workspace at a time, whoever started it.
 		if problem := f.json(admin, "POST", f.path("/exports"), "", 409); problem["code"] != "export_in_progress" {
 			t.Fatalf("admin while the owner's runs: %v", problem)
 		}
