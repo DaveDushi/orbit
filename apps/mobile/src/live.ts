@@ -23,11 +23,10 @@ import {
 import { currentUser } from './data/orbit'
 import { reconnectingSocket, type SocketLike } from './data/socket'
 import { applyReceiptSignal, isReceiptSignal, markDelivered, type Receipts } from '@orbit/api/readReceipts'
-import { invitesTo, isHuddleEvent, withHuddleEvent } from '@orbit/api/huddleStore'
+import { isHuddleEvent, withHuddleEvent } from '@orbit/api/huddleStore'
 import { applyChatEvents } from './chat-cache'
 import { type HuddleList, huddlesKey } from './data/huddles'
-import type { ConversationRecord } from './data/orbit'
-import { currentHuddles, huddles, huddlesSupported } from './huddle'
+import { currentHuddles, noteDeclined } from './huddle'
 import { deliveredScheduler } from './data/delivered'
 import { applyBrowserEvent } from './data/agent-browser'
 import { useOrbit } from './orbit-context'
@@ -131,7 +130,7 @@ export function useLiveUpdates(): LiveStatus {
         if (frame.type === 'event' && frame.topic === 'mail') queue.add(mailEventKeys(frame.event, workspaceId))
         // an inbox item came or was read (here, in another app or on the web): Activity, Home's cards and the badge
         if (frame.type === 'event' && frame.topic === 'inbox') queue.add([keys.notifications(workspaceId)])
-        // huddles: the list of live huddles, the app's own call, and the Join card of a DM's new huddle
+        // huddles: the list of live huddles and of the person's rings (the incoming-huddle card), and the app's own call
         if (frame.type === 'resync') queue.add([huddlesKey(workspaceId)])
         if (frame.type === 'event' && frame.topic === 'huddle' && isHuddleEvent(frame.event)) {
           const event = frame.event
@@ -140,9 +139,10 @@ export function useLiveUpdates(): LiveStatus {
           // the list is still loading: its answer can be older than this event, so it is read again
           else queue.add([huddlesKey(workspaceId)])
           currentHuddles()?.sawEvent(workspaceId, event)
-          const conversation = queryClient.getQueryData<ConversationRecord[]>(keys.conversations(workspaceId))?.find((item) => item.id === (event.type === 'huddle.updated' ? event.huddle.conversation_id : event.conversation_id))
-          if (known && huddlesSupported() && !currentHuddles()?.running() && invitesTo(known.items, event, userId, conversation && { kind: conversation.kind, memberIds: conversation.member_ids })) {
-            huddles(client).invite({ workspaceId, conversationId: conversation!.id })
+          // somebody the person asked in said no: a quiet note in the huddle bar
+          if (event.type === 'huddle.declined') {
+            const name = queryClient.getQueryData<{ user_id: string; display_name: string }[]>(keys.members(workspaceId))?.find((member) => member.user_id === event.user_id)?.display_name
+            noteDeclined(event.huddle_id, name ?? 'Somebody')
           }
         }
         // the agent's use of the driver's Orbit desktop browser: the preview under its message
