@@ -105,3 +105,23 @@ test('an ordinary member gets a custom role with the membership version', async 
     method: 'PUT', path: '/api/v1/workspaces/workspace-1/members/membership-teammate/custom-role', body: { role_id: 'role-1', expected_version: 5 },
   })
 })
+
+test('every member row copies that member\'s user ID in one click', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
+  client.setQueryData(queryKeys.currentUser, { id: 'user-a' })
+  client.setQueryData(queryKeys.members('workspace-1'), [member('user-a', 'Owner'), member('user-b', 'Member')])
+  const workspace = testWorkspace('member')
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><WorkspaceContext.Provider value={{ workspace, workspaces: [workspace], selectWorkspace: () => {} }}>{children}</WorkspaceContext.Provider></QueryClientProvider>
+  const view = render(<MembersPage />, { wrapper })
+
+  const clipboard = navigator.clipboard
+  const originalWrite = clipboard.writeText
+  let copied = ''
+  try {
+    clipboard.writeText = async (text) => { copied = text }
+    expect(view.getByRole('button', { name: 'Copy user ID of user-a' })).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Copy user ID of user-b' }))
+    await view.findByRole('button', { name: 'User ID of user-b copied' })
+    expect(copied).toBe('user-b')
+  } finally { clipboard.writeText = originalWrite }
+})

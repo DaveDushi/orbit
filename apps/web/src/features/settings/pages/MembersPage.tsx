@@ -31,6 +31,7 @@ import { loadFailed } from '@/lib/connection'
 import { LoadingText } from '@/components/ui/spinner'
 import { GuestBadge } from '@/components/common/GuestBadge'
 import { GuestChannelsField } from '@/features/settings/components/GuestChannelsField'
+import { CopyUserIdButton } from '@/features/settings/components/CopyId'
 import { INVITABLE_ROLES, invitationRequest, type InvitableRole } from '@/features/settings/lib/invitation'
 
 type Role = User['role']
@@ -282,7 +283,8 @@ export function MembersPage() {
                     {user.role === 'Guest' ? <GuestBadge className="h-5 text-xs" /> : <Badge variant="secondary">{user.role}</Badge>}
                     {user.customRole ? <Badge variant="outline" className="max-w-full truncate" title={user.customRole.name}>{user.customRole.name}</Badge> : null}
                   </div>
-                  <div className="flex justify-end">
+                  <div className="flex items-center justify-end gap-1">
+                    <CopyUserIdButton userId={user.id} name={user.name} />
                     {/* Your own row has no menu; the abilities themselves come from the server. */}
                     {currentUser.data && user.id !== currentUser.data.id && (user.can.changeRole || user.can.remove || user.can.suspend || offersCustomRoles(user)) ? (
                       <DropdownMenu>

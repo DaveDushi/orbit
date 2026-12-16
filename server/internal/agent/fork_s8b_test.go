@@ -69,6 +69,9 @@ func TestExternalAgentCards(t *testing.T) {
 			t.Fatalf("card: %v", body)
 		}
 		profile, bot := body["id"].(string), id.MustParse(body["user_id"].(string))
+		if card["workspace_id"] != workspace.String() || card["agent_id"] != profile || profile == bot.String() {
+			t.Fatalf("connection IDs: %v", card)
+		}
 		var email string
 		if err := database.Pool().QueryRowContext(ctx, "SELECT email FROM users WHERE id = $1", bot).Scan(&email); err != nil ||
 			email != "helper-bot@agents.orbit.invalid" {

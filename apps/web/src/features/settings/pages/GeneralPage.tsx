@@ -12,6 +12,7 @@ import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { FieldGrid } from '@/features/settings/components/SettingsParts'
 import { WorkspaceLeave } from '@/features/settings/components/WorkspaceLeave'
+import { CopyIdField } from '@/features/settings/components/CopyId'
 import { useSlowPending } from '@/lib/useDebouncedValue'
 
 export function GeneralPage() {
@@ -44,6 +45,12 @@ export function GeneralPage() {
         {renameWorkspace.isError ? <p role="alert" className="text-destructive">Workspace rename failed. <Button variant="ghost" onClick={saveWorkspace}>Retry</Button></p> : null}
         {renameSlow ? <p role="status">Saving workspace…</p> : null}
       </SettingsCard> : null}
+
+      <SettingsCard title="Workspace ID">
+        <FieldGrid>
+          <CopyIdField id="workspace-id" label="Workspace ID" value={workspace.id} help="Sent as team_id in events Orbit pushes to a connected agent. Give it to the agent's setup." />
+        </FieldGrid>
+      </SettingsCard>
 
       <WorkspaceLeave key={workspace.id} />
       {dirty ? (

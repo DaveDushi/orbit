@@ -50,3 +50,30 @@ test('unchanged trimmed names do not show the save popup', async () => {
   await userEvent.type(view.getByLabelText('Name'), ' Orbit ')
   expect(view.queryByRole('button', { name: 'Save Changes' })).toBeNull()
 })
+
+test('every member sees the workspace ID and copies it in one click', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  client.setQueryData(queryKeys.currentUser, { id: 'user-2', email: 'member@orbit.test', display_name: 'Member' })
+  const workspace = testWorkspace('member')
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <WorkspaceContext.Provider value={{ workspace, workspaces: [workspace], selectWorkspace: () => {} }}>
+          <GeneralPage />
+        </WorkspaceContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  expect(view.queryByLabelText('Name')).toBeNull()
+  expect((view.getByLabelText(/Workspace ID/) as HTMLInputElement).value).toBe('workspace-1')
+
+  const clipboard = navigator.clipboard
+  const originalWrite = clipboard.writeText
+  let copied = ''
+  try {
+    clipboard.writeText = async (text) => { copied = text }
+    fireEvent.click(view.getByRole('button', { name: 'Copy workspace id' }))
+    await view.findByText('Copied')
+    expect(copied).toBe('workspace-1')
+  } finally { clipboard.writeText = originalWrite }
+})

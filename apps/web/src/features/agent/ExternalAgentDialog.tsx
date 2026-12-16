@@ -4,13 +4,15 @@ import { agentAccessDraft, agentAccessInput, type AgentProfile, type AgentPushFo
 import { mcpSetup } from '@orbit/api/mcp'
 import { ApiProblem } from '@orbit/api/problem'
 import { CopyCodeButton } from '@/components/common/CopyCodeButton'
+import { InfoTip } from '@/components/common/InfoTip'
+import { TitleTip } from '@/components/common/TitleTip'
 import { Modal } from '@/components/common/Modal'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DialogClose, DialogFooter } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -21,6 +23,7 @@ import { avatarImage } from '@/features/profile/avatarImage'
 import { useProjects } from '@/features/tasks/api/projects'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useAgentProfiles, useAgentPushSecret, useCreateAgentToken, useRevokeAgentCredential, useSaveExternalAgent } from './api'
+import { ConnectionIds } from './ConnectionIds'
 import { AgentAccessFields } from './AgentAccessFields'
 import { deliveryLabel, lastSeenLabel, PUSH_STATE_LABELS, SCOPE_ROWS } from './externalAgent'
 
@@ -99,10 +102,7 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
   return (
     <Modal title={agent ? `Edit ${agent.name}` : 'New external agent'} onClose={onClose} className="sm:max-w-2xl">
       <form id="external-agent-form" onSubmit={submit} className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto pr-1">
-        <p className="text-sm text-muted-foreground">
-          An outside agent, such as Claude Code, Codex or your own server, runs it. It connects to Orbit's MCP as this agent, reads what people send it and
-          answers in the thread. Orbit keeps it to this card, whatever its prompt says.
-        </p>
+        <TitleTip title="External agent" className="text-sm font-medium" text="An outside client connects to Orbit's MCP as this agent. It can read messages and reply in threads within the permissions you set here." />
         <div className="flex items-center gap-3">
           <UserAvatar user={{ name: name || '?', color: 'var(--primary)', avatarUrl }} size={48} />
           <div className="flex flex-wrap gap-2">
@@ -114,15 +114,14 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
           </div>
         </div>
         <Field>
-          <FieldLabel htmlFor="external-agent-name">Name</FieldLabel>
+          <FieldLabel htmlFor="external-agent-name">Name <InfoTip text="Its @handle in chat. Use a unique name with 2 to 40 characters. Letters, digits, single spaces and - _ . ' are allowed." /></FieldLabel>
           <Input id="external-agent-name" required maxLength={40} value={name} onChange={(event) => { save.reset(); setName(event.target.value) }} />
-          <FieldDescription>Its @handle in chat. 2 to 40 characters: letters, digits, single spaces and - _ . ' It cannot be anyone else's name.</FieldDescription>
         </Field>
         <p role="note" data-slot="external-agent-warning" className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
           Messages that mention it in these channels, and its direct messages, go to the connected client, outside Orbit.
         </p>
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-foreground">Channels</legend>
+          <legend className="mb-1 text-sm font-medium text-foreground">Channels <InfoTip text="It works only in the ticked channels: it never joins another one. A mention elsewhere gets an answer in a direct message that names its channels." /></legend>
           {channels.length === 0 ? <p className="text-xs text-muted-foreground">No channels yet.</p> : (
             <div className="grid grid-cols-1 gap-1.5 min-[700px]:grid-cols-2">
               {channels.map((channel) => (
@@ -138,10 +137,9 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
             <Switch checked={allowDms} onCheckedChange={setAllowDms} />
             Allow direct messages
           </label>
-          <p className="text-xs text-muted-foreground">It works only in the ticked channels: it never joins another one. A mention elsewhere gets an answer in a direct message that names its channels.</p>
         </fieldset>
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-foreground">Projects</legend>
+          <legend className="mb-1 text-sm font-medium text-foreground">Projects <InfoTip text="Its tasks, and the docs of their teamspaces. A private project also needs the agent on the project's member list." /></legend>
           {projects.length === 0 ? <p className="text-xs text-muted-foreground">No projects yet.</p> : (
             <div className="grid grid-cols-1 gap-1.5 min-[700px]:grid-cols-2">
               {projects.map((project) => (
@@ -152,11 +150,10 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
               ))}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Its tasks, and the docs of their teamspaces. A private project also needs the agent on the project's member list.</p>
         </fieldset>
         <AgentAccessFields value={access} onChange={setAccess} />
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-foreground">Permissions</legend>
+          <legend className="mb-1 text-sm font-medium text-foreground">Permissions <InfoTip text="The agent can write without asking for approval. Every write is in the audit log." /></legend>
           {SCOPE_ROWS.map((row) => (
             <div key={row.label} className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="w-14 text-sm text-foreground">{row.label}</span>
@@ -171,10 +168,19 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
               <span className="basis-full text-xs text-muted-foreground min-[700px]:basis-auto">{row.hint}</span>
             </div>
           ))}
-          <p className="text-xs text-muted-foreground">Writes need no yes from a person: these ticks are the limit. Every write is in the audit log.</p>
         </fieldset>
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-foreground">Push (for a server)</legend>
+          <legend className="mb-1 text-sm font-medium text-foreground">
+            Push (for a server){' '}
+            <InfoTip
+              text={[
+                pushFormat === 'logicpair'
+                  ? "Paste the routine's trigger URL and event signing secret from LogicPair's Tenant Console. Each message starts the routine with x-lp-signature and event_id as the idempotency key."
+                  : 'Orbit sends messages to this HTTPS URL with X-Orbit-Signature.',
+                'Without a 2xx response, Orbit retries after 10 seconds, 60 seconds and 5 minutes. The message then waits for wait_for_messages. Leave the URL empty to only pull.',
+              ].join(' ')}
+            />
+          </legend>
           <Input id="external-agent-push-url" aria-label="Push URL" type="url" placeholder="https://agent.example.com/orbit/events" value={pushUrl} onChange={(event) => { save.reset(); setPushUrl(event.target.value) }} />
           <Select items={PUSH_FORMATS} value={pushFormat} onValueChange={(value) => { save.reset(); setPushFormat(value as AgentPushFormat) }}>
             <SelectTrigger className="w-56" aria-label="Push signature"><SelectValue /></SelectTrigger>
@@ -187,15 +193,14 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
               placeholder={card?.push_format === 'logicpair' ? 'Paste a new secret to replace the saved one' : 'Event signing secret from LogicPair'}
               value={pushSecret} onChange={(event) => { save.reset(); setPushSecret(event.target.value) }} />
           ) : null}
-          <p className="text-xs text-muted-foreground">
-            {pushFormat === 'logicpair'
-              ? 'Paste the routine\'s trigger URL (https://agent.…/agents/automation-trigger/…) and the event signing secret from LogicPair\'s Tenant Console. Each message starts the routine (x-lp-signature, Idempotency-Key = event_id); the routine reads and acknowledges it with wait_for_messages.'
-              : 'Orbit sends each message for the agent to this https address at once, signed like Slack events (X-Orbit-Signature).'}{' '}
-            If it does not answer with 2xx, Orbit tries again after 10 s, 60 s and 5 min; then the message waits for wait_for_messages. Leave the URL empty to only pull.
-          </p>
           {agent ? <Push agent={agent} /> : null}
         </fieldset>
-        {agent ? <Connection agent={agent} /> : null}
+        {agent ? (
+          <>
+            <ConnectionIds agent={agent} workspaceId={workspace.id} userId={me} />
+            <Connection agent={agent} />
+          </>
+        ) : null}
         {save.isError ? <p role="alert" className="text-sm text-destructive">{save.error instanceof ApiProblem ? save.error.detail : 'The agent could not be saved.'}</p> : null}
       </form>
       <DialogFooter>
@@ -221,19 +226,14 @@ function Push({ agent }: { agent: AgentProfile }) {
       <div className="flex flex-wrap items-center gap-2">
         {logicpair ? null : (
           <>
-            <span className="text-[0.8125rem] font-medium text-foreground">Signing secret</span>
+            <span className="text-[0.8125rem] font-medium text-foreground">Signing secret <InfoTip text="Check X-Orbit-Signature against v0= followed by the hex HMAC-SHA256 of v0:{timestamp}:{body} with this secret. Reject timestamps older than 5 minutes and use event_id to drop repeats." /></span>
             <Button type="button" size="sm" variant="outline" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: false }, { onError: failed })}>Reveal</Button>
             <Button type="button" size="sm" variant="ghost" disabled={secret.isPending} onClick={() => secret.mutate({ id: agent.id, rotate: true }, { onSuccess: () => toast('New signing secret: pushes use it now.'), onError: failed })}>Rotate</Button>
           </>
         )}
         {card?.push_state ? <Badge variant={card.push_state === 'failing' ? 'destructive' : card.push_state === 'retrying' ? 'outline' : 'secondary'}>{PUSH_STATE_LABELS[card.push_state]}</Badge> : null}
       </div>
-      {logicpair ? null : (
-        <>
-          {secret.data ? <CodeBlock text={secret.data} /> : null}
-          <p className="text-xs text-muted-foreground">Check X-Orbit-Signature: v0= and the hex HMAC-SHA256 of v0:{'{timestamp}'}:{'{body}'} with this secret; refuse a timestamp older than 5 minutes. Use event_id to drop repeats.</p>
-        </>
-      )}
+      {!logicpair && secret.data ? <CodeBlock text={secret.data} /> : null}
       {deliveries.length ? (
         <div className="flex flex-col gap-1">
           <p className="text-[0.8125rem] font-medium text-foreground">Last pushes</p>
