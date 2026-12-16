@@ -8,8 +8,8 @@ export const LEGAL_PATHS = { terms: '/terms', privacy: '/privacy' } as const
 export const LEGAL_DRAFT = false
 
 /** A paragraph, or a list of bullet points. */
-export type LegalBlock = string | string[]
-export type LegalSection = { title: string; body: LegalBlock[] }
+type LegalBlock = string | string[]
+type LegalSection = { title: string; body: LegalBlock[] }
 export type LegalDocument = { title: string; intro: string; sections: LegalSection[] }
 
 const operator = 'EasyToManage'

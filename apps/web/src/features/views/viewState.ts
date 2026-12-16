@@ -5,7 +5,7 @@
 import type { WorkspaceRecord } from '@orbit/api/generated/types.gen'
 import { hidesTaskKey } from '@orbit/api/taskProperties'
 
-export type GroupOp = 'and' | 'or'
+type GroupOp = 'and' | 'or'
 export type FilterField = 'status' | 'status_category' | 'assignee' | 'creator' | 'label' | 'priority' | 'project' | 'parent' | 'sub_issues' | 'due_date' | 'created_at' | 'updated_at' | 'text' | 'milestone' | 'cycle' | 'estimate' | 'custom_field'
 export type FilterOperator = 'is' | 'is_not' | 'is_empty' | 'is_not_empty' | 'includes_any' | 'includes_all' | 'excludes' | 'before' | 'after' | 'between' | 'contains' | 'less_than' | 'greater_than'
 export type DateValue = { absolute: string } | { relative: 'today' | 'start_of_week' | 'end_of_week'; offset_days?: number }
@@ -38,7 +38,7 @@ export type ViewState = { filter: FilterGroup; display: DisplayOptions }
 export type TaskPreset = 'mine' | 'overdue' | 'due_soon' | 'current_week' | 'my_week'
 export type PageKey = 'all' | `project:${string}` | `preset:${TaskPreset}`
 
-export const TASK_PRESETS: readonly TaskPreset[] = ['mine', 'overdue', 'due_soon', 'current_week', 'my_week']
+const TASK_PRESETS: readonly TaskPreset[] = ['mine', 'overdue', 'due_soon', 'current_week', 'my_week']
 /** Canonical property order; `normalizeDisplay` sorts `display.properties` into it. */
 export const TASK_PROPERTIES: readonly TaskProperty[] = ['id', 'status', 'assignee', 'priority', 'project', 'milestone', 'cycle', 'estimate', 'due_date', 'labels', 'created', 'updated', 'sub_issue_progress']
 
@@ -92,7 +92,7 @@ export function pageKeyFor(input: { projectId?: string | null; preset?: TaskPres
 }
 
 /** Custom fields a row or card can show, as the server allows. */
-export const MAX_CUSTOM_FIELDS = 50
+const MAX_CUSTOM_FIELDS = 50
 
 /**
  * Board needs a grouping; a sub-group never repeats the group; properties are a set in canonical order. Custom fields

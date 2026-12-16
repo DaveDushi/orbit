@@ -1,5 +1,5 @@
 /** The emoticons that become emoji, as in Discord. Case matters: `:P` and `:p` are both here, `XD` and `xD` too. */
-export const EMOTICONS: ReadonlyMap<string, string> = new Map([
+const EMOTICONS: ReadonlyMap<string, string> = new Map([
   [':)', '🙂'],
   [':-)', '🙂'],
   [':D', '😄'],

@@ -11,7 +11,7 @@ const { paragraph, bulletListItem, numberedListItem, quote, codeBlock, image } =
 const { bold, italic, underline, strike } = defaultStyleSpecs
 
 /** The class of the element around a signature, in the editor and in the mail HTML. */
-export const SIGNATURE_CLASS = 'orbit-signature'
+const SIGNATURE_CLASS = 'orbit-signature'
 
 function signatureElement(html: string): HTMLElement {
   const dom = document.createElement('div')

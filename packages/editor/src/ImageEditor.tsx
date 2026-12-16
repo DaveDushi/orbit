@@ -32,7 +32,7 @@ export interface ImageEditorColors {
   primaryForeground: string
 }
 
-export interface ImageEditorProps {
+interface ImageEditorProps {
   /** The image: an object URL or a `data:` URL. */
   source: string
   colors: ImageEditorColors

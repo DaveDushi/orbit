@@ -34,7 +34,7 @@ export interface CollabConnection {
  * - `lost`: no access any more (4403/4404) or the session ended (4401)
  * - `error`: the server refused the document for good (4413 too large, 4400/4426 protocol)
  */
-export type CollabStatus = 'connecting' | 'live' | 'offline' | 'reset' | 'lost' | 'error'
+type CollabStatus = 'connecting' | 'live' | 'offline' | 'reset' | 'lost' | 'error'
 
 /** Why the server closed the socket for good. */
 export type CollabProblem = 'session' | 'read-only' | 'forbidden' | 'gone' | 'reset' | 'too-large' | 'rate-limited' | 'protocol'
@@ -53,7 +53,7 @@ export interface CollabTimers {
   now: () => number
 }
 
-export interface CollabSessionOptions {
+interface CollabSessionOptions {
   onChange?: (state: CollabState) => void
   /** A terminal close; `rate-limited` reconnects by itself after `rateLimitRetryMs`. */
   onProblem?: (problem: CollabProblem) => void
@@ -65,7 +65,7 @@ export interface CollabSessionOptions {
   timers?: CollabTimers
 }
 
-/** Close codes of `apps/server/src/collab/mod.rs` (`close`). */
+/** Close codes of the server's collab socket (`Close*` in `server/internal/collab/collab.go`). */
 export const CLOSE = {
   BAD_MESSAGE: 4400,
   SESSION: 4401,
@@ -89,7 +89,7 @@ export const OFFLINE_AFTER_MS = 2000
 export const UNSYNCED_WINDOW_MS = 3000
 export const RATE_LIMIT_RETRY_MS = 5000
 /** Failed handshakes in a row before the page is checked over REST, and the minimum gap between checks. */
-export const PROBE_AFTER_FAILURES = 2
+const PROBE_AFTER_FAILURES = 2
 export const PROBE_INTERVAL_MS = 10_000
 
 export function problemOfClose(code: number): CollabProblem | null {
@@ -116,7 +116,7 @@ export function problemOfClose(code: number): CollabProblem | null {
 }
 
 /** What a screen does about a terminal problem (pages and task descriptions handle each the same way). */
-export type CollabProblemAction = 'leave' | 'unauthorized' | 'reopen' | 'read-only' | 'rate-limited' | 'notice'
+type CollabProblemAction = 'leave' | 'unauthorized' | 'reopen' | 'read-only' | 'rate-limited' | 'notice'
 
 export function collabProblemAction(problem: CollabProblem): CollabProblemAction {
   switch (problem) {

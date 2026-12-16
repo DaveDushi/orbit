@@ -55,13 +55,13 @@ export function cyclePickerGroups(cycles: Cycle[], now: Date = new Date()): { op
 const DAY_MS = 86_400_000
 
 /** `YYYY-MM-DD` of an instant in the local time zone (a date input's value). */
-export function localDateInput(iso: string): string {
+function localDateInput(iso: string): string {
   const date = new Date(iso)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
 /** Local midnight of a date input's day, as an instant. */
-export function localMidnight(day: string): string {
+function localMidnight(day: string): string {
   const [year, month, date] = day.split('-').map(Number)
   return new Date(year!, month! - 1, date!).toISOString()
 }

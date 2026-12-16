@@ -19,7 +19,7 @@ export interface TaskPointer { hoveredId: string | null; x: number; y: number; f
 
 /** The rows of a virtual list, which keeps only the rows near the view in the DOM: every row id in order, and
  *  `mount` puts a row in the DOM so that it can take the focus. Null while no such list shows. */
-export interface TaskRows { ids: string[]; mount: (id: string) => void }
+interface TaskRows { ids: string[]; mount: (id: string) => void }
 
 export interface TaskTargetState {
   selectedIds: string[]

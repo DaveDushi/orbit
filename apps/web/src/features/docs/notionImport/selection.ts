@@ -35,7 +35,7 @@ export function buildImportTree(nodes: readonly ImportNode[]): ImportTree {
   return { nodes: [...byId.values()], byId, children, parents }
 }
 
-export function childIds(tree: ImportTree, id: string | null): string[] {
+function childIds(tree: ImportTree, id: string | null): string[] {
   return tree.children.get(id) ?? []
 }
 
@@ -55,7 +55,7 @@ export function subtreeIds(tree: ImportTree, id: string): string[] {
   return out
 }
 
-export function ancestorIds(tree: ImportTree, id: string): string[] {
+function ancestorIds(tree: ImportTree, id: string): string[] {
   const out: string[] = []
   const seen = new Set<string>([id])
   let parent = tree.parents.get(id) ?? null

@@ -32,7 +32,7 @@ export class BridgeError extends Error {
   }
 }
 
-export interface HostContext {
+interface HostContext {
   theme: 'light' | 'dark'
   locale?: string
   timeZone?: string
@@ -87,7 +87,7 @@ export function clampHeight(value: unknown): number | null {
 }
 
 /** `ui/initialize`'s result: what Orbit offers and its context. */
-export function initializeResult(view: McpAppView, context: HostContext) {
+function initializeResult(view: McpAppView, context: HostContext) {
   return {
     protocolVersion: PROTOCOL_VERSION,
     hostInfo: { name: 'Orbit', version: '1' },

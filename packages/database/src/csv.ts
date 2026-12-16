@@ -6,8 +6,8 @@ import { repairConfig, showsCards } from './view'
 
 /** Spec P2 9.3 limits of an import. */
 export const MAX_CSV_BYTES = 5 * 1024 * 1024
-export const MAX_CSV_ROWS = 50_000
-export const MAX_CSV_COLUMNS = 100
+const MAX_CSV_ROWS = 50_000
+const MAX_CSV_COLUMNS = 100
 
 /** The property types an import can create for a column (title is the title column). */
 export type ImportType = 'text' | 'number' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'checkbox' | 'url' | 'email' | 'phone'
@@ -131,7 +131,7 @@ export function guardCell(text: string, isNumber: boolean): string {
  * stored), dates as ISO 8601 (`start/end` for a range), names joined with ", ", a checkbox as
  * `true` or `false`.
  */
-export function csvText(property: Property, row: Row, ctx: ViewContext): string {
+function csvText(property: Property, row: Row, ctx: ViewContext): string {
   if (property.type === 'checkbox') return row.values[property.id] ? 'true' : 'false'
   const value = cellOf(row, property)
   if (!value) return ''

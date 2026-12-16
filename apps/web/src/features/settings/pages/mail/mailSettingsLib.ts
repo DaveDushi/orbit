@@ -72,7 +72,7 @@ export function routeOptions(providers: MailProviderView[]) {
   ]
 }
 
-export const KIND_LABELS: Record<MailDnsRecordKind, string> = {
+const KIND_LABELS: Record<MailDnsRecordKind, string> = {
   verify: 'Verification',
   mx: 'Mail server',
   dkim: 'DKIM',
@@ -81,10 +81,10 @@ export const KIND_LABELS: Record<MailDnsRecordKind, string> = {
 }
 
 /** Mail reaches the workspace only with these; SPF and DMARC are for reputation. */
-export const REQUIRED: ReadonlySet<MailDnsRecordKind> = new Set(['verify', 'mx'])
+const REQUIRED: ReadonlySet<MailDnsRecordKind> = new Set(['verify', 'mx'])
 
 /** Orbit signs every sent message with the domain's DKIM key: no mail leaves without its record. */
-export const SEND_REQUIRED: ReadonlySet<MailDnsRecordKind> = new Set(['dkim'])
+const SEND_REQUIRED: ReadonlySet<MailDnsRecordKind> = new Set(['dkim'])
 
 export interface DomainHealth {
   label: string
@@ -519,7 +519,7 @@ export function routeRecordsNote(kind: SendRouteKind, domain: string): string | 
 /**
  * The Cloudflare Worker that reads the event queue and posts each batch to Orbit, signed with the event secret (else
  * the Email Worker's signing secret). The same `queue` handler as the Email Worker of a Cloudflare provider
- * (`crates/mail/src/inbound/cloudflare.rs`); the route view carries no script, so a route without that Worker gets
+ * (`server/internal/mail/inbound/cloudflare.go`); the route view carries no script, so a route without that Worker gets
  * this one.
  */
 export const CLOUDFLARE_EVENTS_WORKER = `export default {

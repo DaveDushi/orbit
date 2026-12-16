@@ -44,7 +44,7 @@ export interface PageAutosaverOptions {
   timers?: AutosaveTimers
 }
 
-export const AUTOSAVE_DELAY_MS = 800
+const AUTOSAVE_DELAY_MS = 800
 
 const realTimers: AutosaveTimers = {
   set: (callback, ms) => setTimeout(callback, ms),

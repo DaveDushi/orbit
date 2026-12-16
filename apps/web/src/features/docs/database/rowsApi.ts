@@ -11,11 +11,11 @@ import type { Property, Row } from '@orbit/database/types'
 import { parseProperty, parseRow } from '@orbit/database/values'
 
 /** Every query of a database's rows sits under the database's key: a write's or realtime's refetch of it reaches them. */
-export function rowsPrefix(workspaceId: string, databaseId: string) {
+function rowsPrefix(workspaceId: string, databaseId: string) {
   return [...queryKeys.database(workspaceId, databaseId), 'rows'] as const
 }
 
-export function rowsKey(workspaceId: string, databaseId: string, request: RowsRequest) {
+function rowsKey(workspaceId: string, databaseId: string, request: RowsRequest) {
   return [...rowsPrefix(workspaceId, databaseId), request] as const
 }
 

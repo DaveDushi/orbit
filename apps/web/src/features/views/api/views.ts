@@ -219,13 +219,3 @@ export function useReorderFavorites(workspaceId: string) {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: listKey, exact: true }),
   })
 }
-
-export function usePutViewPreference(workspaceId: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ pageKey, state }: { pageKey: PageKey; state: ViewState }) => savePreference(workspaceId, pageKey, state),
-    onSuccess: (_record, { pageKey, state }) => {
-      queryClient.setQueryData(queryKeys.viewPreference(workspaceId, pageKey), state)
-    },
-  })
-}

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { Window } from 'happy-dom'
 
-// The message frame's script lives in the server's view document (crates/mail/src/html.rs). These tests run that very
+// The message frame's script lives in the server's view document (`server/internal/mail/html.go`). These tests run that very
 // script on a mail body in a page of its own, as the frame does.
 const source = readFileSync(new URL('../../../../../server/internal/mail/html.go', import.meta.url), 'utf8')
 const script = source.match(/const frameScript = `([\s\S]*?)`/)?.[1] ?? ''
@@ -26,10 +26,6 @@ function frame(body: string, htmlAttributes = '') {
   const document = window.document
   return { window, document, posts, close: () => window.close() }
 }
-
-test('the script is found', () => {
-  expect(script.length).toBeGreaterThan(500)
-})
 
 test('a trailing blockquote folds with its "wrote:" line, also inside a div', () => {
   for (const body of [

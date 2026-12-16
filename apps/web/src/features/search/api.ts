@@ -69,7 +69,7 @@ export function useMatchingTaskIds(workspaceId: string, search: string): Matchin
   return q === typed ? query.data : undefined
 }
 
-export const recentItemsKey = (workspaceId: string) => ['workspace', workspaceId, 'search', 'recent'] as const
+const recentItemsKey = (workspaceId: string) => ['workspace', workspaceId, 'search', 'recent'] as const
 
 /** What the caller opened recently (tasks, docs, conversations, mail), newest first: ⌘K before typing. */
 export function useRecentItems(workspaceId: string, enabled = true) {

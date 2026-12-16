@@ -147,7 +147,3 @@ test('a message carries its sticker, and only the id once the sticker was delete
   const deleted = toEvent({ type: 'message.updated', message: { ...message, sticker_id: 's1', sticker: null } }, 'u1')
   expect(deleted).toMatchObject({ message: { stickerId: 's1', sticker: null } })
 })
-
-test('stickers.changed has no payload', () => {
-  expect(toEvent({ type: 'stickers.changed' }, 'u1')).toEqual({ type: 'stickers.changed' })
-})

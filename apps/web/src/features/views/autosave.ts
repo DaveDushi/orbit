@@ -37,7 +37,7 @@ export interface Autosaver<T> {
   dispose(): void
 }
 
-export const AUTOSAVE_DEFAULTS = { debounceMs: 500, baseRetryMs: 1_000, maxRetryMs: 30_000, maxAttempts: 6 } as const
+const AUTOSAVE_DEFAULTS = { debounceMs: 500, baseRetryMs: 1_000, maxRetryMs: 30_000, maxAttempts: 6 } as const
 
 export function createAutosaver<T>(save: (value: T) => Promise<unknown>, options: AutosaveOptions<T> = {}): Autosaver<T> {
   const debounceMs = options.debounceMs ?? AUTOSAVE_DEFAULTS.debounceMs

@@ -75,7 +75,7 @@ function PdfPage({ pdf, number, width }: { pdf: PDFDocumentProxy; number: number
 
 /** The real pages of a PDF, drawn in the browser from the file's bytes. */
 /** `maxBytes`: a larger file is not read to its end, and `onError` runs. */
-export function PdfPages({ url, onError, maxBytes }: { url: string; onError: () => void; maxBytes?: number }) {
+function PdfPages({ url, onError, maxBytes }: { url: string; onError: () => void; maxBytes?: number }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [width, setWidth] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)

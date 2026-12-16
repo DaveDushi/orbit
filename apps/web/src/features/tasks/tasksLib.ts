@@ -45,7 +45,7 @@ export interface CommentThread {
 }
 
 /** Top-level comments (oldest first) with their replies. */
-export function commentThreads(task: Task): CommentThread[] {
+function commentThreads(task: Task): CommentThread[] {
   const byTime = (a: TaskComment, b: TaskComment) => a.createdAt.localeCompare(b.createdAt)
   return task.comments
     .filter((c) => !c.parentId)

@@ -88,7 +88,7 @@ export function LabelMenu({
   )
 }
 
-export interface ThreadActions {
+interface ThreadActions {
   star: () => void
   markUnread: () => void
   archive: () => void

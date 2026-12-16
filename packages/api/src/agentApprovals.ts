@@ -33,7 +33,7 @@ export interface ApprovalSettings {
 }
 
 /** An agent and the person's "Never ask" for it: every action of that agent for that person runs unasked. */
-export interface NeverAskAgent {
+interface NeverAskAgent {
   /** `default` or the custom agent's bot user id. */
   id: string
   name: string
@@ -96,12 +96,6 @@ export function alwaysRecipientsButton(chosen: readonly string[], offered: numbe
   return chosen.length === offered && offered === 2 ? 'Always allow both' : `Always allow these ${chosen.length}`
 }
 
-/** "Always allow" on a question: the server makes the rule it stored with that question. */
-export async function alwaysAllow(client: Client, workspaceId: string, approvalId: string): Promise<ApprovalSettings> {
-  const { data } = await client.post({ url: `${path(workspaceId)}/rules`, body: { approval_id: approvalId }, headers: json, throwOnError: true })
-  return data as ApprovalSettings
-}
-
 export async function removeApprovalRule(client: Client, workspaceId: string, ruleId: string): Promise<ApprovalSettings> {
   const { data } = await client.delete({ url: `${path(workspaceId)}/rules/${ruleId}`, throwOnError: true })
   return data as ApprovalSettings
@@ -121,9 +115,6 @@ export const MODE_HELP: Record<ApprovalMode, string> = {
 
 /** How long a question waits for its answer (`APPROVAL_LIFETIME_MS` on the server). */
 export const APPROVAL_LIFETIME_MS = 30 * 60 * 1_000
-
-/** The replies that answer a question: the server reads only the driver's "yes" in the thread. */
-export const APPROVAL_REPLIES = { allow: 'yes', deny: 'no' } as const
 
 /** A question of the agent, from its message: `approve:<id>`, with `:always` when it offers Always allow. */
 export interface ApprovalQuestion {
@@ -202,7 +193,7 @@ const ANSWER_LABELS: Record<ApprovalAnswer['answer'], string> = { allowed: 'Allo
  * An answered question's body as the card shows it: the server puts the answer first (`answeredBody` in
  * `agent/approval_answers.go`, so apps without this card show it too); the card shows it under the question instead.
  */
-export function answeredText(body: string): string {
+function answeredText(body: string): string {
   return body.replace(/^(?:✅|🚫) \*\*(?:Allowed once|Always allowed|Denied)\*\* by [^\n]*\n+/, '')
 }
 
@@ -210,7 +201,7 @@ export function answeredText(body: string): string {
  * What a question's card shows now: the answer (on every device, for everyone), the buttons (its driver, while it is
  * open), that it closed without an answer here, or nothing (someone else, while it is open).
  */
-export type ApprovalCardState =
+type ApprovalCardState =
   | { kind: 'answered'; answer: ApprovalAnswer['answer']; text: string; at: number }
   | { kind: 'open' }
   | { kind: 'closed'; text: string }

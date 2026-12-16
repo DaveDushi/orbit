@@ -1,6 +1,5 @@
 import type {
   DatabaseCalculation,
-  DatabaseCalendarMode,
   DatabaseCardPreview,
   DatabaseCardSize,
   DatabaseTimelineZoom,
@@ -74,7 +73,7 @@ export type DateConfig = {
 }
 
 /** The type with its config, as the server's `PropertyKind`. */
-export type PropertyKind =
+type PropertyKind =
   | { type: 'number'; config: NumberConfig }
   | { type: 'select' | 'multi_select'; config: { options: SelectOption[] } }
   | { type: 'status'; config: { options: StatusOption[] } }
@@ -182,8 +181,6 @@ export type ViewConfig = {
   /** Timeline: the table pane's properties after the title. */
   table_columns?: string[]
 }
-
-export type CalendarMode = DatabaseCalendarMode
 
 /** What a gallery card shows above its title: nothing, the row's cover, its body, or a files property's first image. */
 export type CardPreview = DatabaseCardPreview

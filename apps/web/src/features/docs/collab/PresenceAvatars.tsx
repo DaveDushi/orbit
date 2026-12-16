@@ -5,7 +5,7 @@ import { inkOn } from './cursor'
 import { initials, type Collaborator } from './presence'
 
 /** Avatars shown before the rest collapses into "+n". */
-export const PRESENCE_MAX = 4
+const PRESENCE_MAX = 4
 
 function PresenceAvatar({ person }: { person: Collaborator }) {
   return (

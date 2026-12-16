@@ -1,7 +1,7 @@
 import { findTaskIds } from '@orbit/api/taskIds'
 import { taskPath } from '@/lib/taskLinks'
 
-export { findTaskIds, findTypedTaskIds, type TaskIdMatch } from '@orbit/api/taskIds'
+export { findTaskIds, findTypedTaskIds } from '@orbit/api/taskIds'
 
 /** The URL of the task an identifier names: an identifier shows as that URL does, as a chip and a card. */
 export function taskIdUrl(identifier: string, origin: string): string {

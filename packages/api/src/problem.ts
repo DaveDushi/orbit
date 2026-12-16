@@ -1,6 +1,6 @@
 import type { Problem } from './generated/types.gen'
 
-export type ProblemDocument = Problem
+type ProblemDocument = Problem
 
 export interface FieldError {
   path: string[]

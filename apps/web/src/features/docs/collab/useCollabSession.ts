@@ -3,7 +3,7 @@ import { CollabSession, type CollabConnection, type CollabProblem, type CollabSt
 import type { CollabTarget } from '@orbit/editor/collab/target'
 import { CollabConnectContext } from './connection'
 
-export interface CollabUser {
+interface CollabUser {
   /** The signed-in user (undefined while loading). */
   id?: string
   name: string

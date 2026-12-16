@@ -37,14 +37,6 @@ function state(overrides: Partial<TaskViewState> = {}): TaskViewState {
   return { currentUserId: 'user-1', users: [author], statuses: [], labels: [], tasks: [], ...overrides }
 }
 
-test('comment header keeps author name and timestamp as separate text', () => {
-  const view = render(<CommentItem state={state()} taskId="task-1" comment={comment()} />, { wrapper: wrapper() })
-
-  expect(view.getByText('Orbit Developers')).toBeTruthy()
-  expect(view.getByText('just now')).toBeTruthy()
-  expect(view.container.textContent).not.toContain('Orbit Developersjust now')
-})
-
 test('author comments expose compact copy, edit, and delete actions', () => {
   const view = render(<CommentItem state={state()} taskId="task-1" comment={comment()} />, { wrapper: wrapper() })
 

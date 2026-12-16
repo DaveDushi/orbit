@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 const STORAGE_KEY = 'orbit:page_list_width'
 export const PAGE_LIST_WIDTH = { min: 220, max: 480, default: 260 }
 
-export function clampPageListWidth(width: number): number {
+function clampPageListWidth(width: number): number {
   return Math.round(Math.min(PAGE_LIST_WIDTH.max, Math.max(PAGE_LIST_WIDTH.min, width)))
 }
 

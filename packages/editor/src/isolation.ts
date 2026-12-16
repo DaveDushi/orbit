@@ -43,7 +43,7 @@ interface NodeViewEvents {
 }
 
 /** Whether ProseMirror must ignore `event` in a node view whose DOM is `dom`. */
-export function isIsolatedEvent(dom: HTMLElement, event: Event, editorDragging: boolean): boolean {
+function isIsolatedEvent(dom: HTMLElement, event: Event, editorDragging: boolean): boolean {
   const target = event.target
   const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
   const root = element?.closest(`[${ISOLATED_ATTR}]`)

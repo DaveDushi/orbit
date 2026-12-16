@@ -132,7 +132,7 @@ interface DocEditorProps {
 }
 
 /** A row page in the side peek (spec 7.5): the peek's controls replace the page path, the favorite star and the page menu. */
-export interface DocEditorPeek {
+interface DocEditorPeek {
   /** Controls at the start of the header (close, full page, previous and next row). */
   start: ReactNode
   /** Controls at the end of the header (copy link, the row menu). */

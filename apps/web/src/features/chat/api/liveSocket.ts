@@ -11,7 +11,7 @@ export interface SocketLike {
 }
 
 /** A member in the `hello` frame: somebody who does not show as offline. */
-export interface HelloPresence {
+interface HelloPresence {
   user_id: string
   status: 'online' | 'idle' | 'dnd'
   emoji: string | null

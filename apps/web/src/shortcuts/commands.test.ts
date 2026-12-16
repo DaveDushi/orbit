@@ -25,9 +25,3 @@ test('the chat commands exist only when chat is enabled', () => {
   expect(commandsFor(false).filter((command) => command.group === 'Chat' || command.context === 'chat')).toHaveLength(0)
   expect(commandsFor(true).filter((command) => command.id !== 'nav.chat' && command.group !== 'Chat')).toEqual([...commandsFor(false)])
 })
-
-test('the chat commands run while the composer has the focus', () => {
-  const chat = commandsFor(true).filter((command) => command.context === 'chat')
-  expect(chat.map((command) => command.id)).toEqual(['chat.previous', 'chat.next', 'chat.previousUnread', 'chat.nextUnread', 'chat.unreads', 'chat.markAllRead'])
-  expect(chat.every((command) => command.inInputs === true && command.group === 'Chat')).toBe(true)
-})

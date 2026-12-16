@@ -5,7 +5,7 @@ import { blockChatUser, deleteReportedChatMessage, listChatBlocks, listChatRepor
 import type { BlockedUserRecord, ChatReportReason } from '@orbit/api/generated/types.gen'
 
 /** The people the user blocked belong to the account, not to a workspace: outside the `['workspace', id]` prefix. */
-export const chatBlocksKey = ['chat-blocks'] as const
+const chatBlocksKey = ['chat-blocks'] as const
 
 const chatReportsKey = (workspaceId: string) => [...queryKeys.workspace(workspaceId), 'chat-reports'] as const
 

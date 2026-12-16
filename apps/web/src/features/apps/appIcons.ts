@@ -6,7 +6,7 @@ import {
 
 /**
  * The icons an app can have, in picker order. The server accepts these names only: keep them and their order equal to
- * `ICONS` in `apps/server/src/apps/mod.rs` (a server test checks it). Never rename one: saved apps keep their name.
+ * `icons` in `server/internal/apps/apps.go` (a server test checks it). Never rename one: saved apps keep their name.
  */
 export const APP_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   shop: Shop,

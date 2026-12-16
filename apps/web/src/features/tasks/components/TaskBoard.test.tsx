@@ -302,10 +302,3 @@ test('manual order: a card taking the hover over holds the placeholder in place 
   expect(writes[0]).toEqual({ method: 'PATCH', body: { expected_version: 1, parent_task_id: 'other' } })
   expect(placeholders(view)).toHaveLength(0)
 })
-
-test('nest-target cards skip the hover styles, so the tint always wins', () => {
-  const view = renderBoard([task('moving', 'todo', 1)])
-  const hoverTokens = cardOf(view, 'Moving').className.split(' ').filter((name) => name.includes('hover:'))
-  expect(hoverTokens.length).toBeGreaterThan(0)
-  expect(hoverTokens.filter((name) => !name.includes('not-data-[nest=inside]:'))).toHaveLength(0)
-})

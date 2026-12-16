@@ -5,7 +5,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { validCoverUrl } from '@/features/docs/coverLib'
 
 /** Raster types the server serves inline (anything else would download instead of rendering). */
-export const COVER_IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp,image/avif'
+const COVER_IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp,image/avif'
 
 /**
  * Cover image source: upload an image to the page, or paste an http(s) image URL.

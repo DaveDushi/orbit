@@ -6,7 +6,7 @@ import type { FilterIssue } from './filterTree'
 import type { FilterGroup } from './viewState'
 
 /** The `path` extension member of a 422 problem (Consolidated contract note 2). */
-export function problemPath(error: unknown): string | null {
+function problemPath(error: unknown): string | null {
   if (!(error instanceof ApiProblem) || error.status !== 422) return null
   const path = (error.problem as ApiProblem['problem'] & { path?: unknown }).path
   return typeof path === 'string' ? path : null

@@ -13,7 +13,7 @@ export interface OwnStatus {
 }
 
 /** The chosen status without a custom status that has ended: what to show, and what a new request may send. */
-export function currentStatus(status: UserStatus | undefined, now = Date.now()): OwnStatus {
+function currentStatus(status: UserStatus | undefined, now = Date.now()): OwnStatus {
   const expiresAt = status?.expires_at ?? null
   const custom = customStatusOf({ emoji: status?.emoji, text: status?.text, expiresAt }, now)
   const set = custom.emoji !== null || custom.text !== null

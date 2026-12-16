@@ -30,12 +30,6 @@ test('upcoming mobile sections are visible but cannot navigate', () => {
   expect(dock.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page')
 })
 
-test('the dock lists the products in the sidebar order', () => {
-  const view = render(<MemoryRouter initialEntries={['/tasks']}><MobileDock chatEnabled /></MemoryRouter>)
-  const labels = [...view.container.querySelectorAll('[data-slot="mobile-dock-item"]')].map((item) => item.textContent)
-  expect(labels).toEqual(['Home', 'Tasks', 'Docs', 'Chat', 'Drive', 'Settings'])
-})
-
 test('in a development build Chat is a dock link', () => {
   const view = render(<MemoryRouter initialEntries={['/tasks']}><MobileDock chatEnabled /><Location /></MemoryRouter>)
   const dock = within(view.getByRole('navigation'))

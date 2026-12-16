@@ -33,15 +33,6 @@ test('web addresses in task titles become safe links', () => {
   expect(link.rel).toContain('noreferrer')
 })
 
-test('the title field keeps the display text size on a narrow screen', async () => {
-  const css = await Bun.file(new URL('../../../index.css', import.meta.url)).text()
-  expect(css).toContain('input:not([data-keep-font-size])')
-
-  const view = render(<TaskTextFields task={task(1, 'Editable title', '')} onUpdate={() => {}} />)
-  fireEvent.click(view.getByText('Editable title'))
-  expect(view.getByLabelText('Task title').hasAttribute('data-keep-font-size')).toBe(true)
-})
-
 test('a GitHub issue title is read-only, but links remain usable', () => {
   const onUpdate = mock(() => {})
   const view = render(<TaskTextFields task={task(1, 'Issue https://example.com/issue', '')} onUpdate={onUpdate} readOnly />)

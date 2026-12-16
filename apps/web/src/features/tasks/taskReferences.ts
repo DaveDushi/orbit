@@ -25,7 +25,7 @@ export interface TaskReference {
 }
 
 /** Hits for one search: enough to pick from, few enough to scan. */
-export const TASK_REFERENCE_LIMIT = 8
+const TASK_REFERENCE_LIMIT = 8
 /** Hits a typed search ranks before it keeps the best `TASK_REFERENCE_LIMIT` (the server's page maximum). */
 const SEARCH_PAGE = 100
 /** Projects and statuses change rarely: a search reuses what the app already loaded. */

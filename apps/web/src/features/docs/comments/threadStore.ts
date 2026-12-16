@@ -16,7 +16,7 @@ export interface OrbitThreadMetadata {
   quote: string
 }
 
-export function toCommentData(comment: PageComment): CommentData {
+function toCommentData(comment: PageComment): CommentData {
   const base = {
     type: 'comment' as const,
     id: comment.id,

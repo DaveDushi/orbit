@@ -63,12 +63,9 @@ import {
   deleteWorkspaceMailSendRoute,
   putMailSettings,
   putMailSignature,
-  resumeMailSending,
   rotateMailDomainDkim,
   setMailDomainSendRoute,
   setMailSendDefault,
-  setMailSendPolicy,
-  setMailSendTiers,
   testInstanceMailSendRoute,
   testWorkspaceMailSendRoute,
   updateInstanceMailSendRoute,
@@ -99,9 +96,7 @@ import type {
   CreateMailSendRouteBody,
   CreateMailSnippetBody,
   CreateProviderSendRouteBody,
-  SetMailSendPolicyBody,
   PutMailSettingsBody,
-  TierLimits,
   UpdateMailSendRouteBody,
   UpdateMailSnippetBody,
 } from '@orbit/api/generated/types.gen'
@@ -746,7 +741,7 @@ export function useSetDraftFileLink(draftId: string) {
 }
 
 /** The wait before a change is saved: typing makes one save, not one per key. */
-export const DRAFT_SAVE_DELAY_MS = 2000
+const DRAFT_SAVE_DELAY_MS = 2000
 
 const INITIAL_SAVE_STATE: DraftSaverState = { saving: false, problem: null, restore: null }
 
@@ -1161,39 +1156,5 @@ export function useDeleteSnippet() {
       await deleteMailSnippet({ client: apiClient, path: { workspace_id: workspaceId, snippet_id: snippetId }, throwOnError: true })
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.snippets(workspaceId) }),
-  })
-}
-
-// Send policies (root user)
-
-const invalidatePolicies = (queryClient: QueryClient) => queryClient.invalidateQueries({ queryKey: queryKeys.adminMailSendPolicies })
-
-/** The limits of the New and Standard tiers; workspaces on those tiers use them at once. */
-export function useSetSendTiers() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (body: TierLimits) => required((await setMailSendTiers({ client: apiClient, body, throwOnError: true })).data),
-    onSuccess: (tiers) => queryClient.setQueryData(queryKeys.adminMailSendTiers, tiers),
-    onSettled: () => invalidatePolicies(queryClient),
-  })
-}
-
-/** A workspace's tier, and for `custom` its limits. */
-export function useSetSendPolicy() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ workspaceId, body }: { workspaceId: string; body: SetMailSendPolicyBody }) =>
-      required((await setMailSendPolicy({ client: apiClient, path: { workspace_id: workspaceId }, body, throwOnError: true })).data),
-    onSettled: () => invalidatePolicies(queryClient),
-  })
-}
-
-/** **Resume**: a paused workspace sends again; its held messages go at the next sweep. */
-export function useResumeSending() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (workspaceId: string) =>
-      required((await resumeMailSending({ client: apiClient, path: { workspace_id: workspaceId }, throwOnError: true })).data),
-    onSettled: () => invalidatePolicies(queryClient),
   })
 }

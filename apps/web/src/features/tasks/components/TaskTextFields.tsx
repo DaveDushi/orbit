@@ -8,7 +8,7 @@ import { LinkifiedText } from './LinkifiedText'
  * The title shares one look whether read-only, previewed or edited, so switching to the field never shifts the
  * text. `md:` repeats the sizes because Textarea sets its own `md:text-sm`.
  */
-export const taskTextVariants = cva('w-full border-0 bg-transparent p-0 text-foreground outline-none placeholder:text-muted-foreground', {
+const taskTextVariants = cva('w-full border-0 bg-transparent p-0 text-foreground outline-none placeholder:text-muted-foreground', {
   variants: {
     field: {
       title: 'text-2xl leading-8 font-semibold max-[899px]:text-xl max-[899px]:leading-[1.625rem] md:text-2xl md:max-[899px]:text-xl',
@@ -82,7 +82,7 @@ function TaskTitleDraft({ task, onUpdate, onTitleTab, readOnly = false }: Parame
   )
 }
 
-export function EditablePreview({ className, children, muted, ariaLabel, onEdit }: {
+function EditablePreview({ className, children, muted, ariaLabel, onEdit }: {
   className: string
   children: ReactNode
   muted?: boolean

@@ -25,11 +25,10 @@ import {
   type TimelinePlanning,
 } from './timelineLib'
 
-export const LEFT_PANE = 280
-export const ROW_HEIGHT = 32
-export const HEADER_HEIGHT = 52
+const ROW_HEIGHT = 32
+const HEADER_HEIGHT = 52
 /** With the planning lane (cycles and milestones) between the months and the days. */
-export const PLANNING_HEADER_HEIGHT = 72
+const PLANNING_HEADER_HEIGHT = 72
 const REVEAL_MARGIN = 48
 
 export interface TimelineHandle {

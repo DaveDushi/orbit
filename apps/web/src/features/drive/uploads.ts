@@ -28,7 +28,7 @@ const PART_TRIES = 3
 /** Part URLs asked for at once (the server signs at most 100). */
 const URL_BATCH = 50
 
-export type UploadStatus = 'queued' | 'uploading' | 'done' | 'failed' | 'cancelled'
+type UploadStatus = 'queued' | 'uploading' | 'done' | 'failed' | 'cancelled'
 
 export interface UploadItem {
   key: string
@@ -318,7 +318,7 @@ function put(url: string, body: Blob, onProgress: (loaded: number) => void, sign
   })
 }
 
-export async function cancelUpload(workspaceId: string, uploadId: string) {
+async function cancelUpload(workspaceId: string, uploadId: string) {
   try {
     await cancelDriveUpload({ client: apiClient, path: { workspace_id: workspaceId, upload_id: uploadId }, throwOnError: true })
   } catch {

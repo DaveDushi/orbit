@@ -28,7 +28,6 @@ import {
   listTaskTrash,
   purgeTask,
   listTasks,
-  reorderTasks,
   restoreTask,
   unfollowTask,
   unlinkDoc,
@@ -43,7 +42,6 @@ import type {
   LinkedDoc,
   ListTasksData,
   PageTaskRecord,
-  ReorderItem,
   TaskRecord,
   TaskFollowers,
   TaskRelationRecord,
@@ -496,26 +494,6 @@ export function useBulkTasks(workspaceId: string) {
       if (mutation.variables && !(mutation.error instanceof BulkTaskLimitError)) mutation.mutate(mutation.variables)
     },
   }
-}
-
-export function useReorderTasks(workspaceId: string) {
-  const queryClient = useQueryClient()
-  return useMutation<PageTaskRecord, Error, ReorderItem[], WorkspaceTaskSnapshot>({
-    mutationFn: async (items) => {
-      const { data } = await reorderTasks({ client: apiClient, path: { workspace_id: workspaceId }, body: { items }, throwOnError: true })
-      return required(data, 'Reorder response was empty.')
-    },
-    onMutate: async (items) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.tasks.all(workspaceId) })
-      return snapshotBulk(queryClient, workspaceId, items.map((item) => ({ ...item })))
-    },
-    onError: (error, _input, snapshot) => {
-      if (snapshot) restoreWorkspaceTasks(queryClient, snapshot)
-      return promptForConflict(error, () => void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all(workspaceId) }))
-    },
-    onSuccess: (page) => page.items.forEach((record) => reconcileWorkspaceTask(queryClient, workspaceId, record)),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all(workspaceId) }),
-  })
 }
 
 export type VersionedTask = { id: string; version: number }

@@ -1,12 +1,12 @@
 /**
  * MCP Apps in chat (`/api/v1/workspaces/{id}/mcp-apps/{view}`): an integration's tool that the team agent called
  * showed an app (`mcp_app` block). Not in the OpenAPI contract, like the other agent routes; see
- * `.ai/agent-design.md`, "MCP Apps", and `apps/server/src/agent/mcp_apps.rs`.
+ * `.ai/agent-design.md`, "MCP Apps", and `server/internal/agent/mcp_apps.go`.
  */
 import type { Client } from './generated/client/index'
 
 /** The CSP domains Orbit kept from the app's resource (`_meta.ui.csp`). */
-export interface McpAppCsp {
+interface McpAppCsp {
   connectDomains?: string[]
   resourceDomains?: string[]
   frameDomains?: string[]
@@ -30,7 +30,7 @@ export interface McpAppView {
 }
 
 /** The answer to an app's `tools/call`. */
-export type McpAppCall =
+type McpAppCall =
   | { status: 'ok'; result: Record<string, unknown> }
   /** A write: the caller allows it once in Orbit's dialog, then calls again with `approval_id`. */
   | { status: 'approval_required'; approval_id: string; action: string; expires_at: number }

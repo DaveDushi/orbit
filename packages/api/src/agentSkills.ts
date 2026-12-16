@@ -6,7 +6,7 @@
 import type { Client } from './generated/client/index'
 import { formDataBodySerializer } from './generated/client/index'
 
-export type AgentSkillSource = 'manual' | 'zip' | 'github' | 'skills_sh'
+type AgentSkillSource = 'manual' | 'zip' | 'github' | 'skills_sh'
 
 export interface AgentSkill {
   id: string

@@ -6,7 +6,7 @@ import type { Attachment } from '@/lib/attachmentLib'
 import type { ThreadFilter } from './api/keys'
 
 /** The folders that are not thread lists: they read the drafts or the outbound queue. */
-export type SendFolder = 'drafts' | 'sent' | 'scheduled' | 'outbox'
+type SendFolder = 'drafts' | 'sent' | 'scheduled' | 'outbox'
 /** Every folder of the rail. */
 export type ListFolder = MailFolder | SendFolder
 
@@ -26,7 +26,7 @@ export const railFolders = (showOutbox: boolean) => FOLDERS.slice(1).filter(({ f
 
 const FOLDER_NAMES = new Set<string>(FOLDERS.map(({ folder }) => folder))
 const SEND_FOLDERS = new Set<string>(['drafts', 'sent', 'scheduled', 'outbox'])
-export const isSendFolder = (folder: ListFolder): folder is SendFolder => SEND_FOLDERS.has(folder)
+const isSendFolder = (folder: ListFolder): folder is SendFolder => SEND_FOLDERS.has(folder)
 const isFolder = (value: string | undefined): value is ListFolder => value !== undefined && FOLDER_NAMES.has(value)
 
 export const folderLabel = (folder: ListFolder) => FOLDERS.find((entry) => entry.folder === folder)?.label ?? folder
@@ -105,7 +105,7 @@ export function threadFilterOf(view: MailView): ThreadFilter | null {
 
 /** The height limits of a message frame, in pixels. */
 export const FRAME_MIN_HEIGHT = 80
-export const FRAME_MAX_HEIGHT = 20_000
+const FRAME_MAX_HEIGHT = 20_000
 
 /**
  * The height a message frame asks for, or `null` when the event is not from that frame or carries no finite number

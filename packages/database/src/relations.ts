@@ -13,7 +13,7 @@ export type RelationConfig = {
 /** Links a write may give one relation cell (spec P3 11.3); `limit: "one"` allows one. */
 export const MAX_RELATION_LINKS = 100
 
-export const ROLLUP_FUNCTIONS = [
+const ROLLUP_FUNCTIONS = [
   'show_original',
   'show_unique',
   'count_all',
@@ -70,7 +70,7 @@ export const ROLLUP_FUNCTION_LABELS: Record<RollupFunction, string> = {
 }
 
 /** What a rollup's value is: a number (a percent is a fraction 0..1), a date value, or a list of display texts. */
-export type RollupResult = 'number' | 'percent' | 'date' | 'list'
+type RollupResult = 'number' | 'percent' | 'date' | 'list'
 
 export function rollupResult(fn: RollupFunction): RollupResult {
   switch (fn) {

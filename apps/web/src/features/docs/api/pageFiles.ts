@@ -24,9 +24,9 @@ export const fileUrl = ({ workspaceId, pageId, fileId }: FileTarget) => `/api/v1
 
 const fileKey = ({ workspaceId, pageId, fileId }: FileTarget) => ['workspace', workspaceId, 'pageFile', pageId, fileId] as const
 
-export const FILE_READ_ROWS = 200
+const FILE_READ_ROWS = 200
 
-export async function fetchFileContent(client: ApiClient, target: FileTarget, query: { sheet?: string; offset?: number; limit?: number } = {}): Promise<PageFileContent> {
+async function fetchFileContent(client: ApiClient, target: FileTarget, query: { sheet?: string; offset?: number; limit?: number } = {}): Promise<PageFileContent> {
   const { data } = await getPageFileContent({
     client,
     path: { workspace_id: target.workspaceId, page_id: target.pageId, file_id: target.fileId },

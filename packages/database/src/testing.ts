@@ -2,7 +2,7 @@ import type { Database, DatabaseDetail, DatabaseProperty, DatabaseRow, Property,
 import { parseDatabase, parseRow } from './values'
 
 /** A database and its rows, parsed: the shape the shared tests read. */
-export type DatabaseFixture = Database & { rows: Row[] }
+type DatabaseFixture = Database & { rows: Row[] }
 
 /** Parses a database detail with its rows, as tests write them (the API sends rows apart from the detail). */
 export function parseFixture(detail: DatabaseDetail & { rows: DatabaseRow[] }): DatabaseFixture {

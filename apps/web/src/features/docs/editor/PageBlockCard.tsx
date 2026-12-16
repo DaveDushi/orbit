@@ -4,7 +4,7 @@ import { Emoji } from '@/components/common/Emoji'
 import { pageBlockState, usePageEditorContext } from './pageEditorContext'
 
 /** Card body of the custom `page` block: links to another page, greyed out when the target is trashed or missing. */
-export function PageBlockCard({ pageId }: { pageId: string }) {
+function PageBlockCard({ pageId }: { pageId: string }) {
   const { resolvePage, onOpenPage } = usePageEditorContext()
   const state = pageBlockState(pageId, resolvePage)
   const disabled = state.kind !== 'ok'
@@ -55,7 +55,7 @@ export function PageBlockCard({ pageId }: { pageId: string }) {
 }
 
 /** Clipboard / external HTML for a `page` block: the target title as plain text. */
-export function PageBlockExternalHTML({ pageId }: { pageId: string }) {
+function PageBlockExternalHTML({ pageId }: { pageId: string }) {
   const { resolvePage } = usePageEditorContext()
   const state = pageBlockState(pageId, resolvePage)
   return <p data-page-id={pageId}>{state.kind === 'missing' ? 'Missing page' : state.title}</p>

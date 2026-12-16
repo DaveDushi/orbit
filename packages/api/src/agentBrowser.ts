@@ -8,7 +8,7 @@
 import type { Client } from './generated/client/index'
 
 /** Where the agent's pointer was: 0..1 of the picture's width and height. */
-export interface BrowserPoint {
+interface BrowserPoint {
   x: number
   y: number
 }
@@ -98,7 +98,7 @@ export async function deleteBrowserSite(client: Client, host: string): Promise<v
 }
 
 /** A routine's browser access (desktop 0.1.21): read-only steps on these sites go without a question. */
-export interface RoutineBrowserGrant {
+interface RoutineBrowserGrant {
   sites: string[]
   created_at?: number
 }

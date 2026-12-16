@@ -2,8 +2,8 @@ import type { CellValue, FileRef, Property, UniqueIdConfig } from './types'
 
 /** Spec P3 item 10 limits, as the server's. */
 export const MAX_FILES = 20
-export const MAX_EMAIL_CHARS = 320
-export const MAX_PHONE_CHARS = 50
+const MAX_EMAIL_CHARS = 320
+const MAX_PHONE_CHARS = 50
 const MAX_FILE_NAME_CHARS = 255
 const MAX_PREFIX_CHARS = 10
 

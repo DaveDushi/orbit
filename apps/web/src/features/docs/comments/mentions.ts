@@ -10,7 +10,7 @@ import { MentionChip } from './MentionChip'
 export type { MentionCandidate } from './mentionable'
 export { MentionCandidatesContext, MentionNamesContext } from './mentionContext'
 
-export const mentionSpec = createReactInlineContentSpec(
+const mentionSpec = createReactInlineContentSpec(
   {
     type: 'mention',
     propSchema: {
