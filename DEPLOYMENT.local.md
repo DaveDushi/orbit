@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: da24ba1, Merge branch 'huddles-cloudflare': a shared screen comes in sharp (VP9, keep resolution, 3 Mbit/s, wide and full-screen view) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T162919Z-3151032`, log `/root/ops/deploy/runs/20261216T162919Z-da24ba1/deploy.log`. `main` 19574b6 → da24ba1 (8 files; areas: docs ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 1 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:da24ba1` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 42 ms (expected 0), schema now 20261216152539|197
+Switch: snapshot `01a27fb3-63af-7b00-aea7-8e4b28bf3ceb` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-da24ba1.sqlite`; schema 20261216152539|197 → 20261216152539|197; sidecar code unchanged; down **20s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216152539|197, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 69s; 3 image+smoke+sidecar dir 229s; 2+3 wall time (parallel) 229s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 23s; 7 smoke 6s; total 262s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 19574b6
+# = stop orbit-agent orbit; install the 19574b6 binary and its proxy copy; start; vm-health.conf.before-da24ba1 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-19574b6 /usr/local/bin/orbit
+# Only for a data problem (work after 16:33 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-da24ba1.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: 19574b6, Merge branch 'desktop-crash-huddle-window': desktop 0.1.26 crash traces and huddle mini window; web huddle pop-out (Document PiP) and its own error boundary (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T160819Z-3141679`, log `/root/ops/deploy/runs/20261216T160819Z-19574b6/deploy.log`. `main` 37a65e2 → 19574b6 (24 files; areas: desktop docs ops web).
