@@ -105,13 +105,28 @@ const browser: Browser = await chromium.launch({
     '--use-fake-device-for-media-stream',
     '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required',
+    // a screen share without a picker: the first screen (a headless screen is the page's window size)
+    '--auto-select-desktop-capture-source=Entire screen',
     // E2E_RELAY: no UDP at all, as on a network that blocks it. The media must go through TURN over TCP.
     ...(relayOnly ? ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp'] : []),
   ],
 })
 
 async function signIn(person: (typeof people)[number], path = `/chat/${channelId}`, waitFor = '[data-slot="huddle-button"]'): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ viewport: { width: 1300, height: 850 }, permissions: ['microphone', 'camera'] })
+  // Ada shares her screen: hers is a large one (2560×1440), as a real monitor
+  const context = await browser.newContext({ viewport: person === people[0] ? { width: 2560, height: 1440 } : { width: 1300, height: 850 }, permissions: ['microphone', 'camera'] })
+  // the page's peer connections, for the statistics of a received track
+  await context.addInitScript(() => {
+    const Native = window.RTCPeerConnection
+    const made: RTCPeerConnection[] = []
+    ;(window as unknown as { __pcs: RTCPeerConnection[] }).__pcs = made
+    window.RTCPeerConnection = class extends Native {
+      constructor(config?: RTCConfiguration) {
+        super(config)
+        made.push(this)
+      }
+    }
+  })
   const page = await context.newPage()
   page.on('console', (message) => {
     if (message.type() === 'error') console.log(`    [${person.name}] console: ${message.text().slice(0, 200)}`)
@@ -242,6 +257,56 @@ try {
   await bar(ada.page).getByRole('button', { name: 'Turn the camera off' }).click()
   await video.waitFor({ state: 'detached', timeout: 20_000 })
   check(true, "the camera is off again and Ben's tile shows the avatar")
+
+  step('Ada shares her screen; Ben gets it sharp')
+  await bar(ada.page).getByRole('button', { name: 'Share your screen' }).click()
+  const screen = bar(ben.page).locator('figure video[data-slot="huddle-video"]').first()
+  await screen.waitFor({ timeout: 30_000 })
+  /** The largest received video: its size, codec and bytes so far; and what the sender says about its largest one. */
+  const videoStats = (page: Page, direction: 'inbound-rtp' | 'outbound-rtp') =>
+    page.evaluate(async (type) => {
+      let best: Record<string, unknown> | null = null
+      for (const pc of (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs) {
+        if (pc.connectionState !== 'connected') continue
+        const reports = await pc.getStats()
+        reports.forEach((report) => {
+          if (report.type !== type || report.kind !== 'video' || !report.frameWidth) return
+          if (best && (best.frameWidth as number) >= report.frameWidth) return
+          const codec = report.codecId ? reports.get(report.codecId) : null
+          best = { frameWidth: report.frameWidth, frameHeight: report.frameHeight, bytes: report.bytesReceived ?? report.bytesSent, fps: report.framesPerSecond ?? 0, codec: codec?.mimeType ?? '', limited: report.qualityLimitationReason ?? '', frames: report.framesDecoded ?? report.framesEncoded ?? 0 }
+        })
+      }
+      return best as { frameWidth: number; frameHeight: number; bytes: number; fps: number; codec: string; limited: string; frames: number } | null
+    }, direction)
+  // the fake screen changes little: scroll text on Ada's page so there is something to send, and measure 10 seconds
+  await ada.page.evaluate(() => {
+    const box = document.createElement('div')
+    box.id = 'e2e-scroll'
+    box.style.cssText = 'position:fixed;inset:0;z-index:5;background:#fff;color:#000;font:14px/1.3 monospace;overflow:hidden;pointer-events:none;opacity:0.97'
+    document.body.append(box)
+    let n = 0
+    ;(window as unknown as { __scroll: unknown }).__scroll = setInterval(() => {
+      n += 1
+      box.textContent = Array.from({ length: 60 }, (_, row) => `${n + row} The quick brown fox jumps over the lazy dog 0123456789 `.repeat(3)).join('\n')
+    }, 200)
+  })
+  await ben.page.waitForTimeout(6000)
+  const first = await videoStats(ben.page, 'inbound-rtp')
+  await ben.page.waitForTimeout(10_000)
+  const second = await videoStats(ben.page, 'inbound-rtp')
+  const sent = await videoStats(ada.page, 'outbound-rtp')
+  const source = await ada.page.evaluate(() => ({ width: window.screen.width * devicePixelRatio, height: window.screen.height * devicePixelRatio }))
+  const kbps = first && second ? Math.round(((second.bytes - first.bytes) * 8) / 10 / 1000) : 0
+  const shown = await screen.evaluate((element: HTMLVideoElement) => ({ video: `${element.videoWidth}x${element.videoHeight}`, box: `${Math.round(element.getBoundingClientRect().width)}x${Math.round(element.getBoundingClientRect().height)}` }))
+  console.log(`  SCREEN STATS received ${second?.frameWidth}x${second?.frameHeight} ${second?.codec} ${kbps} kbit/s ${second?.fps} fps; sent ${sent?.frameWidth}x${sent?.frameHeight} limited by "${sent?.limited}"; source screen ${source.width}x${source.height}; shown ${shown.video} in a ${shown.box} box`)
+  check(second !== null && second.frameWidth > 0 && second.frames > 0, "Ben receives Ada's screen")
+  await shot(ben.page, '2b-screen-share')
+  await bar(ada.page).getByRole('button', { name: 'Stop sharing your screen' }).click()
+  await screen.waitFor({ state: 'detached', timeout: 20_000 })
+  await ada.page.evaluate(() => {
+    clearInterval((window as unknown as { __scroll: number }).__scroll)
+    document.getElementById('e2e-scroll')?.remove()
+  })
 
   step('a reload of Ben\'s page leaves the huddle at once; he joins again')
   await ben.page.reload()

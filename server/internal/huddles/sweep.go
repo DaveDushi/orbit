@@ -18,7 +18,7 @@ import (
 
 // The bit rates of the estimate, in bits per second for each receiver of a track. They are the limits the clients
 // set (.ai/huddles.md), so the estimate is an upper bound.
-var estimateBitsPerSecond = map[string]int64{KindAudio: 40_000, KindVideo: 400_000, KindScreen: 1_500_000}
+var estimateBitsPerSecond = map[string]int64{KindAudio: 40_000, KindVideo: 400_000, KindScreen: 3_000_000}
 
 // maxUsageGap is the longest time one step counts: after a longer stop of every server the rest is not counted.
 const maxUsageGap = 5 * time.Minute

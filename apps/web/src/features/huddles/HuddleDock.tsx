@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { Gear, Headphones, UserAdd, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
+import { Fullscreen, Gear, Headphones, UserAdd, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
 import { cn } from 'cn'
 import { toast } from 'sonner'
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
@@ -359,6 +359,8 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
   const participants = state.huddle?.participants ?? []
   const person = (participant: HuddleParticipant) => people.find((candidate) => candidate.id === participant.user_id)
   const [adding, setAdding] = useState(false)
+  // a shared screen gets the room it needs: text in a small box is not readable
+  const screens = participants.some((participant) => participant.tracks.some((track) => track.kind === 'screen'))
   const pictures = participants.some((participant) => participant.tracks.some((track) => track.kind !== 'audio'))
 
   if (state.status === 'ended') {
@@ -381,8 +383,9 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
     <section
       data-slot="huddle-bar"
       data-expanded={expanded || undefined}
+      data-screens={screens || undefined}
       aria-label={`Huddle in ${title}`}
-      className="flex w-80 flex-col gap-3 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg data-expanded:w-[min(46rem,calc(100vw-2rem))] max-[899px]:w-auto max-[899px]:data-expanded:w-auto"
+      className="flex w-80 flex-col gap-3 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg data-expanded:w-[min(46rem,calc(100vw-2rem))] data-expanded:data-screens:w-[min(90rem,calc(100vw-2rem))] max-[899px]:w-auto max-[899px]:data-expanded:w-auto"
     >
       <header className="flex cursor-grab items-center gap-2 active:cursor-grabbing max-[899px]:cursor-default" onPointerDown={onDragStart}>
         <Headphones size={18} className="shrink-0 text-primary" />
@@ -479,10 +482,22 @@ function Stage({ active, people }: { active: ActiveCall; people: readonly User[]
     return screen ? [{ participant, screen }] : []
   })
   return (
-    <div data-slot="huddle-stage" className="-m-0.5 flex max-h-[min(34rem,calc(100svh-14rem))] flex-col gap-2 overflow-y-auto p-0.5">
+    <div data-slot="huddle-stage" data-screens={screens.length > 0 || undefined} className="-m-0.5 flex max-h-[min(34rem,calc(100svh-14rem))] flex-col gap-2 overflow-y-auto p-0.5 data-screens:max-h-[calc(100svh-13rem)]">
       {screens.map(({ participant, screen }) => (
-        <figure key={participant.id} className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-black">
+        <figure key={participant.id} className="group/screen relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-black">
           <TrackVideo track={screen} />
+          <Tip label="Full screen" side="left">
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon-sm"
+              aria-label="Show this screen on the full screen"
+              className="absolute top-1.5 right-1.5 opacity-80 hover-fine:opacity-0 hover-fine:group-hover/screen:opacity-100 hover-fine:focus-visible:opacity-100"
+              onClick={(event) => void event.currentTarget.closest('figure')?.requestFullscreen?.().catch(() => {})}
+            >
+              <Fullscreen />
+            </Button>
+          </Tip>
           <figcaption className="absolute bottom-1.5 left-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">{mine(participant) ? 'Your screen' : `${person(participant)?.name ?? 'Member'}’s screen`}</figcaption>
         </figure>
       ))}
