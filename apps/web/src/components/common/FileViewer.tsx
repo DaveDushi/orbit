@@ -6,6 +6,8 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import type { PreviewView } from '@/lib/filePreview'
 import { arrowStep, stepIndex } from '@/lib/viewerNav'
+import { RESET_VIEW } from '@/lib/zoomPan'
+import { ZoomableImage } from './ZoomableImage'
 
 const PdfPages = lazy(() => import('@/features/docs/components/PdfPages'))
 
@@ -79,6 +81,12 @@ export function FileViewer<T>({ files, startIndex, title, details, renderBody, o
   )
 }
 
+/** An image preview: wheel, pinch and double click zoom it, a drag pans it. Another file starts at 100% (`key`). */
+function ZoomablePreview({ src, alt }: { src: string; alt: string }) {
+  const [view, setView] = useState(RESET_VIEW)
+  return <ZoomableImage src={src} alt={alt} view={view} onView={setView} className="self-stretch" imageClassName="rounded-md" data-drive-preview="image" />
+}
+
 /** The preview of one file in the viewer. `onUnplayable`: the browser cannot play this video. */
 export function PreviewBody({
   view,
@@ -97,7 +105,7 @@ export function PreviewBody({
   if (view === 'loading') return <Spinner className="text-white/70" />
   if (view === 'error') return <p className="text-sm text-white/70">The preview could not load. Try again or download the file.</p>
   if (view.kind === 'image') {
-    return <img key={view.src} src={view.src} alt={name} className="max-h-full max-w-full rounded-md object-contain" data-drive-preview="image" />
+    return <ZoomablePreview key={view.src} src={view.src} alt={name} />
   }
   if (view.kind === 'video' && unplayable !== view.src) {
     return (
