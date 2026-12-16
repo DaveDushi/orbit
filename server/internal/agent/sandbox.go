@@ -1,6 +1,6 @@
 package agent
 
-// Agent sandboxes, Orbit's side (Rust agent/sandbox.rs, docs/agent-sandbox-design.md sections 3-5): call tickets
+// Agent sandboxes, Orbit's side (docs/agent-sandbox-design.md sections 3-5): call tickets
 // for the broker, call ends, the egress proxy's checks and reports, model token usage, budget notices and the sweep.
 // The broker and the proxy authenticate with a bearer derived from the broker key (ORBIT_AGENT_SANDBOX_KEY_FILE);
 // without it, or with ORBIT_AGENT_SANDBOX=off, every route answers sandbox_off. The answers to egress cards, typed
@@ -259,7 +259,7 @@ func NoticeLevel(used, limit int64) (int64, bool) {
 	}
 	for index := len(noticeLevels) - 1; index >= 0; index-- {
 		level := noticeLevels[index]
-		// Compared in 128 bits in Rust; used*100 and limit*level fit int64 for every stored limit.
+		// used*100 and limit*level fit int64 for every stored limit.
 		if float64(used)*100 >= float64(limit)*float64(level) {
 			return level, true
 		}

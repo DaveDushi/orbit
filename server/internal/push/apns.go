@@ -38,7 +38,7 @@ const (
 	// The longest apns-collapse-id APNs takes.
 	collapseIDBytes = 64
 	// How long a provider token is used: within the 20 to 60 minutes APNs asks for.
-	tokenLifetime = 50 * time.Minute // Fork: the Rust fork's 50 minutes.
+	tokenLifetime = 50 * time.Minute // Fork: 50 minutes, not upstream's value.
 	// How long APNs keeps a push for a phone that is not reachable.
 	expirationSeconds  = 24 * 60 * 60
 	apnsProductionHost = "https://api.push.apple.com"

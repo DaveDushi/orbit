@@ -1,7 +1,7 @@
 package chat
 
-// Fork (merge round 1, S7's need): a message sent from the Ask bar carries the page the caller is on, for the team
-// agent (Rust agent::inputs::PageContext). It is kept only when the message is for an agent; never shown in chat.
+// Fork: a message sent from the Ask bar carries the page the caller is on, for the team
+// agent. It is kept only when the message is for an agent; never shown in chat.
 
 import (
 	"slices"

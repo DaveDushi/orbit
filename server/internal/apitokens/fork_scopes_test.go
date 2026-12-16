@@ -50,7 +50,7 @@ func TestWriteScopesIncludeReadsButNotManage(t *testing.T) {
 		t.Fatal("allows")
 	}
 	if (&Principal{Scopes: []Scope{DriveWrite}}).Allows(DriveRead) {
-		t.Fatal("drive:write does not include drive:read (the Rust fork's allows)")
+		t.Fatal("drive:write does not include drive:read")
 	}
 	if !TasksManage.Writes() || !DocsWrite.Writes() || TasksRead.Writes() || DriveWrite.Writes() {
 		t.Fatal("writes")

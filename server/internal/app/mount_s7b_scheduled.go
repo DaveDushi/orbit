@@ -1,7 +1,7 @@
 package app
 
 // Fork (S7b): routines, reminders and scheduled messages (package scheduled): their routes, the agent's scheduling
-// tool, the sidecar's run report, and the loop that runs what is due on every server (Rust scheduled::run_service).
+// tool, the sidecar's run report, and the loop that runs what is due on every server.
 
 import (
 	"github.com/coollabsio/orbit/server/internal/agent"

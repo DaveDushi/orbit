@@ -1,4 +1,4 @@
-// Package support is the fork's support desk (Rust support_routes.rs, support/outbound.rs, docs/support.md): the
+// Package support is the fork's support desk (docs/support.md): the
 // mailbox, ticket and reply routes, the inbound hook POST /api/v1/hooks/support/{mailbox_id}/{secret}, and the
 // support.send job that sends a queued reply with the SMTP server of its mailbox. The SQL is in tasks
 // (fork_s6_support.go), the MIME side in mail/supportmail.

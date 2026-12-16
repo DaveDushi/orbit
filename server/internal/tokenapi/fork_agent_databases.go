@@ -1,7 +1,7 @@
 package tokenapi
 
-// Fork (S4b, security): an external agent's database rows stay inside its card (Rust token_api/databases.rs
-// relation_targets_allowed, hide_related_for_agent). Writes may link only rows of databases it may see; reads
+// Fork (S4b, security): an external agent's database rows stay inside its card. Writes may link only rows of
+// databases it may see; reads
 // show no related pages outside the card.
 
 import (

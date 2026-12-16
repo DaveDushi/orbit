@@ -24,7 +24,7 @@ const (
 
 // AllScopes is ApiTokenScope::ALL, the canonical order.
 //
-// Fork: the Rust fork's 10 scopes in its order. The upstream-only scopes (tasks:import, mail:*,
+// Fork: the fork's 10 scopes in its order. The upstream-only scopes (tasks:import, mail:*,
 // workspace:export*) stay as constants for upstream code, but no token, grant or request can hold them: parsing
 // drops them and a request that names one is refused.
 var AllScopes = [...]Scope{TasksRead, TasksWrite, TasksManage, DocsRead, DocsWrite, DocsManage, ChatRead,

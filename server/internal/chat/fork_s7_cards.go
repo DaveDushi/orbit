@@ -1,8 +1,7 @@
 package chat
 
-// Fork (S7): clicks and form sends on the team agent's cards (Rust repositories/chat/interactions.rs
-// queue_agent_action, sent_agent_actions). Needs S4: clickAction calls QueueAgentAction first and answers {"ok":true}
-// when it queued; GET …/chat/messages/{message_id}/actions answers SentAgentActions.
+// Fork (S7): clicks and form sends on the team agent's cards. clickAction calls QueueAgentAction first and answers
+// {"ok":true} when it queued; GET …/chat/messages/{message_id}/actions answers SentAgentActions.
 
 import (
 	"context"

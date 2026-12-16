@@ -1,5 +1,5 @@
 // Package egress is the egress proxy of agent sandboxes (`orbit egress-proxy`; docs/agent-sandbox-design.md,
-// section 4; Rust agent/egress_proxy.rs). A thread sandbox has no DNS and no route except TCP to this proxy on its
+// section 4). A thread sandbox has no DNS and no route except TCP to this proxy on its
 // own /30. Per connection:
 //
 //  1. `Proxy-Authorization: Basic <call id>:<proxy password>`. The broker writes a call file for each running call
@@ -281,7 +281,7 @@ type target struct {
 	port  uint16
 }
 
-// parseUint is Rust's `str::parse` of an unsigned number: digits with at most one leading '+'.
+// parseUint parses an unsigned decimal number: digits with at most one leading '+' (no sign, space or base prefix).
 func parseUint(value string, bits int) (uint64, bool) {
 	digits := strings.TrimPrefix(value, "+")
 	if digits == "" || strings.HasPrefix(digits, "+") || strings.HasPrefix(digits, "-") {

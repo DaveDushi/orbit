@@ -1,8 +1,7 @@
 package mailer
 
-// Fork (S6): the support desk's replies leave through the SMTP server of their mailbox, not the instance's (Rust
-// support/outbound.rs with mail::transport): the message as lettre 0.11 builds it with the threading headers, the
-// server's answer to it, and a connection test.
+// Fork (S6): the support desk's replies leave through the SMTP server of their mailbox, not the instance's: the
+// message with the threading headers, the server's answer to it, and a connection test.
 
 import (
 	"context"

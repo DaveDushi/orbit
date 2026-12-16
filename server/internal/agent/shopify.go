@@ -1,6 +1,6 @@
 package agent
 
-// A Drive image to Shopify for the team agent (Rust agent/shopify.rs): POST …/agent-tools/shopify-image. One call
+// A Drive image to Shopify for the team agent: POST …/agent-tools/shopify-image. One call
 // reads the image from Drive as the driver, uploads it to the store's Files (stagedUploadsCreate, a multipart POST
 // to the staged target, fileCreate), waits until Shopify has processed it and returns its URL. It can then set it as
 // an article's image or add it at the end of the article's body (articleUpdate). The bytes never reach the model.

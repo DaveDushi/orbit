@@ -1,6 +1,6 @@
 package agent_test
 
-// MCP Apps over HTTP (Rust tests/agent_integrations.rs, "MCP Apps"): a fake MCP server with an app, the agent's
+// MCP Apps over HTTP: a fake MCP server with an app, the agent's
 // call that shows it, who may read and use it, the frame's CSP, and the app's calls with visibility, roles,
 // approvals and audit.
 

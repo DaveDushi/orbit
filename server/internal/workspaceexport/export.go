@@ -296,7 +296,7 @@ func (s *Service) queue(ctx context.Context, workspaceID, actorID id.ID, mode Ex
 	if err := requireExporter(ctx, tx, workspaceID, actorID, mode); err != nil {
 		return WorkspaceExport{}, err
 	}
-	// Fork: one full export of the workspace at a time, whoever started it (Rust create).
+	// Fork: one full export of the workspace at a time, whoever started it.
 	if mode == ModeFull && !reuse {
 		var running int64
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM workspace_exports WHERE workspace_id = $1 "+
@@ -786,7 +786,7 @@ func (s *Service) JobHandler() jobs.Handler {
 	}
 }
 
-// auditMetadata: a full export's audit rows carry {} as Rust's; a personal one names its mode (Fork).
+// auditMetadata: a full export's audit rows carry {}; a personal one names its mode (Fork).
 func auditMetadata(mode ExportMode) any {
 	if mode == ModeFull {
 		return nil

@@ -1,4 +1,4 @@
-// Package agent is the team agent, Orbit's side (Rust apps/server/src/agent). The agent itself runs in a Node
+// Package agent is the team agent, Orbit's side. The agent itself runs in a Node
 // sidecar (apps/agent); Orbit keeps who it is in chat (the bot user), the queue of chat messages for it, the state
 // of its threads, each person's sealed ChatGPT sign-in, and the short sessions it uses to act as one person.
 // Design and its reasons: .ai/agent-design.md.
@@ -67,7 +67,7 @@ func ConfigFromEnv() (*Config, error) {
 	return &Config{URL: strings.TrimRight(url, "/"), Secret: secret}, nil
 }
 
-// Service is everything the agent routes need (Rust AgentState).
+// Service is everything the agent routes need.
 type Service struct {
 	db       *db.Database
 	config   *Config
@@ -160,11 +160,11 @@ func New(database *db.Database, options Options) *Service {
 // Enabled: the sidecar is configured.
 func (s *Service) Enabled() bool { return s.config != nil }
 
-// apiError is the agent's problem: the title is the status's reason phrase, as Rust's canonical_reason.
+// apiError is the agent's problem: the title is the status's reason phrase.
 func apiError(status int, code, detail string) *httpx.Error {
 	title := http.StatusText(status)
 	if status == http.StatusRequestEntityTooLarge {
-		title = "Payload Too Large" // Rust's reason phrase
+		title = "Payload Too Large" // the RFC 9110 phrase, not Go's "Request Entity Too Large"
 	}
 	return httpx.NewError(status, code, title, detail)
 }

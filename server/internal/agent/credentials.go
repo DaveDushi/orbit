@@ -1,6 +1,6 @@
 package agent
 
-// Each person's ChatGPT sign-in, sealed with the app key (Rust agent/credentials.rs). Only the sidecar reads the
+// Each person's ChatGPT sign-in, sealed with the app key. Only the sidecar reads the
 // open credential; the browser only learns whether it exists.
 
 import (

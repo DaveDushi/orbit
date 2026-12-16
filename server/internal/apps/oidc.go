@@ -1,6 +1,6 @@
 package apps
 
-// "Sign in with Orbit" (Rust apps/oidc.rs): OpenID Connect for the clients of workspace apps, on Orbit's OAuth
+// "Sign in with Orbit": OpenID Connect for the clients of workspace apps, on Orbit's OAuth
 // server (same issuer; /oauth/authorize and /oauth/token hand these clients over here). Authorization code flow,
 // confidential clients, RS256 ID tokens, no consent screen, no refresh tokens. Access tokens live in
 // app_oidc_tokens and only /oauth/userinfo reads that table.

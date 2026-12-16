@@ -703,7 +703,7 @@ func (s *Service) heldBack(ctx context.Context, userID id.ID, kind Kind) (string
 //
 // Fork: their iPhones get it in both cases, as a phone app does (the app hides the banner when the conversation of
 // the push is open on it), and a notice the user does not want now still changes the iPhones' badge. Each call
-// logs "push sent" or "push skipped" with the reason, as the Rust fork does.
+// logs "push sent" or "push skipped" with the reason (Fork).
 func (s *Service) Notify(ctx context.Context, userID id.ID, kind Kind, notice Notice) error {
 	reason, err := s.heldBack(ctx, userID, kind)
 	if err != nil {

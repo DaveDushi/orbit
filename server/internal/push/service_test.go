@@ -633,7 +633,7 @@ func TestABusyPushServiceGetsThePushAgainAndASubscriptionThatKeepsFailingGoes(t 
 // Fork: upstream's TestPhonesRegisterWithApns… and TestAndroidPhonesRegisterWithFcm… are gone with the push/apns and
 // push/fcm routes; the iPhone app's devices are tested in fork_devices_test.go.
 
-// Every notice logs "push sent" or "push skipped" with the reason (as the Rust fork did): the journal is how an
+// Every notice logs "push sent" or "push skipped" with the reason (Fork): the journal is how an
 // operator finds why a user got no notification.
 func TestEachNoticeLogsWhetherItWasSentOrWhyNot(t *testing.T) {
 	var out strings.Builder

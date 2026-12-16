@@ -1,6 +1,6 @@
 package agent
 
-// "Connect" for remote MCP servers that use OAuth (Rust agent/mcp_oauth.rs): one shared sign-in per integration,
+// "Connect" for remote MCP servers that use OAuth: one shared sign-in per integration,
 // which an owner or admin starts. Discovery (RFC 9728, then RFC 8414 / OIDC metadata with an exact issuer), the
 // client: Orbit's client ID metadata document (CIMD) when the server takes one, else dynamic client registration
 // (RFC 7591, deprecated in MCP 2026-07-28), authorization code with PKCE S256, the resource parameter (RFC 8707) and a state

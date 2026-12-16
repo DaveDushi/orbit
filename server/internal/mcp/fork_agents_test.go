@@ -97,7 +97,7 @@ func TestAnAgentCardListsItsTools(t *testing.T) {
 	}
 	if got := full[len(full)-5:]; !slices.Equal(got, []string{"wait_for_messages", "get_message_file", "send_message",
 		"upload_file", "set_status"}) {
-		t.Errorf("agent tools last, in Rust's order: %v", got)
+		t.Errorf("agent tools last, in the contract's order: %v", got)
 	}
 	// Drive: a card with drive:read downloads whole files; only drive:write uploads them.
 	for _, name := range []string{"drive_download", "drive_upload_start", "drive_upload_parts", "drive_upload_complete"} {

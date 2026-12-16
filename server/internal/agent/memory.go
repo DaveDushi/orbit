@@ -1,6 +1,6 @@
 package agent
 
-// The agent's long-term memory (Rust agent/memory.rs): per workspace and agent a team memory, and per person a
+// The agent's long-term memory: per workspace and agent a team memory, and per person a
 // private one. Each is a log of one-line memories (positions 0, 1, 2, …) and a binary tree of one-line summaries over
 // aligned blocks that is only a cache of the log. A run reads the "wake view": recent memories word for word, older
 // ones as coarser summaries. Design: .ai/agent-design.md, "Memory".
@@ -43,7 +43,7 @@ type memoryPlace struct {
 
 type block struct{ lo, size uint64 }
 
-// tiles splits [0, total) into aligned power-of-two blocks, oldest first (Rust tiles).
+// tiles splits [0, total) into aligned power-of-two blocks, oldest first.
 func tiles(total uint64, alpha float64) []block {
 	var found []block
 	start := uint64(1)
@@ -68,7 +68,7 @@ func tiles(total uint64, alpha float64) []block {
 	return found
 }
 
-// cover is the blocks of a wake view with at most lines lines (at least one), oldest first (Rust cover).
+// cover is the blocks of a wake view with at most lines lines (at least one), oldest first.
 func cover(total, lines uint64) []block {
 	lines = max(lines, 1)
 	if total <= lines {
@@ -122,7 +122,7 @@ type dueBlock struct {
 	empty    bool
 }
 
-// dueBlocks is the blocks that are due, smallest first, then oldest (Rust due).
+// dueBlocks is the blocks that are due, smallest first, then oldest.
 func dueBlocks(total uint64, summaries map[block]summaryState, deleted map[uint64]bool, now int64) []dueBlock {
 	half := func(lo, size uint64) (exists, empty bool) {
 		if size == 1 {
@@ -282,7 +282,7 @@ func memoryMember(ctx context.Context, q db.Querier, workspaceID, userID id.ID, 
 	return actor, nil, nil
 }
 
-// canDeleteMemory is Rust Actor::can_delete_agent_memory.
+// canDeleteMemory: the actor may delete this memory (the owner of a private one; an owner or admin otherwise).
 func canDeleteMemory(actor *policy.Actor, owner *id.ID) bool {
 	if owner != nil {
 		return actor.UserID == *owner

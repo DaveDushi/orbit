@@ -1,7 +1,7 @@
 package tokenapi
 
-// Fork: the Drive files of a doc as the reader may see them (Rust token_api.rs doc_links / drive_files,
-// DocLinks::drive_file). An external agent gets Drive names only with drive:read; without it every file shows
+// Fork: the Drive files of a doc as the reader may see them. An external agent gets Drive names only with
+// drive:read; without it every file shows
 // locked.
 
 import (

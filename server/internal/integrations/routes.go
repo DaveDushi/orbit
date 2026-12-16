@@ -623,7 +623,7 @@ type appClientBody struct {
 	Replace *bool `json:"replace"`
 }
 
-// saveGithubAppClient saves the OAuth client of the workspace's GitHub App (Fork S6, Rust save_github_app_client):
+// saveGithubAppClient saves the OAuth client of the workspace's GitHub App (Fork S6):
 // an App from before PR review is upgraded in place; replace swaps a stored client (a lost or leaked secret) and
 // ends every member's GitHub connection. Owners and admins only.
 func (h *routes) saveGithubAppClient(c *httpx.Ctx) error {
@@ -726,7 +726,7 @@ func (h *routes) saveGithubAppClient(c *httpx.Ctx) error {
 	if err := tx.Commit(); err != nil {
 		return internal(err)
 	}
-	// Fork (S6b): revoked in the background, as Rust's tokio::spawn.
+	// Fork (S6b): revoked in the background; the answer does not wait for GitHub.
 	if revoke != nil && h.Github.Client != nil {
 		go revoke.RevokeAll(context.WithoutCancel(c.Context()), h.Github.Client)
 	}

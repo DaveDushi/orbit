@@ -8,7 +8,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
 
-// Fork (S6): the Rust tests of support/{inbound,html,thread}.rs.
+// Fork (S6): inbound parsing, HTML cleaning and reply threading of the support desk.
 
 func raw(headers, body string) []byte { return []byte(headers + "\r\n\r\n" + body) }
 
@@ -88,7 +88,7 @@ func TestFailedAuthenticationMarksTheSenderUnverified(t *testing.T) {
 	}
 	if !check("dmarc=fail (p=none) header.from=example.com") || !check("spf=fail smtp.mailfrom=example.com; dkim=none") ||
 		check("spf=fail smtp.mailfrom=example.com; dkim=pass header.d=example.com") || check("spf=pass; dkim=pass; dmarc=pass") {
-		t.Fatal("unverified differs from Rust")
+		t.Fatal("unverified: only a pass on SPF, DKIM and DMARC counts")
 	}
 }
 

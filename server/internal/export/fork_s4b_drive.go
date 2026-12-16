@@ -1,7 +1,6 @@
 package export
 
-// Fork (S4b): Drive file blocks in exported Markdown, as the exporter may see them (Rust export/mod.rs
-// Resolver::drive_file).
+// Fork (S4b): Drive file blocks in exported Markdown, as the exporter may see them.
 
 import (
 	"github.com/coollabsio/orbit/server/internal/collab/doc"

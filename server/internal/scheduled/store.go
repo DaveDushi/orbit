@@ -1,6 +1,6 @@
 package scheduled
 
-// Routines and scheduled messages in the database, with who may see and change them (Rust scheduled/store.rs).
+// Routines and scheduled messages in the database, with who may see and change them.
 // Every write checks the caller in its own transaction. Guests may use none of this: they cannot use the agent, and
 // send later goes with it.
 
@@ -32,7 +32,7 @@ const (
 	guestsText     = "Guests cannot use routines, reminders or send later."
 )
 
-// Error kinds (Rust ScheduledError).
+// Error kinds.
 var (
 	ErrNotFound = errors.New("not found")
 	ErrAgentOff = errors.New("the agent is off")

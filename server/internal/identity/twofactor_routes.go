@@ -191,7 +191,7 @@ func (h *routes) getTwoFactor(c *httpx.Ctx) error {
 	return c.OK(status)
 }
 
-// Fork: password is required, as in the Rust fork's PasswordConfirmationBody (a body without it is 400 before the
+// Fork: password is required (a body without it is 400 before the
 // sign-in check); the fork has no passwordless accounts.
 type passwordConfirmation struct {
 	Password string `json:"password"`

@@ -84,7 +84,7 @@ const largestFileUses = "SELECT b.id AS blob_id, b.byte_size, u.kind, u.file_nam
 	"UNION ALL SELECT f.blob_id, CASE WHEN p.owner_id IS NULL THEN 'page' ELSE 'private' END, " +
 	"CASE WHEN p.owner_id IS NULL THEN f.file_name END, CASE WHEN p.owner_id IS NULL THEN p.title END " +
 	"FROM page_files f JOIN pages p ON p.id = f.page_id WHERE f.workspace_id = $1 " +
-	// Fork: old page file versions, the workspace logo and project icons (Rust LARGEST_FILE_USES).
+	// Fork: old page file versions, the workspace logo and project icons.
 	"UNION SELECT v.blob_id, CASE WHEN p.owner_id IS NULL THEN 'page' ELSE 'private' END, " +
 	"CASE WHEN p.owner_id IS NULL THEN v.file_name END, CASE WHEN p.owner_id IS NULL THEN p.title END " +
 	"FROM page_file_versions v JOIN page_files f ON f.id = v.page_file_id " +

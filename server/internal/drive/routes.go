@@ -21,9 +21,8 @@ type routes struct {
 
 const base = "/api/v1/workspaces/{workspace_id}/drive"
 
-// Register adds the Drive routes (drive_router). Every route needs a session of a workspace member. In Rust the
-// query and body extractors run before the session check, so a bad body is 400 before 401; the handlers keep
-// that order.
+// Register adds the Drive routes. Every route needs a session of a workspace member. The handlers read the query
+// and the body before the session check, so a bad body is 400 before 401 (the contract's order).
 func Register(r *httpx.Router, auth *session.Authenticator, drive *Service) {
 	h := &routes{auth: auth, drive: drive}
 	r.Handle("GET "+base+"/nodes", h.list)

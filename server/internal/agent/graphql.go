@@ -1,9 +1,8 @@
 package agent
 
-// Whether a GraphQL request over POST only reads (Rust agent/graphql.rs), for an integration that lets such reads
-// run without the driver's approval. It fails closed: anything not clearly one query needs approval. The agent's
-// claims count for nothing: only the parsed document that Orbit sends is checked. Rust uses apollo-parser; this is a
-// parser of executable documents with the same limits.
+// Whether a GraphQL request over POST only reads, for an integration that lets such reads run without the
+// driver's approval. It fails closed: anything not clearly one query needs approval. The agent's claims count for
+// nothing: only the parsed document that Orbit sends is checked, by this parser of executable documents.
 
 import (
 	"errors"

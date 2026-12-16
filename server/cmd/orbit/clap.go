@@ -26,7 +26,7 @@ type command struct {
 	subcommands []*command
 	hidden      bool
 	// errorListed (fork): a hidden command that clap still names in the "[subcommands: …]" list of an error
-	// (Rust's hidden parse-file and patch-xlsx); the Go-only hidden `version` is not named there.
+	// (the hidden parse-file and patch-xlsx); the hidden `version` is not named there.
 	errorListed bool
 }
 
@@ -85,8 +85,8 @@ var rootCommand = &command{name: "orbit", about: "Orbit server and operations CL
 	{name: "parse-file", hidden: true, errorListed: true},
 	{name: "patch-xlsx", hidden: true, errorListed: true},
 	group("setup-token", "", leaf("init", "", origin), leaf("rotate", "", origin)),
-	// Fork: listed in the help as the Rust fork lists them; runForkCommand runs them before this model is used.
-	// egress-proxy (S7) is added with its command.
+	// Fork: the fork's commands; runForkCommand runs them before this model is used. egress-proxy is added with its
+	// command (fork_s7_egress_proxy.go).
 	leaf("improvements", "Change requests from \"Suggest a change\", for the agent that builds them "+
 		"(docs/improvements.md)"),
 	leaf("drive", "Drive: imports from the old wellrox-cloud Worker"),

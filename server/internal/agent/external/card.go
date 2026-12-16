@@ -231,21 +231,6 @@ func TokenHash(token string) []byte { return hash(token) }
 // ExpiresAt is the end of a token made now for days.
 func ExpiresAt(now timestamp.Millis, days int64) int64 { return int64(now) + days*dayMillis }
 
-// RevokeAll is revoke_all: in the delete's transaction, every grant and token of the agent stops at once.
-func RevokeAll(ctx context.Context, q db.Querier, profileID id.ID, now timestamp.Millis) error {
-	for _, statement := range []string{
-		"UPDATE oauth_grants SET revoked_at = $1 WHERE agent_profile_id = $2 AND revoked_at IS NULL",
-		"UPDATE agent_tokens SET revoked_at = $1 WHERE agent_id = $2 AND revoked_at IS NULL",
-	} {
-		if _, err := q.ExecContext(ctx, statement, now, profileID); err != nil {
-			return err
-		}
-	}
-	_, err := q.ExecContext(ctx, "UPDATE agent_profiles SET push_url = NULL, push_secret = NULL WHERE id = $1",
-		profileID)
-	return err
-}
-
 // View is view: the external part of an agent's card (keys as serde_json's sorted map writes them); nil for an
 // internal agent. Tokens, connections and push are for owners and admins only (the profiles list clears them).
 func View(ctx context.Context, q db.Querier, profileID string) (map[string]any, error) {

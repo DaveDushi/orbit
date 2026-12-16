@@ -13,7 +13,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
-// Fork: the inbox push of the Rust fork (PushService::push_inbox): notices without an Orbit actor (a GitHub login
+// Fork: the fork's inbox push: notices without an Orbit actor (a GitHub login
 // or a customer's address in actor_github_login, actor_user_id NULL), the followed-task kinds, the GitHub notice
 // visibility, and links to the Activity inbox of the notice's workspace.
 type inboxRow struct {

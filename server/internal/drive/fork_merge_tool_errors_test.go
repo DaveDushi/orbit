@@ -9,8 +9,8 @@ import (
 	"github.com/coollabsio/orbit/server/internal/testdb"
 )
 
-// Merge round 3 (S8c's sweep): a repository error of a Drive tool is the tool's failure text, not a lost error
-// that answered `null` (each case shadowed the outer err).
+// Regression: a repository error of a Drive tool is the tool's failure text, not a lost error that answered
+// `null` (each case shadowed the outer err).
 func TestDriveToolsReportRepositoryErrors(t *testing.T) {
 	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
 		ctx := context.Background()

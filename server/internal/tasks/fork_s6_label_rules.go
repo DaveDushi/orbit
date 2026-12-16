@@ -1,7 +1,7 @@
 package tasks
 
-// Fork (S6): label rules, "if a task has label X, assign person Y", per project (Rust
-// repositories/label_rules.rs). A rule adds assignees; a person already assigned gets nothing. The only removal:
+// Fork (S6): label rules, "if a task has label X, assign person Y", per project. A rule adds assignees; a person
+// already assigned gets nothing. The only removal:
 // when GitHub takes a label off a synced task, the people that label's rule added (task_rule_assignees) leave too,
 // unless a label still on the task assigns them as well. With the project's owner switch on, a label
 // `owner:<name>` also assigns the member whose handle (email before @) or name is <name>, without regard to case;
@@ -73,7 +73,7 @@ func insertTaskLabel(ctx context.Context, tx *sql.Tx, w labelWrite, taskID id.ID
 }
 
 // replaceLabelsForkS6 sets the task's labels; only a label the task did not have is added (and runs the label
-// rules). A GitHub label removed by hand is no longer the sync's (Rust replace_labels).
+// rules). A GitHub label removed by hand is no longer the sync's.
 func replaceLabelsForkS6(ctx context.Context, tx *sql.Tx, w labelWrite, taskID id.ID, ids []id.ID) error {
 	current, err := stringColumn(ctx, tx, "SELECT label_id FROM task_labels WHERE task_id = $1", taskID)
 	if err != nil {
@@ -291,7 +291,7 @@ func assignByRule(ctx context.Context, tx *sql.Tx, w labelWrite, taskID id.ID, l
 	if err != nil {
 		return Invalid("user_id")
 	}
-	// The assignee follows the task (Rust task_followers::follow_in_tx).
+	// The assignee follows the task.
 	if _, err := tx.ExecContext(ctx, "INSERT INTO task_followers (task_id, user_id, created_at) VALUES ($1, $2, $3) "+
 		"ON CONFLICT DO NOTHING", taskID, user, w.now); err != nil {
 		return err

@@ -1,6 +1,6 @@
 package tasks
 
-// Fork (S6): support mailboxes and the emails of their tickets (Rust repositories/support.rs, docs/support.md). A
+// Fork (S6): support mailboxes and the emails of their tickets (docs/support.md). A
 // ticket is a task in a project with a connected mailbox: an inbound email finds its ticket or makes a new task in
 // the mailbox's Open status (ReceiveSupportEmail); a member's reply is queued as an outbound message that the
 // support.send job sends with the mailbox's own SMTP server. Owners and admins (integrations.manage) set up

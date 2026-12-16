@@ -12,8 +12,7 @@ type driveLinks struct {
 
 func (l driveLinks) DriveFile(string, string) DriveFileLink { return l.file }
 
-// Fork: a driveFile block shows as the reader may see its file (Rust export/markdown.rs), and Markdown that keeps
-// its line keeps the block (markdown_merge.rs).
+// Fork: a driveFile block shows as the reader may see its file, and Markdown that keeps its line keeps the block.
 func TestDriveFileBlocks(t *testing.T) {
 	blocks := []any{
 		map[string]any{"id": "p1", "type": "paragraph", "content": "Intro"},

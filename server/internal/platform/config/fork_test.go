@@ -2,7 +2,7 @@ package config
 
 import "testing"
 
-// Fork: the settings of the Rust fork's production env must not stop the Go server.
+// Fork: every setting of the production env must be accepted (an unknown ORBIT_* key stops the server).
 func TestForkSettings(t *testing.T) {
 	config, err := FromEnvironment(production(map[string]string{
 		"ORBIT_AGENT_URL":              "http://127.0.0.1:4100",
@@ -69,8 +69,8 @@ func TestForkUpdateCheckIsOffByDefault(t *testing.T) {
 	}
 }
 
-// Fork: wrong ORBIT_APNS_* settings start the server with iPhone push off and a reason to log (Rust
-// ApnsSender::from_env), never a config error.
+// Fork: wrong ORBIT_APNS_* settings start the server with iPhone push off and a reason to log, never a config
+// error.
 func TestForkWrongAPNSSettingsTurnPushOff(t *testing.T) {
 	for name, values := range map[string]map[string]string{
 		"unreadable key file": {"ORBIT_APNS_KEY_FILE": "/nonexistent/apns.p8", "ORBIT_APNS_KEY_ID": "i", "ORBIT_APNS_TEAM_ID": "t"},

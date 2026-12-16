@@ -1,7 +1,7 @@
 package identity
 
-// Fork (S7b): the agent cards change the avatar of an agent's bot user (Rust identity set_avatar_audited /
-// remove_avatar_audited, called from agent/profiles.rs), with the same blob and audit rows as a person's own.
+// Fork (S7b): the agent cards (agent/profiles.go) change the avatar of an agent's bot user, with the same blob and
+// audit rows as a person's own.
 
 import (
 	"context"

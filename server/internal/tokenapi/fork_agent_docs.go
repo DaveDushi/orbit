@@ -1,8 +1,7 @@
 package tokenapi
 
-// Fork (merge round 1, from S8's needs): an external agent's credential reads and writes only the docs and
-// databases of the teamspaces on its card (Rust token_api.rs agent_teamspaces / teamspace_allowed / doc_allowed,
-// crate::agent_scope). A person's or a service account's credential is not limited here.
+// Fork: an external agent's credential reads and writes only the docs and
+// databases of the teamspaces on its card. A person's or a service account's credential is not limited here.
 
 import (
 	"context"
@@ -72,7 +71,7 @@ func (a *Authorized) defaultTeamspace(ctx context.Context) (*id.ID, error) {
 }
 
 // databaseFor is the database store when the credential has scope and may see the database: an external agent only
-// reads and writes databases in the teamspaces of its card, as its docs (Rust token_api/databases.rs databases()).
+// reads and writes databases in the teamspaces of its card, as its docs.
 func (a *Authorized) databaseFor(ctx context.Context, scope apitokens.Scope, databaseID id.ID) (*databases.Store, error) {
 	store, err := a.databaseStore(scope)
 	if err != nil {

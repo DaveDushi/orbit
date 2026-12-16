@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// Fork (S6b): the invitation with a logo is byte-equal to the one the Rust fork sent (testdata: captured from
-// orbit:b1933fe through an SMTP stand-in; boundaries and Date differ on every message).
-func TestInvitationWithLogoIsTheRustMessage(t *testing.T) {
-	want, err := os.ReadFile("testdata/fork_s6b_rust_invitation.eml")
+// Fork (S6b): the invitation with a logo is byte-equal to the golden message (testdata: captured from production
+// release b1933fe through an SMTP stand-in; boundaries and Date differ on every message).
+func TestInvitationWithLogoIsTheGoldenMessage(t *testing.T) {
+	want, err := os.ReadFile("testdata/fork_s6b_invitation.eml")
 	if err != nil {
 		t.Fatal(err)
 	}

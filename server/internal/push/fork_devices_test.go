@@ -1,6 +1,6 @@
 package push
 
-// Fork (F8): the iPhone app's devices, badge and APNs sender (Rust: apps/server/src/push/apns.rs, badge.rs).
+// Fork (F8): the iPhone app's devices, badge and APNs sender.
 
 import (
 	"context"
@@ -90,7 +90,7 @@ func TestOnlyHexDeviceTokensAreTakenInLowercase(t *testing.T) {
 	if got, ok := NormalizedToken(" " + token + " "); !ok || got != strings.Repeat("a1", 32) {
 		t.Fatalf("%q %v", got, ok)
 	}
-	// An odd length is a token too, as in Rust; 31 characters are not.
+	// An odd length is a token too (the check is on the length, not on hex pairs); 31 characters are not.
 	for _, good := range []string{strings.Repeat("a", 33), strings.Repeat("f", 200)} {
 		if _, ok := NormalizedToken(good); !ok {
 			t.Errorf("refused %q", good)
@@ -144,7 +144,7 @@ func TestThePayloadHasTheAlertTheBadgeAndThePageToOpen(t *testing.T) {
 	}
 }
 
-// The sender posts to the host of ORBIT_APNS_SANDBOX with the Rust fork's headers.
+// The sender posts to the host of ORBIT_APNS_SANDBOX with the fork's headers.
 func TestTheDeviceClientSendsToTheSandboxHostWithTheForkHeaders(t *testing.T) {
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	cfg := &config.APNSConfig{Key: config.Secret(p8(t, key)), KeyID: "KEY1234567", TeamID: "TEAM123456",

@@ -1,8 +1,8 @@
 package main
 
-// Fork (S7): `orbit egress-proxy`, the egress proxy of agent sandboxes (Rust cli.rs EgressProxy; package
-// agent/egress). It needs no database, so it does not go through forkCommands (they open one): this file adds it to
-// clap's command list (help and usage errors as Rust) and runs it from an init(), before run() parses the line.
+// Fork (S7): `orbit egress-proxy`, the egress proxy of agent sandboxes (package agent/egress). It needs no
+// database, so it does not go through forkCommands (they open one): this file adds it to clap's command list (so
+// help and usage errors know it) and runs it from an init(), before run() parses the line.
 
 import (
 	"context"
@@ -34,7 +34,7 @@ var egressProxyCommand = leaf("egress-proxy",
 )
 
 func init() {
-	// Before the hidden Go-only `version`, as in Rust's list (egress-proxy is its last command).
+	// Last in the help, before the hidden `version`.
 	subcommands := rootCommand.subcommands
 	at := len(subcommands)
 	if at > 0 && subcommands[at-1].hidden {

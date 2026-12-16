@@ -1,7 +1,7 @@
 package agent
 
 // /api/v1/workspaces/{workspace_id}/agent-memory/{team|private}/…: the agent's memory for the web app and for the
-// sidecar (the driver's agent session, through the scope layer) (Rust agent/memory_routes.rs). People pick an
+// sidecar (the driver's agent session, through the scope layer). People pick an
 // agent's memory with ?agent=<its bot user id> (absent: the default agent); an agent session always gets its own
 // agent's, and naming another one is refused. Not in the OpenAPI contract.
 
@@ -48,7 +48,7 @@ func memoryFailure(err error) error {
 	return unavailable(err)
 }
 
-// queryValue is a query parameter (the last one of a name); Rust's queries ignore unknown parameters.
+// queryValue is a query parameter (the last one of a name); unknown parameters are ignored.
 func queryValue(c *httpx.Ctx, name string) (string, bool) {
 	values, ok := httpx.ParseQuery(c.R.URL.RawQuery)[name]
 	if !ok || len(values) == 0 {

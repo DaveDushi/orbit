@@ -437,8 +437,7 @@ func chatManagers(ctx context.Context, q db.Querier, workspaceID id.ID) ([]id.ID
 }
 
 // requireDmAgentsUsable refuses a message in a DM with an agent that actorID may no longer use (its card lists only
-// selected people): the DM stays readable, as history, but takes no new message (Fork, Rust
-// safety.rs require_dm_agents_usable).
+// selected people): the DM stays readable, as history, but takes no new message (Fork).
 func requireDmAgentsUsable(ctx context.Context, q db.Querier, conversationID, actorID id.ID) error {
 	var refused db.Flag
 	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM chat_members m WHERE m.conversation_id = $1 "+

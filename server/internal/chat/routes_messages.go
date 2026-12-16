@@ -338,7 +338,7 @@ type searchQuery struct {
 	Relevant bool `json:"relevant" default:""`
 }
 
-// searchSort is newest or oldest; any other value is an invalid query (Fork, Rust SearchSort). A struct, so the
+// searchSort is newest or oldest; any other value is an invalid query (Fork). A struct, so the
 // query decoder uses UnmarshalText.
 type searchSort struct{ oldest bool }
 

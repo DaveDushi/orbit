@@ -245,7 +245,7 @@ func (s *Store) DeleteAccount(ctx context.Context, userID id.ID, requestID strin
 		return err
 	}
 	email := "deleted-" + userID.String() + "@deleted.invalid"
-	// Fork: Rust's NO_PASSWORD (an argon2id hash no password matches), not upstream's "!" (w5-w5c-auth step 21).
+	// Fork: an argon2id hash no password matches, not upstream's "!" (existing rows carry it).
 	const deletedAccountPassword = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$" +
 		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	if _, err := tx.ExecContext(ctx, "UPDATE users SET display_name = $1, email = $2, normalized_email = $2, "+

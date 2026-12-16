@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// Fork (S6): the mapping of GitHub comment deliveries (Rust github_comments.rs).
+// Fork (S6): the mapping of GitHub comment deliveries.
 func TestGithubCommentMapping(t *testing.T) {
 	slug := "orbit-demo"
 	if !writtenByApp(map[string]any{"performed_via_github_app": map[string]any{"id": float64(7)}}, 7, nil) ||
