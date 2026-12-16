@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: a561c53, Merge pull request #2 from DaveDushi/feat/copyable-connection-ids: copyable connection, workspace and user IDs (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T095019Z-2879886`, log `/root/ops/deploy/runs/20261216T095019Z-a561c53/deploy.log`. `main` fb1cdb6 → a561c53 (15 files; areas: docs server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 2 direct dependents; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:a561c53` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 41 ms (expected 0), schema now 20261215162600|194
+Switch: snapshot `01a27e45-d9bf-7092-8586-4738dc5d912a` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-a561c53.sqlite`; schema 20261215162600|194 → 20261215162600|194; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261215162600|194, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 58s; 3 image+smoke+sidecar dir 215s; 2+3 wall time (parallel) 215s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 20s; 7 smoke 6s; total 243s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback fb1cdb6
+# = stop orbit-agent orbit; install the fb1cdb6 binary and its proxy copy; start; vm-health.conf.before-a561c53 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-fb1cdb6 /usr/local/bin/orbit
+# Only for a data problem (work after 09:53 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-a561c53.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: fb1cdb6, Merge branch 'iphone-multi-account': several accounts in the iPhone app, user_id in every push (upstream 6fdfc2be) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T090634Z-2858953`, log `/root/ops/deploy/runs/20261216T090634Z-fb1cdb6/deploy.log`. `main` 8582947 → fb1cdb6 (35 files; areas: docs mobile server).
