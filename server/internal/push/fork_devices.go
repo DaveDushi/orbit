@@ -54,6 +54,9 @@ func NormalizedToken(token string) (string, bool) {
 	return strings.ToLower(token), true
 }
 
+// RingSound is the sound file of a huddle's ring in the iPhone app's bundle (apps/mobile/assets/sounds).
+const RingSound = "huddle-ring.wav"
+
 // DevicePayload is the APNs body of a notice: the alert, the app icon's badge, and the page to open (url) for the
 // app. Without a notice, the badge only. The app's expo-notifications reads a remote push's data from its body
 // object only, so url and tag are there too (at the top level for an app that reads the whole payload). user_id is
@@ -65,13 +68,19 @@ func DevicePayload(userID id.ID, notice *Notice, badge int64) []byte {
 		payload, _ := jsonx.Marshal(map[string]any{"aps": map[string]any{"badge": badge}})
 		return payload
 	}
+	aps := map[string]any{
+		"alert":     map[string]any{"title": notice.Title, "body": notice.Body},
+		"sound":     "default",
+		"thread-id": notice.Tag,
+		"badge":     badge,
+	}
+	if notice.Ring {
+		// A huddle rings: the app's ring sound (a build without the file plays the default sound), and a
+		// time-sensitive notice, which also shows in a Focus (a build without the entitlement gets a normal one).
+		aps["sound"], aps["interruption-level"] = RingSound, "time-sensitive"
+	}
 	payload, _ := jsonx.Marshal(map[string]any{
-		"aps": map[string]any{
-			"alert":     map[string]any{"title": notice.Title, "body": notice.Body},
-			"sound":     "default",
-			"thread-id": notice.Tag,
-			"badge":     badge,
-		},
+		"aps":     aps,
 		"url":     notice.URL,
 		"tag":     notice.Tag,
 		"user_id": userID.String(),

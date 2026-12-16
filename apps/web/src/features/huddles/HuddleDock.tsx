@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { Gear, Headphones, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
+import { Gear, Headphones, UserAdd, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
 import { cn } from 'cn'
 import { toast } from 'sonner'
+import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import type { HuddleParticipant } from '@orbit/api/huddle'
+import { ringsNow } from '@orbit/api/huddleStore'
+import { ApiProblem } from '@orbit/api/problem'
 import { Tip } from '@/components/common/Tip'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useCurrentUser } from '@/features/auth/api'
 import { useConversation } from '@/features/chat/api/queries'
 import { conversationPath } from '@/features/chat/chatRoutes'
+import { MemberPicker } from '@/features/chat/components/dialogs/MemberPicker'
 import { conversationTitle } from '@/features/chat/lib/sidebar'
 import { useMembers } from '@/features/workspaces/api'
-import type { User } from '@/features/workspaces/models'
+import { isPickable, type User } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
-import { useConversationHuddle } from './api'
+import { declineHuddle, inviteToHuddle, useConversationHuddle, useHuddles } from './api'
 import { HuddleMini } from './HuddleMini'
+import { useRingtone } from './ringtone'
 import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type DeviceKind, huddles, useHuddleCall, useSpeaker } from './call'
 
 /**
@@ -27,8 +33,14 @@ import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type Device
 export function HuddleDock() {
   const { active, invite, expanded } = useHuddleCall()
   const [dockRef, dockStyle, onDragStart] = useDragged()
+  const workspaceId = useWorkspace().workspace.id
+  const [dismissed, setDismissed] = useState<readonly string[]>([])
   useHuddleLink()
-  if (!active && !invite) return null
+  const inCall = (conversationId: string) => active !== null && active.state.status !== 'ended' && active.workspaceId === workspaceId && active.state.conversationId === conversationId
+  // the rings of this workspace, and the quiet cards of huddles the person was asked into from outside
+  const rings = (useHuddles(workspaceId).data?.rings ?? []).filter((ring) => !dismissed.includes(ring.huddle_id) && !inCall(ring.conversation_id))
+  const link = invite && !inCall(invite.conversationId) && !rings.some((ring) => ring.conversation_id === invite.conversationId) ? invite : null
+  if (!active && !link && rings.length === 0) return null
   return (
     <>
       {active ? <RemoteAudio active={active} /> : null}
@@ -38,7 +50,10 @@ export function HuddleDock() {
         style={dockStyle}
         className="fixed right-4 bottom-24 z-40 flex max-w-[calc(100vw-1rem)] flex-col items-end gap-2 max-[899px]:inset-x-2 max-[899px]:bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] max-[899px]:items-stretch"
       >
-        {invite && !(active && active.state.status !== 'ended' && active.state.conversationId === invite.conversationId) ? <InviteCard workspaceId={invite.workspaceId} conversationId={invite.conversationId} /> : null}
+        {rings.map((ring) => (
+          <InviteCard key={ring.huddle_id} workspaceId={workspaceId} conversationId={ring.conversation_id} ring={ring} onDismiss={() => setDismissed((ids) => [...ids, ring.huddle_id])} />
+        ))}
+        {link ? <InviteCard workspaceId={link.workspaceId} conversationId={link.conversationId} onDismiss={() => huddles.invite(null)} /> : null}
         {active ? <HuddleBar active={active} expanded={expanded} onDragStart={onDragStart} /> : null}
       </div>
     </>
@@ -152,42 +167,139 @@ function TrackVideo({ track, mirrored, className }: { track: MediaStreamTrack; m
   return <video ref={ref} autoPlay playsInline muted data-slot="huddle-video" className={cn('size-full bg-black object-contain', mirrored && '-scale-x-100', className)} />
 }
 
-/** The card that asks the person into a huddle: nothing opens the microphone before the click on Join. */
-function InviteCard({ workspaceId, conversationId }: { workspaceId: string; conversationId: string }) {
+/**
+ * The card of a huddle the person may join. A ring ("X is calling") has a ringtone and Decline, and goes when the
+ * person answers on any device, declines, after 30 seconds or when the caller leaves. A person from outside the
+ * conversation keeps a quiet card after the ring: it is their way into the huddle. A notification's link shows the
+ * same card without a ring. Nothing opens the microphone before the click on Join.
+ */
+function InviteCard({ workspaceId, conversationId, ring, onDismiss }: { workspaceId: string; conversationId: string; ring?: HuddleRing; onDismiss: () => void }) {
   const user = useCurrentUser().data
   const people = useMembers(workspaceId).data ?? []
   const conversation = useConversation(conversationId).data
-  const huddle = useConversationHuddle(workspaceId, conversationId)
+  const linked = useConversationHuddle(workspaceId, conversationId)
   const [joining, setJoining] = useState(false)
+  const ringing = useRingsNow(ring)
+  useRingtone(ringing && !joining)
   // the huddle ended, or it is not known yet (the list loads): nothing to join
-  if (!huddle || !user) return null
-  const starter = people.find((person) => person.id === huddle.started_by)
-  const title = conversation ? conversationTitle(conversation, people, user.id) : 'a conversation'
+  if ((!ring && !linked) || !user) return null
+  const caller = people.find((person) => person.id === (ring ? ring.from_user_id : linked?.started_by))
+  const title = conversation ? (conversation.kind === 'dm' ? conversationTitle(conversation, people, user.id) : `#${conversation.name}`) : null
+  const name = <span className="font-medium">{caller?.name ?? 'Somebody'}</span>
   return (
-    <section data-slot="huddle-invite" aria-label="Huddle invitation" className="flex w-80 items-center gap-3 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg max-[899px]:w-auto">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-        <Headphones size={20} />
-      </span>
+    <section
+      data-slot="huddle-invite"
+      data-ringing={ringing || undefined}
+      role={ringing ? 'alertdialog' : undefined}
+      aria-label={ringing ? `${caller?.name ?? 'Somebody'} is calling` : 'Huddle invitation'}
+      className="flex w-[23rem] items-center gap-3 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg data-ringing:border-primary max-[899px]:w-auto"
+    >
+      {ring ? (
+        <span className="flex shrink-0 rounded-full data-ringing:animate-pulse" data-ringing={ringing || undefined}>
+          <UserAvatar user={caller} name={caller?.name ?? 'Member'} size={36} />
+        </span>
+      ) : (
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+          <Headphones size={20} />
+        </span>
+      )}
       <p className="min-w-0 flex-1 text-[0.8125rem] leading-[1.125rem]">
-        <span className="font-medium">{starter?.name ?? 'Somebody'}</span> started a huddle in{' '}
-        <span className="font-medium">{conversation && conversation.kind !== 'dm' ? `#${title}` : title}</span>
+        {ringing ? <>{name} is calling</> : ring ? <>{name} invited you to a huddle</> : <>{name} started a huddle</>}
+        <span className="block truncate text-xs text-muted-foreground">{conversation?.kind === 'dm' ? 'Huddle' : title ? `Huddle in ${title}` : 'Huddle'}</span>
       </p>
       <Button
         size="sm"
         disabled={joining}
         onClick={() => {
           setJoining(true)
-          void huddles.join(workspaceId, conversationId, user.id)
+          void huddles.join(workspaceId, conversationId, user.id, ring?.huddle_id).finally(() => setJoining(false))
+          if (!ring) onDismiss()
         }}
       >
         {joining ? 'Joining…' : 'Join'}
       </Button>
-      <Tip label="Dismiss">
-        <Button variant="ghost" size="icon-sm" aria-label="Dismiss the huddle invitation" className="text-muted-foreground" onClick={() => huddles.invite(null)}>
-          <Xmark />
+      {ring ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            onDismiss()
+            void declineHuddle(workspaceId, ring.huddle_id).catch(() => {})
+          }}
+        >
+          Decline
         </Button>
-      </Tip>
+      ) : (
+        <Tip label="Dismiss">
+          <Button variant="ghost" size="icon-sm" aria-label="Dismiss the huddle invitation" className="text-muted-foreground" onClick={onDismiss}>
+            <Xmark />
+          </Button>
+        </Tip>
+      )}
     </section>
+  )
+}
+
+/** Whether the ring rings now; it turns false by itself at the ring's end time, also when no event says so. */
+function useRingsNow(ring: HuddleRing | undefined): boolean {
+  const [, setTick] = useState(0)
+  const until = ring?.ringing ? Date.parse(ring.ring_until) : 0
+  useEffect(() => {
+    const wait = until - Date.now()
+    if (wait <= 0) return
+    const timer = setTimeout(() => setTick((tick) => tick + 1), wait + 50)
+    return () => clearTimeout(timer)
+  }, [until])
+  return ring !== undefined && ringsNow(ring)
+}
+
+/** Add people: workspace members who are not in the huddle; each gets a ring. Only people, no agents. */
+function AddPeopleDialog({ active, onClose }: { active: ActiveCall; onClose: () => void }) {
+  const people = useMembers(active.workspaceId).data ?? []
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [sending, setSending] = useState(false)
+  const { huddle, participantId } = active.state
+  const inHuddle = new Set(huddle?.participants.map((participant) => participant.user_id))
+  const choices = people.filter((person) => isPickable(person) && !person.agent && !inHuddle.has(person.id))
+  const submit = async () => {
+    if (!huddle || !participantId || selectedIds.length === 0) return
+    setSending(true)
+    try {
+      await inviteToHuddle(active.workspaceId, huddle.id, participantId, selectedIds)
+      toast(selectedIds.length === 1 ? 'Calling 1 person…' : `Calling ${selectedIds.length} people…`)
+      onClose()
+    } catch (error) {
+      toast.error(error instanceof ApiProblem && error.status !== 422 ? error.detail : 'These people could not be added. A guest can only join a huddle of a channel they are in.')
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Add people to the huddle</DialogTitle>
+          <DialogDescription>They get a call. A person who is not in this conversation joins the huddle only and sees none of its messages.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
+        >
+          <MemberPicker autoFocus label="People to add" people={choices} selectedIds={selectedIds} onChange={setSelectedIds} />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={sending || selectedIds.length === 0 || selectedIds.length > 15}>
+              {sending ? 'Calling…' : 'Call'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -246,6 +358,7 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
   const title = conversation && user ? (conversation.kind === 'dm' ? conversationTitle(conversation, people, user.id) : `#${conversation.name}`) : 'Huddle'
   const participants = state.huddle?.participants ?? []
   const person = (participant: HuddleParticipant) => people.find((candidate) => candidate.id === participant.user_id)
+  const [adding, setAdding] = useState(false)
   const pictures = participants.some((participant) => participant.tracks.some((track) => track.kind !== 'audio'))
 
   if (state.status === 'ended') {
@@ -332,6 +445,9 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
         <ControlButton label={state.screen ? 'Stop sharing your screen' : 'Share your screen'} pressed={state.screen} onClick={() => void call.setScreen(!state.screen)}>
           <ScreenShare size={20} />
         </ControlButton>
+        <ControlButton label="Add people" onClick={() => setAdding(true)}>
+          <UserAdd size={20} />
+        </ControlButton>
         <DeviceMenu />
         <ControlButton label={expanded ? 'Show the small bar' : pictures ? 'Show cameras and screens' : 'Show the large view'} onClick={() => huddles.setExpanded(!expanded)}>
           <span className="relative flex">
@@ -346,6 +462,7 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
           </ControlButton>
         </span>
       </div>
+      {adding ? <AddPeopleDialog active={active} onClose={() => setAdding(false)} /> : null}
     </section>
   )
 }

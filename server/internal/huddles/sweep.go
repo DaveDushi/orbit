@@ -23,10 +23,13 @@ var estimateBitsPerSecond = map[string]int64{KindAudio: 40_000, KindVideo: 400_0
 // maxUsageGap is the longest time one step counts: after a longer stop of every server the rest is not counted.
 const maxUsageGap = 5 * time.Minute
 
+const sweepEvery = 5 * time.Second
+
 // RunSweeper sweeps until ctx ends. An error of one round is logged and the next round tries again: a lock
 // timeout or a database that is busy must not stop the server.
 func (s *Store) RunSweeper(ctx context.Context) error {
-	ticker := time.NewTicker(HeartbeatEvery)
+	// Every 5 seconds: a ring ends about 30 seconds after it began.
+	ticker := time.NewTicker(sweepEvery)
 	defer ticker.Stop()
 	for {
 		select {
@@ -58,6 +61,9 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 				return err
 			}
 		}
+	}
+	if err := s.expireRings(ctx, now); err != nil {
+		return err
 	}
 	return s.countUsage(ctx, now)
 }

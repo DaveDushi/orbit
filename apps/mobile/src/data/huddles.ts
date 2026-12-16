@@ -3,7 +3,10 @@
  * store are shared with the web (`@orbit/api/huddle`, `@orbit/api/huddleStore`). No React.
  */
 import {
+  declineChatHuddle,
   heartbeatChatHuddle,
+  inviteToChatHuddle,
+  joinChatHuddleById,
   joinChatHuddle,
   leaveChatHuddle,
   listChatHuddles,
@@ -32,7 +35,10 @@ export async function listHuddles(client: OrbitClient, workspaceId: string): Pro
 export function huddleApi(client: OrbitClient, workspaceId: string): HuddleApi {
   const at = (huddleId: string) => ({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true as const })
   return {
-    join: async (conversationId) => (await joinChatHuddle({ client, path: { workspace_id: workspaceId, conversation_id: conversationId }, throwOnError: true })).data,
+    join: async (conversationId, huddleId) =>
+      huddleId
+        ? (await joinChatHuddleById(at(huddleId))).data
+        : (await joinChatHuddle({ client, path: { workspace_id: workspaceId, conversation_id: conversationId }, throwOnError: true })).data,
     publish: async (huddleId, body) => (await publishChatHuddleTracks({ ...at(huddleId), body })).data,
     unpublish: async (huddleId, body) => void (await unpublishChatHuddleTracks({ ...at(huddleId), body })),
     subscribe: async (huddleId, body) => (await subscribeChatHuddleTracks({ ...at(huddleId), body })).data,
@@ -52,4 +58,19 @@ export function huddleStatusText(status: 'joining' | 'connected' | 'reconnecting
   if (status === 'reconnecting') return 'Reconnecting…'
   if (listening) return 'Listening only'
   return people === 1 ? 'Only you' : `${people} people`
+}
+
+/** Declines the invitation to a huddle: the ring ends on every device of the person. */
+export async function declineHuddle(client: OrbitClient, workspaceId: string, huddleId: string): Promise<void> {
+  await declineChatHuddle({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true })
+}
+
+/** Add people: asks workspace members into the huddle the person is in. Each gets a ring. */
+export async function inviteToHuddle(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string, userIds: string[]): Promise<void> {
+  await inviteToChatHuddle({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId, user_ids: userIds }, throwOnError: true })
+}
+
+/** Who "Add people" offers: active people of the workspace who are no agents and not in the huddle. */
+export function huddleAddable<T extends { user_id: string; email: string; suspended_at?: string | null; agent_unavailable?: boolean }>(members: readonly T[], inHuddle: readonly string[]): T[] {
+  return members.filter((member) => !member.suspended_at && !/\.invalid$/i.test(member.email.trim()) && !inHuddle.includes(member.user_id))
 }

@@ -221,10 +221,56 @@ without media is collected after 30 s.
 
 - Agents in a huddle (audio in and out): a participant whose session is made by the sidecar through Cloudflare's
   WebSocket adapter; `huddles.Store.Join` takes any user id, and the access rule is one function.
-- CallKit and incoming-call screens on the iPhone (`react-native-callkeep`, the `voip` mode and VoIP pushes).
+- CallKit and incoming-call screens on the iPhone (`react-native-callkeep`, the `voip` mode and VoIP pushes); the ring is a time-sensitive push for now (10a).
 - Simulcast and layer choice (`tracks/update`, `preferredRid`), an active-speaker video layout.
 - A "huddle happened" message in the conversation, recordings, captions.
 - The real egress from Cloudflare's analytics API instead of the estimate.
+
+## 10a. Ringing and invitations (part 2, 2026-12-16)
+
+Request after first use: "it should ring on the other person's device. and I should be able to add other people to
+the call as well. look how slack does it".
+
+What Slack does ([Use huddles in Slack](https://slack.com/help/articles/4402059015315)): a huddle in a DM, or an
+invitation, shows the other person a pop-up with Join; a huddle in a channel only puts the headphones mark on the
+channel. In a huddle, "Invite people" takes anybody of the workspace, also people outside the channel or DM; those
+"won't be able to see the messages in the conversation or the huddle thread". Slack's help pages do not describe the
+Decline button, the ring length or the "missed huddle" line; those are our choices, made like a phone call.
+
+Model: one table, `huddle_invites (huddle_id, user_id, invited_by, state, ring_until)`, migration
+`20261216152539_huddle_invites`. A row is both the ring and the right to join **that one huddle**; it goes with the
+huddle (cascade). States: `ringing` (until `ring_until`, 30 s), `quiet` (asked in "do not disturb": no ring),
+`joined`, `declined`, `missed`.
+
+| Event | What happens |
+|---|---|
+| A huddle starts in a DM or group DM | An invitation and a ring for every other person of the DM (no agents, no suspended accounts). No "started" push: the ring push replaces it. A channel's start is as before: a notice, no ring. |
+| "Add people" in the bar (`POST …/huddles/{id}/invite`) | Only a participant; 1 to 15 targets, each an active workspace member who is no agent (a guest only when it is in the conversation). Each gets an invitation and a ring. |
+| The person joins (any device) | State `joined`; `huddle.ring_ended` (`answered`) to all their devices. |
+| Decline (`POST …/huddles/{id}/decline`) | State `declined`; `huddle.ring_ended` (`declined`) to their devices; `huddle.declined` to the person who asked (a quiet toast). No missed message. |
+| 30 s without an answer (sweeper, every 5 s) | State `missed`; `huddle.ring_ended` (`timeout`). In a DM: one "📞 Missed huddle" message from the caller (a normal chat message, with its push and unread mark). |
+| The caller leaves and the huddle ends while it rings | `huddle.ring_ended` (`ended`), and the same missed message in a DM. |
+| "Do not disturb" | No ring event and no push; the invitation still lets the person join. |
+
+Outsiders: a person who is not in the channel or DM joins through `POST …/huddles/{id}/join` (never by the
+conversation, and it never starts a huddle). Every huddle route accepts "member of the conversation **or** invited
+to this huddle and still a workspace member" (`seatOf`); the conversation's routes are unchanged, so messages, files
+and pins stay 404 for them. They get the huddle's live events (the readers of a private conversation's huddle are
+its members plus its invited people) and see the conversation id, not its name. Their card stays after the ring
+ends (it is their only way in) until the huddle ends. The next huddle of the same conversation needs a new
+invitation. Without an invitation, a huddle id answers exactly like an unknown one.
+
+Clients: `GET …/chat/huddles` also returns `rings` (the caller's open invitations), kept current by the events
+`huddle.ring` and `huddle.ring_ended`. Web and desktop: the incoming card ("X is calling", Join, Decline) on every
+page, with a ring made by Web Audio (a browser plays it only after the person used the page once; the card and the
+system notification show in any case; in the desktop app the notification comes through the app's own bridge).
+iPhone: the same card in the huddle bar; the ring sound comes with the push: `aps.sound = huddle-ring.wav` (in the
+app bundle from the next build) and `interruption-level: time-sensitive` (entitlement
+`com.apple.developer.usernotifications.time-sensitive`), which Apple lets through a Focus but not through the
+ring/silent switch ([interruption levels](https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel/timesensitive)).
+Not built: CallKit with VoIP pushes (a full-screen incoming call that rings like a phone call while the phone is
+locked). It needs PushKit tokens, a second APNs topic and `react-native-callkeep`, and Apple ends an app that gets a
+VoIP push and reports no call; it is its own change with device tests.
 
 ## 11. Where the code is
 

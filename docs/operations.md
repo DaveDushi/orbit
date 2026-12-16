@@ -206,6 +206,9 @@ Operation:
 - **Turn huddles off** (Admin → Huddles) removes the saved app and ends every live huddle.
 - The audit log has `huddle.started`, `huddle.joined`, `huddle.left` (with the reason: `left`, `timeout`, `replaced`,
   `access_lost`, `huddles_off`) and `huddle.ended` (seconds, most participants), and `instance.huddles_updated`.
+- A DM's huddle and "Add people" ring the asked people for 30 seconds (the sweeper ends a ring within 5 seconds of
+  its time); the audit log has `huddle.invited`. A missed DM huddle writes a "Missed huddle" chat message as the caller.
+- Rollback to a binary before migration `20261216152539_huddle_invites`: `scripts/rollback/20261216152539_huddle_invites.*.sql`.
 - Rollback to a binary before migration `20261216131110_huddles`: `scripts/rollback/20261216131110_huddles.*.sql`.
 
 ## Postgres

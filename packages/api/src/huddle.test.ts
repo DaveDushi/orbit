@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { HuddleCall, type HuddleApi, type HuddlePlatform, wantedTracks } from './huddle'
-import { createHuddleStore, invitesTo, withHuddleEvent } from './huddleStore'
+import { createHuddleStore, ringsNow, withHuddleEvent } from './huddleStore'
 import type { Huddle, HuddleTrackKind } from './generated/types.gen'
 
 const ME = 'user-me'
@@ -111,8 +111,8 @@ function fakeServer() {
     unready: new Set<string>(),
   }
   const api: HuddleApi = {
-    async join() {
-      calls.push('join')
+    async join(_conversation, huddleId) {
+      calls.push(huddleId ? `join ${huddleId}` : 'join')
       if (server.failJoin) throw server.failJoin
       joins += 1
       const participant = `me-${joins}`
@@ -369,24 +369,43 @@ describe('HuddleCall', () => {
 })
 
 describe('the huddle store', () => {
-  const dm = { kind: 'dm', memberIds: [ME, 'user-anna'] }
   const started = (by: string, participants = [{ id: 'anna', user: by }]) => ({ type: 'huddle.updated' as const, huddle: { ...huddleOf(participants), started_by: by } })
 
-  test('a new huddle of a DM asks the person in; a channel, an own or a known huddle does not', () => {
-    expect(invitesTo([], started('user-anna'), ME, dm)).toBe(true)
-    expect(invitesTo([], started('user-anna'), ME, { kind: 'private', memberIds: [ME, 'user-anna'] })).toBe(false)
-    expect(invitesTo([], started(ME, [{ id: 'me-1', user: ME }]), ME, dm)).toBe(false)
-    expect(invitesTo([huddleOf([])], started('user-anna'), ME, dm)).toBe(false)
-    expect(invitesTo([], started('user-anna'), ME, undefined)).toBe(false)
-    expect(invitesTo([], { type: 'huddle.ended', huddle_id: 'huddle-1', conversation_id: 'conversation-1' }, ME, dm)).toBe(false)
-  })
+  const ring = (ringing: boolean, member: boolean) => ({ huddle_id: 'huddle-1', conversation_id: 'conversation-1', from_user_id: 'user-anna', ringing, ring_until: new Date(Date.now() + 30_000).toISOString(), member })
 
-  test('events keep the list of live huddles', () => {
-    const list = { enabled: true, items: [huddleOf([])] }
+  test('events keep the list of live huddles and of the rings', () => {
+    const list = { enabled: true, items: [huddleOf([])], rings: [] }
     const updated = withHuddleEvent(list, started('user-anna'))
     expect(updated.items).toHaveLength(1)
     expect(updated.items[0].participants).toHaveLength(1)
-    expect(withHuddleEvent(updated, { type: 'huddle.ended', huddle_id: 'huddle-1', conversation_id: 'conversation-1' }).items).toEqual([])
+    const rung = withHuddleEvent(updated, { type: 'huddle.ring', ring: ring(true, true) })
+    expect(rung.rings).toHaveLength(1)
+    expect(ringsNow(rung.rings[0])).toBe(true)
+    expect(ringsNow(rung.rings[0], Date.now() + 31_000)).toBe(false)
+    // a second ring of the same huddle replaces the first; an answer on another device, a decline or a timeout ends it
+    expect(withHuddleEvent(rung, { type: 'huddle.ring', ring: ring(true, true) }).rings).toHaveLength(1)
+    for (const reason of ['answered', 'declined', 'timeout', 'ended']) expect(withHuddleEvent(rung, { type: 'huddle.ring_ended', huddle_id: 'huddle-1', reason }).rings).toEqual([])
+    // the end of the huddle ends its ring too
+    expect(withHuddleEvent(rung, { type: 'huddle.ended', huddle_id: 'huddle-1', conversation_id: 'conversation-1' })).toEqual({ enabled: true, items: [], rings: [] })
+    expect(withHuddleEvent(rung, { type: 'huddle.declined', huddle_id: 'huddle-1', user_id: 'user-ben' })).toBe(rung)
+  })
+
+  test('a person from outside the conversation keeps a quiet card after the ring: it is their way in', () => {
+    const list = { enabled: true, items: [], rings: [ring(true, false)] }
+    const after = withHuddleEvent(list, { type: 'huddle.ring_ended', huddle_id: 'huddle-1', reason: 'timeout' })
+    expect(after.rings).toHaveLength(1)
+    expect(after.rings[0].ringing).toBe(false)
+    expect(withHuddleEvent(list, { type: 'huddle.ring_ended', huddle_id: 'huddle-1', reason: 'declined' }).rings).toEqual([])
+  })
+
+  test('a call by invitation joins that huddle by its id, also after a reconnect', async () => {
+    FakePeer.made = []
+    const { server, api } = fakeServer()
+    const { platform } = fakePlatform()
+    const store = createHuddleStore({ platform, api: () => api })
+    await store.join('w', 'conversation-1', ME, 'huddle-1')
+    expect(server.calls[0]).toBe('join huddle-1')
+    await store.leave()
   })
 
   test('one call at a time: a join of another conversation leaves the first', async () => {

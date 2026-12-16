@@ -1,14 +1,18 @@
+import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import type { HuddleParticipant } from '@orbit/api/huddle'
+import { type ActiveCall, ringsNow } from '@orbit/api/huddleStore'
 import { isPlaceholderEmail } from '@orbit/api/members'
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Alert, Pressable, View } from 'react-native'
 
 import { conversationTitle } from '../../data/chat'
-import { huddlesKey, huddleStatusText, listHuddles } from '../../data/huddles'
+import { declineHuddle, huddleAddable, huddlesKey, huddleStatusText, inviteToHuddle, listHuddles } from '../../data/huddles'
 import type { ConversationRecord } from '../../data/orbit'
-import { huddles, huddlesSupported, setSpeaker, useHuddleCall, useSpeaker } from '../../huddle'
+import { huddles, huddlesSupported, setSpeaker, useDeclinedNote, useHuddleCall, useSpeaker } from '../../huddle'
+import { MemberPicker } from './ChannelSheets'
+import { FormSheet } from './Sheet'
 import { useOrbit } from '../../orbit-context'
 import { useConversations, useMembers, usePeople } from '../../queries'
 import { useTheme } from '../../theme'
@@ -56,8 +60,8 @@ export function HuddleButton({ conversation }: { conversation: ConversationRecor
 }
 
 /**
- * The huddle of this app: who is in it and who speaks, mute, speaker and leave; or the card that asks the person into a
- * huddle. Shown above the dock and under a conversation's header. Nothing while there is neither.
+ * The huddle of this app: who is in it and who speaks, mute, speaker, add people and leave; and the card of a huddle
+ * the person may join ("X is calling" with Join and Decline while it rings; the phone's ring sound comes with the push). Shown above the dock and under a conversation's header. Nothing while there is neither.
  */
 export function HuddleBar() {
   const { client, workspaceId, user } = useOrbit()
@@ -74,47 +78,77 @@ export function HuddleBar() {
     const name = conversationTitle(conversation, people, user.id)
     return conversation.kind === 'dm' ? name : `#${name}`
   }
+  const nameOfUser = (userId: string) => people.find((person) => person.id === userId)?.name ?? 'Somebody'
   const nameOf = (participant: HuddleParticipant) => people.find((person) => person.id === participant.user_id)?.name ?? 'Member'
+  const [dismissed, setDismissed] = useState<readonly string[]>([])
+  const [adding, setAdding] = useState(false)
+  const declined = useDeclinedNote()
 
-  if (!active) {
-    const invited = invite && invite.workspaceId === workspaceId ? list?.items.find((item) => item.conversation_id === invite.conversationId) : undefined
-    if (!invite || !invited) return null
-    const starter = people.find((person) => person.id === invited.started_by)?.name ?? 'Somebody'
-    return (
-      <View accessibilityRole="alert" className="mx-2 mb-1 flex-row items-center gap-2 rounded-xl border border-border bg-popover p-2">
-        <Icon name="headphones" size={20} color={colors.primary} />
-        <Text numberOfLines={2} className="flex-1 text-[13px] leading-[18px]">
-          {starter} started a huddle in {titleOf(invite.conversationId, invite.workspaceId)}
-        </Text>
+  // the person's rings in this workspace, and the quiet cards of huddles they were asked into from outside
+  const inCall = (conversationId: string) => active !== null && active.state.status !== 'ended' && active.workspaceId === workspaceId && active.state.conversationId === conversationId
+  const ring = huddlesSupported() ? (list?.rings ?? []).find((item) => !dismissed.includes(item.huddle_id) && !inCall(item.conversation_id)) : undefined
+  const ringing = useRingsNow(ring)
+  const linked = !ring && invite && invite.workspaceId === workspaceId && !inCall(invite.conversationId) ? list?.items.find((item) => item.conversation_id === invite.conversationId) : undefined
+  const card =
+    ring || linked ? (
+      <View accessibilityRole="alert" className={`mx-2 mb-1 flex-row items-center gap-2 rounded-xl border bg-popover p-2 ${ringing ? 'border-primary' : 'border-border'}`}>
+        {ring ? <Avatar id={ring.from_user_id} name={nameOfUser(ring.from_user_id)} size={32} /> : <Icon name="headphones" size={20} color={colors.primary} />}
+        <View className="flex-1 min-w-0">
+          <Text numberOfLines={1} className="text-[13px] leading-[18px]">
+            {ring ? `${nameOfUser(ring.from_user_id)} ${ringing ? 'is calling' : 'invited you to a huddle'}` : `${nameOfUser(linked!.started_by)} started a huddle`}
+          </Text>
+          <Text numberOfLines={1} className="text-[11px] leading-[14px] text-muted-foreground">
+            {titleOf(ring ? ring.conversation_id : linked!.conversation_id, workspaceId) === 'Huddle' ? 'Huddle' : `Huddle in ${titleOf(ring ? ring.conversation_id : linked!.conversation_id, workspaceId)}`}
+          </Text>
+        </View>
         <Button
           label={joining ? 'Joining…' : 'Join'}
           size="sm"
           disabled={joining}
           onPress={() => {
             setJoining(true)
+            if (!ring) huddles(client).invite(null)
             void huddles(client)
-              .join(invite.workspaceId, invite.conversationId, user.id)
+              .join(workspaceId, ring ? ring.conversation_id : linked!.conversation_id, user.id, ring?.huddle_id)
               .finally(() => setJoining(false))
           }}
         />
-        <IconButton icon="close" label="Dismiss the huddle invitation" color={colors.mutedForeground} onPress={() => huddles(client).invite(null)} />
+        {ring ? (
+          <Button
+            label="Decline"
+            size="sm"
+            variant="outline"
+            onPress={() => {
+              setDismissed((ids) => [...ids, ring.huddle_id])
+              void declineHuddle(client, workspaceId, ring.huddle_id).catch(() => {})
+            }}
+          />
+        ) : (
+          <IconButton icon="close" label="Dismiss the huddle invitation" color={colors.mutedForeground} onPress={() => huddles(client).invite(null)} />
+        )}
       </View>
-    )
-  }
+    ) : null
+
+  if (!active) return card
 
   const { call, state } = active
   if (state.status === 'ended') {
     return (
+      <>
+      {card}
       <View accessibilityRole="alert" className="mx-2 mb-1 flex-row items-center gap-2 rounded-xl border border-border bg-popover p-2">
         <Text className="flex-1 text-[13px] leading-[18px]">{state.notice ?? 'The huddle ended.'}</Text>
         {state.end === 'failed' ? <Button label="Try again" size="sm" variant="outline" onPress={() => void huddles(client).join(active.workspaceId, state.conversationId, user.id)} /> : null}
         <Button label="Close" size="sm" variant="ghost" onPress={() => huddles(client).dismiss()} />
       </View>
+      </>
     )
   }
 
   const participants = state.huddle?.participants ?? []
   return (
+    <>
+    {card}
     <View accessibilityLabel={`Huddle in ${titleOf(state.conversationId, active.workspaceId)}`} className="mx-2 mb-1 gap-2 rounded-xl border border-border bg-popover p-2">
       <View className="flex-row items-center gap-2">
         <Pressable
@@ -136,6 +170,7 @@ export function HuddleBar() {
         </Pressable>
         <IconButton icon={state.muted ? 'micOff' : 'mic'} label={state.muted ? 'Unmute' : 'Mute'} size={32} iconSize={20} disabled={state.microphoneError !== null} color={state.muted ? colors.foreground : colors.mutedForeground} onPress={() => void call.setMuted(!state.muted)} />
         <IconButton icon="volume" label={speaker ? 'Use the earpiece' : 'Use the speaker'} size={32} iconSize={20} color={speaker ? colors.foreground : colors.mutedForeground} onPress={() => setSpeaker(!speaker)} />
+        <IconButton icon="userAdd" label="Add people" size={32} iconSize={20} color={colors.mutedForeground} disabled={active.workspaceId !== workspaceId} onPress={() => setAdding(true)} />
         <IconButton icon="phoneHangup" label="Leave the huddle" size={32} iconSize={20} color={colors.destructive} onPress={() => void huddles(client).leave()} />
       </View>
       <View accessibilityLabel="People in the huddle" className="flex-row flex-wrap items-center gap-2">
@@ -154,6 +189,7 @@ export function HuddleBar() {
           )
         })}
       </View>
+      {declined ? <Text className="text-[12px] leading-[16px] text-muted-foreground">{declined}</Text> : null}
       {state.microphoneError ? <Text className="text-[12px] leading-[16px] text-muted-foreground">{state.microphoneError}</Text> : null}
       {state.notice ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => call.clearNotice()}>
@@ -161,5 +197,56 @@ export function HuddleBar() {
         </Pressable>
       ) : null}
     </View>
+    {adding ? <AddToHuddleSheet active={active} onClose={() => setAdding(false)} /> : null}
+    </>
+  )
+}
+
+/** Whether the ring rings now; it turns false by itself at the ring's end time, also when no event says so. */
+function useRingsNow(ring: HuddleRing | undefined): boolean {
+  const [, setTick] = useState(0)
+  const until = ring?.ringing ? Date.parse(ring.ring_until) : 0
+  useEffect(() => {
+    const wait = until - Date.now()
+    if (wait <= 0) return
+    const timer = setTimeout(() => setTick((tick) => tick + 1), wait + 50)
+    return () => clearTimeout(timer)
+  }, [until])
+  return ring !== undefined && ringsNow(ring)
+}
+
+/** Add people: workspace members who are not in the huddle; each gets a call. */
+function AddToHuddleSheet({ active, onClose }: { active: ActiveCall; onClose: () => void }) {
+  const { client } = useOrbit()
+  const members = useMembers().data ?? []
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const { huddle, participantId } = active.state
+  const people = huddleAddable(members, huddle?.participants.map((participant) => participant.user_id) ?? []).map((member) => ({ id: member.user_id, name: member.display_name }))
+  const submit = async () => {
+    if (!huddle || !participantId) return
+    setBusy(true)
+    try {
+      await inviteToHuddle(client, active.workspaceId, huddle.id, participantId, selectedIds)
+      onClose()
+    } catch {
+      Alert.alert('Could not add people', 'A guest can only join a huddle of a channel they are in.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <FormSheet
+      visible
+      title="Add people to the huddle"
+      description="They get a call. A person who is not in this conversation joins the huddle only and sees none of its messages."
+      submitLabel={selectedIds.length > 1 ? `Call ${selectedIds.length}` : 'Call'}
+      canSubmit={selectedIds.length > 0 && selectedIds.length <= 15}
+      busy={busy}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    >
+      <MemberPicker autoFocus people={people} selectedIds={selectedIds} onChange={setSelectedIds} />
+    </FormSheet>
   )
 }

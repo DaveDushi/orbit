@@ -69,6 +69,8 @@ const password = () => randomBytes(18).toString('base64url')
 const people = [
   { name: 'Ada Admin', email: 'ada@huddle-e2e.test', password: password() },
   { name: 'Ben Member', email: 'ben@huddle-e2e.test', password: password() },
+  // not in #calls: she is added to its huddle from outside
+  { name: 'Cy Outsider', email: 'cy@huddle-e2e.test', password: password() },
 ]
 const admin = session()
 step('set up the instance')
@@ -76,14 +78,17 @@ await admin('POST', '/api/v1/setup/complete', { token: setupToken, email: people
 const workspace = await admin<{ id?: string; workspace?: { id: string } }>('POST', '/api/v1/workspaces', { name: 'Huddle test' })
 const workspaceId = workspace.id ?? workspace.workspace!.id
 const ws = `/api/v1/workspaces/${workspaceId}`
-const invitation = await admin<{ accept_url?: string; url?: string; token?: string }>('POST', `${ws}/invitations`, { email: people[1].email, role: 'member', delivery: 'manual' })
-const inviteToken = invitation.token ?? new URL(invitation.accept_url ?? invitation.url ?? '', BASE).searchParams.get('token') ?? ''
-const member = session()
-await member('POST', '/api/v1/workspaces/invitations/accept', { token: inviteToken, email: people[1].email, display_name: people[1].name, password: people[1].password })
+for (const person of people.slice(1)) {
+  const invitation = await admin<{ url?: string }>('POST', `${ws}/invitations`, { email: person.email, role: 'member', delivery: 'manual' })
+  const inviteToken = new URL(invitation.url ?? '', BASE).searchParams.get('token') ?? ''
+  await session()('POST', '/api/v1/workspaces/invitations/accept', { token: inviteToken, email: person.email, display_name: person.name, password: person.password })
+}
 const members = await admin<{ items?: { user_id: string; email: string }[] } | { user_id: string; email: string }[]>('GET', `${ws}/members`)
 const benId = (Array.isArray(members) ? members : (members.items ?? [])).find((item) => item.email === people[1].email)!.user_id
 const channel = await admin<{ result: { id: string } }>('POST', `${ws}/chat/conversations`, { name: 'calls', kind: 'private', member_ids: [benId] })
 const channelId = channel.result.id
+const direct = await admin<{ result: { id: string } }>('POST', `${ws}/chat/dms`, { user_ids: [benId] })
+const dmId = direct.result.id
 
 step('save the Cloudflare Realtime app in Admin → Huddles (the server checks it against Cloudflare)')
 const saved = await admin<Record<string, unknown>>('PUT', '/api/v1/admin/settings/huddles', {
@@ -105,7 +110,7 @@ const browser: Browser = await chromium.launch({
   ],
 })
 
-async function signIn(person: (typeof people)[number]): Promise<{ context: BrowserContext; page: Page }> {
+async function signIn(person: (typeof people)[number], path = `/chat/${channelId}`, waitFor = '[data-slot="huddle-button"]'): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ viewport: { width: 1300, height: 850 }, permissions: ['microphone', 'camera'] })
   const page = await context.newPage()
   page.on('console', (message) => {
@@ -116,8 +121,8 @@ async function signIn(person: (typeof people)[number]): Promise<{ context: Brows
   await page.getByLabel('Password', { exact: true }).fill(person.password)
   await page.getByRole('button', { name: /^(Sign in|Log in)$/ }).click()
   await page.waitForURL((url) => !url.pathname.startsWith('/login'))
-  await page.goto(`${BASE}/chat/${channelId}`)
-  await page.locator('[data-slot="huddle-button"]').waitFor({ timeout: 30_000 })
+  await page.goto(`${BASE}${path}`)
+  await page.locator(waitFor).first().waitFor({ timeout: 30_000 })
   return { context, page }
 }
 
@@ -252,6 +257,70 @@ try {
   await ben.page.locator('[data-slot="huddle-button"]:not([data-live])').waitFor({ timeout: 15_000 })
   const left = await admin<{ items: unknown[] }>('GET', `${ws}/chat/huddles`)
   check(left.items.length === 0, 'the huddle ended with its last participant')
+  // ---- part 2: a DM's huddle rings, Decline, Add people from outside the channel
+  const ringCard = (page: Page) => page.locator('[data-slot="huddle-invite"]')
+  step('a huddle in the DM rings Ben on another page, with Join and Decline')
+  await ben.page.goto(`${BASE}/chat/${channelId}`)
+  await ben.page.locator('[data-slot="huddle-button"]').waitFor({ timeout: 30_000 })
+  await ada.page.goto(`${BASE}/chat/${dmId}`)
+  await ada.page.locator('[data-slot="huddle-button"]').click()
+  await bar(ada.page).getByText('Only you').waitFor({ timeout: 30_000 })
+  await ringCard(ben.page).and(ben.page.locator('[data-ringing]')).waitFor({ timeout: 15_000 })
+  check((await ringCard(ben.page).getByText('Ada Admin is calling').count()) === 1, 'Ben sees "Ada Admin is calling" in a channel page, while Ada is in the DM')
+  check((await ringCard(ben.page).getByRole('button', { name: 'Decline' }).count()) === 1 && (await ringCard(ben.page).getByRole('button', { name: 'Join' }).count()) === 1, 'the card has Join and Decline')
+  await shot(ben.page, '3-incoming-huddle')
+
+  step('Ben declines: his card goes, Ada gets a quiet note')
+  await ringCard(ben.page).getByRole('button', { name: 'Decline' }).click()
+  await ringCard(ben.page).waitFor({ state: 'detached', timeout: 10_000 })
+  await ada.page.getByText('Ben Member declined the huddle').waitFor({ timeout: 10_000 })
+  check(true, 'Ada sees "Ben Member declined the huddle"')
+  await bar(ada.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await bar(ada.page).waitFor({ state: 'detached', timeout: 15_000 })
+
+  step('Ada calls again and Ben answers: the ring stops and both are in the huddle')
+  await ada.page.locator('[data-slot="huddle-button"]').click()
+  await ringCard(ben.page).getByRole('button', { name: 'Join' }).click()
+  await bar(ben.page).getByText('2 people').waitFor({ timeout: 30_000 })
+  await ringCard(ben.page).waitFor({ state: 'detached', timeout: 10_000 })
+  check((await hears(ben.page)) > 0.001, 'Ben joined from the ring and hears Ada')
+  await bar(ben.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await bar(ada.page).getByText('Only you').waitFor({ timeout: 15_000 })
+  await bar(ada.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await bar(ada.page).waitFor({ state: 'detached', timeout: 15_000 })
+
+  step('a call that nobody answers ends the ring when the caller leaves, and leaves "Missed huddle" in the DM')
+  await ada.page.locator('[data-slot="huddle-button"]').click()
+  await ringCard(ben.page).and(ben.page.locator('[data-ringing]')).waitFor({ timeout: 15_000 })
+  await bar(ada.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await ringCard(ben.page).waitFor({ state: 'detached', timeout: 10_000 })
+  await ada.page.getByText('Missed huddle').first().waitFor({ timeout: 10_000 })
+  check(true, "Ben's ring stopped and the DM says \"Missed huddle\"")
+
+  step('Add people: Ada adds Cy, who is not in #calls, to its huddle')
+  const cy = await signIn(people[2], '/chat', '[data-slot="chat-row"]')
+  await ada.page.goto(`${BASE}/chat/${channelId}`)
+  await ada.page.locator('[data-slot="huddle-button"]').click()
+  await bar(ada.page).getByText('Only you').waitFor({ timeout: 30_000 })
+  check((await cy.page.locator('[data-slot="huddle-live"]').count()) === 0 && (await ringCard(cy.page).count()) === 0, 'Cy sees nothing of the huddle before she is added')
+  await bar(ada.page).getByRole('button', { name: 'Add people' }).click()
+  const dialog = ada.page.getByRole('dialog')
+  await dialog.getByPlaceholder('Search people…').fill('Cy')
+  await dialog.getByRole('option', { name: /Cy Outsider/ }).click()
+  await dialog.getByRole('button', { name: 'Call', exact: true }).click()
+  await ringCard(cy.page).getByText('Ada Admin is calling').waitFor({ timeout: 15_000 })
+  await shot(cy.page, '4-added-from-outside')
+  await ringCard(cy.page).getByRole('button', { name: 'Join' }).click()
+  await bar(cy.page).getByText('2 people').waitFor({ timeout: 30_000 })
+  await bar(ada.page).getByText('2 people').waitFor({ timeout: 15_000 })
+  check((await hears(cy.page)) > 0.001 && (await hears(ada.page)) > 0.001, 'Cy joined the huddle from outside the channel; she and Ada hear each other')
+  const outside = await cy.page.evaluate(async (path) => (await fetch(path)).status, `${ws}/chat/conversations/${channelId}/messages`)
+  check(outside === 404, 'Cy still cannot read the channel (404)')
+  await bar(cy.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await bar(ada.page).getByText('Only you').waitFor({ timeout: 15_000 })
+  await bar(ada.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await bar(ada.page).waitFor({ state: 'detached', timeout: 15_000 })
+
   const usage = await admin<{ usage_bytes: number }>('GET', '/api/v1/admin/settings/huddles')
   console.log(`  estimate so far this month: ${usage.usage_bytes} bytes`)
 } catch (error) {

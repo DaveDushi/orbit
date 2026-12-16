@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/audit"
@@ -117,7 +118,9 @@ type Store struct {
 	appKey *[32]byte
 	// OnStarted is told about each new huddle after its events went out (the push notification); nil tells nobody.
 	OnStarted func(Started)
-	started   time.Time
+	// OnRing is told who a change rang (the push that rings a phone); nil tells nobody.
+	OnRing  func(Rung)
+	started time.Time
 }
 
 // NewStore is the huddles of database. appKey seals the Cloudflare secrets; without one huddles cannot be set up.
@@ -130,14 +133,16 @@ func NewStore(database *db.Database, chatStore *chat.Store, client *Client, appK
 type event struct {
 	readers live.Recipients
 	body    map[string]any
+	// missed is not an event of the socket: after the commit the DM gets its "Missed huddle" message.
+	missed *missedNote
 }
 
 func updated(readers live.Recipients, huddle *Huddle) event {
-	return event{readers, map[string]any{"type": "huddle.updated", "huddle": huddle}}
+	return event{readers: readers, body: map[string]any{"type": "huddle.updated", "huddle": huddle}}
 }
 
 func ended(readers live.Recipients, huddleID, conversationID id.ID) event {
-	return event{readers, map[string]any{"type": "huddle.ended", "huddle_id": huddleID,
+	return event{readers: readers, body: map[string]any{"type": "huddle.ended", "huddle_id": huddleID,
 		"conversation_id": conversationID}}
 }
 
@@ -145,10 +150,11 @@ func ended(readers live.Recipients, huddleID, conversationID id.ID) event {
 // the transaction until the events are out, so they are published in commit order.
 func (s *Store) write(ctx context.Context, workspaceID id.ID, change func(ctx context.Context, tx *sql.Tx) ([]event, error)) error {
 	ctx = context.WithoutCancel(ctx)
-	unlock, err := s.hub.WriteLock(ctx, workspaceID)
+	release, err := s.hub.WriteLock(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
+	unlock := sync.OnceFunc(release)
 	defer unlock()
 	tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
 	if err != nil {
@@ -162,13 +168,28 @@ func (s *Store) write(ctx context.Context, workspaceID id.ID, change func(ctx co
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	published := make([]live.NewEvent, len(events))
-	for i, e := range events {
-		published[i] = live.NewEvent{Recipients: e.readers, Topic: Topic, Event: e.body}
+	var (
+		published []live.NewEvent
+		notes     []missedNote
+	)
+	for _, e := range events {
+		if e.missed != nil {
+			notes = append(notes, *e.missed)
+			continue
+		}
+		published = append(published, live.NewEvent{Recipients: e.readers, Topic: Topic, Event: e.body})
 	}
 	if _, err := s.hub.Publish(ctx, workspaceID, published); err != nil {
 		// The change is done; the clients get the huddle again with their next heartbeat.
 		slog.Warn("huddle events for the live socket", "error", err.Error())
+	}
+	unlock()
+	for _, note := range notes {
+		// A chat write of its own, after this one: it takes the same lock.
+		if err := s.chat.SendHuddleNote(ctx, note.workspaceID, note.callerID, note.conversationID,
+			"huddle-missed-"+note.huddleID.String(), missedBody); err != nil {
+			slog.Warn("missed huddle message", "error", err.Error())
+		}
 	}
 	return nil
 }
@@ -260,9 +281,27 @@ func (s *Store) List(ctx context.Context, workspaceID, actorID id.ID) ([]Huddle,
 	if err != nil {
 		return nil, err
 	}
+	// Also the huddles the caller was asked into from outside their conversation.
+	asked := map[id.ID]bool{}
+	rows, err := s.db.Pool().QueryContext(ctx, "SELECT huddle_id FROM huddle_invites WHERE workspace_id = $1 AND user_id = $2",
+		workspaceID, actorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var huddleID id.ID
+		if err := rows.Scan(&huddleID); err != nil {
+			return nil, err
+		}
+		asked[huddleID] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return slices.DeleteFunc(huddles, func(h Huddle) bool {
 		_, ok := readable[h.ConversationID]
-		return !ok
+		return !ok && !asked[h.ID]
 	}), nil
 }
 
@@ -300,6 +339,12 @@ type Joined struct {
 // conversation may. A person is in a huddle once and in one huddle of the workspace: the caller's other
 // participants (another device, another conversation) are removed.
 func (s *Store) Join(ctx context.Context, workspaceID, actorID, conversationID id.ID, requestID string) (*Joined, error) {
+	return s.join(ctx, workspaceID, actorID, conversationID, nil, requestID)
+}
+
+// join is Join; with via, into that live huddle only (never a new one), also for a person invited from outside the
+// conversation.
+func (s *Store) join(ctx context.Context, workspaceID, actorID, conversationID id.ID, via *id.ID, requestID string) (*Joined, error) {
 	settings, err := s.settings(ctx)
 	if err != nil {
 		return nil, err
@@ -307,7 +352,7 @@ func (s *Store) Join(ctx context.Context, workspaceID, actorID, conversationID i
 	if settings == nil {
 		return nil, ErrOff
 	}
-	if _, err := s.memberAccess(ctx, s.db.Pool(), workspaceID, actorID, conversationID); err != nil {
+	if _, err := s.seatOf(ctx, s.db.Pool(), workspaceID, actorID, conversationID, via); err != nil {
 		return nil, err
 	}
 	if over, err := s.overCap(ctx, settings); err != nil {
@@ -340,6 +385,8 @@ func (s *Store) Join(ctx context.Context, workspaceID, actorID, conversationID i
 	var (
 		replaced []string
 		started  bool
+		dm       bool
+		rung     []id.ID
 	)
 	// The estimate up to now, for the huddle that gets a participant and for the ones the caller leaves.
 	changing, err := s.liveHuddles(ctx, "h.conversation_id = $1 OR h.id IN (SELECT p.huddle_id FROM huddle_participants p "+
@@ -352,7 +399,7 @@ func (s *Store) Join(ctx context.Context, workspaceID, actorID, conversationID i
 	}
 	now := timestamp.Now()
 	err = s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
-		access, err := s.memberAccess(ctx, tx, workspaceID, actorID, conversationID)
+		seat, err := s.seatOf(ctx, tx, workspaceID, actorID, conversationID, via)
 		if err != nil {
 			return nil, err
 		}
@@ -373,6 +420,10 @@ func (s *Store) Join(ctx context.Context, workspaceID, actorID, conversationID i
 		}
 		var huddleID id.ID
 		err = tx.QueryRowContext(ctx, "SELECT id FROM huddles WHERE conversation_id = $1", conversationID).Scan(&huddleID)
+		if via != nil && (err != nil || huddleID != *via) {
+			// The huddle the person was asked into is over.
+			return nil, cmpOr(ignoreNoRows(err), ErrNotFound)
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			huddleID, started = id.New(), true
 			if _, err := tx.ExecContext(ctx, "INSERT INTO huddles (id, workspace_id, conversation_id, started_by, "+
@@ -408,16 +459,42 @@ func (s *Store) Join(ctx context.Context, workspaceID, actorID, conversationID i
 			map[string]any{"conversation_id": conversationID}, now); err != nil {
 			return nil, err
 		}
+		// The caller answered a ring: it stops on their other devices.
+		stopped, err := answered(ctx, tx, huddleID, actorID)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, stopped...)
+		// A new huddle of a DM rings the other people of the DM.
+		if started && seat.dm {
+			targets, err := callable(ctx, tx, conversationID, actorID)
+			if err != nil {
+				return nil, err
+			}
+			rings, ringing, err := s.ringIn(ctx, tx, workspaceID, huddleID, conversationID, actorID, targets, now)
+			if err != nil {
+				return nil, err
+			}
+			events, rung = append(events, rings...), ringing
+		}
 		if joined.Huddle, err = loadHuddle(ctx, tx, workspaceID, huddleID); err != nil {
 			return nil, err
 		}
-		return append(events, updated(access.Readers, joined.Huddle)), nil
+		readers, err := s.readers(ctx, tx, conversationID, huddleID)
+		if err != nil {
+			return nil, err
+		}
+		dm = seat.dm
+		return append(events, updated(readers, joined.Huddle)), nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	s.evict(settings.App, replaced...)
-	if started && s.OnStarted != nil {
+	s.pushRing(Rung{WorkspaceID: workspaceID, ConversationID: conversationID, HuddleID: joined.Huddle.ID,
+		FromUserID: actorID, UserIDs: rung})
+	// A channel's new huddle notifies its members; a DM's rings them (above).
+	if started && !dm && s.OnStarted != nil {
 		s.OnStarted(Started{WorkspaceID: workspaceID, ConversationID: conversationID, HuddleID: joined.Huddle.ID,
 			StarterID: actorID})
 	}
@@ -467,14 +544,14 @@ func own(ctx context.Context, q db.Querier, workspaceID, actorID, huddleID, part
 	return &list[0], nil
 }
 
-// acting is own for a call that goes on in the huddle: the caller must still be a member of the conversation.
-// Someone who is not is taken out of the huddle and gets ErrNotFound.
+// acting is own for a call that goes on in the huddle: the caller must still be a member of the conversation, or
+// hold an invitation to this huddle. Someone who does not is taken out of the huddle and gets ErrNotFound.
 func (s *Store) acting(ctx context.Context, workspaceID, actorID, huddleID, participantID id.ID) (*participant, *settings, error) {
 	p, err := own(ctx, s.db.Pool(), workspaceID, actorID, huddleID, participantID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := s.memberAccess(ctx, s.db.Pool(), workspaceID, actorID, p.conversationID); err != nil {
+	if _, err := s.seatOf(ctx, s.db.Pool(), workspaceID, actorID, p.conversationID, &huddleID); err != nil {
 		var forbidden *ForbiddenError
 		if !errors.Is(err, ErrNotFound) && !errors.As(err, &forbidden) {
 			return nil, nil, err
@@ -525,11 +602,16 @@ func (s *Store) removeIn(ctx context.Context, tx *sql.Tx, p participant, reason 
 		p.huddleID).Scan(&left); err != nil {
 		return nil, err
 	}
-	readers, err := s.chat.ConversationReaders(ctx, tx, p.conversationID)
+	readers, err := s.readers(ctx, tx, p.conversationID, p.huddleID)
 	if err != nil {
 		return nil, err
 	}
 	if left == 0 {
+		// The rings end with the huddle; a DM that nobody answered gets its note.
+		rings, err := endRings(ctx, tx, p)
+		if err != nil {
+			return nil, err
+		}
 		var startedAt, peak int64
 		if err := tx.QueryRowContext(ctx, "SELECT started_at, peak_participants FROM huddles WHERE id = $1",
 			p.huddleID).Scan(&startedAt, &peak); err != nil {
@@ -543,7 +625,7 @@ func (s *Store) removeIn(ctx context.Context, tx *sql.Tx, p participant, reason 
 		}, now); err != nil {
 			return nil, err
 		}
-		return []event{ended(readers, p.huddleID, p.conversationID)}, nil
+		return append(rings, ended(readers, p.huddleID, p.conversationID)), nil
 	}
 	huddle, err := loadHuddle(ctx, tx, p.workspaceID, p.huddleID)
 	if err != nil || huddle == nil {
@@ -736,7 +818,7 @@ func (s *Store) changed(ctx context.Context, tx *sql.Tx, p *participant) ([]even
 	if err != nil || huddle == nil {
 		return nil, err
 	}
-	readers, err := s.chat.ConversationReaders(ctx, tx, p.conversationID)
+	readers, err := s.readers(ctx, tx, p.conversationID, p.huddleID)
 	if err != nil {
 		return nil, err
 	}
@@ -1006,6 +1088,14 @@ func (s *Store) Heartbeat(ctx context.Context, workspaceID, actorID, huddleID, p
 		return nil, ErrNotFound
 	}
 	return huddle, nil
+}
+
+// ignoreNoRows is nil for "no rows".
+func ignoreNoRows(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 func cmpOr(err, fallback error) error {

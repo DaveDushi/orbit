@@ -233,7 +233,8 @@ func TestHuddleRoutesAreReadOnlyForAnAgentSession(t *testing.T) {
 	for _, c := range [][2]string{{"POST", "/chat/conversations/abc/huddle"}, {"POST", "/chat/huddles/abc/publish"},
 		{"POST", "/chat/huddles/abc/subscribe"}, {"POST", "/chat/huddles/abc/renegotiate"},
 		{"POST", "/chat/huddles/abc/unpublish"}, {"POST", "/chat/huddles/abc/unsubscribe"},
-		{"POST", "/chat/huddles/abc/state"}, {"POST", "/chat/huddles/abc/heartbeat"}, {"POST", "/chat/huddles/abc/leave"}} {
+		{"POST", "/chat/huddles/abc/state"}, {"POST", "/chat/huddles/abc/heartbeat"}, {"POST", "/chat/huddles/abc/leave"},
+		{"POST", "/chat/huddles/abc/join"}, {"POST", "/chat/huddles/abc/invite"}, {"POST", "/chat/huddles/abc/decline"}} {
 		if Allows(testWorkspace, c[0], wsPath(c[1])) {
 			t.Errorf("%s %s allowed", c[0], c[1])
 		}
@@ -243,7 +244,8 @@ func TestHuddleRoutesAreReadOnlyForAnAgentSession(t *testing.T) {
 	}
 	for _, id := range []string{"join_chat_huddle", "publish_chat_huddle_tracks", "subscribe_chat_huddle_tracks",
 		"renegotiate_chat_huddle", "unpublish_chat_huddle_tracks", "unsubscribe_chat_huddle_tracks",
-		"set_chat_huddle_state", "heartbeat_chat_huddle", "leave_chat_huddle", "save_huddle_settings",
+		"set_chat_huddle_state", "heartbeat_chat_huddle", "leave_chat_huddle", "join_chat_huddle_by_id",
+		"invite_to_chat_huddle", "decline_chat_huddle", "save_huddle_settings",
 		"remove_huddle_settings", "huddle_settings"} {
 		if op := APICatalog().Operation(id); op == nil || op.Kind != APIDenied {
 			t.Errorf("orbit_api operation %s: %+v, want denied", id, op)
