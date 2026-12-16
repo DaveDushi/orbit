@@ -190,6 +190,7 @@
 - The React Compiler skips any component that calls `useVirtualizer`, so each range change (many a second while scrolling) renders every mounted row again. Render costly rows through a `memo` component: on the board this halved the time per scroll frame; when the component that calls `useVirtualizer` also builds the rows (the task list), compare an explicit `deps` list that holds everything the row and its handlers read (`MemoRow` in `TaskList.tsx`, 36% less scroll work) (2026-11-10).
 - Tailwind v4 emits variant rules in its own order, not class order: two `data-[…]:` variants that set the same property (e.g. `top`) at equal specificity can resolve the wrong way. Make such variants mutually exclusive instead of relying on override order.
 - The CSP adds only `https` bucket origins (`CspSources::set`), and the server's S3 client trusts only built-in roots: a browser test against a local plain-http S3 (versitygw) needs Playwright's `bypassCSP: true`; R2 and other https buckets need nothing (2026-11-12).
+- **Dead-code checks must cover the importers outside every tsconfig project.** `marketing/launch-video/scripts`, `scripts/*.ts` and `evals/` import `apps/web` modules through the `@/` alias, so `tsc -b` and knip in `apps/web` do not see a broken import after a deletion; `git grep` the symbol over the whole repo (and `/root/ops` read-only for scripts) before you delete it (2026-12-16).
 
 ## HTML5 drag and drop: never unmount the drag source on dragstart
 - Symptom: kanban cards went invisible while dragging and no drop indicator appeared.
