@@ -22,6 +22,11 @@ type Sheet = 'filter' | 'display'
  */
 export default function ViewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
+  // keyed by id: the drawer opens another view on this same screen, so its unsaved draft, sheets and dialogs must go
+  return <ViewPane key={id} id={id} />
+}
+
+function ViewPane({ id }: { id: string }) {
   const { colors } = useTheme()
   const { user } = useOrbit()
   const view = useView(id)
