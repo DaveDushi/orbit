@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: 19574b6, Merge branch 'desktop-crash-huddle-window': desktop 0.1.26 crash traces and huddle mini window; web huddle pop-out (Document PiP) and its own error boundary (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T160819Z-3141679`, log `/root/ops/deploy/runs/20261216T160819Z-19574b6/deploy.log`. `main` 37a65e2 → 19574b6 (24 files; areas: desktop docs ops web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:19574b6` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 46 ms (expected 0), schema now 20261216152539|197
+Switch: snapshot `01a27f9f-b5f1-7917-a2fb-6e02e26bdba7` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-19574b6.sqlite`; schema 20261216152539|197 → 20261216152539|197; sidecar code unchanged; down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216152539|197, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 51s; 3 image+smoke+sidecar dir 202s; 2+3 wall time (parallel) 202s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 21s; 7 smoke 6s; total 230s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 37a65e2
+# = stop orbit-agent orbit; install the 37a65e2 binary and its proxy copy; start; vm-health.conf.before-19574b6 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-37a65e2 /usr/local/bin/orbit
+# Only for a data problem (work after 16:11 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-19574b6.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: 37a65e2, Merge branch 'huddles-cloudflare': huddles ring in DMs (Join, Decline, missed), and Add people also from outside the conversation (1 migration(s): 20261216152539_huddle_invites)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T154306Z-3128456`, log `/root/ops/deploy/runs/20261216T154306Z-37a65e2/deploy.log`. `main` 0e57d1a → 37a65e2 (39 files; areas: docs migrations migrations-postgres mobile ops packages server web).
