@@ -5,6 +5,8 @@ import { useCurrentUser } from '@/features/auth/api'
 import { useAwayMinutes, watchAway, watchIdle } from '@/features/realtime/idle'
 import { handleNotice } from '@/features/realtime/notify'
 import { replacePresence, resetPresence, setPresence } from '@/features/realtime/presence'
+import { resyncHuddles, useHuddles } from '@/features/huddles/api'
+import { huddleChanged } from '@/features/huddles/events'
 import { useCustomEmojiByName } from '@/features/workspaces/customEmoji'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { ChatContext } from './chatContext'
@@ -46,6 +48,8 @@ function clientFor(workspaceId: string, currentUserId: string, queryClient: Quer
       onNotify: (notice) => void handleNotice(notice).catch(() => {}),
       // Mail shares the live socket: its topic keeps the mail lists, threads and counts current.
       onMailEvent: (event) => liveHandlers.onMailEvent?.(queryClient, workspaceId, event),
+      // Huddles: the list of live huddles, the call this tab is in, and the invitation to a DM's new huddle.
+      onHuddleEvent: (event) => huddleChanged(queryClient, workspaceId, currentUserId, event),
     })
     clients.set(key, client)
   }
@@ -86,6 +90,8 @@ export function ChatProvider({
     }
   }, [copy, currentUserId, queryClient, workspaceId])
   const client = enabled && currentUserId && restored === copy ? clientFor(workspaceId, currentUserId, queryClient) : null
+  // The live huddles are known on every page: the sidebar marks them, and a DM's new huddle asks the person in.
+  useHuddles(workspaceId, client !== null)
 
   useEffect(() => {
     if (!client) return
@@ -112,6 +118,7 @@ export function ChatProvider({
           break
         case 'resync':
           liveHandlers.onResync?.(queryClient, workspaceId)
+          resyncHuddles(queryClient, workspaceId)
           applyChatEvent(queryClient, workspaceId, event)
           break
         case 'conversation.removed':

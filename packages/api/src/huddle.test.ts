@@ -1,0 +1,414 @@
+import { describe, expect, test } from 'bun:test'
+import { HuddleCall, type HuddleApi, type HuddlePlatform, wantedTracks } from './huddle'
+import { createHuddleStore, invitesTo, withHuddleEvent } from './huddleStore'
+import type { Huddle, HuddleTrackKind } from './generated/types.gen'
+
+const ME = 'user-me'
+
+class FakeTrack {
+  enabled = true
+  stopped = false
+  id: string
+  constructor(public kind: 'audio' | 'video') {
+    this.id = `${kind}-${Math.random()}`
+  }
+  stop() {
+    this.stopped = true
+  }
+  addEventListener() {}
+}
+
+class FakeTransceiver {
+  stopped = false
+  sender = { replaced: [] as unknown[], replaceTrack: async (track: unknown) => void this.sender.replaced.push(track) }
+  constructor(
+    public mid: string,
+    public track: FakeTrack,
+  ) {}
+  stop() {
+    this.stopped = true
+  }
+}
+
+/** A peer connection that records what the engine does with it. */
+class FakePeer {
+  static made: FakePeer[] = []
+  log: string[] = []
+  transceivers: FakeTransceiver[] = []
+  remoteDescription: { type: string; sdp: string } | null = null
+  localDescription: { type: string; sdp: string } | null = null
+  iceGatheringState = 'complete'
+  connectionState = 'new'
+  closed = false
+  private listeners = new Map<string, ((event: unknown) => void)[]>()
+  constructor(public config: unknown) {
+    FakePeer.made.push(this)
+  }
+  addEventListener(type: string, listener: (event: unknown) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
+  }
+  removeEventListener() {}
+  emit(type: string, event: unknown = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event)
+  }
+  addTransceiver(track: FakeTrack) {
+    const transceiver = new FakeTransceiver(`m${this.transceivers.length}`, track)
+    this.transceivers.push(transceiver)
+    this.log.push(`add ${track.kind}`)
+    return transceiver
+  }
+  async createOffer() {
+    return { type: 'offer', sdp: `offer ${this.transceivers.length}` }
+  }
+  async createAnswer() {
+    return { type: 'answer', sdp: 'client answer' }
+  }
+  async setLocalDescription(description: { type: string; sdp?: string }) {
+    this.log.push(`local ${description.type}`)
+    this.localDescription = description.type === 'rollback' ? null : { type: description.type, sdp: description.sdp ?? '' }
+  }
+  async setRemoteDescription(description: { type: string; sdp: string }) {
+    this.log.push(`remote ${description.type}`)
+    this.remoteDescription = description
+  }
+  async getStats() {
+    return new Map()
+  }
+  close() {
+    this.closed = true
+  }
+}
+
+class Gone extends Error {}
+
+function huddleOf(participants: { id: string; user: string; tracks?: [string, HuddleTrackKind][] }[]): Huddle {
+  return {
+    id: 'huddle-1',
+    conversation_id: 'conversation-1',
+    started_by: ME,
+    started_at: '2026-12-16T12:00:00.000Z',
+    participants: participants.map((participant) => ({
+      id: participant.id,
+      user_id: participant.user,
+      joined_at: '2026-12-16T12:00:00.000Z',
+      muted: false,
+      tracks: (participant.tracks ?? []).map(([id, kind]) => ({ id, kind })),
+    })),
+  }
+}
+
+/** The server: it records the calls and answers like the huddle routes. */
+function fakeServer() {
+  const calls: string[] = []
+  let joins = 0
+  let pulled = 0
+  const server = {
+    calls,
+    huddle: huddleOf([]),
+    failJoin: null as Error | null,
+    failPublish: null as Error | null,
+    /** Track ids that the next pull cannot get yet. */
+    unready: new Set<string>(),
+  }
+  const api: HuddleApi = {
+    async join() {
+      calls.push('join')
+      if (server.failJoin) throw server.failJoin
+      joins += 1
+      const participant = `me-${joins}`
+      server.huddle = { ...server.huddle, participants: [...server.huddle.participants.filter((p) => p.user_id !== ME), { id: participant, user_id: ME, joined_at: '', muted: false, tracks: [] }] }
+      return { huddle: server.huddle, participant_id: participant, ice_servers: [{ urls: ['stun:stun.cloudflare.com:3478'] }] }
+    },
+    async publish(_huddle, body) {
+      calls.push(`publish ${body.participant_id} ${body.tracks.map((track) => `${track.kind}@${track.mid}`).join(',')}`)
+      if (server.failPublish) throw server.failPublish
+      return { answer: 'sfu answer', tracks: body.tracks.map((track) => ({ kind: track.kind, mid: track.mid, error: null })) }
+    },
+    async unpublish(_huddle, body) {
+      calls.push(`unpublish ${body.kinds.join(',')}`)
+    },
+    async subscribe(_huddle, body) {
+      calls.push(`subscribe ${body.tracks.map((track) => `${track.participant_id}:${track.kind}`).join(',')}`)
+      const tracks = body.tracks.map((wanted) => {
+        const published = server.huddle.participants.find((p) => p.id === wanted.participant_id)?.tracks.find((track) => track.kind === wanted.kind)
+        if (!published || server.unready.has(published.id)) return { participant_id: wanted.participant_id, kind: wanted.kind, mid: null, error: 'not ready' }
+        pulled += 1
+        return { participant_id: wanted.participant_id, track_id: published.id, kind: wanted.kind, mid: `r${pulled}`, error: null }
+      })
+      // Not ready once: the next pull finds the track.
+      server.unready.clear()
+      return { offer: tracks.some((track) => track.mid) ? 'sfu offer' : null, tracks }
+    },
+    async renegotiate(_huddle, body) {
+      calls.push(`renegotiate ${body.answer}`)
+    },
+    async unsubscribe(_huddle, body) {
+      calls.push(`unsubscribe ${body.mids.join(',')}`)
+    },
+    async setState(_huddle, body) {
+      calls.push(`state ${body.participant_id} ${body.muted}`)
+    },
+    async heartbeat() {
+      calls.push('heartbeat')
+      return server.huddle
+    },
+    async leave(_huddle, body) {
+      calls.push(`leave ${body.participant_id}`)
+    },
+    gone: (error) => error instanceof Gone,
+    message: (error) => (error as Error).message,
+  }
+  return { server, api }
+}
+
+function fakePlatform(options: { microphone?: boolean; screen?: boolean } = {}) {
+  const tracks: FakeTrack[] = []
+  const stream = (kind: 'audio' | 'video') => {
+    const track = new FakeTrack(kind)
+    tracks.push(track)
+    return { getAudioTracks: () => (kind === 'audio' ? [track] : []), getVideoTracks: () => (kind === 'video' ? [track] : []) } as unknown as MediaStream
+  }
+  const platform: HuddlePlatform = {
+    createPeerConnection: (config) => new FakePeer(config) as unknown as RTCPeerConnection,
+    async getUserMedia(constraints) {
+      if (constraints.audio && options.microphone === false) throw Object.assign(new Error('denied'), { name: 'NotAllowedError' })
+      return stream(constraints.audio ? 'audio' : 'video')
+    },
+    ...(options.screen === false ? {} : { getDisplayMedia: async () => stream('video') }),
+  }
+  return { platform, tracks }
+}
+
+/** Lets the queued work of the engine run. */
+const settle = async () => {
+  for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+function start(overrides: { microphone?: boolean; screen?: boolean; muted?: boolean; video?: boolean } = {}) {
+  FakePeer.made = []
+  const { server, api } = fakeServer()
+  const { platform, tracks } = fakePlatform(overrides)
+  const call = new HuddleCall({ api, platform, conversationId: 'conversation-1', userId: ME, muted: overrides.muted, video: overrides.video, heartbeatMs: 1_000_000, statsMs: 1_000_000, retryMs: 1 })
+  return { call, server, tracks, peer: () => FakePeer.made[FakePeer.made.length - 1] }
+}
+
+describe('wantedTracks', () => {
+  const huddle = huddleOf([
+    { id: 'me-1', user: ME, tracks: [['t-mine', 'audio']] },
+    { id: 'anna', user: 'user-anna', tracks: [['t-a', 'audio'], ['t-v', 'video']] },
+    { id: 'ben', user: 'user-ben', tracks: [['t-s', 'screen']] },
+  ])
+
+  test('audio of the others only, until pictures are shown', () => {
+    expect([...wantedTracks(huddle, 'me-1', false).keys()]).toEqual(['t-a'])
+    expect([...wantedTracks(huddle, 'me-1', true).keys()]).toEqual(['t-a', 't-v', 't-s'])
+  })
+})
+
+describe('HuddleCall', () => {
+  test('a join publishes the microphone in one offer and connects', async () => {
+    const { call, server, peer } = start()
+    await call.start()
+    expect(server.calls).toEqual(['join', 'publish me-1 audio@m0'])
+    expect(peer().log).toEqual(['add audio', 'local offer', 'remote answer'])
+    expect(call.getState()).toMatchObject({ status: 'connected', participantId: 'me-1', muted: false, microphoneError: null })
+  })
+
+  test('a refused microphone joins as a listener and pulls the others', async () => {
+    const { call, server, peer } = start({ microphone: false })
+    await call.start()
+    expect(call.getState().microphoneError).toContain('permission')
+    expect(server.calls).toEqual(['join'])
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }, { id: 'anna', user: 'user-anna', tracks: [['t-a', 'audio']] }])
+    call.update(server.huddle)
+    await settle()
+    expect(server.calls.slice(1)).toEqual(['subscribe anna:audio', 'renegotiate client answer'])
+    expect(peer().log).toEqual(['remote offer', 'local answer'])
+  })
+
+  test('pulls follow the huddle: a new track is pulled, a gone one is closed, a published-again one is pulled again', async () => {
+    const { call, server, peer } = start()
+    await call.start()
+    server.calls.length = 0
+    const withAnna = (tracks: [string, HuddleTrackKind][]) => huddleOf([{ id: 'me-1', user: ME }, { id: 'anna', user: 'user-anna', tracks }])
+    server.huddle = withAnna([['t-a', 'audio'], ['t-v1', 'video']])
+    call.update(server.huddle)
+    await settle()
+    // The bar pulls audio only.
+    expect(server.calls).toEqual(['subscribe anna:audio', 'renegotiate client answer'])
+    const track = new FakeTrack('audio')
+    peer().emit('track', { transceiver: { mid: 'r1' }, track })
+    expect(call.getState().remote).toEqual({ anna: { audio: track as unknown as MediaStreamTrack } })
+
+    // The expanded view pulls the camera too.
+    server.calls.length = 0
+    call.setVideo(true)
+    await settle()
+    expect(server.calls).toEqual(['subscribe anna:video', 'renegotiate client answer'])
+
+    // Camera off and on again between two looks at the huddle: the old pull closes, the new publication is pulled.
+    server.calls.length = 0
+    server.huddle = withAnna([['t-a', 'audio'], ['t-v2', 'video']])
+    call.update(server.huddle)
+    await settle()
+    expect(server.calls).toEqual(['unsubscribe r2', 'subscribe anna:video', 'renegotiate client answer'])
+
+    // She leaves: her tracks close, and nothing of her stays in the state.
+    server.calls.length = 0
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }])
+    call.update(server.huddle)
+    await settle()
+    expect(server.calls).toEqual(['unsubscribe r1,r3'])
+    expect(call.getState().remote).toEqual({})
+  })
+
+  test('a track that is not ready at the SFU is pulled again', async () => {
+    const { call, server } = start()
+    await call.start()
+    server.calls.length = 0
+    server.unready.add('t-a')
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }, { id: 'anna', user: 'user-anna', tracks: [['t-a', 'audio']] }])
+    call.update(server.huddle)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    await settle()
+    expect(server.calls).toEqual(['subscribe anna:audio', 'subscribe anna:audio', 'renegotiate client answer'])
+  })
+
+  test('mute keeps the track and tells the server', async () => {
+    const { call, server, tracks } = start()
+    await call.start()
+    await call.setMuted(true)
+    expect(tracks[0].enabled).toBe(false)
+    expect(tracks[0].stopped).toBe(false)
+    expect(server.calls.at(-1)).toBe('state me-1 true')
+  })
+
+  test('the camera is a second offer; off closes it at the server and stops the track', async () => {
+    const { call, server, tracks, peer } = start()
+    await call.start()
+    server.calls.length = 0
+    await call.setCamera(true)
+    expect(server.calls).toEqual(['publish me-1 video@m1'])
+    expect(call.getState()).toMatchObject({ camera: true })
+    expect(call.getState().local.video).toBeDefined()
+    await call.setCamera(false)
+    expect(server.calls.at(-1)).toBe('unpublish video')
+    expect(tracks[1].stopped).toBe(true)
+    expect(peer().transceivers[1].stopped).toBe(true)
+    expect(call.getState()).toMatchObject({ camera: false, local: {} })
+  })
+
+  test('a refused camera publish takes the offer back and the call goes on', async () => {
+    const { call, server, peer } = start()
+    await call.start()
+    server.failPublish = new Error('The installation reached this month’s limit for huddles.')
+    await call.setCamera(true)
+    expect(peer().log.at(-1)).toBe('local rollback')
+    expect(call.getState()).toMatchObject({ status: 'connected', camera: false, notice: 'The installation reached this month’s limit for huddles.' })
+  })
+
+  test('no screen share where the platform has none', async () => {
+    const { call } = start({ screen: false })
+    await call.start()
+    await call.setScreen(true)
+    expect(call.getState().screen).toBe(false)
+    expect(call.getState().notice).toContain('not available')
+  })
+
+  test('a failed connection joins again and publishes the same tracks', async () => {
+    const { call, server, tracks, peer } = start({ muted: true })
+    await call.start()
+    await call.setCamera(true)
+    const first = peer()
+    server.calls.length = 0
+    first.connectionState = 'failed'
+    first.emit('connectionstatechange')
+    expect(call.getState().status).toBe('reconnecting')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    await settle()
+    expect(first.closed).toBe(true)
+    expect(peer()).not.toBe(first)
+    expect(server.calls).toEqual(['join', 'publish me-2 audio@m0,video@m1', 'state me-2 true'])
+    expect(call.getState()).toMatchObject({ status: 'connected', participantId: 'me-2', camera: true, muted: true })
+    // The microphone and the camera were not opened again.
+    expect(tracks.length).toBe(2)
+    expect(tracks.every((track) => !track.stopped)).toBe(true)
+  })
+
+  test('a join on another device ends this one; a removal by the server ends it too', async () => {
+    const first = start()
+    await first.call.start()
+    first.call.update(huddleOf([{ id: 'me-other-device', user: ME }]))
+    expect(first.call.getState()).toMatchObject({ status: 'ended', end: 'replaced' })
+    expect(first.tracks[0].stopped).toBe(true)
+    expect(first.peer().closed).toBe(true)
+
+    const second = start()
+    await second.call.start()
+    second.call.update(huddleOf([{ id: 'anna', user: 'user-anna' }]))
+    expect(second.call.getState()).toMatchObject({ status: 'ended', end: 'removed' })
+  })
+
+  test('leave stops everything and tells the server once', async () => {
+    const { call, server, tracks, peer } = start()
+    await call.start()
+    await call.leave()
+    await call.leave()
+    expect(server.calls.filter((entry) => entry.startsWith('leave'))).toEqual(['leave me-1'])
+    expect(tracks[0].stopped).toBe(true)
+    expect(peer().closed).toBe(true)
+    expect(call.getState()).toMatchObject({ status: 'ended', end: 'left', notice: null })
+  })
+
+  test('a join that fails says why', async () => {
+    const { call, server } = start()
+    server.failJoin = new Error('This huddle has the most people a huddle can hold.')
+    await call.start()
+    expect(call.getState()).toMatchObject({ status: 'ended', end: 'failed', notice: 'This huddle has the most people a huddle can hold.' })
+  })
+})
+
+describe('the huddle store', () => {
+  const dm = { kind: 'dm', memberIds: [ME, 'user-anna'] }
+  const started = (by: string, participants = [{ id: 'anna', user: by }]) => ({ type: 'huddle.updated' as const, huddle: { ...huddleOf(participants), started_by: by } })
+
+  test('a new huddle of a DM asks the person in; a channel, an own or a known huddle does not', () => {
+    expect(invitesTo([], started('user-anna'), ME, dm)).toBe(true)
+    expect(invitesTo([], started('user-anna'), ME, { kind: 'private', memberIds: [ME, 'user-anna'] })).toBe(false)
+    expect(invitesTo([], started(ME, [{ id: 'me-1', user: ME }]), ME, dm)).toBe(false)
+    expect(invitesTo([huddleOf([])], started('user-anna'), ME, dm)).toBe(false)
+    expect(invitesTo([], started('user-anna'), ME, undefined)).toBe(false)
+    expect(invitesTo([], { type: 'huddle.ended', huddle_id: 'huddle-1', conversation_id: 'conversation-1' }, ME, dm)).toBe(false)
+  })
+
+  test('events keep the list of live huddles', () => {
+    const list = { enabled: true, items: [huddleOf([])] }
+    const updated = withHuddleEvent(list, started('user-anna'))
+    expect(updated.items).toHaveLength(1)
+    expect(updated.items[0].participants).toHaveLength(1)
+    expect(withHuddleEvent(updated, { type: 'huddle.ended', huddle_id: 'huddle-1', conversation_id: 'conversation-1' }).items).toEqual([])
+  })
+
+  test('one call at a time: a join of another conversation leaves the first', async () => {
+    FakePeer.made = []
+    const { server, api } = fakeServer()
+    const { platform } = fakePlatform()
+    const store = createHuddleStore({ platform, api: () => api })
+    store.invite({ workspaceId: 'w', conversationId: 'conversation-1' })
+    await store.join('w', 'conversation-1', ME)
+    expect(store.getSnapshot().invite).toBeNull()
+    expect(store.isIn('w', 'conversation-1')).toBe(true)
+    await store.join('w', 'conversation-1', ME)
+    expect(server.calls.filter((entry) => entry === 'join')).toHaveLength(1)
+    await store.join('w', 'conversation-2', ME)
+    expect(server.calls.filter((entry) => entry.startsWith('leave'))).toEqual(['leave me-1'])
+    expect(store.isIn('w', 'conversation-1')).toBe(false)
+    expect(store.isIn('w', 'conversation-2')).toBe(true)
+    // the call of this app follows the socket's events, and an ended huddle voids its invitation
+    store.invite({ workspaceId: 'w', conversationId: 'conversation-9' })
+    store.sawEvent('w', { type: 'huddle.ended', huddle_id: 'other', conversation_id: 'conversation-9' })
+    expect(store.getSnapshot().invite).toBeNull()
+    await store.leave()
+    expect(store.getSnapshot().active).toBeNull()
+  })
+})

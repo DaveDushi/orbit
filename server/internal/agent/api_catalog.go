@@ -86,6 +86,7 @@ const (
 	denyAgent     = "The agent's own settings, tools, approvals and memory are for people only."
 	denyGitHubKey = "A person's own GitHub connection and the workspace's GitHub app are for people only."
 	denyVisits    = "Recent items are what the person opened in the app: the agent does not record visits."
+	denyHuddle    = "A huddle is a live call between people: an agent cannot join one or act in it."
 )
 
 // deniedOperations are workspace operations no agent may call, with their reason.
@@ -105,7 +106,11 @@ var deniedOperations = map[string]string{
 	"github_workspace_settings": denyGitHubKey, "save_github_app_client": denyGitHubKey,
 	"start_github_manifest": denyGitHubKey, "github_connection": denyGitHubKey, "start_github_connection": denyGitHubKey,
 	"delete_github_connection": denyGitHubKey, "finish_github_connection": denyGitHubKey,
-	"record_visit": denyVisits,
+	"record_visit":     denyVisits,
+	"join_chat_huddle": denyHuddle, "publish_chat_huddle_tracks": denyHuddle, "unpublish_chat_huddle_tracks": denyHuddle,
+	"subscribe_chat_huddle_tracks": denyHuddle, "renegotiate_chat_huddle": denyHuddle,
+	"unsubscribe_chat_huddle_tracks": denyHuddle, "set_chat_huddle_state": denyHuddle, "heartbeat_chat_huddle": denyHuddle,
+	"leave_chat_huddle": denyHuddle,
 }
 
 // deniedSegments are first path segments (after the workspace) that no agent reaches.

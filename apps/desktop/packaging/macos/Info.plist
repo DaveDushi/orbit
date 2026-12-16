@@ -21,7 +21,9 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Orbit uses the microphone for voice input in the message box.</string>
+    <string>Orbit uses the microphone for huddles (calls with your team), voice notes and voice input in the message box.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Orbit uses the camera when you turn it on in a huddle.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Orbit turns what you say into text in the message box.</string>
     <key>LSApplicationCategoryType</key>

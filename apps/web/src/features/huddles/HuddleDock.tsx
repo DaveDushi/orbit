@@ -1,0 +1,441 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { Gear, Headphones, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
+import { cn } from 'cn'
+import { toast } from 'sonner'
+import type { HuddleParticipant } from '@orbit/api/huddle'
+import { Tip } from '@/components/common/Tip'
+import { UserAvatar } from '@/components/common/UserAvatar'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useCurrentUser } from '@/features/auth/api'
+import { useConversation } from '@/features/chat/api/queries'
+import { conversationPath } from '@/features/chat/chatRoutes'
+import { conversationTitle } from '@/features/chat/lib/sidebar'
+import { useMembers } from '@/features/workspaces/api'
+import type { User } from '@/features/workspaces/models'
+import { useWorkspace } from '@/features/workspaces/workspaceContext'
+import { useConversationHuddle } from './api'
+import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type DeviceKind, huddles, useHuddleCall, useSpeaker } from './call'
+
+/**
+ * The huddle of this tab, on every page: the audio of the others, a small bar that floats over the app (who is in the
+ * huddle, who speaks, mute, camera, screen, devices, leave) and can be moved, its expanded view with the pictures, and
+ * the "Join" card of a huddle the person is asked into. Mounted once in the app shell.
+ */
+export function HuddleDock() {
+  const { active, invite, expanded } = useHuddleCall()
+  const [dockRef, dockStyle, onDragStart] = useDragged()
+  useHuddleLink()
+  if (!active && !invite) return null
+  return (
+    <>
+      {active ? <RemoteAudio active={active} /> : null}
+      <div
+        data-slot="huddle-dock"
+        ref={dockRef}
+        style={dockStyle}
+        className="fixed right-4 bottom-24 z-40 flex max-w-[calc(100vw-1rem)] flex-col items-end gap-2 max-[899px]:inset-x-2 max-[899px]:bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] max-[899px]:items-stretch"
+      >
+        {invite && !(active && active.state.status !== 'ended' && active.state.conversationId === invite.conversationId) ? <InviteCard workspaceId={invite.workspaceId} conversationId={invite.conversationId} /> : null}
+        {active ? <HuddleBar active={active} expanded={expanded} onDragStart={onDragStart} /> : null}
+      </div>
+    </>
+  )
+}
+
+/**
+ * A notification's link (`/chat/<conversation>?huddle=join`) shows the Join card of that conversation's huddle, and the
+ * mark leaves the address, so a reload does not ask again.
+ */
+function useHuddleLink() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const workspaceId = useWorkspace().workspace.id
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const [, root, conversationId] = location.pathname.split('/')
+    if (root !== 'chat' || !conversationId || query.get('huddle') !== 'join') return
+    // another workspace's link: the app switches first and comes here again
+    const linked = query.get('workspace')
+    if (linked && linked !== workspaceId) return
+    huddles.invite({ workspaceId, conversationId })
+    query.delete('huddle')
+    const rest = query.toString()
+    void navigate({ pathname: location.pathname, search: rest ? `?${rest}` : '' }, { replace: true })
+  }, [location.pathname, location.search, navigate, workspaceId])
+}
+
+/** Lets the dock be moved with its header: the offset from its place stays for the tab's life. Not on a phone. */
+function useDragged() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const onPointerDown = (event: ReactPointerEvent) => {
+    if (event.button !== 0 || window.matchMedia('(max-width: 899px)').matches || (event.target as HTMLElement).closest('button, a')) return
+    const element = ref.current
+    if (!element) return
+    event.preventDefault()
+    const start = { x: event.clientX - offset.x, y: event.clientY - offset.y }
+    const box = element.getBoundingClientRect()
+    // how far the dock can still go to each side, from where it is now
+    const room = { left: -box.left + offset.x, right: window.innerWidth - box.right + offset.x, top: -box.top + offset.y, bottom: window.innerHeight - box.bottom + offset.y }
+    const move = (moved: PointerEvent) =>
+      setOffset({
+        x: Math.min(Math.max(moved.clientX - start.x, room.left), room.right),
+        y: Math.min(Math.max(moved.clientY - start.y, room.top), room.bottom),
+      })
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop)
+  }
+  return [ref, offset.x || offset.y ? { translate: `${offset.x}px ${offset.y}px` } : undefined, onPointerDown] as const
+}
+
+/** Plays every pulled microphone. An element for each track, so one that ends does not stop the others. */
+function RemoteAudio({ active }: { active: ActiveCall }) {
+  const speaker = useSpeaker()
+  return (
+    <div hidden>
+      {Object.entries(active.state.remote).map(([participantId, tracks]) => (tracks.audio ? <TrackAudio key={`${participantId}:${tracks.audio.id}`} track={tracks.audio} speaker={speaker} /> : null))}
+    </div>
+  )
+}
+
+function TrackAudio({ track, speaker }: { track: MediaStreamTrack; speaker: string | undefined }) {
+  const ref = useRef<HTMLAudioElement>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    element.srcObject = new MediaStream([track])
+    void element.play().catch(() => {})
+    return () => {
+      element.srcObject = null
+    }
+  }, [track])
+  useEffect(() => {
+    const element = ref.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null
+    void element?.setSinkId?.(speaker ?? '').catch(() => {})
+  }, [speaker])
+  return <audio ref={ref} autoPlay data-slot="huddle-audio" />
+}
+
+function TrackVideo({ track, mirrored, className }: { track: MediaStreamTrack; mirrored?: boolean; className?: string }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    element.srcObject = new MediaStream([track])
+    void element.play().catch(() => {})
+    return () => {
+      element.srcObject = null
+    }
+  }, [track])
+  return <video ref={ref} autoPlay playsInline muted data-slot="huddle-video" className={cn('size-full bg-black object-contain', mirrored && '-scale-x-100', className)} />
+}
+
+/** The card that asks the person into a huddle: nothing opens the microphone before the click on Join. */
+function InviteCard({ workspaceId, conversationId }: { workspaceId: string; conversationId: string }) {
+  const user = useCurrentUser().data
+  const people = useMembers(workspaceId).data ?? []
+  const conversation = useConversation(conversationId).data
+  const huddle = useConversationHuddle(workspaceId, conversationId)
+  const [joining, setJoining] = useState(false)
+  // the huddle ended, or it is not known yet (the list loads): nothing to join
+  if (!huddle || !user) return null
+  const starter = people.find((person) => person.id === huddle.started_by)
+  const title = conversation ? conversationTitle(conversation, people, user.id) : 'a conversation'
+  return (
+    <section data-slot="huddle-invite" aria-label="Huddle invitation" className="flex w-80 items-center gap-3 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg max-[899px]:w-auto">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+        <Headphones size={20} />
+      </span>
+      <p className="min-w-0 flex-1 text-[0.8125rem] leading-[1.125rem]">
+        <span className="font-medium">{starter?.name ?? 'Somebody'}</span> started a huddle in{' '}
+        <span className="font-medium">{conversation && conversation.kind !== 'dm' ? `#${title}` : title}</span>
+      </p>
+      <Button
+        size="sm"
+        disabled={joining}
+        onClick={() => {
+          setJoining(true)
+          void huddles.join(workspaceId, conversationId, user.id)
+        }}
+      >
+        {joining ? 'Joining…' : 'Join'}
+      </Button>
+      <Tip label="Dismiss">
+        <Button variant="ghost" size="icon-sm" aria-label="Dismiss the huddle invitation" className="text-muted-foreground" onClick={() => huddles.invite(null)}>
+          <Xmark />
+        </Button>
+      </Tip>
+    </section>
+  )
+}
+
+function ControlButton({ label, pressed, danger, disabled, onClick, children }: { label: string; pressed?: boolean; danger?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tip label={label} side="top">
+      <Button
+        type="button"
+        variant={danger ? 'destructive' : pressed ? 'secondary' : 'ghost'}
+        size="icon"
+        aria-label={label}
+        aria-pressed={pressed}
+        disabled={disabled}
+        className={cn(!danger && !pressed && 'text-muted-foreground')}
+        onClick={onClick}
+      >
+        {children}
+      </Button>
+    </Tip>
+  )
+}
+
+/** An avatar of a participant: a ring while they speak, a crossed microphone when they are muted. */
+function ParticipantAvatar({ participant, person, speaking, size }: { participant: HuddleParticipant; person: User | undefined; speaking: boolean; size: number }) {
+  return (
+    <span
+      data-slot="huddle-participant"
+      data-speaking={speaking || undefined}
+      className="relative inline-flex shrink-0 rounded-full ring-2 ring-transparent ring-offset-2 ring-offset-popover transition-shadow duration-150 data-speaking:ring-primary"
+    >
+      <UserAvatar user={person} name={person?.name ?? 'Member'} size={size} />
+      {participant.muted ? (
+        <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-popover text-muted-foreground">
+          <MicOff className="size-3" aria-label="Muted" />
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+function statusText(active: ActiveCall, count: number): string {
+  const { status, microphoneError } = active.state
+  if (status === 'joining') return 'Connecting…'
+  if (status === 'reconnecting') return 'Reconnecting…'
+  if (microphoneError) return 'Listening only'
+  return count === 1 ? 'Only you' : `${count} people`
+}
+
+function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expanded: boolean; onDragStart: (event: ReactPointerEvent) => void }) {
+  const { call, state, workspaceId } = active
+  const user = useCurrentUser().data
+  const people = useMembers(workspaceId).data ?? []
+  const current = useWorkspace().workspace.id
+  // names of another workspace's conversation are not loaded here: the bar says "Huddle"
+  const conversation = useConversation(current === workspaceId ? state.conversationId : null).data
+  const title = conversation && user ? (conversation.kind === 'dm' ? conversationTitle(conversation, people, user.id) : `#${conversation.name}`) : 'Huddle'
+  const participants = state.huddle?.participants ?? []
+  const person = (participant: HuddleParticipant) => people.find((candidate) => candidate.id === participant.user_id)
+  const pictures = participants.some((participant) => participant.tracks.some((track) => track.kind !== 'audio'))
+
+  if (state.status === 'ended') {
+    return (
+      <section data-slot="huddle-bar" role="status" className="flex w-80 items-center gap-3 rounded-xl border bg-popover p-3 text-[0.8125rem] leading-[1.125rem] text-popover-foreground shadow-lg max-[899px]:w-auto">
+        <p className="min-w-0 flex-1">{state.notice ?? 'The huddle ended.'}</p>
+        {state.end === 'failed' && user ? (
+          <Button size="sm" variant="outline" onClick={() => void huddles.join(workspaceId, state.conversationId, user.id)}>
+            Try again
+          </Button>
+        ) : null}
+        <Button size="sm" variant="ghost" onClick={huddles.dismiss}>
+          Close
+        </Button>
+      </section>
+    )
+  }
+
+  return (
+    <section
+      data-slot="huddle-bar"
+      data-expanded={expanded || undefined}
+      aria-label={`Huddle in ${title}`}
+      className="flex w-80 flex-col gap-3 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg data-expanded:w-[min(46rem,calc(100vw-2rem))] max-[899px]:w-auto max-[899px]:data-expanded:w-auto"
+    >
+      <header className="flex cursor-grab items-center gap-2 active:cursor-grabbing max-[899px]:cursor-default" onPointerDown={onDragStart}>
+        <Headphones size={18} className="shrink-0 text-primary" />
+        <Link to={conversationPath(state.conversationId)} className="min-w-0 truncate rounded-sm text-[0.8125rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+          {title}
+        </Link>
+        <span role="status" className="ml-auto shrink-0 text-xs text-muted-foreground">
+          {statusText(active, participants.length)}
+        </span>
+      </header>
+
+      {expanded ? (
+        <Stage active={active} people={people} />
+      ) : (
+        <ul aria-label="People in the huddle" className="flex flex-wrap items-center gap-3 px-0.5">
+          {participants.map((participant) => (
+            <li key={participant.id} className="flex">
+              <Tip label={person(participant)?.name ?? 'Member'} side="top">
+                <span tabIndex={0} className="flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+                  <ParticipantAvatar participant={participant} person={person(participant)} speaking={state.speaking.includes(participant.id)} size={28} />
+                </span>
+              </Tip>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {state.microphoneError ? (
+        <p role="alert" className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1">{state.microphoneError}</span>
+          <Button size="xs" variant="outline" onClick={() => void call.setMicrophone(chosenDevice('microphone'))}>
+            Try again
+          </Button>
+        </p>
+      ) : null}
+      {state.notice ? (
+        <p role="alert" className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1">{state.notice}</span>
+          <Button size="xs" variant="ghost" onClick={() => call.clearNotice()}>
+            OK
+          </Button>
+        </p>
+      ) : null}
+
+      <div className="flex items-center gap-1">
+        <ControlButton label={state.muted ? 'Unmute' : 'Mute'} pressed={state.muted} disabled={Boolean(state.microphoneError)} onClick={() => void call.setMuted(!state.muted)}>
+          {state.muted ? <MicOff size={20} /> : <Mic size={20} />}
+        </ControlButton>
+        <ControlButton
+          label={state.camera ? 'Turn the camera off' : 'Turn the camera on'}
+          pressed={state.camera}
+          onClick={() => {
+            const blocked = state.camera ? null : cameraBlocked()
+            if (blocked) toast(blocked)
+            else void call.setCamera(!state.camera)
+          }}
+        >
+          {state.camera ? <Video size={20} /> : <VideoOff size={20} />}
+        </ControlButton>
+        <ControlButton label={state.screen ? 'Stop sharing your screen' : 'Share your screen'} pressed={state.screen} onClick={() => void call.setScreen(!state.screen)}>
+          <ScreenShare size={20} />
+        </ControlButton>
+        <DeviceMenu />
+        <ControlButton label={expanded ? 'Show the small bar' : pictures ? 'Show cameras and screens' : 'Show the large view'} onClick={() => huddles.setExpanded(!expanded)}>
+          <span className="relative flex">
+            {expanded ? <Minimize size={20} /> : <Maximize size={20} />}
+            {pictures && !expanded ? <span data-slot="huddle-pictures" className="absolute -top-1 -right-1 size-2 rounded-full bg-primary" /> : null}
+          </span>
+        </ControlButton>
+        <span className="ml-auto">
+          <ControlButton label="Leave the huddle" danger onClick={() => void huddles.leave()}>
+            <PhoneHangup size={20} />
+          </ControlButton>
+        </span>
+      </div>
+    </section>
+  )
+}
+
+/** The expanded view: each shared screen large, then a tile for each person (their camera, or their avatar). */
+function Stage({ active, people }: { active: ActiveCall; people: readonly User[] }) {
+  const { state } = active
+  const participants = state.huddle?.participants ?? []
+  const mine = (participant: HuddleParticipant) => participant.id === state.participantId
+  const person = (participant: HuddleParticipant) => people.find((candidate) => candidate.id === participant.user_id)
+  const track = (participant: HuddleParticipant, kind: 'video' | 'screen') => (mine(participant) ? state.local[kind] : state.remote[participant.id]?.[kind])
+  const screens = participants.flatMap((participant) => {
+    const screen = track(participant, 'screen')
+    return screen ? [{ participant, screen }] : []
+  })
+  return (
+    <div data-slot="huddle-stage" className="flex max-h-[min(34rem,calc(100svh-14rem))] flex-col gap-2 overflow-y-auto">
+      {screens.map(({ participant, screen }) => (
+        <figure key={participant.id} className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-black">
+          <TrackVideo track={screen} />
+          <figcaption className="absolute bottom-1.5 left-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">{mine(participant) ? 'Your screen' : `${person(participant)?.name ?? 'Member'}’s screen`}</figcaption>
+        </figure>
+      ))}
+      <ul aria-label="People in the huddle" className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
+        {participants.map((participant) => {
+          const camera = track(participant, 'video')
+          const speaking = state.speaking.includes(participant.id)
+          return (
+            <li
+              key={participant.id}
+              data-slot="huddle-tile"
+              data-speaking={speaking || undefined}
+              className="relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-secondary/60 ring-2 ring-transparent data-speaking:ring-primary"
+            >
+              {camera ? <TrackVideo track={camera} mirrored={mine(participant)} className="object-cover" /> : <UserAvatar user={person(participant)} name={person(participant)?.name ?? 'Member'} size={48} />}
+              <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">
+                {participant.muted ? <MicOff className="size-3 shrink-0" aria-label="Muted" /> : null}
+                <span className="truncate">{mine(participant) ? 'You' : (person(participant)?.name ?? 'Member')}</span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+const DEVICE_GROUPS: { kind: DeviceKind; input: MediaDeviceKind; label: string }[] = [
+  { kind: 'microphone', input: 'audioinput', label: 'Microphone' },
+  { kind: 'speaker', input: 'audiooutput', label: 'Speaker' },
+  { kind: 'camera', input: 'videoinput', label: 'Camera' },
+]
+const canChooseSpeaker = () => typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype
+
+/** Microphone, speaker and camera of the huddle. The list is read when the menu opens and when a device comes or goes. */
+function DeviceMenu() {
+  const [open, setOpen] = useState(false)
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
+  const [, setChosen] = useState(0)
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    const read = () =>
+      void navigator.mediaDevices
+        .enumerateDevices()
+        .then((list) => current && setDevices(list))
+        .catch(() => {})
+    read()
+    navigator.mediaDevices.addEventListener('devicechange', read)
+    return () => {
+      current = false
+      navigator.mediaDevices.removeEventListener('devicechange', read)
+    }
+  }, [open])
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tip label="Microphone, speaker and camera" side="top">
+        <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label="Microphone, speaker and camera" />}>
+          <Gear size={20} />
+        </DropdownMenuTrigger>
+      </Tip>
+      <DropdownMenuContent side="top" align="start" className="w-72">
+        {DEVICE_GROUPS.filter((group) => group.kind !== 'speaker' || canChooseSpeaker()).map((group, index) => {
+          // a browser lists a device without its name until the person allowed its kind once
+          const list = devices.filter((device) => device.kind === group.input && device.deviceId && device.deviceId !== 'default')
+          return (
+            <div key={group.kind}>
+              {index > 0 ? <DropdownMenuSeparator /> : null}
+              <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={chosenDevice(group.kind) ?? ''}
+                onValueChange={(value) => {
+                  chooseDevice(group.kind, value || undefined)
+                  setChosen((count) => count + 1)
+                }}
+              >
+                <DropdownMenuRadioItem value="">System default</DropdownMenuRadioItem>
+                {list.map((device, position) => (
+                  <DropdownMenuRadioItem key={device.deviceId} value={device.deviceId}>
+                    <span className="truncate">{device.label || `${group.label} ${position + 1}`}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </div>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

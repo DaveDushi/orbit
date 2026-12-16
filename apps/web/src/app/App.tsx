@@ -68,6 +68,7 @@ const WorkspaceSignaturePage = lazy(() => loadSettings().then((module) => ({ def
 const MailPage = lazy(() => import('@/features/mail/pages/MailPage').then((module) => ({ default: module.MailPage })))
 const AdminJobsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminJobsPage })))
 const AdminLimitsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminLimitsPage })))
+const AdminHuddlesPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminHuddlesPage })))
 const AdminStoragePage = lazy(() => loadSettings().then((module) => ({ default: module.AdminStoragePage })))
 const AdminSettingsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminSettingsPage })))
 const AdminUsersPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminUsersPage })))
@@ -235,6 +236,7 @@ export default function App() {
                   <Route path="users" element={<AdminUsersPage />} />
                   <Route path="email" element={<AdminEmailPage />} />
                   <Route path="limits" element={<AdminLimitsPage />} />
+                  <Route path="huddles" element={<AdminHuddlesPage />} />
                   <Route path="audit" element={<AdminAuditPage />} />
                   <Route path="storage" element={<AdminStoragePage />} />
                   <Route path="backups" element={<AdminBackupsPage />} />
