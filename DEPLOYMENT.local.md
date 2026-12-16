@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 16, 2026 fast deploy: 6bad95f, Merge branch 'chat-email-links': email addresses in messages are links (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261216T144818Z-3070867`, log `/root/ops/deploy/runs/20261216T144818Z-6bad95f/deploy.log`. `main` b4274fd → 6bad95f (14 files; areas: docs mobile packages web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:6bad95f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 99 ms (expected 0), schema now 20261216112619|195
+Switch: snapshot `01a27f5a-86fa-7ebe-9a41-85a651858f97` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-6bad95f.sqlite`; schema 20261216112619|195 → 20261216112619|195; sidecar code unchanged; down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216112619|195, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 98s; 3 image+smoke+sidecar dir 469s; 2+3 wall time (parallel) 469s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 21s; 7 smoke 6s; total 497s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback b4274fd
+# = stop orbit-agent orbit; install the b4274fd binary and its proxy copy; start; vm-health.conf.before-6bad95f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-b4274fd /usr/local/bin/orbit
+# Only for a data problem (work after 14:56 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-6bad95f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: b4274fd, Merge branch 'code-cleanup': remove the Rust server, dead code and noise comments (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T143334Z-3032624`, log `/root/ops/deploy/runs/20261216T143334Z-b4274fd/deploy.log`. `main` 0138343 → b4274fd (1112 files; areas: agent desktop docs image mobile ops other packages server web).
