@@ -218,6 +218,7 @@ func (h *handlers) createMailbox(c *httpx.Ctx) error {
 	if err != nil {
 		return problem(err)
 	}
+	h.syncRules(c, call.WorkspaceID)
 	return c.Created(mailboxView(mailbox))
 }
 
@@ -256,6 +257,7 @@ func (h *handlers) deleteMailbox(c *httpx.Ctx) error {
 		call.RequestID); err != nil {
 		return problem(err)
 	}
+	h.syncRules(c, call.WorkspaceID)
 	return c.NoContent()
 }
 
@@ -327,6 +329,7 @@ func (h *handlers) addMailboxAlias(c *httpx.Ctx) error {
 	if err != nil {
 		return problem(err)
 	}
+	h.syncRules(c, call.WorkspaceID)
 	return c.Created(mailboxView(mailbox))
 }
 
@@ -361,6 +364,9 @@ func (h *handlers) removeMailboxAddress(c *httpx.Ctx) error {
 	}
 	mailbox, err := h.Mail.RemoveAddress(c.Context(), call.WorkspaceID, call.ActorID, mailboxID, addressID,
 		call.RequestID)
+	if err == nil {
+		h.syncRules(c, call.WorkspaceID)
+	}
 	return okMailbox(c, mailbox, err)
 }
 
@@ -412,6 +418,9 @@ func (h *handlers) createPersonalMailboxes(c *httpx.Ctx) error {
 		call.RequestID)
 	if err != nil {
 		return problem(err)
+	}
+	if len(result.Created) > 0 {
+		h.syncRules(c, call.WorkspaceID)
 	}
 	created := []mailMailbox{}
 	for index := range result.Created {

@@ -16,6 +16,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/instance"
 	"github.com/coollabsio/orbit/server/internal/mailcert"
+	"github.com/coollabsio/orbit/server/internal/mailcfrules"
 	"github.com/coollabsio/orbit/server/internal/maildns"
 	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/mailinbound"
@@ -50,6 +51,8 @@ type State struct {
 	Inbound *mailinbound.ProviderIntake
 	// Certificates is the listener's certificate from Admin → Mail (certificate.go); nil: its routes answer 404.
 	Certificates *mailcert.MailCertificates
+	// Rules syncs Cloudflare routing rules (fork_cloudflare_rules.go); nil: no sync (a check shows the stored state).
+	Rules *mailcfrules.Service
 }
 
 // MailSettings is what the setup page needs from the mail configuration.

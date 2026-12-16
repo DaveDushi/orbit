@@ -782,8 +782,16 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
 - Receiving: the domain's MX is Cloudflare Email Routing; Orbit's Email Worker (shown once when the provider is added)
   posts each message to Orbit, HMAC-signed, refused after 5 minutes. Unknown addresses bounce at Cloudflare.
   People keep Microsoft 365 and forward a copy of their mail to their `@mail.wellrox.com` address.
-  Cloudflare has one literal routing rule per address (no catch-all, which would also catch support-in.wellrox.com);
-  a new mailbox needs its rule too. Changes and rollback: /root/ops/mail-trial/prod/cloudflare-changes.md (VM).
+  Cloudflare has one literal routing rule per address (no catch-all, which would also catch support-in.wellrox.com).
+  Changes and rollback: /root/ops/mail-trial/prod/cloudflare-changes.md (VM).
+- Cloudflare routing rules (since 2026-12-16, `mailcfrules`, Settings → Mail → Providers → "Cloudflare routing
+  rules"): per domain, a zone id, Worker name and API token (Zone → Email Routing Rules → Edit; sealed, write-only;
+  `mail_cloudflare_routing`). Orbit syncs after each mailbox/alias change, every 10 min (job `mail.cloudflare_rules`)
+  and on "Check rules"/"Retry": it creates the missing literal rule, adopts an existing rule to the same Worker, and
+  deletes only rules it created or adopted (`mail_cloudflare_rules`, keyed by address text). Other rules are listed,
+  never deleted. A failure keeps the address; after 1 h of failures owners and admins get one inbox item
+  (`mail_rules_failed`, web only: mobile does not ask for mail items). Turning it off leaves the rules in Cloudflare.
+  Deleting a whole workspace leaves its rules in Cloudflare.
 - Sending (since 2026-12-10): a workspace `cloudflare` send route made from the Cloudflare provider ("Also send
   through this provider"), Cloudflare Email Sending on mail.wellrox.com (records on `cf-bounce.mail.wellrox.com`).
   Orbit signs with its own DKIM (`o2026a`, d=mail.wellrox.com), so DMARC aligns. The API token needs Email Sending: Edit.

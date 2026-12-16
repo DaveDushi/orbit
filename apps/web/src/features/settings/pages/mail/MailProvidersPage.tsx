@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useDeleteProvider, useUpdateProvider } from '@/features/mail/api/mutations'
 import { useMailProviders, type ProviderScope } from '@/features/mail/api/queries'
 import { useCanManageMail } from '@/features/workspaces/permissions'
+import { CloudflareRulesCard } from './CloudflareRules'
 import { MailManagersOnly } from './MailDomainsPage'
 import { count, mailProblem, PROVIDER_LABELS, since } from './mailSettingsLib'
 import { ProviderForm } from './ProviderForm'
@@ -21,7 +22,12 @@ import { OutgoingRoutes } from './MailSendingPage'
 /** Settings → Mail → Providers: the workspace's incoming providers and outgoing routes, and the server's ones it may use. */
 export function MailProvidersPage() {
   if (!useCanManageMail()) return <MailManagersOnly title="Providers" />
-  return <MailConnections scope="workspace" />
+  return (
+    <>
+      <MailConnections scope="workspace" />
+      <CloudflareRulesCard />
+    </>
+  )
 }
 
 type Direction = 'incoming' | 'outgoing'

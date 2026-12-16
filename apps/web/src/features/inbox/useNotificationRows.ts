@@ -22,7 +22,7 @@ export function useNotificationRows(notifications: NotificationRecord[]) {
   return {
     /** A member, or an author who is not one (as `notificationActor`). */
     actor: (notification: NotificationRecord): { id?: string; name: string } | undefined =>
-      notification.kind === 'improvement_status' && notification.actor_github_login
+      (notification.kind === 'improvement_status' || notification.kind === 'mail_rules_failed') && notification.actor_github_login
         ? { name: notification.actor_github_login }
         : notification.actor_github_login
           ? { name: externalActorName(notification.actor_github_login) }
@@ -47,7 +47,7 @@ export function useNotificationRows(notifications: NotificationRecord[]) {
       }
       const target = notificationTarget(notification)
       if (!target) return
-      if (notification.page_id || notification.chat_conversation_id || notification.kind === 'chat_reported' || notification.kind === 'improvement_status') {
+      if (notification.page_id || notification.chat_conversation_id || notification.kind === 'chat_reported' || notification.kind === 'improvement_status' || notification.kind === 'mail_rules_failed') {
         navigate(target)
         return
       }

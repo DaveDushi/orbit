@@ -50,6 +50,8 @@ var schedules = []struct {
 	{"mail.send_sweep", 5 * time.Minute},
 	{"mail.send_policy", 24 * time.Hour},
 	{"mail.purge", 24 * time.Hour},
+	// Fork: Cloudflare routing rules (mailcfrules): the retry of failed syncs.
+	{"mail.cloudflare_rules", 10 * time.Minute},
 	{"mail.certificate.renew", 24 * time.Hour},
 	{searchTextFill, time.Hour},
 	// Fork (S7): agent tool sign-ins that end soon (Rust AGENT_SIGN_IN_NOTICES, every 6 hours); the handler is in

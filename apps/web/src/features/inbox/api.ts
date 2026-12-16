@@ -139,6 +139,7 @@ export function notificationTarget(notification: NotificationRecord): string | n
     return isImprovementReview(notification) ? `/admin/feedback?request=${encodeURIComponent(notification.improvement_request_id ?? '')}` : '/profile/suggestions'
   }
   if (notification.kind === 'mail_received' && notification.mail_thread_id) return `/mail/t/${notification.mail_thread_id}`
+  if (notification.kind === 'mail_rules_failed') return '/settings/mail/providers'
   if ((notification.kind === 'chat_mentioned' || notification.kind === 'chat_message') && notification.chat_conversation_id) {
     const message = notification.chat_message_id ? `?m=${encodeURIComponent(notification.chat_message_id)}` : ''
     // a reply that shows only in its thread opens the thread at the reply
@@ -160,7 +161,7 @@ export function notificationTarget(notification: NotificationRecord): string | n
 /** The second line of a notice: the actor and the body. A GitHub notice names who acted in its title, so it shows
  *  the body alone. */
 export function notificationLine(notification: NotificationRecord, body: string, actorName: string | undefined): string {
-  if (!actorName || notification.kind.startsWith('github_') || notification.kind === 'improvement_status') return body
+  if (!actorName || notification.kind.startsWith('github_') || notification.kind === 'improvement_status' || notification.kind === 'mail_rules_failed') return body
   return `${actorName} · ${body}`
 }
 
@@ -182,7 +183,8 @@ export function notificationActor(
   members: readonly { id: string; name: string }[] | undefined,
 ): { id?: string; name: string } | undefined {
   // the agent that builds suggestions has no Orbit user: "Orbit"
-  if (notification.kind === 'improvement_status' && notification.actor_github_login) return { name: notification.actor_github_login }
+  // Orbit's own notes have no Orbit user: "Orbit"
+  if ((notification.kind === 'improvement_status' || notification.kind === 'mail_rules_failed') && notification.actor_github_login) return { name: notification.actor_github_login }
   if (notification.actor_github_login) return { name: externalActorName(notification.actor_github_login) }
   return members?.find((member) => member.id === notification.actor_user_id)
 }
@@ -211,6 +213,9 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
   }
   if (notification.kind === 'mail_received') {
     return { title: `New email from ${notification.actor_github_login ?? 'someone'}`, body: 'Open Mail to read it.' }
+  }
+  if (notification.kind === 'mail_rules_failed') {
+    return { title: `Cloudflare rules missing on ${notification.mail_domain_name ?? 'a mail domain'}`, body: 'Mail to some addresses bounces. Open Settings → Mail → Providers and choose Retry.' }
   }
   if (notification.kind === 'improvement_status' && isImprovementReview(notification)) {
     // the text is untrusted; React shows it as plain text
