@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/instance"
+	"github.com/coollabsio/orbit/server/internal/mailcfrules"
 	"github.com/coollabsio/orbit/server/internal/mailer"
 	"github.com/coollabsio/orbit/server/internal/mailroutes"
 	"github.com/coollabsio/orbit/server/internal/mailstore"
@@ -22,6 +23,8 @@ func init() {
 			return err
 		}
 		contentOrigin := m.Config.MailContentOrigin()
+		// Fork: Cloudflare routing rules that Orbit manages (after address changes, and every 10 minutes).
+		rules := mailcfrules.New(t.Mail)
 		mailroutes.Register(m.Router, &mailroutes.State{
 			Auth:     m.Auth,
 			Mail:     t.Mail,
@@ -38,6 +41,7 @@ func init() {
 			DNS:           t.DNS,
 			Inbound:       t.ProviderIntake,
 			Certificates:  t.Certificates,
+			Rules:         rules,
 		})
 		mail := t.Mail
 		// Fork: new mail notifies the mailbox's readers (docs/mail-notifications.md).
@@ -81,6 +85,9 @@ func init() {
 			_, err = mail.RunSendPolicy(ctx, at)
 			return retryable(err)
 		}); err != nil {
+			return err
+		}
+		if err := m.Job(mailcfrules.SyncKind(), rules.RunJob); err != nil {
 			return err
 		}
 		return m.Job(mailstore.MailPurgeKind(), func(ctx context.Context, _ jobs.JobContext) error {

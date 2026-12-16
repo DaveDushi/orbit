@@ -42,7 +42,9 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"(SELECT substr(r.body, 1, 300) FROM improvement_requests r WHERE r.id = notifications.improvement_request_id) " +
 	"AS improvement_text, " +
 	"(SELECT u.display_name FROM improvement_requests r JOIN users u ON u.id = r.author_id " +
-	"WHERE r.id = notifications.improvement_request_id) AS improvement_author_name"
+	"WHERE r.id = notifications.improvement_request_id) AS improvement_author_name, " +
+	// Fork: the domain of a mail_rules_failed item.
+	"mail_domain_id, (SELECT d.name FROM mail_domains d WHERE d.id = notifications.mail_domain_id) AS mail_domain_name"
 
 // reachableDMSQL is the SQL condition that a DM conversation `c` stays readable while no guest in it lost every
 // shared non-DM conversation with the other member.
@@ -134,7 +136,7 @@ func (s *Store) NotificationsOf(ctx context.Context, workspaceID, actorID id.ID,
 		query.Push(" AND kind <> 'chat_message'")
 	}
 	if !mail {
-		query.Push(" AND kind <> 'mail_received'")
+		query.Push(" AND kind NOT IN ('mail_received', 'mail_rules_failed')")
 	}
 	if !include.Improvements {
 		query.Push(" AND kind <> 'improvement_status'")
@@ -232,13 +234,14 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		voiceTranscript                                     *string
 		improvementRequest, improvementStatus               *string
 		improvementAuthor, improvementText                  *string
+		mailDomain                                          *string
 	)
 	if err := scan(&idText, &workspaceText, &recipientText, &actorText, &n.Kind, &task, &comment, &page, &thread,
 		&pageComment, &n.PageBlockID, &chat, &msg, &n.ImportSource, &importID, &n.ImportStatus, &n.GithubRepository,
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
 		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot, &mailThread, &voiceDuration,
 		&voiceTranscript, &improvementRequest, &improvementStatus, &n.ImprovementNote,
-		&improvementAuthor, &improvementText, &n.ImprovementAuthorName); err != nil {
+		&improvementAuthor, &improvementText, &n.ImprovementAuthorName, &mailDomain, &n.MailDomainName); err != nil {
 		return NotificationRecord{}, err
 	}
 	var err error
@@ -257,7 +260,7 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		{pageComment, &n.PageCommentID}, {chat, &n.ChatConversationID}, {msg, &n.ChatMessageID},
 		{importID, &n.ImportID}, {report, &n.ChatReportID}, {actorText, &n.ActorUserID},
 		{threadRoot, &n.ChatThreadRootID}, {mailThread, &n.MailThreadID}, {improvementRequest, &n.ImprovementRequestID},
-		{improvementAuthor, &n.ImprovementAuthorID}} {
+		{improvementAuthor, &n.ImprovementAuthorID}, {mailDomain, &n.MailDomainID}} {
 		if *field.dst, err = socialOptionalID(field.text); err != nil {
 			return NotificationRecord{}, err
 		}

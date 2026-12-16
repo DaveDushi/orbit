@@ -4890,8 +4890,7 @@ export type NotificationRecord = {
      */
     improvement_note?: string | null;
     /**
-     * The request's author. Another person than the recipient: an installation admin's item about a request that
-     * waits for approval.
+     * The request's author; another person than the recipient for an admin's item about a request that waits for approval.
      */
     improvement_author_id?: string | null;
     /**
@@ -4899,8 +4898,7 @@ export type NotificationRecord = {
      */
     improvement_author_name?: string | null;
     /**
-     * The first line of the request's text (untrusted: show it as plain text), for an `improvement_status`
-     * notification.
+     * The first line of the request's text (untrusted), for an `improvement_status` notification.
      */
     improvement_text?: string | null;
     /**
@@ -4922,6 +4920,11 @@ export type NotificationRecord = {
     task_id?: string | null;
     workspace_id: string;
     chat_voice?: null | ChatVoiceSummary;
+    /**
+     * The mail domain of a `mail_rules_failed` notification (Orbit could not set its Cloudflare routing rules for an hour).
+     */
+    mail_domain_id?: string | null;
+    mail_domain_name?: string | null;
 };
 
 export type NotifyLevel = 'all' | 'mentions' | 'muted';
@@ -12759,6 +12762,66 @@ export type VisitBody = {
  * with `POST /pages/{page_id}/visit`).
  */
 export type VisitKind = 'task' | 'conversation' | 'mail';
+
+export type MailCloudflareRule = {
+    address: string;
+    rule_id: string;
+    /**
+     * created: Orbit made the rule; adopted: it sent to the Worker already, so Orbit owns it now.
+     */
+    origin: 'created' | 'adopted';
+};
+
+export type MailCloudflareForeignRule = {
+    rule_id: string;
+    address: string;
+    name: string;
+    /**
+     * Where the rule sends mail, for example `worker orbit-mail-inbound`.
+     */
+    target: string;
+};
+
+export type MailCloudflareRules = {
+    domain_id: string;
+    domain_name: string;
+    /**
+     * The domain's incoming provider is a Cloudflare one.
+     */
+    provider_cloudflare: boolean;
+    /**
+     * Orbit manages the domain's rules.
+     */
+    enabled: boolean;
+    zone_id: string | null;
+    worker_name: string | null;
+    last_synced_at: string | null;
+    last_error: string | null;
+    failing_since: string | null;
+    address_count: number;
+    /**
+     * Addresses without a rule.
+     */
+    missing: Array<string>;
+    rules: Array<MailCloudflareRule>;
+    /**
+     * Only in a check's answer: rules for the domain that Orbit does not own.
+     */
+    foreign_rules: Array<MailCloudflareForeignRule> | null;
+};
+
+export type MailCloudflareRulesList = {
+    items: Array<MailCloudflareRules>;
+};
+
+export type MailCloudflareRulesBody = {
+    zone_id: string;
+    worker_name: string;
+    /**
+     * A Cloudflare API token with Zone → Email Routing Rules → Edit; absent keeps the saved one.
+     */
+    api_token?: string | null;
+};
 
 export type CreateDiscordEventData = {
     body: DiscordEventBody;
@@ -59881,3 +59944,226 @@ export type RecordVisitResponses = {
 };
 
 export type RecordVisitResponse = RecordVisitResponses[keyof RecordVisitResponses];
+
+export type ListMailCloudflareRulesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/cloudflare-rules';
+};
+
+export type ListMailCloudflareRulesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type ListMailCloudflareRulesError = ListMailCloudflareRulesErrors[keyof ListMailCloudflareRulesErrors];
+
+export type ListMailCloudflareRulesResponses = {
+    200: MailCloudflareRulesList;
+};
+
+export type ListMailCloudflareRulesResponse = ListMailCloudflareRulesResponses[keyof ListMailCloudflareRulesResponses];
+
+export type DeleteMailCloudflareRulesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/cloudflare-rules';
+};
+
+export type DeleteMailCloudflareRulesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type DeleteMailCloudflareRulesError = DeleteMailCloudflareRulesErrors[keyof DeleteMailCloudflareRulesErrors];
+
+export type DeleteMailCloudflareRulesResponses = {
+    204: void;
+};
+
+export type DeleteMailCloudflareRulesResponse = DeleteMailCloudflareRulesResponses[keyof DeleteMailCloudflareRulesResponses];
+
+export type PutMailCloudflareRulesData = {
+    body: MailCloudflareRulesBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/cloudflare-rules';
+};
+
+export type PutMailCloudflareRulesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, alias_taken, alias_verified, mail_unavailable, provider_not_cloudflare
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed, address_is_login, address_in_orbit, too_many_aliases, code_wait
+     */
+    422: TaskProblem;
+    /**
+     * mail_send_failed
+     */
+    502: TaskProblem;
+};
+
+export type PutMailCloudflareRulesError = PutMailCloudflareRulesErrors[keyof PutMailCloudflareRulesErrors];
+
+export type PutMailCloudflareRulesResponses = {
+    200: MailCloudflareRules;
+};
+
+export type PutMailCloudflareRulesResponse = PutMailCloudflareRulesResponses[keyof PutMailCloudflareRulesResponses];
+
+export type CheckMailCloudflareRulesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        domain_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/mail/domains/{domain_id}/cloudflare-rules/check';
+};
+
+export type CheckMailCloudflareRulesErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, mail_disabled, mail_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * mail_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, cloudflare_rules_off
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type CheckMailCloudflareRulesError = CheckMailCloudflareRulesErrors[keyof CheckMailCloudflareRulesErrors];
+
+export type CheckMailCloudflareRulesResponses = {
+    200: MailCloudflareRules;
+};
+
+export type CheckMailCloudflareRulesResponse = CheckMailCloudflareRulesResponses[keyof CheckMailCloudflareRulesResponses];

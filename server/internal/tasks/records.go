@@ -209,7 +209,7 @@ type NotificationRecord struct {
 	// chat_mentioned, import_finished, chat_reported, github_review_requested, github_review, github_merged;
 	// fork: task_commented, task_status_changed, chat_message (a direct message or a reply in a followed thread),
 	// mail_received (new mail in a mailbox the user reads), improvement_status (a status change of the user's own
-	// "Suggest a change" request).
+	// "Suggest a change" request), mail_rules_failed (owners and admins: a domain's Cloudflare routing rules fail).
 	Kind               string  `json:"kind"`
 	TaskID             *id.ID  `json:"task_id"`
 	CommentID          *id.ID  `json:"comment_id"`
@@ -249,6 +249,10 @@ type NotificationRecord struct {
 	ImprovementText     *string `json:"improvement_text"`
 	// Fork: the author's name (they need not be a member of the item's workspace).
 	ImprovementAuthorName *string `json:"improvement_author_name"`
+	// Fork: the mail domain of a mail_rules_failed item (Orbit could not set its Cloudflare routing rules for an
+	// hour), and its name.
+	MailDomainID   *id.ID  `json:"mail_domain_id"`
+	MailDomainName *string `json:"mail_domain_name"`
 }
 
 // ChatVoiceSummary is a voice note as a notice shows it: "🎤 Voice note (0:42)" and the start of its transcript.
