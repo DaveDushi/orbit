@@ -132,3 +132,19 @@ test('headings, quotes, code, rules and nested lists as blocks', () => {
   expect(markdownBlocks('>>> all\nthe rest')).toEqual([{ kind: 'quote', spans: [{ text: 'all' }, { text: '\n' }, { text: 'the rest' }] }])
   expect(markdownBlocks('one\n\ntwo')).toEqual([{ kind: 'text', spans: [{ text: 'one' }, { text: '\n' }, { text: '\n' }, { text: 'two' }] }])
 })
+
+test('bare email addresses link to mailto:, but not in code, URLs or link labels', () => {
+  expect(inlineSpans('product.team@mail.wellrox.com')).toEqual([
+    { text: 'product.team@mail.wellrox.com', href: 'mailto:product.team@mail.wellrox.com', email: 'product.team@mail.wellrox.com' },
+  ])
+  expect(inlineSpans('to **A+b@X.io**, `c@d.com` https://u@h.com [e@f.com](https://x.test)')).toEqual([
+    { text: 'to ' },
+    { text: 'A+b@X.io', bold: true, href: 'mailto:A%2Bb@X.io', email: 'A+b@X.io' },
+    { text: ', ' },
+    { text: 'c@d.com', code: true },
+    { text: ' ' },
+    { text: 'https://u@h.com', href: 'https://u@h.com' },
+    { text: ' ' },
+    { text: 'e@f.com', href: 'https://x.test' },
+  ])
+})

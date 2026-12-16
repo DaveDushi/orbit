@@ -1,9 +1,10 @@
 /** The mail queries and writes the screens share. Each reads its workspace and client from `useOrbit()`. */
 import { type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiProblem } from '@orbit/api/problem'
+import { mailtoHref } from '@orbit/editor/emailLinks'
 import { router } from 'expo-router'
-import { useSyncExternalStore } from 'react'
-import { Alert } from 'react-native'
+import { useCallback, useSyncExternalStore } from 'react'
+import { Alert, Linking } from 'react-native'
 
 import { useAuthOptions } from './account'
 import { mailKeys, type ThreadFilter } from '../data/keys'
@@ -175,7 +176,7 @@ export function refreshSendViews(queryClient: QueryClient, workspaceId: string) 
 
 // ---- starting a draft
 
-export type DraftStart = { mode: 'new' } | { mode: 'reply' | 'reply_all' | 'forward'; threadId: string }
+export type DraftStart = { mode: 'new'; to?: string[] } | { mode: 'reply' | 'reply_all' | 'forward'; threadId: string }
 
 /**
  * Starts a message and opens it in the compose screen. A new one is from the first address that can send (else the
@@ -190,7 +191,7 @@ export function useStartDraft() {
       const addresses = await queryClient.fetchQuery({ queryKey: mailKeys.fromAddresses(workspaceId), queryFn: () => mail.fromAddresses(client, workspaceId), staleTime: 60_000 })
       const from = addresses.find((address) => address.ready === 'ready') ?? addresses[0]
       if (!from) throw new Error('You have no address to send from. Ask an admin for a mailbox.')
-      return mail.createDraft(client, workspaceId, { mode: 'new', from_address_id: from.address_id })
+      return mail.createDraft(client, workspaceId, { mode: 'new', from_address_id: from.address_id, to: start.to })
     },
     onSuccess: (draft) => {
       queryClient.setQueryData(mailKeys.draft(workspaceId, draft.id), draft)
@@ -202,6 +203,25 @@ export function useStartDraft() {
         error instanceof ApiProblem && error.code === 'draft_sending' ? 'Your reply to this conversation is being sent. Undo it in the Outbox to change it.' : errorMessage(error),
       ),
   })
+}
+
+/** A tap on an email address in a message: a new message to it when the user has a mailbox here, else `mailto:`. */
+export function useWriteTo() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  const mailEnabled = useMailEnabled()
+  const start = useStartDraft()
+  return useCallback(
+    async (address: string) => {
+      const me = mailEnabled
+        ? await queryClient.fetchQuery({ queryKey: mailKeys.me(workspaceId), queryFn: () => mail.mailMe(client, workspaceId), staleTime: 60_000 }).catch(() => null)
+        : null
+      if (me && me.mailboxes.length > 0) return start.mutate({ mode: 'new', to: [address] })
+      const href = mailtoHref(address)
+      if (href) await Linking.openURL(href).catch(() => undefined)
+    },
+    [client, mailEnabled, queryClient, start, workspaceId],
+  )
 }
 
 // ---- undo send

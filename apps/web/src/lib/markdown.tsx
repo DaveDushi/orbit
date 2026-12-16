@@ -3,9 +3,11 @@
 // mentionify -> linkify. Custom regex parser, zero dependencies. Shared by
 // message content and embed cards.
 import { Fragment } from 'react'
+import { splitEmails } from '@orbit/editor/emailLinks'
 import { proxiedImageUrl } from '@orbit/editor/outsideUrl'
 import { appNavigate, internalPath } from './navigateBridge'
 import { CodeBlock } from '@/components/common/CodeBlock'
+import { EmailLink } from '@/components/common/EmailLink'
 import { EmojiShortcode } from '@/components/common/Emoji'
 import { InternalLink } from '@/components/common/InternalLink'
 import { MarkdownText } from '@/components/common/MarkdownText'
@@ -108,6 +110,17 @@ function linkifyText(text: string, keyPrefix: string): React.ReactNode[] {
   return parts.length > 0 ? parts : [emojify(text, `${keyPrefix}-text-0`)]
 }
 
+/** Bare email addresses become links before mentions, so `team@mail.x.com` is not read as a mention of `mail`. */
+function emailifyText(text: string, keyPrefix: string, mentionTokens: MentionToken[], inLink: boolean): React.ReactNode[] {
+  if (inLink) return mentionifyText(text, keyPrefix, mentionTokens)
+  let offset = 0
+  return splitEmails(text).flatMap((run): React.ReactNode[] => {
+    const key = `${keyPrefix}-${offset}`
+    offset += run.text.length
+    return run.email ? [<EmailLink key={`${key}-email`} address={run.text} />] : mentionifyText(run.text, key, mentionTokens)
+  })
+}
+
 function mentionifyText(text: string, keyPrefix: string, mentionTokens: MentionToken[]): React.ReactNode[] {
   if (mentionTokens.length === 0) return linkifyText(text, keyPrefix)
 
@@ -192,6 +205,9 @@ export const EMOJI_SHORTCODES: Record<string, string> = {
  */
 export type MarkdownOptions = { chat?: boolean }
 
+/** `inLink`: the text is the label of a link, so no address in it becomes a link of its own. */
+type InlineOptions = MarkdownOptions & { inLink?: boolean }
+
 /**
  * Inline markdown. A backslash before an ASCII punctuation character is an escape, as in standard markdown: the
  * character shows without the backslash and starts nothing (`\*not bold\*`, `\:warning:`). Before a letter, a digit
@@ -199,7 +215,7 @@ export type MarkdownOptions = { chat?: boolean }
  * (`<https://…>`) is the link alone, as in Discord: the brackets do not show and the host draws no chip or card for it.
  * `||text||` is a spoiler in chat and `***text***` is bold italic. A style can hold another one (`**bold with *italic* inside**`).
  */
-function renderMarkdownText(text: string, keyPrefix: string, mentionTokens: MentionToken[] = [], options: MarkdownOptions = {}): React.ReactNode[] {
+function renderMarkdownText(text: string, keyPrefix: string, mentionTokens: MentionToken[] = [], options: InlineOptions = {}): React.ReactNode[] {
   const tokenRegex =
     /(\\[!-/:-@[-`{-~]|<https?:\/\/[^\s<>]+>|<img\b[^>]*>|!\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|:[a-z0-9_+-]+:|`[^`]+`|\|\|.+?\|\||\*\*\*[^*]+?\*\*\*|\*\*(?!\*)(?:[^*]|\*(?!\*))+?\*\*|__(?!_)(?:[^_]|_(?!_))+?__|~~[^~]+?~~|\*[^*\s](?:[^*]|\*\*[^*]+?\*\*)*?\*(?!\*)|\*[^*\s][^*]*?\*|_[^_\s][^_]*?_)/g
   const parts: React.ReactNode[] = []
@@ -209,7 +225,7 @@ function renderMarkdownText(text: string, keyPrefix: string, mentionTokens: Ment
 
   while ((match = tokenRegex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      parts.push(...mentionifyText(text.slice(lastIndex, match.index), `${keyPrefix}-${lastIndex}`, mentionTokens))
+      parts.push(...emailifyText(text.slice(lastIndex, match.index), `${keyPrefix}-${lastIndex}`, mentionTokens, !!options.inLink))
     }
 
     const token = match[0]
@@ -245,7 +261,7 @@ function renderMarkdownText(text: string, keyPrefix: string, mentionTokens: Ment
       const linkMatch = token.match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/)
       if (linkMatch) {
         // the label is already a link: the host puts no link of its own inside it
-        const label = <MarkdownTextContext value={null}>{renderMarkdownText(linkMatch[1], `${key}-link`, mentionTokens, options)}</MarkdownTextContext>
+        const label = <MarkdownTextContext value={null}>{renderMarkdownText(linkMatch[1], `${key}-link`, mentionTokens, { ...options, inLink: true })}</MarkdownTextContext>
         const path = internalPath(linkMatch[2])
         parts.push(
           path ? (
@@ -287,7 +303,7 @@ function renderMarkdownText(text: string, keyPrefix: string, mentionTokens: Ment
   }
 
   if (lastIndex < text.length) {
-    parts.push(...mentionifyText(text.slice(lastIndex), `${keyPrefix}-${lastIndex}`, mentionTokens))
+    parts.push(...emailifyText(text.slice(lastIndex), `${keyPrefix}-${lastIndex}`, mentionTokens, !!options.inLink))
   }
 
   return parts.length > 0 ? parts : [text]
