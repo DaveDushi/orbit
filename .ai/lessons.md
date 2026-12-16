@@ -67,6 +67,9 @@
 - Run the whole suite on Postgres with `ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit`; each test database maps from its SQLite path.
 - No Postgres listens on 15432 after a reboot unless the persistent dev one runs: `orbit-dev-pg` (volume `orbit-dev-pg-data`, `--restart unless-stopped`, databases `orbit` for tests and `orbit_dev` for `just dev`). A `--rm` container loses all data on reboot (the dev data was lost this way on 2026-10-24). For the full test suite use `-c max_connections=300`, at least 1 GB of memory and `--shm-size=1g` (the 64 MB default `/dev/shm` gives error 53100 in `collab_api`), or tests fail mid-suite. With a 64 MB `/dev/shm`, run the server suite with `-- --test-threads=4`, and rerun the failed binaries before you suspect the code. With about 470 `orbit_t_*` test databases, a 64 MB `/dev/shm` fails even one connection, also after a restart (2026-11-13): then run the tests on a short-lived `--shm-size=1g` container on another port (same `POSTGRES_INITDB_ARGS`) and remove it after.
 
+## iPhone app: several accounts on one phone
+- The iPhone app keeps one QueryClient and one disk cache per account, but module-level stores (a `Map` of drafts, a `let` with a frame or a secret) live across accounts. A new module store that holds account data registers `onAccountChange(reset)` (`apps/mobile/src/data/account-reset.ts`), or data of account A shows under account B (two users of one server share conversation ids). Keychain keys for one account use its `slot`, never a fixed key (2026-12-16).
+
 ## Team agent transcripts are shared per thread
 - One Pi conversation serves a whole chat thread, so anything a run reads (tool results, prompt sections) stays in the transcript for the next driver of that thread. Data that only one person may see (their private agent memory) is read only where that person is alone with the agent (a DM of two); see `.ai/agent-design.md`, "Memory", M2.
 
