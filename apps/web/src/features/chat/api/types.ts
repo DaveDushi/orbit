@@ -242,6 +242,8 @@ export interface Message {
    * plain text for previews, quotes and search. Missing on a row cached before blocks existed.
    */
   blocks?: MessageBlock[] | null
+  /** Set on a message that a member moved from the main list into this thread. Missing on a row cached before moves existed. */
+  moved?: { by: string; at: number } | null
   /** Client only: set on a message that the server has not confirmed. */
   sendState?: 'sending' | 'failed'
   /** Client only: why the server refused a failed message ("You cannot send direct messages to this person."). */

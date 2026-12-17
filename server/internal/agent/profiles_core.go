@@ -85,6 +85,7 @@ var ToolCatalog = []ToolEntry{
 	{"list_pins", "Chat", false},
 	{"pin_message", "Chat", true},
 	{"unpin_message", "Chat", true},
+	{"move_to_thread", "Chat", true},
 	{"drive_list", "Drive", false},
 	{"drive_search", "Drive", false},
 	{"drive_info", "Drive", false},
@@ -239,6 +240,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"read_messages"}, true
 	case n == 4 && is(0, "chat") && is(1, "conversations") && is(3, "pins") && get:
 		return []string{"list_pins"}, true
+	case n == 4 && is(0, "chat") && is(1, "conversations") && is(3, "thread-moves") && method == http.MethodPost:
+		return []string{"move_to_thread"}, true
 	case n == 3 && is(0, "chat") && is(1, "threads") && get:
 		return []string{"read_messages"}, true
 	case n == 2 && is(0, "chat") && is(1, "search") && get:

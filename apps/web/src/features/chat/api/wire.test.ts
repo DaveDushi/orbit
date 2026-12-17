@@ -34,6 +34,7 @@ const message: MessageRecord = {
   last_reply_at: '2026-10-02T08:02:00.000Z',
   reply_user_ids: ['u1'],
   last_reply: { author_id: 'u1', body: 'Thanks', sticker: false, created_at: '2026-10-02T08:02:00.000Z', bot_name: null },
+  moved: { by: 'u1', at: '2026-10-02T08:03:00.000Z' },
 }
 
 const conversation: ConversationRecord = {
@@ -85,6 +86,7 @@ test('a wire message becomes a chat message with millisecond times', () => {
       lastReplyAt: Date.UTC(2026, 9, 2, 8, 2),
       replyUserIds: ['u1'],
       lastReply: { authorId: 'u1', body: 'Thanks', sticker: false, createdAt: Date.UTC(2026, 9, 2, 8, 2), botName: null },
+      moved: { by: 'u1', at: Date.UTC(2026, 9, 2, 8, 3) },
     },
   })
 })

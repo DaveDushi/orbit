@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent, type TouchEvent } from 'react'
+import { useEffect, useRef, type DragEvent, type MouseEvent, type TouchEvent } from 'react'
 import { PinTack } from 'reicon-react'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
@@ -61,7 +61,7 @@ interface MessageItemProps {
 
 /** One message row. Keyboard actions on the focused row (`E`, `T`, `R`, the Menu key) are handled by `MessageList`. */
 export function MessageItem({ message, groupStart, editing, active, tone, menuOpen }: MessageItemProps) {
-  const { currentUserId, inThread, phone, people, openThread, openMenu, openSheet, receipts, receiptMessageId } = useMessageList()
+  const { currentUserId, inThread, phone, people, openThread, openMenu, openSheet, receipts, receiptMessageId, threadMove } = useMessageList()
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
   const bot = message.bot ?? null
   const author = people.byId.get(message.authorId)
@@ -102,6 +102,22 @@ export function MessageItem({ message, groupStart, editing, active, tone, menuOp
     if (start && touch && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > PRESS_SLOP) cancelPress()
   }
 
+  // Shift-click selects messages to move into a thread together (links and controls keep their own click).
+  function onClick(event: MouseEvent<HTMLDivElement>) {
+    if (!event.shiftKey || !threadMove?.canDrag(message) || (event.target as HTMLElement).closest('a, button, textarea, input')) return
+    event.preventDefault()
+    window.getSelection()?.removeAllRanges()
+    threadMove.toggleSelected(message)
+  }
+
+  // Move into thread: the row under a dragged message takes it as the thread's root.
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!threadMove || !event.dataTransfer.types.includes('application/x-orbit-messages')) return
+    if (!threadMove.dragOver(message)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+  }
+
   function onContextMenu(event: MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement
     // Links, the edit field and selected text keep the browser's own menu.
@@ -123,8 +139,23 @@ export function MessageItem({ message, groupStart, editing, active, tone, menuOp
       data-tone={tone}
       data-state={message.sendState}
       data-menu-open={menuOpen ? '' : undefined}
-      className="group/message relative px-4 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset data-group-start:mt-2 data-group-start:pt-1 data-mentioned:not-data-[tone=highlight]:bg-primary/8 data-[tone=fading]:transition-[background-color] data-[tone=fading]:duration-[1500ms] data-[tone=fading]:ease-out data-[tone=highlight]:bg-primary/15 hover-fine:not-data-mentioned:not-data-tone:hover:bg-muted/40 max-[899px]:px-3 max-[899px]:select-none max-[899px]:[-webkit-touch-callout:none]"
+      data-selected={threadMove?.selected(message.id) ? '' : undefined}
+      data-dragging={threadMove?.dragging?.includes(message.id) ? '' : undefined}
+      data-drop-target={threadMove?.dropTargetId === message.id ? '' : undefined}
+      className="group/message relative px-4 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset data-group-start:mt-2 data-group-start:pt-1 data-mentioned:not-data-[tone=highlight]:bg-primary/8 data-[tone=fading]:transition-[background-color] data-[tone=fading]:duration-[1500ms] data-[tone=fading]:ease-out data-[tone=highlight]:bg-primary/15 hover-fine:not-data-mentioned:not-data-tone:hover:bg-muted/40 data-selected:bg-primary/10 data-dragging:opacity-50 data-drop-target:bg-primary/10 data-drop-target:ring-2 data-drop-target:ring-primary data-drop-target:ring-inset max-[899px]:px-3 max-[899px]:select-none max-[899px]:[-webkit-touch-callout:none]"
       onContextMenu={onContextMenu}
+      onClick={threadMove ? onClick : undefined}
+      onDragOver={threadMove ? onDragOver : undefined}
+      onDragLeave={threadMove ? () => threadMove.dragLeave(message) : undefined}
+      onDrop={
+        threadMove
+          ? (event) => {
+              if (!event.dataTransfer.types.includes('application/x-orbit-messages')) return
+              event.preventDefault()
+              threadMove.drop(message)
+            }
+          : undefined
+      }
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={cancelPress}
@@ -188,6 +219,11 @@ export function MessageItem({ message, groupStart, editing, active, tone, menuOp
             >
               replied to a thread
             </button>
+          ) : null}
+          {message.moved && inThread ? (
+            <div data-slot="message-moved" className="text-xs text-muted-foreground" title={fullTimestamp(message.moved.at)}>
+              Moved here by {people.byId.get(message.moved.by)?.name ?? 'someone'}
+            </div>
           ) : null}
           {message.pinned && !message.deleted ? (
             <div data-slot="message-pinned" className="flex items-center gap-1 text-xs text-muted-foreground">

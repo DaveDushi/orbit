@@ -24,6 +24,7 @@ import { ReceiptMark } from './ReceiptMark'
 import { ImageGallery, type MessageHandlers, MessageItem } from './Message'
 import { ReportSheet } from './Safety'
 import { ActionSheet, type SheetItem } from './Sheet'
+import { useThreadMove } from './ThreadMoveSheets'
 
 export type ListRow = MessageRow | { type: 'pending'; key: string; pending: PendingMessage }
 
@@ -60,6 +61,7 @@ const ACTION_LOOK: Record<MessageAction, { label: string; icon: IconName; destru
   pin: { label: 'Pin', icon: 'pin' },
   unpin: { label: 'Unpin', icon: 'pinOff' },
   unread: { label: 'Mark as unread', icon: 'unread' },
+  move: { label: 'Move to thread…', icon: 'messages2' },
   report: { label: 'Report', icon: 'flag' },
   block: { label: 'Block', icon: 'shieldCross', destructive: true },
   unblock: { label: 'Unblock', icon: 'unlock' },
@@ -94,6 +96,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
   const [reporting, setReporting] = useState<MessageRecord | null>(null)
   const isBlocked = useIsBlocked()
   const setBlocked = useSetBlocked()
+  const threadMove = useThreadMove(loaded, words)
 
   const put = (message: MessageRecord) => {
     applyChatActions(queryClient, workspaceId, [{ kind: 'upsert-message', conversationId: message.conversation_id, message }])
@@ -154,6 +157,8 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
       case 'unread':
         onMarkedUnread?.()
         return void run('Could not mark as unread', (client, workspaceId) => chat.markUnread(client, workspaceId, message.id))
+      case 'move':
+        return threadMove.open(message)
       case 'report':
         return setReporting(message)
       case 'block':
@@ -167,7 +172,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
   }
 
   const items: SheetItem[] = selected
-    ? messageActions(selected, user.id, moderator, { inThread, canWrite: composer !== null, channelCreator: channelCreator(selected), canCreateTask: !guest, authorBlocked: isBlocked(selected.author_id) }).map((action) => ({ key: action, ...ACTION_LOOK[action], onPress: () => runAction(action, selected) }))
+    ? messageActions(selected, user.id, moderator, { inThread, canWrite: composer !== null, channelCreator: channelCreator(selected), canCreateTask: !guest, authorBlocked: isBlocked(selected.author_id), canMove: threadMove.canMove(selected) }).map((action) => ({ key: action, ...ACTION_LOOK[action], onPress: () => runAction(action, selected) }))
     : []
   const quick = quickReactions(loaded, user.id, 5)
 
@@ -197,6 +202,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
       {forwarding ? <ForwardSheet message={forwarding} preview={words.text(forwarding.body)} onClose={() => setForwarding(null)} /> : null}
       {newTask ? <NewTaskDialog defaults={newTask} onClose={() => setNewTask(null)} /> : null}
       <ReportSheet message={reporting} onClose={() => setReporting(null)} />
+      {threadMove.sheets}
     </>
   )
 

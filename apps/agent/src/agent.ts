@@ -31,6 +31,7 @@ import { mockModels } from "./mock.ts";
 import { replyCheck, replyCheckContext, type ReplyCheckResult } from "./reply-check.ts";
 import { stripItemTags, triage, triageModel, type TriageResult } from "./triage.ts";
 import { codexModels, PROVIDER, PeopleModels, routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "./models.ts";
+import { mockSuggest, suggestThread, type SuggestInput } from "./thread-suggest.ts";
 import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop, type WakeInput } from "./orbit.ts";
 import { withPageContext } from "./page.ts";
 import { DEFAULT_AGENT_NAME, MEMORY_CHECK } from "./prompt.ts";
@@ -304,6 +305,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	list_pins: () => "Reading pinned messages",
 	pin_message: () => "Pinning a message",
 	unpin_message: () => "Unpinning a message",
+	move_to_thread: () => "Moving messages into a thread",
 	post_in_channel: (args) => `Posting in ${String(args.channel).startsWith("#") ? args.channel : `#${args.channel}`}`,
 	schedule_routine: (args) => `Scheduling the routine “${args.name}”`,
 	list_routines: () => "Reading routines",
@@ -652,6 +654,14 @@ export class Agent {
 
 	get people(): PeopleModels {
 		return this.#people;
+	}
+
+	/** The related-messages check of Move into thread (./thread-suggest.ts), on the person's own ChatGPT sign-in. */
+	async suggestThread(userId: string, input: SuggestInput): Promise<string[]> {
+		if (this.#config.mock) return mockSuggest(input);
+		const choice = triageModel(false, this.heartbeatModel, this.#runModels.getModels().filter((model) => model.provider === PROVIDER), this.#config.model);
+		const result = await suggestThread(this.#people.of(userId), choice, input);
+		return result.ids;
 	}
 
 	async open(): Promise<void> {

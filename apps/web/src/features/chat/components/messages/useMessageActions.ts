@@ -6,6 +6,7 @@ import {
   Forward,
   Link2,
   Message as MessageIcon,
+  MessageAdd,
   Pin,
   PinOff,
   Reply,
@@ -28,6 +29,7 @@ import { messagePath } from '../../chatRoutes'
 import { isOwnMessage } from '../../lib/bot'
 import { canEdit, canForward } from '../../lib/forward'
 import { decodeMentions } from '../../lib/mentionTokens'
+import { canMoveMessage } from '../../lib/threadMove'
 import { useChatNavigation } from '../../useChatNavigation'
 import { useChatPeople } from './people'
 import { useBlockPerson } from './useBlockPerson'
@@ -60,6 +62,8 @@ interface MessageActionOptions {
   onMarkUnread?: (message: Message) => void
   /** Opens the report dialog for the message. */
   onReport: (message: Message) => void
+  /** "Move to thread…": opens the picker. Absent where messages cannot move (a thread). */
+  onMoveToThread?: (message: Message) => void
 }
 
 const NO_CONVERSATIONS: Conversation[] = []
@@ -68,7 +72,7 @@ const NO_CONVERSATIONS: Conversation[] = []
  * What a member can do with a message. The `…` menu, the right-click menu and the mobile action sheet all show
  * `actionsFor(message)`, so they never differ.
  */
-export function useMessageActions({ inThread, onReply, onForward, onAddReaction, onEdit, onMarkUnread, onReport }: MessageActionOptions) {
+export function useMessageActions({ inThread, onReply, onForward, onAddReaction, onEdit, onMarkUnread, onReport, onMoveToThread }: MessageActionOptions) {
   const { currentUserId } = useChatContext()
   const people = useChatPeople()
   const host = useChatHost()
@@ -179,6 +183,9 @@ export function useMessageActions({ inThread, onReply, onForward, onAddReaction,
         },
       },
     )
+    if (onMoveToThread && !inThread && canMoveMessage(message)) {
+      actions.push({ key: 'move', label: 'Move to thread…', icon: MessageAdd, run: () => onMoveToThread(message) })
+    }
     if (canEdit(message, currentUserId)) actions.push({ key: 'edit', label: 'Edit', icon: Edit, run: () => onEdit(message) })
     if (!own) {
       actions.push({ key: 'report', label: 'Report', icon: Flag, run: () => onReport(message) })

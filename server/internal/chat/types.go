@@ -325,8 +325,16 @@ type MessageRecord struct {
 	Bot          *BotRecord          `json:"bot"`
 	// Layout blocks that show as a card in place of body; body is then their plain text.
 	Blocks *[]MessageBlock `json:"blocks"`
+	// Set on a message that a member moved from the main list into this thread (thread_moves.go).
+	Moved *MovedRecord `json:"moved"`
 
 	lastReplyID *id.ID
+}
+
+// MovedRecord is who moved a message into its thread, and when.
+type MovedRecord struct {
+	By id.ID            `json:"by"`
+	At timestamp.Millis `json:"at"`
 }
 
 // inMain is whether the message shows in the conversation's main list.

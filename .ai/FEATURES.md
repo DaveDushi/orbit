@@ -865,6 +865,9 @@ turns its routes, navigation and shortcuts off.
   `chat_conversation.deleted` audit event; members get `conversation.removed`. Chat blobs go in the attachment
   reconcile when nothing else refers to them (a forward keeps its blob).
 - Threads are the only reply model (side pane and full view), with follow state for each member.
+- Move into thread (`.ai/move-to-thread.md`): drag a message onto another one (web, desktop), or "Move to thread…"
+  (menu, iPhone long press), and it becomes a reply in that message's thread with its id, author and time; Undo, a
+  "Moved here by X" mark, and a cheap model's "N more messages look related — Review". Agents: `move_to_thread`.
 - Pins: any member of a conversation that is not archived pins a message from its menu (`PUT …/chat/messages/{id}/pin`; a
   "pinned a message" row), and the Pinned messages pane lists them (`GET …/pins`, newest message first, at most 100).
   The pinned bar (`components/PinnedBar.tsx`, iPhone `components/chat/PinnedBar.tsx`, logic in
