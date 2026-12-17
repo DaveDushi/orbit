@@ -50,6 +50,7 @@ var settable = map[string]func() any{
 	"hooks.ImportRunEnded":             func() any { return hooks.ImportRunEnded },
 	"chat.PushChatMessage":             func() any { return chat.PushChatMessage },
 	"chat.OnAgentAnswer":               func() any { return chat.OnAgentAnswer },
+	"chat.SuggestThreadMessages":       func() any { return chat.SuggestThreadMessages },
 	"collab.ProjectPage":               func() any { return collab.ProjectPage },
 	"collab.ProjectTask":               func() any { return collab.ProjectTask },
 }
