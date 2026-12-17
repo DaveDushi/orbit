@@ -57,3 +57,12 @@ export function miniFocus(active: ActiveCall, speaker: string | null): { focus: 
   const focus: MiniFocus = { participantId: chosen.id, userId: chosen.user_id, kind: screen ? 'screen' : track ? 'video' : 'avatar', track, mine }
   return { focus, self: !mine && local.video ? local.video : undefined }
 }
+
+/** The huddle's status line: connecting, listening only, or how many people. */
+export function statusText(active: ActiveCall, count: number): string {
+  const { status, microphoneError } = active.state
+  if (status === 'joining') return 'Connecting…'
+  if (status === 'reconnecting') return 'Reconnecting…'
+  if (microphoneError) return 'Listening only'
+  return count === 1 ? 'Only you' : `${count} people`
+}

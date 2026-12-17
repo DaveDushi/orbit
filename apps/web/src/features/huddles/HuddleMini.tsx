@@ -1,16 +1,15 @@
-import { type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { ExitPip, Mic, MicOff, PhoneHangup, ScreenShare, ToPip, Video, VideoOff } from 'reicon-react'
 import { cn } from 'cn'
 import { toast } from 'sonner'
 import { Tip } from '@/components/common/Tip'
-import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
 import type { User } from '@/features/workspaces/models'
 import { DESKTOP_MINI_URL, type DesktopHuddleView, type DesktopMiniEdge, desktopHuddleMini, desktopHuddleWindow, inDesktopApp } from '@/lib/desktopApp'
 import { type ActiveCall, cameraBlocked, huddles } from './call'
 import { miniFocus, miniView, nextSpeaker } from './miniView'
-import { TrackVideo } from './TrackVideo'
+import { ControlButton, HuddleHeader, HuddleTile } from './HuddleParts'
 
 /**
  * The huddle while Orbit is out of sight, as Zoom, Meet or Slack show it: a small dark window with the speaker's camera
@@ -156,7 +155,7 @@ function usePictureInPicture() {
     const api = pictureInPicture()
     if (!api || api.window) return
     try {
-      const opened = await api.requestWindow({ width: 320, height: 180 })
+      const opened = await api.requestWindow({ width: 320, height: 255 })
       opened.document.title = 'Orbit huddle'
       copyStyles(opened)
       opened.addEventListener('pagehide', () => setState({ window: null, auto: false }))
@@ -239,9 +238,10 @@ const EDGES: { edge: DesktopMiniEdge; className: string }[] = [
 ]
 
 /**
- * The mini window's content: the large picture (`miniFocus`), the person's own camera in a corner, the name and a
- * speaking ring, and the controls on hover. In the desktop app the window has no title bar: the picture moves it, the
- * edges resize it, a double click goes back to Orbit.
+ * The mini window's content: the huddle window of the app (`HuddleParts`: its header, tile and buttons) at the
+ * window's size. One large tile (`miniFocus`), the person's own camera in a small tile in its corner, the buttons
+ * below. In the desktop app the window has no title bar: the header and the picture move it, the edges resize it, a
+ * double click goes back to Orbit.
  */
 function MiniStage({ active, title, status, people, desktop, onBack }: { active: ActiveCall; title: string; status: string; people: readonly User[]; desktop: ReturnType<typeof desktopHuddleMini>; onBack: () => void }) {
   const { state } = active
@@ -252,8 +252,8 @@ function MiniStage({ active, title, status, people, desktop, onBack }: { active:
   const participants = state.huddle?.participants ?? []
   const shown = focus ? participants.find((participant) => participant.id === focus.participantId) : undefined
   const person = focus ? people.find((candidate) => candidate.id === focus.userId) : undefined
+  const me = people.find((candidate) => candidate.id === participants.find((participant) => participant.id === state.participantId)?.user_id)
   const name = focus?.mine ? 'You' : (person?.name ?? 'Member')
-  const speaking = focus !== null && state.speaking.includes(focus.participantId)
   const onPointerDown = (event: ReactPointerEvent) => {
     if (!desktop || event.button !== 0 || (event.target as Element).closest('button, [data-edge]')) return
     desktop.op('drag')
@@ -261,99 +261,65 @@ function MiniStage({ active, title, status, people, desktop, onBack }: { active:
   return (
     <section
       data-slot="huddle-mini"
-      data-speaking={speaking || undefined}
       aria-label={`Huddle in ${title}`}
-      className="dark group/mini relative h-svh w-full overflow-hidden bg-background text-foreground select-none"
+      className="relative flex h-svh flex-col gap-2 overflow-hidden bg-popover p-2 text-popover-foreground select-none"
       onPointerDown={onPointerDown}
       onDoubleClick={(event) => {
         if (desktop && !(event.target as Element).closest('button')) onBack()
       }}
       onContextMenu={(event) => event.preventDefault()}
     >
-      {focus?.track ? (
-        <TrackVideo key={focus.track.id} track={focus.track} mirrored={focus.mine && focus.kind === 'video'} className={focus.kind === 'screen' ? 'object-contain' : 'object-cover'} />
-      ) : focus ? (
-        <AvatarTile person={person} name={name} speaking={speaking} />
-      ) : null}
-      {/* the speaking ring of the large picture */}
-      <span aria-hidden className="pointer-events-none absolute inset-0 ring-2 ring-primary ring-inset opacity-0 transition-opacity duration-150 group-data-speaking/mini:opacity-100" />
-
-      {self ? (
-        <span className="absolute top-2 right-2 aspect-video w-[28%] min-w-16 overflow-hidden rounded-md shadow-lg ring-1 ring-white/20">
-          <TrackVideo track={self} mirrored className="object-cover" />
-        </span>
-      ) : null}
-
-      {/* the top: what the huddle is; on hover */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-linear-to-b from-black/70 to-transparent px-2.5 pt-2 pb-5 text-xs text-white opacity-0 transition-opacity duration-150 group-hover/mini:opacity-100 group-focus-within/mini:opacity-100">
-        <span className="min-w-0 truncate font-medium">{title}</span>
-        <span className={cn('shrink-0 text-white/70', self && 'mr-[30%]')}>{status}</span>
-      </header>
-
-      {/* the name of the large picture; the controls take its place on hover */}
-      <span className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white transition-opacity duration-150 group-hover/mini:opacity-0 group-focus-within/mini:opacity-0">
-        {shown?.muted ? <MicOff className="size-3 shrink-0" aria-label="Muted" /> : null}
-        <span className="truncate">{focus?.kind === 'screen' ? `${name}’s screen` : name}</span>
-      </span>
-      {state.muted ? (
-        <span title="You are muted" className="pointer-events-none absolute right-2 bottom-2 flex size-6 items-center justify-center rounded-full bg-destructive text-white transition-opacity duration-150 group-hover/mini:opacity-0 group-focus-within/mini:opacity-0">
-          <MicOff className="size-3.5" aria-label="You are muted" />
-        </span>
-      ) : null}
-
-      <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-linear-to-t from-black/70 to-transparent px-2 pt-6 pb-2 opacity-0 transition-opacity duration-150 group-hover/mini:opacity-100 group-focus-within/mini:opacity-100">
-        <MiniButton label={state.muted ? 'Unmute' : 'Mute'} pressed={state.muted} danger={state.muted} disabled={Boolean(state.microphoneError)} onClick={() => runCommand(active, 'mute')}>
-          {state.muted ? <MicOff size={16} /> : <Mic size={16} />}
-        </MiniButton>
-        <MiniButton label={state.camera ? 'Turn the camera off' : 'Turn the camera on'} pressed={state.camera} onClick={() => runCommand(active, 'camera')}>
-          {state.camera ? <Video size={16} /> : <VideoOff size={16} />}
-        </MiniButton>
+      <HuddleHeader className={cn('h-5 px-0.5', desktop && 'cursor-grab active:cursor-grabbing')} status={status} title={<span className="min-w-0 truncate text-[0.8125rem] font-medium">{title}</span>} />
+      <div className="relative min-h-0 flex-1">
+        {focus ? (
+          <HuddleTile
+            person={person}
+            label={focus.kind === 'screen' ? `${name}’s screen` : name}
+            track={focus.track}
+            mirrored={focus.mine && focus.kind === 'video'}
+            screen={focus.kind === 'screen'}
+            muted={shown?.muted}
+            speaking={state.speaking.includes(focus.participantId)}
+            avatarSize={48}
+            className="size-full"
+          />
+        ) : null}
+        {self ? (
+          <HuddleTile
+            person={me}
+            label="You"
+            track={self}
+            mirrored
+            muted={state.muted}
+            speaking={state.participantId !== null && state.speaking.includes(state.participantId)}
+            className="absolute top-1.5 right-1.5 aspect-video w-[32%] min-w-20 shadow-lg"
+          />
+        ) : null}
+      </div>
+      <div className="flex items-center gap-1">
+        <ControlButton tip={false} label={state.muted ? 'Unmute' : 'Mute'} pressed={state.muted} disabled={Boolean(state.microphoneError)} onClick={() => runCommand(active, 'mute')}>
+          {state.muted ? <MicOff size={20} /> : <Mic size={20} />}
+        </ControlButton>
+        <ControlButton tip={false} label={state.camera ? 'Turn the camera off' : 'Turn the camera on'} pressed={state.camera} onClick={() => runCommand(active, 'camera')}>
+          {state.camera ? <Video size={20} /> : <VideoOff size={20} />}
+        </ControlButton>
         {/* A popup's click does not count as a click in the page that shares, so in the desktop app the share starts in Orbit's window; it can stop here. */}
         {!desktop || state.screen ? (
-          <MiniButton label={state.screen ? 'Stop sharing your screen' : 'Share your screen'} pressed={state.screen} onClick={() => runCommand(active, 'screen')}>
-            <ScreenShare size={16} />
-          </MiniButton>
+          <ControlButton tip={false} label={state.screen ? 'Stop sharing your screen' : 'Share your screen'} pressed={state.screen} onClick={() => runCommand(active, 'screen')}>
+            <ScreenShare size={20} />
+          </ControlButton>
         ) : null}
-        <MiniButton label="Leave the huddle" danger onClick={() => runCommand(active, 'leave')}>
-          <PhoneHangup size={16} />
-        </MiniButton>
-        <MiniButton label="Back to Orbit" onClick={onBack}>
-          <ExitPip size={16} />
-        </MiniButton>
+        <ControlButton tip={false} label="Back to Orbit" onClick={onBack}>
+          <ExitPip size={20} />
+        </ControlButton>
+        <span className="ml-auto">
+          <ControlButton tip={false} label="Leave the huddle" danger onClick={() => runCommand(active, 'leave')}>
+            <PhoneHangup size={20} />
+          </ControlButton>
+        </span>
       </div>
 
       {desktop ? EDGES.map(({ edge, className }) => <span key={edge} data-edge={edge} aria-hidden className={cn('absolute z-10', className)} onPointerDown={() => desktop.op('resize', edge)} />) : null}
     </section>
   )
 }
-
-/** A person without a camera: their avatar on a soft wash of their colour, with a ring that breathes while they speak. */
-function AvatarTile({ person, name, speaking }: { person: User | undefined; name: string; speaking: boolean }) {
-  return (
-    <div className="flex size-full items-center justify-center" style={{ backgroundImage: `radial-gradient(circle at 50% 45%, color-mix(in oklab, ${person?.color ?? 'var(--primary)'} 32%, transparent), transparent 72%)` }}>
-      <span data-speaking={speaking || undefined} className="relative flex rounded-full ring-2 ring-transparent ring-offset-2 ring-offset-background transition-shadow duration-150 data-speaking:ring-primary">
-        {speaking ? <span aria-hidden className="absolute -inset-1.5 animate-ping rounded-full bg-primary/30 [animation-duration:1.4s]" /> : null}
-        <UserAvatar user={person} name={name} size={56} />
-      </span>
-    </div>
-  )
-}
-
-function MiniButton({ label, pressed, danger, disabled, onClick, children }: { label: string; pressed?: boolean; danger?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <Button
-      type="button"
-      size="icon-sm"
-      variant={danger ? 'destructive' : 'secondary'}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      disabled={disabled}
-      className={cn('rounded-full shadow-sm', !danger && 'bg-white/15 text-white backdrop-blur-sm hover:bg-white/25', danger && 'bg-destructive text-white hover:bg-destructive/85 dark:bg-destructive dark:hover:bg-destructive/85')}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  )
-}
-

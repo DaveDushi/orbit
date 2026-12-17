@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Fullscreen, Gear, Headphones, UserAdd, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
-import { cn } from 'cn'
 import { toast } from 'sonner'
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import type { HuddleParticipant } from '@orbit/api/huddle'
@@ -22,6 +21,8 @@ import { isPickable, type User } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { declineHuddle, inviteToHuddle, useConversationHuddle, useHuddles } from './api'
 import { HuddleMini } from './HuddleMini'
+import { ControlButton, HuddleHeader, HuddleTile } from './HuddleParts'
+import { statusText } from './miniView'
 import { TrackVideo } from './TrackVideo'
 import { NotesButton, NotesMark, NotesNotice, NotesPanel } from './HuddleNotes'
 import { useNotesTranscription } from './notes'
@@ -294,25 +295,6 @@ function AddPeopleDialog({ active, onClose }: { active: ActiveCall; onClose: () 
   )
 }
 
-function ControlButton({ label, pressed, danger, disabled, onClick, children }: { label: string; pressed?: boolean; danger?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <Tip label={label} side="top">
-      <Button
-        type="button"
-        variant={danger ? 'destructive' : pressed ? 'secondary' : 'ghost'}
-        size="icon"
-        aria-label={label}
-        aria-pressed={pressed}
-        disabled={disabled}
-        className={cn(!danger && !pressed && 'text-muted-foreground')}
-        onClick={onClick}
-      >
-        {children}
-      </Button>
-    </Tip>
-  )
-}
-
 /** An avatar of a participant: a ring while they speak, a crossed microphone when they are muted. */
 function ParticipantAvatar({ participant, person, speaking, size }: { participant: HuddleParticipant; person: User | undefined; speaking: boolean; size: number }) {
   return (
@@ -329,14 +311,6 @@ function ParticipantAvatar({ participant, person, speaking, size }: { participan
       ) : null}
     </span>
   )
-}
-
-function statusText(active: ActiveCall, count: number): string {
-  const { status, microphoneError } = active.state
-  if (status === 'joining') return 'Connecting…'
-  if (status === 'reconnecting') return 'Reconnecting…'
-  if (microphoneError) return 'Listening only'
-  return count === 1 ? 'Only you' : `${count} people`
 }
 
 function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expanded: boolean; onDragStart: (event: ReactPointerEvent) => void }) {
@@ -380,16 +354,18 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
       aria-label={`Huddle in ${title}`}
       className="flex w-80 flex-col gap-3 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg data-expanded:w-[min(46rem,calc(100vw-2rem))] data-expanded:data-screens:w-[min(90rem,calc(100vw-2rem))] max-[899px]:w-auto max-[899px]:data-expanded:w-auto"
     >
-      <header className="flex cursor-grab items-center gap-2 active:cursor-grabbing max-[899px]:cursor-default" onPointerDown={onDragStart}>
-        <Headphones size={18} className="shrink-0 text-primary" />
-        <Link to={conversationPath(state.conversationId)} className="min-w-0 truncate rounded-sm text-[0.8125rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-          {title}
-        </Link>
+      <HuddleHeader
+        className="cursor-grab active:cursor-grabbing max-[899px]:cursor-default"
+        onPointerDown={onDragStart}
+        status={statusText(active, participants.length)}
+        title={
+          <Link to={conversationPath(state.conversationId)} className="min-w-0 truncate rounded-sm text-[0.8125rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+            {title}
+          </Link>
+        }
+      >
         <NotesMark active={active} />
-        <span role="status" className="ml-auto shrink-0 text-xs text-muted-foreground">
-          {statusText(active, participants.length)}
-        </span>
-      </header>
+      </HuddleHeader>
 
       {expanded ? (
         <Stage active={active} people={people} />
@@ -504,17 +480,16 @@ function Stage({ active, people }: { active: ActiveCall; people: readonly User[]
           const camera = track(participant, 'video')
           const speaking = state.speaking.includes(participant.id)
           return (
-            <li
-              key={participant.id}
-              data-slot="huddle-tile"
-              data-speaking={speaking || undefined}
-              className="relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-secondary/60 ring-2 ring-transparent data-speaking:ring-primary"
-            >
-              {camera ? <TrackVideo track={camera} mirrored={mine(participant)} className="object-cover" /> : <UserAvatar user={person(participant)} name={person(participant)?.name ?? 'Member'} size={48} />}
-              <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">
-                {participant.muted ? <MicOff className="size-3 shrink-0" aria-label="Muted" /> : null}
-                <span className="truncate">{mine(participant) ? 'You' : (person(participant)?.name ?? 'Member')}</span>
-              </span>
+            <li key={participant.id} className="flex">
+              <HuddleTile
+                person={person(participant)}
+                label={mine(participant) ? 'You' : (person(participant)?.name ?? 'Member')}
+                track={camera}
+                mirrored={mine(participant)}
+                muted={participant.muted}
+                speaking={speaking}
+                className="aspect-video w-full"
+              />
             </li>
           )
         })}

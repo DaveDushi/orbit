@@ -439,7 +439,7 @@ try {
   const popupOpened = desktop.waitForEvent('page')
   await benApp.page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit-huddle-mini', { detail: 'open' })))
   const popup = await popupOpened
-  await popup.setViewportSize({ width: 320, height: 180 })
+  await popup.setViewportSize({ width: 320, height: 255 })
   const appMini = popup.locator('[data-slot="huddle-mini"]')
   await appMini.waitFor({ timeout: 10_000 })
   const ops = () => benApp.page.evaluate(() => (window as unknown as { __ops: string[] }).__ops.slice())
@@ -470,7 +470,7 @@ try {
   if (shots) {
     await popup.waitForTimeout(2500)
     await popup.screenshot({ path: join(shots, '5c-desktop-mini-screen.png') })
-    await popup.mouse.move(160, 90)
+    await popup.mouse.move(160, 120)
     await popup.waitForTimeout(400)
     await popup.screenshot({ path: join(shots, '5d-desktop-mini-hover.png') })
   }
