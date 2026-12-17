@@ -22,6 +22,8 @@ pub struct Settings {
     pub browser_full: Option<bool>,
     /// The huddle mini window's last place (outer position, physical pixels; 0.1.26).
     pub huddle_window: Option<(i32, i32)>,
+    /// The huddle mini window's last width (logical pixels; 0.1.28, the height is 9/16 of it).
+    pub huddle_window_width: Option<u32>,
 }
 
 /// The main window in physical pixels: the outer position and the inner size.
@@ -177,7 +179,7 @@ mod tests {
         assert!(!fresh.start_with_os, "off by default");
         assert_eq!(fresh, Settings::default());
 
-        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, browser_full: Some(true), huddle_window: Some((-1200, 40)) };
+        let settings = Settings { server: Some("https://orbit.example.com".into()), start_with_os: true, window: Some(window(10, 20, 900, 700)), close_hint_shown: true, browser_full: Some(true), huddle_window: Some((-1200, 40)), huddle_window_width: Some(400) };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
 

@@ -332,6 +332,9 @@
       huddleCommand: (name) => {
         if (huddleHandler) huddleHandler(String(name))
       },
+      // 0.1.28: the page draws the mini window itself, in a popup the app gives it (src/mini.rs): it says when it drew
+      // ('ready'), and asks to go back to Orbit ('show'), to move the window ('drag') or to resize it ('resize', edge).
+      huddleMini: (op, edge) => post({ kind: 'huddleMini', op: String(op), edge: String(edge || '') }),
     }),
   })
 

@@ -195,17 +195,23 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   0.1.26: every other `ProcessFailed` goes to the log with its kind's name, reason, exit code and process description
   (a huddle's audio service is a utility process). When WebView2's browser process ends, the web view is dead: the
   app starts again (not in its first minute, so a failure at each start cannot loop).
-- **Huddle mini window** (0.1.26, `src/mini.rs`, `assets/mini.html`). While the Orbit page is in a huddle and the main
-  window is minimized, hidden or not the foreground window (checked every 400 ms during a huddle), a 300 × 150
-  always-on-top window without a taskbar button shows the huddle: title, status, up to 6 people (initials, a green
-  ring while they speak, a muted mark), Mute, Camera, Leave and Back to Orbit (a click on its background too). It
-  shows without taking the focus (`SW_SHOWNOACTIVATE`). The call stays in the main web view: the page sends
-  `__orbitDesktop.huddle(state)` (`{kind:"huddle"}`, clipped in `bridge.rs`), the app renders it in the mini page, and
-  its buttons go back as `__orbitDesktop.huddleCommand(name)` to the handler of `__orbitDesktop.onHuddle`
-  (`apps/web/src/features/huddles/HuddleMini.tsx`). It hides when the main window is in front again and closes when
-  the huddle ends or the page reloads. Its close button hides it until the main window was in front once more. Its
-  place is saved (`huddle_window`) and used again when its title bar is still on a monitor; the first place is the
-  bottom right corner. No avatars: the page has no origin, so the session cookie does not go with image requests.
+- **Huddle mini window** (0.1.28, `src/mini.rs`; 0.1.26 and 0.1.27 had a names-only page, `assets/mini.html`). While
+  the Orbit page is in a huddle and the main window is minimized, hidden or not the foreground window (checked every
+  400 ms during a huddle), a dark always-on-top window without a title bar or taskbar button shows the speaker's
+  camera or a shared screen (else their avatar), the person's own camera in a corner, and on hover Mute, Camera, Stop
+  sharing, Leave and Back to Orbit (also a double click). The Orbit page draws it: the app makes the window (hidden)
+  and dispatches `orbit-huddle-mini` (`open`) in the page; the page calls `window.open("about:blank#orbit-huddle-mini")`
+  and the main web view's new-window handler builds this window's web view in the opener's environment and returns it
+  (`NewWindowResponse::Create`, WebView2 `SetNewWindow`). So the popup is a same-origin window of the page and plays
+  the call's own tracks (`apps/web/src/features/huddles/HuddleMini.tsx`). The page says `__orbitDesktop.huddleMini('ready')`
+  once it drew, then the window shows without taking the focus (`SW_SHOWNOACTIVATE`); `drag` and `resize` (an edge)
+  start the OS move and resize loops (`drag_window`, `drag_resize_window`); `show` is Back to Orbit. Windows: DWM's
+  rounded corners (Windows 11) and a shadow, a subclass keeps 16:9 between 240 and 640 logical pixels wide
+  (`WM_SIZING`) and snaps the window to the work area's edges after a move (`WM_EXITSIZEMOVE`). The window goes away
+  (`close` to the page) when the main window is in front again, the huddle ends or the page reloads; Alt+F4 hides it
+  until the main window was in front once more. Its place (`huddle_window`) and width (`huddle_window_width`) are
+  saved; the first place is the bottom right corner. The page still reports `__orbitDesktop.huddle(state)`: the app
+  needs it to know that a huddle runs. Linux builds it too (WebKitGTK `with_related_view`); macOS has none yet.
 - **Window and tray.** Closing the window hides it to the tray (the first time, a notification says that Orbit
   still runs; `close_hint_shown` in the settings); Quit Orbit (tray or account menu) ends the app. macOS: ⌘W
   closes, ⌘M minimizes (Window menu). A left click on

@@ -46,6 +46,8 @@ pub enum Message {
     Browser(BrowserMessage),
     /// The huddle the page is in, for the mini window (`mini.rs`, 0.1.26); `None`: none (any more).
     Huddle(Option<HuddleView>),
+    /// The mini window's page asks for it: shown, back to Orbit, moved or resized (`mini.rs`, 0.1.28).
+    HuddleMini(crate::mini::Op),
 }
 
 /// What the mini window shows of the page's huddle. Clipped; the mini page puts the texts in as text only.
@@ -229,6 +231,12 @@ enum Wire {
         #[serde(default)]
         state: Option<HuddleView>,
     },
+    #[serde(rename = "huddleMini")]
+    HuddleMini {
+        op: String,
+        #[serde(default)]
+        edge: String,
+    },
     #[serde(rename = "signedIn")]
     SignedIn {
         tab: u32,
@@ -320,6 +328,7 @@ pub fn parse(text: &str) -> Option<Message> {
             _ => return None,
         }),
         Wire::Huddle { state } => Message::Huddle(state.map(HuddleView::clipped)),
+        Wire::HuddleMini { op, edge } => Message::HuddleMini(crate::mini::Op::parse(&op, &edge)?),
         Wire::Open { .. } | Wire::Latest { .. } | Wire::Server { .. } | Wire::Agent { .. } | Wire::OpenApp { .. } | Wire::SignedIn { .. } => return None,
     })
 }
@@ -436,6 +445,8 @@ mod tests {
         assert_eq!(parse(r#"{"kind":"huddle","state":null}"#), Some(Message::Huddle(None)));
         assert_eq!(parse(r#"{"kind":"huddle"}"#), Some(Message::Huddle(None)));
         assert_eq!(parse(r#"{"kind":"huddle","state":{"people":[]}}"#), None, "no title");
+        assert_eq!(parse(r#"{"kind":"huddleMini","op":"resize","edge":"nw"}"#), Some(Message::HuddleMini(crate::mini::Op::Resize(tao::window::ResizeDirection::NorthWest))));
+        assert_eq!(parse(r#"{"kind":"huddleMini","op":"close"}"#), None);
     }
 
     #[test]

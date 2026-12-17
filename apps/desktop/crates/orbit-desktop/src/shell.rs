@@ -61,8 +61,6 @@ enum UserEvent {
     Browser(panel::Event),
     /// An agent's step in the Orbit browser: a page's answer, a timer, a picture (`agent_run.rs`).
     Agent(agent_run::AgentEvent),
-    /// A button of the huddle's mini window (`mini.rs`).
-    Mini(String),
     /// WebView2's browser process ended: the web view is dead, the app starts again (`recover.rs`).
     #[cfg_attr(not(windows), allow(dead_code))]
     WebViewGone,
@@ -172,7 +170,9 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
     let mut context = WebContext::new(profile);
     // The update installer's URL while it downloads: it goes to the temp folder, not to Downloads.
     let pending: Arc<Mutex<Option<String>>> = Arc::default();
-    let webview = build_webview(&window, &mut context, server.as_ref(), &proxy, &pending).unwrap_or_else(|e| fail(&format!("cannot open the web view: {e}")));
+    // The huddle's mini window: the event loop makes it, the page's `window.open` gets its web view (`mini.rs`).
+    let mini: mini::Slot = Rc::default();
+    let webview = build_webview(&window, &mut context, server.as_ref(), &proxy, &pending, &mini).unwrap_or_else(|e| fail(&format!("cannot open the web view: {e}")));
 
     #[cfg(target_os = "macos")]
     let _app_menu = mac_app_menu();
@@ -214,15 +214,16 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
         })
     };
 
-    // The huddle the Orbit page is in, and its mini window; `mini_closed`: its close button, until the main window is in
+    // The huddle the Orbit page is in; `mini_closed`: the mini window was closed (Alt+F4), until the main window is in
     // front again.
     let mut huddle: Option<bridge::HuddleView> = None;
-    let mut mini: Option<mini::Mini> = None;
     let (mut mini_closed, mut mini_failed) = (false, false);
 
     event_loop.run(move |event, target, control_flow| {
         // while a huddle runs, the mini window's check below comes back on its own
-        *control_flow = if huddle.is_some() { ControlFlow::WaitUntil(Instant::now() + MINI_CHECK) } else { ControlFlow::Wait };
+        // (the slot is busy only while the page's popup is built: a check then too)
+        let mini_open = mini.try_borrow().map_or(true, |m| m.is_some());
+        *control_flow = if huddle.is_some() || mini_open { ControlFlow::WaitUntil(Instant::now() + MINI_CHECK) } else { ControlFlow::Wait };
         let before = unread;
         // The Windows overlay is lost while the window is hidden (its taskbar button is gone):
         // set it again when the window is back in front.
@@ -238,12 +239,13 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                 }
             }
             Event::LoopDestroyed => finish(),
-            Event::WindowEvent { window_id, event, .. } if mini.as_ref().is_some_and(|m| m.id() == window_id) => match event {
+            Event::WindowEvent { window_id, event, .. } if mini.try_borrow().is_ok_and(|m| m.as_ref().is_some_and(|m| m.id() == window_id)) => match event {
                 WindowEvent::CloseRequested => {
                     mini_closed = true;
                     diagnostics::log("huddle mini window: closed");
                 }
-                WindowEvent::Moved(_) => settings.huddle_window = mini.as_ref().and_then(mini::Mini::position),
+                WindowEvent::Moved(_) => settings.huddle_window = mini.try_borrow().ok().and_then(|m| m.as_ref().and_then(mini::Mini::position)),
+                WindowEvent::Resized(_) => settings.huddle_window_width = mini.try_borrow().ok().and_then(|m| m.as_ref().map(mini::Mini::width)),
                 _ => {}
             },
             Event::WindowEvent { window_id, .. } if window_id != window.id() => {}
@@ -333,7 +335,7 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     Message::Ready => {
                         // a new page is in no huddle until it says so (a reload ends the call)
                         huddle = None;
-                        mini = None;
+                        close_mini(&mini, None);
                         // a new page: it reports its room for the panel again (an older web app never does)
                         if let Some(panel) = browser_panel.as_mut() {
                             panel.in_page = false;
@@ -435,17 +437,24 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                             place(&window, &webview, browser_panel.as_ref());
                         }
                     }
-                    Message::Huddle(view) => {
-                        match (&view, &mini) {
-                            (Some(view), Some(mini)) => mini.render(view),
-                            (None, Some(_)) => {
-                                settings.save();
-                                mini = None;
+                    // the mini window's check below closes it when the huddle ended
+                    Message::Huddle(view) => huddle = view,
+                    Message::HuddleMini(op) => match op {
+                        mini::Op::Show => show(&window),
+                        op => {
+                            if let Some(m) = mini.try_borrow_mut().ok().as_deref_mut().and_then(Option::as_mut) {
+                                match op {
+                                    mini::Op::Ready => {
+                                        m.set_ready();
+                                        m.set_shown(!mini_closed && !mini::in_front(&window));
+                                    }
+                                    mini::Op::Drag => m.drag(),
+                                    mini::Op::Resize(direction) => m.resize(direction),
+                                    mini::Op::Show => {}
+                                }
                             }
-                            _ => {}
                         }
-                        huddle = view;
-                    }
+                    },
                     Message::Agent(json) => match agent::parse(&json) {
                         Some(command) => {
                             if let Some(panel) = ensure_panel(&mut browser_panel, &window, &sink, &orbit_origin, (true, settings.browser_full)) {
@@ -457,20 +466,6 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
                     },
                 }
             }
-            Event::UserEvent(UserEvent::Mini(body)) => match mini::Command::parse(&body) {
-                Some(mini::Command::Ready) => {
-                    if let (Some(mini), Some(view)) = (&mini, &huddle) {
-                        mini.render(view);
-                    }
-                }
-                Some(mini::Command::Show) => show(&window),
-                Some(command) => {
-                    if let Some(name) = command.page_name() {
-                        let _ = webview.evaluate_script(&format!("window.__orbitDesktop && window.__orbitDesktop.huddleCommand && window.__orbitDesktop.huddleCommand('{name}')"));
-                    }
-                }
-                None => {}
-            },
             Event::UserEvent(UserEvent::WebViewGone) => {
                 save_window(&mut settings, &window, normal);
                 drop(instance.take());
@@ -692,29 +687,37 @@ pub fn run(hidden: bool, mut instance: Option<Instance>) -> ! {
         if unread != before || redraw_badge {
             show_badge(&window, tray.as_ref(), &unread, &icon_rgba, icon_size);
         }
-        // the huddle's mini window: while the main window is not in front
-        if huddle.is_some() && *control_flow != ControlFlow::Exit {
+        // the huddle's mini window: while the main window is not in front. A busy slot (its web view is being built
+        // for the page, which can run this loop again inside): next time.
+        let exists = mini.try_borrow().map(|m| m.is_some());
+        if let Ok(exists) = exists
+            && (huddle.is_some() || exists)
+            && mini::SUPPORTED
+            && *control_flow != ControlFlow::Exit
+        {
             let front = mini::in_front(&window);
             mini_closed &= !front;
-            let want = !front && !mini_closed;
-            if want && mini.is_none() && !mini_failed {
+            let want = huddle.is_some() && !front && !mini_closed;
+            if want && !exists && !mini_failed {
                 let monitors: Vec<Area> = target.available_monitors().map(|m| Area { x: m.position().x, y: m.position().y, width: m.size().width, height: m.size().height }).collect();
-                let proxy = proxy.clone();
-                match mini::Mini::new(target, &mut context, settings.huddle_window, &monitors, move |body| {
-                    let _ = proxy.send_event(UserEvent::Mini(body));
-                }) {
-                    Ok(made) => mini = Some(made),
+                match mini::Mini::new(target, settings.huddle_window, settings.huddle_window_width, &monitors) {
+                    Ok(made) => {
+                        if let Ok(mut held) = mini.try_borrow_mut() {
+                            *held = Some(made);
+                            mini_event(&webview, "open");
+                        }
+                    }
                     Err(e) => {
                         mini_failed = true;
                         diagnostics::log(&format!("huddle mini window: cannot open: {e}"));
                     }
                 }
+            } else if !want && exists {
+                settings.save();
+                close_mini(&mini, Some(&webview));
             }
-            if let Some(mini) = mini.as_mut() {
-                if mini.shown() && !want {
-                    settings.save();
-                }
-                mini.set_shown(want);
+            if let Some(m) = mini.try_borrow_mut().ok().as_deref_mut().and_then(Option::as_mut) {
+                m.set_shown(want);
             }
         }
     })
@@ -796,8 +799,29 @@ fn go_home(webview: &WebView, server: &ServerUrl) {
     };
 }
 
-fn build_webview(window: &Window, context: &mut WebContext, server: Option<&ServerUrl>, proxy: &EventLoopProxy<UserEvent>, pending: &Arc<Mutex<Option<String>>>) -> wry::Result<WebView> {
+/// Tells the Orbit page about the huddle's mini window (`HuddleMini.tsx`): `open` (open the popup now) or `close`.
+fn mini_event(webview: &WebView, what: &str) {
+    let _ = webview.evaluate_script(&format!("window.dispatchEvent(new CustomEvent('orbit-huddle-mini', {{ detail: '{what}' }}))"));
+}
+
+/// Takes the mini window away (its web view first) and tells the page, if it is still there. A busy slot: the check
+/// of the event loop does it next time.
+fn close_mini(slot: &mini::Slot, page: Option<&WebView>) {
+    // out of the slot first: the web view's end may run other callbacks of the app
+    let Ok(mut held) = slot.try_borrow_mut() else { return };
+    let old = held.take();
+    drop(held);
+    if old.is_some() {
+        drop(old);
+        if let Some(page) = page {
+            mini_event(page, "close");
+        }
+    }
+}
+
+fn build_webview(window: &Window, context: &mut WebContext, server: Option<&ServerUrl>, proxy: &EventLoopProxy<UserEvent>, pending: &Arc<Mutex<Option<String>>>, mini: &mini::Slot) -> wry::Result<WebView> {
     let popups = server.cloned();
+    let mini = mini.clone();
     let ipc = proxy.clone();
     let new_window = proxy.clone();
     let title = proxy.clone();
@@ -808,7 +832,11 @@ fn build_webview(window: &Window, context: &mut WebContext, server: Option<&Serv
             let from = request.uri().to_string();
             let _ = ipc.send_event(UserEvent::Ipc { from, body: request.into_body() });
         })
-        .with_new_window_req_handler(move |url, _| {
+        .with_new_window_req_handler(move |url, features| {
+            // The huddle's mini window: the window the app made for it, as the page's popup.
+            if url == mini::URL {
+                return mini::open(&mini, features);
+            }
             // A blank popup is the web view's own window (same profile and cookies); the page keeps its handle
             // and loads an embedded app's sign-in in it. Any other new window is a link (`follow`).
             if popups.as_ref().is_some_and(|server| route::new_window(server, &url) == Route::Popup) {

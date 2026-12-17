@@ -220,23 +220,21 @@ try {
   await bar(ada.page).getByRole('button', { name: 'Unmute', exact: true }).click()
   check((await hears(ben.page)) > 0.001, 'after unmute Ben hears Ada again')
 
-  step('Ada pops the huddle out (Document Picture-in-Picture) and mutes from there')
-  if (await ada.page.evaluate(() => 'documentPictureInPicture' in window)) {
-    const opened = ada.page.context().waitForEvent('page')
-    await bar(ada.page).getByRole('button', { name: 'Pop out in a small window' }).click()
-    const pip = await opened
-    const mini = pip.locator('[data-slot="huddle-mini"]')
-    await mini.waitFor({ timeout: 10_000 })
-    check((await mini.locator('li').count()) === 2, 'the small window shows both people')
-    if (shots) await pip.screenshot({ path: join(shots, '1b-huddle-pip.png') })
-    await mini.getByRole('button', { name: 'Mute', exact: true }).click()
-    await bar(ben.page).getByLabel('Muted').waitFor({ timeout: 15_000 })
-    check(true, "its Mute mutes Ada's call in the tab")
-    await mini.getByRole('button', { name: 'Unmute', exact: true }).click()
-    await mini.getByRole('button', { name: 'Back to Orbit' }).click()
-    await ada.page.waitForFunction(() => (window as Window & { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window === null, undefined, { timeout: 10_000 })
-    check(true, 'Back to Orbit closes it')
-    check((await hears(ben.page)) > 0.001, 'Ben hears Ada again after the unmute in the small window')
+  step('Ben pops the huddle out (Document Picture-in-Picture) and mutes from there')
+  // Ben's small window stays open for the camera and screen steps: it must show them without the large view
+  let pip: Page | null = null
+  const mini = () => pip!.locator('[data-slot="huddle-mini"]')
+  if (await ben.page.evaluate(() => 'documentPictureInPicture' in window)) {
+    const opened = ben.page.context().waitForEvent('page')
+    await bar(ben.page).getByRole('button', { name: 'Pop out in a small window' }).click()
+    pip = await opened
+    await mini().waitFor({ timeout: 10_000 })
+    await mini().getByText('Ada Admin', { exact: true }).waitFor({ timeout: 10_000 })
+    check(true, 'the small window shows Ada large (her avatar: no camera yet)')
+    await mini().getByRole('button', { name: 'Mute', exact: true }).click()
+    await bar(ada.page).getByLabel('Muted').waitFor({ timeout: 15_000 })
+    check(true, "its Mute mutes Ben's call in the tab")
+    await mini().getByRole('button', { name: 'Unmute', exact: true }).click()
   } else {
     console.log('  (skipped: this Chromium has no Document Picture-in-Picture)')
   }
@@ -244,6 +242,29 @@ try {
   step('Ada turns the camera on; Ben opens the large view')
   await bar(ada.page).getByRole('button', { name: 'Turn the camera on' }).click()
   await bar(ben.page).locator('[data-slot="huddle-pictures"]').waitFor({ timeout: 20_000 })
+  if (pip) {
+    const large = mini().locator('video[data-slot="huddle-video"]').first()
+    await large.waitFor({ timeout: 20_000 })
+    let pipWidth = 0
+    for (let i = 0; i < 40 && pipWidth === 0; i += 1) {
+      await pip.waitForTimeout(500)
+      pipWidth = await large.evaluate((element: HTMLVideoElement) => element.videoWidth)
+    }
+    check(pipWidth > 0, `the small window plays Ada's camera before the large view is open (${pipWidth}px wide)`)
+    await mini().getByRole('button', { name: 'Turn the camera on' }).click()
+    await mini().locator('video[data-slot="huddle-video"]').nth(1).waitFor({ timeout: 20_000 })
+    check(true, "Ben's own camera shows in a corner of the small window")
+    await pip.waitForTimeout(1500)
+    if (shots) {
+      await pip.mouse.move(160, 90)
+      await pip.waitForTimeout(400)
+      await pip.screenshot({ path: join(shots, '1b-mini-camera-hover.png') })
+      await pip.mouse.move(-1, -1)
+      await pip.waitForTimeout(400)
+      await pip.screenshot({ path: join(shots, '1c-mini-camera.png') })
+    }
+    await mini().getByRole('button', { name: 'Turn the camera off' }).click()
+  }
   await bar(ben.page).getByRole('button', { name: 'Show cameras and screens' }).click()
   const video = bar(ben.page).locator('video[data-slot="huddle-video"]').first()
   await video.waitFor({ timeout: 20_000 })
@@ -301,6 +322,14 @@ try {
   console.log(`  SCREEN STATS received ${second?.frameWidth}x${second?.frameHeight} ${second?.codec} ${kbps} kbit/s ${second?.fps} fps; sent ${sent?.frameWidth}x${sent?.frameHeight} limited by "${sent?.limited}"; source screen ${source.width}x${source.height}; shown ${shown.video} in a ${shown.box} box`)
   check(second !== null && second.frameWidth > 0 && second.frames > 0, "Ben receives Ada's screen")
   await shot(ben.page, '2b-screen-share')
+  if (pip) {
+    await mini().getByText('Ada Admin’s screen').waitFor({ timeout: 20_000 })
+    check(true, "the small window shows Ada's screen in place of her camera")
+    if (shots) await pip.screenshot({ path: join(shots, '1d-mini-screen.png') })
+    await mini().getByRole('button', { name: 'Back to Orbit' }).click()
+    await ben.page.waitForFunction(() => (window as Window & { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window === null, undefined, { timeout: 10_000 })
+    check(true, 'Back to Orbit closes it')
+  }
   await bar(ada.page).getByRole('button', { name: 'Stop sharing your screen' }).click()
   await screen.waitFor({ state: 'detached', timeout: 20_000 })
   await ada.page.evaluate(() => {
@@ -382,6 +411,81 @@ try {
   const outside = await cy.page.evaluate(async (path) => (await fetch(path)).status, `${ws}/chat/conversations/${channelId}/messages`)
   check(outside === 404, 'Cy still cannot read the channel (404)')
   await bar(cy.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await bar(ada.page).getByText('Only you').waitFor({ timeout: 15_000 })
+  await bar(ada.page).getByRole('button', { name: 'Leave the huddle' }).click()
+  await bar(ada.page).waitFor({ state: 'detached', timeout: 15_000 })
+
+  step("the desktop app's mini window (0.1.28): the page opens the app's popup, draws into it and plays the camera")
+  // A fake bridge as the app's: it records what the page asks; the "app" asks for the window with the page event.
+  const desktop = await browser.newContext({ viewport: { width: 1300, height: 850 }, permissions: ['microphone', 'camera'] })
+  await desktop.addInitScript(() => {
+    const ops: string[] = []
+    ;(window as unknown as { __ops: string[] }).__ops = ops
+    Object.defineProperty(window, '__orbitDesktop', {
+      value: { version: 2, getState: () => null, huddle: () => {}, onHuddle: () => {}, huddleMini: (op: string, edge?: string) => ops.push(edge ? `${op}:${edge}` : op) },
+    })
+  })
+  const benApp = { context: desktop, page: await desktop.newPage() }
+  await benApp.page.goto(`${BASE}/login`)
+  await benApp.page.getByLabel('Email', { exact: true }).fill(people[1].email)
+  await benApp.page.getByLabel('Password', { exact: true }).fill(people[1].password)
+  await benApp.page.getByRole('button', { name: /^(Sign in|Log in)$/ }).click()
+  await benApp.page.waitForURL((url) => !url.pathname.startsWith('/login'))
+  await benApp.page.goto(`${BASE}/chat/${channelId}`)
+  await ada.page.locator('[data-slot="huddle-button"]').click()
+  await bar(ada.page).getByText('Only you').waitFor({ timeout: 30_000 })
+  await benApp.page.locator('[data-slot="huddle-button"]').click()
+  await bar(benApp.page).getByText('2 people').waitFor({ timeout: 30_000 })
+  const popupOpened = desktop.waitForEvent('page')
+  await benApp.page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit-huddle-mini', { detail: 'open' })))
+  const popup = await popupOpened
+  await popup.setViewportSize({ width: 320, height: 180 })
+  const appMini = popup.locator('[data-slot="huddle-mini"]')
+  await appMini.waitFor({ timeout: 10_000 })
+  const ops = () => benApp.page.evaluate(() => (window as unknown as { __ops: string[] }).__ops.slice())
+  await benApp.page.waitForFunction(() => (window as unknown as { __ops: string[] }).__ops.includes('ready'), undefined, { timeout: 5_000 })
+  check(popup.url().endsWith('#orbit-huddle-mini'), `the page opened the app's address and said "ready" (${(await ops()).join(', ')})`)
+  check((await appMini.getByRole('button', { name: 'Share your screen' }).count()) === 0, 'no "Share your screen" in the app window (a popup click cannot start it)')
+  // the screenshots without hover come first: a mouse that was over the window keeps it hovered
+  if (shots) {
+    await popup.waitForTimeout(1500)
+    await popup.screenshot({ path: join(shots, '5-desktop-mini-avatar.png') })
+  }
+  await bar(ada.page).getByRole('button', { name: 'Turn the camera on' }).click()
+  const appVideo = appMini.locator('video[data-slot="huddle-video"]').first()
+  await appVideo.waitFor({ timeout: 20_000 })
+  let appWidth = 0
+  for (let i = 0; i < 40 && appWidth === 0; i += 1) {
+    await popup.waitForTimeout(500)
+    appWidth = await appVideo.evaluate((element: HTMLVideoElement) => element.videoWidth)
+  }
+  check(appWidth > 0, `the app's window plays Ada's camera (${appWidth}px wide), drawn by the page`)
+  if (shots) {
+    await popup.waitForTimeout(1500)
+    await popup.screenshot({ path: join(shots, '5b-desktop-mini-camera.png') })
+  }
+  await bar(ada.page).getByRole('button', { name: 'Share your screen' }).click()
+  await appMini.getByText('Ada Admin’s screen').waitFor({ timeout: 30_000 })
+  check(true, "the app's window shows Ada's screen")
+  if (shots) {
+    await popup.waitForTimeout(2500)
+    await popup.screenshot({ path: join(shots, '5c-desktop-mini-screen.png') })
+    await popup.mouse.move(160, 90)
+    await popup.waitForTimeout(400)
+    await popup.screenshot({ path: join(shots, '5d-desktop-mini-hover.png') })
+  }
+  await popup.mouse.move(160, 60)
+  await popup.mouse.down()
+  await popup.mouse.up()
+  await popup.locator('[data-edge="se"]').dispatchEvent('pointerdown', { button: 0 })
+  await appMini.getByRole('button', { name: 'Back to Orbit' }).click()
+  const asked = await ops()
+  check(asked.includes('drag') && asked.includes('resize:se') && asked.includes('show'), `the picture moves the window, an edge resizes it, Back to Orbit asks the app (${asked.join(', ')})`)
+  await benApp.page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit-huddle-mini', { detail: 'close' })))
+  await appMini.waitFor({ state: 'detached', timeout: 5_000 })
+  check(true, 'when the app takes the window away the page stops drawing into it')
+  await bar(ada.page).getByRole('button', { name: 'Stop sharing your screen' }).click()
+  await bar(benApp.page).getByRole('button', { name: 'Leave the huddle' }).click()
   await bar(ada.page).getByText('Only you').waitFor({ timeout: 15_000 })
   await bar(ada.page).getByRole('button', { name: 'Leave the huddle' }).click()
   await bar(ada.page).waitFor({ state: 'detached', timeout: 15_000 })

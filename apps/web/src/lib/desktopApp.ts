@@ -76,6 +76,7 @@ type Bridge = {
   log?: (text: string) => void
   huddle?: (view: DesktopHuddleView | null) => void
   onHuddle?: (handler: ((command: string) => void) | null) => void
+  huddleMini?: (op: DesktopMiniOp, direction?: DesktopMiniEdge) => void
 }
 
 /** What the desktop app's huddle mini window shows (0.1.26+, `bridge.js` `huddle`). */
@@ -139,3 +140,20 @@ export function desktopHuddleWindow(): { show: (view: DesktopHuddleView | null) 
   if (!app || !huddle || !onHuddle) return null
   return { show: (view) => huddle(view), listen: (handler) => onHuddle(handler) }
 }
+
+export type DesktopMiniOp = 'ready' | 'show' | 'drag' | 'resize'
+export type DesktopMiniEdge = 'n' | 'e' | 's' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
+/**
+ * The desktop app's own huddle mini window (0.1.28+): `null` in a browser and in older apps. The app asks the page
+ * for it with `orbit-huddle-mini` window events (`open`, `close`); the page opens it with
+ * `window.open(DESKTOP_MINI_URL)` and draws into it. `op`: drawn (show it), back to Orbit, move the window, or resize
+ * it from an edge.
+ */
+export function desktopHuddleMini(): { op: (op: DesktopMiniOp, direction?: DesktopMiniEdge) => void } | null {
+  const huddleMini = bridge()?.huddleMini
+  return huddleMini ? { op: (op, direction) => huddleMini(op, direction) } : null
+}
+
+/** The address the desktop app knows as its mini window (`apps/desktop/.../mini.rs` `URL`). */
+export const DESKTOP_MINI_URL = 'about:blank#orbit-huddle-mini'
