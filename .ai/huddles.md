@@ -259,7 +259,6 @@ without media is collected after 30 s.
 
 - Agents in a huddle (audio in and out): a participant whose session is made by the sidecar through Cloudflare's
   WebSocket adapter; `huddles.Store.Join` takes any user id, and the access rule is one function.
-- CallKit and incoming-call screens on the iPhone (`react-native-callkeep`, the `voip` mode and VoIP pushes); the ring is a time-sensitive push for now (10a).
 - Simulcast and layer choice (`tracks/update`, `preferredRid`), an active-speaker video layout.
 - A "huddle happened" message in the conversation, recordings, captions. (Transcripts and agent notes without a
   recording are built: `.ai/huddle-notes.md`.)
@@ -303,13 +302,79 @@ Clients: `GET …/chat/huddles` also returns `rings` (the caller's open invitati
 `huddle.ring` and `huddle.ring_ended`. Web and desktop: the incoming card ("X is calling", Join, Decline) on every
 page, with a ring made by Web Audio (a browser plays it only after the person used the page once; the card and the
 system notification show in any case; in the desktop app the notification comes through the app's own bridge).
-iPhone: the same card in the huddle bar; the ring sound comes with the push: `aps.sound = huddle-ring.wav` (in the
-app bundle from the next build) and `interruption-level: time-sensitive` (entitlement
-`com.apple.developer.usernotifications.time-sensitive`), which Apple lets through a Focus but not through the
-ring/silent switch ([interruption levels](https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel/timesensitive)).
-Not built: CallKit with VoIP pushes (a full-screen incoming call that rings like a phone call while the phone is
-locked). It needs PushKit tokens, a second APNs topic and `react-native-callkeep`, and Apple ends an app that gets a
-VoIP push and reports no call; it is its own change with device tests.
+iPhone: the same card in the huddle bar, and the ring as a phone call (CallKit, 10b). An iPhone without CallKit
+(builds before build 31, China) gets the ring push: `aps.sound = huddle-ring.wav` and `interruption-level:
+time-sensitive`. The app does not ask for the time-sensitive entitlement (the App ID does not have the capability, and
+the App Store Connect API cannot turn it on), so iOS shows that push as a normal one: no break through a Focus
+([interruption levels](https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel/timesensitive)).
+
+## 10b. The ring as a phone call on the iPhone (CallKit + PushKit, 2026-12-17)
+
+Request (David): "full native iPhone call experience for huddles": a DM huddle or an invitation rings like a phone
+call (lock screen, Accept / Decline), and Accept opens Orbit into the huddle with audio.
+
+Apple's rules (sources below):
+
+- A VoIP push (PushKit) launches or wakes the app, and the app must report an incoming call to CallKit before the
+  push handler returns. Since iOS 13 an app that does not is ended, and after repeated misses iOS stops its VoIP
+  pushes. While the app has an active CallKit call it need not report another one. iOS 26.4 adds a delegate with
+  `mustReport`; Orbit uses the old one and always reports (one code path for every iOS).
+- VoIP pushes are for calls only: Orbit sends one for a real ring and for the end of a ring that still rings on the
+  phone, nothing else.
+- APNs: topic `<bundle id>.voip`, `apns-push-type: voip`, `apns-priority: 10`, the same token-based `.p8` key (no
+  VoIP certificate, no extra App ID capability). PushKit gives a token only to an app with the `aps-environment`
+  entitlement (Push Notifications, there already) and the `voip` background mode.
+- China: since 2018 the App Store asks for CallKit to be off in China (MIIT). The app does not start CallKit or PushKit
+  when the phone's region is CN or the App Store storefront is CHN, and removes a token it registered before: the
+  ring push stays.
+
+Library choice: `react-native-callkeep` 4.6 + `react-native-voip-push-notification` 3.4 need PushKit code in the app
+delegate (Objective-C examples; SDK 58's delegate is Swift) and leave the end-of-ring push to the app;
+`expo-callkit-telecom` 1.0.1 (an Expo module, reports natively) ends a ring from the server on Android only and starts
+PushKit at every launch (no China switch). Chosen: a small local Expo module, `apps/mobile/modules/orbit-call`
+(Swift, about 300 lines: `OrbitCallCenter` = PushKit + CallKit, an app-delegate subscriber that starts it at launch,
+`OrbitCallModule` for JavaScript). WebRTC is told about CallKit's audio session through react-native-webrtc's own
+`RTCAudioSession.audioSessionDidActivate/Deactivate` (its documented CallKit hook), so the module needs no WebRTC
+import.
+
+| Step | What happens |
+|---|---|
+| Register | The signed-in app registers PushKit's token (`POST /api/v1/push/voip-devices`, table `push_voip_devices`, one row per token, goes with its session); remembered per account (`orbit.voip.<slot>`) so it is removed when CallKit is off, notifications are turned off on the phone, or at sign-out. |
+| Ring | `HuddleRing`: for each person who wants the ring now (direct messages on), a VoIP push `{"orbit_call": {"type": "ring", huddle_id, workspace_id, conversation_id, user_id, caller, ring_seconds}}`, expiring at the ring's end, to every PushKit token of a live session. The alert ring push goes to the person's other phones only (not to a session that took the call). |
+| On the phone | Reported to CallKit at once (caller name, no video, not in Recents). A second push of the same ring is dropped. After `ring_seconds` without an answer the phone ends the call itself (`unanswered`); the server marks it missed as before. |
+| Accept | CallKit's answer → event to JavaScript (kept while JavaScript is not running yet) → the account the ring is for (a switch first when it is another saved account) joins the huddle by its id. CallKit activates the audio session → WebRTC is told. The app's Join on the same ring answers through CallKit. |
+| Decline | CallKit's end of an unanswered call → `POST …/decline` with `{"voip_token"}` of this phone. The app's Decline on the same ring ends the CallKit call, which declines. |
+| End, mute | The system's End leaves the huddle; the app's Leave (or a huddle that ends) ends the system's call; mute goes both ways. |
+| Ring ends elsewhere | The huddle store reports each ring that ended **while it still rang** (`OnRingStopped`): answered (another device), declined (another device: the declining phone's token is left out), the caller left. Orbit sends `{"type": "end", reason}`; the phone ends the call as "answered elsewhere", "declined elsewhere" or "ended". A ring that timed out sends nothing. An end that finds no call (the phone was faster) is reported as a call that ends at once, as Apple asks. |
+| Locked phone | Accept on the lock screen starts the app before the phone is unlocked: the keychain items are now saved "after first unlock" (`storage.ts`; old items are saved again once at the next start), and a keychain that still refuses waits for the unlock instead of showing the sign-in screen. |
+
+Entitlements and Info.plist (`npx expo config --type introspect`): `UIBackgroundModes` `audio` → `audio`, `voip`;
+entitlements without `com.apple.developer.usernotifications.time-sensitive` (unblocks build 31); `aps-environment`
+and the app group stay.
+
+Not tested on a device before build 31 (nothing here runs CallKit): the ring on a locked and an unlocked phone,
+Accept from the lock screen with the app killed (audio both ways), Decline, the end when the caller hangs up or the
+person answers on the web, mute and End from the call screen, a second account on the phone, and that APNs takes the
+`.voip` topic with the production key (a fake-token probe answers `BadDeviceToken` for any topic, so it cannot show
+this).
+
+Sources: [Responding to VoIP notifications from PushKit](https://developer.apple.com/documentation/pushkit/responding-to-voip-notifications-from-pushkit),
+[PKPushRegistryDelegate didReceiveIncomingPushWith](https://developer.apple.com/documentation/pushkit/pkpushregistrydelegate/pushregistry(_:didreceiveincomingpushwith:for:completion:)),
+[PKPushType.voIP](https://developer.apple.com/documentation/pushkit/pkpushtype/voip),
+[iOS 13 VoIP push requirements (forum)](https://developer.apple.com/forums/thread/117939),
+[VoIP push compliance and CallKit (forum)](https://developer.apple.com/forums/thread/817976),
+[ending a call with a VoIP push (forum)](https://developer.apple.com/forums/thread/818104),
+[iOS 26.4 `mustReport`](https://github.com/kaishi00/hermes-conduit/pull/604),
+[apns-push-type for VoIP (forum)](https://developer.apple.com/forums/thread/121083),
+[token-based APNs and VoIP (forum)](https://developer.apple.com/forums/thread/64769),
+[Azure: APNs VoIP headers](https://learn.microsoft.com/en-us/azure/notification-hubs/voip-apns),
+[CallKit in China (forum)](https://developer.apple.com/forums/thread/103083),
+[CallKit apps in China (TechCrunch)](https://techcrunch.com/2018/05/25/googles-duo-and-ciscos-webex-teams-among-the-voip-apps-pulled-from-the-china-app-store),
+[runtime China check accepted by review](https://support.counterpath.com/hc/callkit-in-china),
+[react-native-callkeep](https://github.com/react-native-webrtc/react-native-callkeep),
+[react-native-voip-push-notification](https://github.com/react-native-webrtc/react-native-voip-push-notification),
+[expo-callkit-telecom](https://expo-callkit-telecom.mfairley.com/),
+[@config-plugins/react-native-callkeep](https://www.npmjs.com/package/@config-plugins/react-native-callkeep).
 
 ## 11. Where the code is
 
@@ -319,7 +384,8 @@ VoIP push and reports no call; it is its own change with device tests.
 | Schema | `apps/server/migrations/20261216131110_huddles.sql` (+ `postgres/`), rollback `scripts/rollback/20261216131110_huddles.*.sql` |
 | Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddle.test.ts` |
 | Web, desktop | `apps/web/src/features/huddles/` (`api.ts`, `call.ts`, `events.ts`, `HuddleButton.tsx`, `HuddleDock.tsx`), `HuddleMini.tsx`, `miniView.ts`, `features/admin/pages/AdminHuddlesPage.tsx`; `apps/desktop` 0.1.25 (`microphone.rs`, `packaging/macos/Info.plist`), 0.1.28 (`mini.rs`) |
-| iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json` |
+| iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json`; CallKit: `modules/orbit-call/` (Swift), `src/callkit.ts`, `src/data/callkit.ts` |
+| CallKit server | `push/fork_voip.go` (tokens, VoIP sender), `push/fork_huddle.go` (ring, end), `huddles/rings.go` (`RingStop`), migration `20261217145739_push_voip_devices` (rollback `scripts/rollback/20261217145739_*`) |
 | End-to-end | `scripts/huddles/e2e.ts`: two headless browsers with fake devices through the real Cloudflare app |
 
 ## 12. Phases

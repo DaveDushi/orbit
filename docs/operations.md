@@ -172,6 +172,13 @@ or `iPhone push (APNs) is off` with the reason when a setting is wrong (Orbit st
 apps of the team and for both APNs environments; only `ORBIT_APNS_SANDBOX` picks the environment. **Account →
 Notifications → Send a test notification** in a browser (`POST /api/v1/push/test`) counts the iPhones that took the push too.
 
+A huddle's ring comes to the iPhone as a phone call (CallKit, `.ai/huddles.md` "CallKit"): the app also registers its
+PushKit token (`POST /api/v1/push/voip-devices`, table `push_voip_devices`; removed at sign-out, when notifications are
+turned off on the phone, and in China, where CallKit is off). Orbit sends the ring and the end of a ring with the same
+key to the topic `<ORBIT_APNS_TOPIC>.voip` (`apns-push-type: voip`, priority 10, expiration = the end of the ring); no
+other setting and no App ID capability are needed. The phones of that session then get no ring alert push; the other
+phones (older builds, China) still do. Each VoIP push logs `APNs took the iPhone VoIP push` or `APNs refused …`.
+
 ## Huddles (Cloudflare Realtime)
 
 Huddles are audio calls with optional camera and screen share in channels and DMs (design: `.ai/huddles.md`). The

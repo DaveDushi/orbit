@@ -8,6 +8,8 @@ import { CACHE_MAX_AGE } from './data/persist'
 import { retryQuery } from './data/query-retry'
 import { launchErrorEndsSession } from './data/session-launch'
 import { unregisterPush } from './push'
+import { unregisterCalls } from './callkit'
+import { whenUnlocked } from '../modules/orbit-call'
 import { forgetCache, forgetLegacyCache } from './query-cache'
 import { loadAccounts, rememberServer, saveAccounts } from './session'
 
@@ -121,7 +123,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void forgetLegacyCache()
     void (async () => {
-      saved.current = await loadAccounts().catch(() => NO_ACCOUNTS)
+      // A call answered on a locked phone can start the app before its keychain opens (items saved before the
+      // after-first-unlock rule): the accounts are read once it opens, never taken as signed out.
+      saved.current = await loadAccounts()
+        .catch(async () => {
+          await whenUnlocked()
+          return loadAccounts()
+        })
+        .catch(() => NO_ACCOUNTS)
       setAccounts(saved.current)
       const session = activeAccount(saved.current)
       if (!session) return setState({ status: 'signed_out' })
@@ -164,6 +173,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (state.status === 'signed_in') {
       // while the session still works: the phone gets no more pushes for it
       await unregisterPush(state.client)
+      await unregisterCalls(state.client, state.session.slot)
       await endSession(state.client).catch(() => undefined)
     }
     await forget()

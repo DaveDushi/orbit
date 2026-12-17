@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -216,24 +217,29 @@ func (s *Service) UnregisterDevice(ctx context.Context, userID id.ID, token stri
 	return err
 }
 
-// deliverDevices pushes to every device of the user whose session is still good; it returns how many took it. A
-// device that APNs no longer knows is removed, and one that fails again and again too. Without a notice, the badge
-// goes only when it is not the one the devices got last.
-func (s *Service) deliverDevices(ctx context.Context, userID id.ID, notice *Notice) (int, error) {
+// deliverDevices pushes to every device of the user whose session is still good, but the sessions in called; it
+// returns how many took it. A device that APNs no longer knows is removed, and one that fails again and again too.
+// Without a notice, the badge goes only when it is not the one the devices got last.
+func (s *Service) deliverDevices(ctx context.Context, userID id.ID, notice *Notice, called []id.ID) (int, error) {
 	sender := s.deviceSender()
 	if sender == nil {
 		return 0, nil
 	}
 	type device struct{ id, token string }
 	var devices []device
-	err := s.liveDevices(ctx, "SELECT devices.id, devices.token FROM push_devices AS devices "+
+	err := s.liveDevices(ctx, "SELECT devices.id, devices.token, devices.session_id FROM push_devices AS devices "+
 		"JOIN sessions ON sessions.id = devices.session_id "+
 		"WHERE devices.user_id = $1 AND sessions.revoked_at IS NULL "+
 		"AND sessions.idle_expires_at > $2 AND sessions.absolute_expires_at > $3", userID,
 		func(rows *sql.Rows) error {
 			var d device
-			if err := rows.Scan(&d.id, &d.token); err != nil {
+			var session id.ID
+			if err := rows.Scan(&d.id, &d.token, &session); err != nil {
 				return err
+			}
+			// The phone shows this ring as a call already (a VoIP push of the same session).
+			if slices.Contains(called, session) {
+				return nil
 			}
 			devices = append(devices, d)
 			return nil

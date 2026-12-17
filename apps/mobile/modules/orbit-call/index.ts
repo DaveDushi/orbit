@@ -1,0 +1,81 @@
+/**
+ * A huddle's ring as a phone call on the iPhone: PushKit VoIP pushes and CallKit (`ios/OrbitCallCenter.swift`,
+ * `.ai/huddles.md` "CallKit"). Null in builds before 2026-12-17, in the web preview and on Android: the ring then
+ * comes as a normal push only.
+ */
+import { requireOptionalNativeModule } from 'expo'
+import { Platform } from 'react-native'
+
+/** The huddle of a call on the system's call screen. */
+export interface SystemCall {
+  huddle_id: string
+  workspace_id: string
+  conversation_id: string
+  /** The account the ring is for: a phone may hold several. */
+  user_id: string
+}
+
+export type CallEvent =
+  /** Accept on the system's screen (or the app's Join through CallKit): join the huddle. */
+  | ({ type: 'answer' } & SystemCall)
+  /** Decline on the system's screen: decline the invitation. */
+  | ({ type: 'decline' } & SystemCall)
+  /** End of an answered call on the system's screen, or the server ended it: leave the huddle. */
+  | ({ type: 'end' } & SystemCall)
+  | ({ type: 'mute'; muted: boolean } & SystemCall)
+  /** CallKit activated or ended the call's audio session: WebRTC must be told. */
+  | { type: 'audio'; active: boolean }
+  /** PushKit's token, new or changed. */
+  | { type: 'token'; token: string }
+
+export interface CallState {
+  /** CallKit and PushKit run (iOS, outside China). */
+  enabled: boolean
+  token?: string
+  /** The answered call, if any. */
+  call?: SystemCall
+  audio_active: boolean
+  /** The keychain can be read: false between a start on a locked phone and its first unlock. */
+  unlocked: boolean
+}
+
+interface Subscription {
+  remove(): void
+}
+
+interface OrbitCallModule {
+  state(): Promise<CallState>
+  /** Answers the ring of the huddle through CallKit; false when CallKit shows no such ring. */
+  answer(huddleId: string): Promise<boolean>
+  /** Ends (declines) the call of the huddle on the system's screen; false when there is none. */
+  end(huddleId: string): Promise<boolean>
+  setMuted(huddleId: string, muted: boolean): Promise<void>
+  addListener(event: 'onCall', listener: (event: CallEvent) => void): Subscription
+  addListener(event: 'onUnlock', listener: () => void): Subscription
+}
+
+export const orbitCall: OrbitCallModule | null = Platform.OS === 'ios' ? requireOptionalNativeModule<OrbitCallModule>('OrbitCall') : null
+
+/** Resolves once the keychain can be read (at once when it can, or without the native module). */
+export async function whenUnlocked(): Promise<void> {
+  const native = orbitCall
+  if (!native) return
+  await new Promise<void>((resolve) => {
+    const subscription = native.addListener('onUnlock', () => {
+      subscription.remove()
+      resolve()
+    })
+    native.state().then(
+      (state) => {
+        if (state.unlocked) {
+          subscription.remove()
+          resolve()
+        }
+      },
+      () => {
+        subscription.remove()
+        resolve()
+      },
+    )
+  })
+}

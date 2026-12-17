@@ -707,6 +707,11 @@ func (s *Service) heldBack(ctx context.Context, userID id.ID, kind Kind) (string
 // the push is open on it), and a notice the user does not want now still changes the iPhones' badge. Each call
 // logs "push sent" or "push skipped" with the reason (Fork).
 func (s *Service) Notify(ctx context.Context, userID id.ID, kind Kind, notice Notice) error {
+	return s.notify(ctx, userID, kind, notice, nil)
+}
+
+// notify is Notify without the iPhones of the sessions in called (Fork: they took the ring as a call).
+func (s *Service) notify(ctx context.Context, userID id.ID, kind Kind, notice Notice, called []id.ID) error {
 	reason, err := s.heldBack(ctx, userID, kind)
 	if err != nil {
 		return err
@@ -723,7 +728,7 @@ func (s *Service) Notify(ctx context.Context, userID id.ID, kind Kind, notice No
 		// Nobody is at an open tab. The open tabs still show it and play the sound.
 		s.hub.SignalUser(userID, false, "notify", notice)
 	}
-	browsers, iphones, err := s.deliverEach(ctx, userID, notice, !atTab)
+	browsers, iphones, err := s.deliverEach(ctx, userID, notice, !atTab, called)
 	if err != nil {
 		return err
 	}
@@ -750,7 +755,7 @@ func (s *Service) Push(ctx context.Context, userID id.ID, notice Notice) (int, e
 // deliver is Push of a notice that was clamped. The browsers and the phones get it at the same time: a user has
 // MaxSubscriptions of each at most.
 func (s *Service) deliver(ctx context.Context, userID id.ID, notice Notice) (int, error) {
-	browsers, iphones, err := s.deliverEach(ctx, userID, notice, true)
+	browsers, iphones, err := s.deliverEach(ctx, userID, notice, true, nil)
 	return browsers + iphones, err
 }
 
@@ -758,14 +763,14 @@ func (s *Service) deliver(ctx context.Context, userID id.ID, notice Notice) (int
 //
 // Fork: the phones are the iPhone app's push_devices (deliverDevices); upstream's apns_devices and fcm_devices
 // get nothing (their routes are not served).
-func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, browsers bool) (int, int, error) {
+func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, browsers bool, called []id.ID) (int, int, error) {
 	var counts [2]int
 	var errs [2]error
 	var wg sync.WaitGroup
 	if browsers {
 		wg.Go(func() { counts[0], errs[0] = s.deliverWeb(ctx, userID, notice) })
 	}
-	wg.Go(func() { counts[1], errs[1] = s.deliverDevices(ctx, userID, &notice) })
+	wg.Go(func() { counts[1], errs[1] = s.deliverDevices(ctx, userID, &notice, called) })
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {

@@ -67,9 +67,12 @@ export function huddleStatusText(status: 'joining' | 'connected' | 'reconnecting
   return people === 1 ? 'Only you' : `${people} people`
 }
 
-/** Declines the invitation to a huddle: the ring ends on every device of the person. */
-export async function declineHuddle(client: OrbitClient, workspaceId: string, huddleId: string): Promise<void> {
-  await declineChatHuddle({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true })
+/**
+ * Declines the invitation to a huddle: the ring ends on every device of the person. `voipToken` is this iPhone's
+ * PushKit token when the system's call screen declined: the end of the call goes to the person's other phones only.
+ */
+export async function declineHuddle(client: OrbitClient, workspaceId: string, huddleId: string, voipToken?: string): Promise<void> {
+  await declineChatHuddle({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: voipToken ? { voip_token: voipToken } : undefined, throwOnError: true })
 }
 
 /** Add people: asks workspace members into the huddle the person is in. Each gets a ring. */

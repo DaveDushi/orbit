@@ -13240,6 +13240,20 @@ export type ChatThreadSuggestions = {
     available: boolean;
 };
 
+export type PushVoipDeviceBody = {
+    /**
+     * The iPhone app's PushKit (VoIP) token, hex.
+     */
+    token: string;
+};
+
+export type HuddleDeclineBody = {
+    /**
+     * The PushKit token of the iPhone that declined: its call is over already, so the end of the call goes to the person's other iPhones only.
+     */
+    voip_token?: string | null;
+};
+
 export type CreateDiscordEventData = {
     body: DiscordEventBody;
     headers?: {
@@ -28468,6 +28482,118 @@ export type UnregisterPushDeviceResponses = {
 };
 
 export type UnregisterPushDeviceResponse = UnregisterPushDeviceResponses[keyof UnregisterPushDeviceResponses];
+
+export type UnregisterPushVoipDeviceData = {
+    body: PushVoipDeviceBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/voip-devices';
+};
+
+export type UnregisterPushVoipDeviceErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_device
+     */
+    422: AuthProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type UnregisterPushVoipDeviceError = UnregisterPushVoipDeviceErrors[keyof UnregisterPushVoipDeviceErrors];
+
+export type UnregisterPushVoipDeviceResponses = {
+    204: void;
+};
+
+export type UnregisterPushVoipDeviceResponse = UnregisterPushVoipDeviceResponses[keyof UnregisterPushVoipDeviceResponses];
+
+export type RegisterPushVoipDeviceData = {
+    body: PushVoipDeviceBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/voip-devices';
+};
+
+export type RegisterPushVoipDeviceErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_device
+     */
+    422: AuthProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type RegisterPushVoipDeviceError = RegisterPushVoipDeviceErrors[keyof RegisterPushVoipDeviceErrors];
+
+export type RegisterPushVoipDeviceResponses = {
+    204: void;
+};
+
+export type RegisterPushVoipDeviceResponse = RegisterPushVoipDeviceResponses[keyof RegisterPushVoipDeviceResponses];
 
 export type GetPushKeyData = {
     body?: never;
@@ -61385,7 +61511,7 @@ export type InviteToChatHuddleResponses = {
 export type InviteToChatHuddleResponse = InviteToChatHuddleResponses[keyof InviteToChatHuddleResponses];
 
 export type DeclineChatHuddleData = {
-    body?: never;
+    body?: HuddleDeclineBody;
     headers?: {
         /**
          * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
@@ -61402,7 +61528,7 @@ export type DeclineChatHuddleData = {
 
 export type DeclineChatHuddleErrors = {
     /**
-     * invalid_proxy_headers
+     * invalid_proxy_headers, invalid_request
      */
     400: TaskProblem;
     /**
