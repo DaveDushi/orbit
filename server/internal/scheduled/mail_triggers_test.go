@@ -218,3 +218,168 @@ func TestAMailTriggerRunsTheRoutineOnceForEachNewMailOfItsMailbox(t *testing.T) 
 		}
 	})
 }
+
+// The "Only mail from" list: empty runs every sender (above); with a list, only a mail whose From address (not its
+// display name) is in it, compared without case, and whose From domain DMARC, DKIM or SPF proved, starts a run.
+// Other mail is an ignored event with no run and no message. The agent's tools take and return the list.
+func TestAMailTriggerWithOnlyMailFromRunsOnlyForAuthenticatedListedSenders(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_mail_trigger_from_", func(t *testing.T, database *db.Database) {
+		ctx := context.Background()
+		f := newMailFixture(t, database)
+		shipments := f.mailbox("shared", "Amazon shipments", nil, f.owner)
+		status, routine := call(t, f.server, "POST", f.ws+"/routines", f.ownerToken, map[string]any{"name": "Shipments",
+			"prompt": "Read the shipment mail", "schedule": "0 9 * * *", "time_zone": "UTC"})
+		if status != 200 {
+			t.Fatalf("routine: %d %v", status, routine)
+		}
+		routineID := routine["id"].(string)
+		triggers := f.ws + "/routines/" + routineID + "/triggers"
+		create := func(from any) (int, map[string]any) {
+			return call(t, f.server, "POST", triggers, f.ownerToken, map[string]any{"name": "Shipment mail",
+				"verify": "orbit-mail", "mailbox_id": shipments.String(), "from_addresses": from})
+		}
+
+		// Validation: exact addresses only, at most 20, and only on a mail trigger.
+		for _, wrong := range [][]string{{"*@amazon.com"}, {`"Boss" <boss@x.com>`}, {"no-at-sign"}, {"a@b@c.com"}} {
+			if status, body := create(wrong); status != 422 || !strings.Contains(body["detail"].(string), "not a mail address") {
+				t.Fatalf("%v: %d %v", wrong, status, body)
+			}
+		}
+		many := []string{}
+		for n := range 21 {
+			many = append(many, "s"+strings.Repeat("x", n)+"@amazon.com")
+		}
+		if status, body := create(many); status != 422 || !strings.Contains(body["detail"].(string), "at most 20") {
+			t.Fatalf("21 senders: %d %v", status, body)
+		}
+		if status, body := call(t, f.server, "POST", triggers, f.ownerToken, map[string]any{"name": "x",
+			"verify": "token-only", "from_addresses": []string{"a@b.com"}}); status != 422 {
+			t.Fatalf("a sender list on a webhook trigger: %d %v", status, body)
+		}
+
+		status, made := create([]string{" Ship-Confirm@Amazon.com ", "ship-confirm@amazon.com", "", "boss@x.com"})
+		if status != 200 {
+			t.Fatalf("create: %d %v", status, made)
+		}
+		trigger := made["trigger"].(map[string]any)
+		if asJSON(trigger["from_addresses"]) != `["ship-confirm@amazon.com","boss@x.com"]` {
+			t.Fatalf("kept list: %v", trigger["from_addresses"])
+		}
+		triggerID := trigger["id"].(string)
+
+		// Mail: each thread's message gets its From and its receipt's checks.
+		const dmarcPass = `{"spf":"pass","dkim":"pass","dmarc":{"result":"pass"},"aligned_domain":"amazon.com",` +
+			`"temp_error":false,"spf_domain":"amazonses.com","dkim_domain":"amazon.com","from_domain":"amazon.com"}`
+		mailFrom := func(subject, fromName, fromAddr, auth string, at int64) id.ID {
+			thread := f.thread(shipments, subject, "Erol", at, false)
+			f.exec("UPDATE mail_messages SET from_name = $1, from_addr = $2 WHERE id = (SELECT message_id FROM "+
+				"mail_thread_messages WHERE thread_id = $3)", fromName, fromAddr, thread)
+			f.exec("UPDATE mail_receipts SET auth = $1 WHERE id = (SELECT m.receipt_id FROM mail_messages m JOIN "+
+				"mail_thread_messages tm ON tm.message_id = m.id WHERE tm.thread_id = $2)", auth, thread)
+			return thread
+		}
+		at := time.Now().UnixMilli() + 1_000
+		listed := mailFrom("Shipped", "Amazon", "Ship-Confirm@AMAZON.com", dmarcPass, at)
+		// The display name says boss@x.com, the address is another one.
+		mailFrom("Pay this", "boss@x.com", "evil@y.com", dmarcPass, at+1)
+		// Listed, but DMARC failed: a forged From.
+		mailFrom("Forged", "Amazon", "ship-confirm@amazon.com", `{"spf":"fail","dkim":"none","dmarc":{"result":"fail",`+
+			`"policy":"none"},"aligned_domain":null,"temp_error":false,"spf_domain":"evil.test","dkim_domain":null,`+
+			`"from_domain":"amazon.com"}`, at+2)
+		// Listed, no DMARC record, DKIM passed for another domain only.
+		mailFrom("Other DKIM", "Boss", "boss@x.com", `{"spf":"none","dkim":"pass","dmarc":{"result":"none"},`+
+			`"aligned_domain":null,"temp_error":false,"spf_domain":null,"dkim_domain":"evil.test","from_domain":"x.com"}`, at+3)
+		// Listed, no DMARC record, DKIM passed for the From domain itself.
+		boss := mailFrom("Boss DKIM", "Boss", "BOSS@x.com", `{"spf":"none","dkim":"pass","dmarc":{"result":"none"},`+
+			`"aligned_domain":null,"temp_error":false,"spf_domain":null,"dkim_domain":"x.com","from_domain":"x.com"}`, at+4)
+		// Not checked at all (the fixture's receipt): no proof.
+		mailFrom("Unchecked", "Amazon", "ship-confirm@amazon.com", `{}`, at+5)
+
+		round, err := f.runner.RunDue(ctx, at+2_000)
+		if err != nil || round.MailEventsQueued != 2 || round.EventsStarted != 2 {
+			t.Fatalf("round: %+v %v", round, err)
+		}
+		if n := f.count("SELECT COUNT(*) FROM agent_routine_trigger_events WHERE trigger_id = $1 AND status = 'ignored' "+
+			"AND detail LIKE 'The sender is not in%' AND payload IS NULL", triggerID); n != 1 {
+			t.Fatalf("unlisted events: %d", n)
+		}
+		if n := f.count("SELECT COUNT(*) FROM agent_routine_trigger_events WHERE trigger_id = $1 AND status = 'ignored' "+
+			"AND detail LIKE '%may be forged.' AND payload IS NULL", triggerID); n != 3 {
+			t.Fatalf("unproven events: %d", n)
+		}
+		started := []string{}
+		rows, err := database.Pool().QueryContext(ctx, "SELECT payload FROM agent_routine_trigger_events WHERE "+
+			"trigger_id = $1 AND status = 'started' ORDER BY received_at, id", triggerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var payload string
+			if err := rows.Scan(&payload); err != nil {
+				t.Fatal(err)
+			}
+			started = append(started, payload)
+		}
+		rows.Close()
+		if len(started) != 2 || !strings.Contains(strings.Join(started, " "), listed.String()) ||
+			!strings.Contains(strings.Join(started, " "), boss.String()) {
+			t.Fatalf("started: %v", started)
+		}
+		// Only the two runs: no run row and no posted message for the others.
+		if n := f.count("SELECT COUNT(*) FROM agent_routine_runs WHERE routine_id = $1", routineID); n != 2 {
+			t.Fatalf("runs: %d", n)
+		}
+
+		// The list is changed and emptied by PATCH; empty runs every sender again.
+		status, changed := call(t, f.server, "PATCH", triggers+"/"+triggerID, f.ownerToken,
+			map[string]any{"from_addresses": []string{"Other@Amazon.com"}})
+		if status != 200 || asJSON(changed["from_addresses"]) != `["other@amazon.com"]` {
+			t.Fatalf("change: %d %v", status, changed)
+		}
+		if status, body := call(t, f.server, "PATCH", triggers+"/"+triggerID, f.ownerToken,
+			map[string]any{"from_addresses": []string{"*@amazon.com"}}); status != 422 {
+			t.Fatalf("a wildcard by PATCH: %d %v", status, body)
+		}
+		status, changed = call(t, f.server, "PATCH", triggers+"/"+triggerID, f.ownerToken,
+			map[string]any{"from_addresses": []string{}})
+		if status != 200 || asJSON(changed["from_addresses"]) != `[]` {
+			t.Fatalf("empty: %d %v", status, changed)
+		}
+		later := at + 10_000
+		mailFrom("Anyone", "Anyone", "anyone@else.test", `{}`, later)
+		if round, err := f.runner.RunDue(ctx, later+1_000); err != nil || round.MailEventsQueued != 1 {
+			t.Fatalf("empty list round: %+v %v", round, err)
+		}
+
+		// The agent: create asks with the list, update asks with the new list, list returns it.
+		asked := f.tool("create_routine_trigger", map[string]any{"routine_id": routineID, "name": "Agent mail",
+			"verify": "orbit-mail", "mailbox": shipments.String(), "from_addresses": []string{"Ship-Confirm@Amazon.com"}})
+		if text := asJSON(asked); asked["status"] != "approval_required" ||
+			!strings.Contains(text, "“Amazon shipments” from ship-confirm@amazon.com starts") {
+			t.Fatalf("agent create: %s", text)
+		}
+		if refused := f.tool("create_routine_trigger", map[string]any{"routine_id": routineID, "name": "Agent mail",
+			"verify": "orbit-mail", "mailbox": shipments.String(), "from_addresses": []string{"*@amazon.com"}}); refused["status"] != "refused" {
+			t.Fatalf("agent wildcard: %v", refused)
+		}
+		asked = f.tool("update_routine_trigger", map[string]any{"trigger_id": triggerID,
+			"from_addresses": []string{"Boss@X.com"}})
+		if text := asJSON(asked); asked["status"] != "approval_required" ||
+			!strings.Contains(text, "Only mail from boss@x.com starts it.") {
+			t.Fatalf("agent update: %s", text)
+		}
+		if status, body := call(t, f.server, "POST", f.ws+"/agent/approvals/rules", f.ownerToken,
+			map[string]any{"approval_id": asked["approval_id"]}); status != 200 {
+			t.Fatalf("always allow: %d %v", status, body)
+		}
+		if done := f.tool("update_routine_trigger", map[string]any{"trigger_id": triggerID,
+			"from_addresses": []string{"Boss@X.com"}}); done["status"] != "ok" ||
+			asJSON(done["result"].(map[string]any)["from_addresses"]) != `["boss@x.com"]` {
+			t.Fatalf("agent update ran: %v", done)
+		}
+		listedByAgent := f.tool("list_routine_triggers", map[string]any{"routine_id": routineID})
+		if !strings.Contains(asJSON(listedByAgent), `"from_addresses":["boss@x.com"]`) {
+			t.Fatalf("agent list: %v", listedByAgent)
+		}
+	})
+}

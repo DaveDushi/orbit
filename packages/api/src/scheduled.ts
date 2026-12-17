@@ -173,6 +173,8 @@ export interface RoutineTrigger {
   mailbox_name: string | null
   has_secret: boolean
   topics: string[]
+  /** A mail trigger's "Only mail from" list: exact sender addresses, lower case; empty: every sender. */
+  from_addresses: string[]
   enabled: boolean
   created_at: number
   updated_at: number
@@ -191,6 +193,16 @@ export interface NewTrigger {
   /** orbit-mail: a mailbox the routine's creator reads. */
   mailbox_id?: string
   topics?: string[]
+  /** orbit-mail: only mail from these exact addresses starts a run (its From domain must pass DMARC, DKIM or SPF). */
+  from_addresses?: string[]
+}
+
+/** A change of a trigger; absent fields stay. `from_addresses`: a mail trigger's whole new list, [] for every sender. */
+export interface TriggerChange {
+  name?: string
+  enabled?: boolean
+  topics?: string[]
+  from_addresses?: string[]
 }
 
 /** A new or rotated trigger: its URL, and a secret Orbit made, are shown only in this answer. A mail trigger: `url` is ''. */
@@ -212,7 +224,7 @@ export async function createTrigger(client: Client, workspaceId: string, routine
   return data as TriggerSecrets
 }
 
-export async function updateTrigger(client: Client, workspaceId: string, routineId: string, id: string, change: { name?: string; enabled?: boolean; topics?: string[] }): Promise<RoutineTrigger> {
+export async function updateTrigger(client: Client, workspaceId: string, routineId: string, id: string, change: TriggerChange): Promise<RoutineTrigger> {
   const { data } = await client.patch({ url: `${triggersUrl(workspaceId, routineId)}/${id}`, body: change, headers: json, throwOnError: true })
   return data as RoutineTrigger
 }
@@ -233,6 +245,26 @@ export function topicsFromText(text: string): string[] {
     .split(/[\n,]/)
     .map((topic) => topic.trim())
     .filter((topic) => topic && !seen.has(topic) && (seen.add(topic), true))
+}
+
+/** The most sender addresses of one mail trigger (the server's limit). */
+export const MAX_FROM_ADDRESSES = 20
+
+/** An "Only mail from" list as typed: one address per line, comma or space, lower case, without blanks and repeats. */
+export function fromAddressesFromText(text: string): string[] {
+  const seen = new Set<string>()
+  return text
+    .split(/[\s,;]+/)
+    .map((address) => address.trim().toLowerCase())
+    .filter((address) => address && !seen.has(address) && (seen.add(address), true))
+}
+
+/** What is wrong with an "Only mail from" list, or null. The server checks each address fully. */
+export function fromAddressesProblem(addresses: string[]): string | null {
+  const wrong = addresses.find((address) => !/^[^\s@<>"*]+@[^\s@<>"*]+\.[^\s@<>"*]+$/.test(address))
+  if (wrong) return `“${wrong}” is not a mail address: give exact addresses such as orders@example.com, without names or wildcards.`
+  if (addresses.length > MAX_FROM_ADDRESSES) return `Give at most ${MAX_FROM_ADDRESSES} sender addresses.`
+  return null
 }
 
 /** How a trigger checks deliveries, in a few words. */
@@ -267,6 +299,7 @@ export function triggerFormProblem(input: NewTrigger): string | null {
   if (!input.name.trim()) return 'Give the trigger a name.'
   if (input.verify === 'shopify' && !input.integration_id && !input.secret?.trim()) return 'Pick the Shopify integration or paste the app’s secret.'
   if (input.verify === 'orbit-mail' && !input.mailbox_id) return 'Pick the mailbox.'
+  if (input.from_addresses?.length) return fromAddressesProblem(input.from_addresses)
   if (input.secret !== undefined && input.secret.trim() !== '' && input.secret.trim().length < 16) return 'The secret must have at least 16 characters.'
   return null
 }

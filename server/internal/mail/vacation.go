@@ -113,3 +113,16 @@ func vacationAddresses(name, value string) []string {
 func vacationEqualFold(a, b string) bool {
 	return len(a) == len(b) && parseASCIILower(a) == parseASCIILower(b)
 }
+
+// FromAuthenticated reports whether the From header's domain is authenticated: DMARC passed for that very domain,
+// or (no DMARC policy) DKIM or SPF passed for that very domain (strict alignment). A routine's "Only mail from" list
+// needs it, as anyone can write any From header.
+func FromAuthenticated(auth AuthOutcome, fromDomain string) bool {
+	from := strings.TrimRight(fromDomain, ".")
+	same := func(domain *string) bool {
+		return domain != nil && vacationEqualFold(strings.TrimRight(*domain, "."), from)
+	}
+	return auth.Dmarc == DmarcVerdictPass && same(auth.AlignedDomain) ||
+		auth.Dmarc == DmarcVerdictNone && (auth.Dkim == VerdictPass && same(auth.DkimDomain) ||
+			auth.Spf == VerdictPass && same(auth.SpfDomain))
+}

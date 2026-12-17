@@ -25,12 +25,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/audit"
+	"github.com/coollabsio/orbit/server/internal/mail"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/secretbox"
@@ -64,24 +66,26 @@ var SignatureHeaders = []string{"X-Hub-Signature-256", "X-Signature-256", "X-Sig
 
 // TriggerRecord is a trigger as the apps and the agent read it: never its token or secret.
 type TriggerRecord struct {
-	ID              string         `json:"id"`
-	RoutineID       string         `json:"routine_id"`
-	Name            string         `json:"name"`
-	Verify          string         `json:"verify"`
-	SignatureHeader *string        `json:"signature_header"`
-	IntegrationID   *string        `json:"integration_id"`
-	IntegrationName *string        `json:"integration_name"`
-	MailboxID       *string        `json:"mailbox_id"`
-	MailboxName     *string        `json:"mailbox_name"`
-	HasSecret       bool           `json:"has_secret"`
-	Topics          []string       `json:"topics"`
-	Enabled         bool           `json:"enabled"`
-	CreatedAt       int64          `json:"created_at"`
-	UpdatedAt       int64          `json:"updated_at"`
-	LastEventAt     *int64         `json:"last_event_at"`
-	Events          []TriggerEvent `json:"events"`
-	CanEdit         bool           `json:"can_edit"`
-	CanStop         bool           `json:"can_stop"`
+	ID              string   `json:"id"`
+	RoutineID       string   `json:"routine_id"`
+	Name            string   `json:"name"`
+	Verify          string   `json:"verify"`
+	SignatureHeader *string  `json:"signature_header"`
+	IntegrationID   *string  `json:"integration_id"`
+	IntegrationName *string  `json:"integration_name"`
+	MailboxID       *string  `json:"mailbox_id"`
+	MailboxName     *string  `json:"mailbox_name"`
+	HasSecret       bool     `json:"has_secret"`
+	Topics          []string `json:"topics"`
+	// A mail trigger's "Only mail from" list: exact sender addresses (lower case); empty: every sender.
+	FromAddresses []string       `json:"from_addresses"`
+	Enabled       bool           `json:"enabled"`
+	CreatedAt     int64          `json:"created_at"`
+	UpdatedAt     int64          `json:"updated_at"`
+	LastEventAt   *int64         `json:"last_event_at"`
+	Events        []TriggerEvent `json:"events"`
+	CanEdit       bool           `json:"can_edit"`
+	CanStop       bool           `json:"can_stop"`
 }
 
 // TriggerEvent is one delivery of a trigger, without its payload.
@@ -97,7 +101,8 @@ type TriggerEvent struct {
 
 // NewTrigger is a new trigger. Secret: a hmac-sha256 or shopify secret to paste (the provider's); without one a
 // hmac-sha256 trigger gets a new secret from Orbit, and a shopify trigger needs IntegrationID. An orbit-mail trigger
-// needs MailboxID (a mailbox the routine's creator reads).
+// needs MailboxID (a mailbox the routine's creator reads), and can have FromAddresses (only mail from these senders
+// starts a run; the From domain must be authenticated).
 type NewTrigger struct {
 	Name            string   `json:"name"`
 	Verify          string   `json:"verify"`
@@ -106,6 +111,7 @@ type NewTrigger struct {
 	IntegrationID   *id.ID   `json:"integration_id"`
 	MailboxID       *id.ID   `json:"mailbox_id"`
 	Topics          []string `json:"topics" default:""`
+	FromAddresses   []string `json:"from_addresses" default:""`
 }
 
 // TriggerChange is a change of a trigger; absent fields stay.
@@ -113,6 +119,8 @@ type TriggerChange struct {
 	Name    *string   `json:"name"`
 	Enabled *bool     `json:"enabled"`
 	Topics  *[]string `json:"topics"`
+	// A mail trigger's whole new "Only mail from" list; [] for every sender.
+	FromAddresses *[]string `json:"from_addresses"`
 }
 
 // TriggerRotation is what a rotation renews: always the URL; a hmac-sha256 trigger's secret with NewSecret (Orbit
@@ -179,6 +187,33 @@ func cleanTopics(topics []string) ([]string, error) {
 	return out, nil
 }
 
+// MaxFromAddresses is the senders of one mail trigger's "Only mail from" list.
+const MaxFromAddresses = 20
+
+// cleanFromAddresses is an "Only mail from" list as kept: each an exact address (no wildcards), normalized (lower
+// case, IDNA domain), without blanks and repeats.
+func cleanFromAddresses(addresses []string) ([]string, error) {
+	out := []string{}
+	for _, address := range addresses {
+		address = strings.TrimSpace(address)
+		if address == "" {
+			continue
+		}
+		normal, err := mail.NormalizeAddress(address)
+		if err != nil || strings.Contains(address, "*") {
+			return nil, invalid("“" + cutText(address, 80) + "” is not a mail address: give exact sender addresses " +
+				"such as orders@example.com, without names or wildcards.")
+		}
+		if text := normal.String(); !slices.Contains(out, text) {
+			out = append(out, text)
+		}
+	}
+	if len(out) > MaxFromAddresses {
+		return nil, invalid(fmt.Sprintf("A mail trigger can have at most %d sender addresses.", MaxFromAddresses))
+	}
+	return out, nil
+}
+
 func cleanSecret(secret string) (string, error) {
 	secret = strings.TrimSpace(secret)
 	if len(secret) < 16 || len(secret) > 256 {
@@ -208,17 +243,17 @@ func signatureHeader(name *string) (*string, error) {
 
 const triggerSelect = "SELECT t.id, t.routine_id, t.name, t.verify, t.signature_header, t.integration_id, i.name, " +
 	"CASE WHEN t.sealed_secret IS NOT NULL THEN 1 ELSE 0 END, t.topics, t.enabled, t.created_at, t.updated_at, " +
-	"t.last_event_at, t.mailbox_id, mb.name FROM agent_routine_triggers t LEFT JOIN agent_integrations i " +
+	"t.last_event_at, t.mailbox_id, mb.name, t.from_addresses FROM agent_routine_triggers t LEFT JOIN agent_integrations i " +
 	"ON i.id = t.integration_id LEFT JOIN mailboxes mb ON mb.id = t.mailbox_id"
 
 func scanTrigger(row interface{ Scan(...any) error }) (*TriggerRecord, error) {
 	var t TriggerRecord
 	var header, integration, integrationName, mailbox, mailboxName sql.NullString
 	var hasSecret, enabled db.Flag
-	var topics string
+	var topics, fromAddresses string
 	var last sql.NullInt64
 	if err := row.Scan(&t.ID, &t.RoutineID, &t.Name, &t.Verify, &header, &integration, &integrationName, &hasSecret,
-		&topics, &enabled, &t.CreatedAt, &t.UpdatedAt, &last, &mailbox, &mailboxName); err != nil {
+		&topics, &enabled, &t.CreatedAt, &t.UpdatedAt, &last, &mailbox, &mailboxName, &fromAddresses); err != nil {
 		return nil, err
 	}
 	t.SignatureHeader, t.IntegrationID, t.IntegrationName = ns(header), ns(integration), ns(integrationName)
@@ -226,6 +261,9 @@ func scanTrigger(row interface{ Scan(...any) error }) (*TriggerRecord, error) {
 	t.HasSecret, t.Enabled, t.LastEventAt = bool(hasSecret), bool(enabled), ni(last)
 	if json.Unmarshal([]byte(topics), &t.Topics) != nil || t.Topics == nil {
 		t.Topics = []string{}
+	}
+	if json.Unmarshal([]byte(fromAddresses), &t.FromAddresses) != nil || t.FromAddresses == nil {
+		t.FromAddresses = []string{}
 	}
 	t.Events = []TriggerEvent{}
 	return &t, nil
@@ -368,6 +406,7 @@ type checkedTrigger struct {
 	mailbox      *id.ID
 	mailboxName  string
 	topics       string
+	from         []string
 }
 
 func (s *Store) checkTrigger(ctx context.Context, q db.Querier, workspaceID, userID id.ID, input NewTrigger) (
@@ -380,9 +419,16 @@ func (s *Store) checkTrigger(ctx context.Context, q db.Querier, workspaceID, use
 	if err != nil {
 		return nil, err
 	}
-	checked := &checkedTrigger{name: name, verify: input.Verify, topics: jsonText(topics)}
+	from, err := cleanFromAddresses(input.FromAddresses)
+	if err != nil {
+		return nil, err
+	}
+	checked := &checkedTrigger{name: name, verify: input.Verify, topics: jsonText(topics), from: from}
 	if input.MailboxID != nil && input.Verify != "orbit-mail" {
 		return nil, invalid("Only a mail trigger (orbit-mail) has a mailbox.")
+	}
+	if len(from) > 0 && input.Verify != "orbit-mail" {
+		return nil, invalid("Only a mail trigger (orbit-mail) has an “Only mail from” list.")
 	}
 	switch input.Verify {
 	case "shopify":
@@ -483,9 +529,9 @@ func (s *Store) PreviewTrigger(ctx context.Context, workspaceID, userID, routine
 		return "", err
 	}
 	if checked.verify == "orbit-mail" {
-		return fmt.Sprintf("Add the mail trigger “%s” to the routine “%s”: each new mail in the mailbox “%s” starts a "+
+		return fmt.Sprintf("Add the mail trigger “%s” to the routine “%s”: each new mail in the mailbox “%s”%s starts a "+
 			"run of it (as you, posted where it posts), with the mail as data.", checked.name, routine.Name,
-			checked.mailboxName), nil
+			checked.mailboxName, fromText(checked.from)), nil
 	}
 	filter := "every event"
 	if checked.topics != "[]" {
@@ -494,6 +540,14 @@ func (s *Store) PreviewTrigger(ctx context.Context, workspaceID, userID, routine
 	return fmt.Sprintf("Add the event trigger “%s” to the routine “%s”: a public webhook URL that starts a run of it "+
 		"(as you, posted where it posts) on %s, checked by %s.", checked.name, routine.Name, filter,
 		verifyText(checked)), nil
+}
+
+// fromText is an "Only mail from" list in an approval question.
+func fromText(from []string) string {
+	if len(from) == 0 {
+		return ""
+	}
+	return " from " + strings.Join(from, ", ")
 }
 
 func verifyText(checked *checkedTrigger) string {
@@ -552,14 +606,14 @@ func (s *Store) CreateTrigger(ctx context.Context, workspaceID, userID, routineI
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_routine_triggers (id, workspace_id, routine_id, name, token_hash, "+
 		"verify, signature_header, sealed_secret, integration_id, topics, enabled, created_by, created_at, updated_at, "+
-		"mailbox_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $12, $13)", triggerID, workspaceID,
-		routineID, checked.name, hash, checked.verify, checked.header, sealed, checked.integration, checked.topics, userID,
-		now, checked.mailbox); err != nil {
+		"mailbox_id, from_addresses) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $12, $13, $14)",
+		triggerID, workspaceID, routineID, checked.name, hash, checked.verify, checked.header, sealed, checked.integration,
+		checked.topics, userID, now, checked.mailbox, jsonText(checked.from)); err != nil {
 		return nil, err
 	}
 	if err := recordTrigger(ctx, tx, workspaceID, userID, triggerID, "routine_trigger.created", map[string]any{
 		"routine_id": routineID.String(), "verify": checked.verify, "integration": checked.integration != nil,
-		"topics": checked.topics != "[]"}, now); err != nil {
+		"topics": checked.topics != "[]", "from_addresses": len(checked.from)}, now); err != nil {
 		return nil, err
 	}
 	trigger, _, err := loadTrigger(ctx, tx, workspaceID, triggerID, actor)
@@ -596,11 +650,21 @@ func (s *Store) UpdateTrigger(ctx context.Context, workspaceID, userID, triggerI
 	if err != nil {
 		return nil, err
 	}
-	edits := change.Name != nil || change.Topics != nil || (change.Enabled != nil && *change.Enabled)
+	edits := change.Name != nil || change.Topics != nil || change.FromAddresses != nil ||
+		(change.Enabled != nil && *change.Enabled)
 	if edits && !current.CanEdit {
 		return nil, forbidden("Only the person who made this routine can change or turn on its triggers.")
 	}
 	name, topics, enabled := current.Name, jsonText(current.Topics), current.Enabled
+	from := current.FromAddresses
+	if change.FromAddresses != nil {
+		if from, err = cleanFromAddresses(*change.FromAddresses); err != nil {
+			return nil, err
+		}
+		if len(from) > 0 && current.Verify != "orbit-mail" {
+			return nil, invalid("Only a mail trigger (orbit-mail) has an “Only mail from” list.")
+		}
+	}
 	if change.Name != nil {
 		if name, err = cleanText(oneLine(*change.Name), 80, "Give the trigger a name.",
 			"The name can have at most 80 characters."); err != nil {
@@ -625,11 +689,12 @@ func (s *Store) UpdateTrigger(ctx context.Context, workspaceID, userID, triggerI
 		flag = 1
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE agent_routine_triggers SET name = $1, topics = $2, enabled = $3, "+
-		"updated_at = $4 WHERE id = $5", name, topics, flag, now, triggerID); err != nil {
+		"updated_at = $4, from_addresses = $5 WHERE id = $6", name, topics, flag, now, jsonText(from), triggerID); err != nil {
 		return nil, err
 	}
 	if err := recordTrigger(ctx, tx, workspaceID, userID, triggerID, "routine_trigger.updated", map[string]any{
-		"enabled": enabled, "renamed": name != current.Name, "topics": topics != "[]"}, now); err != nil {
+		"enabled": enabled, "renamed": name != current.Name, "topics": topics != "[]",
+		"from_addresses": len(from)}, now); err != nil {
 		return nil, err
 	}
 	trigger, _, err := loadTrigger(ctx, tx, workspaceID, triggerID, actor)

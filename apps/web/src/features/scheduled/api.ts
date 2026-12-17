@@ -8,6 +8,7 @@ import {
   rotateTrigger,
   updateTrigger,
   type NewTrigger,
+  type TriggerChange,
   deleteScheduled,
   deleteScript,
   listFollowups,
@@ -232,7 +233,7 @@ export function useTriggerActions(workspaceId: string, routineId: string) {
   return {
     create: useMutation({ mutationFn: (input: NewTrigger) => createTrigger(apiClient, workspaceId, routineId, input), onSettled }),
     update: useMutation({
-      mutationFn: ({ id, change }: { id: string; change: { name?: string; enabled?: boolean; topics?: string[] } }) => updateTrigger(apiClient, workspaceId, routineId, id, change),
+      mutationFn: ({ id, change }: { id: string; change: TriggerChange }) => updateTrigger(apiClient, workspaceId, routineId, id, change),
       onSettled,
     }),
     rotate: useMutation({ mutationFn: ({ id, newSecret }: { id: string; newSecret: boolean }) => rotateTrigger(apiClient, workspaceId, routineId, id, newSecret), onSettled }),

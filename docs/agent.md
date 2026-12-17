@@ -516,6 +516,16 @@ dropped `agent_preferences`.
   type, size); the run reads the whole thread or an attachment's text with `mail_read` (mail tools work only in a DM of
   the driver and the agent, so such a routine posts in that DM). The event has no topic, so the trigger's event list
   (seen by owners and admins too) never shows a subject or sender. Deleting the mailbox deletes its mail triggers.
+  **Only mail from** (`from_addresses`, migration `20261217120529_routine_trigger_from_addresses`, rollback
+  `scripts/rollback/20261217120529_routine_trigger_from_addresses.{sqlite,postgres}.sql`): an optional list of 1–20
+  exact sender addresses (normalized with `mail.NormalizeAddress`: lower case, IDNA domain; no names, no wildcards);
+  empty (the default) runs every sender. The server compares the message's From header address (`from_addr`, the
+  parsed addr-spec, never the display name) before it makes an event that runs, and it also needs the From domain
+  proven: `mail.FromAuthenticated` on the receipt's checks (DMARC pass for that domain, or with no DMARC record a DKIM
+  or SPF pass for that very domain; a mail of this instance, `{"local":true}`, counts). A mail that is not listed or
+  not proven is an `ignored` event (detail says which, never the sender): no run, no message. The apps' trigger
+  create and edit dialogs and the agent's `create_routine_trigger` / `update_routine_trigger` (`from_addresses`)
+  set it; the approval question names the list.
 - **Follow-ups of a routine's run** (same migration, `agent_followups.routine_id`). A follow-up that the agent sets in
   the thread of one of the routine's runs (driven by its creator) keeps the routine: its runs use the routine's
   browser access as the routine's own runs do (`agent/browser_routines.go`), for example a daily receipt check on a
