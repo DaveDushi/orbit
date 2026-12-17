@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: 8168f0a, Merge branch 'drag-to-thread': wiring test and what's-new fixes (1 migration(s): 20261217074225_chat_thread_moves)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T083111Z-3357300`, log `/root/ops/deploy/runs/20261217T083112Z-8168f0a/deploy.log`. `main` 7aee0fc → 8168f0a (49 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 4 changed + 13 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:8168f0a` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 76 ms (expected 1), schema now 20261217074225|199
+Switch: snapshot `01a28324-7491-7dc6-a009-65906373537f` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8168f0a.sqlite`; schema 20261216164532|198 → 20261217074225|199; sidecar code swapped (old: `/opt/orbit-agent.before-8168f0a`); down **26s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217074225|199, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 136s; 3 image+smoke+sidecar dir 259s; 2+3 wall time (parallel) 259s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 29s; 7 smoke 6s; total 296s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 7aee0fc
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261217074225_chat_thread_moves.sqlite.sql newest first; install the 7aee0fc binary and its proxy copy; /opt/orbit-agent.before-8168f0a back; start; vm-health.conf.before-8168f0a back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-7aee0fc /usr/local/bin/orbit
+# Only for a data problem (work after 08:35 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8168f0a.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 fast deploy: 7aee0fc, Merge branch 'upstream-1217-asks': upstream ebb0ad21 (iPhone Duo layout, landscape sheets, no 4xx retry) and fb37900e + a266016c (Cloudflare Access service token, Blocked by a proxy) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T074228Z-3333441`, log `/root/ops/deploy/runs/20261217T074228Z-7aee0fc/deploy.log`. `main` 6fa8ae2 → 7aee0fc (58 files; areas: docs mobile packages server).
