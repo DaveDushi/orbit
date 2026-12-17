@@ -1,7 +1,8 @@
 import { editedName, editedType, imageTypeOfName } from '@orbit/editor/imageEdit'
 import { Directory, File, Paths } from 'expo-file-system'
 import { useEffect, useMemo, useState } from 'react'
-import { Modal, View } from 'react-native'
+import { View } from 'react-native'
+import { Modal } from '../../ui/Modal'
 
 import { showError } from '../../hooks/chat'
 import { useTheme } from '../../theme'

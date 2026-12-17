@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useRef, useState } from 'react'
-import { Modal, Platform, ScrollView, View } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
+import { Modal } from '../../ui/Modal'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 
 import { sideScroll } from '../../data/table-columns'

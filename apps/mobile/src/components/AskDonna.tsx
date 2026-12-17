@@ -6,7 +6,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router, usePathname } from 'expo-router'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Modal, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Modal } from '../ui/Modal'
 
 import { applyChatEvents } from '../chat-cache'
 import { askDonnaAgent, type AskDonnaAgent, clearPageItem, currentPageItem, type PageItemKind, pageContextFor, setPageItem, subscribeAskDonnaRequest, subscribePageItem } from '../data/ask-donna'

@@ -5,6 +5,7 @@ import { resetAccountState } from './data/account-reset'
 import { accountKey, type Accounts, activeAccount, addAccount, newSlot, NO_ACCOUNTS, removeAccount, type StoredSession, updateAccount } from './data/accounts'
 import { createClient, currentUser, type OrbitClient, signOut as endSession, type User } from './data/orbit'
 import { CACHE_MAX_AGE } from './data/persist'
+import { retryQuery } from './data/query-retry'
 import { launchErrorEndsSession } from './data/session-launch'
 import { unregisterPush } from './push'
 import { forgetCache, forgetLegacyCache } from './query-cache'
@@ -45,7 +46,7 @@ export const errorMessage = (error: unknown) => (error instanceof Error ? error.
 
 // Live sockets keep the data fresh; a refetch on every mount would only repeat it. A list stays in memory as long as
 // it stays on disk (`PersistedCache`), so going back to a screen shows it at once and refreshes it in place.
-export const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, gcTime: CACHE_MAX_AGE } } })
+export const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, gcTime: CACHE_MAX_AGE, retry: retryQuery } } })
 
 const withUser = (session: StoredSession, user: User): StoredSession => ({ ...session, userId: user.id, name: user.display_name, email: user.email })
 
