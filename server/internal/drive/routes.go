@@ -366,12 +366,10 @@ func (h *routes) previewFile(c *httpx.Ctx) error {
 	if output.ObjectKey == "" {
 		return Problem(ErrNotFound)
 	}
-	url, err := h.drive.ObjectURL(caller.WorkspaceID, output.ObjectKey, "")
-	if err != nil {
+	if err := h.drive.SendObject(c.W, c.R, caller.WorkspaceID, output.ObjectKey, ""); err != nil {
 		return Problem(err)
 	}
-	c.W.Header().Set("Location", url)
-	return c.Status(http.StatusTemporaryRedirect)
+	return nil
 }
 
 func (h *routes) beginMedia(c *httpx.Ctx) error {

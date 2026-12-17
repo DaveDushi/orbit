@@ -117,7 +117,7 @@ function ViewPane({ id }: { id: string }) {
   const filters = quickCount(quick) + countConditions({ op: 'and', children: extra })
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-background">
-      <PaneHeader className="flex-wrap">
+      <PaneHeader>
         <IconButton icon="back" label="Back to views" color={muted} onPress={back} />
         <View className="flex-1 min-w-0">
           <HeaderTitle>{current?.name ?? ''}</HeaderTitle>
@@ -131,25 +131,26 @@ function ViewPane({ id }: { id: string }) {
             <IconButton icon="plus" label="New task" size={32} variant="primary" onPress={() => setCreating({ projectId: quick.project.length === 1 ? quick.project[0] : undefined })} />
           </>
         ) : null}
-        {draft ? (
-          <View className="basis-full flex-row items-center gap-2 mt-1">
-            <Text className="text-[12px] flex-1 text-muted-foreground">Unsaved changes</Text>
-            <Pressable accessibilityRole="button" onPress={() => setDraft(null)} className="h-7 px-2.5 rounded-md justify-center active:bg-muted">
-              <Text className="text-[12px] text-muted-foreground">Reset</Text>
-            </Pressable>
-            {current?.can_edit ? (
-              <Pressable accessibilityRole="button" disabled={writes.save.isPending} onPress={saveDraft} className="h-7 px-2.5 rounded-md flex-row items-center gap-1.5 bg-primary active:opacity-80">
-                <Icon name="check" size={12} color={colors.primaryForeground} />
-                <Text className="font-noto-medium text-[12px] text-primary-foreground">Save</Text>
-              </Pressable>
-            ) : (
-              <Pressable accessibilityRole="button" onPress={() => setMenu(actions())} className="h-7 px-2.5 rounded-md justify-center border border-border active:bg-muted">
-                <Text className="font-noto-medium text-[12px]">Save as new view</Text>
-              </Pressable>
-            )}
-          </View>
-        ) : null}
       </PaneHeader>
+      {/* its own row under the header row: as a wrapped item of the row (basis 100%), it ran past the right safe area on the iPhone Duo */}
+      {draft ? (
+        <View className="mx-2 mb-1.5 flex-row items-center gap-2">
+          <Text className="text-[12px] flex-1 text-muted-foreground">Unsaved changes</Text>
+          <Pressable accessibilityRole="button" onPress={() => setDraft(null)} className="h-7 px-2.5 rounded-md justify-center active:bg-muted">
+            <Text className="text-[12px] text-muted-foreground">Reset</Text>
+          </Pressable>
+          {current?.can_edit ? (
+            <Pressable accessibilityRole="button" disabled={writes.save.isPending} onPress={saveDraft} className="h-7 px-2.5 rounded-md flex-row items-center gap-1.5 bg-primary active:opacity-80">
+              <Icon name="check" size={12} color={colors.primaryForeground} />
+              <Text className="font-noto-medium text-[12px] text-primary-foreground">Save</Text>
+            </Pressable>
+          ) : (
+            <Pressable accessibilityRole="button" onPress={() => setMenu(actions())} className="h-7 px-2.5 rounded-md justify-center border border-border active:bg-muted">
+              <Text className="font-noto-medium text-[12px]">Save as new view</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
       {!current ? (
         view.error ? (
           <ErrorView error={view.error} onRetry={() => void view.refetch()} />

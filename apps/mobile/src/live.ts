@@ -30,6 +30,7 @@ import { currentHuddles, noteDeclined } from './huddle'
 import { deliveredScheduler } from './data/delivered'
 import { applyBrowserEvent } from './data/agent-browser'
 import { useOrbit } from './orbit-context'
+import { sessionHeaders } from './data/accounts'
 
 /** React Native's `WebSocket` takes the upgrade headers as a third argument. The DOM typings in scope do not know it. */
 const NativeWebSocket = WebSocket as unknown as new (url: string, protocols: null, options: { headers: Record<string, string> }) => SocketLike
@@ -56,8 +57,9 @@ export function useLiveUpdates(): LiveStatus {
   useEffect(() => {
     // A browser WebSocket cannot send the bearer header, so the web preview runs without live updates.
     if (Platform.OS === 'web') return
-    const { server, token } = session
-    const create = (url: string) => new NativeWebSocket(url, null, { headers: { Authorization: `Bearer ${token}` } })
+    const { server } = session
+    const headers = sessionHeaders(session)
+    const create = (url: string) => new NativeWebSocket(url, null, { headers })
     const queue = createRefreshQueue({
       invalidate: (queryKey) => void queryClient.invalidateQueries({ queryKey }),
       busy: () => queryClient.isMutating() > 0,

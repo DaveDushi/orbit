@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { accountKey, activeAccount, addAccount, NO_ACCOUNTS, parseAccounts, removeAccount, serializeAccounts, storedSlots, tokenChanges, updateAccount } from './accounts'
+import { accessChanges, accountKey, activeAccount, addAccount, NO_ACCOUNTS, parseAccess, parseAccounts, removeAccount, serializeAccounts, sessionHeaders, storedSlots, tokenChanges, updateAccount } from './accounts'
 
 const cloud = { server: 'https://app.orbit.so', token: 't1', slot: 'slotcloud1', userId: 'u1', name: 'Ada', email: 'ada@example.com' }
 const own = { server: 'https://orbit.example.com', token: 't2', slot: 'slotown001', userId: 'u9' }
@@ -64,4 +64,42 @@ test('an older session that learns its user moves the open key and drops a dupli
   expect(next.active).toBe(accountKey(cloud))
   // the duplicate's token goes from the keychain
   expect(tokenChanges(withDuplicate, next).remove).toEqual(['slotcloud1'])
+})
+
+const access = { clientId: 'id.access', clientSecret: 'cf-secret' }
+const storedAccess = JSON.stringify(access)
+
+test('the stored list holds no service token; it is read from the keychain by its slot', () => {
+  const accounts = addAccount(addAccount(NO_ACCOUNTS, cloud), { ...own, access })
+  const raw = serializeAccounts(accounts)
+  expect(raw).not.toContain('id.access')
+  expect(raw).not.toContain('cf-secret')
+  expect(parseAccounts(raw, { slotcloud1: 't1', slotown001: 't2' }, null, null, undefined, { slotown001: storedAccess })).toEqual(accounts)
+  // a broken stored service token reads as none, and the account stays
+  expect(parseAccounts(raw, { slotcloud1: 't1', slotown001: 't2' }, null, null, undefined, { slotown001: '{"clientId":"x"}' }).list[1]).toEqual(own)
+  expect(parseAccess('{')).toBeUndefined()
+})
+
+test('the keychain stores a new service token and deletes it with its account or a sign-in without one', () => {
+  const one = addAccount(NO_ACCOUNTS, { ...own, access })
+  expect(accessChanges(NO_ACCOUNTS, one)).toEqual({ set: [['slotown001', storedAccess]], remove: [] })
+  expect(accessChanges(one, updateAccount(one, accountKey(own), { workspaceId: 'w2' }))).toEqual({ set: [], remove: [] })
+  expect(accessChanges(one, removeAccount(one, accountKey(own)))).toEqual({ set: [], remove: ['slotown001'] })
+  // the same user signs in again without a service token: the old one goes, the slot stays
+  const again = addAccount(one, { ...own, token: 't3', slot: 'other00001' })
+  expect(again.list[0]?.slot).toBe('slotown001')
+  expect(accessChanges(one, again)).toEqual({ set: [], remove: ['slotown001'] })
+  // a changed service token is stored again
+  const rotated = addAccount(one, { ...own, access: { ...access, clientSecret: 'new' } })
+  expect(accessChanges(one, rotated).set).toEqual([['slotown001', JSON.stringify({ ...access, clientSecret: 'new' })]])
+})
+
+test('sends the service token only when the account has one', () => {
+  expect(sessionHeaders({ token: 't' })).toEqual({ Authorization: 'Bearer t' })
+  expect(sessionHeaders({ token: 't', access })).toEqual({
+    Authorization: 'Bearer t',
+    'CF-Access-Client-Id': 'id.access',
+    'CF-Access-Client-Secret': 'cf-secret',
+    'X-Orbit-No-Redirect': '1',
+  })
 })

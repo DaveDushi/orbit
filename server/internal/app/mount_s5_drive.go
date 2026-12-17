@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
@@ -80,10 +81,9 @@ func (d chatDrive) ChatFolder(ctx context.Context, workspaceID, actorID, convers
 	return folder, nil
 }
 
-func (d chatDrive) ObjectURL(workspaceID id.ID, key, downloadName string) (string, error) {
-	url, err := d.service.ObjectURL(workspaceID, key, downloadName)
-	if err != nil {
-		return "", drive.Problem(err)
+func (d chatDrive) SendObject(w http.ResponseWriter, r *http.Request, workspaceID id.ID, key, downloadName string) error {
+	if err := d.service.SendObject(w, r, workspaceID, key, downloadName); err != nil {
+		return drive.Problem(err)
 	}
-	return url, nil
+	return nil
 }

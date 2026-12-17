@@ -19,9 +19,9 @@ type DriveHooks interface {
 	// ChatFolder is the Drive folder of a conversation (made when first needed), as the JSON to send; its error is
 	// already a problem.
 	ChatFolder(ctx context.Context, workspaceID, actorID, conversationID id.ID) (any, error)
-	// ObjectURL is a 5-minute URL of an object of the workspace's Drive bucket; a downloadName makes the browser
-	// save it. Its error is already a problem.
-	ObjectURL(workspaceID id.ID, key, downloadName string) (string, error)
+	// SendObject answers with an object of the workspace's Drive bucket: a 307 to its 5-minute URL, or its bytes
+	// for a client that asks for no redirect; a downloadName makes the browser save it. Its error is already a problem.
+	SendObject(w http.ResponseWriter, r *http.Request, workspaceID id.ID, key, downloadName string) error
 }
 
 // Drive is nil on a server without Drive.
@@ -72,15 +72,11 @@ func noDriveStorage() *httpx.Error {
 		"Drive needs an S3 bucket: connect one in Settings → File storage or Admin → Storage.")
 }
 
-// driveRedirect sends to an object of the workspace's Drive bucket; downloadName makes the browser save it.
+// driveRedirect sends to an object of the workspace's Drive bucket (its bytes, for a client that asks for no
+// redirect); downloadName makes the browser save it.
 func driveRedirect(c *httpx.Ctx, workspaceID id.ID, key, downloadName string) error {
 	if Drive == nil {
 		return noDriveStorage()
 	}
-	url, err := Drive.ObjectURL(workspaceID, key, downloadName)
-	if err != nil {
-		return err
-	}
-	c.W.Header().Set("Location", url)
-	return c.Status(http.StatusTemporaryRedirect)
+	return Drive.SendObject(c.W, c.R, workspaceID, key, downloadName)
 }

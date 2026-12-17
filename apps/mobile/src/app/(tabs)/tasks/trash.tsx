@@ -108,28 +108,29 @@ export default function TaskTrashScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-background">
-      <PaneHeader className="flex-wrap">
+      <PaneHeader>
         <IconButton icon="back" label="Back to tasks" color={muted} onPress={() => (router.canGoBack() ? router.back() : router.navigate('/tasks'))} />
         <Icon name="trash" size={15} color={colors.mutedForeground} />
         <Text className="font-noto-semibold text-[13px] flex-1">Trash</Text>
         {canEmpty && total > 0 ? <Button label="Empty trash" size="sm" variant="ghost" disabled={empty.isPending} onPress={requestEmpty} /> : null}
-        {total > 0 ? (
-          <View className="h-8.5 mt-1 basis-full flex-row items-center border border-input rounded-lg bg-input/30">
-            <View className="w-5.5 items-end">
-              <Icon name="search" size={14} color={colors.mutedForeground} />
-            </View>
-            <TextInput
-              accessibilityLabel="Search trash"
-              placeholder="Search trash"
-              placeholderTextColor={colors.mutedForeground}
-              selectionColor={colors.primary}
-              value={search}
-              onChangeText={setSearch}
-              className="flex-1 h-8 pl-2 pr-2.5 font-noto text-[16px] text-foreground"
-            />
-          </View>
-        ) : null}
       </PaneHeader>
+      {/* its own row under the header row: as a wrapped item of the row (basis 100%), it ran past the right safe area on the iPhone Duo */}
+      {total > 0 ? (
+        <View className="mx-2 mb-1.5 h-8.5 flex-row items-center border border-input rounded-lg bg-input/30">
+          <View className="w-5.5 items-end">
+            <Icon name="search" size={14} color={colors.mutedForeground} />
+          </View>
+          <TextInput
+            accessibilityLabel="Search trash"
+            placeholder="Search trash"
+            placeholderTextColor={colors.mutedForeground}
+            selectionColor={colors.primary}
+            value={search}
+            onChangeText={setSearch}
+            className="flex-1 h-8 pl-2 pr-2.5 font-noto text-[16px] text-foreground"
+          />
+        </View>
+      ) : null}
       {!trash.data ? (
         trash.error ? (
           <ErrorView error={trash.error} onRetry={() => void trash.refetch()} />

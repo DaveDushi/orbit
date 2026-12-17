@@ -110,7 +110,7 @@ export default function StickersScreen() {
               const uri = absoluteUrl(session.server, entry.url)
               return (
                 <SettingsRow key={entry.id} first={index === 0}>
-                  <Image accessibilityIgnoresInvertColors source={{ uri, headers: serverHeaders(session.server, uri, session.token) }} style={{ width: 56, height: 56 }} resizeMode="contain" />
+                  <Image accessibilityIgnoresInvertColors source={{ uri, headers: serverHeaders(session, uri) }} style={{ width: 56, height: 56 }} resizeMode="contain" />
                   <RowText title={entry.name} subtitle={`Added by ${memberNames.get(entry.created_by) ?? 'a former member'} · ${shortDate(entry.created_at)}`} />
                   <Button
                     label="Delete"

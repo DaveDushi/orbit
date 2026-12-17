@@ -8,7 +8,8 @@ import { extractPullRefs } from '@orbit/api/github'
 import { receiptView, type Receipts } from '@orbit/api/readReceipts'
 import { File, Paths } from 'expo-file-system'
 import { createContext, type ReactNode, use, useMemo, useRef, useState } from 'react'
-import { Animated, FlatList, Image, Modal, PanResponder, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
+import { Animated, FlatList, Image, PanResponder, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
+import { Modal } from '../../ui/Modal'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { agentCardOf } from '../../data/agent-card'
@@ -463,7 +464,7 @@ function ImageViewer({ file, images, onClose }: { file: ChatFileRecord | null; i
   // Read outside the Modal: a SafeAreaView inside a full-screen iOS Modal measures no insets, and the bar sat under the status bar.
   const insets = useSafeAreaInsets()
   return (
-    <Modal visible={file !== null} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+    <Modal visible={file !== null} animationType="fade" onRequestClose={onClose}>
       <View className="flex-1 bg-black" style={{ paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }}>
         {file ? <ImagePager key={file.id} file={file} images={images.some((image) => image.id === file.id) ? images : [file]} onClose={onClose} /> : null}
       </View>

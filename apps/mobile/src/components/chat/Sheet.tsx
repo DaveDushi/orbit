@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react'
-import { Modal, Platform, Pressable, ScrollView, View } from 'react-native'
+import { Platform, Pressable, ScrollView, View } from 'react-native'
+import { Modal } from '../../ui/Modal'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { sheetAction } from '../../data/sheet-action'
