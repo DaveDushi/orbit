@@ -203,6 +203,9 @@
 - Symptom: kanban cards went invisible while dragging and no drop indicator appeared.
 - Cause: `dragstart` set state that filtered the dragged card out of the column; the browser cancels a drag when its source element leaves the DOM (no `dragover`/`drop` fire).
 - Rule: keep the source mounted (fade it with a data attribute) and render the placeholder among the *other* items; only unmount after `drop`/`dragend`.
+- Read the drag's payload in `dragover`/`drop` from a ref set in `dragstart`, not from React state: state set there (or a
+  frame later) is not there yet for the first `dragover`, so the target never calls `preventDefault` and no `drop` fires.
+  Playwright's `dragTo` moves too fast to start a native drag: use `page.mouse` down, move in steps, up (2026-12-17).
 
 ## Never kill processes by name; only kill PIDs you started
 - `pkill -f firefox` killed the user's real Firefox during headless screenshot verification.
