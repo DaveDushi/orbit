@@ -1,6 +1,7 @@
 //! The huddle's mini window (0.1.28): while the person is in a huddle and the main window is minimized, hidden or
-//! behind another app, a small dark always-on-top window shows the speaker's camera or a shared screen, the person's
-//! own camera in a corner, and mute, camera, leave and "back to Orbit" on hover (as Zoom, Teams, Slack and Meet do).
+//! behind another app, a small always-on-top window shows the app's huddle window: the speaker's camera or a shared
+//! screen, the person's own camera in a corner, and mute, camera, leave and "back to Orbit" (as Zoom, Teams, Slack and
+//! Meet do).
 //!
 //! The Orbit page draws it: the window's web view is a popup of the main web view. The app makes the window (hidden,
 //! no title bar) and asks the page (`orbit-huddle-mini` event `open`); the page calls `window.open(URL)`; the main web
@@ -15,7 +16,8 @@
 //! itself only on a tab switch, never on a minimize. Not a second call session for the window: more traffic to pay
 //! and a second participant to hide. Why, with sources: `.ai/huddles.md` ("Out of sight").
 //!
-//! Windows: rounded corners (DWM, Windows 11) and a shadow; a resize keeps 16:9 between `MIN_WIDTH` and `MAX_WIDTH`;
+//! Windows: rounded corners (DWM, Windows 11) and a shadow; a resize keeps the picture at 16:9 (`height_for`), between
+//! `MIN_WIDTH` and `MAX_WIDTH`;
 //! after a move the window snaps to the work area's edges. macOS (parked): no mini window yet, its new-window
 //! response needs the opener's configuration (`WebViewBuilderExtMacos::with_webview_configuration`).
 
@@ -33,10 +35,20 @@ use crate::settings::Area;
 pub const URL: &str = "about:blank#orbit-huddle-mini";
 /// Whether this platform has the mini window.
 pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
-/// Widths in logical pixels; the height is 9/16 of it.
+/// Widths in logical pixels (the height follows, `height_for`).
 pub const WIDTH: f64 = 320.0;
 pub const MIN_WIDTH: f64 = 240.0;
 pub const MAX_WIDTH: f64 = 640.0;
+/// The page's huddle window around its 16:9 picture (`HuddleMini.tsx`, logical pixels): padding left and right; the
+/// padding, the header, the buttons and the gaps above and below.
+const SIDES: f64 = 16.0;
+const CHROME: f64 = 84.0;
+
+/// The window's height for a width (logical or physical with `scale`): the picture at 16:9 plus the page's header and
+/// buttons.
+pub fn height_for(width: f64, scale: f64) -> f64 {
+    (width - SIDES * scale) * 9.0 / 16.0 + CHROME * scale
+}
 /// Room from the monitor's edges (and the taskbar) for the first place.
 const MARGIN: i32 = 24;
 const TASKBAR: i32 = 56;
@@ -107,7 +119,7 @@ impl Mini {
             .with_minimizable(false)
             .with_maximizable(false)
             .with_always_on_top(true)
-            .with_inner_size(LogicalSize::new(width, width * 9.0 / 16.0));
+            .with_inner_size(LogicalSize::new(width, height_for(width, 1.0).round()));
         #[cfg(windows)]
         {
             use tao::platform::windows::WindowBuilderExtWindows;
@@ -268,15 +280,16 @@ pub enum Edge {
     BottomRight,
 }
 
-/// The rectangle of a resize, kept at 16:9 and between the limits (`scale`: the monitor's DPI scale). The side across
+/// The rectangle of a resize, its picture kept at 16:9 and its width between the limits (`scale`: the monitor's DPI scale). The side across
 /// from the dragged one stays where it is; a top or bottom edge drives the size by the height, every other one by the
 /// width.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn fit(edge: Edge, rect: Rect, scale: f64) -> Rect {
     let (min, max) = ((MIN_WIDTH * scale).round() as i32, (MAX_WIDTH * scale).round() as i32);
     let by_height = matches!(edge, Edge::Top | Edge::Bottom);
-    let width = if by_height { (rect.bottom - rect.top) * 16 / 9 } else { rect.right - rect.left }.clamp(min, max);
-    let height = width * 9 / 16;
+    let width = if by_height { (f64::from(rect.bottom - rect.top) - CHROME * scale) * 16.0 / 9.0 + SIDES * scale } else { f64::from(rect.right - rect.left) };
+    let width = (width.round() as i32).clamp(min, max);
+    let height = height_for(f64::from(width), scale).round() as i32;
     let (left, right) = if matches!(edge, Edge::Left | Edge::TopLeft | Edge::BottomLeft) { (rect.right - width, rect.right) } else { (rect.left, rect.left + width) };
     let (top, bottom) = if matches!(edge, Edge::Top | Edge::TopLeft | Edge::TopRight) { (rect.bottom - height, rect.bottom) } else { (rect.top, rect.top + height) };
     Rect { left, top, right, bottom }
@@ -322,7 +335,7 @@ pub fn in_front(window: &Window) -> bool {
     window.is_focused()
 }
 
-/// The Windows look and behaviour of the window: DWM's rounded corners, and a subclass that keeps 16:9 while the
+/// The Windows look and behaviour of the window: DWM's rounded corners, and a subclass that keeps the picture 16:9 while the
 /// person resizes and snaps the window to the edges after a move.
 #[cfg(windows)]
 mod native {
@@ -434,18 +447,20 @@ mod tests {
 
     #[test]
     fn the_first_place_is_the_bottom_right_corner() {
-        let at = corner(PhysicalPosition::new(1920, 0), PhysicalSize::new(1920, 1080), (320, 180));
-        assert_eq!((at.x, at.y), (1920 + 1920 - 320 - 24, 1080 - 180 - 24 - 56));
+        let at = corner(PhysicalPosition::new(1920, 0), PhysicalSize::new(1920, 1080), (320, 255));
+        assert_eq!((at.x, at.y), (1920 + 1920 - 320 - 24, 1080 - 255 - 24 - 56));
     }
 
     #[test]
-    fn a_resize_keeps_16_by_9_within_the_limits_and_the_far_side_stays() {
+    fn a_resize_keeps_the_picture_16_by_9_within_the_limits_and_the_far_side_stays() {
+        // 400 wide: a picture of 384 × 216, with the header and buttons 300 high
+        assert_eq!(super::height_for(400.0, 1.0), 300.0);
         let rect = Rect { left: 100, top: 100, right: 500, bottom: 300 };
-        assert_eq!(fit(Edge::BottomRight, rect, 1.0), Rect { left: 100, top: 100, right: 500, bottom: 325 });
-        assert_eq!(fit(Edge::TopLeft, rect, 1.0), Rect { left: 100, top: 75, right: 500, bottom: 300 }, "the bottom right corner stays");
-        assert_eq!(fit(Edge::Bottom, rect, 1.0), Rect { left: 100, top: 100, right: 455, bottom: 299 }, "by the height");
+        assert_eq!(fit(Edge::BottomRight, rect, 1.0), Rect { left: 100, top: 100, right: 500, bottom: 400 });
+        assert_eq!(fit(Edge::TopLeft, rect, 1.0), Rect { left: 100, top: 0, right: 500, bottom: 300 }, "the bottom right corner stays");
+        assert_eq!(fit(Edge::Bottom, Rect { left: 100, top: 100, right: 500, bottom: 400 }, 1.0), Rect { left: 100, top: 100, right: 500, bottom: 400 }, "by the height");
         let tiny = Rect { left: 0, top: 0, right: 50, bottom: 30 };
-        assert_eq!(fit(Edge::Right, tiny, 1.5), Rect { left: 0, top: 0, right: 360, bottom: 202 }, "240 logical at 150 %");
+        assert_eq!(fit(Edge::Right, tiny, 1.5), Rect { left: 0, top: 0, right: 360, bottom: 315 }, "240 logical at 150 %");
         let huge = Rect { left: 0, top: 0, right: 2000, bottom: 1000 };
         assert_eq!(fit(Edge::Left, huge, 1.0).right - fit(Edge::Left, huge, 1.0).left, 640);
     }

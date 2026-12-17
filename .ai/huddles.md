@@ -203,17 +203,19 @@ without media is collected after 30 s.
   `Info.plist` has both usage texts); `getDisplayMedia` is not available in WKWebView with a capture delegate, so the
   screen button says so.
 - **Out of sight** (web; desktop 0.1.28, redesign of 2026-12-17 after "this is ugly and it doesn't even show the
-  video!"): a small dark window as in Zoom, Teams, Slack or Meet picture-in-picture (`HuddleMini.tsx`). Large: a
-  screen of the others (it wins), else the last of the others who spoke (`miniFocus`, `nextSpeaker` in `miniView.ts`;
-  the person's own voice does not move it), their camera or their avatar on a wash of their colour with a breathing
-  ring; the person's own camera in a corner; a pink speaking ring around the window; the name below; title, status
-  and the round buttons (mute, camera, screen, leave, back to Orbit) on hover. While it is open the call pulls
-  cameras and screens (`huddles.setMini`), as the expanded view does: the same egress as the large view.
+  video!", then "it should look like the window we have in our app"): the huddle window of the app at a small size
+  (`HuddleMini.tsx` built from `HuddleParts.tsx`, which the bar in the app uses too: the same header with the
+  headphones, title and status, the same tile with the pink speaking ring and the name, the same buttons). Its large
+  tile: a screen of the others (it wins), else the last of the others who spoke (`miniFocus`, `nextSpeaker` in
+  `miniView.ts`; the person's own voice does not move it), their camera or their avatar; the person's own camera in a
+  small tile in its corner; below, mute, camera, screen, back to Orbit and leave, always shown as in the app. It
+  follows the app's theme. While it is open the call pulls cameras and screens (`huddles.setMini`), as the expanded
+  view does: the same egress as the large view.
   - **Browser** (Chromium): Document Picture-in-Picture with this view. It opens by itself when the person leaves
     the tab during the huddle (Media Session `enterpictureinpicture`, Chrome 120+) and closes when they come back,
     or by hand with the bar's pop-out button.
   - **Desktop 0.1.28** (`apps/desktop/.../mini.rs`): a frameless always-on-top window (Windows 11: DWM rounded
-    corners and a shadow; 16:9 between 240 and 640 px wide; snaps to the work area's edges; place and width saved)
+    corners and a shadow; the picture stays 16:9 (window 240 to 640 px wide, height = (width − 16) × 9/16 + 84 for the header and buttons); snaps to the work area's edges; place and width saved)
     while the main window is minimized or behind another app. **The page draws it**: the app makes the window and
     asks the page (event `orbit-huddle-mini` `open`); the page calls `window.open('about:blank#orbit-huddle-mini')`;
     the main web view's new-window handler builds the window's web view in the opener's environment and hands it over
@@ -239,7 +241,7 @@ without media is collected after 30 s.
     https://developer.chrome.com/blog/automatic-picture-in-picture, wry 0.57 `NewWindowResponse::Create`.
   - Not tested on a real Windows desktop before release (the VM has none): the e2e drives the page's half with a
     fake bridge in Chromium (popup, `ready`, camera and screen video, drag, resize, back), clippy checks the Windows
-    code. Check on Windows: the window shows on minimize, video plays, hover, drag, resize keeps 16:9, snap, corners.
+    code. Check on Windows: the window shows on minimize, video plays, drag, resize keeps the picture 16:9, snap, corners.
   The huddle bar has its own error boundary (`HuddleDockError`): an error there no longer replaces the whole app with
   "Something went wrong".
 - **iPhone**: `react-native-webrtc` 155 + `@config-plugins/react-native-webrtc` 15 (native code: it ships with the
