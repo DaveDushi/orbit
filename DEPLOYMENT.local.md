@@ -344,6 +344,28 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 iPhone build 31: huddles with CallKit ring, huddle notes, move to thread, image zoom, several accounts (TestFlight internal; server unchanged)
+
+Built from `main` at `9604029c` (= production `f693e5f` + its record; coordinator Jean a249c63d; moved up by David,
+inside the allowance: day 17 → 9, used 8 before). EAS build `4eec630d-b952-45ad-aaee-24d45e83a311` (build number 31,
+~8 min), submission `e25ec7fe-26e6-4c87-947f-141da8e46142` (queue ~1 min), ASC build `91fe0050-7e8b-4a93-b094-17eef750eb54`
+VALID ~7 min after, internal state IN_BETA_TESTING; What to Test set. Plain `--non-interactive --no-wait` (no prompt).
+Native changes since build 30 (`10070df4`): react-native-webrtc 155 + `@config-plugins/react-native-webrtc`, the local
+Expo module `modules/orbit-call` (Swift: PushKit + CallKit, app-delegate subscriber; compiled on EAS without error),
+`UIBackgroundModes` `audio` + `voip`, ring sound `assets/sounds/huddle-ring.wav` (expo-notifications `sounds`),
+microphone strings name huddles. Entitlements unchanged (`aps-environment`, app group): the time-sensitive entitlement
+was dropped with the CallKit change (the App ID never got that capability; throwaway-profile checks K757ZFF23Z,
+XTALLKXKXH, Z3J6Z47MXG, YCN95G66V5, all deleted). Checks: mobile `tsc` clean, `bun test src` 516 pass / 0 fail, iOS
+bundle export OK (private TMPDIR). No device check on the VM. EAS usage after: 9 of 15 iOS, 0 cost.
+
+Changes since build 30: huddles (audio calls, ring as a CallKit phone call with Accept/Decline on the lock screen, Add
+people, missed huddles), huddle notes ("Include my voice"), move to thread (long press, Undo), image pinch/double-tap
+zoom, `#`/`@` suggestions close after a pick, bare email addresses as links, Cloudflare Access service token on
+sign-in, several accounts with a switch, iPhone Duo/landscape fixes (task rows, sheets), no retry on a 4xx, saved
+view draft reset. Device tests open: CallKit ring locked/unlocked, Accept joins with audio both ways (also app killed),
+Decline, mute/End from the system UI, ring stops when answered on another device, background audio, notes recorder,
+APNs `.voip` topic with the production key. Scripts: `/root/ops/iphone-build31/`.
+
 ### December 17, 2026 fast deploy: f693e5f, Merge branch 'iphone-callkit': huddle rings as iPhone phone calls (CallKit + PushKit) (1 migration(s): 20261217145739_push_voip_devices)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T151929Z-3525400`, log `/root/ops/deploy/runs/20261217T151929Z-f693e5f/deploy.log`. `main` 395340d → f693e5f (41 files; areas: docs migrations migrations-postgres mobile ops packages server).
