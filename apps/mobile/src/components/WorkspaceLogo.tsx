@@ -21,7 +21,7 @@ export function WorkspaceLogo({ workspace, size = 20 }: { workspace: { name: str
         accessibilityIgnoresInvertColors
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        source={{ uri: absoluteUrl(session.server, url), headers: serverHeaders(session.server, absoluteUrl(session.server, url), session.token) }}
+        source={{ uri: absoluteUrl(session.server, url), headers: serverHeaders(session, absoluteUrl(session.server, url)) }}
         onError={() => setFailed(url)}
         style={{ width: size, height: size, borderRadius: radius }}
       />

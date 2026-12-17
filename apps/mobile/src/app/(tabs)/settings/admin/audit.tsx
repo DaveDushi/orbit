@@ -8,6 +8,7 @@ import { useAuditEvents } from '../../../../hooks/admin'
 import { useOrbit } from '../../../../orbit-context'
 import { errorMessage } from '../../../../session-context'
 import { Button, Text } from '../../../../ui'
+import { sessionHeaders } from '../../../../data/accounts'
 
 /**
  * The web's Admin → Audit log, newest first. Export CSV downloads the file with the session token and opens it in the
@@ -21,7 +22,7 @@ export default function AdminAuditScreen() {
   const exportCsv = () => {
     setExporting(true)
     setExportError(null)
-    openFile(`${session.server}${AUDIT_EXPORT_PATH}`, 'orbit-audit.csv', session.token)
+    openFile(`${session.server}${AUDIT_EXPORT_PATH}`, 'orbit-audit.csv', sessionHeaders(session))
       .catch((error: unknown) => setExportError(errorMessage(error)))
       .finally(() => setExporting(false))
   }

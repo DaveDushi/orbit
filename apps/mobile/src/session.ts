@@ -1,11 +1,13 @@
-import { type Accounts, NO_ACCOUNTS, parseAccounts, serializeAccounts, storedSlots, tokenChanges } from './data/accounts'
+import { accessChanges, type Accounts, NO_ACCOUNTS, parseAccounts, serializeAccounts, storedSlots, tokenChanges } from './data/accounts'
 import { storage } from './storage'
 
 export type { StoredSession } from './data/accounts'
 
-/** The accounts without their tokens; each token is under `orbit.token.<slot>`. */
+/** The accounts without their secrets; each token is under `orbit.token.<slot>`, a Cloudflare Access service token
+ * (JSON) under `orbit.access.<slot>`. */
 const KEY = 'orbit.accounts'
 const tokenKey = (slot: string) => `orbit.token.${slot}`
+const accessKey = (slot: string) => `orbit.access.${slot}`
 // what versions before accounts saved: moved once, then removed
 const LEGACY_SESSION_KEY = 'orbit.session'
 const LEGACY_WORKSPACE_KEY = 'orbit.workspace'
@@ -13,8 +15,10 @@ const LEGACY_WORKSPACE_KEY = 'orbit.workspace'
 export async function loadAccounts(): Promise<Accounts> {
   const raw = await storage.get(KEY)
   if (raw) {
-    const tokens = Object.fromEntries(await Promise.all(storedSlots(raw).map(async (slot) => [slot, await storage.get(tokenKey(slot)).catch(() => null)] as const)))
-    return parseAccounts(raw, tokens, null, null)
+    const slots = storedSlots(raw)
+    const read = (key: (slot: string) => string) => Promise.all(slots.map(async (slot) => [slot, await storage.get(key(slot)).catch(() => null)] as const)).then(Object.fromEntries)
+    const [tokens, access] = await Promise.all([read(tokenKey), read(accessKey)])
+    return parseAccounts(raw, tokens, null, null, undefined, access)
   }
   const [legacySession, legacyWorkspace] = await Promise.all([storage.get(LEGACY_SESSION_KEY), storage.get(LEGACY_WORKSPACE_KEY)])
   const accounts = parseAccounts(null, {}, legacySession, legacyWorkspace)
@@ -25,11 +29,12 @@ export async function loadAccounts(): Promise<Accounts> {
   return accounts
 }
 
-/** Stores `after` over `before`: a removed account's token goes first, a new one is stored before the list names it. */
+/** Stores `after` over `before`: a removed account's secrets go first, new ones are stored before the list names them. */
 export async function saveAccounts(before: Accounts, after: Accounts) {
-  const { set, remove } = tokenChanges(before, after)
-  await Promise.all(remove.map((slot) => storage.remove(tokenKey(slot))))
-  await Promise.all(set.map(([slot, token]) => storage.set(tokenKey(slot), token)))
+  const tokens = tokenChanges(before, after)
+  const access = accessChanges(before, after)
+  await Promise.all([...tokens.remove.map((slot) => storage.remove(tokenKey(slot))), ...access.remove.map((slot) => storage.remove(accessKey(slot)))])
+  await Promise.all([...tokens.set.map(([slot, token]) => storage.set(tokenKey(slot), token)), ...access.set.map(([slot, value]) => storage.set(accessKey(slot), value))])
   await storage.set(KEY, serializeAccounts(after))
 }
 

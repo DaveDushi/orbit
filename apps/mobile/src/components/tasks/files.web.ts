@@ -23,12 +23,12 @@ export async function pickFiles(source: FileSource): Promise<PickedFile[]> {
 }
 
 /** Fetches the file with the session token and opens it in a new tab; a presigned URL (a Drive file) opens as it is. */
-export async function openFile(url: string, _name: string, token?: string): Promise<void> {
-  if (!token) {
+export async function openFile(url: string, _name: string, headers: Record<string, string> = {}): Promise<void> {
+  if (Object.keys(headers).length === 0) {
     window.open(url, '_blank')
     return
   }
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  const response = await fetch(url, { headers })
   if (!response.ok) throw new Error(`Download failed (${response.status})`)
   window.open(URL.createObjectURL(await response.blob()), '_blank')
 }

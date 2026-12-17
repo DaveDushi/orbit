@@ -79,6 +79,7 @@ import type {
   ThreadStateRecord,
 } from '@orbit/api/generated/types.gen'
 
+import { sameOrigin, sessionHeaders, type StoredSession } from './accounts'
 import type { CategoryRecord, ConversationRecord, ConversationStateRecord, MessageRecord, OrbitClient } from './orbit'
 
 export type { BlockedUserRecord, ChatEvent, ChatFileRecord, ChatReportReason, ChatReportRecord, CustomEmojiRecord, FollowedThreadRecord, SearchPage, ThreadPage, ThreadStateRecord }
@@ -415,9 +416,9 @@ export interface EmojibaseData {
   shortcodes: Record<string, string | string[]>
 }
 
-export async function emojibase(server: string): Promise<EmojibaseData> {
+export async function emojibase(server: string, headers: Record<string, string>): Promise<EmojibaseData> {
   const get = async <T>(path: string): Promise<T> => {
-    const response = await fetch(`${server}${EMOJIBASE_PATH}/${path}`)
+    const response = await fetch(`${server}${EMOJIBASE_PATH}/${path}`, { headers })
     if (!response.ok) throw new Error(`Could not load ${path} (${response.status}).`)
     return (await response.json()) as T
   }
@@ -432,17 +433,12 @@ export async function emojibase(server: string): Promise<EmojibaseData> {
 /** The address of a server path (a file's or custom emoji's `url`), for an image that sends the bearer token. */
 export const serverUrl = (server: string, path: string) => (/^https?:\/\//i.test(path) ? path : `${server.replace(/\/+$/, '')}${path}`)
 
-/** The headers of a request to `url`: the session's token goes to the Orbit server only, never to another host. */
-export function serverHeaders(server: string, url: string, token: string): Record<string, string> {
-  const origin = (address: string) => {
-    try {
-      return new URL(address).origin
-    } catch {
-      return null
-    }
-  }
-  const own = origin(server)
-  return own !== null && origin(url) === own ? { Authorization: `Bearer ${token}` } : {}
+/**
+ * The headers of a request to `url`: the session's token (and a Cloudflare Access service token) go to the Orbit
+ * server only, never to another host.
+ */
+export function serverHeaders(session: Pick<StoredSession, 'server' | 'token' | 'access'>, url: string): Record<string, string> {
+  return sameOrigin(url, session.server) ? sessionHeaders(session) : {}
 }
 
 // ---- incoming webhooks (the web's Edit channel → Integrations): channel creator, workspace owners and admins

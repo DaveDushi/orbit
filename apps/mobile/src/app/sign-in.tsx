@@ -3,7 +3,9 @@ import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useState } from 'react'
 import { Linking, ScrollView, View } from 'react-native'
 
-import { accountKey, serverHost } from '../data/accounts'
+import { ApiProblem } from '@orbit/api/problem'
+
+import { accountKey, type ProxyAccess, serverHost } from '../data/accounts'
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../data/legal'
 import { createClient, DEFAULT_SERVER, normalizeServer, signIn as signInWithPassword, signInSecondFactor } from '../data/orbit'
 import { loadLastServer } from '../session'
@@ -20,6 +22,13 @@ export default function SignInScreen() {
   const { colors } = useTheme()
   const [step, setStep] = useState<Step>({ name: 'credentials' })
   const [server, setServer] = useState(DEFAULT_SERVER)
+  // a Cloudflare Access service token for a server behind Cloudflare Access; kept in the keychain with the account
+  const [showAccess, setShowAccess] = useState(false)
+  const [accessId, setAccessId] = useState('')
+  const [accessSecret, setAccessSecret] = useState('')
+  const access: ProxyAccess | undefined = showAccess && accessId.trim() && accessSecret.trim() ? { clientId: accessId.trim(), clientSecret: accessSecret.trim() } : undefined
+  /** A client without a session, for the sign-in requests. */
+  const anonymous = (target: string) => createClient(target, () => null, { access })
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -39,6 +48,8 @@ export default function SignInScreen() {
     try {
       await action()
     } catch (cause) {
+      // Cloudflare Access sent the request to its sign-in page: the fields for its service token open
+      if (cause instanceof ApiProblem && cause.code === 'proxy_redirect') setShowAccess(true)
       setError(errorMessage(cause))
     } finally {
       setBusy(false)
@@ -48,15 +59,15 @@ export default function SignInScreen() {
   const submitCredentials = () =>
     run(async () => {
       const normalized = normalizeServer(server)
-      const result = await signInWithPassword(createClient(normalized, () => null), email.trim(), password)
+      const result = await signInWithPassword(anonymous(normalized), email.trim(), password)
       if (result.kind === 'two_factor') setStep({ name: 'two_factor', server: normalized, twoFactorToken: result.twoFactorToken })
-      else await signIn({ server: normalized, token: result.token }, result.user)
+      else await signIn({ server: normalized, token: result.token, ...(access ? { access } : {}) }, result.user)
     })
 
   const submitCode = (current: Extract<Step, { name: 'two_factor' }>) =>
     run(async () => {
-      const result = await signInSecondFactor(createClient(current.server, () => null), current.twoFactorToken, code.trim())
-      if (result.kind === 'signed_in') await signIn({ server: current.server, token: result.token }, result.user)
+      const result = await signInSecondFactor(anonymous(current.server), current.twoFactorToken, code.trim())
+      if (result.kind === 'signed_in') await signIn({ server: current.server, token: result.token, ...(access ? { access } : {}) }, result.user)
     })
 
   const credentials = step.name === 'credentials'
@@ -84,6 +95,24 @@ export default function SignInScreen() {
             {step.name === 'credentials' ? (
               <>
                 <Input label="Server" required placeholder="orbit.example.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" textContentType="URL" value={server} onChangeText={setServer} />
+                {showAccess ? (
+                  <>
+                    <Input
+                      label="Access client ID"
+                      help="Create a service token in Cloudflare Zero Trust (Access → Service credentials) and allow it with a Service Auth policy on this server's Access application. The app sends it on every request to this server, and keeps it in the keychain."
+                      placeholder="xxxxxxxx.access"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      value={accessId}
+                      onChangeText={setAccessId}
+                    />
+                    <Input label="Access client secret" secureTextEntry autoCapitalize="none" autoCorrect={false} value={accessSecret} onChangeText={setAccessSecret} />
+                  </>
+                ) : (
+                  <Text accessibilityRole="button" onPress={() => setShowAccess(true)} className="self-start text-[13px] text-muted-foreground">
+                    Server behind Cloudflare Access?
+                  </Text>
+                )}
                 <Input label="Email" required placeholder="you@example.com" autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" value={email} onChangeText={setEmail} />
                 <Input
                   label="Password"

@@ -51,7 +51,7 @@ function usePicture(id: string, url: string | null | undefined): { uri: string; 
   if (!path) return null
   // the endpoint needs the session: native Image sends no cookie, so the bearer token goes in a header (never the URL)
   const uri = absoluteUrl(orbit.session.server, path)
-  return { uri, headers: serverHeaders(orbit.session.server, uri, orbit.session.token) }
+  return { uri, headers: serverHeaders(orbit.session, uri) }
 }
 
 /** The web `UserAvatar`: the person's picture over the fallback, initials on a tint of their color over the muted surface. */

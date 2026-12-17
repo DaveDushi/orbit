@@ -29,7 +29,7 @@ export function ProjectMark({
         accessibilityIgnoresInvertColors
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        source={{ uri, headers: serverHeaders(session.server, uri, session.token) }}
+        source={{ uri, headers: serverHeaders(session, uri) }}
         onError={() => setFailed(url)}
         style={{ width: iconSize, height: iconSize, borderRadius: 4 }}
       />

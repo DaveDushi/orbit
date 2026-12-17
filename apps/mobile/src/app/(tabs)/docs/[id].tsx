@@ -31,6 +31,7 @@ import { usePublishPageItem } from '../../../components/AskDonna'
 import { errorMessage } from '../../../session-context'
 import { alpha, useTheme } from '../../../theme'
 import { Button, CountBadge, ErrorView, Icon, IconButton, KeyboardView, LoadingView, PaneHeader, SafeAreaView, Text } from '../../../ui'
+import { sessionHeaders } from '../../../data/accounts'
 
 /**
  * A page: its cover, icon and title (native), and its body in the page editor (BlockNote in a web view), which
@@ -183,7 +184,7 @@ export default function DocScreen() {
   const exportMenu = (): SheetAction[] => {
     const name = page.data ? pageTitle(page.data) : 'page'
     const run = (withChildren: boolean) =>
-      void openFile(exportUrl(session.server, workspaceId, id, withChildren), `${name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'page'}.zip`, session.token).catch(failed('Could not export the page.'))
+      void openFile(exportUrl(session.server, workspaceId, id, withChildren), `${name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'page'}.zip`, sessionHeaders(session)).catch(failed('Could not export the page.'))
     return [
       { label: 'Markdown', icon: 'documentDownload', onPress: () => run(false) },
       ...(hasChildren ? [{ label: 'Markdown with sub-pages', icon: 'documentDownload' as const, onPress: () => run(true) }] : []),

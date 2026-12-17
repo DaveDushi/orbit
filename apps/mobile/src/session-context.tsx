@@ -20,7 +20,7 @@ export type SessionState =
   | { status: 'signed_in'; session: StoredSession; user: User; client: OrbitClient; queries: QueryClient }
 
 /** A new sign-in: the slot is made when the account is saved. */
-export type NewSession = Pick<StoredSession, 'server' | 'token'>
+export type NewSession = Pick<StoredSession, 'server' | 'token' | 'access'>
 
 interface SessionContextValue {
   state: SessionState
@@ -92,15 +92,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // before the account's screens render: nothing of the account before shows in them
     resetAccountState()
     const queries = newQueryClient()
-    const client = createClient(
-      session.server,
-      () => session.token,
-      () => {
+    const client = createClient(session.server, () => session.token, {
+      access: session.access,
+      onUnauthorized: () => {
         if (current.current === session) void expire()
       },
       // a write the workspace's subscription refused: fetch the billing state again, so the banner shows at once
-      () => void queries.invalidateQueries({ queryKey: ['billing'] }),
-    )
+      onPaymentRequired: () => void queries.invalidateQueries({ queryKey: ['billing'] }),
+    })
     return { client, queries }
   }
 

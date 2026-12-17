@@ -84,8 +84,19 @@ test('server paths become absolute; absolute addresses stay', () => {
   expect(chat.serverUrl('https://orbit.test/', '/api/v1/x')).toBe('https://orbit.test/api/v1/x')
   expect(chat.serverUrl('https://orbit.test', 'https://cdn.test/a.png')).toBe('https://cdn.test/a.png')
   // The session's token goes to the Orbit server only.
-  expect(chat.serverHeaders('https://orbit.test/', 'https://orbit.test/api/v1/x', 't')).toEqual({ Authorization: 'Bearer t' })
-  expect(chat.serverHeaders('https://orbit.test', 'https://cdn.test/a.png', 't')).toEqual({})
-  expect(chat.serverHeaders('https://orbit.test', 'https://orbit.test.evil.example/a.png', 't')).toEqual({})
-  expect(chat.serverHeaders('https://orbit.test', 'not a url', 't')).toEqual({})
+  expect(chat.serverHeaders({ server: 'https://orbit.test/', token: 't' }, 'https://orbit.test/api/v1/x')).toEqual({ Authorization: 'Bearer t' })
+  expect(chat.serverHeaders({ server: 'https://orbit.test', token: 't' }, 'https://cdn.test/a.png')).toEqual({})
+  expect(chat.serverHeaders({ server: 'https://orbit.test', token: 't' }, 'https://orbit.test.evil.example/a.png')).toEqual({})
+  expect(chat.serverHeaders({ server: 'https://orbit.test', token: 't' }, 'not a url')).toEqual({})
+  // and so does a Cloudflare Access service token: not to a bucket, a CDN or Cloudflare Realtime
+  const behindAccess = { server: 'https://orbit.test', token: 't', access: { clientId: 'id.access', clientSecret: 'secret' } }
+  expect(chat.serverHeaders(behindAccess, 'https://orbit.test/api/v1/workspaces/w/chat/files/f')).toEqual({
+    Authorization: 'Bearer t',
+    'CF-Access-Client-Id': 'id.access',
+    'CF-Access-Client-Secret': 'secret',
+    'X-Orbit-No-Redirect': '1',
+  })
+  for (const other of ['https://bucket.r2.cloudflarestorage.com/f?X-Amz-Signature=x', 'https://rtc.live.cloudflare.com/v1/apps/a/sessions/new', 'http://orbit.test/a.png']) {
+    expect(chat.serverHeaders(behindAccess, other)).toEqual({})
+  }
 })

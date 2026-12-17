@@ -10,6 +10,7 @@ import { useOrbit } from '../../orbit-context'
 import { useTheme } from '../../theme'
 import { Button, Text } from '../../ui'
 import { Dialog } from '../settings/Dialog'
+import { sessionHeaders } from '../../data/accounts'
 
 /** How long "Allow once" stays off after the question opens: a tap the app timed cannot land on it (web: the same). */
 const ALLOW_DELAY_MS = 600
@@ -146,7 +147,7 @@ function McpAppFrame({ view, title, link }: { view: McpAppView; title: string; l
           key={generation}
           ref={webView}
           // The token goes in the request's header only: the page's scripts never see it.
-          source={{ uri: frameUrl, headers: { Authorization: `Bearer ${session.token}` } }}
+          source={{ uri: frameUrl, headers: sessionHeaders(session) }}
           // Every URL goes to `mayLoad`: the library's default opens other schemes with the system (`Linking`).
           originWhitelist={['*']}
           onShouldStartLoadWithRequest={(request) => {
