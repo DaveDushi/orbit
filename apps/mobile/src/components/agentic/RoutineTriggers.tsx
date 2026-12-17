@@ -4,6 +4,8 @@ import { useState } from "react";
 import { View } from "react-native";
 import { readAgentIntegrations } from "@orbit/api/agentIntegrations";
 import {
+  fromAddressesFromText,
+  fromAddressesProblem,
   topicsFromText,
   triggerEventLabel,
   triggerFormProblem,
@@ -43,6 +45,9 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
   const triggers = useRoutineTriggers(routine.id);
   const actions = useTriggerActions(routine.id);
   const [adding, setAdding] = useState(false);
+  const [editingSenders, setEditingSenders] = useState<RoutineTrigger | null>(
+    null,
+  );
   const [shown, setShown] = useState<TriggerSecrets | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +109,14 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
           <Text className="text-[12px] text-muted-foreground">
             {triggerVerifyLabel(trigger)}
           </Text>
-          {trigger.verify === "orbit-mail" ? null : (
+          {trigger.verify === "orbit-mail" ? (
+            <Text className="text-[12px] text-muted-foreground">
+              Only mail from:{" "}
+              {trigger.from_addresses.length
+                ? trigger.from_addresses.join(", ")
+                : "every sender"}
+            </Text>
+          ) : (
             <Text className="text-[12px] text-muted-foreground">
               Topics:{" "}
               {trigger.topics.length
@@ -152,6 +164,14 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
                     { onError: fail },
                   )
                 }
+              />
+            ) : null}
+            {trigger.can_edit && trigger.verify === "orbit-mail" ? (
+              <Button
+                label="Edit senders"
+                variant="ghost"
+                size="sm"
+                onPress={() => setEditingSenders(trigger)}
               />
             ) : null}
             {trigger.can_edit && trigger.verify !== "orbit-mail" ? (
@@ -204,6 +224,20 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
           }}
         />
       ) : null}
+      {editingSenders ? (
+        <SendersSheet
+          trigger={editingSenders}
+          pending={actions.update.isPending}
+          error={actions.update.isError ? actions.update.error : null}
+          onClose={() => setEditingSenders(null)}
+          onSave={(from_addresses) =>
+            actions.update.mutate(
+              { id: editingSenders.id, change: { from_addresses } },
+              { onSuccess: () => setEditingSenders(null) },
+            )
+          }
+        />
+      ) : null}
       {shown ? (
         <ShownOnceSheet secrets={shown} onClose={() => setShown(null)} />
       ) : null}
@@ -244,13 +278,19 @@ function AddTriggerSheet({
   const [secret, setSecret] = useState("");
   const [header, setHeader] = useState(headers[0]);
   const [topics, setTopics] = useState("");
+  const [senders, setSenders] = useState("");
   const mail = verify === "orbit-mail";
   const usesSecret =
     !mail &&
     verify !== "token-only" &&
     !(verify === "shopify" && integrationId);
   const input: NewTrigger = mail
-    ? { name, verify, ...(mailboxId ? { mailbox_id: mailboxId } : {}) }
+    ? {
+        name,
+        verify,
+        ...(mailboxId ? { mailbox_id: mailboxId } : {}),
+        from_addresses: fromAddressesFromText(senders),
+      }
     : {
         name,
         verify,
@@ -315,6 +355,7 @@ function AddTriggerSheet({
           <Note>You read no Orbit Mail mailbox.</Note>
         )
       ) : null}
+      {mail ? <SendersInput value={senders} onChange={setSenders} /> : null}
       {verify === "hmac-sha256" ? (
         <SelectField
           label="Signature header"
@@ -355,6 +396,67 @@ function AddTriggerSheet({
             actions.create.error,
             "The trigger could not be added.",
           )}
+        </Note>
+      ) : null}
+    </FormSheet>
+  );
+}
+
+/** A mail trigger's "Only mail from" list, one address per line. */
+function SendersInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Input
+      label="Only mail from (optional)"
+      help="Only mail from these exact sender addresses starts the routine, one per line, for example ship-confirm@amazon.com. No names or wildcards; case does not matter; at most 20. Orbit compares the address in the From header, not the name, and runs only when DMARC, DKIM or SPF proves the sender's domain, so a forged From does not start it. Empty: every sender."
+      multiline
+      autoCapitalize="none"
+      autoCorrect={false}
+      keyboardType="email-address"
+      placeholder="ship-confirm@amazon.com"
+      value={value}
+      onChangeText={onChange}
+    />
+  );
+}
+
+/** Changes a mail trigger's "Only mail from" list. */
+function SendersSheet({
+  trigger,
+  pending,
+  error,
+  onClose,
+  onSave,
+}: {
+  trigger: RoutineTrigger;
+  pending: boolean;
+  error: unknown;
+  onClose: () => void;
+  onSave: (addresses: string[]) => void;
+}) {
+  const [senders, setSenders] = useState(trigger.from_addresses.join("\n"));
+  const addresses = fromAddressesFromText(senders);
+  const problem = fromAddressesProblem(addresses);
+  return (
+    <FormSheet
+      visible
+      title={`Senders of “${trigger.name}”`}
+      submitLabel="Save"
+      canSubmit={problem === null && !pending}
+      busy={pending}
+      onSubmit={() => onSave(addresses)}
+      onClose={onClose}
+    >
+      <SendersInput value={senders} onChange={setSenders} />
+      {problem && senders.trim() ? <Note error>{problem}</Note> : null}
+      {error ? (
+        <Note error>
+          {problemDetail(error, "The senders could not be saved.")}
         </Note>
       ) : null}
     </FormSheet>

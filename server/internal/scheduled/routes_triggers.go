@@ -8,6 +8,7 @@ package scheduled
 import (
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/httpx"
@@ -186,14 +187,16 @@ func (h *Routes) triggerCall(c *httpx.Ctx, workspaceID, userID id.ID, tool strin
 			Integration     *string  `json:"integration"`
 			Mailbox         *string  `json:"mailbox"`
 			Topics          []string `json:"topics"`
+			FromAddresses   []string `json:"from_addresses"`
 		}
 		if !args(raw, &input, "routine_id", "name", "verify") {
-			return true, refused(c, "Give routine_id, name, verify, and signature_header, integration, mailbox or topics.")
+			return true, refused(c, "Give routine_id, name, verify, and signature_header, integration, mailbox, "+
+				"from_addresses or topics.")
 		}
 		// The agent never handles a pasted secret: a Shopify trigger uses the integration's, a hmac-sha256 one gets a
 		// new one from Orbit.
 		trigger := NewTrigger{Name: input.Name, Verify: input.Verify, SignatureHeader: input.SignatureHeader,
-			Topics: input.Topics}
+			Topics: input.Topics, FromAddresses: input.FromAddresses}
 		if input.Integration != nil {
 			column := "slug"
 			if _, err := id.Parse(*input.Integration); err == nil {
@@ -237,14 +240,16 @@ func (h *Routes) triggerCall(c *httpx.Ctx, workspaceID, userID id.ID, tool strin
 			Name      *string   `json:"name"`
 			Enabled   *bool     `json:"enabled"`
 			Topics    *[]string `json:"topics"`
+			From      *[]string `json:"from_addresses"`
 			Rotate    bool      `json:"rotate"`
 			NewSecret bool      `json:"new_secret"`
 			Delete    bool      `json:"delete"`
 		}
 		if !args(raw, &input, "trigger_id") {
-			return true, refused(c, "Give trigger_id, and name, enabled, topics, rotate (with new_secret) or delete.")
+			return true, refused(c, "Give trigger_id, and name, enabled, topics, from_addresses, rotate (with new_secret) "+
+				"or delete.")
 		}
-		edits := input.Name != nil || input.Enabled != nil || input.Topics != nil
+		edits := input.Name != nil || input.Enabled != nil || input.Topics != nil || input.From != nil
 		if (input.Delete && (edits || input.Rotate)) || (input.Rotate && edits) {
 			return true, refused(c, "Change, rotate or delete the trigger: one at a time.")
 		}
@@ -263,6 +268,16 @@ func (h *Routes) triggerCall(c *httpx.Ctx, workspaceID, userID id.ID, tool strin
 		case input.Rotate:
 			action = "Give the trigger “" + current.Name + "” of the routine “" + routine.Name + "” a new URL: the old " +
 				"one stops at once, so the sending app needs the new one."
+		case input.From != nil:
+			from, err := cleanFromAddresses(*input.From)
+			if err != nil {
+				return true, refusal(c, err)
+			}
+			if len(from) > 0 {
+				action += " Only mail from " + strings.Join(from, ", ") + " starts it."
+			} else {
+				action += " Mail from every sender starts it."
+			}
 		case input.Enabled != nil && !*input.Enabled && input.Name == nil && input.Topics == nil:
 			action = "Turn off the trigger “" + current.Name + "” of the routine “" + routine.Name + "”."
 		case input.Enabled != nil && *input.Enabled && input.Name == nil && input.Topics == nil:
@@ -286,7 +301,7 @@ func (h *Routes) triggerCall(c *httpx.Ctx, workspaceID, userID id.ID, tool strin
 			return true, created(c, "routine trigger rotated", rotated)
 		}
 		changed, err := h.store.UpdateTrigger(ctx, workspaceID, userID, input.TriggerID,
-			TriggerChange{Name: input.Name, Enabled: input.Enabled, Topics: input.Topics}, at)
+			TriggerChange{Name: input.Name, Enabled: input.Enabled, Topics: input.Topics, FromAddresses: input.From}, at)
 		if err != nil {
 			return true, refusal(c, err)
 		}

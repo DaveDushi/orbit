@@ -45,3 +45,11 @@ test("the agent's view of a trigger has no URL or secret", () => {
 	assert.equal(view.topics, "every topic");
 	assert.doesNotMatch(JSON.stringify(view), /hooks|secret"/);
 });
+
+test("the agent's view of a mail trigger shows its sender list, not topics", () => {
+	const mail = { id: "t2", routine_id: "r1", name: "Ship", verify: "orbit-mail", mailbox_name: "Shipments", topics: [], enabled: true, last_event_at: null, events: [] };
+	assert.deepEqual(triggerView({ ...mail, from_addresses: ["ship-confirm@amazon.com"] }).only_mail_from, ["ship-confirm@amazon.com"]);
+	const every = triggerView({ ...mail, from_addresses: [] });
+	assert.equal(every.only_mail_from, "every sender");
+	assert.equal(every.topics, undefined);
+});

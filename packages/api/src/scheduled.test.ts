@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { heartbeatTimes, heartbeatWhy, toggleDay, topicsFromText, triggerEventLabel, triggerFormProblem, triggerVerifyLabel } from './scheduled'
+import { fromAddressesFromText, heartbeatTimes, heartbeatWhy, toggleDay, topicsFromText, triggerEventLabel, triggerFormProblem, triggerVerifyLabel } from './scheduled'
 
 describe('heartbeatTimes', () => {
   test('lists each beat from the first hour to the last, by the step', () => {
@@ -35,6 +35,15 @@ describe('routine triggers', () => {
       'RETURNS_REQUEST',
     ])
     expect(topicsFromText('  ')).toEqual([])
+  })
+
+  test('fromAddressesFromText and fromAddressesProblem take exact addresses only', () => {
+    expect(fromAddressesFromText(' Orders@Example.com,\nboss@x.com  orders@example.com ')).toEqual(['orders@example.com', 'boss@x.com'])
+    expect(triggerFormProblem({ name: 'M', verify: 'orbit-mail', mailbox_id: 'b', from_addresses: ['a@b.com'] })).toBeNull()
+    expect(triggerFormProblem({ name: 'M', verify: 'orbit-mail', mailbox_id: 'b', from_addresses: ['*@b.com'] })).toContain('not a mail address')
+    expect(triggerFormProblem({ name: 'M', verify: 'orbit-mail', mailbox_id: 'b', from_addresses: ['"Boss" <a@b.com>'] })).toContain('not a mail address')
+    const many = Array.from({ length: 21 }, (_, n) => `a${n}@b.com`)
+    expect(triggerFormProblem({ name: 'M', verify: 'orbit-mail', mailbox_id: 'b', from_addresses: many })).toContain('at most 20')
   })
 
   test('triggerFormProblem asks for what is missing', () => {

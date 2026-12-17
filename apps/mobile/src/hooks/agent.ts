@@ -32,7 +32,7 @@ import {
   readThreadAgentFollowers,
   stopThreadAgentFollows,
 } from '@orbit/api/agent'
-import { cancelFollowup, createTrigger, deleteTrigger, listTriggers, rotateTrigger, updateTrigger, type NewTrigger, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, readWorkDays, saveTeamPA, saveWorkDays, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
+import { cancelFollowup, createTrigger, deleteTrigger, listTriggers, rotateTrigger, updateTrigger, type NewTrigger, type TriggerChange, deleteRoutine, deleteScript, listFollowups, listHeartbeats, listRoutineRuns, listRoutines, listScripts, readTeamPA, readWorkDays, saveTeamPA, saveWorkDays, setHeartbeat, setHeartbeatDefault, testRoutine, updateRoutine, updateScript, type HeartbeatChange, type RoutineChange, type TeamPAChange, type ScriptChange } from '@orbit/api/scheduled'
 
 import { agentSave, setAgentAvatar, type AgentForm } from '../data/agentic'
 import { keys } from '../data/keys'
@@ -443,7 +443,7 @@ export function useTriggerActions(routineId: string) {
   }
   return {
     create: useMutation({ mutationFn: (input: NewTrigger) => createTrigger(client, workspaceId, routineId, input), onSettled }),
-    update: useMutation({ mutationFn: ({ id, change }: { id: string; change: { name?: string; enabled?: boolean; topics?: string[] } }) => updateTrigger(client, workspaceId, routineId, id, change), onSettled }),
+    update: useMutation({ mutationFn: ({ id, change }: { id: string; change: TriggerChange }) => updateTrigger(client, workspaceId, routineId, id, change), onSettled }),
     rotate: useMutation({ mutationFn: ({ id, newSecret }: { id: string; newSecret: boolean }) => rotateTrigger(client, workspaceId, routineId, id, newSecret), onSettled }),
     remove: useMutation({ mutationFn: (id: string) => deleteTrigger(client, workspaceId, routineId, id), onSettled }),
   }

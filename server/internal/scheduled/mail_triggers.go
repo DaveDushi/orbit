@@ -7,6 +7,11 @@ package scheduled
 // the last mailLookbackMs), becomes one event, deduplicated by the message id (the events' delivery_id). Mail in spam
 // or trash and mail that came while the trigger was off are kept as ignored events. The event's topic is empty: the
 // trigger's event list is seen by people who may not read the mailbox, so it never shows a subject or sender.
+//
+// "Only mail from" (from_addresses): when the list is not empty, only a mail whose From header address (the parsed
+// addr-spec, not the display name) is in the list starts a run, and only when its From domain is authenticated
+// (mail.FromAuthenticated: DMARC pass, or DKIM or SPF pass for that very domain; a mail of this instance counts).
+// Other mail is kept as an ignored event: no run, no message.
 
 import (
 	"context"
@@ -14,9 +19,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/coollabsio/orbit/server/internal/mail"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
@@ -66,12 +73,13 @@ type mailTrigger struct {
 	id, workspace, routine, mailbox, creator string
 	enabled                                  bool
 	createdAt                                int64
+	from                                     []string
 }
 
 // QueueMailEvents makes the events of new mail for every mail trigger; the number of events that will start a run.
 func QueueMailEvents(ctx context.Context, database *db.Database, now int64) (int, error) {
 	rows, err := database.Pool().QueryContext(ctx, "SELECT t.id, t.workspace_id, t.routine_id, t.mailbox_id, "+
-		"r.creator_id, t.enabled, t.created_at FROM agent_routine_triggers t JOIN agent_routines r ON r.id = t.routine_id "+
+		"r.creator_id, t.enabled, t.created_at, t.from_addresses FROM agent_routine_triggers t JOIN agent_routines r ON r.id = t.routine_id "+
 		"WHERE t.verify = 'orbit-mail' ORDER BY t.id")
 	if err != nil {
 		return 0, err
@@ -80,11 +88,16 @@ func QueueMailEvents(ctx context.Context, database *db.Database, now int64) (int
 	for rows.Next() {
 		var t mailTrigger
 		var enabled db.Flag
-		if err := rows.Scan(&t.id, &t.workspace, &t.routine, &t.mailbox, &t.creator, &enabled, &t.createdAt); err != nil {
+		var from string
+		if err := rows.Scan(&t.id, &t.workspace, &t.routine, &t.mailbox, &t.creator, &enabled, &t.createdAt,
+			&from); err != nil {
 			rows.Close()
 			return 0, err
 		}
 		t.enabled = bool(enabled)
+		if json.Unmarshal([]byte(from), &t.from) != nil {
+			t.from = nil
+		}
 		triggers = append(triggers, t)
 	}
 	rows.Close()
@@ -105,13 +118,15 @@ func QueueMailEvents(ctx context.Context, database *db.Database, now int64) (int
 // newMail is an incoming message of a mail trigger's mailbox that has no event yet.
 type newMail struct {
 	message, thread, folder string
+	fromAddr, auth          sql.NullString
 }
 
 func queueMailTrigger(ctx context.Context, database *db.Database, t mailTrigger, now int64) (int, error) {
 	pool := database.Pool()
 	since := max(t.createdAt, now-mailLookbackMs)
-	rows, err := pool.QueryContext(ctx, "SELECT tm.message_id, tm.thread_id, th.folder FROM mail_thread_messages tm "+
-		"JOIN mail_threads th ON th.id = tm.thread_id WHERE tm.mailbox_id = $1 AND tm.outgoing = 0 AND tm.created_at >= $2 "+
+	rows, err := pool.QueryContext(ctx, "SELECT tm.message_id, tm.thread_id, th.folder, m.from_addr, r.auth "+
+		"FROM mail_thread_messages tm JOIN mail_threads th ON th.id = tm.thread_id "+
+		"LEFT JOIN mail_messages m ON m.id = tm.message_id LEFT JOIN mail_receipts r ON r.id = m.receipt_id WHERE tm.mailbox_id = $1 AND tm.outgoing = 0 AND tm.created_at >= $2 "+
 		"AND NOT EXISTS (SELECT 1 FROM agent_routine_trigger_events e WHERE e.trigger_id = $3 "+
 		"AND e.delivery_id = tm.message_id) ORDER BY tm.created_at, tm.message_id LIMIT $4",
 		t.mailbox, since, t.id, mailEventsPerRound)
@@ -121,7 +136,7 @@ func queueMailTrigger(ctx context.Context, database *db.Database, t mailTrigger,
 	var mails []newMail
 	for rows.Next() {
 		var m newMail
-		if err := rows.Scan(&m.message, &m.thread, &m.folder); err != nil {
+		if err := rows.Scan(&m.message, &m.thread, &m.folder, &m.fromAddr, &m.auth); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -157,6 +172,11 @@ func queueMailTrigger(ctx context.Context, database *db.Database, t mailTrigger,
 			e.status, e.detail = "ignored", "The trigger is off."
 		case m.folder == "spam" || m.folder == "trash":
 			e.status, e.detail = "ignored", "The mail is in "+m.folder+"."
+		case len(t.from) > 0 && !listedSender(t.from, m.fromAddr.String):
+			e.status, e.detail = "ignored", "The sender is not in the trigger's “Only mail from” list."
+		case len(t.from) > 0 && !fromAuthenticated(m.fromAddr.String, m.auth.String):
+			e.status, e.detail = "ignored", "The sender is in the “Only mail from” list, but DMARC, DKIM or SPF did "+
+				"not prove its domain: the From header may be forged."
 		case !reads:
 			e.status, e.detail = "skipped", "Not run: the routine's creator does not read this mailbox any more."
 		default:
@@ -271,6 +291,32 @@ func mailPayload(ctx context.Context, q db.Querier, mailboxID string, m newMail)
 	}
 	data, err := json.Marshal(payload)
 	return string(data), err
+}
+
+// listedSender reports whether a mail's From address is in an "Only mail from" list (normalized addresses).
+func listedSender(list []string, fromAddr string) bool {
+	address, err := mail.NormalizeAddress(strings.TrimSpace(fromAddr))
+	return err == nil && slices.Contains(list, address.String())
+}
+
+// fromAuthenticated reports whether the receipt's checks prove the From address's domain; a mail of this instance
+// ({"local":true}) counts as proven. An auth that does not parse proves nothing.
+func fromAuthenticated(fromAddr, authJSON string) bool {
+	address, err := mail.NormalizeAddress(strings.TrimSpace(fromAddr))
+	if err != nil {
+		return false
+	}
+	var local struct {
+		Local bool `json:"local"`
+	}
+	if json.Unmarshal([]byte(authJSON), &local) == nil && local.Local {
+		return true
+	}
+	var auth mail.AuthOutcome
+	if err := json.Unmarshal([]byte(authJSON), &auth); err != nil {
+		return false
+	}
+	return mail.FromAuthenticated(auth, address.Domain)
 }
 
 func validJSON(text string) string {

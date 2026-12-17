@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import {
+  fromAddressesFromText,
+  fromAddressesProblem,
   topicsFromText,
   triggerEventLabel,
   triggerFormProblem,
@@ -59,6 +61,9 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
   const [adding, setAdding] = useState(false);
   const [shown, setShown] = useState<TriggerSecrets | null>(null);
   const [deleting, setDeleting] = useState<RoutineTrigger | null>(null);
+  const [editingSenders, setEditingSenders] = useState<RoutineTrigger | null>(
+    null,
+  );
   const fail = (error: unknown) =>
     toast.error(problemDetail(error, "The trigger could not be changed."));
   const items = triggers.data?.triggers ?? [];
@@ -114,7 +119,21 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
                   {triggerVerifyLabel(trigger)}
                 </span>
               </div>
-              {trigger.verify === "orbit-mail" ? null : (
+              {trigger.verify === "orbit-mail" ? (
+                <p className="text-muted-foreground">
+                  Only mail from:{" "}
+                  {trigger.from_addresses.length
+                    ? trigger.from_addresses.map((address) => (
+                        <code
+                          key={address}
+                          className="mr-1 font-mono text-foreground"
+                        >
+                          {address}
+                        </code>
+                      ))
+                    : "every sender"}
+                </p>
+              ) : (
                 <p className="text-muted-foreground">
                   Topics:{" "}
                   {trigger.topics.length
@@ -194,6 +213,16 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
                     Turn on
                   </Button>
                 ) : null}
+                {trigger.can_edit && trigger.verify === "orbit-mail" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditingSenders(trigger)}
+                  >
+                    Edit senders
+                  </Button>
+                ) : null}
                 {trigger.can_edit && trigger.verify !== "orbit-mail" ? (
                   <Button
                     type="button"
@@ -249,6 +278,20 @@ export function RoutineTriggers({ routine }: { routine: Routine }) {
           }}
         />
       ) : null}
+      {editingSenders ? (
+        <SendersDialog
+          trigger={editingSenders}
+          pending={actions.update.isPending}
+          error={actions.update.isError ? actions.update.error : null}
+          onClose={() => setEditingSenders(null)}
+          onSave={(from_addresses) =>
+            actions.update.mutate(
+              { id: editingSenders.id, change: { from_addresses } },
+              { onSuccess: () => setEditingSenders(null) },
+            )
+          }
+        />
+      ) : null}
       {shown ? (
         <ShownOnceDialog secrets={shown} onClose={() => setShown(null)} />
       ) : null}
@@ -302,9 +345,15 @@ function AddTriggerDialog({
   const [secret, setSecret] = useState("");
   const [header, setHeader] = useState(headers[0]);
   const [topics, setTopics] = useState("");
+  const [senders, setSenders] = useState("");
   const mail = verify === "orbit-mail";
   const input: NewTrigger = mail
-    ? { name, verify, ...(mailboxId ? { mailbox_id: mailboxId } : {}) }
+    ? {
+        name,
+        verify,
+        ...(mailboxId ? { mailbox_id: mailboxId } : {}),
+        from_addresses: fromAddressesFromText(senders),
+      }
     : {
         name,
         verify,
@@ -446,6 +495,7 @@ function AddTriggerDialog({
             )}
           </label>
         ) : null}
+        {mail ? <SendersField value={senders} onChange={setSenders} /> : null}
         {!mail &&
         verify !== "token-only" &&
         !(verify === "shopify" && integrationId) ? (
@@ -499,6 +549,85 @@ function AddTriggerDialog({
             title={problem ?? undefined}
           >
             Add trigger
+          </Button>
+        </DialogFooter>
+      </form>
+    </Modal>
+  );
+}
+
+/** A mail trigger's "Only mail from" list, one address per line. */
+function SendersField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="flex items-center gap-1 font-medium">
+        Only mail from (optional){" "}
+        <InfoTip text="Only mail from these exact sender addresses starts the routine, one per line, for example ship-confirm@amazon.com. No names or wildcards; case does not matter; at most 20. Orbit compares the address in the From header, not the name, and runs only when DMARC, DKIM or SPF proves the sender's domain, so a forged From does not start it. Empty: every sender." />
+      </span>
+      <Textarea
+        rows={3}
+        aria-label="Only mail from"
+        placeholder="ship-confirm@amazon.com"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+/** Changes a mail trigger's "Only mail from" list. */
+function SendersDialog({
+  trigger,
+  pending,
+  error,
+  onClose,
+  onSave,
+}: {
+  trigger: RoutineTrigger;
+  pending: boolean;
+  error: unknown;
+  onClose: () => void;
+  onSave: (addresses: string[]) => void;
+}) {
+  const [senders, setSenders] = useState(trigger.from_addresses.join("\n"));
+  const addresses = fromAddressesFromText(senders);
+  const problem = fromAddressesProblem(addresses);
+  return (
+    <Modal
+      title={`Senders of “${trigger.name}”`}
+      onClose={onClose}
+      className="sm:max-w-lg"
+    >
+      <form
+        className="flex flex-col gap-3 text-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!problem) onSave(addresses);
+        }}
+      >
+        <SendersField value={senders} onChange={setSenders} />
+        {problem && senders.trim() ? (
+          <p role="alert" className="text-destructive">
+            {problem}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-destructive">
+            {problemDetail(error, "The senders could not be saved.")}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />}>
+            Cancel
+          </DialogClose>
+          <Button type="submit" disabled={problem !== null || pending}>
+            Save
           </Button>
         </DialogFooter>
       </form>
