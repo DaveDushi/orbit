@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: f693e5f, Merge branch 'iphone-callkit': huddle rings as iPhone phone calls (CallKit + PushKit) (1 migration(s): 20261217145739_push_voip_devices)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T151929Z-3525400`, log `/root/ops/deploy/runs/20261217T151929Z-f693e5f/deploy.log`. `main` 395340d → f693e5f (41 files; areas: docs migrations migrations-postgres mobile ops packages server).
+Checks: go build; go vet + go test (SQLite) on 5 changed + 8 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:f693e5f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 53 ms (expected 1), schema now 20261217145739|202
+Switch: snapshot `01a2849a-32bc-7299-96d4-28b0793186c3` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-f693e5f.sqlite`; schema 20261217120529|201 → 20261217145739|202; sidecar code unchanged; down **56s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217145739|202, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 96s; 3 image+smoke+sidecar dir 254s; 2+3 wall time (parallel) 254s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 59s; 7 smoke 5s; total 322s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 395340d
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261217145739_push_voip_devices.sqlite.sql newest first; install the 395340d binary and its proxy copy; start; vm-health.conf.before-f693e5f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-395340d /usr/local/bin/orbit
+# Only for a data problem (work after 15:23 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-f693e5f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 fast deploy: 395340d, Merge branch 'huddle-mini-window-v2': the mini window looks like the app's huddle window (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T135702Z-3501461`, log `/root/ops/deploy/runs/20261217T135702Z-395340d/deploy.log`. `main` 8d54ee3 → 395340d (9 files; areas: desktop docs ops web).
