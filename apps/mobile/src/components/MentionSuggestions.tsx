@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Pressable, type TextInputSelectionChangeEvent, View } from 'react-native'
 
 import type { Person } from '../data/chat'
-import { insertMention, type MentionQuery, mentionQueryAt, type MentionSuggestion, mentionSuggestions } from '../data/mentions'
+import { findMentionQuery, insertMention, type MentionQuery, type MentionSuggestion, mentionSuggestions } from '../data/mentions'
 import { useTheme } from '../theme'
 import { Avatar, Icon, Text } from '../ui'
 
@@ -29,8 +29,14 @@ export function useMentionField({
   const [cursor, setCursor] = useState<number | null>(null)
   const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(blurTimer.current), [])
+  // the trigger picked from: text typed after the picked name does not reopen the list (`findMentionQuery`)
+  const [dismissed, setDismissed] = useState<number | null>(null)
   // a mention being typed at the cursor (the end while the field has not said where the cursor is)
-  const query: MentionQuery | null = focused ? mentionQueryAt(text, cursor ?? text.length) : null
+  const found = focused
+    ? findMentionQuery(text, cursor ?? text.length, { '@': [...people.map((person) => person.name), ...(everyone ? ['channel', 'here'] : [])], '#': channels.map((channel) => channel.name) }, dismissed)
+    : null
+  if (found && found.dismissed !== dismissed) setDismissed(found.dismissed)
+  const query: MentionQuery | null = found?.query ?? null
   const suggestions = query ? mentionSuggestions(query, query.trigger === '#' ? [] : people, channels, { everyone }) : []
   return {
     focused,
@@ -41,6 +47,7 @@ export function useMentionField({
       const next = insertMention(text, query, name)
       setText(next.text)
       setCursor(next.cursor)
+      setDismissed(query.start)
     },
     inputProps: {
       onChangeText: (next: string) => {
