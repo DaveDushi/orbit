@@ -31,6 +31,19 @@ import (
 // suggestTimeout bounds the sidecar's check: the person waits for its answer after a move.
 const suggestTimeout = 30 * time.Second
 
+// maxDecisionRefs is the most candidates one decision takes (chat sends at most 20). Their ids m1…m20 are an enum of
+// the schema: the same for every call (the schema stays cached), and the model cannot invent another id.
+const maxDecisionRefs = 20
+
+// decisionRefs are the candidates' ids m1…m20.
+var decisionRefs = func() []string {
+	refs := make([]string, maxDecisionRefs)
+	for i := range refs {
+		refs[i] = "m" + strconv.Itoa(i+1)
+	}
+	return refs
+}()
+
 // defaultSuggestThreshold is the confidence (percent) a suggestion needs when agent_model_settings has none.
 const defaultSuggestThreshold = 60
 
@@ -69,7 +82,7 @@ Example. Thread: "Ana: Should we ship the release on Friday?". Candidates: "[m1]
 					"additionalProperties": false,
 					"required":             []string{"id", "related", "confidence"},
 					"properties": map[string]any{
-						"id":         map[string]any{"type": "string", "description": "The candidate's id, such as m3."},
+						"id":         map[string]any{"type": "string", "enum": decisionRefs, "description": "The candidate's id."},
 						"related":    map[string]any{"type": "boolean"},
 						"confidence": map[string]any{"type": "number", "description": "0 to 1."},
 					},
@@ -89,8 +102,8 @@ func threadDecisionState(input chat.ThreadSuggestInput) (string, map[string]id.I
 	}
 	b.WriteString("\nThe candidates, oldest first:\n")
 	refs := map[string]id.ID{}
-	for i, line := range input.Candidates {
-		ref := "m" + strconv.Itoa(i+1)
+	for i, line := range input.Candidates[:min(len(input.Candidates), maxDecisionRefs)] {
+		ref := decisionRefs[i]
 		refs[ref] = line.ID
 		fmt.Fprintf(&b, "- [%s] %s: %s\n", ref, line.Author, clip(line.Body))
 	}
