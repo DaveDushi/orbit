@@ -36,11 +36,26 @@ tests in `thread_moves_test.go`); model check: `server/internal/agent/thread_sug
 ## Related-messages check
 
 After a drag or a picker move (not after a Review move), the client calls `POST …/chat/threads/{root}/suggestions`.
-The server sends the root, its newest 30 replies and the next 20 main-list messages after the root that the caller may
-move into it (same rules) to the sidecar, which runs the heartbeat check's model (`triageModel`: the admin's heartbeat
-model, else the cheapest ChatGPT model) on the **caller's own ChatGPT sign-in**. Only messages of that one conversation,
-which the caller can read, are sent. No sign-in, agent off or a failure → `available: false`, no suggestions. The
-answer's ids are kept only when they are candidates. Nothing moves without the person's click.
+The server builds the state: the root, its newest 30 replies and the next 20 main-list messages after the root that
+the caller may move into it (same rules), from that one conversation only. Candidates get short ids (`m1`…).
+
+- **Model (David, 2026-12-17):** a decision (`server/internal/agent/decide.go`, `Service.Decide(question, state,
+  schema)`): Claude Haiku (`claude-haiku-5-5`) with the **workspace's Anthropic key** (`agent_model_keys`). One
+  request with all candidates: one strict tool (`related_messages`, `strict: true`) forced with `tool_choice`, thinking
+  `disabled`, `max_tokens` 1500, the question in a cached system block (tools + system are the cached prefix), the
+  state as the only user message. No `temperature`: Haiku 5.5 refuses a non-default value (400); the forced strict
+  tool constrains the answer. Answer per candidate: `{id, related, confidence 0..1}`.
+- **Checks:** every candidate exactly once, no other id, confidence in 0–1; anything else, a non-200 or a timeout
+  (20 s) → no suggestions. Suggested: `related` and `confidence >= threshold`.
+- **Settings** (`agent_model_settings`, migration `20261217084235_agent_decision_settings`, no UI yet):
+  `thread_suggest_threshold` in percent (NULL: 60) and `decision_provider` (NULL: `anthropic`; another provider is
+  one more entry in `deciders` in `decide.go`). Change with SQL on the installation for now.
+- **Cost:** each decision is logged (`agent decision` with tokens and `cost_usd`) and counted in `agent_model_usage`
+  as the default agent's use for the person who moved (so it counts against the workspace's monthly budget; a spent
+  budget means no Haiku decision).
+- **Fallback:** a workspace without a usable key (none, unreadable, budget spent) uses the earlier path: the sidecar
+  runs the heartbeat check's model on the caller's own ChatGPT sign-in (`apps/agent/src/thread-suggest.ts`). Without a
+  sign-in: no suggestions.
 
 ## Clients
 
