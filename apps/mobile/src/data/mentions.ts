@@ -131,14 +131,43 @@ export interface MentionQuery {
   query: string
 }
 
-/** The mention typed before `cursor`: the later `@` or `#`, at the start or after white space, without a new line. */
-export function mentionQueryAt(text: string, cursor: number): MentionQuery | null {
+/**
+ * The text after a trigger names a mention that is already complete: a known name, then white space, and no longer
+ * name goes on with what follows ("#general f" is done; "@Ann L" may still become "@Ann Lee").
+ */
+function isFinishedMention(query: string, names: readonly string[]): boolean {
+  const typed = query.toLowerCase()
+  const lower = names.map((name) => name.toLowerCase()).filter(Boolean)
+  return lower.some((name) => typed.startsWith(name) && /\s/.test(typed[name.length] ?? '')) && !lower.some((name) => name.startsWith(typed))
+}
+
+/**
+ * The mention typed before `cursor`, as the web's `findMentionQuery`: the later `@` or `#`, at the start or after
+ * white space, without a new line, and not a finished mention of `names`. `dismissed` is the place of a trigger that
+ * was picked from: it stays closed while that trigger is the one before the cursor, and is forgotten (the returned
+ * `dismissed` is null) once another trigger or none is.
+ */
+export function findMentionQuery(
+  text: string,
+  cursor: number,
+  names: Partial<Record<'@' | '#', readonly string[]>>,
+  dismissed: number | null,
+): { query: MentionQuery | null; dismissed: number | null } {
   const before = text.slice(0, cursor)
   const start = Math.max(before.lastIndexOf('@'), before.lastIndexOf('#'))
-  if (start === -1) return null
+  if (start === -1) return { query: null, dismissed: null }
+  if (start === dismissed) return { query: null, dismissed }
+  const trigger = before[start] as '@' | '#'
   const query = before.slice(start + 1)
-  if ((start > 0 && !/\s/.test(before[start - 1]!)) || query.includes('\n') || query.length > 48) return null
-  return { trigger: before[start] as '@' | '#', start, end: cursor, query }
+  if ((start > 0 && !/\s/.test(before[start - 1]!)) || query.includes('\n') || query.length > 48 || isFinishedMention(query, names[trigger] ?? [])) {
+    return { query: null, dismissed: null }
+  }
+  return { query: { trigger, start, end: cursor, query }, dismissed: null }
+}
+
+/** The mention typed before `cursor`: the later `@` or `#`, at the start or after white space, without a new line. */
+export function mentionQueryAt(text: string, cursor: number): MentionQuery | null {
+  return findMentionQuery(text, cursor, {}, null).query
 }
 
 export interface MentionSuggestion {

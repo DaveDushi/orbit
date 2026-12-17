@@ -1,8 +1,7 @@
 // Mention logic as a reusable hook (chat composer + docs blocks):
 // "@" opens user suggestions; "#" opens channel suggestions and tasks (by title or ID; recently updated ones before
 // anything is typed) (substring match, cap 10), ↑/↓ wrap, Enter/Tab insert "@Name " / "#channel " / "ENG-12 ",
-// Escape closes.
-// suppressRef stops the just-inserted label from reopening the popup.
+// Escape closes. A picked or closed trigger stays closed until a new "@" / "#" is typed (`findMentionQuery`).
 import { useCallback, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { AvatarPerson } from '@/components/common/UserAvatar'
 import { looksLikeTaskId, useTaskReferences, type TaskReference } from '@/features/tasks/taskReferences'
@@ -41,6 +40,41 @@ export function taskSearchText(query: string): string | null {
   return query.trim()
 }
 
+/**
+ * The text after a trigger names a mention that is already complete: a known name, then white space, and no longer
+ * name goes on with what follows ("#general f" is done; "@Ann L" may still become "@Ann Lee").
+ */
+function isFinishedMention(query: string, names: readonly string[]): boolean {
+  const typed = query.toLowerCase()
+  const lower = names.map((name) => name.toLowerCase()).filter(Boolean)
+  return lower.some((name) => typed.startsWith(name) && /\s/.test(typed[name.length] ?? '')) && !lower.some((name) => name.startsWith(typed))
+}
+
+/**
+ * The mention being typed before `cursor`: the later trigger, at a word start, without a new line. `dismissed` is the
+ * place of a trigger whose popup was picked from or closed with Escape: it stays closed while that trigger is the
+ * one before the cursor, and is forgotten (the returned `dismissed` is null) once another trigger or none is.
+ */
+export function findMentionQuery(
+  value: string,
+  cursor: number,
+  names: Partial<Record<'@' | '#', readonly string[]>>,
+  dismissed: number | null,
+): { state: MentionState | null; dismissed: number | null } {
+  const before = value.slice(0, cursor)
+  const triggers = Object.keys(names) as Array<'@' | '#'>
+  const start = Math.max(...triggers.map((t) => before.lastIndexOf(t)))
+  if (start === -1) return { state: null, dismissed: null }
+  if (start === dismissed) return { state: null, dismissed }
+  const trigger = before[start] as '@' | '#'
+  const query = before.slice(start + 1)
+  const charBefore = start > 0 ? before[start - 1]! : ''
+  if ((charBefore && !/\s/.test(charBefore)) || query.includes('\n') || query.length > 48 || isFinishedMention(query, names[trigger] ?? [])) {
+    return { state: null, dismissed: null }
+  }
+  return { state: { start, end: cursor, query, trigger }, dismissed: null }
+}
+
 export function useMentionAutocomplete<Person extends MentionPerson>(
   users: Person[],
   text: string,
@@ -56,7 +90,8 @@ export function useMentionAutocomplete<Person extends MentionPerson>(
 ) {
   const [mentionState, setMentionState] = useState<MentionState | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
-  const suppressRef = useRef(false)
+  // the trigger that was picked from or closed with Escape (see `findMentionQuery`)
+  const dismissedRef = useRef<number | null>(null)
   const taskQuery = mentionState?.trigger === '#' && taskWorkspaceId ? taskSearchText(mentionState.query) : null
   const debouncedTaskQuery = useDebouncedValue(taskQuery, 150)
   const taskResults = useTaskReferences(taskWorkspaceId ?? '', debouncedTaskQuery ?? '', Boolean(taskWorkspaceId) && debouncedTaskQuery !== null)
@@ -91,29 +126,19 @@ export function useMentionAutocomplete<Person extends MentionPerson>(
   const active = Math.max(0, Math.min(activeIndex, suggestions.length - 1))
 
   function update(value: string, cursor: number) {
-    if (suppressRef.current) {
-      suppressRef.current = false
-      setMentionState(null)
-      return
-    }
-    const beforeCursor = value.slice(0, cursor)
-    // the later of "@" (users) and "#" (channels and tasks, only when provided) wins
-    const triggers: Array<'@' | '#'> = (channels && channels.length > 0) || taskWorkspaceId ? ['@', '#'] : ['@']
-    const atIndex = Math.max(...triggers.map((t) => beforeCursor.lastIndexOf(t)))
-    if (atIndex === -1) {
-      setMentionState(null)
-      return
-    }
-    const trigger = beforeCursor[atIndex] as '@' | '#'
-    const nextQuery = beforeCursor.slice(atIndex + 1)
-    const charBeforeAt = atIndex > 0 ? beforeCursor[atIndex - 1] : ''
-    if ((charBeforeAt && !/\s/.test(charBeforeAt)) || nextQuery.includes('\n') || nextQuery.length > 48) {
+    // "#" (channels and tasks) only when provided; the later of "@" and "#" wins
+    const names: Partial<Record<'@' | '#', string[]>> = { '@': users.map((user) => user.name) }
+    if ((channels && channels.length > 0) || taskWorkspaceId) names['#'] = (channels ?? []).map((channel) => channel.name)
+    const found = findMentionQuery(value, cursor, names, dismissedRef.current)
+    dismissedRef.current = found.dismissed
+    const next = found.state
+    if (!next) {
       setMentionState(null)
       return
     }
     // `onSelect` also runs on ↑/↓: the highlight goes back to the top only when the query changes
-    if (mentionState?.start !== atIndex || mentionState.query !== nextQuery || mentionState.trigger !== trigger) setActiveIndex(0)
-    setMentionState({ start: atIndex, end: cursor, query: nextQuery, trigger })
+    if (mentionState?.start !== next.start || mentionState.query !== next.query || mentionState.trigger !== next.trigger) setActiveIndex(0)
+    setMentionState(next)
   }
 
   function insert(suggestion: MentionSuggestion) {
@@ -123,7 +148,8 @@ export function useMentionAutocomplete<Person extends MentionPerson>(
     const insertion = suggestion.kind === 'task' ? `${suggestion.username} ` : `${suggestion.kind === 'channel' ? '#' : '@'}${suggestion.label} `
     const next = `${text.slice(0, mentionState.start)}${insertion}${text.slice(mentionState.end)}`
     const cursor = mentionState.start + insertion.length
-    suppressRef.current = true
+    // a channel or person stays at this trigger: text typed after it must not reopen the popup
+    dismissedRef.current = mentionState.start
     setText(next)
     setMentionState(null)
     requestAnimationFrame(() => {
@@ -143,6 +169,7 @@ export function useMentionAutocomplete<Person extends MentionPerson>(
     if (!open || e.nativeEvent.isComposing) return false
     if (e.key === 'Escape') {
       e.preventDefault()
+      if (mentionState) dismissedRef.current = mentionState.start
       setMentionState(null)
       return true
     }

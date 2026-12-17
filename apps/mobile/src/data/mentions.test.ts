@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { decodeMentions } from './chat'
 import { paragraphBlocks } from './docs'
-import { encodeMentions, insertMention, mentionedUserIds, mentionQueryAt, mentionSuggestions } from './mentions'
+import { encodeMentions, findMentionQuery, insertMention, mentionedUserIds, mentionQueryAt, mentionSuggestions } from './mentions'
 
 const people = [
   { id: 'u1', name: 'Ada' },
@@ -72,5 +72,27 @@ describe('task and page comments', () => {
     ])
     // without people (or for @here) the line stays text
     expect(paragraphBlocks('Hi @Ada @here', () => 'b')[0]!.content).toEqual([{ type: 'text', text: 'Hi @Ada @here', styles: {} }])
+  })
+})
+
+describe('findMentionQuery', () => {
+  const names = { '@': ['Ada', 'Ada Lovelace'], '#': ['general'] }
+  const typeAll = (steps: string[], dismissed: number | null) => {
+    let found: ReturnType<typeof findMentionQuery> = { query: null, dismissed }
+    for (const value of steps) found = findMentionQuery(value, value.length, names, found.dismissed)
+    return found.query
+  }
+
+  test('after a pick, typed text, a space or a backspace into the name keep the list closed; a new trigger opens it', () => {
+    expect(typeAll(['hi #general ', 'hi #general f'], 3)).toBeNull()
+    expect(typeAll(['hi #general ', 'hi #general  '], 3)).toBeNull()
+    expect(typeAll(['hi #general ', 'hi #general', 'hi #genera'], 3)).toBeNull()
+    expect(typeAll(['hi #general ', 'hi #general @', 'hi #general @Ad'], 3)).toEqual({ trigger: '@', start: 12, end: 15, query: 'Ad' })
+    expect(typeAll(['hi #general ', 'hi ', 'hi #'], 3)).toEqual({ trigger: '#', start: 3, end: 4, query: '' })
+  })
+
+  test('a finished mention in a draft stays closed; a longer name can still follow', () => {
+    expect(findMentionQuery('hi #general f', 13, names, null).query).toBeNull()
+    expect(findMentionQuery('@Ada L', 6, names, null).query).toEqual({ trigger: '@', start: 0, end: 6, query: 'Ada L' })
   })
 })
