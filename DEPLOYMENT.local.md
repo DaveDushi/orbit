@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: 7bbd92b, Merge branch 'drag-to-thread': related-messages check as a Claude Haiku decision with the workspace's Anthropic key (1 migration(s): 20261217084235_agent_decision_settings)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T084604Z-3364443`, log `/root/ops/deploy/runs/20261217T084604Z-7bbd92b/deploy.log`. `main` 8168f0a → 7bbd92b (10 files; areas: docs migrations migrations-postgres ops server).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 5 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:7bbd92b` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 79 ms (expected 1), schema now 20261217084235|200
+Switch: snapshot `01a28331-4f8d-703a-9e02-c55ab37fa2f3` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-7bbd92b.sqlite`; schema 20261217074225|199 → 20261217084235|200; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217084235|200, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 49s; 3 image+smoke+sidecar dir 208s; 2+3 wall time (parallel) 208s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 20s; 7 smoke 6s; total 238s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 8168f0a
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261217084235_agent_decision_settings.sqlite.sql newest first; install the 8168f0a binary and its proxy copy; start; vm-health.conf.before-7bbd92b back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-8168f0a /usr/local/bin/orbit
+# Only for a data problem (work after 08:49 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-7bbd92b.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 fast deploy: 8168f0a, Merge branch 'drag-to-thread': wiring test and what's-new fixes (1 migration(s): 20261217074225_chat_thread_moves)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T083111Z-3357300`, log `/root/ops/deploy/runs/20261217T083112Z-8168f0a/deploy.log`. `main` 7aee0fc → 8168f0a (49 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
