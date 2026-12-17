@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: 8d54ee3, Merge branch 'huddle-mini-window-v2': huddle mini window with video (desktop 0.1.28) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T134144Z-3485115`, log `/root/ops/deploy/runs/20261217T134144Z-8d54ee3/deploy.log`. `main` 8181f74 → 8d54ee3 (20 files; areas: desktop docs ops packages web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:8d54ee3` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 133 ms (expected 0), schema now 20261217120529|201
+Switch: snapshot `01a28440-418d-7925-8d1e-44b927112544` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8d54ee3.sqlite`; schema 20261217120529|201 → 20261217120529|201; sidecar code unchanged; down **27s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217120529|201, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 53s; 3 image+smoke+sidecar dir 226s; 2+3 wall time (parallel) 226s; 4 online database copy 1s; 5 migration dry run 1s; 6 switch 31s; 7 smoke 6s; total 265s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 8181f74
+# = stop orbit-agent orbit; install the 8181f74 binary and its proxy copy; start; vm-health.conf.before-8d54ee3 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-8181f74 /usr/local/bin/orbit
+# Only for a data problem (work after 13:45 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8d54ee3.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 fast deploy: 8181f74, Merge branch 'hash-suggest-after-pick': # and @ suggestions stay closed after a pick (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T123623Z-3444990`, log `/root/ops/deploy/runs/20261217T123623Z-8181f74/deploy.log`. `main` 23a983b → 8181f74 (6 files; areas: docs mobile web).
