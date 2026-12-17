@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: 8ffb40c, Merge branch 'drag-to-thread': related-messages decision ids as an enum (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T085141Z-3368377`, log `/root/ops/deploy/runs/20261217T085141Z-8ffb40c/deploy.log`. `main` 7bbd92b → 8ffb40c (4 files; areas: docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 3 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:8ffb40c` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 60 ms (expected 0), schema now 20261217084235|200
+Switch: snapshot `01a28336-629b-71cc-8dca-b5d3c55e3ea4` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8ffb40c.sqlite`; schema 20261217084235|200 → 20261217084235|200; sidecar code unchanged; down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217084235|200, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 45s; 3 image+smoke+sidecar dir 205s; 2+3 wall time (parallel) 205s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 22s; 7 smoke 5s; total 234s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 7bbd92b
+# = stop orbit-agent orbit; install the 7bbd92b binary and its proxy copy; start; vm-health.conf.before-8ffb40c back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-7bbd92b /usr/local/bin/orbit
+# Only for a data problem (work after 08:55 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8ffb40c.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 fast deploy: 7bbd92b, Merge branch 'drag-to-thread': related-messages check as a Claude Haiku decision with the workspace's Anthropic key (1 migration(s): 20261217084235_agent_decision_settings)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T084604Z-3364443`, log `/root/ops/deploy/runs/20261217T084604Z-7bbd92b/deploy.log`. `main` 8168f0a → 7bbd92b (10 files; areas: docs migrations migrations-postgres ops server).
