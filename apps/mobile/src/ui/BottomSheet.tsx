@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Animated, Easing, Modal, Platform, Pressable, type StyleProp, useWindowDimensions, View, type ViewStyle } from 'react-native'
+import { Animated, Easing, Platform, Pressable, type StyleProp, useWindowDimensions, View, type ViewStyle } from 'react-native'
+import { Modal } from './Modal'
 
 import { alpha, cssColors } from '../theme'
 import { KeyboardView } from './KeyboardView'

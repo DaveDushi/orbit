@@ -17,6 +17,7 @@ import { Avatar, Button, Icon, type IconName, Text } from '../../ui'
 import { openFile } from '../tasks/files'
 import { MailHtmlView } from './MailHtmlView'
 import { MyAddressDialog } from './MyAddressDialog'
+import { sessionHeaders } from '../../data/accounts'
 
 /** One message of a thread: a header that opens and folds it, then the delivery, the warnings, the body and the files. */
 export function MessageItem({ message, expanded, onToggle }: { message: MailMessageView; expanded: boolean; onToggle: () => void }) {
@@ -335,7 +336,7 @@ function MailFiles({ files }: { files: MailMessageView['attachments'] }) {
     const name = file.filename?.trim() || 'attachment'
     setOpening(file.id)
     try {
-      await openFile(`${session.server}${attachmentPath(workspaceId, file.id)}`, name, session.token)
+      await openFile(`${session.server}${attachmentPath(workspaceId, file.id)}`, name, sessionHeaders(session))
     } catch (error) {
       Alert.alert(`Could not open “${name}”`, errorMessage(error))
     } finally {

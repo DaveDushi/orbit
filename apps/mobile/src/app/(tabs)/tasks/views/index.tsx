@@ -85,7 +85,7 @@ export default function ViewsScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-background">
-      <PaneHeader className="flex-wrap">
+      <PaneHeader>
         <MenuButton />
         <Pressable accessibilityRole="link" onPress={() => router.navigate('/tasks')} className="h-8 justify-center px-1.5 rounded-lg active:bg-muted">
           <Text className="text-[14px] text-muted-foreground">Tasks /</Text>
@@ -94,24 +94,25 @@ export default function ViewsScreen() {
           <HeaderTitle>Views</HeaderTitle>
         </View>
         <IconButton icon="plus" label="New view" size={32} variant="primary" onPress={newView} />
-        {(list.data?.length ?? 0) > 0 ? (
-          <View className="h-8.5 mt-1 basis-full flex-row items-center border border-input rounded-lg bg-input/30">
-            <View className="w-5.5 items-end">
-              <Icon name="search" size={14} color={colors.mutedForeground} />
-            </View>
-            <TextInput
-              accessibilityLabel="Search views"
-              placeholder="Search views"
-              placeholderTextColor={colors.mutedForeground}
-              selectionColor={colors.primary}
-              value={search}
-              onChangeText={setSearch}
-              returnKeyType="search"
-              className="flex-1 h-8 pl-2 pr-2.5 font-noto text-[16px] text-foreground"
-            />
-          </View>
-        ) : null}
       </PaneHeader>
+      {/* its own row under the header row: as a wrapped item of the row (basis 100%), it ran past the right safe area on the iPhone Duo */}
+      {(list.data?.length ?? 0) > 0 ? (
+        <View className="mx-2 mb-1.5 h-8.5 flex-row items-center border border-input rounded-lg bg-input/30">
+          <View className="w-5.5 items-end">
+            <Icon name="search" size={14} color={colors.mutedForeground} />
+          </View>
+          <TextInput
+            accessibilityLabel="Search views"
+            placeholder="Search views"
+            placeholderTextColor={colors.mutedForeground}
+            selectionColor={colors.primary}
+            value={search}
+            onChangeText={setSearch}
+            returnKeyType="search"
+            className="flex-1 h-8 pl-2 pr-2.5 font-noto text-[16px] text-foreground"
+          />
+        </View>
+      ) : null}
       {!list.data ? (
         list.error ? (
           <ErrorView error={list.error} onRetry={() => void list.refetch()} />

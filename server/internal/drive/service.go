@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/platform/db"
@@ -416,6 +417,25 @@ func (s *Service) ObjectURL(workspaceID id.ID, key, downloadName string) (string
 	}
 	url, err := bucket.PresignGet(key, DownloadURLLifetime, downloadName)
 	return url, storageError(err)
+}
+
+// SendObject answers with an object of the workspace's Drive: a 307 to its 5-minute URL, or its bytes through Orbit
+// for a client that asks for no redirect (files.WantsNoRedirect). A downloadName makes the browser save it.
+func (s *Service) SendObject(w http.ResponseWriter, r *http.Request, workspaceID id.ID, key, downloadName string) error {
+	if files.WantsNoRedirect(r) {
+		bucket, err := s.Bucket(workspaceID)
+		if err != nil {
+			return err
+		}
+		return storageError(bucket.ServeObject(w, r, key, downloadName))
+	}
+	url, err := s.ObjectURL(workspaceID, key, downloadName)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", url)
+	w.WriteHeader(http.StatusTemporaryRedirect)
+	return nil
 }
 
 // SignMedia adds 5-minute URLs of ready thumbnails and posters to nodes. Without a bucket the nodes stay without.

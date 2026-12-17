@@ -1,6 +1,7 @@
 import { type Href, router, useGlobalSearchParams, usePathname } from 'expo-router'
 import { createContext, Fragment, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Easing, Modal, PanResponder, type PanResponderGestureState, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { AccessibilityInfo, Animated, Easing, PanResponder, type PanResponderGestureState, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { Modal } from '../ui/Modal'
 import { NativeText as RNText } from '../ui/scaled'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
@@ -75,7 +76,8 @@ const clamp = (value: number) => Math.min(1, Math.max(0, value))
  */
 export function DrawerProvider({ children }: { children: ReactNode }) {
   const { width: screen } = useWindowDimensions()
-  const width = Math.min(280, screen * 0.84)
+  // the left safe area (a landscape notch or status column, as on the unfolded iPhone Duo) adds to the panel, so its links keep their room
+  const width = Math.min(280, screen * 0.84) + useSafeAreaInsets().left
   const pathname = usePathname()
   const [mounted, setMounted] = useState(false)
   const progress = useRef(new Animated.Value(0)).current
@@ -265,7 +267,7 @@ function DrawerPanel({ mounted, width, onClose }: { mounted: boolean; width: num
   const dark = scheme === 'dark'
 
   return (
-    <View className="flex-1 border-r border-sidebar-edge bg-sidebar px-3" style={{ paddingTop: insets.top, paddingBottom: 12 + insets.bottom }}>
+    <View className="flex-1 border-r border-sidebar-edge bg-sidebar px-3" style={{ paddingTop: insets.top, paddingBottom: 12 + insets.bottom, paddingLeft: 12 + insets.left }}>
       <Wash color={colors.sidebarWash} width={width} />
       <View className="mb-2 h-12 flex-row items-center justify-between gap-2 px-1.5">
         <Pressable

@@ -5,6 +5,7 @@ import { resetAccountState } from './data/account-reset'
 import { accountKey, type Accounts, activeAccount, addAccount, newSlot, NO_ACCOUNTS, removeAccount, type StoredSession, updateAccount } from './data/accounts'
 import { createClient, currentUser, type OrbitClient, signOut as endSession, type User } from './data/orbit'
 import { CACHE_MAX_AGE } from './data/persist'
+import { retryQuery } from './data/query-retry'
 import { launchErrorEndsSession } from './data/session-launch'
 import { unregisterPush } from './push'
 import { forgetCache, forgetLegacyCache } from './query-cache'
@@ -19,7 +20,7 @@ export type SessionState =
   | { status: 'signed_in'; session: StoredSession; user: User; client: OrbitClient; queries: QueryClient }
 
 /** A new sign-in: the slot is made when the account is saved. */
-export type NewSession = Pick<StoredSession, 'server' | 'token'>
+export type NewSession = Pick<StoredSession, 'server' | 'token' | 'access'>
 
 interface SessionContextValue {
   state: SessionState
@@ -45,7 +46,7 @@ export const errorMessage = (error: unknown) => (error instanceof Error ? error.
 
 // Live sockets keep the data fresh; a refetch on every mount would only repeat it. A list stays in memory as long as
 // it stays on disk (`PersistedCache`), so going back to a screen shows it at once and refreshes it in place.
-export const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, gcTime: CACHE_MAX_AGE } } })
+export const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, gcTime: CACHE_MAX_AGE, retry: retryQuery } } })
 
 const withUser = (session: StoredSession, user: User): StoredSession => ({ ...session, userId: user.id, name: user.display_name, email: user.email })
 
@@ -91,15 +92,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // before the account's screens render: nothing of the account before shows in them
     resetAccountState()
     const queries = newQueryClient()
-    const client = createClient(
-      session.server,
-      () => session.token,
-      () => {
+    const client = createClient(session.server, () => session.token, {
+      access: session.access,
+      onUnauthorized: () => {
         if (current.current === session) void expire()
       },
       // a write the workspace's subscription refused: fetch the billing state again, so the banner shows at once
-      () => void queries.invalidateQueries({ queryKey: ['billing'] }),
-    )
+      onPaymentRequired: () => void queries.invalidateQueries({ queryKey: ['billing'] }),
+    })
     return { client, queries }
   }
 

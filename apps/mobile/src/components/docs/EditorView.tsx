@@ -15,6 +15,7 @@ import { useOrbit } from '../../orbit-context'
 import { useMembers, usePages } from '../../queries'
 import { useTheme } from '../../theme'
 import PageEditor, { type PageCardInfo, type PageEditorProps, type PageEditorRef } from './PageEditor.dom'
+import { sessionHeaders } from '../../data/accounts'
 
 type EditorViewProps = Pick<PageEditorProps, 'kind' | 'docId' | 'epoch' | 'generation' | 'editable'> & {
   ref: React.Ref<PageEditorRef>
@@ -74,8 +75,8 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
   const actions = useMemo(
     () => ({
       getTicket: whileMounted(mounted, () => collabTicket(client, docId, kind === 'tasks' ? 'task' : 'page')),
-      loadFile: whileMounted(mounted, (url: string) => fileDataUrl(session.server, session.token, url)),
-      fileDeleted: whileMounted(mounted, (url: string) => fileDeleted(session.server, session.token, url)),
+      loadFile: whileMounted(mounted, (url: string) => fileDataUrl(session.server, sessionHeaders(session), url)),
+      fileDeleted: whileMounted(mounted, (url: string) => fileDeleted(session.server, sessionHeaders(session), url)),
       openPage: whileMounted(mounted, async (target: string) => router.push(`/docs/${target}`)),
       resolveDriveFile: whileMounted(mounted, (workspace: string, node: string) => resolveDriveFile(client, workspaceId, docId, workspace, node)),
       openDriveFile: whileMounted(mounted, async (workspace: string, node: string, name: string) => {
@@ -83,7 +84,7 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
       }),
       // only Orbit's own files: the token goes to this server and nowhere else
       openFile: whileMounted(mounted, async (url: string, name: string) => {
-        if (url.startsWith('/api/')) await openFile(`${session.server}${url}`, name, session.token).catch(() => {})
+        if (url.startsWith('/api/')) await openFile(`${session.server}${url}`, name, sessionHeaders(session)).catch(() => {})
       }),
       // the editor already filters links; the app checks again before it hands one to the OS
       openUrl: whileMounted(mounted, async (url: string) => {
@@ -95,7 +96,7 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
       onFormat: whileMounted(mounted, async (state: FormatState) => latest.current.onFormat(state)),
       onHeight: whileMounted(mounted, async (next: number) => setHeight(next)),
     }),
-    [client, workspaceId, kind, docId, session.server, session.token],
+    [client, workspaceId, kind, docId, session.server, session.token, session.access],
   )
   const dom = useMemo(() => ({ scrollEnabled: false, style: { height } }), [height])
 

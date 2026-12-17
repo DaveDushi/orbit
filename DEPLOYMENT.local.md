@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: 7aee0fc, Merge branch 'upstream-1217-asks': upstream ebb0ad21 (iPhone Duo layout, landscape sheets, no 4xx retry) and fb37900e + a266016c (Cloudflare Access service token, Blocked by a proxy) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T074228Z-3333441`, log `/root/ops/deploy/runs/20261217T074228Z-7aee0fc/deploy.log`. `main` 6fa8ae2 → 7aee0fc (58 files; areas: docs mobile packages server).
+Checks: go build; go vet + go test (SQLite) on 4 changed (the 44 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:7aee0fc` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 40 ms (expected 0), schema now 20261216164532|198
+Switch: snapshot `01a282f7-dacc-77f8-85d3-39a7b4165555` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-7aee0fc.sqlite`; schema 20261216164532|198 → 20261216164532|198; sidecar code unchanged; down **19s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261216164532|198, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 93s; 3 image+smoke+sidecar dir 260s; 2+3 wall time (parallel) 260s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 23s; 7 smoke 5s; total 290s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 6fa8ae2
+# = stop orbit-agent orbit; install the 6fa8ae2 binary and its proxy copy; start; vm-health.conf.before-7aee0fc back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-6fa8ae2 /usr/local/bin/orbit
+# Only for a data problem (work after 07:46 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-7aee0fc.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 16, 2026 fast deploy: 6fa8ae2, Merge branch 'huddle-notes': huddle notes, a transcript without a recording (each client its own microphone, whisper.cpp, no audio kept) and the agent's notes in the conversation (1 migration(s): 20261216164532_huddle_notes)
 
 `deploy/fast-deploy.sh`, deploy id `20261216T172731Z-3183811`, log `/root/ops/deploy/runs/20261216T172731Z-6fa8ae2/deploy.log`. `main` eaa73c2 → 6fa8ae2 (59 files; areas: agent desktop docs migrations migrations-postgres mobile ops packages server web).

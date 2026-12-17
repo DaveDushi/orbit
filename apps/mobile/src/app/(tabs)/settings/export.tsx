@@ -8,6 +8,7 @@ import { useStartExport, useWorkspaceExports } from '../../../hooks/workspaces'
 import { useOrbit } from '../../../orbit-context'
 import { errorMessage } from '../../../session-context'
 import { Button, Spinner, Text } from '../../../ui'
+import { sessionHeaders } from '../../../data/accounts'
 
 /**
  * The web's Settings → Export: a ZIP of the whole workspace to download and keep. Owners and admins
@@ -76,7 +77,7 @@ function ExportRow({ item, first }: { item: WorkspaceExport; first: boolean }) {
           icon="download"
           variant="outline"
           size="sm"
-          onPress={() => void openFile(`${session.server}${exportDownloadPath(workspaceId, item.id)}`, `orbit-export-${item.created_at.slice(0, 10)}.zip`, session.token).catch((error: unknown) => Alert.alert('The download failed', errorMessage(error)))}
+          onPress={() => void openFile(`${session.server}${exportDownloadPath(workspaceId, item.id)}`, `orbit-export-${item.created_at.slice(0, 10)}.zip`, sessionHeaders(session)).catch((error: unknown) => Alert.alert('The download failed', errorMessage(error)))}
         />
       ) : null}
     </SettingsRow>

@@ -5,6 +5,7 @@ import { Image, View } from 'react-native'
 import { useOrbit } from '../../orbit-context'
 import { Text } from '../../ui'
 import { Badge, type BadgeTone } from '../settings/Shell'
+import { sessionHeaders } from '../../data/accounts'
 
 const STATUS: Record<ImprovementStatus, { label: string; tone: BadgeTone }> = {
   pending_approval: { label: 'Waits for approval', tone: 'outline' },
@@ -31,7 +32,7 @@ export function RequestRow({ request, first, showAuthor = false, children }: { r
       {request.screenshot ? (
         // the image needs the session (bearer token), as task attachments do
         <Image
-          source={{ uri: `${session.server}${request.screenshot.url}`, headers: { Authorization: `Bearer ${session.token}` } }}
+          source={{ uri: `${session.server}${request.screenshot.url}`, headers: sessionHeaders(session) }}
           accessibilityLabel="Screenshot sent with the request"
           resizeMode="contain"
           className="h-40 w-full rounded-md border border-border"

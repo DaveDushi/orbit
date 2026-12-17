@@ -12,6 +12,7 @@ import { applyChatEvents, chatQueryKeys, type ConversationList } from '../chat-c
 import { useOrbit } from '../orbit-context'
 import { useMembers } from '../queries'
 import { errorMessage } from '../session-context'
+import { proxyHeaders } from '../data/accounts'
 
 
 
@@ -159,7 +160,7 @@ export function useCustomEmoji(): ReadonlyMap<string, string> {
 /** The picker's groups from the server's emojibase copy; the built-in set while it loads or when it cannot. */
 export function useEmojiGroups(): EmojiGroup[] {
   const { session } = useOrbit()
-  const query = useQuery({ queryKey: chatQueryKeys.emojibase(session.server), queryFn: () => chat.emojibase(session.server), staleTime: Infinity, gcTime: Infinity, retry: 1 })
+  const query = useQuery({ queryKey: chatQueryKeys.emojibase(session.server), queryFn: () => chat.emojibase(session.server, proxyHeaders(session.access)), staleTime: Infinity, gcTime: Infinity, retry: 1 })
   return useMemo(() => (query.data ? emojiGroups(query.data) : BUILT_IN_EMOJI), [query.data])
 }
 
@@ -168,7 +169,7 @@ export function useServerImage() {
   const { session } = useOrbit()
   return (path: string) => {
     const uri = chat.serverUrl(session.server, path)
-    return { uri, headers: chat.serverHeaders(session.server, uri, session.token) }
+    return { uri, headers: chat.serverHeaders(session, uri) }
   }
 }
 

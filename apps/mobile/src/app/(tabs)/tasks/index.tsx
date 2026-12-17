@@ -104,73 +104,78 @@ export default function TasksScreen() {
   }
 
   const header = (
-    <PaneHeader className="flex-wrap">
-      <MenuButton />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Select view"
-        accessibilityValue={{ text: view ? PRESET_TITLE[view] : 'All tasks' }}
-        onPress={() => setSheet('view')}
-        className="h-8 flex-1 min-w-0 flex-row items-center gap-1 px-1 rounded-lg active:bg-muted"
-      >
-        <HeaderTitle>{view ? PRESET_TITLE[view] : 'All tasks'}</HeaderTitle>
-        <Icon name="chevronDown" size={14} color={colors.mutedForeground} />
-      </Pressable>
-      <IconButton icon="filter" label={filters > 0 ? `Filter, ${filters} set` : 'Filter'} size={32} onPress={() => setSheet('filter')} color={filters > 0 ? colors.primary : undefined} />
-      <IconButton icon="display" label="Display" size={32} onPress={() => setSheet('display')} color={isDefaultDisplay(display) ? undefined : colors.primary} />
-      {project ? <IconButton icon="settings" label={`${project.name} settings`} size={32} onPress={() => router.push(`/tasks/project/${project.id}`)} /> : null}
-      <IconButton icon="plus" label="New task" size={32} variant="primary" onPress={() => newTask()} />
-      {/* the project beside the search, so the title keeps its room */}
-      <View className="mt-1 basis-full flex-row items-center gap-2">
+    <>
+      <PaneHeader>
+        <MenuButton />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Select project"
-          accessibilityValue={{ text: project?.name ?? 'All projects' }}
-          onPress={() => setSheet('project')}
-          className="h-8.5 max-w-[45%] flex-row items-center gap-[7px] px-2.5 rounded-lg border border-input active:bg-muted"
+          accessibilityLabel="Select view"
+          accessibilityValue={{ text: view ? PRESET_TITLE[view] : 'All tasks' }}
+          onPress={() => setSheet('view')}
+          className="h-8 flex-1 min-w-0 flex-row items-center gap-1 px-1 rounded-lg active:bg-muted"
         >
-          {project ? <ProjectMark project={project} /> : null}
-          <Text numberOfLines={1} className="text-[14px] leading-[20px] shrink text-muted-foreground">
-            {project?.name ?? 'All projects'}
-          </Text>
+          <HeaderTitle>{view ? PRESET_TITLE[view] : 'All tasks'}</HeaderTitle>
           <Icon name="chevronDown" size={14} color={colors.mutedForeground} />
         </Pressable>
-        <View className="h-8.5 flex-1 flex-row items-center border border-input rounded-lg bg-input/30">
-          <View className="w-5.5 items-end">
-            <Icon name="search" size={14} color={colors.mutedForeground} />
-          </View>
-          <TextInput
-            accessibilityLabel="Search tasks"
-            placeholder="Search tasks"
-            placeholderTextColor={colors.mutedForeground}
-            selectionColor={colors.primary}
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType="search"
-            className="flex-1 h-8 pl-2 pr-2.5 font-noto text-[16px] text-foreground"
-          />
-        </View>
-      </View>
-      {changed ? (
-        <View className="basis-full flex-row items-center gap-2 mt-1">
-          <Text className="text-[12px] flex-1 text-muted-foreground">{filters > 0 ? `${filters} ${filters === 1 ? 'filter' : 'filters'}` : 'Custom display'}</Text>
+        <IconButton icon="filter" label={filters > 0 ? `Filter, ${filters} set` : 'Filter'} size={32} onPress={() => setSheet('filter')} color={filters > 0 ? colors.primary : undefined} />
+        <IconButton icon="display" label="Display" size={32} onPress={() => setSheet('display')} color={isDefaultDisplay(display) ? undefined : colors.primary} />
+        {project ? <IconButton icon="settings" label={`${project.name} settings`} size={32} onPress={() => router.push(`/tasks/project/${project.id}`)} /> : null}
+        <IconButton icon="plus" label="New task" size={32} variant="primary" onPress={() => newTask()} />
+      </PaneHeader>
+      {/* its own row under the header row: as a wrapped item of the row (basis 100%), it ran past the right safe area on the iPhone Duo */}
+      <View className="bg-background px-2 pb-1.5 gap-1">
+        {/* the project beside the search, so the title keeps its room */}
+        <View className="flex-row items-center gap-2">
           <Pressable
             accessibilityRole="button"
-            onPress={() => {
-              setQuick(EMPTY_QUICK)
-              setDisplay(DEFAULT_DISPLAY)
-            }}
-            className="h-7 px-2.5 rounded-md justify-center active:bg-muted"
+            accessibilityLabel="Select project"
+            accessibilityValue={{ text: project?.name ?? 'All projects' }}
+            onPress={() => setSheet('project')}
+            className="h-8.5 max-w-[45%] flex-row items-center gap-[7px] px-2.5 rounded-lg border border-input active:bg-muted"
           >
-            <Text className="text-[12px] text-muted-foreground">Reset</Text>
+            {project ? <ProjectMark project={project} /> : null}
+            <Text numberOfLines={1} className="text-[14px] leading-[20px] shrink text-muted-foreground">
+              {project?.name ?? 'All projects'}
+            </Text>
+            <Icon name="chevronDown" size={14} color={colors.mutedForeground} />
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={saveAsView} className="h-7 px-2.5 rounded-md flex-row items-center gap-1.5 border border-border active:bg-muted">
-            <Icon name="layer" size={12} color={colors.foreground} />
-            <Text className="font-noto-medium text-[12px]">Save as view</Text>
-          </Pressable>
+          <View className="h-8.5 flex-1 flex-row items-center border border-input rounded-lg bg-input/30">
+            <View className="w-5.5 items-end">
+              <Icon name="search" size={14} color={colors.mutedForeground} />
+            </View>
+            <TextInput
+              accessibilityLabel="Search tasks"
+              placeholder="Search tasks"
+              placeholderTextColor={colors.mutedForeground}
+              selectionColor={colors.primary}
+              value={search}
+              onChangeText={setSearch}
+              returnKeyType="search"
+              className="flex-1 h-8 pl-2 pr-2.5 font-noto text-[16px] text-foreground"
+            />
+          </View>
         </View>
-      ) : null}
-    </PaneHeader>
+        {changed ? (
+          <View className="flex-row items-center gap-2">
+            <Text className="text-[12px] flex-1 text-muted-foreground">{filters > 0 ? `${filters} ${filters === 1 ? 'filter' : 'filters'}` : 'Custom display'}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setQuick(EMPTY_QUICK)
+                setDisplay(DEFAULT_DISPLAY)
+              }}
+              className="h-7 px-2.5 rounded-md justify-center active:bg-muted"
+            >
+              <Text className="text-[12px] text-muted-foreground">Reset</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={saveAsView} className="h-7 px-2.5 rounded-md flex-row items-center gap-1.5 border border-border active:bg-muted">
+              <Icon name="layer" size={12} color={colors.foreground} />
+              <Text className="font-noto-medium text-[12px]">Save as view</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    </>
   )
 
   const viewOptions = [
