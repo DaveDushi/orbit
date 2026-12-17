@@ -253,6 +253,7 @@ type world struct {
 	workspace id.ID
 	started   []huddles.Started
 	rung      []huddles.Rung
+	stops     []huddles.RingStop
 	// output is every answer body the server gave, to search for secrets.
 	output bytes.Buffer
 }
@@ -275,6 +276,7 @@ func newWorld(t *testing.T, database *db.Database) (*world, user) {
 	w.store = huddles.NewStore(database, chatStore, w.fake.client(), &testAppKey)
 	w.store.OnStarted = func(started huddles.Started) { w.started = append(w.started, started) }
 	w.store.OnRing = func(rung huddles.Rung) { w.rung = append(w.rung, rung) }
+	w.store.OnRingStopped = func(stop huddles.RingStop) { w.stops = append(w.stops, stop) }
 	huddles.Register(router, auth, w.store)
 	w.server = httptest.NewServer(router)
 	t.Cleanup(w.server.Close)
@@ -1115,7 +1117,8 @@ func TestAHuddleInADmRingsTheOtherPersonUntilTheyAnswerDeclineOrMissIt(t *testin
 		// A DM's huddle rings the other person, and only them; it is not a "started" notice.
 		direct := owner.dm(anna)
 		call := owner.enter(direct)
-		if len(w.rung) != 1 || len(w.rung[0].UserIDs) != 1 || w.rung[0].UserIDs[0] != anna.id || w.rung[0].FromUserID != owner.id || len(w.started) != 1 {
+		if len(w.rung) != 1 || len(w.rung[0].UserIDs) != 1 || w.rung[0].UserIDs[0] != anna.id || w.rung[0].FromUserID != owner.id || len(w.started) != 1 ||
+			time.Until(w.rung[0].Until) < 29*time.Second || time.Until(w.rung[0].Until) > 30*time.Second || w.rung[0].HuddleID.String() != call.huddle {
 			t.Fatalf("ring of a DM's huddle: %+v, started %d", w.rung, len(w.started))
 		}
 		rings := anna.rings()
@@ -1129,6 +1132,11 @@ func TestAHuddleInADmRingsTheOtherPersonUntilTheyAnswerDeclineOrMissIt(t *testin
 		answer := anna.enter(direct)
 		if len(anna.rings()) != 0 || len(w.eventsFor(anna.id, "huddle.ring_ended")) != 1 || !strings.Contains(w.eventsFor(anna.id, "huddle.ring_ended")[0], `"reason":"answered"`) {
 			t.Fatalf("after the answer: rings %v, events %v", anna.rings(), w.eventsFor(anna.id, "huddle.ring_ended"))
+		}
+		// The call on her iPhones ends (CallKit): answered elsewhere.
+		if len(w.stops) != 1 || w.stops[0] != (huddles.RingStop{WorkspaceID: w.workspace, ConversationID: id.MustParse(direct),
+			HuddleID: id.MustParse(call.huddle), UserID: anna.id, Reason: "answered"}) {
+			t.Fatalf("stops after the answer: %+v", w.stops)
 		}
 		answer.mustPost(http.StatusNoContent, "leave", nil)
 		call.mustPost(http.StatusNoContent, "leave", nil)
@@ -1145,7 +1153,15 @@ func TestAHuddleInADmRingsTheOtherPersonUntilTheyAnswerDeclineOrMissIt(t *testin
 		if status, _ := anna.call("POST", "/huddles/"+someone+"/decline", nil); status != http.StatusNotFound {
 			t.Fatalf("decline of an unknown huddle: %d", status)
 		}
-		anna.must(http.StatusNoContent, "POST", "/huddles/"+call.huddle+"/decline", nil)
+		// The iPhone that declined names its PushKit token: the end of the call goes to her other phones only.
+		if status, _ := anna.call("POST", "/huddles/"+call.huddle+"/decline", map[string]any{"voip_token": 5}); status != http.StatusBadRequest {
+			t.Fatalf("decline with a bad body: %d", status)
+		}
+		anna.must(http.StatusNoContent, "POST", "/huddles/"+call.huddle+"/decline", map[string]any{"voip_token": strings.Repeat("AB", 32)})
+		if len(w.stops) != 2 || w.stops[1].Reason != "declined" || w.stops[1].UserID != anna.id ||
+			w.stops[1].ExceptToken != strings.Repeat("ab", 32) || w.stops[1].HuddleID.String() != call.huddle {
+			t.Fatalf("stops after the decline: %+v", w.stops)
+		}
 		declined := w.eventsFor(owner.id, "huddle.declined")
 		if len(declined) != 1 || !strings.Contains(declined[0], anna.id.String()) || len(w.eventsFor(anna.id, "huddle.declined")) != 0 || len(anna.rings()) != 0 {
 			t.Fatalf("after the decline: %v, rings %v", declined, anna.rings())
@@ -1190,6 +1206,10 @@ func TestAHuddleInADmRingsTheOtherPersonUntilTheyAnswerDeclineOrMissIt(t *testin
 		if texts := anna.bodies(direct); len(texts) != 1 {
 			t.Fatalf("the end of a missed huddle wrote again: %v", texts)
 		}
+		// A ring that ran out ends on the phone by itself: no end of the call is sent, then or with the huddle.
+		if len(w.stops) != 2 {
+			t.Fatalf("stops after the timeout: %+v", w.stops)
+		}
 
 		// The caller gives up while it rings: the ring ends, and it is a missed huddle.
 		other := owner.dm(ben)
@@ -1201,6 +1221,9 @@ func TestAHuddleInADmRingsTheOtherPersonUntilTheyAnswerDeclineOrMissIt(t *testin
 		}
 		if texts := ben.bodies(other); len(texts) != 1 || !strings.Contains(texts[0], "Missed huddle") {
 			t.Fatalf("messages after the caller left: %v", texts)
+		}
+		if len(w.stops) != 3 || w.stops[2].Reason != "ended" || w.stops[2].UserID != ben.id || w.stops[2].ExceptToken != "" {
+			t.Fatalf("stops after the caller left: %+v", w.stops)
 		}
 
 		// "Do not disturb": no ring; the huddle is still hers to join.
@@ -1214,6 +1237,9 @@ func TestAHuddleInADmRingsTheOtherPersonUntilTheyAnswerDeclineOrMissIt(t *testin
 			t.Fatalf("a ring in do not disturb: %v", dana.rings())
 		}
 		dana.enter(quiet)
+		if len(w.stops) != 3 {
+			t.Fatalf("a quiet invitation ended a call: %+v", w.stops)
+		}
 	})
 }
 

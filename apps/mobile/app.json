@@ -14,11 +14,9 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
-          "audio"
+          "audio",
+          "voip"
         ]
-      },
-      "entitlements": {
-        "com.apple.developer.usernotifications.time-sensitive": true
       }
     },
     "android": {

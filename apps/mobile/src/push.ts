@@ -20,6 +20,7 @@ import { useIsGuest, useOrbit } from './orbit-context'
 import { useChatBadge, useUnreadNotifications } from './queries'
 import { useSession } from './session-context'
 import { storage } from './storage'
+import { syncVoip } from './callkit'
 
 /** The screen on show, so a push about it does not show a banner over it. */
 let openPath: string | null = null
@@ -138,11 +139,14 @@ export async function unregisterPush(client: OrbitClient) {
 const deviceKey = ['push-this-device'] as const
 
 /**
- * Settings → Notifications → This iPhone: whether it gets notifications, and turning them on or off here. Off stays
+ * Settings → Notifications → This iPhone: whether it gets notifications (and huddle calls), and turning them on or off here. Off stays
  * off on the next start (`PUSH_OFF_KEY`); on asks iOS when it still may, and opens the iOS Settings when it refuses.
  */
 export function useThisDevice(client: OrbitClient) {
   const queryClient = useQueryClient()
+  // the huddle calls (CallKit) follow this switch
+  const session = useSession().state
+  const slot = session.status === 'signed_in' ? session.session.slot : null
   const state = useQuery({
     queryKey: deviceKey,
     queryFn: async (): Promise<ThisDevice> => {
@@ -163,6 +167,7 @@ export function useThisDevice(client: OrbitClient) {
       }
       await storage.remove(PUSH_OFF_KEY)
       await register(client)
+      if (slot) await syncVoip(client, slot).catch(() => undefined)
     },
     onSettled: refresh,
   })
@@ -172,6 +177,7 @@ export function useThisDevice(client: OrbitClient) {
       const token = registered ?? (await Notifications.getDevicePushTokenAsync().then(({ data }) => (typeof data === 'string' ? data : null)).catch(() => null))
       registered = null
       if (token) await unregisterDevice(client, token)
+      if (slot) await syncVoip(client, slot).catch(() => undefined)
     },
     onSettled: refresh,
   })

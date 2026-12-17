@@ -46,7 +46,24 @@ type Rung struct {
 	HuddleID       id.ID
 	FromUserID     id.ID
 	UserIDs        []id.ID
+	// The end of the ring without an answer.
+	Until time.Time
 }
+
+// RingStop is a ring that ended while it still rang: an iPhone that shows it as a phone call ends the call.
+type RingStop struct {
+	WorkspaceID    id.ID
+	ConversationID id.ID
+	HuddleID       id.ID
+	UserID         id.ID
+	// "answered", "declined" or "ended" (a ring nobody answers ends on the phone by itself).
+	Reason string
+	// The PushKit token of the phone that declined: its call is over already.
+	ExceptToken string
+}
+
+// stopped is the after-commit note of a ring that ended while it rang.
+func stopped(stop RingStop) event { return event{stop: &stop} }
 
 // missedNote is a DM whose huddle nobody answered.
 type missedNote struct {
@@ -201,25 +218,36 @@ func callable(ctx context.Context, q db.Querier, conversationID, callerID id.ID)
 }
 
 // answered marks the caller's invitation as used and stops the ring on their other devices.
-func answered(ctx context.Context, tx *sql.Tx, huddleID, userID id.ID) ([]event, error) {
-	result, err := tx.ExecContext(ctx, "UPDATE huddle_invites SET state = 'joined' WHERE huddle_id = $1 "+
-		"AND user_id = $2 AND state <> 'joined'", huddleID, userID)
+func answered(ctx context.Context, tx *sql.Tx, p participant, now timestamp.Millis) ([]event, error) {
+	var ringing db.Flag
+	err := tx.QueryRowContext(ctx, "SELECT state = 'ringing' AND ring_until > $3 FROM huddle_invites "+
+		"WHERE huddle_id = $1 AND user_id = $2 AND state <> 'joined'", p.huddleID, p.userID, now).Scan(&ringing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if n, err := result.RowsAffected(); err != nil || n == 0 {
+	if _, err := tx.ExecContext(ctx, "UPDATE huddle_invites SET state = 'joined' WHERE huddle_id = $1 AND user_id = $2",
+		p.huddleID, p.userID); err != nil {
 		return nil, err
 	}
-	return []event{ringEnded(userID, huddleID, "answered")}, nil
+	events := []event{ringEnded(p.userID, p.huddleID, "answered")}
+	if ringing {
+		events = append(events, stopped(RingStop{WorkspaceID: p.workspaceID, ConversationID: p.conversationID,
+			HuddleID: p.huddleID, UserID: p.userID, Reason: "answered"}))
+	}
+	return events, nil
 }
 
 // endRings is the events of the rings that end with their huddle, and the "missed" note of a DM. Call it before the
 // huddle's row goes (the invitations go with it).
-func endRings(ctx context.Context, tx *sql.Tx, p participant) ([]event, error) {
+func endRings(ctx context.Context, tx *sql.Tx, p participant, now timestamp.Millis) ([]event, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT i.user_id, i.invited_by, i.state = 'ringing', "+
-		"EXISTS (SELECT 1 FROM chat_members cm WHERE cm.conversation_id = $2 AND cm.user_id = i.user_id) "+
+		"EXISTS (SELECT 1 FROM chat_members cm WHERE cm.conversation_id = $2 AND cm.user_id = i.user_id), "+
+		"i.state = 'ringing' AND i.ring_until > $3 "+
 		"FROM huddle_invites i WHERE i.huddle_id = $1 AND i.state IN ('ringing', 'quiet', 'missed')",
-		p.huddleID, p.conversationID)
+		p.huddleID, p.conversationID, now)
 	if err != nil {
 		return nil, err
 	}
@@ -230,14 +258,18 @@ func endRings(ctx context.Context, tx *sql.Tx, p participant) ([]event, error) {
 	)
 	for rows.Next() {
 		var (
-			userID, invitedBy id.ID
-			ringing, member   db.Flag
+			userID, invitedBy         id.ID
+			ringing, member, ringsNow db.Flag
 		)
-		if err := rows.Scan(&userID, &invitedBy, &ringing, &member); err != nil {
+		if err := rows.Scan(&userID, &invitedBy, &ringing, &member, &ringsNow); err != nil {
 			return nil, err
 		}
 		// Also for a ring that is over: an outsider's Join card goes with the huddle.
 		events = append(events, ringEnded(userID, p.huddleID, "ended"))
+		if ringsNow {
+			events = append(events, stopped(RingStop{WorkspaceID: p.workspaceID, ConversationID: p.conversationID,
+				HuddleID: p.huddleID, UserID: userID, Reason: "ended"}))
+		}
 		if bool(ringing) && bool(member) {
 			missed = &missedNote{workspaceID: p.workspaceID, conversationID: p.conversationID, huddleID: p.huddleID,
 				callerID: invitedBy}
@@ -324,7 +356,7 @@ func (s *Store) Invite(ctx context.Context, workspaceID, actorID, huddleID, part
 		return err
 	}
 	s.pushRing(Rung{WorkspaceID: workspaceID, ConversationID: p.conversationID, HuddleID: huddleID, FromUserID: actorID,
-		UserIDs: rung})
+		UserIDs: rung, Until: now.Time().Add(RingFor)})
 	return nil
 }
 
@@ -335,12 +367,19 @@ func (s *Store) pushRing(rung Rung) {
 }
 
 // Decline ends the caller's ring on every device and tells the person who asked, quietly. ErrNotFound without an
-// open invitation to this huddle.
-func (s *Store) Decline(ctx context.Context, workspaceID, actorID, huddleID id.ID) error {
+// open invitation to this huddle. voipToken is the PushKit token of the iPhone that declined (its call is over
+// already), or empty.
+func (s *Store) Decline(ctx context.Context, workspaceID, actorID, huddleID id.ID, voipToken string) error {
+	now := timestamp.Now()
 	return s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
-		var invitedBy id.ID
-		err := tx.QueryRowContext(ctx, "SELECT invited_by FROM huddle_invites WHERE huddle_id = $1 AND user_id = $2 "+
-			"AND workspace_id = $3 AND state IN ('ringing', 'quiet', 'missed')", huddleID, actorID, workspaceID).Scan(&invitedBy)
+		var (
+			invitedBy, conversationID id.ID
+			ringing                   db.Flag
+		)
+		err := tx.QueryRowContext(ctx, "SELECT i.invited_by, h.conversation_id, i.state = 'ringing' AND i.ring_until > $4 "+
+			"FROM huddle_invites i JOIN huddles h ON h.id = i.huddle_id WHERE i.huddle_id = $1 AND i.user_id = $2 "+
+			"AND i.workspace_id = $3 AND i.state IN ('ringing', 'quiet', 'missed')", huddleID, actorID, workspaceID,
+			now).Scan(&invitedBy, &conversationID, &ringing)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -351,8 +390,13 @@ func (s *Store) Decline(ctx context.Context, workspaceID, actorID, huddleID id.I
 			huddleID, actorID); err != nil {
 			return nil, err
 		}
-		return []event{ringEnded(actorID, huddleID, "declined"), {readers: live.Users(invitedBy),
-			body: map[string]any{"type": "huddle.declined", "huddle_id": huddleID, "user_id": actorID}}}, nil
+		events := []event{ringEnded(actorID, huddleID, "declined"), {readers: live.Users(invitedBy),
+			body: map[string]any{"type": "huddle.declined", "huddle_id": huddleID, "user_id": actorID}}}
+		if ringing {
+			events = append(events, stopped(RingStop{WorkspaceID: workspaceID, ConversationID: conversationID,
+				HuddleID: huddleID, UserID: actorID, Reason: "declined", ExceptToken: voipToken}))
+		}
+		return events, nil
 	})
 }
 

@@ -109,7 +109,7 @@ func (s *Service) sentBadge(userID id.ID, badge int64) (last int64, known bool) 
 // UpdateBadge sends the user's iPhones the app icon's badge when it is not the one they got last; it returns how
 // many iPhones took it.
 func (s *Service) UpdateBadge(ctx context.Context, userID id.ID) (int, error) {
-	return s.deliverDevices(ctx, userID, nil)
+	return s.deliverDevices(ctx, userID, nil, nil)
 }
 
 // BadgeChanged is UpdateBadge after something changed the badge without a push (the user read something), after

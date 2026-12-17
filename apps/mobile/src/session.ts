@@ -11,6 +11,8 @@ const accessKey = (slot: string) => `orbit.access.${slot}`
 // what versions before accounts saved: moved once, then removed
 const LEGACY_SESSION_KEY = 'orbit.session'
 const LEGACY_WORKSPACE_KEY = 'orbit.workspace'
+// set once the account items were saved again with the after-first-unlock rule (`storage.ts`)
+const UNLOCK_RULE_KEY = 'orbit.keychain.after-first-unlock'
 
 export async function loadAccounts(): Promise<Accounts> {
   const raw = await storage.get(KEY)
@@ -18,6 +20,7 @@ export async function loadAccounts(): Promise<Accounts> {
     const slots = storedSlots(raw)
     const read = (key: (slot: string) => string) => Promise.all(slots.map(async (slot) => [slot, await storage.get(key(slot)).catch(() => null)] as const)).then(Object.fromEntries)
     const [tokens, access] = await Promise.all([read(tokenKey), read(accessKey)])
+    void keepAfterFirstUnlock(slots)
     return parseAccounts(raw, tokens, null, null, undefined, access)
   }
   const [legacySession, legacyWorkspace] = await Promise.all([storage.get(LEGACY_SESSION_KEY), storage.get(LEGACY_WORKSPACE_KEY)])
@@ -27,6 +30,24 @@ export async function loadAccounts(): Promise<Accounts> {
     await Promise.all([storage.remove(LEGACY_SESSION_KEY), storage.remove(LEGACY_WORKSPACE_KEY)])
   }
   return accounts
+}
+
+/**
+ * Builds before 2026-12-17 saved the accounts so that they open only while the phone is unlocked; saved again, they
+ * open after the first unlock too (a call answered on the lock screen). Once. Each item is read just before it is
+ * saved again, so a change of the accounts made meanwhile is not undone.
+ */
+async function keepAfterFirstUnlock(slots: readonly string[]) {
+  try {
+    if ((await storage.get(UNLOCK_RULE_KEY)) === '1') return
+    for (const key of [...slots.flatMap((slot) => [tokenKey(slot), accessKey(slot)]), KEY]) {
+      const value = await storage.get(key)
+      if (value) await storage.set(key, value)
+    }
+    await storage.set(UNLOCK_RULE_KEY, '1')
+  } catch {
+    // the next start tries again
+  }
 }
 
 /** Stores `after` over `before`: a removed account's secrets go first, new ones are stored before the list names them. */

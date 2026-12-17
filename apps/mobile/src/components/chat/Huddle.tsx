@@ -11,6 +11,7 @@ import { conversationTitle } from '../../data/chat'
 import { declineHuddle, huddleAddable, huddlesKey, huddleStatusText, inviteToHuddle, listHuddles } from '../../data/huddles'
 import type { ConversationRecord } from '../../data/orbit'
 import { huddles, huddlesSupported, setSpeaker, useDeclinedNote, useHuddleCall, useSpeaker } from '../../huddle'
+import { answerThroughCallKit, declineThroughCallKit } from '../../callkit'
 import { useNotesTranscription } from '../../huddle-notes'
 import { askToStartNotes, NotesSheet, startNotes } from './HuddleNotes'
 import { MemberPicker } from './ChannelSheets'
@@ -113,8 +114,12 @@ export function HuddleBar() {
           onPress={() => {
             setJoining(true)
             if (!ring) huddles(client).invite(null)
-            void huddles(client)
-              .join(workspaceId, ring ? ring.conversation_id : linked!.conversation_id, user.id, ring?.huddle_id)
+            void (async () => {
+              // the phone's call screen shows this ring too: it is answered there, and its answer joins
+              if (ring && (await answerThroughCallKit(ring.huddle_id))) return
+              await huddles(client).join(workspaceId, ring ? ring.conversation_id : linked!.conversation_id, user.id, ring?.huddle_id)
+            })()
+              .catch(() => undefined)
               .finally(() => setJoining(false))
           }}
         />
@@ -125,7 +130,8 @@ export function HuddleBar() {
             variant="outline"
             onPress={() => {
               setDismissed((ids) => [...ids, ring.huddle_id])
-              void declineHuddle(client, workspaceId, ring.huddle_id).catch(() => {})
+              // the phone's call screen shows this ring too: it ends there, and its decline tells the server
+              void declineThroughCallKit(ring.huddle_id).then((done) => (done ? undefined : declineHuddle(client, workspaceId, ring.huddle_id)), () => undefined).catch(() => {})
             }}
           />
         ) : (

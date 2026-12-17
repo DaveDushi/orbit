@@ -25,7 +25,13 @@ func init() {
 			notifications.HuddleStarted(started.WorkspaceID, started.ConversationID, started.StarterID)
 		}
 		store.OnRing = func(rung huddles.Rung) {
-			notifications.HuddleRing(rung.WorkspaceID, rung.ConversationID, rung.FromUserID, rung.UserIDs)
+			notifications.HuddleRing(push.HuddleCall{WorkspaceID: rung.WorkspaceID, ConversationID: rung.ConversationID,
+				HuddleID: rung.HuddleID, FromUserID: rung.FromUserID, UserIDs: rung.UserIDs, Until: rung.Until})
+		}
+		// A ring that ends while it rings ends the call on the person's iPhones (CallKit).
+		store.OnRingStopped = func(stop huddles.RingStop) {
+			notifications.HuddleRingStopped(push.RingStop{WorkspaceID: stop.WorkspaceID, ConversationID: stop.ConversationID,
+				HuddleID: stop.HuddleID, UserID: stop.UserID, Reason: stop.Reason, ExceptToken: stop.ExceptToken})
 		}
 		// Huddle notes (.ai/huddle-notes.md): this server's whisper.cpp, the agent's run and the transcript link.
 		speech, err := previews.SettingsFromEnv()

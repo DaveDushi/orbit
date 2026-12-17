@@ -10,6 +10,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/identity"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/push"
 	"github.com/coollabsio/orbit/server/internal/session"
 )
 
@@ -361,7 +362,20 @@ func (h *routes) decline(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := h.store.Decline(c.Context(), k.workspaceID, k.actorID, huddleID); err != nil {
+	// The iPhone app names its PushKit token: the call on that phone is over already. Older apps send no body.
+	var body struct {
+		VoipToken *string `json:"voip_token"`
+	}
+	if c.R.Header.Get("Content-Type") != "" {
+		if err := c.DecodeJSON(&body); err != nil {
+			return err
+		}
+	}
+	voipToken := ""
+	if body.VoipToken != nil {
+		voipToken, _ = push.NormalizedToken(*body.VoipToken)
+	}
+	if err := h.store.Decline(c.Context(), k.workspaceID, k.actorID, huddleID, voipToken); err != nil {
 		return problem(c, err, false)
 	}
 	return c.NoContent()

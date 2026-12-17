@@ -122,8 +122,11 @@ type Store struct {
 	// OnStarted is told about each new huddle after its events went out (the push notification); nil tells nobody.
 	OnStarted func(Started)
 	// OnRing is told who a change rang (the push that rings a phone); nil tells nobody.
-	OnRing  func(Rung)
-	started time.Time
+	OnRing func(Rung)
+	// OnRingStopped is told about each ring that ended while it rang (the push that ends an iPhone's call); nil
+	// tells nobody.
+	OnRingStopped func(RingStop)
+	started       time.Time
 	// notes is what huddle notes need (SetNotes); nil: notes cannot start.
 	notes *Notes
 	// retainedAt is the sweeper's last look for notes past their retention (per server).
@@ -144,6 +147,8 @@ type event struct {
 	missed *missedNote
 	// notes is not an event of the socket either: notes that ended get their message and agent run after the commit.
 	notes *id.ID
+	// stop is not an event of the socket either: after the commit, the ring's call ends on the person's iPhones.
+	stop *RingStop
 }
 
 func updated(readers live.Recipients, huddle *Huddle) event {
@@ -181,6 +186,7 @@ func (s *Store) write(ctx context.Context, workspaceID id.ID, change func(ctx co
 		published []live.NewEvent
 		notes     []missedNote
 		ended     []id.ID
+		stops     []RingStop
 	)
 	for _, e := range events {
 		if e.missed != nil {
@@ -191,6 +197,10 @@ func (s *Store) write(ctx context.Context, workspaceID id.ID, change func(ctx co
 			ended = append(ended, *e.notes)
 			continue
 		}
+		if e.stop != nil {
+			stops = append(stops, *e.stop)
+			continue
+		}
 		published = append(published, live.NewEvent{Recipients: e.readers, Topic: Topic, Event: e.body})
 	}
 	if _, err := s.hub.Publish(ctx, workspaceID, published); err != nil {
@@ -198,6 +208,11 @@ func (s *Store) write(ctx context.Context, workspaceID id.ID, change func(ctx co
 		slog.Warn("huddle events for the live socket", "error", err.Error())
 	}
 	unlock()
+	if s.OnRingStopped != nil {
+		for _, stop := range stops {
+			s.OnRingStopped(stop)
+		}
+	}
 	for _, note := range notes {
 		// A chat write of its own, after this one: it takes the same lock.
 		if err := s.chat.SendHuddleNote(ctx, note.workspaceID, note.callerID, note.conversationID,
@@ -489,7 +504,8 @@ func (s *Store) join(ctx context.Context, workspaceID, actorID, conversationID i
 			return nil, err
 		}
 		// The caller answered a ring: it stops on their other devices.
-		stopped, err := answered(ctx, tx, huddleID, actorID)
+		stopped, err := answered(ctx, tx, participant{workspaceID: workspaceID, conversationID: conversationID,
+			huddleID: huddleID, userID: actorID}, now)
 		if err != nil {
 			return nil, err
 		}
@@ -521,7 +537,7 @@ func (s *Store) join(ctx context.Context, workspaceID, actorID, conversationID i
 	}
 	s.evict(settings.App, replaced...)
 	s.pushRing(Rung{WorkspaceID: workspaceID, ConversationID: conversationID, HuddleID: joined.Huddle.ID,
-		FromUserID: actorID, UserIDs: rung})
+		FromUserID: actorID, UserIDs: rung, Until: now.Time().Add(RingFor)})
 	// A channel's new huddle notifies its members; a DM's rings them (above).
 	if started && !dm && s.OnStarted != nil {
 		s.OnStarted(Started{WorkspaceID: workspaceID, ConversationID: conversationID, HuddleID: joined.Huddle.ID,
@@ -637,7 +653,7 @@ func (s *Store) removeIn(ctx context.Context, tx *sql.Tx, p participant, reason 
 	}
 	if left == 0 {
 		// The rings end with the huddle; a DM that nobody answered gets its note.
-		rings, err := endRings(ctx, tx, p)
+		rings, err := endRings(ctx, tx, p, now)
 		if err != nil {
 			return nil, err
 		}

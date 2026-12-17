@@ -15,6 +15,8 @@ func registerFork(r *httpx.Router, h *routes) {
 	r.Handle("DELETE /api/v1/push/devices", h.unregisterPushDeviceByBody)
 	r.Handle("DELETE /api/v1/push/devices/{token}", h.unregisterPushDevice)
 	r.Handle("GET /api/v1/push/badge", h.getPushBadge)
+	r.Handle("POST /api/v1/push/voip-devices", h.registerVoipDevice)
+	r.Handle("DELETE /api/v1/push/voip-devices", h.unregisterVoipDevice)
 }
 
 func invalidDevice(instance string) error {
@@ -113,4 +115,47 @@ func (h *routes) getPushBadge(c *httpx.Ctx) error {
 		return internal(err, "")
 	}
 	return c.OK(pushBadge{Count: count})
+}
+
+// registerVoipDevice registers the iPhone's PushKit token for the signed-in user and this session: a huddle's ring
+// comes to it as a phone call (CallKit). Signing out (or the session ending) stops it. A token registered by another
+// user moves to this one.
+func (h *routes) registerVoipDevice(c *httpx.Ctx) error {
+	var body pushDeviceTokenBody
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	s, err := h.session(c, "")
+	if err != nil {
+		return err
+	}
+	token, ok := NormalizedToken(body.Token)
+	if !ok {
+		return invalidDevice("")
+	}
+	if err := h.service.RegisterVoipDevice(c.Context(), s.User.ID, s.ID, token, timestamp.Now()); err != nil {
+		return internal(err, "")
+	}
+	return c.NoContent()
+}
+
+// unregisterVoipDevice stops the calls to one of the user's iPhones (sign-out, or CallKit is off on the phone).
+// Nothing happens for a token of another user.
+func (h *routes) unregisterVoipDevice(c *httpx.Ctx) error {
+	var body pushDeviceTokenBody
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	s, err := h.session(c, "")
+	if err != nil {
+		return err
+	}
+	token, ok := NormalizedToken(body.Token)
+	if !ok {
+		return invalidDevice("")
+	}
+	if err := h.service.UnregisterVoipDevice(c.Context(), s.User.ID, token); err != nil {
+		return internal(err, "")
+	}
+	return c.NoContent()
 }

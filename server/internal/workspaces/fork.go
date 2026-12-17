@@ -675,6 +675,7 @@ func (s *Store) setMemberSuspended(ctx context.Context, workspaceID, membershipI
 				"AND revoked_at IS NULL", []any{now, workspaceID, userID}},
 			{"DELETE FROM push_subscriptions WHERE user_id = $1", []any{userID}},
 			{"DELETE FROM push_devices WHERE user_id = $1", []any{userID}},
+			{"DELETE FROM push_voip_devices WHERE user_id = $1", []any{userID}},
 		}
 	}
 	for _, statement := range statements {
