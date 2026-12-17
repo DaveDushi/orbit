@@ -41,7 +41,7 @@ the caller may move into it (same rules), from that one conversation only. Candi
 
 - **Model (David, 2026-12-17):** a decision (`server/internal/agent/decide.go`, `Service.Decide(question, state,
   schema)`): Claude Haiku (`claude-haiku-5-5`) with the **workspace's Anthropic key** (`agent_model_keys`). One
-  request with all candidates: one strict tool (`related_messages`, `strict: true`) forced with `tool_choice`, thinking
+  request with all candidates: one strict tool (`related_messages`, `strict: true`, candidate ids an enum `m1`…`m20`) forced with `tool_choice`, thinking
   `disabled`, `max_tokens` 1500, the question in a cached system block (tools + system are the cached prefix), the
   state as the only user message. No `temperature`: Haiku 5.5 refuses a non-default value (400); the forced strict
   tool constrains the answer. Answer per candidate: `{id, related, confidence 0..1}`.

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -118,6 +119,11 @@ func TestThreadSuggestionsDecideWithTheWorkspaceKey(t *testing.T) {
 			body["tool_choice"].(map[string]any)["name"] != "related_messages" || cached["cache_control"] == nil ||
 			last["role"] != "user" {
 			t.Fatalf("request: %v", body)
+		}
+		// The candidates' ids are a fixed enum (m1…m20): the model cannot invent one, and the schema stays cached.
+		schema, _ := json.Marshal(tool["input_schema"])
+		if !strings.Contains(string(schema), `"enum":["m1","m2","m3"`) || !strings.Contains(string(schema), `"m20"]`) {
+			t.Fatalf("schema: %s", schema)
 		}
 
 		// A wrong answer (an id that is no candidate, a missing one, a confidence above 1) suggests nothing.
