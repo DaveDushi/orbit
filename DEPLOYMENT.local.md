@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: 8181f74, Merge branch 'hash-suggest-after-pick': # and @ suggestions stay closed after a pick (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T123623Z-3444990`, log `/root/ops/deploy/runs/20261217T123623Z-8181f74/deploy.log`. `main` 23a983b → 8181f74 (6 files; areas: docs mobile web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:8181f74` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 61 ms (expected 0), schema now 20261217120529|201
+Switch: snapshot `01a28404-9014-7a17-a9eb-4995d77ba859` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8181f74.sqlite`; schema 20261217120529|201 → 20261217120529|201; sidecar code unchanged; down **27s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217120529|201, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 61s; 3 image+smoke+sidecar dir 235s; 2+3 wall time (parallel) 235s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 30s; 7 smoke 6s; total 273s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 23a983b
+# = stop orbit-agent orbit; install the 23a983b binary and its proxy copy; start; vm-health.conf.before-8181f74 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-23a983b /usr/local/bin/orbit
+# Only for a data problem (work after 12:40 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8181f74.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 fast deploy: 23a983b, Merge branch 'mail-trigger-sender-filter': "Only mail from" sender filter for mail triggers (1 migration(s): 20261217120529_routine_trigger_from_addresses)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T121654Z-3430595`, log `/root/ops/deploy/runs/20261217T121654Z-23a983b/deploy.log`. `main` 7b8bc38 → 23a983b (20 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
