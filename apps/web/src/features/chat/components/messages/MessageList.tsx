@@ -33,12 +33,15 @@ import { ReportDialog } from '../dialogs/ReportDialog'
 import { latestOwnMessageId, type Receipts } from '@orbit/api/readReceipts'
 import { isOwnMessage } from '../../lib/bot'
 import { MessageItem } from './MessageItem'
-import { MessageListContext, type MessageListContextValue } from './messageListContext'
+import { MessageListContext, type MessageListContextValue, type ThreadMoveRows } from './messageListContext'
 import { MessageActionSheet, MessageMenu } from './MessageMenu'
 import { BlockedMessageRow, DayChip, NewLine, RepliesDivider, SystemRow } from './MessageRows'
 import { firstLine, messagesAfter, quickReactions } from './messageText'
 import { authorName, useChatPeople } from './people'
 import { useMessageActions, type MenuAnchor } from './useMessageActions'
+import { MoveToThreadDialog, RelatedMessagesDialog } from './ThreadMove'
+import { useThreadMover } from './useThreadMover'
+import { canMoveMessage, mayMoveTo, movingMessages } from '../../lib/threadMove'
 
 /** Closer to the end than this counts as "at the bottom". */
 const BOTTOM_SLACK = 24
@@ -226,6 +229,14 @@ export function MessageList({
   const [forwarding, setForwarding] = useState<Message | null>(null)
   const [forwardOpen, setForwardOpen] = useState(false)
   const [reporting, setReporting] = useState<Message | null>(null)
+  // Move into thread: the shift-click selection, the messages being dragged and the row under the drag.
+  const conversationId = (root ?? messages[0])?.conversationId
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const mover = useThreadMover(inThread ? undefined : conversationId, () => setSelectedIds(new Set()))
+  const [dragIds, setDragIds] = useState<string[] | null>(null)
+  // The same ids for the drag events: set at once, while the state (the rows' styles) follows a frame later.
+  const dragging = useRef<string[] | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
   const blockedIds = useBlockedIds()
   // The messages of blocked people that the user asked to see. Here, not in the row: a row that scrolls out unmounts.
   const [shownIds, setShownIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -334,6 +345,62 @@ export function MessageList({
     setForwardOpen(true)
   }
 
+  const selectedMessages = () => messages.filter((message) => selectedIds.has(message.id) && canMoveMessage(message))
+  const clearSelection = () => setSelectedIds(new Set())
+
+  const threadMove: ThreadMoveRows | undefined =
+    inThread || phone
+      ? undefined
+      : {
+          canDrag: canMoveMessage,
+          selected: (messageId) => selectedIds.has(messageId),
+          toggleSelected: (message) =>
+            setSelectedIds((current) => {
+              const next = new Set(current)
+              if (next.has(message.id)) next.delete(message.id)
+              else next.add(message.id)
+              return next
+            }),
+          dragging: dragIds,
+          dropTargetId,
+          startDrag: (message, row, dataTransfer) => {
+            const moving = movingMessages(message, selectedMessages())
+            dataTransfer.effectAllowed = 'move'
+            dataTransfer.setData('application/x-orbit-messages', moving.map((item) => item.id).join(','))
+            if (row) dataTransfer.setDragImage(row, 24, 16)
+            dragging.current = moving.map((item) => item.id)
+            // After the browser took the drag image: a state change now would restyle the source first.
+            requestAnimationFrame(() => setDragIds(dragging.current))
+          },
+          endDrag: () => {
+            dragging.current = null
+            setDragIds(null)
+            setDropTargetId(null)
+          },
+          dragOver: (message) => {
+            const moving = messages.filter((item) => dragging.current?.includes(item.id))
+            const takes = moving.length > 0 && canDropOn(message, moving)
+            const next = takes ? message.id : null
+            if (next !== dropTargetId) setDropTargetId(next)
+            return takes
+          },
+          dragLeave: (message) => {
+            if (dropTargetId === message.id) setDropTargetId(null)
+          },
+          drop: (message) => {
+            const moving = messages.filter((item) => dragging.current?.includes(item.id))
+            dragging.current = null
+            setDragIds(null)
+            setDropTargetId(null)
+            if (moving.length === 0 || !canDropOn(message, moving)) return
+            void mover.move(message, moving)
+          },
+        }
+
+  function canDropOn(target: Message, moving: Message[]) {
+    return target.kind === 'message' && !target.deleted && !target.sendState && !target.blocks && mayMoveTo(moving, target, currentUserId, mover.manager)
+  }
+
   const { actionsFor, react, openThread, openQuoted, openOrigin } = useMessageActions({
     inThread,
     onReply: reply,
@@ -341,6 +408,7 @@ export function MessageList({
     onEdit: (message) => startEdit(message),
     onMarkUnread,
     onReport: setReporting,
+    onMoveToThread: inThread ? undefined : (message) => mover.setPicking(movingMessages(message, selectedMessages())),
     onAddReaction: (message) => {
       // The picker takes the menu's place (or the row's, from the sheet). It opens a frame later, so the click that
       // closed the menu is not an outside click for it.
@@ -386,6 +454,7 @@ export function MessageList({
     receiptMessageId: receipts?.enabled && !inThread ? latestOwnMessageId(messages, (message) => message.kind === 'message' && !message.deleted && isOwnMessage(message, currentUserId)) : null,
     retry,
     discard,
+    threadMove,
   }
 
   /** Reads the scroll position: at the bottom or not, and pages to load. */
@@ -561,6 +630,11 @@ export function MessageList({
       if (message) context.openMenu(message, row, 'start')
       return
     }
+    if (event.key === 'Escape' && selectedIds.size > 0) {
+      event.preventDefault()
+      clearSelection()
+      return
+    }
     if (event.shiftKey) return
     switch (event.key) {
       case 'ArrowUp':
@@ -602,6 +676,21 @@ export function MessageList({
     <ImageGallery images={images} onLoadOlder={hasOlder ? onLoadOlder : undefined} onLoadNewer={hasNewer ? onLoadNewer : undefined}>
       <MessageListContext value={context}>
         <div data-slot="message-list" className="relative flex min-h-0 flex-1 flex-col">
+          {threadMove && selectedIds.size > 0 ? (
+            <div
+              role="status"
+              data-slot="message-selection"
+              className="absolute top-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-background py-0.5 pr-1 pl-3 text-xs shadow-sm"
+            >
+              <span>{selectedIds.size === 1 ? '1 message selected' : `${selectedIds.size} messages selected`}</span>
+              <Button variant="ghost" size="xs" onClick={() => mover.setPicking(selectedMessages())}>
+                Move to thread…
+              </Button>
+              <Button variant="ghost" size="xs" onClick={clearSelection}>
+                Clear
+              </Button>
+            </div>
+          ) : null}
           {unreadAbove ? (
             <Button
               variant="outline"
@@ -750,6 +839,12 @@ export function MessageList({
           />
         ) : null}
         {reporting ? <ReportDialog message={reporting} onClose={() => setReporting(null)} /> : null}
+        {inThread ? null : (
+          <>
+            <MoveToThreadDialog mover={mover} messages={messages} />
+            <RelatedMessagesDialog mover={mover} />
+          </>
+        )}
         <MessageActionSheet
           open={overlayOpen && overlay?.kind === 'sheet'}
           onOpenChange={onOverlayOpenChange}

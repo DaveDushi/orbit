@@ -135,6 +135,15 @@ export interface ChatClient {
   /** Adds (`on`) or takes back the user's reaction. Doing either twice changes nothing. */
   setReaction(messageId: string, emoji: string, on: boolean): Promise<Message>
   setPinned(messageId: string, pinned: boolean): Promise<Message>
+  /**
+   * Moves messages of the main list into the thread of `rootId` (a reply there means its root); returns the root.
+   * Only the authors of the messages and the channel's managers can do it (.ai/move-to-thread.md).
+   */
+  moveToThread(conversationId: string, rootId: string, messageIds: string[]): Promise<Message>
+  /** Moves messages that were moved into one thread back to the main list. */
+  undoThreadMove(conversationId: string, messageIds: string[]): Promise<void>
+  /** The next messages after the root that a cheap model thinks belong to its thread. Moves nothing. */
+  suggestForThread(rootId: string): Promise<{ items: Message[]; available: boolean }>
 
   /** Reads the conversation up to its newest message. */
   markRead(conversationId: string): Promise<ConversationState>

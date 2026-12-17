@@ -154,6 +154,9 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
               {message.pinned ? <Icon name="pinTack" size={12} color={colors.mutedForeground} /> : null}
             </View>
           ) : null}
+          {message.moved ? (
+            <Text className="text-[12px] leading-[16px] text-muted-foreground">Moved here by {handlers.nameOf(message.moved.by)}</Text>
+          ) : null}
           {message.forwarded ? (
             <View className="flex-row items-center gap-1">
               <Icon name="forward" size={12} color={colors.mutedForeground} />

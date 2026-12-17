@@ -177,6 +177,7 @@ export function toMessage(record: MessageRecord): Message {
     },
     bot: record.bot && { webhookId: record.bot.webhook_id, name: record.bot.name, iconUrl: record.bot.icon_url, iconEmoji: record.bot.icon_emoji, interactive: record.bot.interactive },
     blocks: record.blocks,
+    moved: record.moved ? { by: record.moved.by, at: millis(record.moved.at) } : null,
   }
 }
 

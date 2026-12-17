@@ -144,6 +144,17 @@ export function useDeleteMessage() {
   return useChatMutation((client, messageId: string) => client.deleteMessage(messageId))
 }
 
+/** Move into thread: the cache changes through the write's events (out of the main list, into the thread). */
+export function useMoveToThread() {
+  return useChatMutation((client, input: { conversationId: string; rootId: string; messageIds: string[] }) =>
+    client.moveToThread(input.conversationId, input.rootId, input.messageIds),
+  )
+}
+
+export function useUndoThreadMove() {
+  return useChatMutation((client, input: { conversationId: string; messageIds: string[] }) => client.undoThreadMove(input.conversationId, input.messageIds))
+}
+
 /**
  * A change to one field of a message, shown at once and taken back if the write fails. Both steps change the message
  * that is in the cache at that moment, so an edit or a reaction that came from somebody else meanwhile stays.

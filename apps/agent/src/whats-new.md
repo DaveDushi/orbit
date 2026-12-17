@@ -6,6 +6,9 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-17
+- Move into thread: when a talk started in the channel, drag a message onto another one (web and desktop: the dotted handle in the message's toolbar) and it becomes a reply in that message's thread, with its author and time. Shift-click selects several. Or use "Move to thread…" in the message menu (also on the iPhone with the next app update). Undo is in the notice; after a move Orbit suggests the next messages that look related (Review), and you choose. Ask Donna to "move these messages into that thread" too.
+
 ## 2026-12-15
 - Agents now follow threads: once you @mention Donna (or any agent) in a thread, or she replies there, you can keep talking to her in that thread without tagging her again. She answers only what is for her and stays quiet for "thanks", "ok" or messages for someone else. Say "@Donna stop following" or use "Stop agent replies in this thread" to end it.
 - Agents can now attach files to emails: ask Donna to "email Carl the report from Drive", "attach the photo I sent you", or "forward that invoice to Eve". She attaches Drive files, chat files, task attachments, doc files and attachments of your mail, only ones you can open yourself, and the question before sending lists each file with its size. Files too large for the email go as download links, as in Mail.

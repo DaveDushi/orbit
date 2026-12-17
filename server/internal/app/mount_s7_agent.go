@@ -50,6 +50,7 @@ func init() {
 		agent.Register(m.Router, service)
 		m.Wrap(agent.ScopeLayer(m.DB))
 		setAgentHooks()
+		chat.SuggestThreadMessages = service.SuggestThreadMessages
 		if cfg != nil {
 			m.Startup("agent bot", func(ctx context.Context) error {
 				bot, err := agent.EnsureBot(ctx, m.DB)

@@ -44,6 +44,9 @@ import {
   placeChatChannel,
   openChatDm,
   pinChatMessage,
+  moveChatMessagesToThread,
+  undoChatThreadMove,
+  suggestChatThreadMessages,
   readAllChat,
   readChatConversation,
   readChatThread,
@@ -423,6 +426,17 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
     },
     async setPinned(messageId, pinned) {
       return toMessage((await write(pinChatMessage({ ...at({ message_id: messageId }), body: { pinned } }))).result)
+    },
+    async moveToThread(conversationId, rootId, messageIds) {
+      const body = { root_id: rootId, message_ids: messageIds }
+      return toMessage((await write(moveChatMessagesToThread({ ...at({ conversation_id: conversationId }), body }))).result)
+    },
+    async undoThreadMove(conversationId, messageIds) {
+      await write(undoChatThreadMove({ ...at({ conversation_id: conversationId }), body: { message_ids: messageIds } }))
+    },
+    async suggestForThread(rootId) {
+      const answer = await call(suggestChatThreadMessages(at({ root_id: rootId })))
+      return { items: answer.items.map(toMessage), available: answer.available }
     },
 
     async getReceipts(conversationId) {

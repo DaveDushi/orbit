@@ -1231,6 +1231,25 @@ const listPins = defineTool({
 		}),
 });
 
+/** Move into thread (Orbit's chat/thread_moves.go), as the driver: the same rules as their drag in the app. */
+const moveToThread = defineTool({
+	name: "move_to_thread",
+	description:
+		"Move chat messages of a conversation's main list into the thread of another message there, for the driver (Move into thread): when they ask to put a talk that started in the channel into a thread. The target becomes a thread root if it has none; the moved messages keep their author, time, reactions and files, and nobody gets a notification. Give message ids (read_messages shows them). Orbit refuses system rows, cards, messages already in a thread or with their own replies, and messages the driver may not move (only the authors of the two messages and the channel's managers). The driver can undo it in the app.",
+	parameters: Type.Object({
+		root_message_id: Type.String({ description: "Id of the message whose thread gets the messages" }),
+		message_ids: Type.Array(Type.String(), { minItems: 1, maxItems: 50, description: "Ids of the messages to move, of the same conversation" }),
+		conversation_id: Type.Optional(Type.String({ description: "Conversation of the messages; default: this conversation" })),
+	}),
+	execute: (args, api, context) =>
+		asDriver(api, context, async (as, state) => {
+			const conversationId = args.conversation_id ?? state.conversationId;
+			const written = (await as("POST", `/chat/conversations/${conversationId}/thread-moves`, { root_id: args.root_message_id, message_ids: args.message_ids })) as Json;
+			const root = written.result as Json;
+			return text(`Moved ${args.message_ids.length} message${args.message_ids.length === 1 ? "" : "s"} into the thread of message ${root.id}; it has ${root.reply_count} replies now.`);
+		}),
+});
+
 const scope = Type.Union([Type.Literal("team"), Type.Literal("private")], {
 	description: '"team": every member of the workspace can read it. "private": only the driver.',
 });
@@ -1390,6 +1409,7 @@ export const ORBIT_TOOLS = [
 	listPins,
 	pinMessage,
 	unpinMessage,
+	moveToThread,
 	memoryNote,
 	memorySummarize,
 	memoryRecall,

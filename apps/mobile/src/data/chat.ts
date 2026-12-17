@@ -223,7 +223,9 @@ export function upsertMessage(data: MessagePages, message: MessageRecord): Messa
   }
   const last = data.pages.at(-1)
   if (!last || last.after !== null) return data
-  return { ...data, pages: [...data.pages.slice(0, -1), { ...last, items: [...last.items, message] }] }
+  // in id order: a message moved back out of a thread (Undo) is older than the newest ones
+  const items = [...last.items, message].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return { ...data, pages: [...data.pages.slice(0, -1), { ...last, items }] }
 }
 
 export function removeMessage(data: MessagePages, messageId: string): MessagePages {
@@ -342,7 +344,7 @@ export function conversationActions(
 }
 
 /** What the long-press sheet of a message offers, in the web's order. */
-export type MessageAction = 'reply' | 'thread' | 'forward' | 'link' | 'copy' | 'task' | 'pin' | 'unpin' | 'unread' | 'report' | 'block' | 'unblock' | 'edit' | 'delete'
+export type MessageAction = 'reply' | 'thread' | 'forward' | 'link' | 'copy' | 'task' | 'pin' | 'unpin' | 'unread' | 'move' | 'report' | 'block' | 'unblock' | 'edit' | 'delete'
 
 /**
  * The web's `actionsFor`: system rows have none; a deleted message keeps "Reply in thread" and "Copy link"; forward for
@@ -354,7 +356,7 @@ export function messageActions(
   message: MessageRecord,
   userId: string,
   moderator: boolean,
-  options: { inThread: boolean; canWrite: boolean; channelCreator?: boolean; canCreateTask?: boolean; /** You blocked the author. */ authorBlocked: boolean },
+  options: { inThread: boolean; canWrite: boolean; channelCreator?: boolean; canCreateTask?: boolean; /** You blocked the author. */ authorBlocked: boolean; /** "Move to thread…" (`thread-move.ts`). */ canMove?: boolean },
 ): MessageAction[] {
   if (message.kind !== 'message') return []
   const own = isOwnMessage(message, userId)
@@ -367,6 +369,7 @@ export function messageActions(
   actions.push('copy')
   if (options.canCreateTask) actions.push('task')
   actions.push(message.pinned ? 'unpin' : 'pin', 'unread')
+  if (options.canMove && !options.inThread) actions.push('move')
   // an integration posts as the member who set it up: its message can be reported, but blocking it would block that member
   if (!own || message.bot) actions.push('report')
   if (!own && !message.bot) actions.push(options.authorBlocked ? 'unblock' : 'block')

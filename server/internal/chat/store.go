@@ -477,7 +477,7 @@ const messageSelect = "SELECT m.id, m.conversation_id, m.thread_root_id, m.kind,
 	"CAST(CASE WHEN wh.request_url IS NOT NULL AND wh.revoked_at IS NULL THEN 1 ELSE 0 END AS BIGINT) " +
 	"AS bot_interactive, " +
 	"m.blocks, " +
-	"m.sticker_id, s.workspace_id AS sticker_workspace_id, s.name AS sticker_name " +
+	"m.sticker_id, s.workspace_id AS sticker_workspace_id, s.name AS sticker_name, m.moved_by, m.moved_at " +
 	"FROM chat_messages m LEFT JOIN chat_messages l ON l.id = m.last_reply_id " +
 	"LEFT JOIN chat_messages q ON q.id = m.reply_to_id AND q.deleted_at IS NULL " +
 	"LEFT JOIN custom_stickers s ON s.id = m.sticker_id " +
@@ -510,6 +510,8 @@ type messageRow struct {
 	blocks                                              *string
 	stickerID, stickerWorkspaceID                       *id.ID
 	stickerName                                         *string
+	movedBy                                             *id.ID
+	movedAt                                             *int64
 }
 
 func (r *messageRow) dest() []any {
@@ -519,7 +521,7 @@ func (r *messageRow) dest() []any {
 		&r.lastBotName, &r.lastSticker, &r.quotedSticker, &r.replyToID, &r.quotedAuthorID, &r.quotedBody,
 		&r.forwardOfID, &r.forwardConversationID, &r.forwardAuthorID, &r.forwardCreatedAt, &r.forwardBotName,
 		&r.quotedBotName, &r.webhookID, &r.botName, &r.botIconURL, &r.botIconEmoji, &r.botInteractive,
-		&r.blocks, &r.stickerID, &r.stickerWorkspaceID, &r.stickerName}
+		&r.blocks, &r.stickerID, &r.stickerWorkspaceID, &r.stickerName, &r.movedBy, &r.movedAt}
 }
 
 func str(p *string) string {
@@ -654,6 +656,9 @@ func (r *messageRow) record() (MessageRecord, error) {
 		Bot:            bot,
 		Blocks:         blocks,
 		lastReplyID:    r.lastReplyID,
+	}
+	if r.movedBy != nil && r.movedAt != nil {
+		message.Moved = &MovedRecord{By: *r.movedBy, At: timestamp.FromMillis(*r.movedAt)}
 	}
 	if lastReply != nil {
 		at := lastReply.CreatedAt

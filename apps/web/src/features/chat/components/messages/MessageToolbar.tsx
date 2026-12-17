@@ -12,14 +12,32 @@ import { useMessageList } from './messageListContext'
  * on a phone, where a long press opens the action sheet. No animation.
  */
 export function MessageToolbar({ message }: { message: Message }) {
-  const { inThread, quickEmojis, react, reply, openThread, forward, openMenu, openPicker } = useMessageList()
+  const { inThread, quickEmojis, react, reply, openThread, forward, openMenu, openPicker, threadMove } = useMessageList()
   return (
     <div
       role="toolbar"
       aria-label="Message actions"
       data-slot="message-toolbar"
-      className="absolute -top-5 right-4 z-10 hidden items-center gap-0.5 rounded-lg border border-border bg-background p-0.5 shadow-sm group-focus-visible/message:flex group-has-[:focus-visible]/message:flex group-data-menu-open/message:flex hover-fine:group-hover/message:flex max-[899px]:hidden!"
+      className="absolute -top-5 right-4 z-10 hidden items-center gap-0.5 rounded-lg border border-border bg-background p-0.5 shadow-sm group-focus-visible/message:flex group-has-[:focus-visible]/message:flex group-data-menu-open/message:flex group-data-dragging/message:flex hover-fine:group-hover/message:flex max-[899px]:hidden!"
     >
+      {threadMove?.canDrag(message) ? (
+        <Tip label="Drag onto a message to move into its thread">
+          {/* A drag source that stays in the DOM for the whole drag: the row keeps the toolbar while it is dragged. */}
+          <span
+            draggable
+            role="img"
+            aria-label="Drag to move into a thread"
+            data-slot="thread-drag-handle"
+            className="flex size-7 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:bg-muted active:cursor-grabbing"
+            onDragStart={(event) => threadMove.startDrag(message, event.currentTarget.closest('[data-message-row]'), event.dataTransfer)}
+            onDragEnd={threadMove.endDrag}
+          >
+            <svg viewBox="0 0 10 16" aria-hidden="true" className="h-4 w-2.5 fill-current">
+              {[2, 8, 14].flatMap((y) => [<circle key={`a${y}`} cx="2.5" cy={y} r="1.5" />, <circle key={`b${y}`} cx="7.5" cy={y} r="1.5" />])}
+            </svg>
+          </span>
+        </Tip>
+      ) : null}
       {quickEmojis.map((emoji) => (
         <Button key={emoji} variant="ghost" size="icon" className="text-base" aria-label={`React with ${emoji}`} onClick={() => react(message, emoji)}>
           <Emoji value={emoji} />

@@ -36,6 +36,26 @@ export interface MessageListContextValue {
   receipts?: Receipts
   /** The one message that shows the receipt: the user's latest own message. */
   receiptMessageId: string | null
+  /** Move into thread by drag and drop, and the shift-click selection it moves. Absent in a thread and on a phone. */
+  threadMove?: ThreadMoveRows
+}
+
+/** What a row needs for Move into thread (.ai/move-to-thread.md). */
+export interface ThreadMoveRows {
+  /** The row shows the drag handle and takes a shift-click. */
+  canDrag: (message: Message) => boolean
+  selected: (messageId: string) => boolean
+  toggleSelected: (message: Message) => void
+  /** The ids being dragged; `null` when no drag runs. */
+  dragging: readonly string[] | null
+  /** The row under the drag that takes the drop. */
+  dropTargetId: string | null
+  startDrag: (message: Message, row: HTMLElement | null, dataTransfer: DataTransfer) => void
+  endDrag: () => void
+  /** True when the row takes the drop (the caller then allows it). */
+  dragOver: (message: Message) => boolean
+  dragLeave: (message: Message) => void
+  drop: (message: Message) => void
 }
 
 export const MessageListContext = createContext<MessageListContextValue | null>(null)

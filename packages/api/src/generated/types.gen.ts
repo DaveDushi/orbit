@@ -1259,6 +1259,7 @@ export type ChatWriteMessageRecord = {
          * Set on a thread reply.
          */
         thread_root_id: string | null;
+        moved?: null | MovedRecord;
     };
     seq: number;
 };
@@ -4712,6 +4713,7 @@ export type MessageRecord = {
      * Set on a thread reply.
      */
     thread_root_id: string | null;
+    moved?: null | MovedRecord;
 };
 
 export type MoveDatabaseRowBody = {
@@ -13199,6 +13201,43 @@ export type HuddleNotesSettings = {
 export type HuddleNotesSettingsBody = {
     enabled: boolean;
     retention_days: number | null;
+};
+
+export type ChatThreadMoveBody = {
+    /**
+     * The message whose thread gets the messages: a root, or a reply (then its root).
+     */
+    root_id: string;
+    /**
+     * Messages of the main list, 1–50.
+     */
+    message_ids: Array<string>;
+};
+
+export type ChatThreadUndoBody = {
+    /**
+     * Messages that were moved into one thread, 1–50.
+     */
+    message_ids: Array<string>;
+};
+
+export type MovedRecord = {
+    /**
+     * Who moved the message into its thread.
+     */
+    by: string;
+    at: string;
+};
+
+export type ChatThreadSuggestions = {
+    /**
+     * The messages that look related, oldest first.
+     */
+    items: Array<MessageRecord>;
+    /**
+     * False when no model could check.
+     */
+    available: boolean;
 };
 
 export type CreateDiscordEventData = {
@@ -61935,3 +61974,192 @@ export type SaveHuddleNotesSettingsResponses = {
 };
 
 export type SaveHuddleNotesSettingsResponse = SaveHuddleNotesSettingsResponses[keyof SaveHuddleNotesSettingsResponses];
+
+export type MoveChatMessagesToThreadData = {
+    body: ChatThreadMoveBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}/thread-moves';
+};
+
+export type MoveChatMessagesToThreadErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, chat_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * chat_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type MoveChatMessagesToThreadError = MoveChatMessagesToThreadErrors[keyof MoveChatMessagesToThreadErrors];
+
+export type MoveChatMessagesToThreadResponses = {
+    200: ChatWriteMessageRecord;
+};
+
+export type MoveChatMessagesToThreadResponse = MoveChatMessagesToThreadResponses[keyof MoveChatMessagesToThreadResponses];
+
+export type UndoChatThreadMoveData = {
+    body: ChatThreadUndoBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/conversations/{conversation_id}/thread-moves/undo';
+};
+
+export type UndoChatThreadMoveErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, chat_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * chat_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UndoChatThreadMoveError = UndoChatThreadMoveErrors[keyof UndoChatThreadMoveErrors];
+
+export type UndoChatThreadMoveResponses = {
+    200: ChatEvents;
+};
+
+export type UndoChatThreadMoveResponse = UndoChatThreadMoveResponses[keyof UndoChatThreadMoveResponses];
+
+export type SuggestChatThreadMessagesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        root_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/threads/{root_id}/suggestions';
+};
+
+export type SuggestChatThreadMessagesErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden, chat_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * chat_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type SuggestChatThreadMessagesError = SuggestChatThreadMessagesErrors[keyof SuggestChatThreadMessagesErrors];
+
+export type SuggestChatThreadMessagesResponses = {
+    200: ChatThreadSuggestions;
+};
+
+export type SuggestChatThreadMessagesResponse = SuggestChatThreadMessagesResponses[keyof SuggestChatThreadMessagesResponses];
