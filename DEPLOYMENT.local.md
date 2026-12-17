@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 17, 2026 fast deploy: 395340d, Merge branch 'huddle-mini-window-v2': the mini window looks like the app's huddle window (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261217T135702Z-3501461`, log `/root/ops/deploy/runs/20261217T135702Z-395340d/deploy.log`. `main` 8d54ee3 → 395340d (9 files; areas: desktop docs ops web).
+Checks: go build; go vet + go test (SQLite) on none changed; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:395340d` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 47 ms (expected 0), schema now 20261217120529|201
+Switch: snapshot `01a2844d-cea7-7101-8dad-26a16941b194` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-395340d.sqlite`; schema 20261217120529|201 → 20261217120529|201; sidecar code unchanged; down **27s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217120529|201, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 0s; 2 checks 51s; 3 image+smoke+sidecar dir 198s; 2+3 wall time (parallel) 198s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 30s; 7 smoke 6s; total 234s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 8d54ee3
+# = stop orbit-agent orbit; install the 8d54ee3 binary and its proxy copy; start; vm-health.conf.before-395340d back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-8d54ee3 /usr/local/bin/orbit
+# Only for a data problem (work after 14:00 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-395340d.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 fast deploy: 8d54ee3, Merge branch 'huddle-mini-window-v2': huddle mini window with video (desktop 0.1.28) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261217T134144Z-3485115`, log `/root/ops/deploy/runs/20261217T134144Z-8d54ee3/deploy.log`. `main` 8181f74 → 8d54ee3 (20 files; areas: desktop docs ops packages web).
