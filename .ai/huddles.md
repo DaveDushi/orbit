@@ -202,15 +202,46 @@ without media is collected after 30 s.
   picker is WebView2's own. macOS (WKWebView) grants microphone and camera through wry (macOS asks once; the
   `Info.plist` has both usage texts); `getDisplayMedia` is not available in WKWebView with a capture delegate, so the
   screen button says so.
-- **Out of sight** (desktop 0.1.26, web): the desktop app shows a small always-on-top window with the huddle while its
-  main window is minimized or behind another app (`apps/desktop/.../mini.rs`, a local page; the call stays in the main
-  web view, state and buttons go over the bridge). Chromium browsers get Document Picture-in-Picture
-  (`HuddleMini.tsx`): it opens by itself when the person leaves the tab (Media Session `enterpictureinpicture`,
-  Chrome 120+) and closes when they come back, or by hand with the bar's pop-out button. WebView2 documents no Document
-  PiP, and Chromium opens it by itself only on a tab switch, never on a minimize: so the desktop window is native.
-  Sources: https://developer.chrome.com/docs/web-platform/document-picture-in-picture,
-  https://developer.chrome.com/blog/automatic-picture-in-picture. The huddle bar has its own error boundary
-  (`HuddleDockError`): an error there no longer replaces the whole app with "Something went wrong".
+- **Out of sight** (web; desktop 0.1.28, redesign of 2026-12-17 after "this is ugly and it doesn't even show the
+  video!"): a small dark window as in Zoom, Teams, Slack or Meet picture-in-picture (`HuddleMini.tsx`). Large: a
+  screen of the others (it wins), else the last of the others who spoke (`miniFocus`, `nextSpeaker` in `miniView.ts`;
+  the person's own voice does not move it), their camera or their avatar on a wash of their colour with a breathing
+  ring; the person's own camera in a corner; a pink speaking ring around the window; the name below; title, status
+  and the round buttons (mute, camera, screen, leave, back to Orbit) on hover. While it is open the call pulls
+  cameras and screens (`huddles.setMini`), as the expanded view does: the same egress as the large view.
+  - **Browser** (Chromium): Document Picture-in-Picture with this view. It opens by itself when the person leaves
+    the tab during the huddle (Media Session `enterpictureinpicture`, Chrome 120+) and closes when they come back,
+    or by hand with the bar's pop-out button.
+  - **Desktop 0.1.28** (`apps/desktop/.../mini.rs`): a frameless always-on-top window (Windows 11: DWM rounded
+    corners and a shadow; 16:9 between 240 and 640 px wide; snaps to the work area's edges; place and width saved)
+    while the main window is minimized or behind another app. **The page draws it**: the app makes the window and
+    asks the page (event `orbit-huddle-mini` `open`); the page calls `window.open('about:blank#orbit-huddle-mini')`;
+    the main web view's new-window handler builds the window's web view in the opener's environment and hands it over
+    (WebView2 `NewWindowRequested` + `SetNewWindow`, wry `NewWindowResponse::Create`). WebView2 returns that web view
+    as the opener's `WindowProxy`, so the popup is a same-origin window of the page, like a Document PiP window: the
+    page renders the same React view into it, the call's own `MediaStreamTrack`s play there, and its buttons run the
+    call directly. The page says `huddleMini('ready')` when it drew (it polls the popup's document: the blank page
+    loads after the app answered), then the window shows without taking the focus; `drag`, `resize` (edge) and
+    `show` come over the bridge. Start a screen share in Orbit's window: a click in a popup gives no user activation
+    to the page that calls `getDisplayMedia`, so the desktop window has only "Stop sharing". Desktop 0.1.26 and 0.1.27
+    keep their names-only window (`useDesktopWindow` still sends them the huddle).
+  - Options weighed (2026-12-17): (a) Document PiP inside WebView2: WebView2 documents no support, it needs a click
+    to open, and Chromium opens it by itself only on a tab switch, never on a minimize: not usable from a minimized
+    window. (b) A receive-only second Cloudflare session for the mini window: a second participant per person on the
+    server (access rules, egress estimate, `seatOf`), double download of every pulled track and a second connection
+    to keep in step: more cost and risk than (d). (c) Frames over IPC: base64 frames through `evaluate_script` are far
+    too heavy for video. (d) Chosen: a popup of the page given by the host, no server change and no extra media.
+    The Edge popup blocker is off in WebView2, so the page may open it without a click (the host decides).
+  - Sources: https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2newwindowrequestedeventargs
+    (`put_NewWindow`: "the top-level window of this WebView is returned as the opened WindowProxy to the opener
+    script"; same environment, not navigated before; `IsUserInitiated`: "the Microsoft Edge popup blocker is disabled
+    for WebView"), https://developer.chrome.com/docs/web-platform/document-picture-in-picture,
+    https://developer.chrome.com/blog/automatic-picture-in-picture, wry 0.57 `NewWindowResponse::Create`.
+  - Not tested on a real Windows desktop before release (the VM has none): the e2e drives the page's half with a
+    fake bridge in Chromium (popup, `ready`, camera and screen video, drag, resize, back), clippy checks the Windows
+    code. Check on Windows: the window shows on minimize, video plays, hover, drag, resize keeps 16:9, snap, corners.
+  The huddle bar has its own error boundary (`HuddleDockError`): an error there no longer replaces the whole app with
+  "Something went wrong".
 - **iPhone**: `react-native-webrtc` 155 + `@config-plugins/react-native-webrtc` 15 (native code: it ships with the
   first App Store build after 2026-12-16; older builds hide the button), audio only in this version: join, leave,
   mute, speaker or earpiece, who is in the huddle and who speaks. The `audio` background mode keeps a running huddle
@@ -285,7 +316,7 @@ VoIP push and reports no call; it is its own change with device tests.
 | Server | `server/internal/huddles/` (`cloudflare.go`, `store.go`, `settings.go`, `sweep.go`, `routes.go`, tests), `chat/fork_huddles.go` (access), `push/fork_huddle.go`, `app/mount_huddles.go`, `agent/scope.go` + `api_catalog.go` (deny), `httpx/security.go` (`Permissions-Policy`) |
 | Schema | `apps/server/migrations/20261216131110_huddles.sql` (+ `postgres/`), rollback `scripts/rollback/20261216131110_huddles.*.sql` |
 | Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddle.test.ts` |
-| Web, desktop | `apps/web/src/features/huddles/` (`api.ts`, `call.ts`, `events.ts`, `HuddleButton.tsx`, `HuddleDock.tsx`), `features/admin/pages/AdminHuddlesPage.tsx`; `apps/desktop` 0.1.25 (`microphone.rs`, `packaging/macos/Info.plist`) |
+| Web, desktop | `apps/web/src/features/huddles/` (`api.ts`, `call.ts`, `events.ts`, `HuddleButton.tsx`, `HuddleDock.tsx`), `HuddleMini.tsx`, `miniView.ts`, `features/admin/pages/AdminHuddlesPage.tsx`; `apps/desktop` 0.1.25 (`microphone.rs`, `packaging/macos/Info.plist`), 0.1.28 (`mini.rs`) |
 | iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json` |
 | End-to-end | `scripts/huddles/e2e.ts`: two headless browsers with fake devices through the real Cloudflare app |
 

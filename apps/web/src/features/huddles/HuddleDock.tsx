@@ -22,6 +22,7 @@ import { isPickable, type User } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { declineHuddle, inviteToHuddle, useConversationHuddle, useHuddles } from './api'
 import { HuddleMini } from './HuddleMini'
+import { TrackVideo } from './TrackVideo'
 import { NotesButton, NotesMark, NotesNotice, NotesPanel } from './HuddleNotes'
 import { useNotesTranscription } from './notes'
 import { useRingtone } from './ringtone'
@@ -155,20 +156,6 @@ function TrackAudio({ track, speaker }: { track: MediaStreamTrack; speaker: stri
     void element?.setSinkId?.(speaker ?? '').catch(() => {})
   }, [speaker])
   return <audio ref={ref} autoPlay data-slot="huddle-audio" />
-}
-
-function TrackVideo({ track, mirrored, className }: { track: MediaStreamTrack; mirrored?: boolean; className?: string }) {
-  const ref = useRef<HTMLVideoElement>(null)
-  useEffect(() => {
-    const element = ref.current
-    if (!element) return
-    element.srcObject = new MediaStream([track])
-    void element.play().catch(() => {})
-    return () => {
-      element.srcObject = null
-    }
-  }, [track])
-  return <video ref={ref} autoPlay playsInline muted data-slot="huddle-video" className={cn('size-full bg-black object-contain', mirrored && '-scale-x-100', className)} />
 }
 
 /**

@@ -77,6 +77,8 @@ export function createHuddleStore(options: HuddleStoreOptions) {
   let snapshot: HuddleSnapshot = { active: null, invite: null, expanded: false }
   const listeners = new Set<() => void>()
   let stopWatching: (() => void) | undefined
+  // the mini window (picture-in-picture) is open: it shows cameras and screens, as the expanded view does
+  let mini = false
 
   const set = (patch: Partial<HuddleSnapshot>) => {
     snapshot = { ...snapshot, ...patch }
@@ -113,7 +115,7 @@ export function createHuddleStore(options: HuddleStoreOptions) {
       const previous = running()
       if (previous?.workspaceId === workspaceId && previous.state.conversationId === conversationId) return
       if (snapshot.active) await leave()
-      const call = new HuddleCall({ api: options.api(workspaceId), platform: options.platform, conversationId, huddleId, userId, ...options.devices?.() })
+      const call = new HuddleCall({ api: options.api(workspaceId), platform: options.platform, conversationId, huddleId, userId, video: mini, ...options.devices?.() })
       stopWatching = call.subscribe(() => {
         if (snapshot.active?.call === call) set({ active: { workspaceId, call, state: call.getState() } })
       })
@@ -124,8 +126,13 @@ export function createHuddleStore(options: HuddleStoreOptions) {
     /** Takes an ended call off the screen. */
     dismiss,
     setExpanded(expanded: boolean) {
-      snapshot.active?.call.setVideo(expanded)
+      snapshot.active?.call.setVideo(expanded || mini)
       set({ expanded })
+    },
+    /** The mini window opened or closed: it pulls cameras and screens while it is open. */
+    setMini(open: boolean) {
+      mini = open
+      snapshot.active?.call.setVideo(snapshot.expanded || open)
     },
     invite(invite: HuddleInvite | null) {
       set({ invite })
