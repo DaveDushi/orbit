@@ -27,13 +27,21 @@ function MessageLine({ message, people }: { message: Message; people: ChatPeople
   )
 }
 
+/** The last value that was not null: what a closing dialog keeps showing. */
+function useKept<T>(value: T | null): T | null {
+  const [kept, setKept] = useState(value)
+  if (value !== null && value !== kept) setKept(value)
+  return value ?? kept
+}
+
 /** "Move to thread…": the message whose thread gets the moved ones, among the newest of the loaded main list. */
 export function MoveToThreadDialog({ mover, messages }: { mover: ThreadMover; messages: readonly Message[] }) {
   const { currentUserId } = useChatContext()
   const people = useChatPeople()
   const [search, setSearch] = useState('')
   const [pending, setPending] = useState(false)
-  const moving = mover.picking ?? []
+  // The last messages stay while the dialog closes, so it does not go blank in its fade-out.
+  const moving = useKept(mover.picking) ?? []
   const wanted = search.trim().toLowerCase()
   const targets = threadTargets(messages, moving, currentUserId, mover.manager).filter(
     (message) =>
@@ -86,9 +94,10 @@ export function MoveToThreadDialog({ mover, messages }: { mover: ThreadMover; me
 export function RelatedMessagesDialog({ mover }: { mover: ThreadMover }) {
   const people = useChatPeople()
   const review = mover.review
+  const shown = useKept(review)
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(() => new Set())
   const [pending, setPending] = useState(false)
-  const items = review?.items ?? []
+  const items = shown?.items ?? []
   const chosen = items.filter((message) => !unticked.has(message.id))
   const close = () => {
     mover.setReview(null)
