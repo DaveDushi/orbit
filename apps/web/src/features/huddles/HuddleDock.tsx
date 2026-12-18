@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Fullscreen, Gear, Headphones, UserAdd, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
 import { toast } from 'sonner'
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
-import type { HuddleParticipant } from '@orbit/api/huddle'
+import { type HuddleParticipant, type HuddleQuality, weakNotice } from '@orbit/api/huddle'
 import { ringsNow } from '@orbit/api/huddleStore'
 import { ApiProblem } from '@orbit/api/problem'
 import { Tip } from '@/components/common/Tip'
@@ -21,7 +21,7 @@ import { isPickable, type User } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { declineHuddle, inviteToHuddle, useConversationHuddle, useHuddles } from './api'
 import { HuddleMini } from './HuddleMini'
-import { ControlButton, HuddleHeader, HuddleTile } from './HuddleParts'
+import { ControlButton, HuddleHeader, HuddleTile, QualityMark } from './HuddleParts'
 import { statusText } from './miniView'
 import { TrackVideo } from './TrackVideo'
 import { NotesButton, NotesMark, NotesNotice, NotesPanel } from './HuddleNotes'
@@ -296,7 +296,8 @@ function AddPeopleDialog({ active, onClose }: { active: ActiveCall; onClose: () 
 }
 
 /** An avatar of a participant: a ring while they speak, a crossed microphone when they are muted. */
-function ParticipantAvatar({ participant, person, speaking, size }: { participant: HuddleParticipant; person: User | undefined; speaking: boolean; size: number }) {
+/** A person in the small bar; a link that is not good shows its bars in a corner. */
+function ParticipantAvatar({ participant, person, speaking, size, quality, mine }: { participant: HuddleParticipant; person: User | undefined; speaking: boolean; size: number; quality?: HuddleQuality; mine: boolean }) {
   return (
     <span
       data-slot="huddle-participant"
@@ -307,6 +308,11 @@ function ParticipantAvatar({ participant, person, speaking, size }: { participan
       {participant.muted ? (
         <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-popover text-muted-foreground">
           <MicOff className="size-3" aria-label="Muted" />
+        </span>
+      ) : null}
+      {quality && quality.level !== 'good' ? (
+        <span className="absolute -top-1 -right-1 flex rounded-sm bg-popover px-0.5 py-px">
+          <QualityMark quality={quality} mine={mine} tip={false} />
         </span>
       ) : null}
     </span>
@@ -375,7 +381,7 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
             <li key={participant.id} className="flex">
               <Tip label={person(participant)?.name ?? 'Member'} side="top">
                 <span tabIndex={0} className="flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-                  <ParticipantAvatar participant={participant} person={person(participant)} speaking={state.speaking.includes(participant.id)} size={28} />
+                  <ParticipantAvatar participant={participant} person={person(participant)} speaking={state.speaking.includes(participant.id)} size={28} quality={state.quality[participant.id]} mine={participant.id === state.participantId} />
                 </span>
               </Tip>
             </li>
@@ -400,6 +406,7 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
         </p>
       ) : null}
 
+      <WeakNotice active={active} expanded={expanded} />
       <NotesNotice active={active} />
 
       <div className="flex items-center gap-1">
@@ -441,6 +448,20 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
       {notesOpen && notesOn ? <NotesPanel active={active} people={people} /> : null}
       {adding ? <AddPeopleDialog active={active} onClose={() => setAdding(false)} /> : null}
     </section>
+  )
+}
+
+/** The person's own link is weak: the bars and what the call does about it (the others' video waits). */
+function WeakNotice({ active, expanded }: { active: ActiveCall; expanded: boolean }) {
+  const { state } = active
+  const text = weakNotice(state, expanded)
+  const own = state.participantId ? state.quality[state.participantId] : undefined
+  if (!text) return null
+  return (
+    <p data-slot="huddle-weak" role="status" className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+      {own ? <QualityMark quality={own} mine /> : null}
+      <span className="min-w-0 flex-1">{text}</span>
+    </p>
   )
 }
 
@@ -488,6 +509,8 @@ function Stage({ active, people }: { active: ActiveCall; people: readonly User[]
                 mirrored={mine(participant)}
                 muted={participant.muted}
                 speaking={speaking}
+                quality={state.quality[participant.id]}
+                mine={mine(participant)}
                 className="aspect-video w-full"
               />
             </li>

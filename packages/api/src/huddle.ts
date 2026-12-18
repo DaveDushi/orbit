@@ -9,6 +9,11 @@
  *
  * Every change of the connection (publish, subscribe, close) runs through one queue, one after the other, and ends
  * only after its SDP exchange: the SFU refuses exchanges that overlap.
+ *
+ * On a poor network (`.ai/huddles.md`, "Poor networks"): the microphone goes first (Opus with in-band FEC and DTX, at
+ * most 32 kbit/s, priority high), the call measures each link (`quality`) and pauses the others' video while the
+ * person's own link is weak, and a lost connection is first restarted in place (ICE restart, the same session and
+ * tracks) before the call joins again.
  */
 import type { Huddle, HuddleIceServer, HuddleJoined, HuddleParticipant, HuddlePublished, HuddleSubscribed, HuddleTrackKind } from './generated/types.gen'
 
@@ -26,6 +31,8 @@ export interface HuddleApi {
   setState(huddleId: string, body: { participant_id: string; muted: boolean }): Promise<void>
   heartbeat(huddleId: string, body: { participant_id: string }): Promise<Huddle>
   leave(huddleId: string, body: { participant_id: string }): Promise<void>
+  /** Gives the SFU an ICE-restart offer of the connection and returns its answer. Absent: a lost connection joins again. */
+  restart?(huddleId: string, body: { participant_id: string; offer: string }): Promise<{ answer: string }>
   /** The huddle or the caller's participant is not there (any more). */
   gone(error: unknown): boolean
   /** A text for the person. */
@@ -47,6 +54,17 @@ export type HuddleEnd = 'left' | 'replaced' | 'removed' | 'failed'
 
 export type RemoteTracks = Partial<Record<HuddleTrackKind, MediaStreamTrack>>
 
+export type HuddleQualityLevel = 'good' | 'fair' | 'poor'
+
+/** How a link sounds, from `getStats` over the last seconds: the round trip, the lost audio, the jitter, a MOS estimate. */
+export interface HuddleQuality {
+  level: HuddleQualityLevel
+  mos: number
+  rttMs: number
+  lossPct: number
+  jitterMs: number
+}
+
 export interface HuddleCallState {
   status: HuddleStatus
   conversationId: string
@@ -64,6 +82,12 @@ export interface HuddleCallState {
   remote: Record<string, RemoteTracks>
   /** The participant ids of who speaks now, the person's own too. */
   speaking: readonly string[]
+  /** By participant id: how the others reach this person, and (the person's own id) the person's own link. */
+  quality: Record<string, HuddleQuality>
+  /** The person's own link has been poor for some seconds (loss, delay, or video that does not get through). */
+  weak: boolean
+  /** The others' cameras and screens are not pulled (a weak link) until it is stable for a while: audio goes first. */
+  videoPaused: boolean
   end: HuddleEnd | null
   /** A message for the person: why the call ended, or what did not work (camera refused, limit reached). */
   notice: string | null
@@ -88,9 +112,15 @@ export interface HuddleCallOptions {
   heartbeatMs?: number
   statsMs?: number
   retryMs?: number
+  qualityMs?: number
+  restartMs?: number
+  restartWindowMs?: number
+  requestMs?: number
+  stallMs?: number
 }
 
 /** What the clients limit, so the egress estimate of the server holds (`.ai/huddles.md`). */
+export const AUDIO = { maxBitrate: 32_000 }
 export const CAMERA = { width: 640, height: 360, frameRate: 15, maxBitrate: 400_000 }
 /**
  * A shared screen is text: it is sent at the screen's own size (no width or height asked), with up to 3 Mbit/s, and
@@ -108,6 +138,26 @@ const SPEAKING_HOLD_MS = 700
 /** A connection that stays `disconnected` for this long is given up. */
 const DISCONNECTED_MS = 5_000
 const MAX_RECONNECTS = 5
+/** A connection that is down this long gets an ICE restart, again after 4 times as long, and is replaced after the window. */
+const RESTART_MS = 500
+const RESTART_AGAIN = 4
+/**
+ * Nothing arrives on a connection that sends audio for this long: the link is gone (a network change), long before
+ * the browser says so (about 5 s). The SFU sends a sender of audio about 10 packets a second (transport feedback,
+ * receiver reports), also when nobody else speaks: a quiet link is this person's own.
+ */
+const STALL_MS = 2_000
+/** Cloudflare keeps a session for 30 s without connectivity. */
+const RESTART_WINDOW_MS = 20_000
+/** A request of the connection that takes longer is given up: on a lost network a request can hang for minutes. */
+const REQUEST_MS = 15_000
+/** The quality is measured over this window; the link is weak after 2 poor windows and stable after 3 good ones. */
+const QUALITY_MS = 2_000
+const WEAK_AFTER = 2
+const STABLE_AFTER = 3
+/** Paused video comes back after this long on a stable link, twice as long after each new pause (at most 4 minutes). */
+const VIDEO_RESUME_MS = 30_000
+const VIDEO_RESUME_MAX_MS = 240_000
 /** A removal after this long without an answer of the server is a lost network (or a sleeping laptop): join again. */
 const GAP_MS = 40_000
 /** A pull can fail while the publisher's media has not reached the SFU yet: try again, this many times. */
@@ -189,6 +239,19 @@ export class HuddleCall {
   private disconnected: ReturnType<typeof setTimeout> | undefined
   private retry: ReturnType<typeof setTimeout> | undefined
   private readonly spokeAt = new Map<string, number>()
+  /** Since when the connection is down (ICE restarts run), or null. */
+  private downSince: number | null = null
+  private restartTimer: ReturnType<typeof setTimeout> | undefined
+  private qualityTimer: ReturnType<typeof setInterval> | undefined
+  /** The counters of the last quality window, by stats id. */
+  private counters = new Map<string, Counters>()
+  private poorWindows = 0
+  private goodWindows = 0
+  private stableSince = 0
+  private videoResumeMs = VIDEO_RESUME_MS
+  /** The bytes the connection received so far, and when they last grew. */
+  private bytesIn = -1
+  private bytesInAt = 0
 
   constructor(options: HuddleCallOptions) {
     this.options = options
@@ -209,6 +272,9 @@ export class HuddleCall {
       local: {},
       remote: {},
       speaking: [],
+      quality: {},
+      weak: false,
+      videoPaused: false,
       end: null,
       notice: null,
     }
@@ -240,7 +306,7 @@ export class HuddleCall {
     const attempt = ++this.attempt
     let joined: HuddleJoined
     try {
-      joined = await this.api.join(this.options.conversationId, this.options.huddleId)
+      joined = await this.request(this.api.join(this.options.conversationId, this.options.huddleId))
     } catch (error) {
       if (attempt !== this.attempt || !this.live) return
       // The first join says why it failed (huddles off, full, no access); a reconnect tries again.
@@ -315,7 +381,14 @@ export class HuddleCall {
     return run
   }
 
+  /** A request of the connection, given up after `requestMs`. */
+  private request<T>(promise: Promise<T>): Promise<T> {
+    return withTimeout(promise, this.options.requestMs ?? REQUEST_MS)
+  }
+
   private encodings(kind: HuddleTrackKind): RTCRtpEncodingParameters[] | undefined {
+    // The microphone before pictures when the bandwidth is short (`priority`), and marked for the network.
+    if (kind === 'audio') return [{ maxBitrate: AUDIO.maxBitrate, priority: 'high', networkPriority: 'high' } as RTCRtpEncodingParameters]
     if (kind === 'video') return [{ maxBitrate: CAMERA.maxBitrate, maxFramerate: CAMERA.frameRate }]
     if (kind === 'screen') return [{ maxBitrate: SCREEN.maxBitrate, maxFramerate: SCREEN.frameRate }]
     return undefined
@@ -341,7 +414,7 @@ export class HuddleCall {
     const tracks = fresh.map(({ kind, transceiver }) => ({ kind, mid: transceiver.mid ?? '' }))
     let answer: HuddlePublished
     try {
-      answer = await this.api.publish(huddle.id, { participant_id: participantId, offer: pc.localDescription?.sdp ?? '', tracks })
+      answer = await this.request(this.api.publish(huddle.id, { participant_id: participantId, offer: pc.localDescription?.sdp ?? '', tracks }))
     } catch (error) {
       // Refused before any exchange (the limit for video, a bad request): take the offer back and go on without.
       if (this.api.gone(error)) throw error
@@ -353,7 +426,7 @@ export class HuddleCall {
       this.set({ notice: this.api.message(error) })
       return
     }
-    await pc.setRemoteDescription({ type: 'answer', sdp: answer.answer })
+    await pc.setRemoteDescription({ type: 'answer', sdp: withOpusOptions(answer.answer) })
     for (const { kind, entry, transceiver } of fresh) {
       const result = answer.tracks.find((track) => track.kind === kind)
       if (result && !result.error && kind === 'screen') await keepResolution(transceiver.sender)
@@ -423,7 +496,7 @@ export class HuddleCall {
     const { huddle, participantId } = this.state
     const pc = this.pc
     if (!huddle || !participantId || !pc) return
-    const wanted = wantedTracks(huddle, participantId, this.video)
+    const wanted = wantedTracks(huddle, participantId, this.video && !this.state.videoPaused)
     const closing = [...this.subscriptions].filter(([trackId]) => !wanted.has(trackId))
     if (closing.length > 0) {
       for (const [trackId] of closing) this.subscriptions.delete(trackId)
@@ -435,10 +508,12 @@ export class HuddleCall {
     }
     const pull = [...wanted].filter(([trackId]) => !this.subscriptions.has(trackId) && (this.pullFailures.get(trackId) ?? 0) < PULL_RETRIES)
     if (pull.length === 0) return
-    const answer = await this.api.subscribe(huddle.id, {
-      participant_id: participantId,
-      tracks: pull.map(([, track]) => ({ participant_id: track.participantId, kind: track.kind })),
-    })
+    const answer = await this.request(
+      this.api.subscribe(huddle.id, {
+        participant_id: participantId,
+        tracks: pull.map(([, track]) => ({ participant_id: track.participantId, kind: track.kind })),
+      }),
+    )
     let failed = false
     for (const [trackId, track] of pull) {
       const result = answer.tracks.find((item) => item.participant_id === track.participantId && item.kind === track.kind)
@@ -454,10 +529,11 @@ export class HuddleCall {
     if (answer.offer) {
       // A listener's first exchange starts here: its answer carries the network candidates, as a first offer does.
       const first = pc.remoteDescription === null
-      await pc.setRemoteDescription({ type: 'offer', sdp: answer.offer })
+      // The SFU's offer describes this sender's microphone again: it keeps DTX and FEC only when the offer says so.
+      await pc.setRemoteDescription({ type: 'offer', sdp: withOpusOptions(answer.offer) })
       await pc.setLocalDescription(await pc.createAnswer())
       if (first) await gathered(pc)
-      await this.api.renegotiate(huddle.id, { participant_id: participantId, answer: pc.localDescription?.sdp ?? '' })
+      await this.request(this.api.renegotiate(huddle.id, { participant_id: participantId, answer: pc.localDescription?.sdp ?? '' }))
     }
     if (failed) {
       const attempt = this.attempt
@@ -491,18 +567,89 @@ export class HuddleCall {
   private connectionChanged(attempt: number) {
     if (attempt !== this.attempt || !this.pc) return
     const state = this.pc.connectionState
-    clearTimeout(this.disconnected)
-    if (state === 'failed') this.lost(attempt, new Error('connection failed'))
-    else if (state === 'disconnected') {
-      this.disconnected = setTimeout(() => this.lost(attempt, new Error('connection lost')), DISCONNECTED_MS)
+    if (state === 'connected') {
+      this.recovered(attempt)
+      return
     }
+    if (state !== 'disconnected' && state !== 'failed') return
+    if (!this.api.restart) {
+      // No ICE restart: a failed connection is replaced at once, a disconnected one after a while.
+      clearTimeout(this.disconnected)
+      if (state === 'failed') this.lost(attempt, new Error('connection failed'))
+      else this.disconnected = setTimeout(() => this.lost(attempt, new Error('connection lost')), DISCONNECTED_MS)
+      return
+    }
+    this.down(attempt, state === 'failed' ? 0 : (this.options.restartMs ?? RESTART_MS))
+  }
+
+  /**
+   * A network change (Wi-Fi to cellular) or a short loss: restart the connection in place, keep the session and its
+   * tracks. When that does not bring it back in the window, join again.
+   */
+  private down(attempt: number, restartInMs: number) {
+    if (this.downSince !== null || !this.api.restart) return
+    this.downSince = Date.now()
+    this.set({ status: 'reconnecting' })
+    this.disconnected = setTimeout(() => this.lost(attempt, new Error('connection lost')), this.options.restartWindowMs ?? RESTART_WINDOW_MS)
+    this.restartTimer = setTimeout(() => this.restartIce(attempt), restartInMs)
+  }
+
+  /** What the connection receives: nothing for a while is a lost link, data again (connected) is the link back. */
+  private watchReceived(attempt: number, bytes: number, now: number) {
+    if (bytes !== this.bytesIn) {
+      this.bytesIn = bytes
+      this.bytesInAt = now
+      if (this.downSince !== null && this.pc?.connectionState === 'connected') this.recovered(attempt)
+    } else if (now - this.bytesInAt >= (this.options.stallMs ?? STALL_MS)) {
+      this.down(attempt, 0)
+    }
+  }
+
+  /** An ICE restart: a new offer with new network candidates for the same session; again while still down. */
+  private restartIce(attempt: number) {
+    const pc = this.pc
+    const restart = this.api.restart
+    if (attempt !== this.attempt || !this.live || !pc || !restart || this.downSince === null) return
+    void this.enqueue(attempt, async () => {
+      const { huddle, participantId } = this.state
+      if (!huddle || !participantId || this.downSince === null) return
+      try {
+        await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }))
+        await gathered(pc)
+        const { answer } = await this.request(restart(huddle.id, { participant_id: participantId, offer: pc.localDescription?.sdp ?? '' }))
+        if (attempt !== this.attempt) return
+        await pc.setRemoteDescription({ type: 'answer', sdp: withOpusOptions(answer) })
+      } catch (error) {
+        if (this.api.gone(error)) throw error
+        // The network is still away: take the offer back and try again in a moment.
+        if (pc.signalingState === 'have-local-offer') await pc.setLocalDescription({ type: 'rollback' }).catch(() => {})
+      }
+      if (attempt === this.attempt && this.downSince !== null && pc.connectionState !== 'connected') {
+        clearTimeout(this.restartTimer)
+        this.restartTimer = setTimeout(() => this.restartIce(attempt), (this.options.restartMs ?? RESTART_MS) * RESTART_AGAIN)
+      } else if (attempt === this.attempt) this.recovered(attempt)
+    })
+  }
+
+  /** The connection works again after a restart: what waited for it goes on. */
+  private recovered(attempt: number) {
+    if (attempt !== this.attempt || this.downSince === null) return
+    this.downSince = null
+    this.bytesInAt = Date.now()
+    clearTimeout(this.disconnected)
+    clearTimeout(this.restartTimer)
+    this.set({ status: 'connected' })
+    // A camera or screen turned on meanwhile is published now.
+    const pc = this.pc
+    if (pc && [...this.published.values()].some((entry) => !entry.transceiver)) void this.enqueue(attempt, () => this.publishAll(pc))
+    this.sync()
   }
 
   /** The connection is of no use any more: drop it and join again, with the same local tracks. */
   private lost(attempt: number, _error: unknown) {
     if (attempt !== this.attempt || !this.live) return
     this.closeConnection()
-    this.set({ status: 'reconnecting', remote: {}, speaking: [] })
+    this.set({ status: 'reconnecting', remote: {}, speaking: [], quality: {} })
     this.scheduleReconnect()
   }
 
@@ -523,8 +670,13 @@ export class HuddleCall {
   private closeConnection() {
     clearInterval(this.heartbeat)
     clearInterval(this.stats)
+    clearInterval(this.qualityTimer)
     clearTimeout(this.disconnected)
+    clearTimeout(this.restartTimer)
     clearTimeout(this.retry)
+    this.downSince = null
+    this.counters.clear()
+    this.bytesIn = -1
     this.attempt += 1
     this.syncQueued = false
     this.subscriptions.clear()
@@ -542,8 +694,10 @@ export class HuddleCall {
   private startTimers(attempt: number) {
     clearInterval(this.heartbeat)
     clearInterval(this.stats)
+    clearInterval(this.qualityTimer)
     this.heartbeat = setInterval(() => void this.beat(attempt), this.options.heartbeatMs ?? HEARTBEAT_MS)
     this.stats = setInterval(() => void this.measure(attempt), this.options.statsMs ?? STATS_MS)
+    this.qualityTimer = setInterval(() => void this.assess(attempt), this.options.qualityMs ?? QUALITY_MS)
   }
 
   private async beat(attempt: number) {
@@ -578,7 +732,9 @@ export class HuddleCall {
       byMid.set(subscription.mid, subscription.participantId)
       if (subscription.track) byTrack.set(subscription.track.id, subscription.participantId)
     }
-    reports.forEach((report: { type?: string; kind?: string; audioLevel?: number; mid?: string; trackIdentifier?: string }) => {
+    let received: number | null = null
+    reports.forEach((report: { type?: string; kind?: string; audioLevel?: number; mid?: string; trackIdentifier?: string; bytesReceived?: number }) => {
+      if (report.type === 'transport' && typeof report.bytesReceived === 'number') received = (received ?? 0) + report.bytesReceived
       if (report.kind !== 'audio' || typeof report.audioLevel !== 'number' || report.audioLevel < SPEAKING_LEVEL) return
       if (report.type === 'inbound-rtp') {
         const speaker = (report.mid && byMid.get(report.mid)) || (report.trackIdentifier && byTrack.get(report.trackIdentifier))
@@ -587,8 +743,103 @@ export class HuddleCall {
         this.spokeAt.set(participantId, now)
       }
     })
+    // The SFU answers a sender of audio all the time. A listener's link is quiet when the person who speaks is gone:
+    // there the browser's own "disconnected" decides.
+    if (received !== null && this.published.get('audio')?.transceiver) this.watchReceived(attempt, received, now)
     const speaking = [...this.spokeAt].filter(([, at]) => now - at < SPEAKING_HOLD_MS).map(([id]) => id).sort()
     if (speaking.join() !== this.state.speaking.join()) this.set({ speaking })
+  }
+
+  /**
+   * The quality of each link over the last window (`.ai/huddles.md`, "Poor networks"). A participant's link is their
+   * audio as this person receives it: the share of it that had to be concealed (after FEC), the playout delay and the
+   * round trip. The person's own link: the worst of their upload (the loss the SFU reports) and their download, and
+   * whether received video gets through. A weak own link pauses the others' video until it is stable again.
+   */
+  private async assess(attempt: number) {
+    const pc = this.pc
+    const { participantId } = this.state
+    if (!pc || !participantId || this.downSince !== null) return
+    let reports: RTCStatsReport
+    try {
+      reports = await pc.getStats()
+    } catch {
+      return
+    }
+    if (attempt !== this.attempt || this.downSince !== null) return
+    const owners = new Map<string, { participantId: string; kind: HuddleTrackKind }>()
+    for (const subscription of this.subscriptions.values()) {
+      owners.set(subscription.mid, subscription)
+      if (subscription.track) owners.set(subscription.track.id, subscription)
+    }
+    const counters = new Map<string, Counters>()
+    const heard = new Map<string, { lossPct: number; playoutMs: number; jitterMs: number }>()
+    let rttMs = 0
+    let uplinkLossPct = 0
+    let uplinkJitterMs = 0
+    const video = { packets: 0, lost: 0, freezeS: 0 }
+    reports.forEach((report: StatsReport) => {
+      if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded' && typeof report.currentRoundTripTime === 'number') {
+        rttMs = report.currentRoundTripTime * 1000
+      } else if (report.type === 'remote-inbound-rtp' && report.kind === 'audio') {
+        uplinkLossPct = Math.max(uplinkLossPct, (report.fractionLost ?? 0) * 100)
+        uplinkJitterMs = Math.max(uplinkJitterMs, (report.jitter ?? 0) * 1000)
+        if (!rttMs && typeof report.roundTripTime === 'number') rttMs = report.roundTripTime * 1000
+      } else if (report.type === 'inbound-rtp' && report.id) {
+        const now = countersOf(report)
+        counters.set(report.id, now)
+        const before = this.counters.get(report.id)
+        if (!before) return
+        if (report.kind === 'video') {
+          video.packets += now.packets - before.packets
+          video.lost += Math.max(0, now.lost - before.lost)
+          video.freezeS += now.freezeS - before.freezeS
+          return
+        }
+        const owner = (report.mid && owners.get(report.mid)) || (report.trackIdentifier && owners.get(report.trackIdentifier))
+        if (!owner || report.kind !== 'audio') return
+        const window = windowOf(before, now)
+        if (window) heard.set(owner.participantId, { ...window, jitterMs: (report.jitter ?? 0) * 1000 })
+      }
+    })
+    this.counters = counters
+    const quality: Record<string, HuddleQuality> = {}
+    for (const [id, link] of heard) quality[id] = qualityOf(rttMs, link.playoutMs, link.lossPct, link.jitterMs)
+    const download = [...heard.values()]
+    const own = qualityOf(
+      rttMs,
+      Math.max(uplinkJitterMs * 2, ...download.map((link) => link.playoutMs)),
+      Math.max(uplinkLossPct, ...download.map((link) => link.lossPct)),
+      Math.max(uplinkJitterMs, ...download.map((link) => link.jitterMs)),
+    )
+    quality[participantId] = own
+    // Video that loses a tenth of its packets or freezes for a second: the link cannot carry it.
+    const videoStuck = video.packets + video.lost > 0 && (video.lost / (video.packets + video.lost) >= 0.1 || video.freezeS >= 1)
+    this.weigh(own.level === 'poor' || videoStuck)
+    this.set({ quality })
+  }
+
+  /** Counts poor and good windows: weak after a few poor ones, stable after a few good ones; video follows. */
+  private weigh(poor: boolean) {
+    const now = Date.now()
+    this.poorWindows = poor ? this.poorWindows + 1 : 0
+    this.goodWindows = poor ? 0 : this.goodWindows + 1
+    let { weak, videoPaused } = this.state
+    if (!weak && this.poorWindows >= WEAK_AFTER) {
+      weak = true
+      videoPaused = true
+    } else if (weak && this.goodWindows >= STABLE_AFTER) {
+      weak = false
+      this.stableSince = now
+    }
+    if (videoPaused && !weak && now - this.stableSince >= this.videoResumeMs) {
+      videoPaused = false
+      // A link that cannot carry it after all pauses it again, for longer.
+      this.videoResumeMs = Math.min(this.videoResumeMs * 2, VIDEO_RESUME_MAX_MS)
+    }
+    if (weak === this.state.weak && videoPaused === this.state.videoPaused) return
+    this.set({ weak, videoPaused })
+    this.sync()
   }
 
   /** Mutes or unmutes the microphone. A muted track still sends silence, so the SFU keeps it. */
@@ -700,6 +951,8 @@ export class HuddleCall {
     if (this.video === video) return
     this.video = video
     this.pullFailures.clear()
+    // Opened again on a weak link: it waits for the link; on a stable one the person asks for it now.
+    if (video && this.state.videoPaused && !this.state.weak) this.set({ videoPaused: false })
     this.sync()
   }
 
@@ -727,7 +980,7 @@ export class HuddleCall {
     this.closeConnection()
     for (const entry of this.published.values()) entry.track.stop()
     this.published.clear()
-    this.set({ status: 'ended', end, notice, remote: {}, local: {}, speaking: [], camera: false, screen: false })
+    this.set({ status: 'ended', end, notice, remote: {}, local: {}, speaking: [], quality: {}, weak: false, videoPaused: false, camera: false, screen: false })
   }
 }
 
@@ -778,4 +1031,114 @@ function gathered(pc: RTCPeerConnection, waitMs = 800): Promise<void> {
     const timer = setTimeout(done, waitMs)
     pc.addEventListener('icegatheringstatechange', check)
   })
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The request took too long.')), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * Opus as the SFU's descriptions (answers and offers) give it to this sender, with in-band FEC (a lost packet is
+ * rebuilt from the next one) and DTX (almost nothing is sent in silence, which leaves the bandwidth to speech). The
+ * browser's sender follows the remote `fmtp` of each description; Cloudflare sends `useinbandfec=1` only.
+ */
+export function withOpusOptions(sdp: string): string {
+  const opus = [...sdp.matchAll(/^a=rtpmap:(\d+) opus\/48000/gim)].map((match) => match[1])
+  if (opus.length === 0) return sdp
+  return sdp.replace(/^a=fmtp:(\d+) ([^\r\n]*)/gm, (line, payload: string, parameters: string) => {
+    if (!opus.includes(payload)) return line
+    const present = new Set(parameters.split(';').map((item) => item.split('=')[0].trim()))
+    const extra = ['useinbandfec=1', 'usedtx=1'].filter((item) => !present.has(item.split('=')[0]))
+    return extra.length ? `a=fmtp:${payload} ${[parameters, ...extra].filter(Boolean).join(';')}` : line
+  })
+}
+
+/**
+ * A MOS estimate (1 to 4.5) by the E-model of ITU-T G.107, simplified: the mouth-to-ear delay (half the round trip,
+ * the playout delay, 10 ms for the codec) and the lost audio. Good from 4.0, poor below 3.6.
+ */
+export function mosOf(rttMs: number, playoutMs: number, lossPct: number): number {
+  const delay = rttMs / 2 + playoutMs + 10
+  const r = Math.max(0, Math.min(100, 93.2 - (delay < 160 ? delay / 40 : (delay - 120) / 10) - 2.5 * lossPct))
+  return Math.round((1 + 0.035 * r + 7e-6 * r * (r - 60) * (100 - r)) * 100) / 100
+}
+
+export function qualityOf(rttMs: number, playoutMs: number, lossPct: number, jitterMs: number): HuddleQuality {
+  const mos = mosOf(rttMs, playoutMs, lossPct)
+  return { level: mos >= 4 ? 'good' : mos >= 3.6 ? 'fair' : 'poor', mos, rttMs: Math.round(rttMs), lossPct: Math.round(lossPct * 10) / 10, jitterMs: Math.round(jitterMs) }
+}
+
+/** The words for a link's quality: the level, then the numbers of the last seconds. `mine`: the person's own link. */
+export function qualityLabel(quality: HuddleQuality, mine: boolean): string {
+  const level = { good: 'good', fair: 'unstable', poor: 'weak' }[quality.level]
+  return `${mine ? 'Your connection' : 'Connection'}: ${level} · ${quality.rttMs} ms round trip · ${quality.lossPct} % audio lost · ${quality.jitterMs} ms jitter`
+}
+
+/** What the person reads about their own link, or null while it is fine. `video`: they look at cameras and screens. */
+export function weakNotice(state: Pick<HuddleCallState, 'weak' | 'videoPaused' | 'status'>, video: boolean): string | null {
+  if (state.status !== 'connected') return null
+  const paused = video && state.videoPaused
+  if (state.weak) return paused ? 'Your connection is weak. Video is paused to keep the audio clear.' : 'Your connection is weak.'
+  return paused ? 'Video is paused until your connection is stable.' : null
+}
+
+/** One `inbound-rtp` report, as far as the quality reads it. */
+interface StatsReport {
+  type?: string
+  id?: string
+  kind?: string
+  mid?: string
+  trackIdentifier?: string
+  nominated?: boolean
+  state?: string
+  currentRoundTripTime?: number
+  roundTripTime?: number
+  fractionLost?: number
+  jitter?: number
+  packetsReceived?: number
+  packetsLost?: number
+  totalSamplesReceived?: number
+  concealedSamples?: number
+  silentConcealedSamples?: number
+  jitterBufferDelay?: number
+  jitterBufferEmittedCount?: number
+  totalFreezesDuration?: number
+}
+
+interface Counters {
+  packets: number
+  lost: number
+  samples: number
+  concealed: number
+  bufferDelay: number
+  emitted: number
+  freezeS: number
+}
+
+function countersOf(report: StatsReport): Counters {
+  return {
+    packets: report.packetsReceived ?? 0,
+    lost: report.packetsLost ?? 0,
+    samples: report.totalSamplesReceived ?? 0,
+    // comfort noise of a silent (DTX) sender is no loss
+    concealed: (report.concealedSamples ?? 0) - (report.silentConcealedSamples ?? 0),
+    bufferDelay: report.jitterBufferDelay ?? 0,
+    emitted: report.jitterBufferEmittedCount ?? 0,
+    freezeS: report.totalFreezesDuration ?? 0,
+  }
+}
+
+/** The audio of one window: the share that was concealed and the mean playout delay; null without audio. */
+function windowOf(before: Counters, now: Counters): { lossPct: number; playoutMs: number } | null {
+  const samples = now.samples - before.samples
+  if (samples <= 0) return null
+  const emitted = now.emitted - before.emitted
+  return {
+    lossPct: Math.min(100, Math.max(0, (100 * (now.concealed - before.concealed)) / samples)),
+    playoutMs: emitted > 0 ? (1000 * (now.bufferDelay - before.bufferDelay)) / emitted : 0,
+  }
 }

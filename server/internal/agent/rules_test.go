@@ -244,7 +244,7 @@ func TestHuddleRoutesAreReadOnlyForAnAgentSession(t *testing.T) {
 		t.Error("GET /chat/huddles refused")
 	}
 	for _, id := range []string{"join_chat_huddle", "publish_chat_huddle_tracks", "subscribe_chat_huddle_tracks",
-		"renegotiate_chat_huddle", "unpublish_chat_huddle_tracks", "unsubscribe_chat_huddle_tracks",
+		"renegotiate_chat_huddle", "restart_chat_huddle", "unpublish_chat_huddle_tracks", "unsubscribe_chat_huddle_tracks",
 		"set_chat_huddle_state", "heartbeat_chat_huddle", "leave_chat_huddle", "join_chat_huddle_by_id",
 		"invite_to_chat_huddle", "decline_chat_huddle", "save_huddle_settings",
 		"remove_huddle_settings", "huddle_settings"} {

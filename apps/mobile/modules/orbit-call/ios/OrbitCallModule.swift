@@ -6,7 +6,12 @@ public class OrbitCallModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OrbitCall")
 
-    Events("onCall", "onUnlock")
+    Events("onCall", "onUnlock", "onRoute")
+
+    /// This build keeps the huddle's audio route (OrbitAudioRoute) and has the route picker view.
+    Constant("audioRoute") {
+      true
+    }
 
     OnStartObserving("onCall") {
       DispatchQueue.main.async { [weak self] in
@@ -19,6 +24,20 @@ public class OrbitCallModule: Module {
     OnStopObserving("onCall") {
       DispatchQueue.main.async {
         OrbitCallCenter.shared.listener = nil
+      }
+    }
+
+    OnStartObserving("onRoute") {
+      DispatchQueue.main.async { [weak self] in
+        OrbitAudioRoute.shared.listener = { event in
+          self?.sendEvent("onRoute", event)
+        }
+      }
+    }
+
+    OnStopObserving("onRoute") {
+      DispatchQueue.main.async {
+        OrbitAudioRoute.shared.listener = nil
       }
     }
 
@@ -55,6 +74,28 @@ public class OrbitCallModule: Module {
     AsyncFunction("setMuted") { (huddleId: String, muted: Bool) in
       OrbitCallCenter.shared.setMuted(huddleId: huddleId, muted: muted)
     }.runOnQueue(.main)
+
+    /// A huddle connected (`running`) or ended; while it runs, `speaker` is the app's speaker button.
+    AsyncFunction("setAudioRoute") { (running: Bool, speaker: Bool?) -> [String: Any] in
+      if !running {
+        OrbitAudioRoute.shared.stop()
+      } else if let speaker {
+        OrbitAudioRoute.shared.set(speaker: speaker)
+      } else {
+        OrbitAudioRoute.shared.start()
+      }
+      return OrbitAudioRoute.shared.state()
+    }.runOnQueue(.main)
+
+    View(OrbitRoutePickerView.self) {
+      Prop("color") { (view, color: UIColor?) in
+        view.picker.tintColor = color
+      }
+
+      Prop("activeColor") { (view, color: UIColor?) in
+        view.picker.activeTintColor = color
+      }
+    }
   }
 
   @objc

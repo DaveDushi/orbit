@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { HuddleCall, type HuddleApi, type HuddlePlatform, wantedTracks } from './huddle'
+import { HuddleCall, type HuddleApi, type HuddlePlatform, mosOf, qualityOf, wantedTracks, weakNotice, withOpusOptions } from './huddle'
 import { createHuddleStore, ringsNow, withHuddleEvent } from './huddleStore'
 import type { Huddle, HuddleTrackKind } from './generated/types.gen'
 
@@ -49,7 +49,10 @@ class FakePeer {
   localDescription: { type: string; sdp: string } | null = null
   iceGatheringState = 'complete'
   connectionState = 'new'
+  signalingState = 'stable'
   closed = false
+  /** What `getStats` returns: a test gives the reports of each quality window. */
+  stats: () => Record<string, unknown>[] = () => []
   private listeners = new Map<string, ((event: unknown) => void)[]>()
   constructor(public config: unknown) {
     FakePeer.made.push(this)
@@ -67,22 +70,24 @@ class FakePeer {
     this.log.push(`add ${track.kind}`)
     return transceiver
   }
-  async createOffer() {
-    return { type: 'offer', sdp: `offer ${this.transceivers.length}` }
+  async createOffer(options?: { iceRestart?: boolean }) {
+    return { type: 'offer', sdp: options?.iceRestart ? 'restart offer' : `offer ${this.transceivers.length}` }
   }
   async createAnswer() {
     return { type: 'answer', sdp: 'client answer' }
   }
   async setLocalDescription(description: { type: string; sdp?: string }) {
     this.log.push(`local ${description.type}`)
+    this.signalingState = description.type === 'offer' ? 'have-local-offer' : 'stable'
     this.localDescription = description.type === 'rollback' ? null : { type: description.type, sdp: description.sdp ?? '' }
   }
   async setRemoteDescription(description: { type: string; sdp: string }) {
     this.log.push(`remote ${description.type}`)
+    this.signalingState = description.type === 'offer' ? 'have-remote-offer' : 'stable'
     this.remoteDescription = description
   }
   async getStats() {
-    return new Map()
+    return new Map(this.stats().map((report) => [report.id as string, report]))
   }
   close() {
     this.closed = true
@@ -97,6 +102,7 @@ function huddleOf(participants: { id: string; user: string; tracks?: [string, Hu
     conversation_id: 'conversation-1',
     started_by: ME,
     started_at: '2026-12-16T12:00:00.000Z',
+    notes: null,
     participants: participants.map((participant) => ({
       id: participant.id,
       user_id: participant.user,
@@ -117,6 +123,7 @@ function fakeServer() {
     huddle: huddleOf([]),
     failJoin: null as Error | null,
     failPublish: null as Error | null,
+    failRestart: null as Error | null,
     /** Track ids that the next pull cannot get yet. */
     unready: new Set<string>(),
   }
@@ -165,6 +172,11 @@ function fakeServer() {
     async leave(_huddle, body) {
       calls.push(`leave ${body.participant_id}`)
     },
+    async restart(_huddle, body) {
+      calls.push(`restart ${body.participant_id} ${body.offer}`)
+      if (server.failRestart) throw server.failRestart
+      return { answer: 'sfu restart answer' }
+    },
     gone: (error) => error instanceof Gone,
     message: (error) => (error as Error).message,
   }
@@ -194,11 +206,12 @@ const settle = async () => {
   for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-function start(overrides: { microphone?: boolean; screen?: boolean; muted?: boolean; video?: boolean } = {}) {
+function start(overrides: { microphone?: boolean; screen?: boolean; muted?: boolean; video?: boolean; restart?: boolean; qualityMs?: number } = {}) {
   FakePeer.made = []
   const { server, api } = fakeServer()
+  if (overrides.restart === false) delete api.restart
   const { platform, tracks } = fakePlatform(overrides)
-  const call = new HuddleCall({ api, platform, conversationId: 'conversation-1', userId: ME, muted: overrides.muted, video: overrides.video, heartbeatMs: 1_000_000, statsMs: 1_000_000, retryMs: 1 })
+  const call = new HuddleCall({ api, platform, conversationId: 'conversation-1', userId: ME, muted: overrides.muted, video: overrides.video, heartbeatMs: 1_000_000, statsMs: 1_000_000, qualityMs: overrides.qualityMs ?? 1_000_000, retryMs: 1, restartMs: 5, restartWindowMs: 60 })
   return { call, server, tracks, peer: () => FakePeer.made[FakePeer.made.length - 1] }
 }
 
@@ -346,7 +359,7 @@ describe('HuddleCall', () => {
   })
 
   test('a failed connection joins again and publishes the same tracks', async () => {
-    const { call, server, tracks, peer } = start({ muted: true })
+    const { call, server, tracks, peer } = start({ muted: true, restart: false })
     await call.start()
     await call.setCamera(true)
     const first = peer()
@@ -363,6 +376,107 @@ describe('HuddleCall', () => {
     // The microphone and the camera were not opened again.
     expect(tracks.length).toBe(2)
     expect(tracks.every((track) => !track.stopped)).toBe(true)
+  })
+
+  test('a lost connection is restarted in place: same session, same tracks, no new join', async () => {
+    const { call, server, peer } = start()
+    await call.start()
+    const pc = peer()
+    server.calls.length = 0
+    pc.connectionState = 'disconnected'
+    pc.emit('connectionstatechange')
+    expect(call.getState().status).toBe('reconnecting')
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    await settle()
+    // Restarted (again every few milliseconds here while the connection stays down), never joined again.
+    expect(new Set(server.calls)).toEqual(new Set(['restart me-1 restart offer']))
+    expect(pc.log.slice(-2)).toEqual(['local offer', 'remote answer'])
+    pc.connectionState = 'connected'
+    pc.emit('connectionstatechange')
+    expect(call.getState()).toMatchObject({ status: 'connected', participantId: 'me-1' })
+    expect(peer()).toBe(pc)
+  })
+
+  test('a connection that receives nothing is a lost link before the browser says so: restarted, back when data flows', async () => {
+    FakePeer.made = []
+    const { server, api } = fakeServer()
+    const { platform } = fakePlatform()
+    const call = new HuddleCall({ api, platform, conversationId: 'conversation-1', userId: ME, heartbeatMs: 1_000_000, statsMs: 5, qualityMs: 1_000_000, retryMs: 1, restartMs: 1_000, restartWindowMs: 1_000, stallMs: 30 })
+    await call.start()
+    const pc = FakePeer.made[0]
+    pc.connectionState = 'connected'
+    // The browser still says "connected"; its restart answer does not bring data back either.
+    let bytes = 100
+    pc.stats = () => [{ id: 't', type: 'transport', bytesReceived: bytes }]
+    pc.setRemoteDescription = async (description) => {
+      pc.log.push(`remote ${description.type}`)
+      pc.signalingState = 'stable'
+      pc.connectionState = 'disconnected'
+    }
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    await settle()
+    expect(server.calls).toContain('restart me-1 restart offer')
+    expect(call.getState().status).toBe('reconnecting')
+    // Data again on a connected link: the call is back, on the same participant.
+    pc.connectionState = 'connected'
+    bytes = 5_000
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(call.getState()).toMatchObject({ status: 'connected', participantId: 'me-1' })
+    await call.leave()
+  })
+
+  test('a restart that does not get through is tried again, then the call joins again', async () => {
+    const { call, server, peer } = start()
+    await call.start()
+    const first = peer()
+    server.failRestart = new Error('offline')
+    server.calls.length = 0
+    first.connectionState = 'failed'
+    first.emit('connectionstatechange')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    await settle()
+    expect(server.calls.filter((entry) => entry.startsWith('restart')).length).toBeGreaterThanOrEqual(2)
+    expect(first.log).toContain('local rollback')
+    expect(first.closed).toBe(true)
+    expect(server.calls).toContain('join')
+    expect(call.getState()).toMatchObject({ status: 'connected', participantId: 'me-2' })
+  })
+
+  test('a weak link pauses the others\' video and brings it back when stable', async () => {
+    const { call, server, peer } = start({ video: true, qualityMs: 5 })
+    await call.start()
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }, { id: 'anna', user: 'user-anna', tracks: [['t-a', 'audio'], ['t-v', 'video']] }])
+    call.update(server.huddle)
+    await settle()
+    expect(server.calls.slice(-2)).toEqual(['subscribe anna:audio,anna:video', 'renegotiate client answer'])
+    const pc = peer()
+    // Each window: Anna's audio arrives, but a fifth of the video is lost.
+    let n = 0
+    let videoLost = 20
+    pc.stats = () => {
+      n += 1
+      return [
+        { id: 'pair', type: 'candidate-pair', nominated: true, state: 'succeeded', currentRoundTripTime: 0.05 },
+        { id: 'a', type: 'inbound-rtp', kind: 'audio', mid: 'r1', packetsReceived: 50 * n, packetsLost: 0, totalSamplesReceived: 96_000 * n, concealedSamples: 0, jitterBufferDelay: 0.04 * 50 * n, jitterBufferEmittedCount: 50 * n, jitter: 0.004 },
+        { id: 'v', type: 'inbound-rtp', kind: 'video', mid: 'r2', packetsReceived: 80 * n, packetsLost: videoLost * n },
+      ]
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    await settle()
+    expect(call.getState()).toMatchObject({ weak: true, videoPaused: true })
+    expect(call.getState().quality.anna.level).toBe('good')
+    expect(server.calls).toContain('unsubscribe r2')
+    expect(weakNotice(call.getState(), true)).toBe('Your connection is weak. Video is paused to keep the audio clear.')
+    // Stable again: no longer weak; the video waits, and the person can ask for it at once.
+    videoLost = 0
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(call.getState()).toMatchObject({ weak: false, videoPaused: true })
+    call.setVideo(false)
+    call.setVideo(true)
+    await settle()
+    expect(call.getState().videoPaused).toBe(false)
+    expect(server.calls.at(-2)).toBe('subscribe anna:video')
+    await call.leave()
   })
 
   test('a join on another device ends this one; a removal by the server ends it too', async () => {
@@ -395,6 +509,25 @@ describe('HuddleCall', () => {
     server.failJoin = new Error('This huddle has the most people a huddle can hold.')
     await call.start()
     expect(call.getState()).toMatchObject({ status: 'ended', end: 'failed', notice: 'This huddle has the most people a huddle can hold.' })
+  })
+})
+
+describe('link quality', () => {
+  test('MOS: a clean link is good, lost audio and delay make it fair, then poor', () => {
+    expect(qualityOf(20, 40, 0, 2).level).toBe('good')
+    expect(mosOf(20, 40, 0)).toBeGreaterThan(4.3)
+    expect(qualityOf(100, 100, 5, 30).level).toBe('fair')
+    expect(qualityOf(200, 150, 15, 60).level).toBe('poor')
+    expect(qualityOf(900, 400, 0, 10).level).toBe('poor')
+  })
+
+  test('the SFU answer gets Opus DTX and in-band FEC; other codecs and present options stay', () => {
+    const answer = 'm=audio 9 UDP/TLS/RTP/SAVPF 111 0\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=rtpmap:0 PCMU/8000\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=fmtp:96 profile-id=0\r\n'
+    const munged = withOpusOptions(answer)
+    expect(munged).toContain('a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1\r\n')
+    expect(munged).toContain('a=fmtp:96 profile-id=0\r\n')
+    expect(withOpusOptions(munged)).toBe(munged)
+    expect(withOpusOptions('v=0\r\n')).toBe('v=0\r\n')
   })
 })
 

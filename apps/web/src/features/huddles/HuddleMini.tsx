@@ -280,6 +280,10 @@ function MiniStage({ active, title, status, people, desktop, onBack }: { active:
             screen={focus.kind === 'screen'}
             muted={shown?.muted}
             speaking={state.speaking.includes(focus.participantId)}
+            // a link that is not good, where the person's own camera does not cover the corner
+            quality={!self && state.quality[focus.participantId]?.level !== 'good' ? state.quality[focus.participantId] : undefined}
+            mine={focus.mine}
+            tip={false}
             avatarSize={48}
             className="size-full"
           />

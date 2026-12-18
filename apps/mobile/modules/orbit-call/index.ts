@@ -3,8 +3,9 @@
  * `.ai/huddles.md` "CallKit"). Null in builds before 2026-12-17, in the web preview and on Android: the ring then
  * comes as a normal push only.
  */
-import { requireOptionalNativeModule } from 'expo'
-import { Platform } from 'react-native'
+import { requireNativeView, requireOptionalNativeModule } from 'expo'
+import type { ComponentType } from 'react'
+import { Platform, type ViewProps } from 'react-native'
 
 /** The huddle of a call on the system's call screen. */
 export interface SystemCall {
@@ -43,6 +44,15 @@ interface Subscription {
   remove(): void
 }
 
+/** Where a huddle's sound plays (`ios/OrbitAudioRoute.swift`). */
+export interface AudioRoute {
+  /** The loudspeaker is chosen (else the earpiece, or the connected device). */
+  speaker: boolean
+  output: 'speaker' | 'phone' | 'bluetooth' | 'headphones' | 'car' | 'other'
+  /** The device's name, as "AirPods Pro". */
+  name: string
+}
+
 interface OrbitCallModule {
   state(): Promise<CallState>
   /** Answers the ring of the huddle through CallKit; false when CallKit shows no such ring. */
@@ -50,11 +60,22 @@ interface OrbitCallModule {
   /** Ends (declines) the call of the huddle on the system's screen; false when there is none. */
   end(huddleId: string): Promise<boolean>
   setMuted(huddleId: string, muted: boolean): Promise<void>
+  /** True in builds that keep the huddle's audio route (2026-12-18 and later). */
+  audioRoute?: boolean
+  /** A huddle connected (speaker absent: the loudspeaker unless a device is connected), the speaker button, or the end. */
+  setAudioRoute(running: boolean, speaker?: boolean): Promise<AudioRoute>
   addListener(event: 'onCall', listener: (event: CallEvent) => void): Subscription
   addListener(event: 'onUnlock', listener: () => void): Subscription
+  addListener(event: 'onRoute', listener: (event: AudioRoute & { type: 'route' }) => void): Subscription
 }
 
 export const orbitCall: OrbitCallModule | null = Platform.OS === 'ios' ? requireOptionalNativeModule<OrbitCallModule>('OrbitCall') : null
+
+/** The native audio route, in builds that have it. */
+export const audioRoute = orbitCall?.audioRoute === true ? orbitCall : null
+
+/** The system's route picker (iPhone, speaker, AirPods, car …) as a button; null in builds without it. */
+export const RoutePicker: ComponentType<ViewProps & { color?: string; activeColor?: string }> | null = audioRoute ? requireNativeView('OrbitCall') : null
 
 /** Resolves once the keychain can be read (at once when it can, or without the native module). */
 export async function whenUnlocked(): Promise<void> {

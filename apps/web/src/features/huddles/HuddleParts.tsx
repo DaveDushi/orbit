@@ -1,6 +1,7 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Headphones, MicOff } from 'reicon-react'
 import { cn } from 'cn'
+import { type HuddleQuality, qualityLabel } from '@orbit/api/huddle'
 import { Tip } from '@/components/common/Tip'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
@@ -52,8 +53,36 @@ export function ControlButton({ label, pressed, danger, disabled, tip = true, on
   )
 }
 
+const QUALITY_BARS = { good: 3, fair: 2, poor: 1 }
+
+/**
+ * A link's quality as three bars (green, amber, red), its numbers in the tooltip. `tip: false`: a plain title, for the
+ * mini window (another document).
+ */
+export function QualityMark({ quality, mine, tip = true, className }: { quality: HuddleQuality; mine: boolean; tip?: boolean; className?: string }) {
+  const label = qualityLabel(quality, mine)
+  const mark = (
+    <span data-slot="huddle-quality" data-level={quality.level} role="img" aria-label={label} title={tip ? undefined : label} tabIndex={tip ? 0 : undefined} className={cn('inline-flex h-2.5 items-end gap-px rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50', className)}>
+      {[1, 2, 3].map((bar) => (
+        <span
+          key={bar}
+          style={{ height: `${bar * 33}%` }}
+          className={cn('w-[3px] rounded-[1px] bg-current opacity-30', bar <= QUALITY_BARS[quality.level] && 'opacity-100', { good: 'text-emerald-500', fair: 'text-amber-500', poor: 'text-destructive' }[quality.level])}
+        />
+      ))}
+    </span>
+  )
+  return tip ? (
+    <Tip label={label} side="top">
+      {mark}
+    </Tip>
+  ) : (
+    mark
+  )
+}
+
 /** A person's tile: their camera or screen (`track`), else their avatar; a ring while they speak, their name below. */
-export function HuddleTile({ person, label, track, mirrored, screen, muted, speaking, avatarSize = 48, className }: { person: User | undefined; label: string; track?: MediaStreamTrack; mirrored?: boolean; screen?: boolean; muted?: boolean; speaking: boolean; avatarSize?: number; className?: string }) {
+export function HuddleTile({ person, label, track, mirrored, screen, muted, speaking, quality, mine = false, tip = true, avatarSize = 48, className }: { person: User | undefined; label: string; track?: MediaStreamTrack; mirrored?: boolean; screen?: boolean; muted?: boolean; speaking: boolean; quality?: HuddleQuality; mine?: boolean; tip?: boolean; avatarSize?: number; className?: string }) {
   return (
     <div
       data-slot="huddle-tile"
@@ -65,6 +94,11 @@ export function HuddleTile({ person, label, track, mirrored, screen, muted, spea
         {muted ? <MicOff className="size-3 shrink-0" aria-label="Muted" /> : null}
         <span className="truncate">{label}</span>
       </span>
+      {quality ? (
+        <span className="absolute top-1.5 right-1.5 flex rounded-md bg-black/60 px-1 py-0.5">
+          <QualityMark quality={quality} mine={mine} tip={tip} />
+        </span>
+      ) : null}
     </div>
   )
 }

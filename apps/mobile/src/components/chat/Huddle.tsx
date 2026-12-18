@@ -1,5 +1,5 @@
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
-import type { HuddleParticipant } from '@orbit/api/huddle'
+import { type HuddleParticipant, type HuddleQuality, qualityLabel, weakNotice } from '@orbit/api/huddle'
 import { type ActiveCall, ringsNow } from '@orbit/api/huddleStore'
 import { isPlaceholderEmail } from '@orbit/api/members'
 import { useQuery } from '@tanstack/react-query'
@@ -10,7 +10,8 @@ import { Alert, Pressable, View } from 'react-native'
 import { conversationTitle } from '../../data/chat'
 import { declineHuddle, huddleAddable, huddlesKey, huddleStatusText, inviteToHuddle, listHuddles } from '../../data/huddles'
 import type { ConversationRecord } from '../../data/orbit'
-import { huddles, huddlesSupported, setSpeaker, useDeclinedNote, useHuddleCall, useSpeaker } from '../../huddle'
+import { RoutePicker } from '../../../modules/orbit-call'
+import { huddles, huddlesSupported, setSpeaker, useAudioRoute, useDeclinedNote, useHuddleCall } from '../../huddle'
 import { answerThroughCallKit, declineThroughCallKit } from '../../callkit'
 import { useNotesTranscription } from '../../huddle-notes'
 import { askToStartNotes, NotesSheet, startNotes } from './HuddleNotes'
@@ -20,6 +21,7 @@ import { useOrbit } from '../../orbit-context'
 import { useConversations, useMembers, usePeople } from '../../queries'
 import { useTheme } from '../../theme'
 import { Avatar, Button, Icon, IconButton, Text } from '../../ui'
+import { HelpTip } from '../../ui/HelpTip'
 
 /** The live huddles of the conversations the user can read, and whether huddles are set up. Kept current by `live.ts`. */
 export function useHuddles() {
@@ -73,7 +75,6 @@ export function HuddleBar() {
   const people = usePeople()
   const conversations = useConversations().data
   const list = useHuddles().data
-  const speaker = useSpeaker()
   const [joining, setJoining] = useState(false)
   const titleOf = (conversationId: string, inWorkspace: string) => {
     const conversation = inWorkspace === workspaceId ? conversations?.find((item) => item.id === conversationId) : undefined
@@ -181,7 +182,6 @@ export function HuddleBar() {
           </View>
         </Pressable>
         <IconButton icon={state.muted ? 'micOff' : 'mic'} label={state.muted ? 'Unmute' : 'Mute'} size={32} iconSize={20} disabled={state.microphoneError !== null} color={state.muted ? colors.foreground : colors.mutedForeground} onPress={() => void call.setMuted(!state.muted)} />
-        <IconButton icon="volume" label={speaker ? 'Use the earpiece' : 'Use the speaker'} size={32} iconSize={20} color={speaker ? colors.foreground : colors.mutedForeground} onPress={() => setSpeaker(!speaker)} />
         <IconButton
           icon="clipboardText"
           label={state.huddle?.notes ? 'Huddle notes' : 'Take notes'}
@@ -193,22 +193,37 @@ export function HuddleBar() {
         <IconButton icon="userAdd" label="Add people" size={32} iconSize={20} color={colors.mutedForeground} disabled={active.workspaceId !== workspaceId} onPress={() => setAdding(true)} />
         <IconButton icon="phoneHangup" label="Leave the huddle" size={32} iconSize={20} color={colors.destructive} onPress={() => void huddles(client).leave()} />
       </View>
-      <View accessibilityLabel="People in the huddle" className="flex-row flex-wrap items-center gap-2">
-        {participants.map((participant) => {
-          const speaking = state.speaking.includes(participant.id)
-          return (
-            <View
-              key={participant.id}
-              accessibilityLabel={`${nameOf(participant)}${participant.muted ? ', muted' : ''}${speaking ? ', speaking' : ''}`}
-              className="rounded-full p-0.5 border-2"
-              // the ring of who speaks; the border keeps its room so the row does not move
-              style={{ borderColor: speaking ? colors.primary : 'transparent', opacity: participant.muted ? 0.6 : 1 }}
-            >
-              <Avatar id={participant.user_id} name={nameOf(participant)} size={24} />
-            </View>
-          )
-        })}
+      <View className="flex-row items-center gap-2">
+        <View accessibilityLabel="People in the huddle" className="flex-1 flex-row flex-wrap items-center gap-2">
+          {participants.map((participant) => {
+            const speaking = state.speaking.includes(participant.id)
+            const quality = state.quality[participant.id]
+            return (
+              <View
+                key={participant.id}
+                accessibilityLabel={`${nameOf(participant)}${participant.muted ? ', muted' : ''}${speaking ? ', speaking' : ''}`}
+                className="rounded-full p-0.5 border-2"
+                // the ring of who speaks; the border keeps its room so the row does not move
+                style={{ borderColor: speaking ? colors.primary : 'transparent', opacity: participant.muted ? 0.6 : 1 }}
+              >
+                <Avatar id={participant.user_id} name={nameOf(participant)} size={24} />
+                {quality && quality.level !== 'good' ? (
+                  <View className="absolute -top-1 -right-1 rounded-sm bg-popover px-0.5 py-px">
+                    <QualityBars quality={quality} mine={participant.id === state.participantId} />
+                  </View>
+                ) : null}
+              </View>
+            )
+          })}
+        </View>
+        <SpeakerButton />
       </View>
+      {weakNotice(state, false) ? (
+        <View accessibilityRole="text" className="flex-row items-center gap-2">
+          {state.participantId && state.quality[state.participantId] ? <QualityBars quality={state.quality[state.participantId]!} mine /> : null}
+          <Text className="flex-1 text-[12px] leading-[16px] text-amber-600">{weakNotice(state, false)}</Text>
+        </View>
+      ) : null}
       {declined ? <Text className="text-[12px] leading-[16px] text-muted-foreground">{declined}</Text> : null}
       {state.microphoneError ? <Text className="text-[12px] leading-[16px] text-muted-foreground">{state.microphoneError}</Text> : null}
       {state.notice ? (
@@ -220,6 +235,54 @@ export function HuddleBar() {
     {adding ? <AddToHuddleSheet active={active} onClose={() => setAdding(false)} /> : null}
     {notesOpen && state.huddle?.notes ? <NotesSheet active={active} onClose={() => setNotesOpen(false)} /> : null}
     </>
+  )
+}
+
+const BAR_COUNT = { good: 3, fair: 2, poor: 1 }
+
+/** A link's quality as three bars (green, amber, red); a tap shows its numbers. */
+function QualityBars({ quality, mine }: { quality: HuddleQuality; mine: boolean }) {
+  const { colors } = useTheme()
+  const color = { good: '#10b981', fair: '#f59e0b', poor: colors.destructive }[quality.level]
+  return (
+    <HelpTip text={qualityLabel(quality, mine)} label={qualityLabel(quality, mine)}>
+      <View className="h-2.5 flex-row items-end gap-px">
+        {[1, 2, 3].map((bar) => (
+          <View key={bar} style={{ width: 3, height: `${bar * 33}%`, borderRadius: 1, backgroundColor: color, opacity: bar <= BAR_COUNT[quality.level] ? 1 : 0.3 }} />
+        ))}
+      </View>
+    </HelpTip>
+  )
+}
+
+/**
+ * Where the huddle's sound plays, as a labelled button: Speaker (on, the default) or Phone (the earpiece); with
+ * headphones, a Bluetooth device or a car, its name. A tap switches between the loudspeaker and the earpiece (or the
+ * device); the system's route picker beside it chooses any output, and the call screen's speaker button is the same
+ * switch. Builds before 2026-12-18 have the button without the picker.
+ */
+function SpeakerButton() {
+  const { colors } = useTheme()
+  const route = useAudioRoute()
+  const device = route.output === 'bluetooth' || route.output === 'headphones' || route.output === 'car' || route.output === 'other'
+  const on = route.output === 'speaker'
+  const label = on ? 'Speaker' : device ? route.name || 'Headphones' : 'Phone'
+  return (
+    <View className="flex-row items-center gap-1">
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: on }}
+        accessibilityLabel={on ? 'Speaker on. Tap for the phone’s earpiece' : 'Speaker off. Tap for the loudspeaker'}
+        className={`h-8 max-w-[150px] flex-row items-center gap-1.5 rounded-full border px-3 ${on ? 'border-primary bg-primary/10' : 'border-border'}`}
+        onPress={() => setSpeaker(!on)}
+      >
+        <Icon name={on ? 'volume' : device ? 'headphones' : 'phone'} size={16} color={on ? colors.primary : colors.foreground} />
+        <Text numberOfLines={1} className={`font-noto-medium text-[12px] leading-[16px] ${on ? 'text-primary' : ''}`}>
+          {label}
+        </Text>
+      </Pressable>
+      {RoutePicker ? <RoutePicker accessibilityLabel="Choose where the sound plays" color={colors.mutedForeground} activeColor={colors.primary} style={{ width: 32, height: 32 }} /> : null}
+    </View>
   )
 }
 
