@@ -125,6 +125,7 @@
 
 ## Jean run environments share ports
 - `jean.json` gives every worktree the same ports (web 18888, API 18080), and `just dev` uses `--strictPort`. Before you trust a run environment, check who owns the ports (`ss -ltnp | grep -E ':18080|:18888'`, then `readlink /proc/<pid>/cwd`): another worktree's Vite server can answer on 18888 with its own code (2026-10-20).
+- The VM's `/usr/bin/just` is 1.21: it refuses the justfile (`Unknown attribute positional-arguments`), so Jean's Run command (`just dev`) dies at once. Run the `dev` recipe's two parts by hand instead: `ORBIT_APP_KEY=<the justfile's public dev key> ORBIT_DEV_API_PORT=18080 scripts/dev-server-watch.sh` and, in `apps/web`, `VITE_API_PROXY=http://127.0.0.1:18080 bun --bun run dev -- --host 127.0.0.1 --port 18888 --strictPort`; a fresh worktree needs `bun install` first (2026-12-18).
 
 ## FTS5 integrity false positive
 - `PRAGMA integrity_check` can report "malformed inverted index for FTS5 table …" after a row of an FTS5 table is UPDATEd twice

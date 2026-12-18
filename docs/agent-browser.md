@@ -241,8 +241,16 @@ limit of 40 (`AGENT_MAX_TOOL_CALLS`). Now (sidecar `apps/agent/src/browser.ts`; 
   the content area under Orbit's header. Leaving the page hides the panel (tabs stay, an agent goes on); the panel
   turning to full (⤢, Ctrl+Shift+F, a link, an agent's question) opens `/browser`. Without a tab, `/browser` shows
   the open tabs, an address field and the apps and bookmarks.
-- **Side mode**: the right half of the content area, beside any page (the page column narrows); Esc or the side
-  button leaves `/browser` for the last page.
+- **Side mode**: the right part of the content area, beside any page (the page column narrows); Esc or the side
+  button leaves `/browser` for the last page. A handle on its left edge sets the width (320 px to 70% of the content
+  area, half by default; double-click: half); the width is a share of the content area, kept per device
+  (`orbit:browser:side_share`, `features/browser/sideLayout.ts`). The native panel follows the page's slot live.
+- **One side pane** (`features/browser/sidePanes.ts`): the page and at most one pane beside it. A chat pane (thread,
+  members, pins, files, search, threads), a doc's Comments or File panel and the Ask panel each count as a side pane
+  (`useSidePane`). One that opens while the browser is beside the page hides the browser (tabs stay, an agent goes
+  on); a globe tab on the right edge of the content area (or Ctrl+Shift+B) shows the browser again and closes that
+  pane, and closing the last pane brings the browser back by itself. A link or an agent that shows the browser beside
+  the page closes the open pane too.
 - The toolbar takes Orbit's colours, font and light or dark theme; tabs look like Orbit's page tabs.
 - While one of Orbit's dialogs or menus (the command palette, a menu) opens over the room, the panel steps aside.
 
