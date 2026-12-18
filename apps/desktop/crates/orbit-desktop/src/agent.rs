@@ -22,13 +22,15 @@ pub const RUN_IDLE: Duration = Duration::from_secs(15 * 60);
 pub enum Tool {
     Open(String),
     Navigate(String),
-    Snapshot,
+    /// `all`: every item of long lists (0.1.29; else the first 20 of each and a count).
+    Snapshot { all: bool },
     Click(String),
     Type { target: String, text: String, submit: bool },
     Select { target: String, value: String },
     Scroll { up: bool },
     Screenshot,
-    Extract,
+    /// The page's text, or the text of one element (a ref: a form, the main part, a list; 0.1.29).
+    Extract(Option<String>),
     Back,
     Close,
     // 0.1.18: waiting, the agent's tabs, dialogs, more input, uploads, downloads and read-only DevTools.
@@ -194,13 +196,16 @@ pub fn parse(text: &str) -> Option<Command> {
     let tool = match wire.tool.as_str() {
         "browser_open" => Tool::Open(web()?),
         "browser_navigate" => Tool::Navigate(web()?),
-        "browser_snapshot" => Tool::Snapshot,
+        "browser_snapshot" => Tool::Snapshot { all: wire.args.get("all").and_then(Value::as_bool).unwrap_or(false) },
         "browser_click" => Tool::Click(target()?),
         "browser_type" => Tool::Type { target: target()?, text: text_arg("text", MAX_TEXT)?, submit: wire.args.get("submit").and_then(Value::as_bool).unwrap_or(false) },
         "browser_select" => Tool::Select { target: target()?, value: text_arg("value", 500)? },
         "browser_scroll" => Tool::Scroll { up: text_arg("direction", 4)? == "up" },
         "browser_screenshot" => Tool::Screenshot,
-        "browser_extract" => Tool::Extract,
+        "browser_extract" => Tool::Extract(match wire.args.get("ref") {
+            Some(_) => Some(target()?),
+            None => None,
+        }),
         "browser_back" => Tool::Back,
         "browser_close" => Tool::Close,
         "browser_wait_for" => {
@@ -371,8 +376,8 @@ pub fn unattended(tool: &Tool) -> bool {
         tool,
         Tool::Open(_)
             | Tool::Navigate(_)
-            | Tool::Snapshot
-            | Tool::Extract
+            | Tool::Snapshot { .. }
+            | Tool::Extract(_)
             | Tool::ExtractTable(_)
             | Tool::NetworkRequests { .. }
             | Tool::NetworkResponse(_)
@@ -614,6 +619,16 @@ mod tests {
 
     fn command(tool: &str, args: Value) -> Option<Command> {
         parse(&json!({ "id": "ab12", "tool": tool, "args": args, "run": "c1/r1", "agent": "Donna", "allow": ["Example.com"], "deny": ["ads.test"] }).to_string())
+    }
+
+    #[test]
+    fn a_snapshot_may_list_every_item_and_extract_may_read_one_region() {
+        assert_eq!(command("browser_snapshot", json!({})).unwrap().tool, Tool::Snapshot { all: false });
+        assert_eq!(command("browser_snapshot", json!({ "all": true })).unwrap().tool, Tool::Snapshot { all: true });
+        assert_eq!(command("browser_extract", json!({})).unwrap().tool, Tool::Extract(None));
+        assert_eq!(command("browser_extract", json!({ "ref": "e12" })).unwrap().tool, Tool::Extract(Some("e12".into())));
+        assert!(command("browser_extract", json!({ "ref": "main" })).is_none(), "a ref given must be a ref");
+        assert!(command("browser_steps", json!({ "steps": [] })).is_none(), "the sidecar runs browser_steps");
     }
 
     #[test]

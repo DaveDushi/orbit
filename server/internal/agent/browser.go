@@ -66,7 +66,29 @@ var BrowserTools = []string{"browser_open", "browser_navigate", "browser_snapsho
 	// desktop 0.1.19
 	"browser_extract_table",
 	// desktop 0.1.20: only on sites the driver lets agents read; browser_eval asks each time
-	"browser_network_requests", "browser_network_response", "browser_eval"}
+	"browser_network_requests", "browser_network_response", "browser_eval",
+	// a batch of steps (the sidecar sends each step as its own browser call)
+	"browser_steps"}
+
+// browserStepTools are the steps browser_steps runs (apps/agent/src/browser.ts STEP_TOOLS).
+var browserStepTools = []string{"browser_navigate", "browser_click", "browser_double_click", "browser_type",
+	"browser_select", "browser_press", "browser_hover", "browser_scroll", "browser_wait_for", "browser_back"}
+
+// browserToolAllowed: a custom agent's tool list covers a browser call. An agent with any browser tool may also read
+// the page (browser_snapshot) and wait for it (browser_wait_for): the sidecar adds both after each action, read-only.
+// browser_steps covers the steps it runs.
+func browserToolAllowed(tools []string, tool string) bool {
+	if containsString(tools, tool) {
+		return true
+	}
+	if containsString(tools, "browser_steps") && slices.Contains(browserStepTools, tool) {
+		return true
+	}
+	if tool == "browser_snapshot" || tool == "browser_wait_for" {
+		return slices.ContainsFunc(tools, func(name string) bool { return slices.Contains(BrowserTools, name) })
+	}
+	return false
+}
 
 // maxBrowserCode is the longest JavaScript browser_eval takes (the desktop checks the same).
 const maxBrowserCode = 10_000
@@ -245,8 +267,17 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 			return command, "direction must be up or down"
 		}
 		command.Args["direction"] = direction
-	case "browser_snapshot", "browser_screenshot", "browser_extract", "browser_back", "browser_close",
-		"browser_console", "browser_performance":
+	case "browser_snapshot":
+		if all, ok := arguments["all"].(bool); ok && all {
+			command.Args["all"] = true
+		}
+	case "browser_extract":
+		if _, ok := arguments["ref"]; ok {
+			if problem := ref("ref"); problem != "" {
+				return command, problem
+			}
+		}
+	case "browser_screenshot", "browser_back", "browser_close", "browser_console", "browser_performance":
 	case "browser_hover", "browser_double_click", "browser_inspect":
 		if problem := ref("ref"); problem != "" {
 			return command, problem
@@ -459,7 +490,7 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	}
 	ctx := c.Context()
 	scope := agentctx.Of(ctx)
-	if scope != nil && scope.Tools != nil && !containsString(scope.Tools, body.Tool) {
+	if scope != nil && scope.Tools != nil && !browserToolAllowed(scope.Tools, body.Tool) {
 		return refusedJSON(c, "This agent's tools do not include the browser.")
 	}
 	if err := RequireRunning(ctx, s.db.Pool(), driver.WorkspaceID, driver.UserID, body.ConversationID,

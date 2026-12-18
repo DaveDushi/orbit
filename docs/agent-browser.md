@@ -147,6 +147,35 @@ Each morning the run opens the page in the creator's Orbit browser (bar: "Routin
 browser"), reads the table without a question, and posts the exceptions; a step outside the grant would ask the
 creator in the desktop app.
 
+### Since 0.1.29 (round 5: fewer tool calls; research and numbers in `.ai/agent-browser.md`)
+
+Agents took an outline after almost every step (often two), so one task used 50–100 tool calls against the run's
+limit of 40 (`AGENT_MAX_TOOL_CALLS`). Now (sidecar `apps/agent/src/browser.ts`; works with every desktop version):
+
+- **Actions return the page.** `open`, `navigate`, `click`, `type`, `select`, `press`, `scroll`, `back`, `hover`,
+  `double_click`, `drag`, `click_at` wait for the page to settle (`wait_for` idle, 2.5 s at most; a timeout is no
+  failure; not after a plain `type` or `hover`), then return its outline in the same result. On the same address as
+  the agent's last outline they return only the lines added and gone, when that is under 60 % of the outline; an
+  outline in an action result is cut at 10,000 characters. `snapshot: false` skips both. The extra `wait_for` and
+  `snapshot` calls are the sidecar's, inside the one tool call: the run counts 1.
+- **`browser_steps`**: up to 20 steps (`navigate`, `click`, `double_click`, `hover`, `type`, `select`, `press`,
+  `scroll`, `wait_for`, `back`) in one call, checked first (nothing runs when one lacks its arguments), run in order,
+  stopping at the first failure; a 2 s settle after a click, press, select or submit; one result with each step's
+  line and the final outline. Each step is its own browser call on the server and the desktop, with the same
+  approvals, site gate, password and payment refusals and audit row as before. A custom agent with `browser_steps`
+  may run those steps (`browserToolAllowed` in `browser.go`); an agent with any browser tool may read the outline and
+  wait (`browser_snapshot`, `browser_wait_for`), which the sidecar adds after its actions.
+- **`browser_extract`** takes `find` (words: only the lines with them, best matches first, with their neighbours),
+  `ref` (one region of the outline: `main`, `article`, `form`, `nav`, a search or a named region; desktop 0.1.29) and
+  `max_chars` (default 20,000; was always up to 50,000).
+- **The outline (desktop 0.1.29, `assets/agent.js`):** refs stay with their element while it is on the page (new
+  elements get new numbers), so diffs and older refs work; short text near the controls (`- text "…"`, 160
+  characters: paragraphs, list items, status lines); regions with refs; a long list shows 20 items and
+  `- … N more items` (`browser_snapshot` with `all: true` lists them); the same link (address and name) once; states
+  `expanded`/`collapsed`, `selected`, `current`, `required`, `invalid`, `focused`; nothing in `inert` or beside the
+  page (carousel slides); at most 20,000 characters, then `- … N more not shown`. Older desktops ignore `all` and
+  `ref` (the whole page's text), and number refs again on each outline (then the whole outline comes back).
+
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
 - Each run asks once: "Allow for this task" / "Always allow" (0.1.24: approval rule `browser:run:<agent>`, Settings →

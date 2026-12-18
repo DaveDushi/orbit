@@ -412,6 +412,11 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		{"browser_network_response", map[string]any{"id": json.Number("3")}, "", ""},
 		{"browser_network_response", map[string]any{"id": 0.0}, "", "request id"},
 		{"browser_network_requests", map[string]any{"filter": "/api/"}, "", ""},
+		// 0.1.29: a region's text, every list item; browser_steps runs in the sidecar, never on the desktop
+		{"browser_extract", map[string]any{"ref": "e7"}, "", ""},
+		{"browser_extract", map[string]any{"ref": "main"}, "", "ref must be"},
+		{"browser_snapshot", map[string]any{"all": true}, "", ""},
+		{"browser_steps", map[string]any{"steps": []any{}}, "", "Unknown browser tool"},
 	} {
 		command, problem := agent.CheckBrowserCommand(c.tool, c.args, "https://orbit.test")
 		if !strings.Contains(problem, c.error) || (c.error == "" && problem != "") {
@@ -419,6 +424,30 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		}
 		if c.want != "" && command.Args["url"] != c.want {
 			t.Errorf("%s %v: url %v", c.tool, c.args, command.Args["url"])
+		}
+	}
+	if command, _ := agent.CheckBrowserCommand("browser_snapshot", map[string]any{"all": true, "x": 1.0}, ""); len(command.Args) != 1 ||
+		command.Args["all"] != true {
+		t.Errorf("snapshot args: %v", command.Args)
+	}
+	for _, c := range []struct {
+		tools []string
+		tool  string
+		want  bool
+	}{
+		{[]string{"browser_click"}, "browser_click", true},
+		{[]string{"browser_click"}, "browser_type", false},
+		// the sidecar reads the page after an action: any browser tool covers it
+		{[]string{"browser_click"}, "browser_snapshot", true},
+		{[]string{"browser_click"}, "browser_wait_for", true},
+		{[]string{"search_tasks"}, "browser_snapshot", false},
+		// browser_steps covers its steps, not the other browser tools
+		{[]string{"browser_steps"}, "browser_type", true},
+		{[]string{"browser_steps"}, "browser_eval", false},
+		{[]string{"browser_steps"}, "browser_upload", false},
+	} {
+		if got := agent.BrowserToolAllowed(c.tools, c.tool); got != c.want {
+			t.Errorf("tools %v, call %s: allowed %v, want %v", c.tools, c.tool, got, c.want)
 		}
 	}
 	if command, _ := agent.CheckBrowserCommand("browser_wait_for", map[string]any{"state": "idle", "timeout_ms": 99_000.0},
