@@ -838,6 +838,18 @@ func stringColumn(ctx context.Context, q db.Querier, query string, args ...any) 
 // channel, Uploads/Anna, Ben for a direct message. Its files are seen by the people who read the conversation. Only
 // a member of the conversation gets the folder.
 func (r *Repository) ChatFolder(ctx context.Context, workspaceID, userID, conversationID id.ID, now timestamp.Millis) (Node, error) {
+	return r.chatFolder(ctx, workspaceID, userID, conversationID, false, now)
+}
+
+// MeetingsFolder is the conversation's folder of huddle notes, made when it is first needed: Meetings/#sales,
+// Meetings/Anna, Ben. Like a chat folder, it and its files are seen only by the people who read the conversation
+// (everyone for a public channel, the members of a private channel or a DM). userID must read the conversation.
+func (r *Repository) MeetingsFolder(ctx context.Context, workspaceID, userID, conversationID id.ID, now timestamp.Millis) (Node, error) {
+	return r.chatFolder(ctx, workspaceID, userID, conversationID, true, now)
+}
+
+func (r *Repository) chatFolder(ctx context.Context, workspaceID, userID, conversationID id.ID, meetings bool,
+	now timestamp.Millis) (Node, error) {
 	tx, err := r.db.ImmediateTransaction(ctx)
 	if err != nil {
 		return Node{}, err
@@ -846,11 +858,18 @@ func (r *Repository) ChatFolder(ctx context.Context, workspaceID, userID, conver
 	if _, err := RequireActor(ctx, tx, workspaceID, userID); err != nil {
 		return Node{}, err
 	}
+	// Uploads: a member of the conversation; meetings: a reader (also of a public channel without joining it).
+	reader := "EXISTS (SELECT 1 FROM chat_members m WHERE m.conversation_id = c.id AND m.user_id = $2)"
+	top := UploadsFolder
+	if meetings {
+		reader = "(c.kind = 'public' OR " + reader + ")"
+		top = MeetingsFolder
+	}
 	var kind, conversationName string
 	var nullableName sql.NullString
-	err = tx.QueryRowContext(ctx, "SELECT c.kind, c.name FROM chat_conversations c JOIN chat_members m ON "+
-		"m.conversation_id = c.id AND m.user_id = $2 WHERE c.id = $1 AND c.workspace_id = $3 AND c.archived_at IS NULL",
-		conversationID, userID, workspaceID).Scan(&kind, &nullableName)
+	err = tx.QueryRowContext(ctx, "SELECT c.kind, c.name FROM chat_conversations c WHERE c.id = $1 AND "+
+		"c.workspace_id = $3 AND c.archived_at IS NULL AND "+reader, conversationID, userID, workspaceID).
+		Scan(&kind, &nullableName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Node{}, ErrNotFound
 	}
@@ -859,7 +878,8 @@ func (r *Repository) ChatFolder(ctx context.Context, workspaceID, userID, conver
 	}
 	conversationName = nullableName.String
 	folders, err := stringColumn(ctx, tx, "SELECT id FROM drive_nodes WHERE workspace_id = $1 AND chat_root = 1 AND "+
-		"chat_conversation_id = $2 AND trashed_at IS NULL ORDER BY created_at, id", workspaceID, conversationID)
+		"chat_conversation_id = $2 AND chat_meetings = $3 AND trashed_at IS NULL ORDER BY created_at, id", workspaceID,
+		conversationID, flagOf(meetings))
 	if err != nil {
 		return Node{}, err
 	}
@@ -874,7 +894,7 @@ func (r *Repository) ChatFolder(ctx context.Context, workspaceID, userID, conver
 			return Node{}, err
 		}
 	}
-	uploads, uploadsKind, found, err := Sibling(ctx, tx, workspaceID, nil, UploadsFolder, nil)
+	uploads, uploadsKind, found, err := Sibling(ctx, tx, workspaceID, nil, top, nil)
 	if err != nil {
 		return Node{}, err
 	}
@@ -887,7 +907,7 @@ func (r *Repository) ChatFolder(ctx context.Context, workspaceID, userID, conver
 		reuse = scope == nil
 	}
 	if !reuse {
-		name, err := FreeName(ctx, tx, workspaceID, nil, UploadsFolder)
+		name, err := FreeName(ctx, tx, workspaceID, nil, top)
 		if err != nil {
 			return Node{}, err
 		}
@@ -929,7 +949,7 @@ func (r *Repository) ChatFolder(ctx context.Context, workspaceID, userID, conver
 	}
 	nodeID := id.New()
 	if err := insertNode(ctx, tx, newNode{id: nodeID, workspaceID: workspaceID, parentID: &uploads, kind: Folder,
-		name: name, userID: userID, chatRoot: &conversationID}, now); err != nil {
+		name: name, userID: userID, chatRoot: &conversationID, meetings: meetings}, now); err != nil {
 		return Node{}, err
 	}
 	return commitNode(ctx, tx, workspaceID, nodeID)
@@ -1261,6 +1281,15 @@ type newNode struct {
 	userID id.ID
 	// chatRoot: the folder of this chat conversation; every other node takes its parent's scope.
 	chatRoot *id.ID
+	// meetings: chatRoot is the conversation's folder of huddle notes (Meetings), not of its uploads.
+	meetings bool
+}
+
+func flagOf(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 func insertNode(ctx context.Context, q db.Querier, node newNode, now timestamp.Millis) error {
@@ -1269,11 +1298,11 @@ func insertNode(ctx context.Context, q db.Querier, node newNode, now timestamp.M
 		chatRoot = 1
 	}
 	_, err := q.ExecContext(ctx, "INSERT INTO drive_nodes (id, workspace_id, parent_id, kind, name, name_lower, blob_id, "+
-		"size, mime, created_by, created_at, updated_by, updated_at, chat_conversation_id, chat_root) "+
+		"size, mime, created_by, created_at, updated_by, updated_at, chat_conversation_id, chat_root, chat_meetings) "+
 		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10, $11, "+
-		"COALESCE($12, (SELECT p.chat_conversation_id FROM drive_nodes p WHERE p.id = $3)), $13)",
+		"COALESCE($12, (SELECT p.chat_conversation_id FROM drive_nodes p WHERE p.id = $3)), $13, $14)",
 		node.id, node.workspaceID, node.parentID, string(node.kind), node.name, lower(node.name), node.blobID,
-		node.size, node.mime, node.userID, int64(now), node.chatRoot, chatRoot)
+		node.size, node.mime, node.userID, int64(now), node.chatRoot, chatRoot, flagOf(node.meetings))
 	return err
 }
 
@@ -1332,6 +1361,14 @@ func rescope(ctx context.Context, q db.Querier, nodeID id.ID) error {
 func trashNode(ctx context.Context, q db.Querier, nodeID, userID id.ID, now timestamp.Millis) error {
 	_, err := q.ExecContext(ctx, "UPDATE drive_nodes SET trashed_at = $1, trashed_by = $2 WHERE id = $3",
 		int64(now), userID, nodeID)
+	return err
+}
+
+// TrashFile moves a live node to the trash without a person (the huddle notes' retention): it is deleted forever
+// with the rest of the trash.
+func TrashFile(ctx context.Context, q db.Querier, workspaceID, nodeID id.ID, now timestamp.Millis) error {
+	_, err := q.ExecContext(ctx, "UPDATE drive_nodes SET trashed_at = $1, trashed_by = NULL WHERE id = $2 AND "+
+		"workspace_id = $3 AND trashed_at IS NULL", int64(now), nodeID, workspaceID)
 	return err
 }
 

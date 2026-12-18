@@ -3,8 +3,9 @@
  * The end-to-end check of huddle notes (`.ai/huddle-notes.md`): two headless browsers, each with its own spoken WAV as
  * its microphone, are in one huddle through the real Cloudflare Realtime app; Ada starts notes, both are transcribed
  * by the server's whisper.cpp, Ada stops them, the agent (the sidecar, real or `AGENT_MOCK=1`) writes the notes, and
- * the channel gets one "Huddle notes" message with them. Needs a fresh Orbit test instance with the web app, its
- * agent sidecar and a speech model (never production: it makes the first account).
+ * the channel gets one "Huddle notes" message with them, and Drive › Meetings › #standup gets the notes file. Needs a
+ * fresh Orbit test instance with the web app, its agent sidecar, a speech model and an installation bucket (for a test,
+ * `scripts/huddles/fake-s3.ts`; never production: it makes the first account). `E2E_DRIVE=0` skips the Drive part.
  *
  *   E2E_URL=… E2E_SETUP_TOKEN=… E2E_CF_APP_ID=… E2E_CF_APP_SECRET_FILE=… [E2E_CF_TURN_ID=… E2E_CF_TURN_TOKEN_FILE=…]
  *     E2E_WAV_ADA=ada.wav E2E_WAV_BEN=ben.wav [E2E_SHOTS=/tmp/shots] bun scripts/huddles/notes-e2e.ts
@@ -29,6 +30,7 @@ const wavBen = process.env.E2E_WAV_BEN ?? ''
 const shots = process.env.E2E_SHOTS
 if (!BASE || !setupToken || !appId || !appSecret || !wavAda || !wavBen) throw new Error('E2E_URL, E2E_SETUP_TOKEN, E2E_CF_APP_ID, E2E_CF_APP_SECRET_FILE, E2E_WAV_ADA and E2E_WAV_BEN are needed')
 if (shots) mkdirSync(shots, { recursive: true })
+const driveOn = process.env.E2E_DRIVE !== '0'
 
 function chromiumPath(): string | undefined {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
@@ -191,6 +193,32 @@ try {
   await benPage.locator('section[aria-label="Transcript"] li').first().waitFor()
   check((await benPage.locator('section[aria-label="Transcript"] li').count()) >= 2, 'the page lists the transcript')
   await shot(benPage, '3-transcript')
+
+  if (driveOn) {
+    step('the notes are saved to Drive › Meetings › #standup')
+    type Saved = { drive_file: { node_id: string; name: string; folder_id: string | null; path: string[] } | null }
+    let saved: Saved = { drive_file: null }
+    for (let i = 0; i < 20 && !saved.drive_file; i++) {
+      saved = await ben<Saved>('GET', `${ws}/chat/huddle-notes/${notesId}`)
+      if (!saved.drive_file) await sleep(1000)
+    }
+    const file = saved.drive_file
+    check(file && file.path.join(' › ') === 'Meetings › #standup' && file.name.startsWith('#standup — ') && file.name.endsWith(' UTC.md'), `Ben sees the file "${file?.name}" in Meetings › #standup`)
+    const content = await ben<{ text?: string | null }>('GET', `${ws}/drive/nodes/${file.node_id}/content`)
+    const text = content.text ?? ''
+    const firstLine = notes.summary.split('\n').find((line) => line.trim() !== '') ?? ''
+    check(text.startsWith('# #standup — ') && text.includes(firstLine) && text.indexOf(firstLine) < text.indexOf('## Transcript') && text.includes('Ben Member:**'), 'the file has the title, the notes, then the transcript')
+    console.log(`    file:\n${text.split('\n').slice(0, 14).map((line) => `      ${line}`).join('\n')}`)
+    const withLink = await ben<{ items: { body: string }[] }>('GET', `${ws}/chat/conversations/${channelId}/messages`)
+    check(withLink.items.some((message) => message.body.includes('[Saved to Drive › Meetings › #standup](')), 'the message links the Drive folder')
+    await benPage.goto(`${BASE}/chat/${channelId}`)
+    await card.getByText('Saved to Drive › Meetings › #standup', { exact: true }).click()
+    await benPage.waitForURL((url) => url.pathname === `/drive/${file.folder_id}`)
+    await benPage.getByText(file.name).first().click()
+    await benPage.locator('[data-drive-preview="markdown"]').getByText('Transcript', { exact: true }).waitFor({ timeout: 15_000 })
+    check(true, 'the card link opens the folder, and the file opens as a page')
+    await shot(benPage, '4-drive-file')
+  }
 } catch (error) {
   failed = true
   console.error(error)
