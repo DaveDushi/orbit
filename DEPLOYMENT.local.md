@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 18, 2026 fast deploy: 4588a15, Merge branch 'huddle-call-quality': call quality on poor networks, iPhone speaker route (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261218T152554Z-3853842`, log `/root/ops/deploy/runs/20261218T152554Z-4588a15/deploy.log`. `main` 1f145c2 → 4588a15 (27 files; areas: docs mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 2 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:4588a15` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 49 ms (expected 0), schema now 20261218140057|204
+Switch: snapshot `01a289c6-1274-726d-92c9-ee2d9aeea7fb` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-4588a15.sqlite`; schema 20261218140057|204 → 20261218140057|204; sidecar code unchanged; down **17s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261218140057|204, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 65s; 3 image+smoke+sidecar dir 231s; 2+3 wall time (parallel) 231s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 20s; 7 smoke 6s; total 260s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 1f145c2
+# = stop orbit-agent orbit; install the 1f145c2 binary and its proxy copy; start; vm-health.conf.before-4588a15 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-1f145c2 /usr/local/bin/orbit
+# Only for a data problem (work after 15:29 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-4588a15.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 18, 2026 fast deploy: 1f145c2, Merge branch 'huddle-notes-to-drive': save huddle notes to Drive › Meetings (1 migration(s): 20261218140057_huddle_notes_drive)
 
 `deploy/fast-deploy.sh`, deploy id `20261218T143709Z-3834673`, log `/root/ops/deploy/runs/20261218T143709Z-1f145c2/deploy.log`. `main` 75e24b7 → 1f145c2 (27 files; areas: docs migrations migrations-postgres mobile ops packages server web).
