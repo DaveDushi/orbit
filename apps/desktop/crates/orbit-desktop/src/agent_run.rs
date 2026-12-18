@@ -465,8 +465,8 @@ impl Runner {
         let page = |op: &str, args: Value| page_step(&sink, view, id, op, args);
         let Some(job) = &mut self.job else { return };
         match tool {
-            Tool::Snapshot => page("snapshot", json!({})),
-            Tool::Extract => page("extract", json!({})),
+            Tool::Snapshot { all } => page("snapshot", json!({ "all": all })),
+            Tool::Extract(target) => page("extract", json!({ "ref": target })),
             Tool::Scroll { up } => page("scroll", json!({ "direction": if up { "up" } else { "down" } })),
             Tool::Screenshot => page("info", json!({})),
             // a routine's click: links, tabs and page controls only (the page checks; else it asks as usual)
@@ -1258,13 +1258,13 @@ fn step_name(tool: &Tool) -> &'static str {
     match tool {
         Tool::Open(_) => "open",
         Tool::Navigate(_) => "navigate",
-        Tool::Snapshot => "snapshot",
+        Tool::Snapshot { .. } => "snapshot",
         Tool::Click(_) => "click",
         Tool::Type { .. } => "type",
         Tool::Select { .. } => "select",
         Tool::Scroll { .. } => "scroll",
         Tool::Screenshot => "screenshot",
-        Tool::Extract => "extract",
+        Tool::Extract(_) => "extract",
         Tool::Back => "back",
         Tool::Close => "close",
         Tool::WaitFor { .. } => "wait_for",

@@ -7,6 +7,10 @@
   const REFS = Symbol.for('orbit.agent.refs')
   const MAX_LINES = 400
   const MAX_NAME = 100
+  // the outline's size at most (about 5,000 tokens), a text line's, and the items of one list it shows
+  const MAX_CHARS = 20000
+  const MAX_TEXT = 160
+  const LIST_KEEP = 20
   const refs = () => window[REFS] || new Map()
   const clip = (text, max) => {
     const t = String(text || '').replace(/\s+/g, ' ').trim()
@@ -431,47 +435,119 @@
     return answer({})
   }
   if (op === 'snapshot') {
-    const map = new Map()
-    const lines = []
+    // Refs stay with their element while it is on the page (0.1.29): a new snapshot keeps them, so the agent's refs
+    // of an earlier outline still work and the sidecar can send only what changed. New elements get new numbers.
+    const known = new Map()
     let n = 0
+    for (const [ref, el] of refs()) {
+      if (el.isConnected) known.set(el, ref)
+      n = Math.max(n, Number(ref.slice(1)) || 0)
+    }
+    const map = new Map()
+    const refOf = (el) => {
+      const ref = known.get(el) || 'e' + ++n
+      map.set(ref, el)
+      return ref
+    }
+    const lines = []
+    let chars = 0
+    let cut = 0
+    const push = (line) => {
+      if (lines.length >= MAX_LINES || chars + line.length > MAX_CHARS) return void cut++
+      lines.push(line)
+      chars += line.length + 1
+    }
     const seen = new Set()
-    for (const el of document.querySelectorAll(INTERACTIVE + ',h1,h2,h3,h4,h5,h6,img[alt]:not([alt=""]),[role=heading],[role=alert],[role=dialog],' + TABLES)) {
-      if (lines.length >= MAX_LINES) {
-        lines.push('- … (more: scroll, then take a new snapshot)')
-        break
+    const links = new Set()
+    // long lists: the first LIST_KEEP items, then one "N more" line (all: true lists everything)
+    const lists = new Map()
+    const listed = (el) => {
+      const item = !args.all && el.closest('li,[role=listitem],[role=option],[role=menuitem],[role=row],[role=article]')
+      if (!item || !item.parentElement) return true
+      const box = item.parentElement
+      let list = lists.get(box)
+      if (!list) {
+        const items = Array.from(box.children).filter((c) => c.tagName === item.tagName && c.getAttribute('role') === item.getAttribute('role'))
+        list = { items, told: false }
+        lists.set(box, list)
       }
-      if (seen.has(el) || !visible(el) || el.closest('[aria-hidden=true]')) continue
+      if (list.items.length <= LIST_KEEP + 3 || list.items.indexOf(item) < LIST_KEEP) return true
+      if (!list.told) push(`- … ${list.items.length - LIST_KEEP} more items in this list (browser_snapshot with all: true lists them; browser_extract reads their text)`)
+      list.told = true
+      return false
+    }
+    const TEXT = 'p,dd,dt,figcaption,blockquote,[role=status],[role=note],li'
+    const LANDMARKS = 'main,article,form,nav,[role=main],[role=search],[role=form],[role=navigation],[role=region][aria-label]'
+    const width = Math.max(document.documentElement.scrollWidth, innerWidth)
+    const focused = document.activeElement
+    for (const el of document.querySelectorAll(INTERACTIVE + ',h1,h2,h3,h4,h5,h6,img[alt]:not([alt=""]),[role=heading],[role=alert],[role=dialog],' + TABLES + ',' + TEXT + ',' + LANDMARKS)) {
+      if (seen.has(el) || el.closest('[aria-hidden=true],[inert]') || !visible(el)) continue
+      // a carousel's slides beside the page are not on it
+      const box = el.getBoundingClientRect()
+      if (box.right + scrollX < 0 || box.left + scrollX > width) continue
       seen.add(el)
+      if (!listed(el)) continue
       // a table: browser_extract_table reads it (its rows are not listed here)
       if (el.matches(TABLES)) {
         if (outerTable(el) !== el) continue
-        const ref = 'e' + ++n
-        map.set(ref, el)
         const heads = headerCells(el).map((c) => clip(c.innerText, 30)).filter(Boolean).slice(0, 6).join(', ')
-        lines.push(`- table ${JSON.stringify(clip(tableName(el) || heads, MAX_NAME))} rows=${bodyRows(el).length} [ref=${ref}]`)
+        push(`- table ${JSON.stringify(clip(tableName(el) || heads, MAX_NAME))} rows=${bodyRows(el).length} [ref=${refOf(el)}]`)
         continue
       }
       if (el.closest(TABLES) && !el.matches(INTERACTIVE)) continue
+      // a region the agent can read alone (browser_extract with its ref)
+      if (el.matches(LANDMARKS) && !el.matches(INTERACTIVE)) {
+        const tag = el.getAttribute('role') || el.tagName.toLowerCase()
+        const name = clip(el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') && labelOf(el)) || '', 60)
+        push(`- ${tag === 'navigation' ? 'nav' : tag}${name ? ' ' + JSON.stringify(name) : ''} [ref=${refOf(el)}]`)
+        continue
+      }
+      // plain text near the controls: a paragraph, a list item's own text, a status line (not text inside a control
+      // or inside a text block already listed)
+      if (el.matches(TEXT) && !el.matches(INTERACTIVE)) {
+        if (el.parentElement && el.parentElement.closest('p,dd,dt,figcaption,blockquote,[role=status],[role=note],a,button,label,summary')) continue
+        if (el.tagName === 'LI' && el.querySelector(INTERACTIVE + ',p,ul,ol')) continue
+        const text = clip(scrub(el.innerText || ''), MAX_TEXT)
+        if (text) push(`- text ${JSON.stringify(text)}`)
+        continue
+      }
       const r = role(el)
       const name = clip(labelOf(el), MAX_NAME)
       if (r === 'heading' || r === 'img' || r === 'alert' || r === 'dialog') {
-        if (name) lines.push(`- ${r} ${JSON.stringify(name)}`)
+        if (name) push(`- ${r} ${JSON.stringify(name)}`)
         continue
       }
-      const ref = 'e' + ++n
-      map.set(ref, el)
-      let line = `- ${r}${name ? ' ' + JSON.stringify(name) : ''} [ref=${ref}]`
+      // the same link twice (a card's picture and its title): once
+      if (el.tagName === 'A') {
+        const key = el.href + '\u0001' + name
+        if (links.has(key) || (!name && links.has(el.href))) continue
+        links.add(key)
+        links.add(el.href)
+      }
+      let line = `- ${r}${name ? ' ' + JSON.stringify(name) : ''} [ref=${refOf(el)}]`
       if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !secret(el) && el.value && r !== 'button') line += ` value=${JSON.stringify(clip(el.value, 60))}`
       if (el.tagName === 'SELECT' && el.selectedOptions[0]) line += ` value=${JSON.stringify(clip(el.selectedOptions[0].text, 60))}`
-      if ((r === 'checkbox' || r === 'radio') && el.checked) line += ' checked'
-      if (el.disabled) line += ' disabled'
+      if (((r === 'checkbox' || r === 'radio') && el.checked) || el.getAttribute('aria-checked') === 'true') line += ' checked'
+      if (el.getAttribute('aria-selected') === 'true') line += ' selected'
+      if (el.getAttribute('aria-expanded')) line += el.getAttribute('aria-expanded') === 'true' ? ' expanded' : ' collapsed'
+      if (el.getAttribute('aria-current') && el.getAttribute('aria-current') !== 'false') line += ' current'
+      if (el.required || el.getAttribute('aria-required') === 'true') line += ' required'
+      if (el.getAttribute('aria-invalid') === 'true') line += ' invalid'
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') line += ' disabled'
+      if (el === focused) line += ' focused'
       if (secret(el)) line += ` (${secret(el)} field: the driver types it)`
-      lines.push(line)
+      push(line)
     }
+    if (cut) lines.push(`- … ${cut} more not shown (scroll, then take a new snapshot; or browser_extract for text)`)
     window[REFS] = map
     return answer({ text: lines.join('\n') || '(nothing to use on this page)' })
   }
-  if (op === 'extract') return answer({ text: scrub((document.body ? document.body.innerText : '').slice(0, 50000)) })
+  // the page's text, or one region's (a ref of the snapshot: a form, the main part, a list, a table)
+  if (op === 'extract') {
+    const root = args.ref ? find(args.ref) : document.body
+    if (args.ref && !root) return missing()
+    return answer({ text: scrub(((root && root.innerText) || '').slice(0, 50000)) })
+  }
   // browser_wait_for: every condition given holds (the app asks again until its timeout).
   if (op === 'wait') {
     const IDLE = Symbol.for('orbit.agent.idle')

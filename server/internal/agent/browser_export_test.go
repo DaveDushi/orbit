@@ -8,3 +8,6 @@ func SetBrowserWait(wait time.Duration) func() {
 	browserWait = wait
 	return func() { browserWait = before }
 }
+
+// BrowserToolAllowed is browserToolAllowed (tests).
+var BrowserToolAllowed = browserToolAllowed

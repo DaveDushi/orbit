@@ -100,6 +100,10 @@ Orbit pins 1.97.1), `Cargo.lock` and `target/`.
   JPEG of the tab goes with the result: the chat shows it under the agent's message. Windows: trusted clicks and text and
   the pictures through the tab's in-process DevTools protocol (`src/control.rs`); Linux: the page script clicks and types
   and WebKitGTK takes the picture; macOS: no picture.
+- **A compact outline** (0.1.29, `assets/agent.js` `snapshot`): refs stay with their element while it is on the page,
+  short text lines, regions with refs (`browser_extract` reads one: `Tool::Extract(Some(ref))`), long lists cut at 20
+  items (`all: true` lists them: `Tool::Snapshot { all }`), the same link once, a 20,000-character cap. The sidecar
+  returns it after each action and runs `browser_steps` (`docs/agent-browser.md`, "Since 0.1.29").
 - **Apps and bookmarks** (0.1.14, `docs/apps.md`). The web app's Apps (workspace apps and the person's own bookmarks)
   open in the browser panel (`openApp` from the bridge): one tab per app (`Panel::open_app`, by the web app's key; the
   tab keeps the app's name), the panel covering the window (⤢/⤡ in the toolbar switches, `browser::layout` `wide`).
