@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 18, 2026 fast deploy: d34f771, Merge branch 'agent-browser-efficiency': agent browser uses fewer tool calls (desktop 0.1.29) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261218T075141Z-3713316`, log `/root/ops/deploy/runs/20261218T075142Z-d34f771/deploy.log`. `main` f693e5f → d34f771 (19 files; areas: agent desktop docs server web).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 3 direct dependents; web tsc 1, mobile tsc 0, agent tests 1. Image `orbit:d34f771` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 76 ms (expected 0), schema now 20261217145739|202
+Switch: snapshot `01a28828-3ba2-718c-91c0-11a54dc2b69e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-d34f771.sqlite`; schema 20261217145739|202 → 20261217145739|202; sidecar code swapped (old: `/opt/orbit-agent.before-d34f771`); down **48s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261217145739|202, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 139s; 3 image+smoke+sidecar dir 361s; 2+3 wall time (parallel) 361s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 50s; 7 smoke 6s; total 422s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback f693e5f
+# = stop orbit-agent orbit; install the f693e5f binary and its proxy copy; /opt/orbit-agent.before-d34f771 back; start; vm-health.conf.before-d34f771 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-f693e5f /usr/local/bin/orbit
+# Only for a data problem (work after 07:57 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-d34f771.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 17, 2026 iPhone build 31: huddles with CallKit ring, huddle notes, move to thread, image zoom, several accounts (TestFlight internal; server unchanged)
 
 Built from `main` at `9604029c` (= production `f693e5f` + its record; coordinator Jean a249c63d; moved up by David,
