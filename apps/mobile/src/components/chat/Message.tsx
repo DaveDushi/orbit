@@ -180,7 +180,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           {!message.deleted && isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversation_id} messageId={message.id} /> : null}
           {!message.deleted && question ? <ApprovalCard message={message} question={question} /> : null}
           {!message.deleted && signIn ? <SignInCard message={message} card={signIn} /> : null}
-          {!message.deleted && notesId ? <NotesActions notesId={notesId} /> : null}
+          {!message.deleted && notesId ? <NotesActions notesId={notesId} version={message.edited_at} /> : null}
           {message.deleted || guest ? null : extractPullRefs(message.body).map((ref) => <GithubPullCard key={`${ref.owner}/${ref.repo}#${ref.number}`} pullRef={ref} />)}
           {message.sticker ? <Sticker url={message.sticker.url} name={message.sticker.name} /> : message.sticker_id && !message.deleted ? <Text className="text-[12px] text-muted-foreground">Sticker was deleted</Text> : null}
           {!message.deleted && message.attachments.length > 0 ? <Attachments files={message.attachments} hasText={body !== ''} /> : null}

@@ -386,6 +386,16 @@ func (s *Service) PutText(ctx context.Context, workspaceID, userID id.ID, parent
 	if len(text) > MaxTextUploadBytes {
 		return Node{}, ErrTooLarge
 	}
+	return s.PutFile(ctx, workspaceID, userID, parentID, name, mime, []byte(text), onConflict, now)
+}
+
+// PutFile writes a file the server made (at most SinglePutMaxBytes) into a folder, as userID: one PUT to the bucket
+// between the upload's two transactions.
+func (s *Service) PutFile(ctx context.Context, workspaceID, userID id.ID, parentID *id.ID, name, mime string, data []byte,
+	onConflict OnConflict, now timestamp.Millis) (Node, error) {
+	if len(data) > SinglePutMaxBytes {
+		return Node{}, ErrTooLarge
+	}
 	if err := s.repo.RequireMember(ctx, workspaceID, userID); err != nil {
 		return Node{}, err
 	}
@@ -396,11 +406,11 @@ func (s *Service) PutText(ctx context.Context, workspaceID, userID id.ID, parent
 	blobID := id.New()
 	upload, err := s.repo.BeginUpload(ctx, workspaceID, userID, NewUpload{BlobID: blobID,
 		R2Key: fmt.Sprintf("drive/%s/%s", workspaceID, blobID), ParentID: parentID, Name: name,
-		Size: int64(len(text)), Mime: mime, OnConflict: onConflict}, now)
+		Size: int64(len(data)), Mime: mime, OnConflict: onConflict}, now)
 	if err != nil {
 		return Node{}, err
 	}
-	if err := bucket.PutBytes(ctx, upload.R2Key, []byte(text)); err != nil {
+	if err := bucket.PutBytes(ctx, upload.R2Key, data); err != nil {
 		if cancelErr := s.repo.CancelUpload(ctx, workspaceID, userID, blobID, now); cancelErr != nil {
 			return Node{}, cancelErr
 		}

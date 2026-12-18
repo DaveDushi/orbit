@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { NoteText } from 'reicon-react'
+import { Folder, NoteText } from 'reicon-react'
 import { toast } from 'sonner'
 import type { HuddleNotes } from '@orbit/api/generated/types.gen'
 import { actionItemsOf } from '@orbit/api/huddleNotes'
@@ -19,12 +19,13 @@ const dateTime = (iso: string) => new Date(iso).toLocaleString(undefined, { date
 
 /**
  * A "Huddle notes" message (`.ai/huddle-notes.md`) as a card: when and who, the agent's notes (collapsed after a few
- * lines), the transcript's page, and "Create tasks" for the action items. Notes the reader cannot load (deleted, or no
+ * lines), the transcript's page, the notes' folder in Drive (when the reader sees it), and "Create tasks" for the
+ * action items. Notes the reader cannot load (deleted, or no
  * access any more) show the message's own text.
  */
-export function HuddleNotesCard({ notesId, fallback }: { notesId: string; fallback: () => React.ReactNode }) {
+export function HuddleNotesCard({ notesId, version, fallback }: { notesId: string; version: number | null; fallback: () => React.ReactNode }) {
   const workspaceId = useWorkspace().workspace.id
-  const query = useHuddleNotes(workspaceId, notesId)
+  const query = useHuddleNotes(workspaceId, notesId, version)
   const people = useMembers(workspaceId).data ?? []
   const [open, setOpen] = useState(false)
   const notes = query.data
@@ -67,6 +68,12 @@ export function HuddleNotesCard({ notesId, fallback }: { notesId: string; fallba
         <Button size="xs" variant="outline" render={<Link to={huddleNotesPath(notesId)} />} nativeButton={false}>
           Transcript
         </Button>
+        {notes?.drive_file ? (
+          <Button size="xs" variant="ghost" className="min-w-0" render={<Link to={notes.drive_file.folder_id ? `/drive/${notes.drive_file.folder_id}` : '/drive'} title={notes.drive_file.name} />} nativeButton={false}>
+            <Folder size={14} />
+            <span className="truncate">{['Saved to Drive', ...notes.drive_file.path].join(' › ')}</span>
+          </Button>
+        ) : null}
         {notes ? <CreateTasks notes={notes} /> : null}
       </div>
     </section>

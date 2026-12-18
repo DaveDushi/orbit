@@ -106,14 +106,16 @@ export function NotesSheet({ active, onClose }: { active: ActiveCall; onClose: (
 }
 
 /**
- * Under a "Huddle notes" message (its text is the agent's notes): the transcript in a sheet, and "Create tasks", which
- * sends the person's own message with the action items to the agent that wrote the notes, in their DM with it.
+ * Under a "Huddle notes" message (its text is the agent's notes): the transcript in a sheet, the notes' folder in
+ * Drive (when the person sees it), and "Create tasks", which sends the person's own message with the action items to
+ * the agent that wrote the notes, in their DM with it. `version` (the message's `edited_at`) loads the notes again after
+ * the server changed the message (the notes, then their Drive link).
  */
-export function NotesActions({ notesId }: { notesId: string }) {
+export function NotesActions({ notesId, version }: { notesId: string; version: string | null }) {
   const { client, workspaceId } = useOrbit()
   const people = usePeople()
   const [open, setOpen] = useState(false)
-  const notes = useQuery({ queryKey: ['huddle-notes', workspaceId, notesId], queryFn: () => getHuddleNotes(client, workspaceId, notesId), retry: false })
+  const notes = useQuery({ queryKey: ['huddle-notes', workspaceId, notesId, version], queryFn: () => getHuddleNotes(client, workspaceId, notesId), retry: false })
   const data = notes.data
   if (!data) return null
   const items = data.status === 'done' && data.summary ? actionItemsOf(data.summary) : []
@@ -132,6 +134,15 @@ export function NotesActions({ notesId }: { notesId: string }) {
   return (
     <View className="flex-row flex-wrap gap-2 pt-1">
       <Button label="Transcript" size="sm" variant="outline" onPress={() => setOpen(true)} />
+      {data.drive_file ? (
+        <Button
+          label={['Drive', ...data.drive_file.path].join(' › ')}
+          icon="folder"
+          size="sm"
+          variant="ghost"
+          onPress={() => router.push(data.drive_file?.folder_id ? `/drive/${data.drive_file.folder_id}` : '/drive')}
+        />
+      ) : null}
       {items.length > 0 && data.agent_user_id ? <Button label="Create tasks" size="sm" variant="outline" onPress={() => void createTasks()} /> : null}
       {open ? (
         <FormSheet visible title="Transcript" description={`People: ${data.people.map(name).join(', ')}`} onClose={() => setOpen(false)}>

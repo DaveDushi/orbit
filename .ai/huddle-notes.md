@@ -122,7 +122,44 @@ So huddle notes need **no new provider and no key**.
 - The agents find them with `search_messages`, and read a whole transcript with the tool `read_huddle_notes`
   (`GET …/chat/huddle-notes/{id}`); also listed by `GET …/chat/huddle-notes?conversation_id=`.
 
-### 3.7 Cost per huddle hour
+### 3.7 Notes in Drive (request: David, 2026-12-18)
+
+- When the agent's notes arrive (`done`), the server also saves **one Markdown file** to **Drive › Meetings ›
+  <conversation>**: `#sales — 2026-12-18 14.05 UTC.md` (a DM: `Anna, Ben — …`). Content, notes first: title, when
+  (start, end, minutes), people, a link to the "Huddle notes" message, the transcript page link, the agent's notes
+  (Summary, Decisions, Action items with owners, Open questions), then `## Transcript` (`**[mm:ss] Name:** text`).
+  One file, not two: the notes stay at the top, and Drive search and the agents' `drive_read` get everything in one
+  read. The file is at most 1 MB; a longer transcript is cut with a pointer to the transcript page.
+- Why Markdown: Drive holds files only (Docs pages are not Drive items). The web Drive viewer shows `.md` files as a
+  page (the content route's text, rendered as chat renders Markdown); the iPhone opens it in the system viewer.
+- **Who sees it.** Drive is one tree per workspace that every member reads, except chat folders: a node with a
+  `chat_conversation_id` is seen only by the readers of that conversation (`drive.pushVisible`, `Chain`). The
+  conversation's Meetings folder is such a chat folder (`chat_root = 1`, marked `chat_meetings = 1` so the chat
+  uploads keep their own `Uploads › <conversation>` folder). So:
+  - public channel → every workspace member (not guests: Drive has no guests), like the channel;
+  - private channel → its members only; DM and group DM → its people only;
+  - the top `Meetings` folder is shared (an existing top-level `Meetings` folder is reused), but a reader sees only the
+    subfolders of conversations they read: names of private channels and DMs do not leak.
+  The audience is exactly the audience of the "Huddle notes" message, never wider. A person invited into the huddle
+  from outside the conversation reads the notes (3.5) but not the Drive file (`drive_file` is null for them). If the
+  channel becomes private later, or a member leaves, the file follows the channel's rule at once. A file someone
+  moves out of the Meetings folder takes the scope of its new place (Drive's rule for chat folders).
+- Made once: a claim (`drive_state = 'saving'`) makes one server write it; the S3 PUT is outside every transaction.
+  The folders are made on first use (one per conversation, found again by its marker, also after a rename or move;
+  a trashed one is replaced). A refusal (no storage, nobody may write) ends as `failed`; a bucket error stays
+  `saving` and the sweeper tries again after 5 minutes. A later edit of the agent's answer does not write a second
+  file. The writer (`created_by`) is the starter, else the stopper, else one of the notes' people who reads the
+  conversation.
+- The message gets `· [Saved to Drive › Meetings › #sales](…/drive/<folder>)`; the apps' card shows the same link
+  (web: to the folder; iPhone: the in-app folder) when the reader sees the file.
+- Setting: **Save notes to Drive** (Settings → General → Huddle notes, owners and admins; default on;
+  `save_to_drive`). Off: `drive_state = 'off'`, no file. Notes written before this change are `off` too.
+- Retention (3.5) also moves the notes' file to the Drive trash (deleted forever after 30 days). Deleting a DM purges
+  its Meetings folder with its other chat folders.
+- Agents find the files with their normal Drive tools (`drive_search` "Meetings", `drive_list`, `drive_read`) as the
+  person who drives them, so with the same visibility; `read_huddle_notes` also returns `drive_file`.
+
+### 3.8 Cost per huddle hour
 
 | Part | Cost |
 |---|---|
@@ -139,15 +176,17 @@ So huddle notes need **no new provider and no key**.
 | `POST /huddles/{huddle_id}/notes/audio?participant_id=&started_at=&ended_at=` | body: the audio piece (`audio/webm`, `audio/ogg`, `audio/mp4`, ≤ 1 MB, ≤ 30 s) → `{segment}` or `{segment: null}` (silence). |
 | `POST /huddles/{huddle_id}/notes/segments` | `{participant_id, segments: [{text, started_at, ended_at}]}` (≤ 20): text from the desktop app's own model; an empty list only registers the person as present. |
 | `GET /huddle-notes?conversation_id=&limit=` | The notes the caller may read, newest first (no transcript). |
-| `GET /huddle-notes/{notes_id}` | Notes, people, segments (with speaker), status, summary. |
+| `GET /huddle-notes/{notes_id}` | Notes, people, segments (with speaker), status, summary, `drive_file` (`{node_id, name, folder_id, path}` or null). |
 | `GET/PUT /huddle-notes/{notes_id}/draft` | The caller's own rough notes. |
-| `GET/PUT /api/v1/workspaces/{workspace_id}/settings/huddle-notes` | `{enabled, retention_days}`; PUT for owners and admins. |
+| `GET/PUT /api/v1/workspaces/{workspace_id}/settings/huddle-notes` | `{enabled, retention_days, save_to_drive}`; PUT for owners and admins (no `save_to_drive`: kept). |
 
 ## 5. Data (migration `20261216164532_huddle_notes`)
 
 `huddle_notes` (one row per notes run; `status` live → writing → done/failed/empty; a partial unique index keeps one
 live notes per huddle), `huddle_note_segments`, `huddle_note_people`, `huddle_note_drafts`, `huddle_notes_settings`.
 Rollback: `scripts/rollback/20261216164532_huddle_notes.{sqlite,postgres}.sql`.
+Migration `20261218140057_huddle_notes_drive`: `drive_nodes.chat_meetings`, `huddle_notes_settings.save_to_drive`,
+`huddle_notes.drive_node_id` and `drive_state`. Rollback: `scripts/rollback/20261218140057_huddle_notes_drive.*.sql`.
 
 ## 6. Tests
 
@@ -158,6 +197,11 @@ Rollback: `scripts/rollback/20261216164532_huddle_notes.{sqlite,postgres}.sql`.
   participant reads the notes but not the channel, a removed member reads nothing; silence → `empty` without a run;
   no answer in 15 min → `failed`; retention (owners and admins only) deletes notes and segments and changes the
   message; off → 409.
+- Drive (`server/internal/huddles/notes_drive_test.go`, SQLite and Postgres, fake bucket): public channel → a member
+  outside the channel sees the file; private channel → members only, another member and an invited outsider see
+  neither the file, the folder nor a search hit; DM → its people only; one Meetings folder and one folder per
+  conversation (not the uploads folder); file content and order; the message link; setting off (and kept by a body
+  without the field); a failing bucket retried by the sweeper; no second file on a second answer; retention trashes.
 - Shared client (`packages/api/src/huddleNotes.test.ts`): piece cuts, speech meter, the send queue, action items.
 - End-to-end (`scripts/huddles/notes-e2e.ts`, voices from `notes-e2e-voices.sh`): two Chromium processes, each with
   its own TTS WAV as microphone, in one huddle through the real Cloudflare app; Ada starts notes, both get segments
@@ -173,7 +217,7 @@ Rollback: `scripts/rollback/20261216164532_huddle_notes.{sqlite,postgres}.sql`.
 
 | Part | Files |
 |---|---|
-| Server | `server/internal/huddles/notes*.go` (store, transcription, run, sweep, routes), `previews/voice.go` (`TranscribeChunk`), `chat/fork_huddles.go` (card message, search), `agent/inputs.go` (prompt), `agent/scope.go` + `api_catalog.go` |
+| Server | `server/internal/huddles/notes*.go` (store, transcription, run, sweep, routes, `notes_drive.go`), `drive/repo.go` (`MeetingsFolder`), `drive/service.go` (`PutFile`), `previews/voice.go` (`TranscribeChunk`), `chat/fork_huddles.go` (card message, search), `agent/inputs.go` (prompt), `agent/scope.go` + `api_catalog.go` |
 | Sidecar | `apps/agent/src/tools.ts` (`read_huddle_notes`), `profiles_core.go` catalog |
 | Web, desktop | `apps/web/src/features/huddles/notes*.ts(x)`, `HuddleDock.tsx`, chat message card; `apps/desktop` 0.1.27 (`speech.rs` continuous mode, `bridge.js`) |
 | iPhone | `apps/mobile/src/huddle-notes.ts`, `components/chat/Huddle.tsx` |

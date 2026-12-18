@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/huddles"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/previews"
@@ -33,14 +34,15 @@ func init() {
 			notifications.HuddleRingStopped(push.RingStop{WorkspaceID: stop.WorkspaceID, ConversationID: stop.ConversationID,
 				HuddleID: stop.HuddleID, UserID: stop.UserID, Reason: stop.Reason, ExceptToken: stop.ExceptToken})
 		}
-		// Huddle notes (.ai/huddle-notes.md): this server's whisper.cpp, the agent's run and the transcript link.
+		// Huddle notes (.ai/huddle-notes.md): this server's whisper.cpp, the agent's run, the transcript link and the
+		// copy in Drive › Meetings.
 		speech, err := previews.SettingsFromEnv()
 		if err != nil {
 			return err
 		}
 		store.SetNotes(huddles.Notes{Speech: speech, SpeechReady: previews.VoiceSettingsReady(speech),
 			AgentEnabled: func() bool { return agentService != nil && agentService.Enabled() },
-			PublicOrigin: m.Config.HTTP.PublicOrigin})
+			PublicOrigin: m.Config.HTTP.PublicOrigin, Drive: drive.NewService(m.DB, m.ObjectStorage.Storage())})
 		if !previews.VoiceSettingsReady(speech) {
 			slog.Info("huddle notes are off: no speech model (ORBIT_MEDIA_WHISPER, ORBIT_MEDIA_WHISPER_MODEL)")
 		}

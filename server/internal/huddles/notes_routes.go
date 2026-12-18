@@ -227,6 +227,7 @@ func (h *routes) saveNotesSettings(c *httpx.Ctx) error {
 	var body struct {
 		Enabled       bool   `json:"enabled"`
 		RetentionDays *int64 `json:"retention_days"`
+		SaveToDrive   *bool  `json:"save_to_drive"`
 	}
 	if err := c.DecodeJSON(&body); err != nil {
 		return err
@@ -236,7 +237,7 @@ func (h *routes) saveNotesSettings(c *httpx.Ctx) error {
 		return err
 	}
 	settings, err := h.store.SaveNotesSettings(c.Context(), k.workspaceID, k.actorID, body.Enabled, body.RetentionDays,
-		c.RequestID())
+		body.SaveToDrive, c.RequestID())
 	if err != nil {
 		return notesProblem(c, err)
 	}

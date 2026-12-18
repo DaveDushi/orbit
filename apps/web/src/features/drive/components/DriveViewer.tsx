@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import type { DriveNode } from '@orbit/api/generated/types.gen'
+import type { ChatFileContent, DriveNode } from '@orbit/api/generated/types.gen'
 import { driveFileKind } from '@orbit/api/drive'
+import { CONTRACT_ID } from '@/api/client'
 import { FileViewer, PreviewBody } from '@/components/common/FileViewer'
 import { SheetPreview } from '@/components/common/SheetPreview'
+import { Spinner } from '@/components/ui/spinner'
 import { isSheetFile, previewView, type PreviewView } from '@/lib/filePreview'
 import { formatBytes } from '@/lib/formatBytes'
+import { renderMarkdownBlocks } from '@/lib/markdown'
 import { driveKeys, downloadUrl, requestPreview } from '../api'
 import { NodeIcon } from './NodeIcon'
 
@@ -24,8 +27,8 @@ interface DriveViewerProps {
 
 /**
  * Full-screen preview: images, videos (HTML5 player, with Range from the bucket; the server's playable copy once it
- * is made), audio, PDFs (pdf.js), workbooks, csv and tsv (a table with sheet tabs) and other office files (the
- * server's PDF of them).
+ * is made), audio, PDFs (pdf.js), workbooks, csv and tsv (a table with sheet tabs), Markdown (such as huddle notes in
+ * Meetings) and other office files (the server's PDF of them).
  */
 export function DriveViewer({ workspaceId, files, startId, onDownload, onClose }: DriveViewerProps) {
   return (
@@ -39,8 +42,10 @@ export function DriveViewer({ workspaceId, files, startId, onDownload, onClose }
           .join(' · ')}
       renderBody={(node) => {
         const body = <DriveBody key={node.id} workspaceId={workspaceId} node={node} onDownload={() => onDownload(node)} />
+        const contentUrl = `/api/v1/workspaces/${workspaceId}/drive/nodes/${node.id}/content`
+        if (/\.(md|markdown)$/i.test(node.name)) return <MarkdownPreview key={node.id} contentUrl={contentUrl} fallback={body} />
         if (!isSheetFile(node.name)) return body
-        return <SheetPreview key={node.id} contentUrl={`/api/v1/workspaces/${workspaceId}/drive/nodes/${node.id}/content`} fallback={body} />
+        return <SheetPreview key={node.id} contentUrl={contentUrl} fallback={body} />
       }}
       onDownload={onDownload}
       onClose={onClose}
@@ -87,5 +92,25 @@ function DriveBody({ workspaceId, node, onDownload }: { workspaceId: string; nod
       onDownload={onDownload}
       onPdfError={() => void url.refetch()}
     />
+  )
+}
+
+/** A Markdown file as a page: its text from the content route, rendered as chat renders Markdown. */
+function MarkdownPreview({ contentUrl, fallback }: { contentUrl: string; fallback: React.ReactNode }) {
+  const content = useQuery({
+    queryKey: ['file-content', contentUrl, 'text'],
+    queryFn: async () => {
+      const response = await fetch(contentUrl, { credentials: 'include', headers: { 'X-Orbit-Contract': CONTRACT_ID } })
+      if (!response.ok) throw new Error(`content: ${response.status}`)
+      return ((await response.json()) as ChatFileContent).text ?? ''
+    },
+    retry: false,
+  })
+  if (content.isError) return <>{fallback}</>
+  if (content.data === undefined) return <Spinner className="text-white/70" />
+  return (
+    <div data-drive-preview="markdown" className="h-full w-full max-w-3xl overflow-y-auto rounded-md bg-background p-6 text-sm leading-[1.6] wrap-anywhere text-foreground">
+      {renderMarkdownBlocks(content.data, contentUrl, [])}
+    </div>
   )
 }
