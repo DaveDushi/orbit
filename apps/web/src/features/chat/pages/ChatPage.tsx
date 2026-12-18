@@ -5,6 +5,7 @@ import { cn } from 'cn'
 import { isChatConversationPath } from '@/app/shell/productNavigation'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Pane } from '@/components/common/Pane'
+import { useSidePane } from '@/features/browser/sidePanes'
 import { SideSheet, SideSheetContent } from '@/components/common/SideSheet'
 import { Button } from '@/components/ui/button'
 import { useChatContext } from '@/features/chat/api/chatContext'
@@ -190,6 +191,8 @@ export function ChatPage() {
   }, [openId, workspaceId])
 
   const host = useChatPageHost()
+  // a right pane (inline or a sheet) and the desktop browser beside the page replace each other
+  useSidePane(Boolean(conversation && (rightPaneOf(location) ?? openPane)), navigation.closePane)
 
   if (location.view === 'home' && !phone && conversations.data) {
     const target = homeConversation(conversations.data, getLastOpenedConversation(workspaceId))

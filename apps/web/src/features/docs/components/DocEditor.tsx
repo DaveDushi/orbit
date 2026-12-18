@@ -65,6 +65,7 @@ import type { MoveDestination } from '@/features/docs/useMovePageTo'
 import { dayLabel, timeOfDay } from '@/lib/format'
 import { threadCounts, usePageThreads } from '@/features/docs/comments/api'
 import { CommentsPanel, type CommentsFilter } from '@/features/docs/comments/CommentsPanel'
+import { useSidePane } from '@/features/browser/sidePanes'
 import { mentionableMembers } from '@/features/docs/comments/mentionable'
 import { pageMentionCandidates } from '@/features/docs/editor/pageMentions'
 import { fileTargetOf, type FileTarget } from '@/features/docs/api/pageFiles'
@@ -219,6 +220,8 @@ export function DocEditor({ workspaceId, page, pages, teamspaces, onRequestTrash
   const counts = threadCounts(threadsQuery.data)
   const membersQuery = useTeamMembers(workspaceId)
   const [commentsOpen, setCommentsOpen] = useState(false)
+  // Comments and the desktop browser beside the page replace each other
+  useSidePane(commentsOpen, () => setCommentsOpen(false))
   const [openFile, setOpenFile] = useState<FileTarget | null>(null)
   const fileDirty = useRef(false)
   const fileSplit = useRef<FileSplitHandle>(null)
@@ -232,6 +235,8 @@ export function DocEditor({ workspaceId, page, pages, teamspaces, onRequestTrash
     setOpenFile(next)
     return true
   }
+  // the File panel too
+  useSidePane(openFile?.pageId === pageId, () => void switchFile(null))
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>('open')
   const [commentsList, setCommentsList] = useState<HTMLDivElement | null>(null)
   const [peekSlot, setPeekSlot] = useState<HTMLDivElement | null>(null)

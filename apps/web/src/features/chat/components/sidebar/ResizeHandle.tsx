@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { cn } from 'cn'
 import type { WidthRange } from './storedWidth'
 
 const KEY_STEP = 16
@@ -13,12 +14,14 @@ export function ResizeHandle({
   range,
   label,
   onResize,
+  className,
 }: {
   edge: 'left' | 'right'
   width: number
   range: WidthRange
   label: string
   onResize: (width: number) => void
+  className?: string
 }) {
   const drag = useRef<{ x: number; width: number } | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -39,7 +42,10 @@ export function ResizeHandle({
       aria-valuemin={range.min}
       aria-valuemax={range.max}
       tabIndex={0}
-      className="absolute inset-y-0 z-10 w-2 cursor-col-resize touch-none outline-none select-none after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent focus-visible:after:bg-ring data-dragging:after:bg-ring data-[edge=left]:-left-1 data-[edge=right]:-right-1 hover-fine:hover:after:bg-ring max-[899px]:hidden"
+      className={cn(
+        'absolute inset-y-0 z-10 w-2 cursor-col-resize touch-none outline-none select-none after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent focus-visible:after:bg-ring data-dragging:after:bg-ring data-[edge=left]:-left-1 data-[edge=right]:-right-1 hover-fine:hover:after:bg-ring max-[899px]:hidden',
+        className,
+      )}
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.preventDefault()

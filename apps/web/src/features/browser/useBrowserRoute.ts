@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { desktopBrowser, useDesktopApp } from '@/lib/desktopApp'
+import { browserOpened } from './sidePanes'
 import { orbitTheme } from './slotArea'
 
 /**
@@ -28,6 +29,8 @@ export function useBrowserRoute() {
   useEffect(() => {
     if (before.current === state) return
     before.current = state
+    // the browser beside the page replaces the open side pane (`sidePanes.ts`)
+    if (state.startsWith('true:')) browserOpened(state === 'true:side')
     if (state === 'true:full' && pathname !== '/browser') void navigate('/browser')
     else if (state === 'true:side' && pathname === '/browser') void navigate(lastPage.current)
   }, [state, pathname, navigate])

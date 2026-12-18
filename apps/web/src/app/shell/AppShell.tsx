@@ -1,4 +1,5 @@
-import { BrowserSlot } from '@/features/browser/BrowserSlot'
+import { BrowserSide, ShowBrowserTab } from '@/features/browser/BrowserSide'
+import { useSidePane } from '@/features/browser/sidePanes'
 import { useBrowserRoute } from '@/features/browser/useBrowserRoute'
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider'
 import { useShortcutBindings } from '@/shortcuts/useShortcutBindings'
@@ -140,6 +141,8 @@ function Shell() {
   const ask = desktop && askDonna?.context ? askDonna : null
   const askConversation = ask?.panel.open ? ask.panel.conversationId : null
   const askContext = { ask, enabled: askDonna !== null }
+  // the Ask panel is a side pane: it and the desktop browser beside the page replace each other
+  useSidePane(askConversation !== null, () => ask?.close())
 
   useLayoutEffect(() => {
     const viewport = window.visualViewport
@@ -241,7 +244,7 @@ function Shell() {
         <MailServerBanner />
         <ReadOnlyBanner />
         <Topbar onOpenDrawer={() => setDrawerOpen(true)} inboxUnread={inboxUnread} />
-        <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1">
           <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', browser.side && 'max-[899px]:hidden')}>
             <ErrorBoundary resetKey={pathname}>
               {/* a page's code loads on first use (App.tsx); the shell stays while it does */}
@@ -253,7 +256,7 @@ function Shell() {
             </ErrorBoundary>
           </div>
           {/* the desktop app's browser beside the page (side mode, 0.1.22): its panel lies on this room */}
-          {browser.side ? <BrowserSlot className="w-1/2 shrink-0 border-l border-border max-[899px]:w-full" /> : null}
+          {browser.side ? <BrowserSide /> : <ShowBrowserTab />}
         </div>
         <MobileDock chatBadge={chatBadge} chatUnread={chatUnread} />
         {ask && !askConversation ? <AskDonnaBar ask={ask} /> : null}
