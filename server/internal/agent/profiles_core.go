@@ -47,6 +47,9 @@ var ToolCatalog = []ToolEntry{
 	{"follow_task", "Tasks", true},
 	{"link_doc_to_task", "Tasks", true},
 	{"unlink_doc_from_task", "Tasks", true},
+	{"list_task_drive_items", "Tasks", false},
+	{"link_drive_item_to_task", "Tasks", true},
+	{"unlink_drive_item_from_task", "Tasks", true},
 	{"list_label_rules", "Tasks", false},
 	{"create_label_rule", "Tasks", true},
 	{"list_milestones_cycles", "Tasks", false},
@@ -170,8 +173,9 @@ var ToolCatalog = []ToolEntry{
 
 var (
 	taskTools = []string{"list_projects", "search_tasks", "get_task", "create_task", "update_task",
-		"comment_on_task", "follow_task", "link_doc_to_task", "unlink_doc_from_task", "list_label_rules",
-		"create_label_rule", "list_milestones_cycles"}
+		"comment_on_task", "follow_task", "link_doc_to_task", "unlink_doc_from_task", "list_task_drive_items",
+		"link_drive_item_to_task", "unlink_drive_item_from_task", "list_label_rules", "create_label_rule",
+		"list_milestones_cycles"}
 	pageTools = []string{"list_pages", "search_pages", "read_page", "read_file", "create_page", "update_page",
 		"write_file", "list_page_drive_files", "find_drive_file_pages", "insert_drive_file"}
 	memoryTools     = []string{"memory_recall", "memory_zoom", "memory_note", "memory_summarize"}
@@ -213,6 +217,10 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"link_doc_to_task"}, true
 	case n == 4 && is(0, "tasks") && is(2, "linked-docs") && method == http.MethodDelete:
 		return []string{"unlink_doc_from_task"}, true
+	case n == 3 && is(0, "tasks") && is(2, "drive-links") && method == http.MethodPost:
+		return []string{"link_drive_item_to_task"}, true
+	case n == 4 && is(0, "tasks") && is(2, "drive-links") && method == http.MethodDelete:
+		return []string{"unlink_drive_item_from_task"}, true
 	case is(0, "pages") && get:
 		return pageTools, true
 	case n == 1 && is(0, "pages") && method == http.MethodPost:

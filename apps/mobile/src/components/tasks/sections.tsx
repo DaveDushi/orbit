@@ -1,16 +1,19 @@
-/** The main-column sections of the task page under the description: Duplicate banner, Sub-issues, Relations, Docs;
- * and a Docs page's Linked tasks. */
+/** The main-column sections of the task page under the description: Duplicate banner, Sub-issues, Relations, Docs,
+ * Drive; and a Docs page's Linked tasks. */
 import { router } from 'expo-router'
 import { type ReactNode, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { TextInput } from '../../ui/scaled'
 
 import type { StatusRecord, TaskRecord } from '../../data/orbit'
-import type { LinkedDoc, LinkedTask, TaskRelationRecord } from '../../data/task-api'
-import { defaultStatusOf, groupRelations, identifier, isClosed, refIdentifier } from '../../data/tasks'
+import { driveFileKind } from '@orbit/api/drive'
+import type { DriveNode } from '../../data/drive'
+import type { LinkedDoc, LinkedDriveItem, LinkedTask, TaskRelationRecord } from '../../data/task-api'
+import { defaultStatusOf, fileSize, groupRelations, identifier, isClosed, refIdentifier } from '../../data/tasks'
 import { useProjects } from '../../queries'
 import { useTheme } from '../../theme'
-import { Button, Icon, IconButton, StatusIcon, Text } from '../../ui'
+import { Button, Icon, IconButton, Spinner, StatusIcon, Text } from '../../ui'
+import { KIND_ICONS } from '../drive/kindIcons'
 
 const openTask = (taskId: string) => router.push(`/tasks/${taskId}`)
 
@@ -196,6 +199,53 @@ export function LinkedDocsSection({ docs, removingId, onRemove }: { docs: readon
               {doc.private ? <Text className="text-[12px] text-muted-foreground/70">Private</Text> : null}
             </Pressable>
             <IconButton icon="close" label={`Unlink ${title}`} size={24} iconSize={12} color={colors.mutedForeground} disabled={removingId === doc.id} onPress={() => onRemove(doc.id)} />
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
+/** The Drive page that shows the item: a folder itself, a file's folder. */
+export function driveRoute(node: Pick<DriveNode, 'id' | 'kind' | 'parent_id'>): string {
+  if (node.kind === 'folder') return `/drive/${node.id}`
+  return node.parent_id ? `/drive/${node.parent_id}` : '/drive'
+}
+
+/**
+ * The Drive files and folders linked to the task (the web's "Drive" section): a tap opens a file in the system preview
+ * or a folder in Drive, the folder button opens the item's place in Drive, the x unlinks it. An item the reader cannot
+ * see in Drive shows only its name, greyed, with "No access".
+ */
+export function DriveLinksSection({ items, openingId, removingId, onOpen, onRemove }: {
+  items: readonly LinkedDriveItem[]
+  openingId: string | null
+  removingId: string | undefined
+  onOpen: (node: DriveNode) => void
+  onRemove: (nodeId: string) => void
+}) {
+  const { colors } = useTheme()
+  if (items.length === 0) return null
+  return (
+    <View className="border-t border-border pt-3">
+      <SectionTitle title="Drive" count={items.length} />
+      {items.map((item) => {
+        const node = item.accessible ? item.node : null
+        const detail = node ? [node.kind === 'folder' ? 'Folder' : fileSize(node.size ?? 0), item.folder_path || 'Drive'].join(' · ') : 'No access'
+        return (
+          <View key={item.node_id} className="min-h-9 flex-row items-center gap-2">
+            <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, ${detail}`} disabled={!node} onPress={() => node && onOpen(node)} className="flex-1 flex-row items-center gap-2 min-w-0">
+              <Icon name={node ? KIND_ICONS[driveFileKind(node)] : 'lock'} size={14} color={node?.kind === 'folder' ? colors.primary : colors.mutedForeground} />
+              <Text numberOfLines={1} className={`text-[13px] shrink ${node ? '' : 'text-muted-foreground/60'}`}>
+                {item.name}
+              </Text>
+              <Text numberOfLines={1} className="text-[12px] text-muted-foreground/70 shrink-0">
+                {detail}
+              </Text>
+              {openingId === item.node_id ? <Spinner /> : null}
+            </Pressable>
+            {node ? <IconButton icon="folderOpen" label={`Open ${item.name} in Drive`} size={24} iconSize={12} color={colors.mutedForeground} onPress={() => router.push(driveRoute(node) as never)} /> : null}
+            <IconButton icon="close" label={`Unlink ${item.name}`} size={24} iconSize={12} color={colors.mutedForeground} disabled={removingId === item.node_id} onPress={() => onRemove(item.node_id)} />
           </View>
         )
       })}

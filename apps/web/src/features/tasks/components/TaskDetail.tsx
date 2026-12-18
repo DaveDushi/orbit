@@ -50,6 +50,12 @@ import { descendantCount, parentPickerTitle, trashConfirmDescription } from '@/f
 import { TaskPickerDialog } from './TaskPickerDialog'
 import { AddRelationMenu, DuplicateBanner, TaskRelationsSection } from './TaskRelations'
 import { AddDocButton, TaskLinkedDocsSection } from './TaskLinkedDocs'
+import { LinkDriveButton, TaskDriveLinksSection } from './TaskDriveLinks'
+import { useDriveLinkWrites, useTaskDriveLinks } from '@/features/tasks/api/driveLinks'
+import { DriveFilePicker } from '@/features/docs/components/DriveFilePicker'
+import { DriveViewer } from '@/features/drive/components/DriveViewer'
+import { toast } from 'sonner'
+import { downloadFile } from '@/features/drive/download'
 import { TaskBreadcrumb } from './TaskBreadcrumb'
 import { TaskPullRequests } from '@/features/pulls/components/TaskPullRequests'
 import { SubIssuesSection } from './TaskSubIssues'
@@ -127,6 +133,11 @@ export function TaskDetail({ task, project, state, onClose, onOpenTask, onOpenPr
   const linkDoc = useLinkDoc(workspace.id, task?.id ?? '')
   const unlinkDoc = useUnlinkDoc(workspace.id, task?.id ?? '')
   const [docPickerOpen, setDocPickerOpen] = useState(false)
+  const driveLinks = useTaskDriveLinks(workspace.id, task?.id).data ?? []
+  const driveLinkWrites = useDriveLinkWrites(workspace.id)
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false)
+  const [drivePreviewId, setDrivePreviewId] = useState<string | null>(null)
+  const driveFiles = driveLinks.flatMap((item) => (item.node?.kind === 'file' ? [item.node] : []))
   // the pages the member sees, loaded only for the picker
   const pageTree = usePageTree(workspace.id, docPickerOpen)
   const duplicates = useDuplicateActions(workspace.id)
@@ -252,6 +263,7 @@ export function TaskDetail({ task, project, state, onClose, onOpenTask, onOpenPr
                 </Button>
               ) : null}
               <AddDocButton onClick={() => setDocPickerOpen(true)} />
+              <LinkDriveButton onClick={() => setDrivePickerOpen(true)} />
             </div>
             {githubIssue ? <a href={githubIssue.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               <Link2 className="size-3.5 shrink-0" aria-hidden="true" />
@@ -266,6 +278,8 @@ export function TaskDetail({ task, project, state, onClose, onOpenTask, onOpenPr
             {removeRelation.isError ? <p role="alert" className="text-xs text-destructive">Couldn't remove the relation. {removeRelation.error.message}</p> : null}
             {linkDoc.isError ? <p role="alert" className="text-xs text-destructive">Couldn't link the doc. {linkDoc.error.message}</p> : null}
             {unlinkDoc.isError ? <p role="alert" className="text-xs text-destructive">Couldn't unlink the doc. {unlinkDoc.error.message}</p> : null}
+            {driveLinkWrites.link.isError ? <p role="alert" className="text-xs text-destructive">Couldn't link the Drive item. {driveLinkWrites.link.error.message}</p> : null}
+            {driveLinkWrites.unlink.isError ? <p role="alert" className="text-xs text-destructive">Couldn't unlink the Drive item. {driveLinkWrites.unlink.error.message}</p> : null}
 
             {githubPullRequests.length > 0 ? <section aria-label="GitHub links" className="mt-6 border-t pt-4">
               <h3 className="mb-2 text-xs font-semibold text-muted-foreground">GitHub</h3>
@@ -300,6 +314,34 @@ export function TaskDetail({ task, project, state, onClose, onOpenTask, onOpenPr
               removingId={unlinkDoc.isPending ? unlinkDoc.variables : undefined}
               onRemove={(pageId) => unlinkDoc.mutate(pageId)}
             />
+            <TaskDriveLinksSection
+              items={driveLinks}
+              removingId={driveLinkWrites.unlink.isPending ? driveLinkWrites.unlink.variables.nodeId : undefined}
+              onPreview={(node) => setDrivePreviewId(node.id)}
+              onRemove={(nodeId) => driveLinkWrites.unlink.mutate({ taskId: task.id, nodeId })}
+            />
+            {drivePickerOpen ? (
+              <DriveFilePicker
+                workspaceId={workspace.id}
+                title="Link from Drive"
+                folderAction="Link"
+                pickedIds={driveLinks.map((item) => item.node_id)}
+                onPick={(node) => {
+                  setDrivePickerOpen(false)
+                  driveLinkWrites.link.mutate({ taskId: task.id, nodeId: node.id })
+                }}
+                onClose={() => setDrivePickerOpen(false)}
+              />
+            ) : null}
+            {drivePreviewId ? (
+              <DriveViewer
+                workspaceId={workspace.id}
+                files={driveFiles}
+                startId={drivePreviewId}
+                onDownload={(node) => void downloadFile(workspace.id, node.id).catch(() => toast.error('Could not download the file.'))}
+                onClose={() => setDrivePreviewId(null)}
+              />
+            ) : null}
             {docPickerOpen ? (
               <PageLinkDialog
                 title="Add doc"

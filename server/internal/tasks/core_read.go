@@ -202,8 +202,11 @@ func (s *Store) TaskActivity(ctx context.Context, workspaceID, taskID, actorID i
 	if err != nil {
 		return Page[audit.Event]{}, err
 	}
-	// Fork: the titles of linked pages the actor sees.
+	// Fork: the titles of linked pages and the names of linked Drive items the actor sees.
 	if err := s.addDocTitles(ctx, workspaceID, actorID, events); err != nil {
+		return Page[audit.Event]{}, err
+	}
+	if err := s.addDriveNames(ctx, workspaceID, actorID, events); err != nil {
 		return Page[audit.Event]{}, err
 	}
 	page := Page[audit.Event]{Items: events}

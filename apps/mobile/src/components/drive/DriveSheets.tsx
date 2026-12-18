@@ -1,19 +1,24 @@
 /**
- * The web's Drive Move and Share dialogs at phone size. Move: walk the folders and "Move here". Share: make a public
+ * The web's Drive Move, Share and Link to task dialogs at phone size. Move: walk the folders and "Move here". Share: make a public
  * link (expiry, optional password), hand it to the iOS share sheet at once (Orbit shows the address only once), and
- * turn old links off.
+ * turn old links off. Link to task: the tasks the item is linked to, and a task search to link another.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Pressable, Share, View } from 'react-native'
 
 import { keys } from '../../data/keys'
 import { driveChildren, type DriveNode, moveNode, moveTargets, newShare, revokeShare, shareExpiry, shares, shareState } from '../../data/drive'
 import { relativeAgo } from '../../data/format'
+import { identifier } from '../../data/tasks'
+import { useDriveLinkedTasks, useDriveLinkWrites } from '../../hooks/tasks'
+import { useProjects, useStatuses } from '../../queries'
 import { useOrbit } from '../../orbit-context'
 import { errorMessage } from '../../session-context'
 import { useTheme } from '../../theme'
-import { Button, Icon, Input, Spinner, Text } from '../../ui'
+import { Button, Icon, IconButton, Input, Spinner, StatusIcon, Text } from '../../ui'
+import { TaskChoices } from '../tasks/pickers'
 import { Sheet, SheetList, SheetNote, SheetRow } from '../tasks/Sheet'
 
 type Crumb = { id: string | null; name: string }
@@ -200,6 +205,66 @@ export function ShareSheet({ node, onClose }: { node: DriveNode | null; onClose:
           })
         )}
       </SheetList>
+    </Sheet>
+  )
+}
+
+/** "Link to task…" of `node`: the tasks it is linked to (a tap opens one, the x unlinks it), and "Link to task" picks
+ * another one. `node: null` hides the sheet. */
+export function TaskLinksSheet({ node, onClose }: { node: DriveNode | null; onClose: () => void }) {
+  const { colors } = useTheme()
+  const [picking, setPicking] = useState(false)
+  useEffect(() => setPicking(false), [node])
+  const linked = useDriveLinkedTasks(node?.id ?? '')
+  const { link, unlink } = useDriveLinkWrites()
+  const projects = useProjects(node !== null)
+  const statuses = useStatuses()
+  const tasks = linked.data ?? []
+  const count = tasks.length
+  return (
+    <Sheet visible={node !== null} title={node ? (picking ? `Link “${node.name}” to…` : node.name) : ''} onClose={onClose}>
+      {node && picking ? (
+        <TaskChoices
+          excludeIds={tasks.map(({ task }) => task.id)}
+          onSelect={(task) => {
+            link.mutate({ taskId: task.id, nodeId: node.id })
+            setPicking(false)
+          }}
+        />
+      ) : (
+        <>
+          <SheetList>
+            <SheetNote>{linked.isPending ? 'Loading…' : linked.error ? errorMessage(linked.error) : count === 0 ? 'Not linked to a task' : `Linked to ${count} ${count === 1 ? 'task' : 'tasks'}`}</SheetNote>
+            {tasks.map(({ task }) => {
+              const ref = identifier(task, projects.data ?? [])
+              return (
+                <View key={task.id} className="min-h-11 flex-row items-center gap-2 px-4">
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={`${ref} ${task.title || 'Untitled'}`}
+                    onPress={() => {
+                      onClose()
+                      router.push(`/tasks/${task.id}`)
+                    }}
+                    className="flex-1 flex-row items-center gap-2 min-w-0"
+                  >
+                    <StatusIcon status={statuses.data?.find((status) => status.id === task.status_id)} />
+                    <Text className="text-[12px] text-muted-foreground">{ref}</Text>
+                    <Text numberOfLines={1} className="text-[14px] shrink">
+                      {task.title || 'Untitled'}
+                    </Text>
+                  </Pressable>
+                  <IconButton icon="close" label={`Unlink ${ref}`} size={28} iconSize={12} color={colors.mutedForeground} disabled={unlink.isPending} onPress={() => node && unlink.mutate({ taskId: task.id, nodeId: node.id })} />
+                </View>
+              )
+            })}
+          </SheetList>
+          <View className="flex-row justify-end gap-2 px-4 pt-2">
+            <Button label="Close" variant="outline" onPress={onClose} />
+            <Button label="Link to task" loading={link.isPending} onPress={() => setPicking(true)} />
+          </View>
+        </>
+      )}
     </Sheet>
   )
 }

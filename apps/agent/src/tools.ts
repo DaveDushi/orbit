@@ -339,15 +339,20 @@ async function taskComments(as: (method: string, path: string) => Promise<any>, 
 
 const getTask = defineTool({
 	name: "get_task",
-	description: `Read one task with its description, the Docs pages linked to it and its newest ${TASK_COMMENTS} comments.`,
+	description: `Read one task with its description, the Docs pages and Drive files and folders linked to it and its newest ${TASK_COMMENTS} comments.`,
 	parameters: Type.Object({ task_id: Type.String() }),
 	execute: (args, api, context) =>
 		asDriver(api, context, async (as) => {
 			const task = (await as("GET", `/tasks/${args.task_id}`)) as Json;
-			const [list, everyone, docs] = await Promise.all([projects(as), people(as), as("GET", `/tasks/${args.task_id}/linked-docs`) as Promise<Json[]>]);
+			const [list, everyone, docs, drive] = await Promise.all([
+				projects(as),
+				people(as),
+				as("GET", `/tasks/${args.task_id}/linked-docs`) as Promise<Json[]>,
+				as("GET", `/tasks/${args.task_id}/drive-links`) as Promise<Json[]>,
+			]);
 			const status = (await statuses(as, String(task.project_id))).find((candidate) => candidate.id === task.status_id);
 			const comments = await taskComments(as, String(task.id), everyone);
-			return ok("task", { ...taskView(task, list.find((project) => project.id === task.project_id), status, everyone), linked_docs: docs.map(linkedDocView), comments });
+			return ok("task", { ...taskView(task, list.find((project) => project.id === task.project_id), status, everyone), linked_docs: docs.map(linkedDocView), linked_drive_items: drive.map(linkedDriveView), comments });
 		}),
 });
 
@@ -504,6 +509,51 @@ const unlinkDocFromTask = defineTool({
 		asDriver(api, context, async (as) => {
 			await as("DELETE", `/tasks/${args.task_id}/linked-docs/${args.page_id}`);
 			return ok("unlinked doc", { task_id: args.task_id, page_id: args.page_id });
+		}),
+});
+
+/**
+ * A Drive file or folder linked to a task. The driver sees every link of the task, but only the name and kind of an
+ * item they cannot open in Drive (`accessible: false`); read an accessible file with `drive_read`.
+ */
+function linkedDriveView(item: Json): Json {
+	const node = item.node as Json | null;
+	const url = item.kind === "folder" ? `${deps().publicUrl}/drive/${item.node_id}` : node?.parent_id ? `${deps().publicUrl}/drive/${node.parent_id}` : `${deps().publicUrl}/drive`;
+	return item.accessible
+		? { id: item.node_id, kind: item.kind, name: item.name, folder: item.folder_path || "Drive", size: node?.size ?? null, mime: node?.mime ?? null, url }
+		: { id: item.node_id, kind: item.kind, name: item.name, accessible: false, note: "The driver has no Drive access to this item." };
+}
+
+const listTaskDriveItems = defineTool({
+	name: "list_task_drive_items",
+	description: "List the Drive files and folders linked to a task (get_task includes them too). Items in the Drive trash are left out.",
+	parameters: Type.Object({ task_id: Type.String() }),
+	execute: (args, api, context) =>
+		asDriver(api, context, async (as) => {
+			const items = (await as("GET", `/tasks/${args.task_id}/drive-links`)) as Json[];
+			return ok("linked drive items", { task_id: args.task_id, items: items.map(linkedDriveView) });
+		}),
+});
+
+const linkDriveItemToTask = defineTool({
+	name: "link_drive_item_to_task",
+	description: "Link a Drive file or folder to a task (a link, not a copy: it shows in the task's Drive list and keeps working after a rename or move). Find the item's id with drive_search or drive_list. Only items the driver sees in Drive and tasks the driver sees. Linking again changes nothing.",
+	parameters: Type.Object({ task_id: Type.String(), node_id: Type.String({ description: "The Drive file or folder id" }) }),
+	execute: (args, api, context) =>
+		asDriver(api, context, async (as) => {
+			const item = (await as("POST", `/tasks/${args.task_id}/drive-links`, { node_id: args.node_id })) as Json;
+			return ok("linked drive item", { task_id: args.task_id, ...linkedDriveView(item) });
+		}),
+});
+
+const unlinkDriveItemFromTask = defineTool({
+	name: "unlink_drive_item_from_task",
+	description: "Remove the link between a Drive file or folder and a task. The item stays in Drive and the task stays.",
+	parameters: Type.Object({ task_id: Type.String(), node_id: Type.String() }),
+	execute: (args, api, context) =>
+		asDriver(api, context, async (as) => {
+			await as("DELETE", `/tasks/${args.task_id}/drive-links/${args.node_id}`);
+			return ok("unlinked drive item", { task_id: args.task_id, node_id: args.node_id });
 		}),
 });
 
@@ -1378,6 +1428,9 @@ export const ORBIT_TOOLS = [
 	followTask,
 	linkDocToTask,
 	unlinkDocFromTask,
+	listTaskDriveItems,
+	linkDriveItemToTask,
+	unlinkDriveItemFromTask,
 	listLabelRules,
 	createLabelRule,
 	listMilestonesCycles,

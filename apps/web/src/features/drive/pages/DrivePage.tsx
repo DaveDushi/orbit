@@ -14,6 +14,7 @@ import {
   More,
   RowVertical,
   Search4,
+  TaskSquare,
   Trash,
 } from 'reicon-react'
 import type { DriveEntry, DriveNode } from '@orbit/api/generated/types.gen'
@@ -57,6 +58,7 @@ import { MoveDialog } from '../components/MoveDialog'
 import { NameDialog } from '../components/NameDialog'
 import { NodeIcon } from '../components/NodeIcon'
 import { ShareDialog } from '../components/ShareDialog'
+import { TaskLinksDialog } from '../components/TaskLinksDialog'
 import { UploadPanel } from '../components/UploadPanel'
 import { DriveTrash } from '../components/DriveTrash'
 import { DriveViewer } from '../components/DriveViewer'
@@ -68,7 +70,7 @@ import { driveClick } from '../click'
 import { usePublishPageItem } from '@/features/askDonna/pageContext'
 
 type Layout = 'list' | 'grid'
-type Dialog = { kind: 'new-folder' } | { kind: 'rename'; node: DriveNode } | { kind: 'move'; nodes: DriveNode[] } | { kind: 'share'; node: DriveNode } | null
+type Dialog = { kind: 'new-folder' } | { kind: 'rename'; node: DriveNode } | { kind: 'move'; nodes: DriveNode[] } | { kind: 'share'; node: DriveNode } | { kind: 'tasks'; node: DriveNode } | null
 
 const LAYOUT_KEY = 'orbit.drive.layout'
 const SORTS: { value: string; label: string }[] = [
@@ -356,6 +358,7 @@ export function DrivePage({ view }: { view?: 'trash' }) {
             onDropNodes={moveNodes}
             onRename={(node) => setDialog({ kind: 'rename', node })}
             onShare={(node) => setDialog({ kind: 'share', node })}
+            onLinkTask={(node) => setDialog({ kind: 'tasks', node })}
             onMove={(node) => setDialog({ kind: 'move', nodes: [node] })}
             onTrash={(node) => void trashNodes([node])}
             onDownload={(node) => void download([node])}
@@ -438,6 +441,11 @@ export function DrivePage({ view }: { view?: 'trash' }) {
               {selectedNodes.length === 1 && selectedNodes[0] ? (
                 <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => selectedNodes[0] && setDialog({ kind: 'share', node: selectedNodes[0] })}>
                   <Link className="size-3.5" /> Share
+                </Button>
+              ) : null}
+              {selectedNodes.length === 1 && selectedNodes[0] ? (
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => selectedNodes[0] && setDialog({ kind: 'tasks', node: selectedNodes[0] })}>
+                  <TaskSquare className="size-3.5" /> Tasks
                 </Button>
               ) : null}
               <Button type="button" variant="outline" size="sm" disabled={busy} className="text-destructive hover:text-destructive" onClick={() => void trashNodes(selectedNodes)}>
@@ -531,6 +539,7 @@ export function DrivePage({ view }: { view?: 'trash' }) {
         />
       ) : null}
       {dialog?.kind === 'share' ? <ShareDialog workspaceId={workspaceId} node={dialog.node} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === 'tasks' ? <TaskLinksDialog workspaceId={workspaceId} node={dialog.node} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'new-folder' ? (
         <NameDialog
           title="New folder"
@@ -720,12 +729,14 @@ function ListRow({
   onDropNodes,
   onRename,
   onShare,
+  onLinkTask,
   onMove,
   onTrash,
   onDownload,
 }: ItemProps & {
   onRename: (node: DriveNode) => void
   onShare: (node: DriveNode) => void
+  onLinkTask: (node: DriveNode) => void
   onMove: (node: DriveNode) => void
   onTrash: (node: DriveNode) => void
   onDownload: (node: DriveNode) => void
@@ -779,11 +790,13 @@ function ListRow({
         >
           <More className="size-4" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
+        {/* the menu is in a portal, but React bubbles its clicks to the row, where a click opens the item */}
+        <DropdownMenuContent align="end" className="w-44" onClick={(event) => event.stopPropagation()}>
           <DropdownMenuItem onClick={() => onOpen(node)}>{node.kind === 'folder' ? <Folder /> : <DocumentDownload />} {node.kind === 'folder' ? 'Open' : 'Download'}</DropdownMenuItem>
           {node.kind === 'folder' ? <DropdownMenuItem onClick={() => onDownload(node)}><DocumentDownload /> Download ZIP</DropdownMenuItem> : null}
           <DropdownMenuItem onClick={() => onRename(node)}><Edit2 /> Rename</DropdownMenuItem>
           <DropdownMenuItem onClick={() => onShare(node)}><Link /> Share link…</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onLinkTask(node)}><TaskSquare /> Link to task…</DropdownMenuItem>
           <DropdownMenuItem onClick={() => onMove(node)}><ArrowRight2 /> Move</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => onTrash(node)}><Trash /> Move to trash</DropdownMenuItem>

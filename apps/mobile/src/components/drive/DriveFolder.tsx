@@ -12,12 +12,13 @@ import { pickDriveFiles, type DriveSource } from '../../drive-file'
 import { useOrbit } from '../../orbit-context'
 import { errorMessage } from '../../session-context'
 import { alpha, useTheme } from '../../theme'
-import { EmptyState, ErrorView, HeaderTitle, Icon, type IconName, IconButton, LoadingView, PaneHeader, PickerSheet, SafeAreaView, Spinner, SwipeRow, Text } from '../../ui'
+import { EmptyState, ErrorView, HeaderTitle, Icon, IconButton, LoadingView, PaneHeader, PickerSheet, SafeAreaView, Spinner, SwipeRow, Text } from '../../ui'
 import { usePublishPageItem } from '../AskDonna'
 import { MenuButton } from '../Drawer'
 import { ActionSheet, ConfirmDialog, type ConfirmRequest, PromptDialog, type PromptRequest, type SheetAction } from '../settings/Dialog'
 import { openFile } from '../tasks/files'
-import { MoveSheet, ShareSheet } from './DriveSheets'
+import { MoveSheet, ShareSheet, TaskLinksSheet } from './DriveSheets'
+import { KIND_ICONS } from './kindIcons'
 
 type Menu = { title: string; actions: SheetAction[] }
 
@@ -28,20 +29,9 @@ const SORTS: { key: string; label: string; sort: DriveSort; order: SortOrder }[]
   { key: 'size', label: 'Largest first', sort: 'size', order: 'desc' },
 ]
 
-const KIND_ICONS: Record<ReturnType<typeof driveFileKind>, IconName> = {
-  folder: 'folder',
-  image: 'documentDownload',
-  video: 'play',
-  audio: 'play',
-  pdf: 'docs',
-  archive: 'archiveBox',
-  document: 'docs',
-  other: 'documentDownload',
-}
-
 /**
  * The web's Drive at phone size: one folder (`null`: the top level) as a list, folders first. A file opens in the
- * system preview; the row menu shares a link, moves, renames or trashes (swipe left trashes too, with Undo); + makes a
+ * system preview; the row menu shares a link, links the item to tasks, moves, renames or trashes (swipe left trashes too, with Undo); + makes a
  * folder or uploads photos, videos and files. Search looks through all of Drive; the trash is one tap from the top.
  */
 export function DriveFolder({ folderId }: { folderId: string | null }) {
@@ -61,6 +51,7 @@ export function DriveFolder({ folderId }: { folderId: string | null }) {
   const [sortOpen, setSortOpen] = useState(false)
   const [moving, setMoving] = useState<DriveNode | null>(null)
   const [sharing, setSharing] = useState<DriveNode | null>(null)
+  const [linking, setLinking] = useState<DriveNode | null>(null)
   const [undo, setUndo] = useState<DriveNode | null>(null)
   const folder = useQuery({ queryKey: keys.driveNode(workspaceId, folderId ?? ''), queryFn: () => driveNode(client, workspaceId, folderId ?? ''), enabled: folderId !== null })
   const [menu, setMenu] = useState<Menu | null>(null)
@@ -157,6 +148,7 @@ export function DriveFolder({ folderId }: { folderId: string | null }) {
       actions: [
         ...(node.kind === 'file' ? [{ label: 'Open', icon: 'arrowUpRightSquare' as const, onPress: () => void open(node) }] : []),
         { label: 'Share link…', icon: 'link2', onPress: () => setSharing(node) },
+        { label: 'Link to task…', icon: 'tasks', onPress: () => setLinking(node) },
         { label: 'Move to…', icon: 'folder', onPress: () => setMoving(node) },
         {
           label: 'Rename',
@@ -308,6 +300,7 @@ export function DriveFolder({ folderId }: { folderId: string | null }) {
       />
       <MoveSheet node={moving} onClose={() => setMoving(null)} onMoved={() => setUndo(null)} />
       <ShareSheet node={sharing} onClose={() => setSharing(null)} />
+      <TaskLinksSheet node={linking} onClose={() => setLinking(null)} />
     </SafeAreaView>
   )
 }

@@ -202,6 +202,12 @@
 - The CSP adds only `https` bucket origins (`CspSources::set`), and the server's S3 client trusts only built-in roots: a browser test against a local plain-http S3 (versitygw) needs Playwright's `bypassCSP: true`; R2 and other https buckets need nothing (2026-11-12).
 - **Dead-code checks must cover the importers outside every tsconfig project.** `marketing/launch-video/scripts`, `scripts/*.ts` and `evals/` import `apps/web` modules through the `@/` alias, so `tsc -b` and knip in `apps/web` do not see a broken import after a deletion; `git grep` the symbol over the whole repo (and `/root/ops` read-only for scripts) before you delete it (2026-12-16).
 
+## Menus in a clickable row: portal clicks bubble to the row
+- React bubbles events through portals by the component tree, so a click on a `DropdownMenuItem` reaches the row's
+  `onClick` even though the menu is rendered elsewhere. A row that opens on click (Drive) opened the file under every
+  menu action. Stop the click on the `DropdownMenuContent` (`onClick={(e) => e.stopPropagation()}`), not only on the
+  trigger (2026-12-18).
+
 ## HTML5 drag and drop: never unmount the drag source on dragstart
 - Symptom: kanban cards went invisible while dragging and no drop indicator appeared.
 - Cause: `dragstart` set state that filtered the dragged card out of the column; the browser cancels a drag when its source element leaves the DOM (no `dragover`/`drop` fire).

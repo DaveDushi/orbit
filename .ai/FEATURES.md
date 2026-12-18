@@ -166,6 +166,27 @@ Core files: server `repositories/tasks/milestones.rs`, `repositories/tasks/cycle
   `linked_tasks` in `read_page`. Not in the public API or MCP (they list task relations, not doc links; `list_task_activity` shows a linked doc only with docs access) and not in the
   workspace export.
 
+### Linked Drive items
+
+- "Link from Drive" (task detail, beside Add doc; picker = `DriveFilePicker` with search, folders and "Link this
+  folder"; mobile `DriveChoices`) and "Link to task…" (Drive item menu and the one-item selection bar's "Tasks";
+  web `TaskLinksDialog`, mobile `TaskLinksSheet`, both with the item's "Linked to N tasks") link Drive files and
+  folders to tasks (`task_drive_links`, migration 20261218081805; `tasks/fork_drive_links.go`, `drive.ReachOf`). A
+  link, not a copy: renames and moves in Drive keep it. At most 100 per task.
+- Rules: everyone who sees the task sees its links (`GET /tasks/{id}/drive-links`); the Drive item itself (size, type,
+  preview, open) only when the reader sees it in Drive (chat folders: the conversation's readers), else name + kind
+  with `accessible: false` → greyed "No access", no open, no preview. Linking needs the task (seen = editable for
+  members) and a live item the linker sees in Drive (else 422 `node_id`, same for unknown or foreign ids). Unlinking
+  needs only the task. An item in the Drive trash (or below a trashed folder) is hidden until restore; deleted forever
+  removes the link (FK cascade). `GET /drive/nodes/{id}/linked-tasks` lists the tasks in the reader's project scope,
+  404 unless the reader sees the live item. Guests reach nothing.
+- Activity: `task.drive_linked` / `task.drive_unlinked` with node id and kind only; `drive_name` is added for readers
+  who see the item ("David linked Pricing.xlsx", else "linked a Drive file").
+- Task view: the "Drive" section (a file opens in `DriveViewer`, a folder opens in Drive; "Open in Drive" goes to
+  its folder). iPhone: same section (file → system preview), picker and Drive row menu.
+- Donna: `list_task_drive_items`, `link_drive_item_to_task`, `unlink_drive_item_from_task`; `get_task` includes
+  `linked_drive_items`. Not in MCP and not in the workspace export.
+
 ### Custom task fields (#87)
 
 Core files: server `repositories/tasks/fields.rs`, `task_field_routes.rs` (migration `20261204084600`); shared

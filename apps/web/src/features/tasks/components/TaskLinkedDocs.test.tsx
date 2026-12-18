@@ -31,6 +31,7 @@ function api(calls: Call[]) {
     const path = new URL(request.url).pathname
     const body = request.method === 'POST' ? await request.json() : undefined
     calls.push({ method: request.method, path, body })
+    if (path.endsWith('/drive-links')) return Response.json([])
     if (path.endsWith('/linked-docs') && request.method === 'GET') return Response.json([linked])
     if (path.endsWith('/linked-docs') && request.method === 'POST') return Response.json({ ...linked, id: 'page-notes', title: 'Notes' }, { status: 201 })
     if (request.method === 'DELETE') return new Response(null, { status: 204 })
