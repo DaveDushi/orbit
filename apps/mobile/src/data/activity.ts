@@ -85,6 +85,14 @@ function docText(action: string, metadata: Record<string, unknown>): string | nu
   return title === undefined ? `${verb} a doc` : `${verb} doc ${title || 'Untitled'}`
 }
 
+/** "linked Pricing.xlsx", as on the web; the server names the item only for readers who see it in Drive. */
+function driveText(action: string, metadata: Record<string, unknown>): string | null {
+  const verb = action === 'task.drive_linked' ? 'linked' : action === 'task.drive_unlinked' ? 'unlinked' : null
+  if (!verb) return null
+  const name = string(metadata.drive_name)
+  return name === undefined ? `${verb} a Drive ${metadata.kind === 'folder' ? 'folder' : 'file'}` : `${verb} ${name}`
+}
+
 function subIssueText(action: string, metadata: Record<string, unknown>, context: ActivityContext): { text: string; statusId?: string } | null {
   const task = (key: string) => {
     const taskId = string(metadata[key])
@@ -187,7 +195,7 @@ export function activityRows(events: readonly TaskActivityEvent[], context: Acti
     if (rule) return [{ ...base, text: rule, system: true }]
     const related = relationText(event.action, metadata, context)
     const subIssue = related ? null : subIssueText(event.action, metadata, context)
-    return [{ ...base, text: related ?? subIssue?.text ?? docText(event.action, metadata) ?? fieldActivityText(event.action, metadata) ?? ACTIVITY_TEXT[event.action] ?? event.action.split('.').reverse().join(' '), statusId: subIssue?.statusId }]
+    return [{ ...base, text: related ?? subIssue?.text ?? docText(event.action, metadata) ?? driveText(event.action, metadata) ?? fieldActivityText(event.action, metadata) ?? ACTIVITY_TEXT[event.action] ?? event.action.split('.').reverse().join(' '), statusId: subIssue?.statusId }]
   })
 }
 

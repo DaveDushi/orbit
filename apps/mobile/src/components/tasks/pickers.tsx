@@ -2,11 +2,15 @@
  * The contents of the task sheets: each picker renders its rows into the one `Sheet` of its screen. Shared by the
  * task detail page and the New task dialog.
  */
+import { driveFileKind } from '@orbit/api/drive'
+import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useDeferredValue, useState } from 'react'
 import { Platform, Pressable, View } from 'react-native'
 
 import type { Person } from '../../data/chat'
+import { driveChildren, driveNode, type DriveNode, searchNodes } from '../../data/drive'
+import { keys } from '../../data/keys'
 import type { TaskRecurrence, TaskRecurrenceBase } from '@orbit/api/generated/types.gen'
 import { DEFAULT_RECURRENCE, MAX_RECURRENCE_INTERVAL, normalizeRecurrence, RECURRENCE_FREQUENCIES, RECURRENCE_WEEKDAYS, recurrenceUnit } from '@orbit/api/recurrence'
 
@@ -24,6 +28,7 @@ import {
   dueWeek,
   ESTIMATE_CHOICES,
   estimateLabel,
+  fileSize,
   identifier,
   LABEL_PALETTE,
   labelChoices,
@@ -47,6 +52,7 @@ import { Avatar, Button, Icon, type IconName, Input, PriorityIcon, StatusIcon, T
 import { DayPicker } from './DayPicker'
 import { SheetList, SheetNote, SheetRow, SheetSearch } from './Sheet'
 import { ProjectMark } from '../../ui/ProjectMark'
+import { KIND_ICONS } from '../drive/kindIcons'
 
 export function PriorityChoices({ value, onSelect }: { value: string; onSelect: (priority: Priority) => void }) {
   return (
@@ -311,6 +317,51 @@ export function DocChoices({ excludeIds, onSelect }: { excludeIds: readonly stri
           />
         ))}
         {candidates.length === 0 ? <SheetNote>{pages.isPending ? 'Loading…' : pages.isError ? 'Could not load the pages.' : 'No pages found'}</SheetNote> : null}
+      </SheetList>
+    </>
+  )
+}
+
+/**
+ * "Link from Drive": walk the Drive's folders or search all of it, and pick a file, or the open folder. Items the task
+ * links already carry a check and are not picked again.
+ */
+export function DriveChoices({ linkedIds, onSelect }: { linkedIds: readonly string[]; onSelect: (node: DriveNode) => void }) {
+  const { colors } = useTheme()
+  const { client, workspaceId } = useOrbit()
+  const [query, setQuery] = useState('')
+  const [folderId, setFolderId] = useState<string | null>(null)
+  const wanted = useDeferredValue(query.trim())
+  const children = useQuery({ queryKey: [...keys.driveChildren(workspaceId, folderId), 'name', 'asc'], queryFn: () => driveChildren(client, workspaceId, folderId) })
+  const found = useQuery({ queryKey: [...keys.drive(workspaceId), 'search', wanted], queryFn: () => searchNodes(client, workspaceId, wanted), enabled: wanted.length > 0 })
+  const folder = useQuery({ queryKey: keys.driveNode(workspaceId, folderId ?? ''), queryFn: () => driveNode(client, workspaceId, folderId ?? ''), enabled: folderId !== null })
+  const active = wanted ? found : children
+  const rows = wanted ? (found.data ?? []).map((entry) => ({ node: entry.node, where: entry.folder_path || 'Drive' })) : (children.data ?? []).map((node) => ({ node, where: '' }))
+  const pick = (node: DriveNode) => {
+    if (!linkedIds.includes(node.id)) onSelect(node)
+  }
+  const open = folder.data?.node
+  return (
+    <>
+      <SheetSearch value={query} onChange={setQuery} placeholder="Search Drive…" autoFocus={Platform.OS !== 'web'} />
+      <SheetList>
+        {!wanted && folderId !== null ? <SheetRow label="Back" icon="back" onPress={() => setFolderId(open?.parent_id ?? null)} /> : null}
+        {!wanted && open ? <SheetRow label={`Link folder “${open.name}”`} icon="folderOpen" checked={linkedIds.includes(open.id)} onPress={() => pick(open)} /> : null}
+        {rows.map(({ node, where }) => (
+          <SheetRow
+            key={node.id}
+            label={node.name}
+            subtitle={[where, node.kind === 'folder' ? 'Folder' : fileSize(node.size ?? 0)].filter(Boolean).join(' · ')}
+            leading={<Icon name={KIND_ICONS[driveFileKind(node)]} size={18} color={node.kind === 'folder' ? colors.primary : colors.mutedForeground} />}
+            checked={linkedIds.includes(node.id)}
+            onPress={() => {
+              if (node.kind === 'file') return pick(node)
+              setQuery('')
+              setFolderId(node.id)
+            }}
+          />
+        ))}
+        {rows.length === 0 ? <SheetNote>{active.isPending ? 'Loading…' : active.isError ? 'Could not load Drive.' : wanted ? 'Nothing found' : 'This folder is empty'}</SheetNote> : null}
       </SheetList>
     </>
   )

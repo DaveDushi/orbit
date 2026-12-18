@@ -347,6 +347,9 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	// Code mode shows each call of a script, so every tool has a label.
 	link_doc_to_task: () => "Linking a page to a task",
 	unlink_doc_from_task: () => "Unlinking a page from a task",
+	list_task_drive_items: () => "Reading a task's Drive files",
+	link_drive_item_to_task: () => "Linking a Drive file to a task",
+	unlink_drive_item_from_task: () => "Unlinking a Drive file from a task",
 	read_file: () => "Reading a file on a page",
 	write_file: () => "Changing a file on a page",
 	list_page_drive_files: () => "Reading the Drive files of a page",

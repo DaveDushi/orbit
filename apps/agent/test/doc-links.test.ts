@@ -37,6 +37,7 @@ const orbitData = (_method: string, path: string): unknown => {
 	if (path === "/tasks/t1") return { id: "t1", project_id: "p1", number: 7, title: "Ship", status_id: "s1", assignee_ids: [], version: 3 };
 	if (path.startsWith("/tasks/t1/comments?")) return { items: [], next_cursor: null };
 	if (path === "/tasks/t1/linked-docs") return [{ id: "d1", title: "", icon: null, private: true, linked_at: "2026-11-14T00:00:00Z" }];
+	if (path === "/tasks/t1/drive-links") return [];
 	if (path === "/pages/d1") return { id: "d1", title: "Plan", private: false, version: 1, content: [] };
 	if (path === "/pages/d1/files") return { items: [] };
 	if (path === "/pages/d1/linked-tasks") return [{ task: { id: "t1", project_id: "p1", number: 7, title: "Ship", status_id: "s1", version: 3 }, linked_at: "2026-11-14T00:00:00Z" }];

@@ -132,13 +132,19 @@ func (s *Store) LinkedTasks(ctx context.Context, workspaceID, pageID, actorID id
 	if !visible {
 		return nil, ErrNotFound
 	}
-	rows, err := pool.QueryContext(ctx, "SELECT tasks.id, tasks.project_id, tasks.number, tasks.title, "+
-		"tasks.status_id, tasks.version, task_doc_links.created_at FROM task_doc_links "+
-		"JOIN tasks ON tasks.id = task_doc_links.task_id JOIN projects ON projects.id = tasks.project_id "+
-		"WHERE task_doc_links.page_id = $1 AND task_doc_links.workspace_id = $2 "+
-		"AND tasks.deleted_at IS NULL AND projects.deleted_at IS NULL AND "+
-		access.ScopeOf(actor).Project("tasks.project_id")+
-		" ORDER BY task_doc_links.created_at, task_doc_links.id", pageID, workspaceID)
+	return linkedTasks(ctx, pool, access.ScopeOf(actor), "task_doc_links", "page_id", pageID, workspaceID)
+}
+
+// linkedTasks is the live tasks in scope that table (task_doc_links, task_drive_links) links to targetID in its
+// column, oldest link first.
+func linkedTasks(ctx context.Context, q db.Querier, scope access.Scope, table, column string, targetID,
+	workspaceID id.ID) ([]LinkedTask, error) {
+	rows, err := q.QueryContext(ctx, "SELECT tasks.id, tasks.project_id, tasks.number, tasks.title, "+
+		"tasks.status_id, tasks.version, l.created_at FROM "+table+" l "+
+		"JOIN tasks ON tasks.id = l.task_id JOIN projects ON projects.id = tasks.project_id "+
+		"WHERE l."+column+" = $1 AND l.workspace_id = $2 "+
+		"AND tasks.deleted_at IS NULL AND projects.deleted_at IS NULL AND "+scope.Project("tasks.project_id")+
+		" ORDER BY l.created_at, l.id", targetID, workspaceID)
 	if err != nil {
 		return nil, err
 	}

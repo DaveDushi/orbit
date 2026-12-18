@@ -225,6 +225,17 @@ function docActivity(action: string, metadata: Record<string, unknown>): Pick<Ta
   return { text: title ? `${verb} doc ${title}` : `${verb} a doc` }
 }
 
+/**
+ * "linked Pricing.xlsx" for a Drive link event. The server names the item only for readers who see it in Drive; the
+ * others read "a Drive file" or "a Drive folder".
+ */
+function driveActivity(action: string, metadata: Record<string, unknown>): Pick<TaskActivity, 'text'> | null {
+  const verb = action === 'task.drive_linked' ? 'linked' : action === 'task.drive_unlinked' ? 'unlinked' : null
+  if (!verb) return null
+  if (typeof metadata.drive_name === 'string') return { text: `${verb} ${metadata.drive_name}` }
+  return { text: `${verb} a Drive ${metadata.kind === 'folder' ? 'folder' : 'file'}` }
+}
+
 function genericActivityText(action: string): string {
   return ACTIVITY_TEXT[action] ?? action.split('.').reverse().join(' ')
 }
@@ -433,7 +444,7 @@ export function taskFromRecord(
     activity: activity.flatMap((event): TaskActivity[] => {
       const metadata = (event.metadata ?? {}) as Record<string, unknown>
       const sentence: Pick<TaskActivity, 'text' | 'related' | 'statusId' | 'system'> | null =
-        relationActivity(event.action, metadata, identifierOf) ?? subIssueActivity(event.action, metadata, identifierOf) ?? ruleActivity(event.action, metadata) ?? docActivity(event.action, metadata)
+        relationActivity(event.action, metadata, identifierOf) ?? subIssueActivity(event.action, metadata, identifierOf) ?? ruleActivity(event.action, metadata) ?? docActivity(event.action, metadata) ?? driveActivity(event.action, metadata)
       const base: TaskActivity = {
         id: event.id,
         actorId: event.actor_id ?? '',

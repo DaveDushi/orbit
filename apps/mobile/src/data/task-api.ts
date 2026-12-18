@@ -18,6 +18,9 @@ import {
   deleteTaskRelation,
   followTask,
   linkDoc as linkDocCall,
+  linkDriveItem as linkDriveItemCall,
+  listDriveLinkedTasks,
+  listTaskDriveLinks,
   listCommentAttachments,
   listCycles,
   listLinkedDocs,
@@ -39,6 +42,7 @@ import {
   reorderMilestones,
   unfollowTask,
   unlinkDoc as unlinkDocCall,
+  unlinkDriveItem as unlinkDriveItemCall,
   updateCycle,
   updateMilestone,
   uploadTaskAttachments,
@@ -48,6 +52,7 @@ import type {
   AttachmentRecord,
   CreateTaskBody,
   LinkedDoc,
+  LinkedDriveItem,
   LinkedTask,
   NewTaskRelationType,
   TaskCycle,
@@ -74,6 +79,7 @@ export type {
   AttachmentRecord,
   CreateTaskBody,
   LinkedDoc,
+  LinkedDriveItem,
   LinkedTask,
   NewTaskRelationType,
   TaskCycle,
@@ -181,6 +187,24 @@ export async function linkDoc(client: OrbitClient, workspaceId: string, taskId: 
 
 export async function unlinkDoc(client: OrbitClient, workspaceId: string, taskId: string, pageId: string): Promise<void> {
   await unlinkDocCall({ client, path: { workspace_id: workspaceId, task_id: taskId, page_id: pageId }, throwOnError: true })
+}
+
+/** The Drive files and folders linked to the task: all of them, the item itself only when the reader sees it in Drive. */
+export async function driveLinks(client: OrbitClient, workspaceId: string, taskId: string): Promise<LinkedDriveItem[]> {
+  return (await listTaskDriveLinks(task(client, workspaceId, taskId))).data
+}
+
+export async function linkDriveItem(client: OrbitClient, workspaceId: string, taskId: string, nodeId: string): Promise<LinkedDriveItem> {
+  return (await linkDriveItemCall({ ...task(client, workspaceId, taskId), body: { node_id: nodeId } })).data
+}
+
+export async function unlinkDriveItem(client: OrbitClient, workspaceId: string, taskId: string, nodeId: string): Promise<void> {
+  await unlinkDriveItemCall({ client, path: { workspace_id: workspaceId, task_id: taskId, node_id: nodeId }, throwOnError: true })
+}
+
+/** The tasks linked to a Drive item that the reader sees. */
+export async function driveLinkedTasks(client: OrbitClient, workspaceId: string, nodeId: string): Promise<LinkedTask[]> {
+  return (await listDriveLinkedTasks({ client, path: { workspace_id: workspaceId, node_id: nodeId }, throwOnError: true })).data
 }
 
 /** The tasks linked to a Docs page that the reader sees. */

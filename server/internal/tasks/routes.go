@@ -26,8 +26,9 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	h.registerCore(r)
 	h.registerMeta(r)
 	h.registerSocial(r)
-	h.registerForkFollowers(r) // Fork.
-	h.registerForkDocLinks(r)  // Fork.
+	h.registerForkFollowers(r)  // Fork.
+	h.registerForkDocLinks(r)   // Fork.
+	h.registerForkDriveLinks(r) // Fork.
 }
 
 // pageQuery is PageQuery: ?cursor=&limit= (limit 50 when absent).

@@ -81,6 +81,12 @@ export const queryKeys = {
   /** The Docs pages linked to the task that the caller sees. */
   taskLinkedDocs: (workspaceId: string, taskId: string) =>
     [...workspace(workspaceId), 'tasks', 'detail', taskId, 'linked-docs'] as const,
+  /** The Drive files and folders linked to the task (all of them; the items only for readers with Drive access). */
+  taskDriveLinks: (workspaceId: string, taskId: string) =>
+    [...workspace(workspaceId), 'tasks', 'detail', taskId, 'drive-links'] as const,
+  /** The tasks linked to a Drive item that the caller sees. */
+  driveLinkedTasks: (workspaceId: string, nodeId: string) =>
+    [...workspace(workspaceId), 'drive', 'linked-tasks', nodeId] as const,
   /** Who follows the task (gets its new comments and status changes), and whether the caller does. */
   taskFollowers: (workspaceId: string, taskId: string) =>
     [...workspace(workspaceId), 'tasks', 'detail', taskId, 'followers'] as const,

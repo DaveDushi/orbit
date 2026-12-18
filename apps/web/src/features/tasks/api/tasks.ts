@@ -58,6 +58,7 @@ import { toast } from 'sonner'
 import { isEmptyRichText } from '@/features/tasks/lib/richText'
 import { takeSpend, todayLocalDate } from '@/features/tasks/timeLib'
 import { invalidateTimeEntries, postTimeEntry } from './timeEntries'
+import { taskDriveLinksQuery } from './driveLinks'
 
 type ApiClient = ReturnType<typeof createApiClient>
 export type TaskFilters = NonNullable<ListTasksData['query']>
@@ -235,6 +236,7 @@ export async function prefetchTaskDetail(queryClient: QueryClient, workspaceId: 
     queryClient.prefetchQuery(queries.attachments),
     queryClient.prefetchQuery(queries.relations),
     queryClient.prefetchQuery(queries.linkedDocs),
+    queryClient.prefetchQuery(taskDriveLinksQuery(workspaceId, taskId)),
     queryClient.prefetchQuery(queries.followers),
     queryClient.prefetchQuery(queries.subIssues),
     queryClient.fetchQuery(queries.comments)

@@ -3691,6 +3691,13 @@ export type LinkDocBody = {
     page_id: string;
 };
 
+export type LinkDriveItemBody = {
+    /**
+     * The Drive file or folder to link.
+     */
+    node_id: string;
+};
+
 /**
  * What a URL shows as a card. Image URLs are always `https`.
  */
@@ -3742,6 +3749,31 @@ export type LinkedDoc = {
      */
     private: boolean;
     title: string;
+};
+
+/**
+ * A Drive file or folder linked to a task, as its reader sees it.
+ */
+export type LinkedDriveItem = {
+    /**
+     * True when the reader sees the item in Drive and may open it; else node and folder_path are null (show the name greyed, with "No access").
+     */
+    accessible: boolean;
+    /**
+     * The path of the item's folder ("" at the top level, else a/b); null without access.
+     */
+    folder_path: string | null;
+    kind: DriveNodeKind;
+    linked_at: string;
+    /**
+     * The item's current name (a rename in Drive shows here).
+     */
+    name: string;
+    /**
+     * The item; null without access.
+     */
+    node: null | DriveNode;
+    node_id: string;
 };
 
 /**
@@ -36380,6 +36412,61 @@ export type GetDriveNodeResponses = {
 
 export type GetDriveNodeResponse = GetDriveNodeResponses[keyof GetDriveNodeResponses];
 
+export type ListDriveLinkedTasksData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        node_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/drive/nodes/{node_id}/linked-tasks';
+};
+
+export type ListDriveLinkedTasksErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * task_resource_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListDriveLinkedTasksError = ListDriveLinkedTasksErrors[keyof ListDriveLinkedTasksErrors];
+
+export type ListDriveLinkedTasksResponses = {
+    200: Array<LinkedTask>;
+};
+
+export type ListDriveLinkedTasksResponse = ListDriveLinkedTasksResponses[keyof ListDriveLinkedTasksResponses];
+
 export type GetDriveFileContentData = {
     body?: never;
     headers?: {
@@ -50240,6 +50327,184 @@ export type UnlinkDocResponses = {
 };
 
 export type UnlinkDocResponse = UnlinkDocResponses[keyof UnlinkDocResponses];
+
+export type ListTaskDriveLinksData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        task_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/tasks/{task_id}/drive-links';
+};
+
+export type ListTaskDriveLinksErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * task_resource_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type ListTaskDriveLinksError = ListTaskDriveLinksErrors[keyof ListTaskDriveLinksErrors];
+
+export type ListTaskDriveLinksResponses = {
+    200: Array<LinkedDriveItem>;
+};
+
+export type ListTaskDriveLinksResponse = ListTaskDriveLinksResponses[keyof ListTaskDriveLinksResponses];
+
+export type LinkDriveItemData = {
+    body: LinkDriveItemBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        task_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/tasks/{task_id}/drive-links';
+};
+
+export type LinkDriveItemErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * task_resource_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type LinkDriveItemError = LinkDriveItemErrors[keyof LinkDriveItemErrors];
+
+export type LinkDriveItemResponses = {
+    201: LinkedDriveItem;
+};
+
+export type LinkDriveItemResponse = LinkDriveItemResponses[keyof LinkDriveItemResponses];
+
+export type UnlinkDriveItemData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        task_id: string;
+        node_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/tasks/{task_id}/drive-links/{node_id}';
+};
+
+export type UnlinkDriveItemErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * task_resource_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type UnlinkDriveItemError = UnlinkDriveItemErrors[keyof UnlinkDriveItemErrors];
+
+export type UnlinkDriveItemResponses = {
+    204: void;
+};
+
+export type UnlinkDriveItemResponse = UnlinkDriveItemResponses[keyof UnlinkDriveItemResponses];
 
 export type PurgeTaskData = {
     body?: never;

@@ -108,6 +108,18 @@ describe('activityRows', () => {
     expect(rows.map((row) => row.text)).toEqual(['linked doc Launch plan', 'linked a doc', 'unlinked doc Untitled'])
   })
 
+  test('Drive link events name the item only when the server sent its name', () => {
+    const rows = activityRows(
+      [
+        event('e1', 'task.drive_linked', { node_id: 'n1', kind: 'file', drive_name: 'Pricing.xlsx' }),
+        event('e2', 'task.drive_linked', { node_id: 'n2', kind: 'folder' }),
+        event('e3', 'task.drive_unlinked', { node_id: 'n3', kind: 'file' }),
+      ],
+      context,
+    )
+    expect(rows.map((row) => row.text)).toEqual(['linked Pricing.xlsx', 'linked a Drive folder', 'unlinked a Drive file'])
+  })
+
   test('a label rule assignment reads as a line without a person', () => {
     const [row] = activityRows([{ ...event('e1', 'task.assigned_by_rule', { label_name: 'bug', assignee_name: 'Raymond' }), actor_id: null }], context)
     expect(row).toMatchObject({ text: 'Assigned by rule: bug → Raymond', system: true })

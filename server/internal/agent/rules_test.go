@@ -33,7 +33,8 @@ func TestWorkRoutesOfItsWorkspaceAreAllowed(t *testing.T) {
 		{"GET", "/agent-tools"}, {"POST", "/agent-tools/call"}, {"POST", "/agent-tools/drive"},
 		{"POST", "/agent-tools/scheduled"}, {"POST", "/agent-tools/trash"}, {"POST", "/agent-tools/mail"},
 		{"DELETE", "/tasks/abc/followers/me"},
-		{"DELETE", "/tasks/abc/linked-docs/def"}, {"DELETE", "/pages/abc/drive-files/x"}, {"POST", "/pages/abc/restore"},
+		{"DELETE", "/tasks/abc/linked-docs/def"}, {"POST", "/tasks/abc/drive-links"},
+		{"DELETE", "/tasks/abc/drive-links/def"}, {"DELETE", "/pages/abc/drive-files/x"}, {"POST", "/pages/abc/restore"},
 		{"GET", "/agent-tools/skills/pdf-forms/files/scripts/fill.sh"}, {"GET", "/routines"},
 		{"GET", "/scheduled-messages"}} {
 		if !Allows(testWorkspace, c[0], wsPath(c[1])) {

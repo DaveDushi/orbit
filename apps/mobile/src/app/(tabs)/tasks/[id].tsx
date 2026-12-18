@@ -14,7 +14,8 @@ import type { PageEditorRef } from '../../../components/docs/PageEditor.dom'
 import { ActionSheet, type SheetAction } from '../../../components/settings/Dialog'
 import { MentionSuggestions, useMentionField } from '../../../components/MentionSuggestions'
 import { Attachments, type ShownFile } from '../../../components/tasks/Attachments'
-import { type FileSource, pickFiles } from '../../../components/tasks/files'
+import { type FileSource, openFile, pickFiles } from '../../../components/tasks/files'
+import { downloadUrl, type DriveNode } from '../../../data/drive'
 import {
   CycleChoices,
   DueDateChoices,
@@ -30,9 +31,10 @@ import {
   SourceForm,
   StatusChoices,
   DocChoices,
+  DriveChoices,
   TaskChoices,
 } from '../../../components/tasks/pickers'
-import { DuplicateBanner, LinkedDocsSection, RelationsSection, SubIssuesSection } from '../../../components/tasks/sections'
+import { DriveLinksSection, driveRoute, DuplicateBanner, LinkedDocsSection, RelationsSection, SubIssuesSection } from '../../../components/tasks/sections'
 import { Sheet, useSheet } from '../../../components/tasks/Sheet'
 import { TaskFieldSheet, useProjectTaskFields, useSetTaskFieldValue, useTaskFieldValues } from '../../../components/tasks/TaskFields'
 import { TaskPulls } from '../../../components/tasks/TaskPulls'
@@ -73,7 +75,7 @@ import {
   subIssueBody,
 } from '../../../data/tasks'
 import { useItemVisit } from '../../../hooks/search'
-import { useAdoptSubIssue, useCommentAttachments, useCreateTask, useDocLinkWrites, useLinkedDocs, useRelationWrites, useSetFollowing, useSubIssues, useTaskAttachments, useTaskFollowers, useTaskGithubLinks, useTaskRelations, useTaskTime, useTaskWrite, useTimeEntryWrites, taskKeys } from '../../../hooks/tasks'
+import { useAdoptSubIssue, useCommentAttachments, useCreateTask, useDocLinkWrites, useDriveLinkWrites, useLinkedDocs, useTaskDriveLinks, useRelationWrites, useSetFollowing, useSubIssues, useTaskAttachments, useTaskFollowers, useTaskGithubLinks, useTaskRelations, useTaskTime, useTaskWrite, useTimeEntryWrites, taskKeys } from '../../../hooks/tasks'
 import { useOrbit } from '../../../orbit-context'
 import { useCycles, useLabels, useMentionPeople, useMilestones, usePeople, useProjects, useStatuses } from '../../../queries'
 import { usePublishPageItem } from '../../../components/AskDonna'
@@ -84,7 +86,7 @@ import { ProjectMark } from '../../../ui/ProjectMark'
 
 /** The one sheet of the page and what it shows. */
 type TaskSheet =
-  | { kind: 'status' | 'priority' | 'assignees' | 'labels' | 'due' | 'milestone' | 'cycle' | 'estimate' | 'source' | 'parent-menu' | 'relation-menu' | 'attach' | 'pick-doc' | 'project' | 'repeat' }
+  | { kind: 'status' | 'priority' | 'assignees' | 'labels' | 'due' | 'milestone' | 'cycle' | 'estimate' | 'source' | 'parent-menu' | 'relation-menu' | 'attach' | 'pick-doc' | 'pick-drive' | 'project' | 'repeat' }
   | { kind: 'pick-task'; purpose: 'parent' | 'sub-issue' | RelationKind }
   | { kind: 'log-time' }
   | { kind: 'time-menu' | 'edit-time'; entry: TimeEntry }
@@ -121,6 +123,8 @@ function sheetTitle(sheet: TaskSheet | null, subject: string): string {
       return 'Attach'
     case 'pick-doc':
       return `Add a doc to ${subject}…`
+    case 'pick-drive':
+      return 'Link from Drive'
     case 'project':
       return 'Move to project'
     case 'repeat':
@@ -175,6 +179,23 @@ export default function TaskScreen() {
   const relations = useTaskRelations(id)
   const linkedDocs = useLinkedDocs(id)
   const docLinks = useDocLinkWrites(id)
+  const driveLinks = useTaskDriveLinks(id)
+  const driveLinkWrites = useDriveLinkWrites()
+  const [openingDrive, setOpeningDrive] = useState<string | null>(null)
+  const openDriveItem = async (node: DriveNode) => {
+    if (node.kind === 'folder') {
+      router.push(driveRoute(node) as never)
+      return
+    }
+    setOpeningDrive(node.id)
+    try {
+      await openFile(await downloadUrl(client, workspaceId, node.id), node.name)
+    } catch (error) {
+      Alert.alert('Couldn’t open the file', errorMessage(error))
+    } finally {
+      setOpeningDrive(null)
+    }
+  }
   const followers = useTaskFollowers(id)
   const setFollowing = useSetFollowing(id)
   const following = followers.data?.following ?? false
@@ -453,7 +474,7 @@ export default function TaskScreen() {
           refreshControl={
             <RefreshControl
               refreshing={task.isRefetching}
-              onRefresh={() => void Promise.all([task.refetch(), comments.refetch(), activity.refetch(), relations.refetch(), linkedDocs.refetch(), subIssues.refetch(), attachments.refetch(), time.refetch()])}
+              onRefresh={() => void Promise.all([task.refetch(), comments.refetch(), activity.refetch(), relations.refetch(), linkedDocs.refetch(), driveLinks.refetch(), subIssues.refetch(), attachments.refetch(), time.refetch()])}
               tintColor={colors.mutedForeground}
             />
           }
@@ -502,6 +523,7 @@ export default function TaskScreen() {
               <QuietAction icon="relation" label="Add relation" onPress={() => sheets.open({ kind: 'relation-menu' })} />
               {current.sub_issue_count === 0 && children.length === 0 && !composingSubIssue ? <QuietAction icon="subIssue" label="Add sub-issue" onPress={() => setComposingSubIssue(true)} /> : null}
               <QuietAction icon="docs" label="Add doc" onPress={() => sheets.open({ kind: 'pick-doc' })} />
+              <QuietAction icon="folder" label="Link from Drive" onPress={() => sheets.open({ kind: 'pick-drive' })} />
             </View>
             <GithubSourceIssue links={githubLinks.data} />
             <GithubPullRequests links={githubLinks.data ?? []} />
@@ -532,6 +554,13 @@ export default function TaskScreen() {
             docs={linkedDocs.data ?? []}
             removingId={docLinks.unlink.isPending ? docLinks.unlink.variables : undefined}
             onRemove={(pageId) => docLinks.unlink.mutate(pageId)}
+          />
+          <DriveLinksSection
+            items={driveLinks.data ?? []}
+            openingId={openingDrive}
+            removingId={driveLinkWrites.unlink.isPending ? driveLinkWrites.unlink.variables.nodeId : undefined}
+            onOpen={(node) => void openDriveItem(node)}
+            onRemove={(nodeId) => driveLinkWrites.unlink.mutate({ taskId: id, nodeId })}
           />
 
           <View className="border-t border-b border-border py-3.5 flex-row flex-wrap gap-x-3 gap-y-3.5">
@@ -886,6 +915,15 @@ export default function TaskScreen() {
         ) : null}
         {sheet?.kind === 'pick-task' ? (
           <TaskChoices key={sheet.purpose} excludeIds={pickExcluded(sheet.purpose)} excludeDuplicates={sheet.purpose === 'duplicate'} onSelect={(target) => choose(sheet.purpose, target)} />
+        ) : null}
+        {sheet?.kind === 'pick-drive' ? (
+          <DriveChoices
+            linkedIds={(driveLinks.data ?? []).map((item) => item.node_id)}
+            onSelect={(node) => {
+              sheets.close()
+              driveLinkWrites.link.mutate({ taskId: id, nodeId: node.id })
+            }}
+          />
         ) : null}
         {sheet?.kind === 'pick-doc' ? (
           <DocChoices

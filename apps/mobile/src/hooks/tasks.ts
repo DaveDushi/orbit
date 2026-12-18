@@ -19,6 +19,9 @@ import { errorMessage } from '../session-context'
 export const taskKeys = {
   relations: (workspaceId: string, taskId: string) => [...keys.task(workspaceId, taskId), 'relations'] as const,
   linkedDocs: (workspaceId: string, taskId: string) => [...keys.task(workspaceId, taskId), 'linked-docs'] as const,
+  driveLinks: (workspaceId: string, taskId: string) => [...keys.task(workspaceId, taskId), 'drive-links'] as const,
+  /** Under Drive's key, which the workspace events socket refreshes. */
+  driveLinkedTasks: (workspaceId: string, nodeId: string) => [...keys.drive(workspaceId), 'linked-tasks', nodeId] as const,
   /** Under the page's key, which the workspace events socket refreshes. */
   linkedTasks: (workspaceId: string, pageId: string) => [...keys.page(workspaceId, pageId), 'linked-tasks'] as const,
   followers: (workspaceId: string, taskId: string) => [...keys.task(workspaceId, taskId), 'followers'] as const,
@@ -208,6 +211,43 @@ export function useDocLinkWrites(taskId: string) {
     mutationFn: (pageId: string) => taskApi.unlinkDoc(client, workspaceId, taskId, pageId),
     onSuccess: (_result, pageId) => refresh(pageId),
     onError: (error) => Alert.alert('Couldn’t unlink the doc', errorMessage(error)),
+  })
+  return { link, unlink }
+}
+
+export function useTaskDriveLinks(taskId: string) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: taskKeys.driveLinks(workspaceId, taskId), queryFn: () => taskApi.driveLinks(client, workspaceId, taskId) })
+}
+
+export function useDriveLinkedTasks(nodeId: string) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({ queryKey: taskKeys.driveLinkedTasks(workspaceId, nodeId), queryFn: () => taskApi.driveLinkedTasks(client, workspaceId, nodeId), enabled: nodeId !== '' })
+}
+
+export interface DriveLink {
+  taskId: string
+  nodeId: string
+}
+
+/** Link and unlink a Drive item, from a task or from Drive; both refresh the task's items and activity and the item's tasks. */
+export function useDriveLinkWrites() {
+  const { client, workspaceId } = useOrbit()
+  const queryClient = useQueryClient()
+  const refresh = ({ taskId, nodeId }: DriveLink) => {
+    void queryClient.invalidateQueries({ queryKey: taskKeys.driveLinks(workspaceId, taskId) })
+    void queryClient.invalidateQueries({ queryKey: keys.taskActivity(workspaceId, taskId) })
+    void queryClient.invalidateQueries({ queryKey: taskKeys.driveLinkedTasks(workspaceId, nodeId) })
+  }
+  const link = useMutation({
+    mutationFn: ({ taskId, nodeId }: DriveLink) => taskApi.linkDriveItem(client, workspaceId, taskId, nodeId),
+    onSuccess: (_item, variables) => refresh(variables),
+    onError: (error) => Alert.alert('Couldn’t link the Drive item', errorMessage(error)),
+  })
+  const unlink = useMutation({
+    mutationFn: ({ taskId, nodeId }: DriveLink) => taskApi.unlinkDriveItem(client, workspaceId, taskId, nodeId),
+    onSuccess: (_result, variables) => refresh(variables),
+    onError: (error) => Alert.alert('Couldn’t unlink the Drive item', errorMessage(error)),
   })
   return { link, unlink }
 }

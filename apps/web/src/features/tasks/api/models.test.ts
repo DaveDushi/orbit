@@ -140,6 +140,15 @@ test('doc link events name the page only when the server sent its title', () => 
   expect(task.activity.map((item) => item.text)).toEqual(['linked doc Launch plan', 'linked a doc', 'unlinked doc Untitled', 'unlinked a doc'])
 })
 
+test('Drive link events name the item only when the server sent its name', () => {
+  const task = taskFromRecord(record, project, [], [], [
+    relationEvent('task.drive_linked', { node_id: 'node-1', kind: 'file', drive_name: 'Pricing.xlsx' }),
+    relationEvent('task.drive_linked', { node_id: 'node-2', kind: 'folder' }),
+    relationEvent('task.drive_unlinked', { node_id: 'node-3', kind: 'file' }),
+  ])
+  expect(task.activity.map((item) => item.text)).toEqual(['linked Pricing.xlsx', 'linked a Drive folder', 'unlinked a Drive file'])
+})
+
 test('activity names a loaded task by its number', () => {
   const task = taskFromRecord(record, project, [], [], [
     relationEvent('task.relation_added', { ...other, type: 'blocks', direction: 'incoming' }),
