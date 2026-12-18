@@ -76,7 +76,7 @@ export function MessageBody({ message }: { message: Message }) {
   if (notesId) {
     return (
       <div data-slot="message-body" className="min-w-0">
-        <HuddleNotesCard notesId={notesId} fallback={() => <div className="leading-[1.5] wrap-anywhere text-foreground/85">{renderMarkdownBlocks(message.body, message.id, people.tokens, { chat: true })}</div>} />
+        <HuddleNotesCard notesId={notesId} version={message.editedAt} fallback={() => <div className="leading-[1.5] wrap-anywhere text-foreground/85">{renderMarkdownBlocks(message.body, message.id, people.tokens, { chat: true })}</div>} />
       </div>
     )
   }

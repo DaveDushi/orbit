@@ -8,20 +8,23 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useHuddleNotesSettings, useSaveHuddleNotesSettings } from './api'
 
-/** Workspace settings → General: huddle notes on or off, and how many days they are kept (owners and admins). */
+/**
+ * Workspace settings → General: huddle notes on or off, their copy in Drive › Meetings, and how many days they are kept
+ * (owners and admins).
+ */
 export function HuddleNotesSettings({ workspaceId }: { workspaceId: string }) {
   const settings = useHuddleNotesSettings(workspaceId).data
   const save = useSaveHuddleNotesSettings(workspaceId)
   const [days, setDays] = useState<string | null>(null)
   if (!settings) return null
   const shownDays = days ?? (settings.retention_days ? String(settings.retention_days) : '')
-  const store = (enabled: boolean, retention: string) => {
+  const store = (enabled: boolean, retention: string, saveToDrive = settings.save_to_drive) => {
     const parsed = retention.trim() === '' ? null : Number.parseInt(retention, 10)
     if (parsed !== null && (!Number.isFinite(parsed) || parsed < 1 || parsed > 3650)) {
       toast.error('Keep notes for 1 to 3650 days, or leave the field empty to keep them.')
       return
     }
-    save.mutate({ enabled, retention_days: parsed }, { onSuccess: () => setDays(null), onError: (error) => toast.error(error instanceof ApiProblem ? error.detail : 'The setting could not be saved.') })
+    save.mutate({ enabled, retention_days: parsed, save_to_drive: saveToDrive }, { onSuccess: () => setDays(null), onError: (error) => toast.error(error instanceof ApiProblem ? error.detail : 'The setting could not be saved.') })
   }
   return (
     <SettingsCard
@@ -33,6 +36,11 @@ export function HuddleNotesSettings({ workspaceId }: { workspaceId: string }) {
         <label className="flex items-center gap-2 text-[0.8125rem]">
           <Switch checked={settings.enabled} disabled={!settings.can_edit || save.isPending} onCheckedChange={(checked) => store(checked, shownDays)} />
           Huddle notes
+        </label>
+        <label className="flex items-center gap-2 text-[0.8125rem]">
+          <Switch checked={settings.save_to_drive} disabled={!settings.can_edit || save.isPending} onCheckedChange={(checked) => store(settings.enabled, shownDays, checked)} />
+          Save notes to Drive
+          <InfoTip text="After a huddle, the notes and the transcript are saved as a Markdown file in Drive › Meetings › the channel or direct message. Only the people who can read that conversation see the file." />
         </label>
         <div className="flex flex-wrap items-center gap-2 text-[0.8125rem]">
           <label htmlFor="huddle-notes-days" className="flex items-center gap-1">

@@ -164,9 +164,10 @@ export async function sendHuddleNotesAudio(workspaceId: string, huddleId: string
 export const huddleNotesKey = (workspaceId: string, notesId: string) => ['huddle-notes', workspaceId, notesId] as const
 
 /** Huddle notes with their transcript; again every 10 s while the agent writes them. */
-export function useHuddleNotes(workspaceId: string, notesId: string | null) {
+/** Huddle notes; `version` (their message's `edited_at`) loads them again after the server changed the message. */
+export function useHuddleNotes(workspaceId: string, notesId: string | null, version?: number | null) {
   return useQuery({
-    queryKey: huddleNotesKey(workspaceId, notesId ?? ''),
+    queryKey: version ? [...huddleNotesKey(workspaceId, notesId ?? ''), version] : huddleNotesKey(workspaceId, notesId ?? ''),
     queryFn: async () => required((await getChatHuddleNotes({ client: apiClient, path: { workspace_id: workspaceId, notes_id: notesId! }, throwOnError: true })).data),
     enabled: notesId !== null,
     refetchInterval: (query) => (query.state.data?.status === 'writing' || query.state.data?.status === 'live' ? 10_000 : false),

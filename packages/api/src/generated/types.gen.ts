@@ -13199,9 +13199,26 @@ export type HuddleNotes = {
      */
     people: Array<string>;
     /**
+     * The notes' Markdown file in Drive › Meetings, when the reader sees it there.
+     */
+    drive_file: null | HuddleNotesDriveFile;
+    /**
      * The transcript in time order; not in a list.
      */
     segments?: Array<HuddleNotesSegment>;
+};
+
+/**
+ * Where huddle notes are saved in Drive.
+ */
+export type HuddleNotesDriveFile = {
+    node_id: string;
+    name: string;
+    folder_id: string | null;
+    /**
+     * The folder names from the top level down (Meetings, #sales).
+     */
+    path: Array<string>;
 };
 
 export type HuddleNotesList = {
@@ -13224,6 +13241,10 @@ export type HuddleNotesSettings = {
      */
     retention_days: number | null;
     /**
+     * Done notes are also saved to Drive › Meetings › <conversation>.
+     */
+    save_to_drive: boolean;
+    /**
      * This server has a speech model.
      */
     available: boolean;
@@ -13233,6 +13254,10 @@ export type HuddleNotesSettings = {
 export type HuddleNotesSettingsBody = {
     enabled: boolean;
     retention_days: number | null;
+    /**
+     * Absent: keep the current choice.
+     */
+    save_to_drive?: boolean;
 };
 
 export type ChatThreadMoveBody = {

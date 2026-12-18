@@ -142347,7 +142347,8 @@
           "message_id",
           "summary",
           "detail",
-          "people"
+          "people",
+          "drive_file"
         ],
         "properties": {
           "id": {
@@ -142418,12 +142419,54 @@
             },
             "description": "Who was in the huddle while it took notes."
           },
+          "drive_file": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HuddleNotesDriveFile"
+              }
+            ],
+            "description": "The notes' Markdown file in Drive › Meetings, when the reader sees it there."
+          },
           "segments": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HuddleNotesSegment"
             },
             "description": "The transcript in time order; not in a list."
+          }
+        }
+      },
+      "HuddleNotesDriveFile": {
+        "type": "object",
+        "description": "Where huddle notes are saved in Drive.",
+        "required": [
+          "node_id",
+          "name",
+          "folder_id",
+          "path"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "folder_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The folder names from the top level down (Meetings, #sales)."
           }
         }
       },
@@ -142477,6 +142520,7 @@
         "required": [
           "enabled",
           "retention_days",
+          "save_to_drive",
           "available",
           "can_edit"
         ],
@@ -142491,6 +142535,10 @@
             ],
             "format": "int64",
             "description": "Notes older than this many days are deleted; null keeps them."
+          },
+          "save_to_drive": {
+            "type": "boolean",
+            "description": "Done notes are also saved to Drive › Meetings › <conversation>."
           },
           "available": {
             "type": "boolean",
@@ -142519,6 +142567,10 @@
             "format": "int64",
             "minimum": 1,
             "maximum": 3650
+          },
+          "save_to_drive": {
+            "type": "boolean",
+            "description": "Absent: keep the current choice."
           }
         }
       },

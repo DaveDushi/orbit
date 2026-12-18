@@ -1,7 +1,7 @@
 // Package drive is Orbit Drive of the fork (apps/server/src/drive.rs, repositories/drive.rs): the folder tree of a
 // workspace's files (one drive per workspace, every member reads and writes). The one exception are the folders of
-// chat (Repository.ChatFolder): a node with a chat_conversation_id is seen only by the people who can read that
-// conversation. Only names, the tree and object keys are here; the bytes are in S3 and move between the browser
+// chat (Repository.ChatFolder, and the huddle notes' Repository.MeetingsFolder): a node with a chat_conversation_id
+// is seen only by the people who can read that conversation. Only names, the tree and object keys are here; the bytes are in S3 and move between the browser
 // and the bucket with presigned URLs. Every function checks the caller's membership in its own transaction.
 //
 // Only the top node of a trashed tree has trashed_at: its descendants are hidden with it and come back with it. A
@@ -35,6 +35,8 @@ const (
 	maxNameSuffix = 1_000
 	// UploadsFolder is the top-level folder of the chat folders.
 	UploadsFolder = "Uploads"
+	// MeetingsFolder is the top-level folder of the huddle notes' folders (one per conversation).
+	MeetingsFolder = "Meetings"
 	// MaxThumbBytes and MaxPosterBytes are the largest thumbnail and poster objects that are kept.
 	MaxThumbBytes  = 1024 * 1024
 	MaxPosterBytes = 4 * 1024 * 1024

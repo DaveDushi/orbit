@@ -23,6 +23,7 @@ import (
 
 	"github.com/coollabsio/orbit/server/internal/access"
 	"github.com/coollabsio/orbit/server/internal/chat"
+	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
@@ -79,7 +80,9 @@ type Notes struct {
 	AgentEnabled func() bool
 	// PublicOrigin is the web app's address, for the transcript link.
 	PublicOrigin string
-	slots        chan struct{}
+	// Drive keeps a copy of done notes in Drive › Meetings (notes_drive.go); nil: no copies.
+	Drive *drive.Service
+	slots chan struct{}
 }
 
 // SetNotes gives the store what huddle notes need. Without it notes cannot start.
@@ -93,6 +96,8 @@ type NotesSettings struct {
 	Enabled bool `json:"enabled"`
 	// RetentionDays: notes older than this are deleted; nil keeps them.
 	RetentionDays *int64 `json:"retention_days"`
+	// SaveToDrive: done notes are also saved to Drive › Meetings.
+	SaveToDrive bool `json:"save_to_drive"`
 	// Available: this server can take notes (a speech model is installed).
 	Available bool `json:"available"`
 	CanEdit   bool `json:"can_edit"`
@@ -124,13 +129,18 @@ func (s *Store) GetNotesSettings(ctx context.Context, workspaceID, actorID id.ID
 	if err != nil {
 		return nil, err
 	}
-	return &NotesSettings{Enabled: enabled, RetentionDays: retention, Available: s.notes != nil && s.notes.SpeechReady,
-		CanEdit: actor.Can(policy.ChatManage)}, nil
+	save, err := saveToDrive(ctx, s.db.Pool(), workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return &NotesSettings{Enabled: enabled, RetentionDays: retention, SaveToDrive: save,
+		Available: s.notes != nil && s.notes.SpeechReady, CanEdit: actor.Can(policy.ChatManage)}, nil
 }
 
-// SaveNotesSettings changes the workspace's choice: owners and admins (chat.manage).
+// SaveNotesSettings changes the workspace's choice: owners and admins (chat.manage). A nil saveDrive keeps the
+// current choice (a client from before the setting).
 func (s *Store) SaveNotesSettings(ctx context.Context, workspaceID, actorID id.ID, enabled bool, retention *int64,
-	requestID string) (*NotesSettings, error) {
+	saveDrive *bool, requestID string) (*NotesSettings, error) {
 	if retention != nil && (*retention < 1 || *retention > 3650) {
 		return nil, &InvalidError{"retention_days"}
 	}
@@ -150,14 +160,22 @@ func (s *Store) SaveNotesSettings(ctx context.Context, workspaceID, actorID id.I
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "INSERT INTO huddle_notes_settings (workspace_id, enabled, retention_days, updated_at) "+
-		"VALUES ($1, $2, $3, $4) ON CONFLICT (workspace_id) DO UPDATE SET enabled = excluded.enabled, "+
-		"retention_days = excluded.retention_days, updated_at = excluded.updated_at", workspaceID, flag(enabled),
-		retention, int64(now)); err != nil {
+	if saveDrive == nil {
+		current, err := saveToDrive(ctx, tx, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		saveDrive = &current
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO huddle_notes_settings (workspace_id, enabled, retention_days, "+
+		"save_to_drive, updated_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (workspace_id) DO UPDATE SET "+
+		"enabled = excluded.enabled, retention_days = excluded.retention_days, save_to_drive = excluded.save_to_drive, "+
+		"updated_at = excluded.updated_at", workspaceID, flag(enabled), retention, flag(*saveDrive),
+		int64(now)); err != nil {
 		return nil, err
 	}
 	if err := recordNotes(ctx, tx, workspaceID, &actorID, "huddle.notes_settings", workspaceID, requestID,
-		map[string]any{"enabled": enabled, "retention_days": retention}, now); err != nil {
+		map[string]any{"enabled": enabled, "retention_days": retention, "save_to_drive": *saveDrive}, now); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -531,12 +549,16 @@ type NotesView struct {
 	Summary        *string           `json:"summary"`
 	Detail         *string           `json:"detail"`
 	People         []id.ID           `json:"people"`
+	// DriveFile is the notes' file in Drive when the reader sees it there.
+	DriveFile *DriveFile `json:"drive_file"`
 	// Segments is the transcript in time order; absent in a list.
 	Segments []Segment `json:"segments,omitempty"`
+
+	driveNodeID *id.ID
 }
 
 const notesColumns = "n.id, n.conversation_id, n.huddle_id, n.started_by, n.started_at, n.ended_at, n.stopped_by, " +
-	"n.status, n.agent_user_id, n.message_id, n.summary, n.detail"
+	"n.status, n.agent_user_id, n.message_id, n.summary, n.detail, n.drive_node_id"
 
 func scanNotes(rows interface{ Scan(...any) error }) (NotesView, error) {
 	var (
@@ -546,7 +568,7 @@ func scanNotes(rows interface{ Scan(...any) error }) (NotesView, error) {
 		agentID, messageID *id.ID
 	)
 	err := rows.Scan(&v.ID, &v.ConversationID, &v.HuddleID, &v.StartedBy, &startedAt, &endedAt, &v.StoppedBy,
-		&v.Status, &agentID, &messageID, &v.Summary, &v.Detail)
+		&v.Status, &agentID, &messageID, &v.Summary, &v.Detail, &v.driveNodeID)
 	v.StartedAt = timestamp.Millis(startedAt)
 	if endedAt != nil {
 		at := timestamp.Millis(*endedAt)
@@ -596,6 +618,9 @@ func (s *Store) GetNotes(ctx context.Context, workspaceID, actorID, notesID id.I
 	}
 	if view.People, err = scanIDs(ctx, pool, "SELECT user_id FROM huddle_note_people WHERE notes_id = $1 ORDER BY user_id",
 		notesID); err != nil {
+		return nil, err
+	}
+	if view.DriveFile, err = s.driveFileOf(ctx, workspaceID, view.driveNodeID, &actorID, view.ConversationID); err != nil {
 		return nil, err
 	}
 	view.Segments, err = segmentsOf(ctx, pool, notesID)
@@ -682,6 +707,9 @@ func (s *Store) ListNotes(ctx context.Context, workspaceID, actorID id.ID, conve
 			if !containsID(people, view.ID) {
 				continue
 			}
+		}
+		if view.DriveFile, err = s.driveFileOf(ctx, workspaceID, view.driveNodeID, &actorID, view.ConversationID); err != nil {
+			return nil, err
 		}
 		list = append(list, view)
 	}

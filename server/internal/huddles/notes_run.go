@@ -28,17 +28,17 @@ type endedNotes struct {
 	startedAt                                 int64
 	endedAt                                   *int64
 	status                                    string
-	messageID, runMessageID                   *id.ID
+	messageID, runMessageID, driveNodeID      *id.ID
 	summary, detail                           *string
 }
 
 func loadEnded(ctx context.Context, q db.Querier, notesID id.ID) (*endedNotes, error) {
 	var n endedNotes
 	err := q.QueryRowContext(ctx, "SELECT id, workspace_id, conversation_id, huddle_id, started_by, stopped_by, "+
-		"agent_user_id, started_at, ended_at, status, message_id, run_message_id, summary, detail FROM huddle_notes "+
-		"WHERE id = $1", notesID).Scan(&n.id, &n.workspaceID, &n.conversationID, &n.huddleID, &n.startedBy,
-		&n.stoppedBy, &n.agentUserID, &n.startedAt, &n.endedAt, &n.status, &n.messageID, &n.runMessageID, &n.summary,
-		&n.detail)
+		"agent_user_id, started_at, ended_at, status, message_id, run_message_id, summary, detail, drive_node_id "+
+		"FROM huddle_notes WHERE id = $1", notesID).Scan(&n.id, &n.workspaceID, &n.conversationID, &n.huddleID,
+		&n.startedBy, &n.stoppedBy, &n.agentUserID, &n.startedAt, &n.endedAt, &n.status, &n.messageID, &n.runMessageID,
+		&n.summary, &n.detail, &n.driveNodeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -292,8 +292,8 @@ func fence(text string) string {
 		Replace(text)
 }
 
-// notesBody is the conversation's "Huddle notes" message for the notes' state.
-func (s *Store) notesBody(n *endedNotes, agentName string) string {
+// notesBody is the conversation's "Huddle notes" message for the notes' state; driveLine links their Drive folder.
+func (s *Store) notesBody(n *endedNotes, agentName, driveLine string) string {
 	link := s.notesLink(n.workspaceID, n.id)
 	title := "📝 **Huddle notes**"
 	switch n.status {
@@ -308,7 +308,10 @@ func (s *Store) notesBody(n *endedNotes, agentName string) string {
 		if n.summary != nil {
 			summary = strings.TrimSpace(*n.summary)
 		}
-		return fmt.Sprintf("%s · [Transcript](%s)\n\n%s", title, link, summary)
+		if driveLine != "" {
+			driveLine = " · " + driveLine
+		}
+		return fmt.Sprintf("%s · [Transcript](%s)%s\n\n%s", title, link, driveLine, summary)
 	case "empty":
 		return title + " · nothing was transcribed."
 	case "deleted":
@@ -344,7 +347,7 @@ func (s *Store) postNotesMessage(ctx context.Context, n *endedNotes) error {
 		return err
 	}
 	authors = append(authors, people...)
-	body := s.notesBody(n, s.agentName(ctx, n))
+	body := s.notesBody(n, s.agentName(ctx, n), s.driveLine(ctx, n))
 	for _, author := range authors {
 		messageID, err := s.chat.SendHuddleNotes(ctx, n.workspaceID, author, n.conversationID, "huddle-notes-"+n.id.String(), body)
 		if chat.IsUnavailable(err) {
@@ -372,7 +375,8 @@ func (s *Store) refreshMessage(ctx context.Context, notesID id.ID, notify bool) 
 	if err != nil || n == nil || n.messageID == nil || *n.messageID == n.id {
 		return err
 	}
-	return s.chat.EditHuddleNotes(ctx, n.workspaceID, *n.messageID, s.notesBody(n, s.agentName(ctx, n)), notify)
+	return s.chat.EditHuddleNotes(ctx, n.workspaceID, *n.messageID, s.notesBody(n, s.agentName(ctx, n),
+		s.driveLine(ctx, n)), notify)
 }
 
 // AgentAnswered takes the agent's answer of a notes run (its run message's edit with a push) as the notes.
@@ -390,6 +394,12 @@ func (s *Store) AgentAnswered(ctx context.Context, workspaceID, messageID id.ID,
 		}
 		_, err = s.db.Pool().ExecContext(ctx, "UPDATE huddle_notes SET status = 'done', summary = $1, detail = NULL, "+
 			"prompt = NULL, updated_at = $2 WHERE id = $3", summary, timestamp.Now().Int64(), notesID)
+	}
+	// The Drive copy first, so the one pushed message has its link; a failed copy is tried again by the sweeper.
+	if err == nil {
+		if driveErr := s.saveNotesToDrive(ctx, notesID, timestamp.Now()); driveErr != nil {
+			slog.Warn("huddle notes to Drive", "notes_id", notesID, "error", driveErr.Error())
+		}
 	}
 	if err == nil {
 		err = s.refreshMessage(ctx, notesID, true)
