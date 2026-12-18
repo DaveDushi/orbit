@@ -305,13 +305,14 @@ final class OrbitCallCenter: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     timers.removeValue(forKey: action.callUUID)?.invalidate()
     call.answered = true
     calls[action.callUUID] = call
-    // CallKit activates the session (didActivate); it must have the call's category first.
+    // CallKit activates the session (didActivate); it must have the call's category first. A huddle plays on the
+    // loudspeaker unless a device is connected (OrbitAudioRoute keeps that once WebRTC set the session again).
 #if compiler(>=6.2) // Xcode 26
     let bluetooth: AVAudioSession.CategoryOptions = .allowBluetoothHFP
 #else
     let bluetooth: AVAudioSession.CategoryOptions = .allowBluetooth
 #endif
-    try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [bluetooth])
+    try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [bluetooth, .defaultToSpeaker])
     send(call.event("answer"))
     action.fulfill()
   }

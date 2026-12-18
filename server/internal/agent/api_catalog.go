@@ -109,7 +109,7 @@ var deniedOperations = map[string]string{
 	"delete_github_connection": denyGitHubKey, "finish_github_connection": denyGitHubKey,
 	"record_visit":     denyVisits,
 	"join_chat_huddle": denyHuddle, "publish_chat_huddle_tracks": denyHuddle, "unpublish_chat_huddle_tracks": denyHuddle,
-	"subscribe_chat_huddle_tracks": denyHuddle, "renegotiate_chat_huddle": denyHuddle,
+	"subscribe_chat_huddle_tracks": denyHuddle, "renegotiate_chat_huddle": denyHuddle, "restart_chat_huddle": denyHuddle,
 	"unsubscribe_chat_huddle_tracks": denyHuddle, "set_chat_huddle_state": denyHuddle, "heartbeat_chat_huddle": denyHuddle,
 	"leave_chat_huddle": denyHuddle, "join_chat_huddle_by_id": denyHuddle, "invite_to_chat_huddle": denyHuddle,
 	"decline_chat_huddle": denyHuddle, "start_chat_huddle_notes": denyHuddle, "stop_chat_huddle_notes": denyHuddle,

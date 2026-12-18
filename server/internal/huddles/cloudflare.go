@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -249,6 +250,40 @@ func (c *Client) Renegotiate(ctx context.Context, app App, sessionID, answerSDP 
 	}{SessionDescription{Type: "answer", SDP: answerSDP}}
 	return c.call(ctx, app.Secret, http.MethodPut, sessionPath(app, sessionID, "/renegotiate"), body, nil)
 }
+
+// Restart gives the SFU the client's ICE-restart offer of its session (new network candidates after a network change)
+// and returns the SFU's answer. Cloudflare takes such an offer on tracks/new with autoDiscover and no tracks; the
+// renegotiate route takes answers only. An offer with media sections the session does not have would publish them
+// under random names: those are closed again and the offer is refused.
+func (c *Client) Restart(ctx context.Context, app App, sessionID, offer string) (string, error) {
+	body := struct {
+		SessionDescription SessionDescription `json:"sessionDescription"`
+		AutoDiscover       bool               `json:"autoDiscover"`
+	}{SessionDescription{Type: "offer", SDP: offer}, true}
+	var answer tracksAnswer
+	if err := c.call(ctx, app.Secret, http.MethodPost, sessionPath(app, sessionID, "/tracks/new"), body, &answer); err != nil {
+		return "", err
+	}
+	if len(answer.Tracks) > 0 {
+		mids := []string{}
+		for _, t := range answer.Tracks {
+			if t.Mid != "" {
+				mids = append(mids, t.Mid)
+			}
+		}
+		if err := c.Close(ctx, app, sessionID, mids); err != nil {
+			slog.Warn("closing the tracks of a restart offer", "error", err)
+		}
+		return "", errNewTracks
+	}
+	if answer.SessionDescription == nil || answer.SessionDescription.Type != "answer" {
+		return "", &APIError{Status: http.StatusOK, Detail: "no SDP answer for the restart offer"}
+	}
+	return answer.SessionDescription.SDP, nil
+}
+
+// errNewTracks: a restart offer that also adds media.
+var errNewTracks = &InvalidError{"offer"}
 
 // Close stops tracks of the session by their mids, without an SDP exchange (force). A track that is closed
 // already is not an error.

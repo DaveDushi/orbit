@@ -172,6 +172,7 @@ func (f *fakeCloudflare) serve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		SessionDescription *huddles.SessionDescription `json:"sessionDescription"`
 		Force              bool                        `json:"force"`
+		AutoDiscover       bool                        `json:"autoDiscover"`
 		Tracks             []struct {
 			Location  string `json:"location"`
 			Mid       string `json:"mid"`
@@ -194,6 +195,13 @@ func (f *fakeCloudflare) serve(w http.ResponseWriter, r *http.Request) {
 	case "POST tracks/new":
 		results := []any{}
 		pulled := false
+		// autoDiscover publishes each new media section of the offer under a random name (here: a video section).
+		if body.AutoDiscover && body.SessionDescription != nil && strings.Contains(body.SessionDescription.SDP, "m=video") {
+			f.next++
+			mid := fmt.Sprintf("d%d", f.next)
+			current.tracks[mid] = &fakeTrack{location: "local", name: fmt.Sprintf("random%d", f.next)}
+			results = append(results, map[string]any{"trackName": current.tracks[mid].name, "mid": mid})
+		}
 		for _, t := range body.Tracks {
 			if t.Location == "local" {
 				current.tracks[t.Mid] = &fakeTrack{location: "local", name: t.TrackName}
@@ -614,6 +622,19 @@ func TestAHuddleStartsRunsAndEndsWithItsLastParticipant(t *testing.T) {
 		}
 		second.mustPost(http.StatusNoContent, "renegotiate", map[string]any{"answer": "v=0 answer of the client"})
 
+		// The second member's network changes: an ICE restart of the same session, its tracks stay.
+		restarted := second.mustPost(http.StatusOK, "restart", map[string]any{"offer": "v=0 restart offer"})
+		if restarted["answer"] != "v=0 answer of the SFU" || w.fake.open(w.sessionOf(second.participant)) != 2 {
+			t.Fatalf("restart: %v, open tracks %d", restarted, w.fake.open(w.sessionOf(second.participant)))
+		}
+		// An offer that also adds media is refused, and what Cloudflare published from it is closed again.
+		if status, problem := second.post("restart", map[string]any{"offer": "v=0 restart offer\nm=video 9"}); status != http.StatusUnprocessableEntity {
+			t.Fatalf("restart with new media: %d %v", status, problem)
+		}
+		if w.fake.open(w.sessionOf(second.participant)) != 2 {
+			t.Fatalf("the media of a refused restart stayed open: %d", w.fake.open(w.sessionOf(second.participant)))
+		}
+
 		// Camera on, mute, camera off: the others see each change.
 		first.publish("video")
 		first.mustPost(http.StatusNoContent, "state", map[string]any{"muted": true})
@@ -781,6 +802,7 @@ func TestOnlyMembersJoinAndEveryIdIsTheCallersOwn(t *testing.T) {
 			"unpublish":   {"kinds": []string{"audio"}},
 			"subscribe":   {"tracks": []any{map[string]any{"participant_id": annaSeat.participant, "kind": "audio"}}},
 			"renegotiate": {"answer": "v=0"},
+			"restart":     {"offer": "v=0"},
 			"unsubscribe": {"mids": []string{"m-audio"}},
 			"state":       {"muted": true},
 			"heartbeat":   {},
@@ -833,6 +855,7 @@ func TestOnlyMembersJoinAndEveryIdIsTheCallersOwn(t *testing.T) {
 			"unpublish":   {"kinds": []string{"audio", "smell"}},
 			"subscribe":   {"tracks": []any{}},
 			"renegotiate": {"answer": strings.Repeat("a", 64*1024+1)},
+			"restart":     {"offer": ""},
 			"unsubscribe": {"mids": []string{""}},
 		} {
 			if status, problem := ownerSeat.post(operation, body); status != http.StatusUnprocessableEntity {

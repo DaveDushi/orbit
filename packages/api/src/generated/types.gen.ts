@@ -13020,6 +13020,24 @@ export type HuddleRenegotiateBody = {
     answer: string;
 };
 
+export type HuddleRestartBody = {
+    /**
+     * The caller's own participant of this huddle, from the join.
+     */
+    participant_id: string;
+    /**
+     * SDP offer made with iceRestart (at most 64 kB); it must not add media.
+     */
+    offer: string;
+};
+
+export type HuddleRestarted = {
+    /**
+     * The SFU's SDP answer.
+     */
+    answer: string;
+};
+
 export type HuddleUnsubscribeBody = {
     /**
      * The caller's own participant of this huddle, from the join.
@@ -61333,6 +61351,65 @@ export type RenegotiateChatHuddleResponses = {
 };
 
 export type RenegotiateChatHuddleResponse = RenegotiateChatHuddleResponses[keyof RenegotiateChatHuddleResponses];
+
+export type RestartChatHuddleData = {
+    body: HuddleRestartBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/restart';
+};
+
+export type RestartChatHuddleErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, huddles_off
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+    /**
+     * huddle_unavailable
+     */
+    502: TaskProblem;
+};
+
+export type RestartChatHuddleError = RestartChatHuddleErrors[keyof RestartChatHuddleErrors];
+
+export type RestartChatHuddleResponses = {
+    200: HuddleRestarted;
+};
+
+export type RestartChatHuddleResponse = RestartChatHuddleResponses[keyof RestartChatHuddleResponses];
 
 export type UnsubscribeChatHuddleTracksData = {
     body: HuddleUnsubscribeBody;

@@ -100,6 +100,7 @@ participant id is gone and stops); a person is in one huddle of a workspace at a
 | `POST /huddles/{huddle_id}/unpublish` | `{participant_id, kinds}`: closes the caller's tracks. |
 | `POST /huddles/{huddle_id}/subscribe` | `{participant_id, tracks: [{participant_id, kind}]}` → `{offer, tracks: [{participant_id, kind, mid}]}`: pulls tracks of other participants of the same huddle. |
 | `POST /huddles/{huddle_id}/renegotiate` | `{participant_id, answer}`: the answer to a subscribe offer. |
+| `POST /huddles/{huddle_id}/restart` | `{participant_id, offer}` → `{answer}`: an ICE restart of the caller's connection (5c). Cloudflare takes it on `tracks/new` with `autoDiscover` and no tracks; an offer that adds media is refused (422) and what it published is closed. |
 | `POST /huddles/{huddle_id}/unsubscribe` | `{participant_id, mids}`: closes pulled tracks. |
 | `POST /huddles/{huddle_id}/state` | `{participant_id, muted}`: what the others see. |
 | `POST /huddles/{huddle_id}/heartbeat` | `{participant_id}` every 15 s → `{huddle}`. Checks membership again; a removed member is taken out. |
@@ -133,13 +134,14 @@ Live events (topic `huddle`, to the readers of the conversation): `{type: "huddl
 - **Camera or screen off**: stop the track and `unpublish`; on again is a new publish.
 - **Speaking**: client-side only, from `getStats()` audio levels (remote `inbound-rtp`, own `media-source`), polled
   4 times a second with a hold time. No server traffic.
-- **Reconnect**: when the connection fails (or stays disconnected for 5 s) the client drops it and joins again: a new
-  session and participant id, publishes its tracks again and pulls again. Cloudflare's session reuse window is 30 s and
-  an ICE restart is not offered by the API; a new session is the documented recovery. At most 5 tries with backoff,
-  then the call ends with a message.
+- **Reconnect**: first an ICE restart of the same session (5c); when that does not bring the connection back in 20 s,
+  the client drops it and joins again: a new session and participant id, publishes its tracks again and pulls again.
+  At most 5 tries with backoff, then the call ends with a message. Every request of the connection gives up after
+  15 s (on a lost network a `fetch` hung for minutes and the call never came back).
 - **Devices**: `enumerateDevices`, `replaceTrack` for a new microphone or camera (no renegotiation), `setSinkId` for
   the speaker where the web view has it; a removed device falls back to the default one.
-- **Audio quality**: `echoCancellation`, `noiseSuppression`, `autoGainControl` on the microphone.
+- **Audio quality**: `echoCancellation`, `noiseSuppression`, `autoGainControl` on the microphone; Opus at most
+  32 kbit/s with in-band FEC and DTX, `priority`/`networkPriority` high (5c).
 - **Bandwidth**: camera 640×360 at 15 fps, `maxBitrate` 400 kbit/s; screen `maxBitrate` 3,000 kbit/s at the screen's own size and 15 fps, `contentHint: detail`,
   `degradationPreference: maintain-resolution` (frames drop, pixels do not) and VP9 before VP8 (Cloudflare's SFU
   forwards H.264, H.265, VP8, VP9 and AV1, see [limits](https://developers.cloudflare.com/realtime/sfu/platform/limits/);
@@ -148,6 +150,65 @@ Live events (topic `huddle`, to the readers of the conversation): `{type: "huddl
   main cause of "blurry" (measured 2026-12-16); video and
   screen are pulled only while the huddle view is expanded (the small bar pulls audio only). No simulcast in this
   version: with at most 15 people and small tiles one layer is enough, and it keeps the egress estimate simple.
+
+## 5c. Poor networks (2026-12-18)
+
+Feedback after the first real calls (iPhone build 31, web, desktop): "The call is laggy with poor service." Production
+showed no reconnects in that call (one join each, 347 s), so the media itself suffered on a weak link.
+
+What the engine does (`packages/api/src/huddle.ts`), shared by web, desktop and iPhone:
+
+| Measure | How |
+|---|---|
+| Audio first | The microphone's encoding: `maxBitrate` 32 kbit/s, `priority` and `networkPriority` `high` (the default is `low` for every sender, so audio now wins the bandwidth over cameras and screens). |
+| Opus FEC + DTX | `withOpusOptions` adds `useinbandfec=1;usedtx=1` to the Opus `fmtp` of **every** SFU description (answers and the SFU's subscribe offers): the sender follows the remote `fmtp`, and each subscribe offer described the microphone again without DTX. Cloudflare's SFU does not offer RED (audio redundancy) and does not pass a receiver's loss back to the sender, so FEC protects the sender's own upload; loss on a receiver's download is concealed by the receiver. |
+| Quality per link | Every 2 s from `getStats`: per participant, their audio as this person receives it (concealed share after FEC, playout delay, jitter) and the round trip; the person's own link is the worst of the upload (SFU's receiver reports) and the download. A MOS estimate (E-model, ITU-T G.107 simplified) gives good (≥ 4.0), fair, poor (< 3.6). State `quality`, shown as three bars (web: avatars when not good and every tile, numbers in the tooltip; iPhone: avatars, tap for the numbers). |
+| Video before audio | The own link poor for 2 windows, or received video losing ≥ 10 % or freezing ≥ 1 s: `weak`, and the others' cameras and screens are not pulled (`videoPaused`, "Your connection is weak. Video is paused to keep the audio clear."). Back after 3 good windows; the video after 30 s stable (twice as long after each new pause, at most 4 min), or at once when the person opens the large view again on a stable link. |
+| ICE restart | On `disconnected`/`failed`, or when a connection that sends audio receives nothing for 2 s (Cloudflare sends a publisher about 10 packets a second, so a quiet link is the person's own; the browser says `disconnected` only after about 5.5 s): `createOffer({iceRestart: true})` → `POST …/restart` → answer; again every 2 s, a full rejoin after 20 s (Cloudflare keeps a session 30 s without connectivity). A listener (no microphone) waits for the browser's `disconnected`. Cloudflare's own client (partytracks) makes a new session after 7 s instead. |
+| TURN | Production has a TURN key (Admin → Huddles): `turns:…:443` over TCP/TLS when UDP is blocked (`E2E_RELAY=1` in the e2e). |
+
+Measured with `scripts/huddles/network-e2e.ts` (Ben's browser in a network namespace; the build VM's kernel has no
+netem, so nftables drops/limits and `nfdelay`, an NFQUEUE program in /root/ops/huddles/quality, delays; a spoken WAV
+as both microphones), real Cloudflare app, before = production 75e24b7, after = this change:
+
+| Phase (Ben's link) | Before | After |
+|---|---|---|
+| Clean | MOS 4.4, audio 27.8 kbit/s | MOS 4.4, audio 23–24 kbit/s (DTX) |
+| 150 kbit/s, Ada's camera shown | Ben: 4.4 % audio lost, 3.8 % concealed, MOS 4.11, video 92 kbit/s | video paused + hint, 0 % lost, MOS 4.38 |
+| Wi-Fi → cellular (new address) | 13.2 s without audio, full rejoin | 2.1–3.1 s, same session |
+| 15 s outage | call lost (45 s+, then ended) | audio at 15.0–15.7 s, same session |
+| 4 s outage | 3.8–4.1 s | 3.8–4.1 s |
+| 8 % loss, 120 ± 40 ms | Ben's upload: 0.3 % concealed (FEC); his download: 7–8 % concealed | the same within the runs' spread (1.7–8 %): no RED at the SFU |
+
+Sources: [negotiation and reconnect](https://developers.cloudflare.com/realtime/sfu/concepts/negotiation/),
+[limits (30 s reuse window, codecs)](https://developers.cloudflare.com/realtime/sfu/platform/limits/),
+[TURN FAQ ("ICE restart support by clients is highly recommended")](https://developers.cloudflare.com/realtime/turn/faq/),
+[SFU API (`autoDiscover`, renegotiate takes answers)](https://developers.cloudflare.com/realtime/static/realtime-api-2024-05-21.yaml),
+[partytracks reconnect](https://github.com/cloudflare/partykit/blob/main/packages/partytracks/src/client/PartyTracks.ts),
+[WebRTC Priority Control API](https://www.w3.org/TR/webrtc-priority),
+[RFC 7587 (Opus `useinbandfec`, `usedtx`)](https://www.rfc-editor.org/rfc/rfc7587),
+[IANA audio/opus](https://www.iana.org/assignments/media-types/audio/opus).
+
+## 5d. Audio route on the iPhone (2026-12-18)
+
+Feedback: "On iPhone it comes in as a regular call (earpiece); I had to put it on speaker, but from within the app it
+was hard to." Causes: CallKit's answer set `playAndRecord` + `voiceChat` without "default to speaker", and WebRTC sets
+its own session configuration when its audio starts (no "default to speaker"), so the `expo-audio` mode that the app
+set once was lost; the app's button was a grey/black volume icon only.
+
+Now (`modules/orbit-call/ios/OrbitAudioRoute.swift`, build after 2026-12-18): a huddle starts on the loudspeaker
+unless headphones, Bluetooth, a car or USB audio are connected (as Slack and Teams). The choice is an output override
+that is set again after every category change (Apple: a category change clears it) and a route change; a new device
+takes the sound, a removed one gives it back to the loudspeaker. The system call screen's speaker button and the app's
+button change the same override, and each change comes back as an `onRoute` event, so both show the same. CallKit's
+answer adds `defaultToSpeaker`. The bar has a labelled button (Speaker / Phone / the device's name, e.g. "AirPods
+Pro") and the system route picker (`AVRoutePickerView`) beside it. Builds without it (`audioRoute` constant absent)
+keep the old once-only mode and show the button without the picker. Lock and unlock do not change the route.
+
+Sources: [overrideOutputAudioPort](https://developer.apple.com/documentation/avfaudio/avaudiosession/overrideoutputaudioport(_:)),
+[QA1754 (speaker override, category change)](https://developer.apple.com/library/archive/qa/qa1754/_index.html),
+[defaultToSpeaker](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions-swift.struct/defaulttospeaker),
+[CallKit speaker problem (forum)](https://developer.apple.com/forums/thread/800247).
 
 ## 6. Security
 
@@ -248,8 +309,7 @@ without media is collected after 30 s.
   first App Store build after 2026-12-16; older builds hide the button), audio only in this version: join, leave,
   mute, speaker or earpiece, who is in the huddle and who speaks. The `audio` background mode keeps a running huddle
   alive when the app is in the background; there the live socket is closed and the 15 s heartbeat brings the huddle's
-  state. The audio route is set with `expo-audio` after the call connects (speaker by default) and given back to the
-  voice notes when it ends. Not tested on a device before the first build: the audio route, the background and the
+  state. The audio route: 5d; it is given back to the voice notes when the call ends. Not tested on a device before the first build: the audio route, the background and the
   return to voice notes are the things to check (section 12).
 - **Push**: "X started a huddle in #channel" for every other member who did not mute the conversation (a DM as a
   direct message, a channel as a channel message, so each person's notification switches and "do not disturb"
@@ -259,7 +319,9 @@ without media is collected after 30 s.
 
 - Agents in a huddle (audio in and out): a participant whose session is made by the sidecar through Cloudflare's
   WebSocket adapter; `huddles.Store.Join` takes any user id, and the access rule is one function.
-- Simulcast and layer choice (`tracks/update`, `preferredRid`), an active-speaker video layout.
+- Simulcast and layer choice (`tracks/update`, `preferredRid`), an active-speaker video layout. (A weak link now pauses
+  the others' video instead, 5c.)
+- Audio RED: Cloudflare's SFU answers without `audio/red` (checked 2026-12-18).
 - A "huddle happened" message in the conversation, recordings, captions. (Transcripts and agent notes without a
   recording are built: `.ai/huddle-notes.md`.)
 - The real egress from Cloudflare's analytics API instead of the estimate.
@@ -384,9 +446,9 @@ Sources: [Responding to VoIP notifications from PushKit](https://developer.apple
 | Schema | `apps/server/migrations/20261216131110_huddles.sql` (+ `postgres/`), rollback `scripts/rollback/20261216131110_huddles.*.sql` |
 | Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddle.test.ts` |
 | Web, desktop | `apps/web/src/features/huddles/` (`api.ts`, `call.ts`, `events.ts`, `HuddleButton.tsx`, `HuddleDock.tsx`), `HuddleMini.tsx`, `miniView.ts`, `features/admin/pages/AdminHuddlesPage.tsx`; `apps/desktop` 0.1.25 (`microphone.rs`, `packaging/macos/Info.plist`), 0.1.28 (`mini.rs`) |
-| iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json`; CallKit: `modules/orbit-call/` (Swift), `src/callkit.ts`, `src/data/callkit.ts` |
+| iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json`; CallKit: `modules/orbit-call/` (Swift), `src/callkit.ts`, `src/data/callkit.ts`; audio route: `modules/orbit-call/ios/OrbitAudioRoute.swift` (5d) |
 | CallKit server | `push/fork_voip.go` (tokens, VoIP sender), `push/fork_huddle.go` (ring, end), `huddles/rings.go` (`RingStop`), migration `20261217145739_push_voip_devices` (rollback `scripts/rollback/20261217145739_*`) |
-| End-to-end | `scripts/huddles/e2e.ts`: two headless browsers with fake devices through the real Cloudflare app |
+| End-to-end | `scripts/huddles/e2e.ts`: two headless browsers with fake devices through the real Cloudflare app; `scripts/huddles/network-e2e.ts`: the same on a shaped network (5c, needs root; `E2E_SCRIPT` and `E2E_PORT` of `/root/ops/huddles/run-e2e.sh`) |
 
 ## 12. Phases
 

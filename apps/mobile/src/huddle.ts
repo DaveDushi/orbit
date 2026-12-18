@@ -11,6 +11,7 @@ import { createHuddleStore, type HuddleSnapshot, type HuddleStore } from '@orbit
 import { useSyncExternalStore } from 'react'
 import { NativeModules, Platform } from 'react-native'
 
+import { type AudioRoute, audioRoute } from '../modules/orbit-call'
 import { onAccountChange } from './data/account-reset'
 import { huddleApi } from './data/huddles'
 import type { OrbitClient } from './data/orbit'
@@ -37,30 +38,60 @@ function platform(): HuddlePlatform {
   }
 }
 
-/** The loudspeaker is the default, as in a group call; off is the earpiece. Headphones take the sound in both cases. */
-let speaker = true
-const speakerListeners = new Set<() => void>()
+/**
+ * Where the call's sound plays (`.ai/huddles.md`, "Audio route"): the loudspeaker by default, as in a group call,
+ * unless headphones, a Bluetooth device or a car are connected; the speaker button switches to the earpiece. Builds
+ * from 2026-12-18 keep it natively (`OrbitAudioRoute`: WebRTC and CallKit set the audio session again during a call,
+ * and the system call screen's speaker button changes it too); older builds only set the audio mode once.
+ */
+let route: AudioRoute = { speaker: true, output: 'speaker', name: '' }
+const routeListeners = new Set<() => void>()
 
-function route() {
-  // After WebRTC started its audio: the call plays on the chosen output and goes on in the background.
+function routed(next: AudioRoute) {
+  if (next.speaker === route.speaker && next.output === route.output && next.name === route.name) return
+  route = { speaker: next.speaker, output: next.output, name: next.name }
+  for (const listener of routeListeners) listener()
+}
+
+audioRoute?.addListener('onRoute', routed)
+
+/** The call's audio mode: it records and plays in the background, on the chosen output (older builds). */
+function audioMode() {
   return expoAudio
-    ?.setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true, shouldRouteThroughEarpiece: !speaker, shouldPlayInBackground: true, allowsBackgroundRecording: true, interruptionMode: 'doNotMix' })
+    ?.setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true, shouldRouteThroughEarpiece: !route.speaker, shouldPlayInBackground: true, allowsBackgroundRecording: true, interruptionMode: 'doNotMix' })
     .catch(() => {})
 }
 
-export function setSpeaker(on: boolean) {
-  speaker = on
-  for (const listener of speakerListeners) listener()
-  void route()
+/** The call connected (`running`) or ended. */
+async function callAudio(running: boolean) {
+  if (!running) {
+    await audioRoute?.setAudioRoute(false).catch(() => undefined)
+    await playbackMode()
+    return
+  }
+  if (!audioRoute) routed({ speaker: true, output: 'speaker', name: '' })
+  await audioMode()
+  const now = await audioRoute?.setAudioRoute(true).catch(() => null)
+  if (now) routed(now)
 }
 
-export function useSpeaker(): boolean {
+export function setSpeaker(on: boolean) {
+  if (!audioRoute) {
+    routed({ speaker: on, output: on ? 'speaker' : 'phone', name: '' })
+    void audioMode()
+    return
+  }
+  void audioRoute.setAudioRoute(true, on).then(routed, () => undefined)
+}
+
+/** The output of the call now, for the speaker button. */
+export function useAudioRoute(): AudioRoute {
   return useSyncExternalStore(
     (listener) => {
-      speakerListeners.add(listener)
-      return () => speakerListeners.delete(listener)
+      routeListeners.add(listener)
+      return () => routeListeners.delete(listener)
     },
-    () => speaker,
+    () => route,
   )
 }
 
@@ -76,11 +107,13 @@ export function huddles(of: OrbitClient): HuddleStore {
   client = of
   store = createHuddleStore({ platform: platform(), api: (workspaceId) => huddleApi(of, workspaceId) })
   store.subscribe(() => {
-    // The audio route follows the call: set when it connects, given back to the voice notes when it ends.
-    const now = store?.running()?.state.status === 'connected'
+    // The audio route follows the call: set when it connects, kept while it reconnects, given back to the voice notes
+    // when it ends.
+    const status = store?.running()?.state.status
+    const now = status === 'connected' || (connected && status === 'reconnecting')
     if (now !== connected) {
       connected = now
-      void (now ? route() : playbackMode())
+      void callAudio(now)
     }
     for (const listener of storeListeners) listener()
   })

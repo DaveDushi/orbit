@@ -31,6 +31,7 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	r.Handle("POST "+huddle+"/unpublish", h.unpublish)
 	r.Handle("POST "+huddle+"/subscribe", h.subscribe)
 	r.Handle("POST "+huddle+"/renegotiate", h.renegotiate)
+	r.Handle("POST "+huddle+"/restart", h.restart)
 	r.Handle("POST "+huddle+"/unsubscribe", h.unsubscribe)
 	r.Handle("POST "+huddle+"/state", h.setState)
 	r.Handle("POST "+huddle+"/heartbeat", h.heartbeat)
@@ -254,6 +255,22 @@ func (h *routes) renegotiate(c *httpx.Ctx) error {
 		return problem(c, err, false)
 	}
 	return c.NoContent()
+}
+
+func (h *routes) restart(c *httpx.Ctx) error {
+	var body struct {
+		ParticipantID string `json:"participant_id"`
+		Offer         string `json:"offer"`
+	}
+	k, err := h.enterHuddle(c, &body, &body.ParticipantID)
+	if err != nil {
+		return err
+	}
+	answer, err := h.store.Restart(c.Context(), k.workspaceID, k.actorID, k.huddleID, k.participantID, body.Offer)
+	if err != nil {
+		return problem(c, err, false)
+	}
+	return c.OK(map[string]string{"answer": answer})
 }
 
 func (h *routes) unsubscribe(c *httpx.Ctx) error {

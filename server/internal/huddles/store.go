@@ -1062,6 +1062,19 @@ func (s *Store) Renegotiate(ctx context.Context, workspaceID, actorID, huddleID,
 	return s.client.Renegotiate(ctx, settings.App, p.sessionID, answer)
 }
 
+// Restart gives the SFU the caller's ICE-restart offer (the client's network changed or was away) and returns the
+// SFU's answer: the session and its tracks stay.
+func (s *Store) Restart(ctx context.Context, workspaceID, actorID, huddleID, participantID id.ID, offer string) (string, error) {
+	if !validSDP(offer) {
+		return "", &InvalidError{"offer"}
+	}
+	p, settings, err := s.acting(ctx, workspaceID, actorID, huddleID, participantID)
+	if err != nil {
+		return "", err
+	}
+	return s.client.Restart(ctx, settings.App, p.sessionID, offer)
+}
+
 // Unsubscribe closes tracks that the caller pulled, by their mids in the caller's connection. The caller's own
 // published tracks are closed with Unpublish only.
 func (s *Store) Unsubscribe(ctx context.Context, workspaceID, actorID, huddleID, participantID id.ID, mids []string) error {
