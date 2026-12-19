@@ -11,7 +11,7 @@ import { markdownToText } from '../../data/markdown'
 import { sheetAction } from '../../data/sheet-action'
 import { markTaskIds } from '../../data/task-links'
 import type { MessageRecord } from '../../data/orbit'
-import { confirmAction, showError, useChatWrite, useIsBlocked, useIsChatAdmin, useSetBlocked } from '../../hooks/chat'
+import { confirmAction, showError, useChatWrite, useCustomEmoji, useIsBlocked, useIsChatAdmin, useSetBlocked } from '../../hooks/chat'
 
 import { messageLink, taskTitleFromMessage } from '../../data/forward'
 import { useIsGuest, useOrbit } from '../../orbit-context'
@@ -93,6 +93,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
   }
   const [picking, setPicking] = useState<MessageRecord | null>(null)
   const [afterSheet] = useState(sheetAction)
+  const customEmoji = useCustomEmoji()
   const [forwarding, setForwarding] = useState<MessageRecord | null>(null)
   const [newTask, setNewTask] = useState<NewTaskDefaults | null>(null)
   const [reporting, setReporting] = useState<MessageRecord | null>(null)
@@ -176,7 +177,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
   const items: SheetItem[] = selected
     ? messageActions(selected, user.id, moderator, { inThread, canWrite: composer !== null, channelCreator: channelCreator(selected), canCreateTask: !guest, authorBlocked: isBlocked(selected.author_id), canMove: threadMove.canMove(selected) }).map((action) => ({ key: action, ...ACTION_LOOK[action], onPress: () => runAction(action, selected) }))
     : []
-  const quick = quickReactions(loaded, user.id, 5)
+  const quick = quickReactions(loaded, user.id, customEmoji, 5)
 
   const sheet = (
     <>
