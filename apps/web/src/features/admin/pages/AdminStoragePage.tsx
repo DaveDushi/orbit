@@ -152,7 +152,7 @@ function UsageCard({ storage }: { storage: StorageView }) {
         </SettingsRow>
         <SettingsRow className="flex-nowrap">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[0.8125rem]">
-            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">Automatic backups <InfoTip text="Orbit keeps the newest backup of each of the last 7 days and 4 weeks." /></span>
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">Automatic backups <InfoTip text="After each new backup, Orbit keeps all backups of the last 24 hours (up to 24), the newest backup of each of the last 7 days and the newest of each of the last 4 weeks." /></span>
           </div>
           <Select
             items={SCHEDULE_OPTIONS}

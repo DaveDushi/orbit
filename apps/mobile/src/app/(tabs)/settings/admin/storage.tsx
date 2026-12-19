@@ -158,7 +158,7 @@ function UsageCard({ storage }: { storage: StorageView }) {
         <Toggle label="Backups in S3" value={storage.backups_in_s3} disabled={(!ready && !storage.backups_in_s3) || save.isPending} onChange={(backups_in_s3) => change({ backups_in_s3 })} />
       </SettingsRow>
       <View className="gap-2 border-t border-border px-4 py-3">
-        <OptionText title="Automatic backups" help="Orbit keeps the newest backup of each of the last 7 days and 4 weeks." />
+        <OptionText title="Automatic backups" help="After each new backup, Orbit keeps all backups of the last 24 hours (up to 24), the newest backup of each of the last 7 days and the newest of each of the last 4 weeks." />
         <Segmented label="Automatic backups" value={storage.backup_schedule} options={BACKUP_SCHEDULE_OPTIONS} onChange={(backup_schedule) => (save.isPending ? undefined : change({ backup_schedule }))} />
       </View>
       {ready ? (
