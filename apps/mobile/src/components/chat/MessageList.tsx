@@ -8,6 +8,7 @@ import { authorName, decodeMentions, hasReaction, isImage, type MessageAction, m
 import * as chat from '../../data/chat-api'
 import { dayLabel } from '../../data/format'
 import { markdownToText } from '../../data/markdown'
+import { sheetAction } from '../../data/sheet-action'
 import { markTaskIds } from '../../data/task-links'
 import type { MessageRecord } from '../../data/orbit'
 import { confirmAction, showError, useChatWrite, useIsBlocked, useIsChatAdmin, useSetBlocked } from '../../hooks/chat'
@@ -91,6 +92,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
     return conversation !== undefined && conversation.kind !== 'dm' && conversation.created_by === user.id
   }
   const [picking, setPicking] = useState<MessageRecord | null>(null)
+  const [afterSheet] = useState(sheetAction)
   const [forwarding, setForwarding] = useState<MessageRecord | null>(null)
   const [newTask, setNewTask] = useState<NewTaskDefaults | null>(null)
   const [reporting, setReporting] = useState<MessageRecord | null>(null)
@@ -182,6 +184,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
         visible={selected !== null}
         items={items}
         onClose={() => setSelected(null)}
+        onClosed={afterSheet.closed}
         header={
           selected && !selected.deleted && selected.kind === 'message' ? (
             <QuickReactions
@@ -191,7 +194,10 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
                 setSelected(null)
               }}
               onMore={() => {
-                setPicking(selected)
+                // the picker is a Modal too: iOS does not present it while this sheet is still closing, and its
+                // invisible Modal then blocked every touch
+                const message = selected
+                afterSheet.hold(() => setPicking(message))
                 setSelected(null)
               }}
             />
