@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Platform, Pressable, ScrollView, View } from 'react-native'
 import { Modal } from '../../ui/Modal'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { sheetAction } from '../../data/sheet-action'
 import { useTheme } from '../../theme'
 import { Button, Icon, type IconName, Input, KeyboardView, Text } from '../../ui'
 import { useNestedModal } from '../../ui/NestedModal'
@@ -17,11 +18,20 @@ export interface SheetAction {
   onPress: () => void
 }
 
-/** The web's dropdown menus at phone size: a bottom sheet of rows. A row closes the sheet, then runs its action. */
+/**
+ * The web's dropdown menus at phone size: a bottom sheet of rows. A row closes the sheet, then runs its action once the
+ * sheet has gone: on iOS a sheet, picker or share sheet opened while it closes stays hidden or is dismissed with it.
+ */
 export function ActionSheet({ visible, title, actions, onClose }: { visible: boolean; title?: string; actions: readonly SheetAction[]; onClose: () => void }) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
-  const onDismiss = useNestedModal(visible)
+  const nestedDismissed = useNestedModal(visible)
+  const [after] = useState(sheetAction)
+  // only iOS calls onDismiss; elsewhere the Modal is gone once it hides
+  const onDismiss = () => {
+    nestedDismissed()
+    after.closed()
+  }
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss} statusBarTranslucent>
       <Pressable accessibilityLabel="Close" onPress={onClose} className="flex-1 bg-black/50" />
@@ -39,8 +49,9 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
             accessibilityState={{ disabled: action.disabled }}
             disabled={action.disabled}
             onPress={() => {
+              after.hold(action.onPress)
               onClose()
-              action.onPress()
+              if (Platform.OS !== 'ios') after.closed()
             }}
             className={`min-h-11 flex-row items-center gap-2.5 mx-1.5 px-2 rounded-md active:bg-muted ${action.disabled ? 'opacity-50' : 'opacity-100'}`}
           >

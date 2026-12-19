@@ -23,12 +23,31 @@ export interface SheetItem {
  * block above the rows (the quick reactions). A row closes the sheet, then runs once it has gone (a picker opened
  * while it closes is dismissed with it on iOS).
  */
-export function ActionSheet({ visible, title, header, items, onClose }: { visible: boolean; title?: string; header?: ReactNode; items: readonly SheetItem[]; onClose: () => void }) {
+export function ActionSheet({
+  visible,
+  title,
+  header,
+  items,
+  onClose,
+  onClosed,
+}: {
+  visible: boolean
+  title?: string
+  header?: ReactNode
+  items: readonly SheetItem[]
+  onClose: () => void
+  /** The sheet has gone: for an action of the `header` (see `data/sheet-action.ts`). */
+  onClosed?: () => void
+}) {
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   const [action] = useState(sheetAction)
+  const closed = () => {
+    action.closed()
+    onClosed?.()
+  }
   return (
-    <BottomSheet visible={visible} onClose={onClose} onClosed={action.closed} className="bg-popover rounded-t-[12px] border-t border-border p-2" style={{ paddingBottom: Math.max(8, insets.bottom) }}>
+    <BottomSheet visible={visible} onClose={onClose} onClosed={closed} className="bg-popover rounded-t-[12px] border-t border-border p-2" style={{ paddingBottom: Math.max(8, insets.bottom) }}>
       {title ? (
         <Text numberOfLines={1} className="font-noto-semibold text-[13px] px-3 pt-1 pb-2 text-muted-foreground">
           {title}
