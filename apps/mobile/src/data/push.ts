@@ -5,9 +5,7 @@
 import { getPushBadge, registerPushDevice, unregisterPushDeviceByBody } from '@orbit/api/generated/sdk.gen'
 
 import type { OrbitClient } from './orbit'
-import { parsePullParam } from '@orbit/api/github'
-import { mailRoute } from './mail'
-import { pullRoute } from './pull-route'
+import { appRoute } from './app-links'
 
 /** Registers this phone's APNs token for the signed-in session; signing out (or the session ending) stops it. */
 export async function registerDevice(client: OrbitClient, token: string, label: string): Promise<void> {
@@ -26,33 +24,10 @@ export async function appBadge(client: OrbitClient): Promise<number> {
 
 /**
  * The app screen for a notification's `url` (a path of the web app): a conversation, a thread reply in it, a mail
- * thread, or the Activity list; anything else opens Home.
+ * thread, a task, a doc, Activity…; anything else opens Home.
  */
 export function appPathOf(url: unknown): string {
-  if (typeof url !== 'string' || !url.startsWith('/')) return '/'
-  const [path = '', query = ''] = url.split('?')
-  const chat = /^\/chat\/([\w-]+)$/.exec(path)
-  if (chat) {
-    const params = new URLSearchParams(query)
-    const thread = params.get('thread')
-    if (thread && /^[\w-]+$/.test(thread)) return `/chat/thread/${thread}`
-    // a new huddle: the conversation opens with its Join card
-    return params.get('huddle') === 'join' ? `/chat/${chat[1]}?huddle=join` : `/chat/${chat[1]}`
-  }
-  if (path === '/activity') {
-    // a pull request notice (`?pr=owner/repo/n`) opens the pull request over the current tab
-    const pull = parsePullParam(new URLSearchParams(query).get('pr'))
-    return pull ? pullRoute(pull) : '/activity'
-  }
-  // a mail push (`/mail/t/<thread>`) opens the thread; another mail path its folder
-  if (path === '/mail' || path.startsWith('/mail/')) return mailRoute(path.split('/').slice(2).filter(Boolean).map(decodeURIComponent))
-  if (path === '/profile/notifications') return '/settings/notifications'
-  if (path === '/profile/github') return '/settings/github-account'
-  // a status change of the user's own suggestion
-  if (path === '/profile/suggestions') return '/settings/suggestions'
-  // a member's suggestion that waits for an installation admin's approval
-  if (path === '/admin/feedback') return '/settings/admin/feedback'
-  return '/'
+  return (typeof url === 'string' && appRoute(url)) || '/'
 }
 
 /** The workspace a notification's `url` names (`?workspace=`): a tap switches to it first. */

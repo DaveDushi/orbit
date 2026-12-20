@@ -72,7 +72,7 @@ function tableCells(line: string): string[] | null {
   return line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'))
 }
 
-/** A run of inline text with its styles. `href` is an http(s) address, or the `mailto:` link of a bare `email`. */
+/** A run of inline text with its styles. `href` is an http(s) address, a root path (`/mail/t/<id>`), or the `mailto:` link of a bare `email`. */
 export interface Span {
   text: string
   bold?: boolean
@@ -103,9 +103,12 @@ export type MarkdownBlock =
   | { kind: 'gap' }
   | MarkdownTable
 
-/** The web's chat tokens (`renderMarkdownText`), less spoilers, emoji and images, and with bare http(s) links. */
+/**
+ * The web's chat tokens (`renderMarkdownText`), less spoilers, emoji and images, and with bare http(s) links. A labeled
+ * link goes to http(s) or to a root path of this server (`[View email](/mail/t/<id>)`, as agents write it).
+ */
 const INLINE =
-  /(\\[!-/:-@[-`{-~]|<https?:\/\/[^\s<>]+>|!\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|`[^`]+`|\*\*\*[^*]+?\*\*\*|\*\*(?!\*)(?:[^*]|\*(?!\*))+?\*\*|__(?!_)(?:[^_]|_(?!_))+?__|~~[^~]+?~~|\*[^*\s](?:[^*]|\*\*[^*]+?\*\*)*?\*(?!\*)|\*[^*\s][^*]*?\*|(?<!\w)_[^_\s][^_]*?_(?!\w)|https?:\/\/[^\s<>]+)/g
+  /(\\[!-/:-@[-`{-~]|<https?:\/\/[^\s<>]+>|!\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|\[[^\]\n]+\]\((?:https?:\/\/|\/(?![/\\]))[^\s)]*\)|`[^`]+`|\*\*\*[^*]+?\*\*\*|\*\*(?!\*)(?:[^*]|\*(?!\*))+?\*\*|__(?!_)(?:[^_]|_(?!_))+?__|~~[^~]+?~~|\*[^*\s](?:[^*]|\*\*[^*]+?\*\*)*?\*(?!\*)|\*[^*\s][^*]*?\*|(?<!\w)_[^_\s][^_]*?_(?!\w)|https?:\/\/[^\s<>]+)/g
 
 type Style = Omit<Span, 'text'>
 

@@ -25,8 +25,12 @@ export function composeEmail(to: string): boolean {
   return true
 }
 
-/** The in-app path of a link to this app (same origin), or null for any other link. */
+/**
+ * The in-app path of a link to this app: a root-relative path (`/mail/t/<id>`, as agents write) or a same-origin URL.
+ * Null for any other link (`//host` is another server).
+ */
 export function internalPath(url: string): string | null {
+  if (/^\/(?![/\\])/.test(url)) return url
   const origin = window.location.origin
   return url.startsWith(`${origin}/`) ? url.slice(origin.length) : null
 }

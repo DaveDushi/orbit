@@ -145,6 +145,19 @@ test('a labeled markdown link to this app navigates in the app, other labeled li
   expect(navigate.mock.calls).toEqual([['/tasks/ENG-1']])
 })
 
+test('a root-relative link (an agent’s mail link) navigates in the app; other schemes and //host stay text', () => {
+  const navigate = mock((_to: string) => {})
+  setAppNavigate(navigate)
+  const view = preview('[View email](/mail/t/01a2-b) [x](javascript:alert(1)) [y](//evil.com/a) [z](data:text/html,a)')
+  const [mail, ...rest] = view.getAllByRole('link')
+
+  expect([mail.textContent, mail.getAttribute('href'), mail.getAttribute('target')]).toEqual(['View email', '/mail/t/01a2-b', null])
+  expect(rest).toHaveLength(0)
+  expect(view.container.textContent).toBe('View email [x](javascript:alert(1)) [y](//evil.com/a) [z](data:text/html,a)')
+  fireEvent.click(mail)
+  expect(navigate.mock.calls).toEqual([['/mail/t/01a2-b']])
+})
+
 test('in chat ||text|| is a spoiler with inline markdown inside; escaped or in code it stays text', () => {
   const view = chatPreview('a ||hidden **bold**|| b \\|\\|shown\\|\\| `||code||`')
   const spoilers = view.container.querySelectorAll('[data-slot="spoiler"]')

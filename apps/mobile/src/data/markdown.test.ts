@@ -89,6 +89,11 @@ test('inline Markdown becomes styled runs; unclosed markup and snake_case stay t
   expect(inlineSpans('\\*not italic\\*')).toEqual([{ text: '*not italic*' }])
   // Only http(s) links; an image shows its description.
   expect(inlineSpans('[x](javascript:alert(1)) ![chart](https://x.test/c.png)')).toEqual([{ text: '[x](javascript:alert(1)) chart' }])
+  // An agent's in-app link is a root path; `//host` and other schemes stay text.
+  expect(inlineSpans('[View email](/mail/t/01a2-b) [y](//evil.test/a) [z](data:text/html,a)')).toEqual([
+    { text: 'View email', href: '/mail/t/01a2-b' },
+    { text: ' [y](//evil.test/a) [z](data:text/html,a)' },
+  ])
 })
 
 test('headings, quotes, code, rules and nested lists as blocks', () => {
