@@ -94,7 +94,7 @@ func (a *Authorized) UpdateDatabaseTemplate(ctx context.Context, databaseID, tem
 }
 
 func (a *Authorized) DeleteDatabaseTemplate(ctx context.Context, databaseID, templateID id.ID) error {
-	store, err := a.databaseStore(apitokens.DocsWrite)
+	store, err := a.databaseStore(apitokens.DocsManage) // Fork: docs:manage.
 	if err != nil {
 		return err
 	}

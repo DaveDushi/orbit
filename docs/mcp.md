@@ -144,8 +144,8 @@ and a call without it fails with a message that says so. With one workspace the 
 is not needed. API tokens belong to one workspace.
 
 Every grant has the base scope `tasks:read`. The optional scopes are `tasks:write`,
-`tasks:manage`, `docs:read`, `docs:write`, `docs:manage`, `chat:read`, `drive:read` and
-`drive:write`. You choose them on the consent page. See
+`tasks:manage`, `docs:read`, `docs:write`, `docs:manage`, `chat:read`, `mail:read`, `mail:write`,
+`drive:read` and `drive:write`. You choose them on the consent page. See
 [Permissions and tools](#permissions-and-tools). Project selection is stored in the grant, not in
 client-supplied tool arguments. Access tokens last 15 minutes. Refresh tokens
 last 30 days and rotate on every successful refresh. Reuse of a consumed refresh
@@ -397,30 +397,45 @@ go test ./server/internal/mcp/... ./server/internal/oauth/... ./server/internal/
 ## Permissions and tools
 
 Existing connections keep read-only task access. Reconnect to approve additional permissions.
-OAuth consent offers optional task writes, docs reads, docs writes, chat reads, and Drive reads
+OAuth consent offers optional task writes, docs reads, docs writes, chat reads, mail reads and writes, and Drive reads
 and writes, and a Manage level for tasks and docs. API tokens use the same scopes: `tasks:read`, `tasks:write` (task
-create, update and trash; includes `tasks:read`), `tasks:manage` (other deletes, deleting a task forever, the project trash and project setup;
+create, update and trash; includes `tasks:read`), `tasks:manage` (other deletes, deleting a task or project forever, the trash, project members and project setup;
 only together with `tasks:write`), `docs:read`, `docs:write` (doc create and update; includes `docs:read`),
-`docs:manage` (moving, trashing and locking docs, deleting doc comments; only together with `docs:write`),
-`chat:read`, `drive:read`, and `drive:write` (does not include `drive:read`).
+`docs:manage` (moving, trashing, locking and deleting docs forever, teamspaces, deleting doc comments; only together
+with `docs:write`), `chat:read`, `mail:read`, `mail:write` (drafts, sending, labels and settings; includes
+`mail:read`), `drive:read`, and `drive:write` (does not include `drive:read`).
 Connections and tokens from before the Manage level do not have it: make a new token or reconnect.
 Docs and chat permissions default to off. They apply to content visible to the connected
 person in the selected workspace, including their private docs, private channels and DMs.
-Service-account tokens support task reads and writes only, without Manage; docs, chat and Drive require a personal identity.
+Service-account tokens support task reads and writes only, without Manage; docs, chat, mail and Drive require a personal identity.
 
 | Permission | Tools |
 | --- | --- |
-| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment`, `read_task_attachment`, `list_task_fields`, `get_task_field_values` |
+| Task read | `list_projects`, `list_tasks`, `get_task`, `list_task_statuses`, `list_labels`, `list_milestones`, `list_cycles`, `list_members`, `list_comments`, `list_task_relations`, `list_time_entries`, `list_task_activity`, `list_task_github_links`, `list_task_trash`, `get_trashed_task`, `list_project_trash`, `get_trashed_project`, `list_notifications`, `list_views`, `get_view`, `list_task_attachments`, `download_task_attachment`, `read_task_attachment`, `list_task_fields`, `get_task_field_values`, `list_project_members` |
 | Task write | `create_task`, `update_task`, `bulk_update_tasks`, `reorder_tasks`, `delete_task`, `restore_task`, `create_comment`, `update_comment`, `create_project`, `create_label`, `update_label`, `create_task_relation`, `delete_task_relation`, `log_time`, `create_milestone`, `update_milestone`, `reorder_milestones`, `create_cycle`, `update_cycle`, `move_unfinished_cycle_tasks`, `mark_notification_read`, `mark_all_notifications_read`, `create_view`, `update_view`, `set_view_favorite`, `reorder_view_favorites`, `upload_task_attachment`, `create_task_field`, `set_project_task_fields`, `set_task_field_value`, `update_time_entry`, `update_task_field` |
-| Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view`, `delete_time_entry`, `delete_task_field` |
+| Task manage (`tasks:manage`) | `delete_task` with `permanent: true`, `update_project`, `create_task_status`, `update_task_status`, `reorder_task_statuses`, `delete_task_status`, `delete_label`, `delete_milestone`, `delete_cycle`, `delete_comment`, `delete_task_attachment`, `delete_project`, `restore_project`, `delete_view`, `delete_time_entry`, `delete_task_field`, `purge_project`, `empty_task_trash`, `add_project_member`, `remove_project_member` |
 | None | `get_me` |
-| Any of task, docs or chat read (not external agents) | `search` |
-| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `get_database_view`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file`, `read_doc_file` |
-| Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file` |
-| Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread` |
+| Any of task, docs, chat or mail read (not external agents) | `search` |
+| Docs read | `list_docs`, `get_doc`, `get_database`, `query_database`, `list_database_views`, `get_database_view`, `search_docs`, `list_recent_docs`, `list_favorite_docs`, `list_doc_versions`, `get_doc_version`, `list_doc_comments`, `list_doc_trash`, `list_teamspaces`, `download_doc_file`, `read_doc_file`, `list_doc_descendants`, `preview_database_formula` |
+| Docs write | `create_doc`, `update_doc`, `create_database_row`, `update_database_row`, `create_database_property`, `update_database_property`, `create_database`, `create_database_view`, `update_database_view`, `create_database_link`, `duplicate_doc`, `restore_doc`, `restore_doc_version`, `create_doc_comment`, `update_doc_comment`, `resolve_doc_thread`, `reopen_doc_thread`, `add_favorite_doc`, `remove_favorite_doc`, `move_favorite_doc`, `upload_doc_file`, `move_database_row`, `create_database_template`, `update_database_template` |
+| Docs manage (`docs:manage`) | `move_doc`, `delete_doc`, `trash_database_rows`, `delete_database_property`, `delete_database_view`, `delete_database_link`, `set_doc_lock`, `delete_doc_comment`, `delete_doc_thread`, `purge_doc`, `empty_doc_trash`, `create_teamspace`, `update_teamspace`, `move_teamspace`, `delete_teamspace`, `delete_database_template` |
 | Chat read | `list_conversations`, `list_messages`, `get_thread`, `search_messages` |
+| Mail read (`mail:read`) | `list_mailboxes`, `list_mail_threads`, `get_mail_thread`, `search_mail`, `get_mail_counts`, `get_mail_attachment`, `list_mail_drafts`, `get_mail_draft`, `check_mail_draft`, `list_mail_outbound`, `list_mail_labels`, `list_mail_contacts`, `list_mail_from_addresses`, `get_mail_signature`, `list_mail_snippets`, `get_mail_settings`, `get_mail_vacation` |
+| Mail write (`mail:write`) | `update_mail_thread`, `update_mail_threads`, `create_mail_draft`, `update_mail_draft`, `delete_mail_draft`, `delete_mail_draft_file`, `upload_draft_attachment`, `update_draft_attachment`, `send_mail_draft`, `cancel_mail_outbound`, `create_mail_label`, `update_mail_label`, `delete_mail_label`, `set_mail_signature`, `delete_mail_signature`, `create_mail_snippet`, `update_mail_snippet`, `delete_mail_snippet`, `update_mail_settings`, `set_mail_vacation` |
 | Drive read (`drive:read`) | `drive_list`, `drive_search`, `drive_info`, `drive_read` (files up to 16 MiB: text in parts; images as images, SVG as source text), `drive_download` (a whole file of any size and type) |
 | Drive write (`drive:write`) | `drive_create_folder`, `drive_upload_text` (up to 48 KiB), `drive_upload_start`, `drive_upload_parts`, `drive_upload_complete` (a file of any size and type), `drive_move`, `drive_rename`, `drive_trash` |
+
+Mail tools act as the connected person, as the web app's mail does: only the mailboxes they read (their own and the
+shared mailboxes they are a member of), their drafts, signatures, snippets and settings. Labels need a person who
+manages mail. `send_mail_draft` sends outside Orbit under the workspace's send policy and limits, and holds the
+message for the person's undo-send time; `cancel_mail_outbound` undoes it before it goes. Upload limit: 1 MiB per
+file over MCP. The public REST API has no mail endpoints. External agents get no mail tools.
+
+The admin tools keep the app's role checks on top of the Manage level: `purge_project` and `empty_task_trash` need a
+connection for all projects of an owner or admin (or a custom role that allows it); `purge_doc` and
+`empty_doc_trash` delete teamspace docs only for owners and admins (members delete their own private docs);
+`delete_teamspace` needs the role that may delete teamspaces; `add_project_member` and `remove_project_member` need a
+person who may manage the project.
 
 Drive tools act as the connected member in the token's workspace (one drive per workspace). Agents never delete
 forever, restore, make public links or import: there are no such tools, and `drive_trash` keeps items restorable

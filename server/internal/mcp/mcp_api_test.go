@@ -340,7 +340,7 @@ func TestSearchIsListedForAReadScopeAndFindsOnlyApprovedProjects(t *testing.T) {
 			t.Errorf("a 201-character query: %v", bad.result)
 		}
 
-		// Fork: no token holds a mail scope (apitokens.AllScopes), so a Drive-only token has no search
+		// Fork: a Drive-only token has no search
 		driveOnly := f.mustToken(apitokens.Projects{All: true}, apitokens.DriveRead).Token
 		if slices.Contains(f.toolNames(driveOnly), "search") {
 			t.Fatal("search is listed for a drive:read token")

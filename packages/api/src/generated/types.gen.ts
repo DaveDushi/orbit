@@ -192,7 +192,7 @@ export type ApiTokenRecord = {
  * includes `tasks:read`, and `docs:write` includes `docs:read`. `webhooks:manage` is for
  * personal tokens only.
  */
-export type ApiTokenScope = 'tasks:read' | 'tasks:write' | 'tasks:manage' | 'docs:read' | 'docs:write' | 'docs:manage' | 'chat:read' | 'drive:read' | 'drive:write' | 'webhooks:manage';
+export type ApiTokenScope = 'tasks:read' | 'tasks:write' | 'tasks:manage' | 'docs:read' | 'docs:write' | 'docs:manage' | 'chat:read' | 'mail:read' | 'mail:write' | 'drive:read' | 'drive:write' | 'webhooks:manage';
 
 export type AttachChatDriveFile = {
     /**

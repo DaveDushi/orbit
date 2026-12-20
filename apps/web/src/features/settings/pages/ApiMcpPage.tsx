@@ -35,9 +35,10 @@ type ExpirationValue = typeof EXPIRATION_OPTIONS[number]['value']
 
 function tokenResources(serviceAccount: boolean, projects: ReactNode): ScopeResource<ApiTokenScope>[] {
   return [
-    { name: 'Tasks', hint: 'In the selected projects. Write can trash tasks; Manage adds other deletes and project setup.', read: 'tasks:read', write: 'tasks:write', manage: serviceAccount ? undefined : 'tasks:manage', details: projects },
-    { name: 'Docs', hint: 'Including your private docs. Manage adds doc locks and deletes of comments and, over MCP, moving and trashing docs.', read: 'docs:read', write: 'docs:write', manage: 'docs:manage', disabled: serviceAccount },
+    { name: 'Tasks', hint: 'In the selected projects. Write can trash tasks; Manage adds other deletes, the trash, project members and project setup.', read: 'tasks:read', write: 'tasks:write', manage: serviceAccount ? undefined : 'tasks:manage', details: projects },
+    { name: 'Docs', hint: 'Including your private docs. Manage adds doc locks and deletes of comments and, over MCP, moving, trashing and deleting docs forever, and teamspaces.', read: 'docs:read', write: 'docs:write', manage: 'docs:manage', disabled: serviceAccount },
     { name: 'Chat', hint: 'Including your private channels and DMs.', read: 'chat:read', disabled: serviceAccount },
+    { name: 'Mail', hint: 'MCP only. Your mailboxes and drafts. Write includes sending mail.', read: 'mail:read', write: 'mail:write', disabled: serviceAccount },
     { name: 'Drive', hint: 'MCP only. Write can move, rename and trash files, never delete forever.', read: 'drive:read', write: 'drive:write', disabled: serviceAccount },
   ]
 }

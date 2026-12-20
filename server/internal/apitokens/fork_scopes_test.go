@@ -5,11 +5,12 @@ import "testing"
 func TestForkScopesParseInTheirOrder(t *testing.T) {
 	got := FormatScopeList(ParseScopeList("webhooks:manage drive:write mail:read tasks:import docs:manage tasks:read " +
 		"workspace:export"))
-	if got != "tasks:read docs:manage drive:write webhooks:manage" {
+	if got != "tasks:read docs:manage mail:read drive:write webhooks:manage" {
 		t.Fatalf("%q: upstream-only scopes are dropped, ours keep the fork's order", got)
 	}
 	var scope Scope
-	if scope.UnmarshalText([]byte("mail:read")) == nil || scope.UnmarshalText([]byte("tasks:manage")) != nil {
+	if scope.UnmarshalText([]byte("tasks:import")) == nil || scope.UnmarshalText([]byte("tasks:manage")) != nil ||
+		scope.UnmarshalText([]byte("mail:write")) != nil {
 		t.Fatal("a request may name our scopes only")
 	}
 }
@@ -30,6 +31,8 @@ func TestManageScopesNeedTheirWriteScope(t *testing.T) {
 		{[]Scope{TasksWrite, TasksManage}, true, false, false},
 		{[]Scope{TasksRead, DriveRead}, true, false, false},
 		{[]Scope{TasksRead, ChatRead}, true, false, false},
+		{[]Scope{MailRead, MailWrite}, false, true, true},
+		{[]Scope{TasksRead, MailRead}, true, false, false},
 		// The route lets webhooks:manage through for a service account; the repository refuses it (404).
 		{[]Scope{TasksRead, WebhooksManage}, true, true, false},
 	}

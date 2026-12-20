@@ -33,13 +33,13 @@ func (s Scope) Writes() bool {
 	return false
 }
 
-// serviceAccountRefused: a service account acts as the workspace owner, so it gets no docs, chat or Drive access
-// and no deletes or project setup. withWebhooks: the repository also refuses webhooks:manage (create), the
+// serviceAccountRefused: a service account acts as the workspace owner, so it gets no docs, chat, mail or Drive
+// access and no deletes or project setup. withWebhooks: the repository also refuses webhooks:manage (create), the
 // route does not list it (create_api_token).
 func serviceAccountRefused(scopes []Scope, withWebhooks bool) bool {
 	for _, scope := range scopes {
 		switch scope {
-		case TasksManage, DocsRead, DocsWrite, DocsManage, ChatRead, DriveRead, DriveWrite:
+		case TasksManage, DocsRead, DocsWrite, DocsManage, ChatRead, MailRead, MailWrite, DriveRead, DriveWrite:
 			return true
 		case WebhooksManage:
 			if withWebhooks {
