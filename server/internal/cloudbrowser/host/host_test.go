@@ -412,13 +412,19 @@ func TestBrowserLifecycle(t *testing.T) {
 	b.limits.IdleMinutes = 1
 	b.mu.Unlock()
 	idle, stopIdle := context.WithCancel(ctx)
-	go manager.RunIdle(idle)
+	idleDone := make(chan struct{})
+	go func() {
+		manager.RunIdle(idle)
+		close(idleDone)
+	}()
 	select {
 	case <-b.Ended():
 	case <-time.After(20 * time.Second):
 		t.Fatal("the idle browser did not stop")
 	}
 	stopIdle()
+	<-idleDone
+	idleUnit, idleTick = time.Minute, 15*time.Second
 	if _, err := os.Stat(filepath.Join(state, "run", user)); !os.IsNotExist(err) {
 		t.Fatalf("the plain profile stayed: %v", err)
 	}

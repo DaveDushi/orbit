@@ -249,6 +249,8 @@ func (m *Manager) launch(ctx context.Context, user string, key [32]byte, limits 
 		return fail(err)
 	}
 	b.restoreSession(ready)
+	// the idle time counts from when the browser is ready
+	b.touch()
 	go func() {
 		<-proc.done
 		b.shutdown("ended", true)
