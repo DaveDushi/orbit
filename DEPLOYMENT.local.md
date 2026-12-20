@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 20, 2026 fast deploy: a0d1c79, Merge branch 'upstream-tab-notice-push': tab notices go to the other browsers when the user left (upstream 74234e04 + 0031c142) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261220T080100Z-53409`, log `/root/ops/deploy/runs/20261220T080100Z-a0d1c79/deploy.log`. `main` db3c74e → a0d1c79 (19 files; areas: docs server web).
+Checks: go build; go vet + go test (SQLite) on 4 changed + 19 direct dependents; web tsc 1, mobile tsc 0, agent tests 0. Image `orbit:a0d1c79` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 50 ms (expected 0), schema now 20261218140057|204
+Switch: snapshot `01a2927c-1974-7191-b16a-c2f8737e8b8c` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-a0d1c79.sqlite`; schema 20261218140057|204 → 20261218140057|204; sidecar code unchanged; down **16s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261218140057|204, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 148s; 3 image+smoke+sidecar dir 271s; 2+3 wall time (parallel) 271s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 19s; 7 smoke 6s; total 300s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback db3c74e
+# = stop orbit-agent orbit; install the db3c74e binary and its proxy copy; start; vm-health.conf.before-a0d1c79 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-db3c74e /usr/local/bin/orbit
+# Only for a data problem (work after 08:05 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-a0d1c79.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 20, 2026 fast deploy: db3c74e, docs: record iPhone build 32 (TestFlight, server unchanged) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261220T070502Z-37086`, log `/root/ops/deploy/runs/20261220T070503Z-db3c74e/deploy.log`. `main` ea2fa47 → db3c74e (9 files; areas: agent docs mobile server).
