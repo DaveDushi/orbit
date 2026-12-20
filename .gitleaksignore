@@ -7,3 +7,5 @@ e219aa5c576214f12fe99f34320ca90ce1a58c5b:apps/web/src/shortcuts/commands.ts:gene
 ac7c4c88660a7121d40d3be3b04ef0d08e4134e2:server/internal/scheduled/triggers_test.go:generic-api-key:70
 ac7c4c88660a7121d40d3be3b04ef0d08e4134e2:server/internal/scheduled/triggers_test.go:generic-api-key:224
 ac7c4c88660a7121d40d3be3b04ef0d08e4134e2:server/internal/scheduled/triggers_test.go:generic-api-key:315
+# Test fixture, not a secret: the fake sidecar secret (0123456789abcdef…-test) of the cloud browser's route tests.
+73c14c40211b67dd26195501a3632d7d4a41fe4d:server/internal/cloudbrowser/cloudbrowser_test.go:generic-api-key:32
