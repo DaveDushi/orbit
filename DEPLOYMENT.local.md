@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 20, 2026 fast deploy: db3c74e, docs: record iPhone build 32 (TestFlight, server unchanged) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261220T070502Z-37086`, log `/root/ops/deploy/runs/20261220T070503Z-db3c74e/deploy.log`. `main` ea2fa47 → db3c74e (9 files; areas: agent docs mobile server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 1, agent tests 1. Image `orbit:db3c74e` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 49 ms (expected 0), schema now 20261218140057|204
+Switch: snapshot `01a29248-4bdc-7647-aa5c-1d27e7e0980b` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-db3c74e.sqlite`; schema 20261218140057|204 → 20261218140057|204; sidecar code swapped (old: `/opt/orbit-agent.before-db3c74e`); down **26s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261218140057|204, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 128s; 3 image+smoke+sidecar dir 234s; 2+3 wall time (parallel) 234s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 29s; 7 smoke 6s; total 272s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback ea2fa47
+# = stop orbit-agent orbit; install the ea2fa47 binary and its proxy copy; /opt/orbit-agent.before-db3c74e back; start; vm-health.conf.before-db3c74e back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-ea2fa47 /usr/local/bin/orbit
+# Only for a data problem (work after 07:09 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-db3c74e.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 19, 2026 iPhone build 32: iPhone speaker route + Speaker button, call quality on weak networks, notes in Drive › Meetings, Drive links on tasks, menu fix (TestFlight internal; server unchanged)
 
 Built from `main` at `c8b8a108` (= production `ea2fa47` + its record; coordinator Jean a249c63d; schedule: day 19 →
