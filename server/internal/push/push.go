@@ -18,6 +18,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -723,7 +724,8 @@ func (s *Service) notify(ctx context.Context, userID id.ID, kind Kind, notice No
 		return err
 	}
 	notice = notice.clamped()
-	atTab := s.hub.SignalUser(userID, true, "notify", notice)
+	// The tabs hold it: when the user leaves the tab before they see it, the other browsers get it then (Held).
+	atTab := s.hub.SignalActiveAndHold(userID, "notify", notice)
 	if !atTab {
 		// Nobody is at an open tab. The open tabs still show it and play the sound.
 		s.hub.SignalUser(userID, false, "notify", notice)
@@ -742,6 +744,37 @@ func (s *Service) notify(ctx context.Context, userID id.ID, kind Kind, notice No
 	default:
 		slog.Info("push skipped", "user_id", userID.String(), "kind", string(kind), "tag", notice.Tag,
 			"reason", "no browser or iPhone took it (none with a live session, or all failed)")
+	}
+	return nil
+}
+
+// Held pushes the notices a tab of the session showed after the user left it (each the event of a "notify"
+// signal), unless the user is suspended or set "do not disturb" meanwhile. The browsers of that session do not get
+// them: the tab showed them there.
+//
+// Fork: only the browsers get them. The iPhones got each notice already when it came (notify), and a ring is not
+// pushed late: it is over or still rings on the phone.
+func (s *Service) Held(ctx context.Context, userID, sessionID id.ID, events []json.RawMessage) error {
+	var presence string
+	err := s.database.Pool().QueryRowContext(ctx, "SELECT COALESCE(status.presence, 'online') FROM users "+
+		"LEFT JOIN user_status AS status ON status.user_id = users.id "+
+		"WHERE users.id = $1 AND users.suspended_at IS NULL", userID).Scan(&presence)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && presence == "dnd" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, event := range events {
+		var notice Notice
+		if err := json.Unmarshal(event, &notice); err != nil || notice.Ring {
+			continue
+		}
+		browsers, err := s.deliverWeb(ctx, userID, notice.clamped(), &sessionID)
+		if err != nil {
+			return err
+		}
+		slog.Info("held push sent", "user_id", userID.String(), "tag", notice.Tag, "browsers", browsers)
 	}
 	return nil
 }
@@ -768,7 +801,7 @@ func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, 
 	var errs [2]error
 	var wg sync.WaitGroup
 	if browsers {
-		wg.Go(func() { counts[0], errs[0] = s.deliverWeb(ctx, userID, notice) })
+		wg.Go(func() { counts[0], errs[0] = s.deliverWeb(ctx, userID, notice, nil) })
 	}
 	wg.Go(func() { counts[1], errs[1] = s.deliverDevices(ctx, userID, &notice, called) })
 	wg.Wait()
@@ -781,9 +814,10 @@ func (s *Service) deliverEach(ctx context.Context, userID id.ID, notice Notice, 
 }
 
 // liveDevices is the id and the columns of each row of table of the user whose session is still good.
-func (s *Service) liveDevices(ctx context.Context, query string, userID id.ID, scan func(*sql.Rows) error) error {
+// More arguments follow as $4 and on.
+func (s *Service) liveDevices(ctx context.Context, query string, userID id.ID, scan func(*sql.Rows) error, more ...any) error {
 	now := timestamp.Now()
-	rows, err := s.database.Pool().QueryContext(ctx, query, userID, now, now)
+	rows, err := s.database.Pool().QueryContext(ctx, query, append([]any{userID, now, now}, more...)...)
 	if err != nil {
 		return err
 	}
@@ -926,13 +960,19 @@ func (s *Service) deliverFcm(ctx context.Context, userID id.ID, notice Notice) (
 	return sent, nil
 }
 
-func (s *Service) deliverWeb(ctx context.Context, userID id.ID, notice Notice) (int, error) {
+// deliverWeb pushes to the user's browsers; the browsers of exceptSession, if set, do not get it.
+func (s *Service) deliverWeb(ctx context.Context, userID id.ID, notice Notice, exceptSession *id.ID) (int, error) {
 	var subscriptions []Subscription
 	var rowIDs []string
+	var except any
+	if exceptSession != nil {
+		except = exceptSession.String()
+	}
 	err := s.liveDevices(ctx, "SELECT push.id, push.endpoint, push.p256dh, push.auth FROM push_subscriptions AS push "+
 		"JOIN sessions ON sessions.id = push.session_id "+
 		"WHERE push.user_id = $1 AND sessions.revoked_at IS NULL "+
-		"AND sessions.idle_expires_at > $2 AND sessions.absolute_expires_at > $3", userID,
+		"AND sessions.idle_expires_at > $2 AND sessions.absolute_expires_at > $3 "+
+		"AND push.session_id IS DISTINCT FROM $4", userID,
 		func(rows *sql.Rows) error {
 			var rowID string
 			var subscription Subscription
@@ -945,7 +985,7 @@ func (s *Service) deliverWeb(ctx context.Context, userID id.ID, notice Notice) (
 				rowIDs = append(rowIDs, rowID)
 			}
 			return nil
-		})
+		}, except)
 	if err != nil || len(subscriptions) == 0 {
 		return 0, err
 	}

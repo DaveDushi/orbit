@@ -49,6 +49,7 @@ var settable = map[string]func() any{
 	"hooks.WriteAccess":                func() any { return hooks.WriteAccess },
 	"hooks.ImportRunEnded":             func() any { return hooks.ImportRunEnded },
 	"chat.PushChatMessage":             func() any { return chat.PushChatMessage },
+	"chat.PushHeld":                    func() any { return chat.PushHeld },
 	"chat.OnAgentAnswer":               func() any { return chat.OnAgentAnswer },
 	"chat.SuggestThreadMessages":       func() any { return chat.SuggestThreadMessages },
 	"collab.ProjectPage":               func() any { return collab.ProjectPage },
