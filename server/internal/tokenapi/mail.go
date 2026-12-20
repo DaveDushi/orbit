@@ -417,7 +417,13 @@ func (a *Authorized) UpdateMailThread(ctx context.Context, threadID id.ID, chang
 		return mailstore.MailThreadSummary{}, err
 	}
 	thread, err := store.UpdateThread(ctx, a.principal.WorkspaceID, a.principal.ActorID, threadID, change)
-	return thread, mailErr(err)
+	if err != nil {
+		return thread, mailErr(err)
+	}
+	if change != nil && change.Read != nil && *change.Read { // Fork: the thread's inbox items are read too.
+		store.ReadMailItems(ctx, a.principal.WorkspaceID, a.principal.ActorID, []id.ID{threadID})
+	}
+	return thread, nil
 }
 
 // UpdateMailThreads makes the same change for up to 100 threads; threads the creator does not read are left alone.
@@ -428,7 +434,13 @@ func (a *Authorized) UpdateMailThreads(ctx context.Context, threadIDs []id.ID, c
 		return nil, err
 	}
 	threads, err := store.UpdateThreads(ctx, a.principal.WorkspaceID, a.principal.ActorID, threadIDs, change)
-	return threads, mailErr(err)
+	if err != nil {
+		return threads, mailErr(err)
+	}
+	if change != nil && change.Read != nil && *change.Read { // Fork: the threads' inbox items are read too.
+		store.ReadMailItems(ctx, a.principal.WorkspaceID, a.principal.ActorID, threadIDs)
+	}
+	return threads, nil
 }
 
 func (a *Authorized) MailAttachment(ctx context.Context, attachmentID id.ID) (*MailAttachment, error) {

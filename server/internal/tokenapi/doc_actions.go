@@ -185,7 +185,7 @@ func (a *Authorized) RestoreDocVersion(ctx context.Context, pageID, versionID id
 // PurgeDoc deletes a trashed doc forever. A doc that is not in the trash reaches the store with version 0, which
 // answers that it is not trashed (or not found).
 func (a *Authorized) PurgeDoc(ctx context.Context, pageID id.ID, expectedVersion uint64) error {
-	if err := a.content(apitokens.DocsWrite); err != nil {
+	if err := a.content(apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return err
 	}
 	p := a.principal
@@ -209,7 +209,7 @@ func (a *Authorized) PurgeDoc(ctx context.Context, pageID id.ID, expectedVersion
 }
 
 func (a *Authorized) EmptyDocTrash(ctx context.Context) (pages.TrashEmptied, error) {
-	if err := a.content(apitokens.DocsWrite); err != nil {
+	if err := a.content(apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return pages.TrashEmptied{}, err
 	}
 	p := a.principal
@@ -218,7 +218,7 @@ func (a *Authorized) EmptyDocTrash(ctx context.Context) (pages.TrashEmptied, err
 }
 
 func (a *Authorized) CreateTeamspace(ctx context.Context, name string, icon *string) (TeamspaceView, error) {
-	if err := a.content(apitokens.DocsWrite); err != nil {
+	if err := a.content(apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return TeamspaceView{}, err
 	}
 	name, err := teamspaceName(name)
@@ -241,7 +241,7 @@ func (a *Authorized) CreateTeamspace(ctx context.Context, name string, icon *str
 
 func (a *Authorized) UpdateTeamspace(ctx context.Context, teamspaceID id.ID, expectedVersion uint64,
 	patch TeamspacePatch) (TeamspaceView, error) {
-	if err := a.content(apitokens.DocsWrite); err != nil {
+	if err := a.content(apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return TeamspaceView{}, err
 	}
 	if patch.ProjectID.Set && patch.ProjectID.Value != nil && !a.approved(*patch.ProjectID.Value) {
@@ -271,7 +271,7 @@ func (a *Authorized) UpdateTeamspace(ctx context.Context, teamspaceID id.ID, exp
 
 func (a *Authorized) MoveTeamspace(ctx context.Context, teamspaceID id.ID, expectedVersion uint64,
 	position int64) ([]TeamspaceView, error) {
-	if err := a.content(apitokens.DocsWrite); err != nil {
+	if err := a.content(apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return nil, err
 	}
 	if position < 0 {
@@ -291,7 +291,7 @@ func (a *Authorized) MoveTeamspace(ctx context.Context, teamspaceID id.ID, expec
 }
 
 func (a *Authorized) DeleteTeamspace(ctx context.Context, teamspaceID id.ID, expectedVersion uint64) error {
-	if err := a.content(apitokens.DocsWrite); err != nil {
+	if err := a.content(apitokens.DocsManage); err != nil { // Fork: docs:manage.
 		return err
 	}
 	p := a.principal

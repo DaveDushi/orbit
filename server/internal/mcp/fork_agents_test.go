@@ -38,13 +38,24 @@ func TestToolsFollowTheScopeMatrix(t *testing.T) {
 	}{
 		{[]apitokens.Scope{apitokens.TasksRead}, []string{"get_me", "list_tasks", "get_task"},
 			[]string{"create_task", "delete_task", "list_docs", "drive_list"}},
-		{[]apitokens.Scope{apitokens.TasksWrite}, []string{"list_tasks", "create_task", "delete_task"},
-			[]string{"delete_project", "delete_comment", "list_docs"}},
-		{[]apitokens.Scope{apitokens.TasksManage}, []string{"get_me", "delete_project", "delete_comment"},
-			[]string{"list_tasks", "create_task"}},
-		{[]apitokens.Scope{apitokens.DocsWrite}, []string{"list_docs", "create_doc", "update_doc"},
-			[]string{"delete_doc", "move_doc", "list_tasks"}},
-		{[]apitokens.Scope{apitokens.DocsManage}, []string{"delete_doc", "move_doc", "set_doc_lock"}, []string{"list_docs"}},
+		{[]apitokens.Scope{apitokens.TasksWrite}, []string{"list_tasks", "create_task", "delete_task",
+			"list_project_members"}, []string{"delete_project", "delete_comment", "list_docs", "purge_project",
+			"empty_task_trash", "add_project_member", "remove_project_member"}},
+		{[]apitokens.Scope{apitokens.TasksManage}, []string{"get_me", "delete_project", "delete_comment", "purge_project",
+			"empty_task_trash", "add_project_member", "remove_project_member"}, []string{"list_tasks", "create_task"}},
+		{[]apitokens.Scope{apitokens.DocsRead}, []string{"list_doc_descendants", "preview_database_formula"},
+			[]string{"move_database_row", "create_database_template"}},
+		{[]apitokens.Scope{apitokens.DocsWrite}, []string{"list_docs", "create_doc", "update_doc", "move_database_row",
+			"create_database_template", "update_database_template"}, []string{"delete_doc", "move_doc", "list_tasks",
+			"purge_doc", "empty_doc_trash", "create_teamspace", "update_teamspace", "move_teamspace", "delete_teamspace",
+			"delete_database_template"}},
+		{[]apitokens.Scope{apitokens.DocsManage}, []string{"delete_doc", "move_doc", "set_doc_lock", "purge_doc",
+			"empty_doc_trash", "create_teamspace", "update_teamspace", "move_teamspace", "delete_teamspace",
+			"delete_database_template"}, []string{"list_docs"}},
+		{[]apitokens.Scope{apitokens.MailRead}, []string{"search", "list_mailboxes", "get_mail_thread", "search_mail",
+			"list_mail_drafts", "check_mail_draft"}, []string{"create_mail_draft", "send_mail_draft", "list_tasks"}},
+		{[]apitokens.Scope{apitokens.MailWrite}, []string{"list_mailboxes", "create_mail_draft", "send_mail_draft",
+			"cancel_mail_outbound", "update_mail_threads", "set_mail_vacation"}, []string{"list_tasks", "list_docs"}},
 		{[]apitokens.Scope{apitokens.ChatRead}, []string{"list_conversations", "search_messages"},
 			[]string{"wait_for_messages", "send_message"}},
 		{[]apitokens.Scope{apitokens.DriveRead}, []string{"drive_list", "drive_read", "drive_download"},
@@ -65,13 +76,14 @@ func TestToolsFollowTheScopeMatrix(t *testing.T) {
 				t.Errorf("%v: %s is listed", c.scopes, name)
 			}
 		}
-		if slices.ContainsFunc(listed, func(name string) bool { return strings.Contains(name, "mail") }) {
+		mail := slices.Contains(c.scopes, apitokens.MailRead) || slices.Contains(c.scopes, apitokens.MailWrite)
+		if !mail && slices.ContainsFunc(listed, func(name string) bool { return strings.Contains(name, "mail") }) {
 			t.Errorf("%v: a mail tool is listed", c.scopes)
 		}
 	}
 	all := names(tools.ListTools([]*apitokens.Principal{{Scopes: apitokens.AllScopes[:]}}))
-	if len(all) != 137 {
-		t.Errorf("all scopes list %d tools, want the fork's 137 (with search)", len(all))
+	if len(all) != 191 {
+		t.Errorf("all scopes list %d tools, want the fork's 191 (with search and upstream's mail tools)", len(all))
 	}
 }
 
@@ -79,7 +91,7 @@ func TestToolsFollowTheScopeMatrix(t *testing.T) {
 func TestAnAgentCardListsItsTools(t *testing.T) {
 	tools := &Tools{calls: &calls{agents: stubAgents{}}}
 	every := []apitokens.Scope{apitokens.TasksRead, apitokens.TasksWrite, apitokens.DocsRead, apitokens.DocsWrite,
-		apitokens.ChatRead, apitokens.DriveRead, apitokens.DriveWrite}
+		apitokens.ChatRead, apitokens.MailRead, apitokens.MailWrite, apitokens.DriveRead, apitokens.DriveWrite}
 	agent := func(scopes []apitokens.Scope, chatWrite bool) []string {
 		return names(tools.ListTools([]*apitokens.Principal{{Scopes: scopes,
 			Agent: &apitokens.AgentLimits{ProfileID: id.New(), UserID: id.New(), ChatWrite: chatWrite}}}))
@@ -90,7 +102,9 @@ func TestAnAgentCardListsItsTools(t *testing.T) {
 			t.Errorf("%s is listed for an agent", name)
 		}
 	}
-	for _, name := range []string{"delete_task", "create_project", "drive_trash", "list_views"} {
+	// No mail and none of the upstream admin tools, whatever the card's scopes.
+	for _, name := range []string{"delete_task", "create_project", "drive_trash", "list_views", "list_mailboxes",
+		"send_mail_draft", "purge_doc", "create_teamspace", "add_project_member", "list_doc_descendants"} {
 		if slices.Contains(full, name) {
 			t.Errorf("%s is listed for an agent", name)
 		}

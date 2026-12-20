@@ -24,11 +24,11 @@ const (
 
 // AllScopes is ApiTokenScope::ALL, the canonical order.
 //
-// Fork: the fork's 10 scopes in its order. The upstream-only scopes (tasks:import, mail:*,
-// workspace:export*) stay as constants for upstream code, but no token, grant or request can hold them: parsing
-// drops them and a request that names one is refused.
+// Fork: the fork's 12 scopes in its order. The upstream-only scopes (tasks:import, workspace:export*) stay as
+// constants for upstream code, but no token, grant or request can hold them: parsing drops them and a request that
+// names one is refused. mail:* is for MCP only (the public API has no mail routes).
 var AllScopes = [...]Scope{TasksRead, TasksWrite, TasksManage, DocsRead, DocsWrite, DocsManage, ChatRead,
-	DriveRead, DriveWrite, WebhooksManage}
+	MailRead, MailWrite, DriveRead, DriveWrite, WebhooksManage}
 
 func (s Scope) String() string { return string(s) }
 

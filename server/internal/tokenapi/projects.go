@@ -133,7 +133,7 @@ func (a *Authorized) GithubLinks(ctx context.Context, taskRef string) ([]tasks.G
 // EmptyTaskTrash deletes forever every task and project in the trash. The trash spans the whole workspace, so it
 // takes a credential for all projects of a workspace owner or admin.
 func (a *Authorized) EmptyTaskTrash(ctx context.Context) (tasks.TaskTrashEmptied, error) {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return tasks.TaskTrashEmptied{}, err
 	}
 	if err := a.allProjects("Emptying the trash needs a token for all projects"); err != nil {
@@ -142,7 +142,7 @@ func (a *Authorized) EmptyTaskTrash(ctx context.Context) (tasks.TaskTrashEmptied
 	p := a.principal
 	emptied, err := a.ungranted().EmptyTrash(ctx, p.WorkspaceID, p.ActorID, a.requestID, timestamp.Now())
 	if errors.Is(err, tasks.ErrForbidden) {
-		return tasks.TaskTrashEmptied{}, &ForbiddenError{Message: "Only workspace owners and administrators may empty the trash"}
+		return tasks.TaskTrashEmptied{}, &ForbiddenError{Message: "Only workspace owners and administrators, or members whose custom role allows it, may empty the trash"}
 	}
 	if err != nil {
 		return tasks.TaskTrashEmptied{}, taskErr(err)
@@ -221,7 +221,7 @@ func (a *Authorized) RestoreProject(ctx context.Context, projectID id.ID, expect
 
 // PurgeProject deletes a trashed project forever with all its tasks. Takes a workspace owner or admin.
 func (a *Authorized) PurgeProject(ctx context.Context, projectID id.ID) error {
-	if err := a.need(apitokens.TasksWrite); err != nil {
+	if err := a.need(apitokens.TasksManage); err != nil { // Fork: tasks:manage.
 		return err
 	}
 	if err := a.allProjects("Deleting a project forever needs a token for all projects"); err != nil {
@@ -233,7 +233,7 @@ func (a *Authorized) PurgeProject(ctx context.Context, projectID id.ID) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, tasks.ErrForbidden):
-		return &ForbiddenError{Message: "Only workspace owners and administrators may delete projects forever"}
+		return &ForbiddenError{Message: "Only workspace owners and administrators, or members whose custom role allows it, may delete projects forever"}
 	case errors.Is(err, tasks.ErrProjectNotTrashed):
 		return &ConflictError{Message: "Only projects in the trash can be deleted forever: delete the project first"}
 	}
@@ -260,7 +260,7 @@ func (a *Authorized) ProjectMembers(ctx context.Context, projectID id.ID) ([]tas
 // The write uses the store without the token: its audit row names the member, not the token.
 func (a *Authorized) AddProjectMember(ctx context.Context, projectID, userID id.ID) (tasks.ProjectMemberRecord,
 	error) {
-	if err := a.approvedWrite(projectID); err != nil {
+	if err := a.approvedWriteWith(apitokens.TasksManage, projectID); err != nil { // Fork: tasks:manage.
 		return tasks.ProjectMemberRecord{}, err
 	}
 	p := a.principal
@@ -278,7 +278,7 @@ func (a *Authorized) AddProjectMember(ctx context.Context, projectID, userID id.
 }
 
 func (a *Authorized) RemoveProjectMember(ctx context.Context, projectID, userID id.ID) error {
-	if err := a.approvedWrite(projectID); err != nil {
+	if err := a.approvedWriteWith(apitokens.TasksManage, projectID); err != nil { // Fork: tasks:manage.
 		return err
 	}
 	p := a.principal

@@ -91,7 +91,7 @@ func (c *calls) execute(ctx context.Context, principals []*apitokens.Principal, 
 		return toolError(err)
 	}
 	run, ok := handlers[name]
-	// Fork: a handler of a tool that the fork does not list (mail, upstream-only tools) is never reached.
+	// Fork: a handler of a tool that the fork does not list is never reached.
 	if !ok || definition(name) == nil {
 		if definition(name) != nil {
 			// Listed but not implemented: a server fault, never "Unknown tool" for a listed tool.

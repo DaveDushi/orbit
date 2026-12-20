@@ -23,9 +23,9 @@ import (
 
 const scope = "tasks:read"
 
-// Fork (S6): our scopes (tasks:manage, docs:manage, drive:*; no mail).
+// Fork (S6): our scopes (tasks:manage, docs:manage, drive:*).
 var scopes = []string{"tasks:read", "tasks:write", "tasks:manage", "docs:read", "docs:write", "docs:manage", "chat:read",
-	"drive:read", "drive:write"}
+	"mail:read", "mail:write", "drive:read", "drive:write"}
 
 func validScopes(value string) bool {
 	if value == "" || len(value) >= 128 {

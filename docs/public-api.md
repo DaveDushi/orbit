@@ -83,6 +83,8 @@ webhook scope (`webhooks:manage`), which MCP does not use.
 `tasks:manage` needs `tasks:write`, and `docs:manage` needs `docs:write` (`422` otherwise). A token from before these
 scopes does not have them.
 `tasks:write` includes `tasks:read`, and `docs:write` includes `docs:read`.
+`mail:read` and `mail:write` (Mail: **Read** / **Write**) are for [MCP](mcp.md#permissions-and-tools) only: the public
+API has no mail endpoints.
 `GET /me` works with each valid token.
 `GET /search` works with any of `tasks:read`, `docs:read` and `chat:read`, and searches what they
 cover (see [Search](#search)).
@@ -854,8 +856,8 @@ no endpoints for project members, private projects, teamspace changes, or deleti
 `GET /workspaces/{workspace_id}/search?q&section&utc_offset` searches tasks, docs, chat, mail and
 people at once, as `⌘K` does in the web app, best match first. Each section needs its read scope:
 tasks and people `tasks:read` (tasks of the approved projects only; projects and pull requests
-also need a token for all projects), docs `docs:read`, chat `chat:read`. Mail is never in a token's
-search: tokens have no mail scope. A service account searches tasks and people only. A token with
+also need a token for all projects), docs `docs:read`, chat `chat:read`. Mail is never in the public
+API's search (mail is MCP only). A service account searches tasks and people only. A token with
 none of these scopes gets `403`.
 
 - `q` (up to 200 characters): the words to find. The last word matches as a prefix, and

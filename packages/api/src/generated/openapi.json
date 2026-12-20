@@ -111102,6 +111102,8 @@
           "docs:write",
           "docs:manage",
           "chat:read",
+          "mail:read",
+          "mail:write",
           "drive:read",
           "drive:write",
           "webhooks:manage"
