@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 20, 2026 fast deploy: f400eb6, Merge branch 'cloud-browser': About Orbit names the cloud browser (1 migration(s): 20261220151520_cloud_browser)
+
+`deploy/fast-deploy.sh`, deploy id `20261220T161426Z-172295`, log `/root/ops/deploy/runs/20261220T161426Z-f400eb6/deploy.log`. `main` ec64515 → f400eb6 (68 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 7 changed + 25 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:f400eb6` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 69 ms (expected 1), schema now 20261220151520|205
+Switch: snapshot `01a2943f-db36-72e3-93e4-53b105679479` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-f400eb6.sqlite`; schema 20261218140057|204 → 20261220151520|205; sidecar code swapped (old: `/opt/orbit-agent.before-f400eb6`); down **26s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261220151520|205, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 142s; 3 image+smoke+sidecar dir 273s; 2+3 wall time (parallel) 273s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 28s; 7 smoke 6s; total 310s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback ec64515
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261220151520_cloud_browser.sqlite.sql newest first; install the ec64515 binary and its proxy copy; /opt/orbit-agent.before-f400eb6 back; start; vm-health.conf.before-f400eb6 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-ec64515 /usr/local/bin/orbit
+# Only for a data problem (work after 16:19 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-f400eb6.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 20, 2026 fast deploy: ec64515, Merge branch 'mcp-upstream-tools': all upstream MCP tools (mail with mail:read/mail:write, purge/trash/teamspace/project-member tools under manage) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261220T141829Z-125234`, log `/root/ops/deploy/runs/20261220T141829Z-ec64515/deploy.log`. `main` eb6f610 → ec64515 (26 files; areas: docs mobile packages server web).
