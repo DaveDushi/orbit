@@ -108,6 +108,8 @@ type Service struct {
 	apiLimits *apiLimiter
 	// browser relays the browser tools to the drivers' desktop apps (browser.go).
 	browser *browserRelay
+	// cloud runs browser steps on the driver's cloud browser (browser_cloud.go); nil: none.
+	cloud CloudBrowser
 }
 
 // Options are the parts of a Service.

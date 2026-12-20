@@ -536,7 +536,23 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
-	if !s.browser.open(driver.UserID, time.Now()) {
+	desktopOpen := s.browser.open(driver.UserID, time.Now())
+	cloud := false
+	if s.cloud != nil {
+		use, refusal, err := s.cloud.Choose(ctx, driver.UserID, desktopOpen)
+		if err != nil {
+			return unavailable(err)
+		}
+		if refusal != "" {
+			if routine != nil {
+				s.afterBrowserStep(ctx, driver, body.ConversationID, rootOf(body.RootMessageID), command, body.Label,
+					&BrowserResult{Status: "refused", Detail: refusal, routine: routine.RoutineID})
+			}
+			return refusedJSON(c, refusal)
+		}
+		cloud = use
+	}
+	if !cloud && !desktopOpen {
 		if routine != nil {
 			// audited like any step of a routine's run
 			s.afterBrowserStep(ctx, driver, body.ConversationID, rootOf(body.RootMessageID), command, body.Label,
@@ -555,6 +571,42 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
+	root := ""
+	if body.RootMessageID != nil {
+		root = *body.RootMessageID
+	}
+	agentName := s.browserAgentName(ctx, driver)
+	run := body.ConversationID + "/" + root + "/" + clipText(body.RunID, 64)
+	// read-only steps of a routine with browser access: no question on its sites (the desktop checks again)
+	unattended := granted && slices.Contains(routineBrowserTools, command.Tool)
+	var result BrowserResult
+	if cloud {
+		step := CloudStep{User: driver.UserID, WorkspaceID: driver.WorkspaceID, ConversationID: body.ConversationID,
+			RootMessageID: root, Run: run, Agent: agentName, Label: clipText(body.Label, 200), Command: command,
+			Allow: allow, Deny: deny, NeverAsk: approvals.neverAsk, RunsAllowed: approvals.runs,
+			Unattended: unattended, Orbit: BrowserSite(s.publicOrigin)}
+		if granted {
+			step.Routine = &CloudRoutine{Name: routine.Name, Sites: routine.Sites}
+		}
+		result = s.cloud.Step(ctx, step)
+		if ctx.Err() != nil {
+			return nil
+		}
+	} else {
+		var done bool
+		if result, done = s.desktopStep(c, driver, body.ConversationID, root, run, agentName, body.Label, command,
+			allow, deny, data, approvals, unattended, routine); done {
+			return nil
+		}
+	}
+	return s.browserAnswer(c, driver, body.ConversationID, root, command, body.Label, routine, unattended, result)
+}
+
+// desktopStep sends the step to the driver's desktop app and waits for its answer; done: the call ended first.
+func (s *Service) desktopStep(c *httpx.Ctx, driver *Driver, conversation, root, run, agentName, label string,
+	command BrowserCommand, allow, deny, data []string, approvals browserApprovalState, unattended bool,
+	routine *routineGrant) (BrowserResult, bool) {
+	ctx := c.Context()
 	commandID := randomBrowserID()
 	pending := &browserPending{user: driver.UserID, done: make(chan BrowserResult, 1)}
 	s.browser.mu.Lock()
@@ -565,40 +617,39 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		delete(s.browser.pending, commandID)
 		s.browser.mu.Unlock()
 	}()
-	root := ""
-	if body.RootMessageID != nil {
-		root = *body.RootMessageID
-	}
-	agentName := s.browserAgentName(ctx, driver)
 	signal := map[string]any{
 		"type": "command", "id": commandID, "tool": command.Tool, "args": command.Args,
-		"workspace_id": driver.WorkspaceID, "conversation_id": body.ConversationID, "root_message_id": root,
+		"workspace_id": driver.WorkspaceID, "conversation_id": conversation, "root_message_id": root,
 		// Consent is per run of this thread.
-		"run":   body.ConversationID + "/" + root + "/" + clipText(body.RunID, 64),
-		"agent": agentName, "label": clipText(body.Label, 200), "allow": allow, "deny": deny, "data": data,
+		"run":   run,
+		"agent": agentName, "label": clipText(label, 200), "allow": allow, "deny": deny, "data": data,
 		// The driver's Never ask and Always allow rules for this agent (desktop 0.1.24; older apps ignore them).
 		"never_ask": approvals.neverAsk, "runs_allowed": approvals.runs, "eval_sites": approvals.evalSites,
 	}
-	// read-only steps of a routine with browser access: no question on its sites (the desktop checks again)
-	unattended := granted && slices.Contains(routineBrowserTools, command.Tool)
 	if unattended {
 		signal["routine"] = map[string]any{"name": routine.Name, "sites": routine.Sites}
 	}
 	live.Of(s.db).SignalUser(driver.UserID, false, BrowserTopic, signal)
-	var result BrowserResult
 	select {
-	case result = <-pending.done:
+	case result := <-pending.done:
+		return result, false
 	case <-time.After(browserWait):
-		result = BrowserResult{Status: "failed", Detail: "The Orbit desktop app did not answer: it was closed, or a " +
-			"question in the Orbit browser was not answered. Ask the driver before you try again."}
+		return BrowserResult{Status: "failed", Detail: "The Orbit desktop app did not answer: it was closed, or a " +
+			"question in the Orbit browser was not answered. Ask the driver before you try again."}, false
 	case <-ctx.Done():
-		return nil
+		return BrowserResult{}, true
 	}
+}
+
+// browserAnswer is the tool call's answer from either browser: the audit row, the rules and the preview first.
+func (s *Service) browserAnswer(c *httpx.Ctx, driver *Driver, conversation, root string, command BrowserCommand,
+	label string, routine *routineGrant, unattended bool, result BrowserResult) error {
+	ctx := c.Context()
 	if routine != nil {
 		result.routine = routine.RoutineID
 		result.unattended = unattended
 	}
-	s.afterBrowserStep(ctx, driver, body.ConversationID, root, command, body.Label, &result)
+	s.afterBrowserStep(ctx, driver, conversation, root, command, label, &result)
 	switch result.Status {
 	case "ok":
 		if result.Document != nil {
