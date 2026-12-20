@@ -543,6 +543,8 @@ function respond(transcript: readonly Message[], modelId = "mock", thinking?: st
 			return fauxAssistantMessage(fauxText(taskCard(textOf(last.content))));
 		}
 		const result = textOf(last.content).replace(/<\/?orbit-data[^>]*>/g, "").trim();
+		// A saved script with nothing to report: the run answers [quiet] too.
+		if (last.toolName === "run_saved_script" && !last.isError && result.endsWith("[quiet]")) return fauxAssistantMessage(fauxText("[quiet]"));
 		const short = result.length > 900 ? `${result.slice(0, 900)}…` : result;
 		return fauxAssistantMessage(fauxText(last.isError ? `I could not do that. ${short}` : `Done (${last.toolName}).\n\n\`\`\`\n${short}\n\`\`\``));
 	}

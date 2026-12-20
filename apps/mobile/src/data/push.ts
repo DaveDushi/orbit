@@ -72,6 +72,14 @@ export function isOpenOnScreen(url: unknown, pathname: string | null): boolean {
 }
 
 /**
+ * Whether a push has no title and no text: the server's badge-only push (the icon's number after a read). It only sets
+ * the badge; iOS showed it in the open app as an empty banner.
+ */
+export function isEmptyNotice(content: { title?: string | null; body?: string | null }): boolean {
+  return !content.title?.trim() && !content.body?.trim()
+}
+
+/**
  * The `url` of a tapped notification. `expo-notifications` gives a remote push's data from its `body` object only;
  * a server that sends `url` at the top level of the APNs payload (Orbit before it sent `body` too) is read from the
  * push trigger's `payload`.

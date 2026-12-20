@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -120,6 +121,12 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 	body, err := s.readable(ctx, message, workspaceID, true)
 	if err != nil {
 		return err
+	}
+	// Fork: a message with nothing to show (an agent's empty answer, only its activity) notifies nobody: an alert
+	// without text showed on the iPhone as an empty notification.
+	if body == "" {
+		slog.Info("push skipped", "tag", "chat:"+message.ConversationID.String(), "reason", "the message has no text")
+		return nil
 	}
 	// A guest does not see public channels, so their names stay out of its notifications.
 	guestBody := body
@@ -313,7 +320,7 @@ func (s *Service) readable(ctx context.Context, message *chat.MessageRecord, wor
 		rest = token[end+1:]
 	}
 	text.WriteString(rest)
-	line := strings.Join(strings.Fields(text.String()), " ")
+	line := strings.Join(strings.Fields(plainMarkdown(text.String())), " ")
 	switch {
 	case line == "" && voiceNote(message) != nil: // Fork: voice notes.
 		return VoiceNoteLine(voiceNote(message)), nil
@@ -321,9 +328,44 @@ func (s *Service) readable(ctx context.Context, message *chat.MessageRecord, wor
 		return "Sent a file", nil
 	case line == "" && message.StickerID != nil:
 		return "Sticker", nil
+	case line == "": // Fork: an agent's card without text.
+		return blocksLine(message), nil
 	}
 	return short(line, bodyChars), nil
 }
+
+// blocksLine is how a notification shows a message that has only blocks (Fork): a card; empty for the agent's
+// activity alone, which is no content.
+func blocksLine(message *chat.MessageRecord) string {
+	if message.Blocks != nil && slices.ContainsFunc(*message.Blocks, func(block chat.MessageBlock) bool {
+		_, activity := block.Value.(chat.ActivityBlock)
+		return !activity
+	}) {
+		return "Sent a card"
+	}
+	return ""
+}
+
+// markdownMarks are the Markdown emphasis and code marks a notification leaves out (Fork): "**Done**" shows as "Done".
+var markdownMarks = strings.NewReplacer("**", "", "__", "", "~~", "", "`", "")
+
+// plainMarkdown is text without its Markdown marks (Fork): emphasis, code, heading, quote and list marks, and a link
+// as its text.
+func plainMarkdown(text string) string {
+	lines := strings.Split(markdownMarks.Replace(text), "\n")
+	for i, line := range lines {
+		line = markdownLineMark.ReplaceAllString(strings.TrimSpace(line), "")
+		lines[i] = markdownLinks.ReplaceAllString(line, "$1")
+	}
+	return strings.Join(lines, "\n")
+}
+
+var (
+	// markdownLineMark is a heading, quote or list mark at the start of a line (not a #channel name).
+	markdownLineMark = regexp.MustCompile(`^(#{1,6}\s+|>\s?|[-*+]\s+)`)
+	// markdownLinks is a Markdown link: [text](url).
+	markdownLinks = regexp.MustCompile(`\[([^\]]*)\]\([^)\s]*\)`)
+)
 
 // chatAudience is what a chat message is to one member of its conversation.
 type chatAudience struct {

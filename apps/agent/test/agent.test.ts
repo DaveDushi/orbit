@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { Agent, isQuiet, missedReplies, rolesText, wakeText } from "../src/agent.ts";
+import { Agent, isQuiet, missedReplies, NOTHING_TO_REPORT, rolesText, wakeText } from "../src/agent.ts";
 import { membersView } from "../src/tools.ts";
 import { parseReplyCheck, replyCheckContext } from "../src/reply-check.ts";
 import { parseTriage, stripItemTags, triageModel } from "../src/triage.ts";
@@ -1375,6 +1375,32 @@ test("a test run of a saved script writes nothing, lists what it would do, and r
 		);
 		// The script's state goes back to Orbit, which keeps it only for runs that may write.
 		assert.deepEqual(report.state, { runs: 3 });
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
+test("a routine run with nothing to report says so in its header and notifies nobody; a test run shows its answer", async () => {
+	const orbit = new RoutineOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const script = { id: id(), name: "Exceptions script", code: 'text("[quiet]");', hash: "abc".padEnd(16, "0") };
+		const routine = (test: boolean) => ({ id: id(), name: "Exceptions", schedule: "0 2 * * *", time_zone: "UTC", test, writes: test ? "dry" : "script", script, state: {} });
+		const run = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: "Check the exceptions.", routine: routine(false) });
+		await until("the report", () => orbit.reports.has(run));
+		const header = orbit.messages.get(`agent:${run}`)!;
+		assert.equal(header.body, `🔁 **Exceptions**\n\n${NOTHING_TO_REPORT}`);
+		assert.ok(orbit.edits.filter((edit) => edit.id === header.id).every((edit) => !edit.notify), JSON.stringify(orbit.edits));
+		assert.equal(orbit.reports.get(run).output, "[quiet]");
+		const testRun = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: "Check the exceptions.", routine: routine(true) });
+		await until("the test report", () => orbit.reports.has(testRun));
+		assert.match(progressOf(orbit, testRun), /\[quiet\]/);
+		assert.ok(orbit.edits.some((edit) => edit.id === orbit.messages.get(`agent:${testRun}`)!.id && edit.notify));
 	} finally {
 		await agent.stop();
 		orbit.server.close();
