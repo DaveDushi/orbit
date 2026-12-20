@@ -139,6 +139,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="mail/compose" options={{ presentation: 'fullScreenModal' }} />
         {/* a pull request opens over the tab it came from (chat, inbox, a task), like the web's overlay */}
         <Stack.Screen name="pulls" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="cloud-browser" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="add-account" options={{ presentation: 'modal' }} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
