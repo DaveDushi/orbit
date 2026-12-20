@@ -1,0 +1,48 @@
+# The cloud browser host (.ai/cloud-browser.md): one Chromium per person, each in a bwrap sandbox (own user, network,
+# PID, IPC namespaces; no network but the host's filtering proxy) and its own cgroup (memory, CPU, tasks) under this
+# delegated cgroup. No access to Orbit's database, app key or files. Installed by deploy/cloud-browser/setup.sh.
+[Unit]
+Description=Orbit cloud browser host
+Requires=orbit-cloud-browser.socket
+After=network-online.target orbit-cloud-browser.socket
+
+[Service]
+Type=simple
+User=orbit-browser
+Group=orbit-browser
+ExecStart=/usr/local/lib/orbit-cloud-browser/orbit cloud-browser-host --chrome @CHROME@ --state /var/lib/orbit-cloud-browser
+StateDirectory=orbit-cloud-browser
+StateDirectoryMode=0700
+UMask=0077
+# per-browser cgroups (memory.max, cpu.max, pids.max) below this one
+Delegate=yes
+# all browsers together
+MemoryMax=4G
+MemoryHigh=3584M
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=2048
+# an out-of-memory kill takes a browser before Orbit (OOMScoreAdjust -800) or the sidecar
+OOMScoreAdjust=500
+LimitCORE=0
+LimitNOFILE=16384
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# The proxy dials only public addresses (files.IsPublicIP); this blocks the VM's internal ranges below it as well.
+# 169.254.169.254 stays: it is this VM's DNS resolver (/etc/resolv.conf); the proxy never connects a browser there.
+# Loopback stays: the filter applies inside each sandbox too (same cgroup tree), where Chromium reaches its forwarder
+# on the sandbox's own 127.0.0.1; the host's loopback has nothing the proxy would dial (it refuses non-public targets).
+IPAddressDeny=link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=169.254.169.254/32
+# Not set on purpose: ProtectKernelTunables, ProtectControlGroups, ProtectProc, RestrictNamespaces (bwrap mounts a
+# fresh /proc in its user namespace, and the host writes its delegated cgroups).
+Restart=on-failure
+RestartSec=3
+# every browser seals its profile on stop
+TimeoutStopSec=90
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

@@ -130,3 +130,67 @@ desktop.
   [Go 1.20](https://go.dev/doc/go1.20#syscallpkgsyscall)).
 - The desktop's behaviour this copies: [`docs/agent-browser.md`](../docs/agent-browser.md), `src/agent_run.rs`,
   `assets/agent.js`.
+
+## Results (2026-12-20)
+
+### Measured on the Orbit VM (chrome-headless-shell 153, real units, 1024 MB cap)
+
+| State | Browser cgroup memory | CPU (cumulative) |
+|---|---|---|
+| Started, `about:blank` | 76 MB | 0.3 s (start ≈ 0.3 s) |
+| Wikipedia article | 155 MB | 1.3 s |
+| GitHub home | 214 MB (peak 219) | 3.8 s |
+| BBC News | 310 MB (peak 316) | 10.6 s |
+| 4 heavy tabs at once | hit the 1024 MB cap (peak 1024), 540 MB after 20 s quiet | 33 s |
+
+- The host process: ~8 MB idle (socket-activated), ~40 MB with browsers. A sealed profile after 8 sites: ~2.5 MB.
+- Live view frames: ~7–9 KB each on a simple page, larger on photo-heavy pages; at most ~12 per second and only on
+  change and while someone watches. Bandwidth counts against exe.dev's monthly outbound allowance.
+- Worst case with the defaults (3 browsers × 1 GB + host): ~3.1 GB, inside the unit's `MemoryMax=4G`; the VM had
+  ~13 GB available.
+
+### Tests
+
+- Go (`server/internal/cloudbrowser/...`, SQLite and Postgres): SSRF decisions (loopback, private, link-local,
+  metadata, CGNAT, IPv6 ULA, mapped, DNS rebinding, mixed answers, SMTP ports) and the proxy end to end; sealing
+  (no plain text, another key or user refused, caches/locks/links skipped, path traversal refused); a real Chromium in
+  bwrap: start, password and card refusal, the navigation gate, the concurrency limit, two starts at once, idle stop
+  that seals, restart with persistent and session cookies, Clear; Orbit side: access rules, the backend choice matrix,
+  questions only the owner can answer, Always allow → site list, audit row, Never allow / Orbit refused, Take over,
+  Stop, agent sessions refused, the user always from the session.
+- Sidecar: the browser call waits 330 s (two questions, a human check, the step).
+- E2E (`apps/agent/bench/cloud-browser-e2e.ts`, a test instance with a test page allowed by `--test-allow`): the
+  sidecar's real tools with the desktop offline → run question answered by the owner → open, password refused,
+  `browser_steps` form → live frames → owner's address bar, Take over (agent refused), click, typing and Enter →
+  idle stop after ~135 s → resume with both cookies. All passed.
+
+### E2E setup (test instance)
+
+```bash
+# test page on 127.0.0.1:18931 (a form that sets cookies, /sent, /cookies), then the host as a transient unit:
+systemd-run --unit=cbt-host -p User=orbit-browser -p Delegate=yes -p MemoryMax=4G /tmp/cbt/orbit cloud-browser-host \
+  --socket /tmp/cbt/sock/host.sock --state /tmp/cbt/state --chrome /opt/orbit-browser/chrome-*/chrome-headless-shell \
+  --allow-user root --test-allow 127.0.0.1:18931
+# Orbit: ORBIT_ENV=development, ORBIT_APP_KEY, ORBIT_AGENT_URL=http://127.0.0.1:1, ORBIT_AGENT_SECRET,
+# ORBIT_CLOUD_BROWSER_SOCKET=/tmp/cbt/sock/host.sock; migrate run + seed; serve --origin http://localhost:18930
+# (not 127.0.0.1: agents never open Orbit's own site, and the test page is on 127.0.0.1)
+ORBIT_AGENT_SECRET=… node apps/agent/bench/cloud-browser-e2e.ts http://127.0.0.1:18930 http://127.0.0.1:18931
+```
+
+### Lessons from the build
+
+- systemd's `IPAddressDeny=` is a cgroup BPF filter: it also applies inside the browsers' own network namespaces (same
+  cgroup tree), so denying `localhost` cut Chromium off from its in-sandbox forwarder.
+- Chromium does not keep session cookies across a restart: the host saves them (and the tabs) with CDP
+  `Storage.getCookies` before it closes and puts them back with `Storage.setCookies`.
+- Chromium does not always send a title change (`Target.targetInfoChanged`): the host reads the target's info again
+  after each load.
+
+### Not done (open)
+
+- `browser_upload`, `browser_eval`, the network tools and `browser_console` on the cloud browser.
+- Downloads are not in a thread's `/work` (the browser host has no path to the agent sandbox, by design).
+- Push notification for questions and "Needs you" (today: the live view, a toast on other web pages, the agent's own
+  chat message that the tool result asks for).
+- iPhone: the screen ships with the next scheduled iPhone build; not tried on a device yet.
+- One Orbit server: questions, Take over and Stop live in the Orbit process (as the desktop relay).
