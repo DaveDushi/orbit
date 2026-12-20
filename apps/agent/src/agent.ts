@@ -94,6 +94,8 @@ const MAIL_NOTE = (author: string) =>
 
 /** A wake-up run's answer that says nothing: Orbit then posts nothing. */
 const QUIET = "[quiet]";
+/** A quiet routine run's header (`#finishRun`). */
+export const NOTHING_TO_REPORT = "_Nothing to report._";
 
 /**
  * A followed thread's replies since the last agent message there, before the new one: people's talk that did not
@@ -1219,9 +1221,12 @@ export class Agent {
 		const routine = after.routineRun?.reported === false ? after.routineRun : null;
 		// The context packs' item tags are for the check only: never posted.
 		answer.body = stripItemTags(answer.body);
+		// A routine run with nothing to report answers [quiet], as a wake-up does: its header (Orbit posted it, silent) says
+		// so, and nobody gets a push. A test run shows its answer as it is.
+		const nothing = routine !== null && !routine.test && !failed && !after.waitingFor && isQuiet(answer.body);
 		// A test run (and a script run that may not write) lists the writes it did not make.
-		const body = routine && routine.writes === "dry" ? `${answer.body}\n\n${wouldDoSection(after.runCalls, routine.test)}` : answer.body;
-		const card = answer.card;
+		const body = nothing ? NOTHING_TO_REPORT : routine && routine.writes === "dry" ? `${answer.body}\n\n${wouldDoSection(after.runCalls, routine.test)}` : answer.body;
+		const card = nothing ? null : answer.card;
 		const [first, ...rest] = splitBody(body);
 		const stopped = after.taskRun?.stopped;
 		// A wake-up posts only an answer worth sending, once and with its push; a failed one says nothing (Orbit keeps
@@ -1237,7 +1242,7 @@ export class Agent {
 		}
 		// The answer notifies (its "Working on it" message did not). A run that waits for an answer notified with its
 		// question already, and a wake-up's message with its post.
-		const notify = !after.waitingFor && !wake;
+		const notify = !after.waitingFor && !wake && !nothing;
 		const text = (body: string) => edit(body, [activity()], notify).catch(async (error: unknown) => {
 			if (!(error instanceof OrbitError) || error.status !== 422) throw error;
 			console.warn("agent: Orbit refused the run's activity", error.problem?.detail ?? error.message);

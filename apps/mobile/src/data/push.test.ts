@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { appPathOf, isOpenOnScreen, notificationUrl, notificationUserId, pushTarget, shouldRegister, thisDeviceState, workspaceOf } from './push'
+import { appPathOf, isEmptyNotice, isOpenOnScreen, notificationUrl, notificationUserId, pushTarget, shouldRegister, thisDeviceState, workspaceOf } from './push'
 
 describe('appPathOf', () => {
   test('a chat notification opens its conversation, or the thread of a reply', () => {
@@ -100,5 +100,14 @@ describe('accounts', () => {
     expect(pushTarget('c', 'a', accounts, false)).toEqual({ kind: 'drop' })
     // the switch ended in another account (its session ended): dropped, not opened there
     expect(pushTarget('b', 'a', accounts, true)).toEqual({ kind: 'drop' })
+  })
+})
+
+describe('isEmptyNotice', () => {
+  test('a badge-only push has no title and no text: it never shows in the open app', () => {
+    expect(isEmptyNotice({ title: null, body: null })).toBe(true)
+    expect(isEmptyNotice({ title: ' ', body: '' })).toBe(true)
+    expect(isEmptyNotice({ title: 'Donna', body: 'Done' })).toBe(false)
+    expect(isEmptyNotice({ title: '', body: 'Done' })).toBe(false)
   })
 })

@@ -15,7 +15,7 @@ import { chatQueryKeys } from './chat-cache'
 import { keys, mailKeys } from './data/keys'
 import type { OrbitClient } from './data/orbit'
 import { accountKey } from './data/accounts'
-import { appBadge, appPathOf, isOpenOnScreen, notificationUrl, notificationUserId, PUSH_OFF_KEY, pushTarget, registerDevice, shouldRegister, thisDeviceState, type ThisDevice, unregisterDevice, workspaceOf } from './data/push'
+import { appBadge, appPathOf, isEmptyNotice, isOpenOnScreen, notificationUrl, notificationUserId, PUSH_OFF_KEY, pushTarget, registerDevice, shouldRegister, thisDeviceState, type ThisDevice, unregisterDevice, workspaceOf } from './data/push'
 import { useIsGuest, useOrbit } from './orbit-context'
 import { useChatBadge, useUnreadNotifications } from './queries'
 import { useSession } from './session-context'
@@ -26,11 +26,13 @@ import { syncVoip } from './callkit'
 let openPath: string | null = null
 
 // A push that arrives while the app is open shows as a banner too (the server pushes also while the person is active in
-// Orbit), but not over the conversation or thread it is about: the message shows there, without a sound.
+// Orbit), but not over the conversation or thread it is about: the message shows there, without a sound. A badge-only
+// push (no title, no text) only sets the badge.
 Notifications.setNotificationHandler({
   handleNotification: async ({ request }) => {
-    const open = isOpenOnScreen(notificationUrl(request.content.data, request.trigger), openPath)
-    return { shouldShowBanner: !open, shouldShowList: true, shouldPlaySound: !open, shouldSetBadge: true }
+    const empty = isEmptyNotice(request.content)
+    const show = !empty && !isOpenOnScreen(notificationUrl(request.content.data, request.trigger), openPath)
+    return { shouldShowBanner: show, shouldShowList: !empty, shouldPlaySound: show, shouldSetBadge: true }
   },
 })
 
