@@ -1,0 +1,296 @@
+import { type FormEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
+import { Add, ArrowLeft, ArrowRight, CloseCircle, Global, Refresh } from 'reicon-react'
+import { toast } from 'sonner'
+import { type CloudControl, type CloudState, keyInput, liveInput, modifierBits, needsYouText, pagePoint, questionView } from '@orbit/api/cloudBrowser'
+import { ApiProblem } from '@orbit/api/problem'
+import { confirmAction } from '@/components/common/confirmAction'
+import { Pane, PaneHeader, PaneTitle } from '@/components/common/Pane'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { LoadingText } from '@/components/ui/spinner'
+import { useClearCloudBrowser, useCloudBrowser, useStopCloudBrowser } from './api'
+import { useCloudLive } from './useCloudLive'
+
+/**
+ * `/cloud-browser`: the person's browser on the Orbit server (.ai/cloud-browser.md). Opening the page starts it;
+ * the picture is its screen, and clicks, the wheel, keys and paste go to it. While an agent works in it, a bar says
+ * so with Take over and Stop; the agent's questions and "Needs you" (a captcha or a one-time code) show here too.
+ */
+export function CloudBrowserPage() {
+  const view = useCloudBrowser()
+  if (view.isPending) return <Pane className="items-center justify-center"><LoadingText>Loading…</LoadingText></Pane>
+  if (view.isError || !view.data.available) {
+    return (
+      <Pane className="items-center justify-center p-6 text-center">
+        <h1 className="m-0 text-base font-semibold">Cloud browser</h1>
+        <p className="m-0 mt-1 max-w-md text-muted-foreground">
+          {view.isError ? 'The cloud browser could not be loaded.' : view.data.reason}
+        </p>
+      </Pane>
+    )
+  }
+  return <LiveBrowser />
+}
+
+function LiveBrowser() {
+  const live = useCloudLive(true)
+  const stop = useStopCloudBrowser()
+  const clear = useClearCloudBrowser()
+  const { state, control, send } = live
+  const [address, setAddress] = useState('')
+  const editing = useRef(false)
+  useEffect(() => {
+    if (!editing.current) setAddress(state?.url && state.url !== 'about:blank' ? state.url : '')
+  }, [state?.url])
+  const agentWorks = Boolean(control?.agent) && !control?.taken_over
+  const go = (event: FormEvent) => {
+    event.preventDefault()
+    editing.current = false
+    if (address.trim()) send(liveInput.navigate(address.trim()))
+  }
+  const clearData = async () => {
+    const yes = await confirmAction({
+      title: 'Clear cloud browser data?',
+      description: 'This signs you out of every site in your cloud browser and deletes its cookies, site data and downloads.',
+      confirmLabel: 'Clear data',
+      danger: true,
+    })
+    if (!yes) return
+    clear.mutate(undefined, {
+      onSuccess: () => {
+        toast('Cloud browser data cleared')
+        live.reconnect()
+      },
+      onError: (error) => toast.error(error instanceof ApiProblem ? error.detail : 'The data could not be cleared.'),
+    })
+  }
+  return (
+    <Pane>
+      <PaneHeader>
+        <Global className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <PaneTitle render={<h1 className="m-0" />}>Cloud browser</PaneTitle>
+        <div className="ml-auto flex items-center gap-2">
+          <Button type="button" size="sm" variant="ghost" disabled={live.status !== 'live' || stop.isPending} onClick={() => stop.mutate()}>
+            Stop browser
+          </Button>
+          <Button type="button" size="sm" variant="ghost" disabled={clear.isPending} onClick={() => void clearData()}>
+            Clear data
+          </Button>
+        </div>
+      </PaneHeader>
+      <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Back" disabled={agentWorks} onClick={() => send(liveInput.back())}><ArrowLeft className="size-4" /></Button>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Forward" disabled={agentWorks} onClick={() => send(liveInput.forward())}><ArrowRight className="size-4" /></Button>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="Reload" disabled={agentWorks} onClick={() => send(liveInput.reload())}><Refresh className={state?.loading ? 'size-4 animate-spin' : 'size-4'} /></Button>
+        <form onSubmit={go} className="min-w-0 flex-1">
+          <Input
+            aria-label="Address"
+            placeholder="Search or enter an address"
+            value={address}
+            disabled={agentWorks}
+            onFocus={(event) => {
+              editing.current = true
+              event.currentTarget.select()
+            }}
+            onBlur={() => (editing.current = false)}
+            onChange={(event) => setAddress(event.target.value)}
+            className="h-8"
+          />
+        </form>
+      </div>
+      <Tabs state={state} disabled={agentWorks} send={send} />
+      <ControlBars control={control} send={send} />
+      {state?.dialog && !agentWorks ? <DialogBar dialog={state.dialog} send={send} /> : null}
+      <div className="relative min-h-0 flex-1 bg-muted/40">
+        {live.status === 'live' && live.frame && state ? (
+          <Screen frame={live.frame} state={state} blocked={agentWorks} send={send} />
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
+            {live.status === 'connecting' || (live.status === 'live' && !live.frame) ? (
+              <LoadingText>Starting your cloud browser…</LoadingText>
+            ) : (
+              <>
+                <p className="m-0 max-w-md">{live.message || 'The cloud browser is not running.'}</p>
+                <Button type="button" size="sm" onClick={live.reconnect}>Start cloud browser</Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </Pane>
+  )
+}
+
+function Tabs({ state, disabled, send }: { state: CloudState | null; disabled: boolean; send: (input: object) => void }) {
+  if (!state || state.tabs.length === 0) return null
+  return (
+    <div role="tablist" aria-label="Tabs" className="flex items-center gap-1 overflow-x-auto border-b border-border px-2 py-1">
+      {state.tabs.map((tab) => (
+        <div key={tab.id} className="flex max-w-56 shrink-0 items-center rounded-md data-[active=true]:bg-secondary" data-active={tab.active}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab.active}
+            disabled={disabled}
+            title={`${tab.title}\n${tab.url}`}
+            className="min-w-0 truncate px-2 py-1 text-xs"
+            onClick={() => send(liveInput.tab('switch', tab.id))}
+          >
+            {tab.title || tab.url || 'New tab'}
+          </button>
+          <button type="button" aria-label={`Close ${tab.title || 'tab'}`} disabled={disabled} className="px-1 text-muted-foreground" onClick={() => send(liveInput.tab('close', tab.id))}>
+            <CloseCircle className="size-3.5" />
+          </button>
+        </div>
+      ))}
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="New tab" disabled={disabled} onClick={() => send(liveInput.tab('new'))}><Add className="size-4" /></Button>
+    </div>
+  )
+}
+
+/** The agent's bar, its question and "Needs you". */
+function ControlBars({ control, send }: { control: CloudControl | null; send: (input: object) => void }) {
+  if (!control) return null
+  const question = control.question ? questionView(control.question) : null
+  return (
+    <>
+      {control.agent ? (
+        <div data-slot="cloud-agent-bar" className="flex flex-wrap items-center gap-2 border-b border-primary/30 bg-primary/10 px-3 py-1.5 text-sm">
+          <span className="min-w-0 flex-1 truncate">
+            {control.taken_over ? 'You have control. The agent waits until you give it back.' : <><strong>{control.agent.agent}</strong> is working{control.agent.step ? ` · ${control.agent.step}` : ''}</>}
+          </span>
+          {control.taken_over ? (
+            <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('give'))}>Give back</Button>
+          ) : (
+            <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('take'))}>Take over</Button>
+          )}
+          <Button type="button" size="sm" variant="ghost" onClick={() => send(liveInput.control('stop'))}>Stop</Button>
+        </div>
+      ) : control.taken_over ? (
+        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-sm">
+          <span className="flex-1">You have control.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('give'))}>Give back</Button>
+        </div>
+      ) : null}
+      {control.question && question ? (
+        <div data-slot="cloud-question" role="alertdialog" aria-label="The agent asks" className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1">{question.text}</span>
+          {question.answers.map((answer) => (
+            <Button key={answer.answer} type="button" size="sm" variant={answer.primary ? 'default' : 'outline'} onClick={() => send(liveInput.answer(control.question!.id, answer.answer))}>
+              {answer.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {control.needs_you ? (
+        <div data-slot="cloud-needs-you" role="alert" className="flex flex-wrap items-center gap-2 border-b border-border bg-amber-500/15 px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1">{needsYouText(control.needs_you)}</span>
+          {!control.taken_over ? <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('take'))}>Take over</Button> : null}
+          <Button type="button" size="sm" onClick={() => send(liveInput.control('done'))}>Done</Button>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function DialogBar({ dialog, send }: { dialog: NonNullable<CloudState['dialog']>; send: (input: object) => void }) {
+  const [text, setText] = useState(dialog.default)
+  return (
+    <div role="alertdialog" aria-label="The page asks" className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-sm">
+      <span className="min-w-0 flex-1 whitespace-pre-wrap">{dialog.message}</span>
+      {dialog.type === 'prompt' ? <Input aria-label="Answer" value={text} onChange={(event) => setText(event.target.value)} className="h-8 w-48" /> : null}
+      {dialog.type !== 'alert' ? <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.dialog(false))}>Cancel</Button> : null}
+      <Button type="button" size="sm" onClick={() => send(liveInput.dialog(true, text))}>OK</Button>
+    </div>
+  )
+}
+
+/** The page's picture, fitted to the room; mouse, wheel, keys and paste go to the page. */
+function Screen({ frame, state, blocked, send }: { frame: string; state: CloudState; blocked: boolean; send: (input: object) => void }) {
+  const room = useRef<HTMLDivElement>(null)
+  const surface = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const lastMove = useRef(0)
+  const { viewport } = state
+  useEffect(() => {
+    const element = room.current
+    if (!element) return
+    const fit = () => {
+      const scale = Math.min(element.clientWidth / viewport.width, element.clientHeight / viewport.height)
+      setSize({ width: Math.floor(viewport.width * scale), height: Math.floor(viewport.height * scale) })
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [viewport.width, viewport.height])
+  // the wheel must not scroll Orbit's page: a listener that may prevent it
+  useEffect(() => {
+    const element = surface.current
+    if (!element) return
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      if (blocked) return
+      const rect = element.getBoundingClientRect()
+      send(liveInput.wheel(pagePoint(event.clientX - rect.left, event.clientY - rect.top, rect, viewport), event.deltaX, event.deltaY))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [blocked, send, viewport])
+  const point = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return pagePoint(event.clientX - rect.left, event.clientY - rect.top, rect, viewport)
+  }
+  const button = (event: PointerEvent) => (event.button === 2 ? 'right' : event.button === 1 ? 'middle' : 'left')
+  const key = (type: 'down' | 'up') => (event: KeyboardEvent<HTMLDivElement>) => {
+    if (blocked) return
+    // paste goes through the paste event (the clipboard's text)
+    if (type === 'down' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') return
+    const input = keyInput(type, event)
+    if (!input) return
+    event.preventDefault()
+    send(input)
+  }
+  return (
+    <div ref={room} className="flex h-full w-full items-center justify-center overflow-hidden">
+      <div
+        ref={surface}
+        tabIndex={0}
+        role="application"
+        aria-label="Cloud browser page"
+        data-slot="cloud-screen"
+        className="relative touch-none bg-background outline-none select-none focus-visible:ring-2 focus-visible:ring-primary"
+        style={{ width: size.width, height: size.height }}
+        onContextMenu={(event) => event.preventDefault()}
+        onPointerDown={(event) => {
+          event.currentTarget.focus()
+          if (blocked) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          send(liveInput.mouse('down', point(event), button(event), event.detail || 1, modifierBits(event)))
+        }}
+        onPointerUp={(event) => {
+          if (blocked) return
+          send(liveInput.mouse('up', point(event), button(event), event.detail || 1, modifierBits(event)))
+        }}
+        onPointerMove={(event) => {
+          const now = Date.now()
+          if (blocked || now - lastMove.current < 50) return
+          lastMove.current = now
+          send({ ...liveInput.mouse('move', point(event), event.buttons ? 'left' : 'none', 0, modifierBits(event)), buttons: event.buttons })
+        }}
+        onKeyDown={key('down')}
+        onKeyUp={key('up')}
+        onPaste={(event) => {
+          const text = event.clipboardData.getData('text')
+          if (!blocked && text) {
+            event.preventDefault()
+            send(liveInput.text(text))
+          }
+        }}
+      >
+        <img src={frame} alt={state.title || 'The cloud browser page'} draggable={false} className="pointer-events-none size-full" />
+        {blocked ? <div className="absolute inset-0 cursor-not-allowed" title="An agent is working: Take over to use the browser" /> : null}
+      </div>
+    </div>
+  )
+}

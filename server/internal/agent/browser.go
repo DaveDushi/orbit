@@ -172,6 +172,8 @@ type BrowserResult struct {
 	// For the audit row: the routine of the run, and whether its grant let the step go without a question.
 	routine    string
 	unattended bool
+	// cloud: the step ran on the driver's cloud browser (the preview links there)
+	cloud bool
 }
 
 // BrowserDocument is a downloaded file the desktop sends for reading (base64, at most 1.4 MB).
@@ -592,6 +594,7 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		result.cloud = true
 	} else {
 		var done bool
 		if result, done = s.desktopStep(c, driver, body.ConversationID, root, run, agentName, body.Label, command,
@@ -813,6 +816,9 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 		}
 		if result.Pointer != nil {
 			frame["pointer"] = result.Pointer
+		}
+		if result.cloud {
+			frame["cloud"] = true
 		}
 		if command.Tool == "browser_close" || result.Detail == BrowserStopped {
 			frame["type"] = "ended"

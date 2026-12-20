@@ -86,7 +86,7 @@ func (s *Service) view(c *httpx.Ctx) error {
 		return httpx.Internal(err)
 	}
 	view := map[string]any{"available": allowed, "reason": why, "preference": preference, "running": false,
-		"profile_bytes": 0, "control": s.status(user)}
+		"profile_bytes": 0, "control": s.status(user), "installed": s.client != nil && s.appKey != nil}
 	if s.client != nil {
 		if info, err := s.client.Info(ctx, user.String()); err == nil {
 			view["running"], view["profile_bytes"], view["state"] = info.Running, info.ProfileBytes, info.State
@@ -227,7 +227,16 @@ func (s *Service) adminView(c *httpx.Ctx) error {
 	if err != nil {
 		return httpx.Internal(err)
 	}
-	view := map[string]any{"settings": settings, "installed": s.client != nil && s.appKey != nil, "browsers": []any{}}
+	people := []map[string]any{}
+	for _, user := range settings.AllowedUserIDs {
+		var name, email string
+		if err := s.db.Pool().QueryRowContext(ctx, "SELECT display_name, email FROM users WHERE id = $1", user).
+			Scan(&name, &email); err == nil {
+			people = append(people, map[string]any{"id": user, "name": name, "email": email})
+		}
+	}
+	view := map[string]any{"settings": settings, "installed": s.client != nil && s.appKey != nil, "browsers": []any{},
+		"allowed_users": people}
 	if s.client != nil {
 		list, err := s.client.List(ctx)
 		if err != nil {

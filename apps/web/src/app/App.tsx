@@ -70,6 +70,8 @@ const MailPage = lazy(() => import('@/features/mail/pages/MailPage').then((modul
 const AdminJobsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminJobsPage })))
 const AdminLimitsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminLimitsPage })))
 const AdminHuddlesPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminHuddlesPage })))
+const AdminCloudBrowserPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminCloudBrowserPage })))
+const CloudBrowserPage = lazy(() => import('@/features/cloudBrowser/CloudBrowserPage').then((module) => ({ default: module.CloudBrowserPage })))
 const AdminStoragePage = lazy(() => loadSettings().then((module) => ({ default: module.AdminStoragePage })))
 const AdminSettingsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminSettingsPage })))
 const AdminUsersPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminUsersPage })))
@@ -193,6 +195,7 @@ export default function App() {
                 <Route path="mail/*" element={<MailGate fallback="/"><MailPage /></MailGate>} />
                 <Route path="drive" element={<DrivePage />} />
                 <Route path="browser" element={<BrowserPage />} />
+                <Route path="cloud-browser" element={<CloudBrowserPage />} />
                 <Route path="drive/trash" element={<DrivePage view="trash" />} />
                 <Route path="drive/:folderId" element={<DrivePage />} />
                 <Route path="mail/*" element={<Navigate to="/tasks" replace />} />
@@ -239,6 +242,7 @@ export default function App() {
                   <Route path="email" element={<AdminEmailPage />} />
                   <Route path="limits" element={<AdminLimitsPage />} />
                   <Route path="huddles" element={<AdminHuddlesPage />} />
+                  <Route path="cloud-browser" element={<AdminCloudBrowserPage />} />
                   <Route path="audit" element={<AdminAuditPage />} />
                   <Route path="storage" element={<AdminStoragePage />} />
                   <Route path="backups" element={<AdminBackupsPage />} />

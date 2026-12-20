@@ -3,6 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AgentPage } from '@/features/agent/AgentPage'
 import { AgentsPage } from '@/features/agent/AgentsPage'
 import { BrowserSitesCard } from '@/features/agent/BrowserSitesCard'
+import { CloudBrowserCard } from '@/features/cloudBrowser/CloudBrowserCard'
 import { ApprovalsPage } from '@/features/agent/ApprovalsPage'
 import { AskAgentCard } from '@/features/askDonna/AskAgentCard'
 import { DefaultModelCard } from '@/features/agent/DefaultModelCard'
@@ -55,6 +56,7 @@ export function AgenticYou() {
       {agent ? <AskAgentCard /> : null}
       {agent ? <HeartbeatCard /> : null}
       {agent ? <BrowserSitesCard /> : null}
+      {agent ? <CloudBrowserCard /> : null}
       {agent ? <MemoryPage /> : null}
     </>
   )
