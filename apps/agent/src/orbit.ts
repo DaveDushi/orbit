@@ -8,7 +8,10 @@ import type { ThreadLine } from "./reply-check.ts";
  * to 30 seconds on Orbit's side, and Orbit does not time it out; the rest answer well within 40 seconds.
  */
 // A browser call waits for the driver's desktop app and their answer there (the server gives up after 110 s).
-export const requestTimeoutMs = (path: string) => (path.endsWith("/agent-tools/call") || path.endsWith("/agent-tools/browser") ? 130_000 : 40_000);
+// A browser step may wait for the driver: on the desktop 110 s at most; on the cloud browser the run's and the site's
+// questions (100 s each) and a captcha or one-time code (90 s) before the step itself (server/internal/cloudbrowser).
+export const requestTimeoutMs = (path: string) =>
+	path.endsWith("/agent-tools/browser") ? 330_000 : path.endsWith("/agent-tools/call") ? 130_000 : 40_000;
 
 /** An Orbit answer that is not 2xx. `problem` is Orbit's Problem Details body when it sent one. */
 export class OrbitError extends Error {

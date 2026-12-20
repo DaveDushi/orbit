@@ -64,8 +64,9 @@ test("a screenshot reaches the model as an image; refusals are errors with Orbit
 	assert.match(refused.output[0].type === "text" ? refused.output[0].text : "", /^Refused: The driver's Orbit browser is not available/);
 });
 
-test("browser calls may wait for the driver's answer on the desktop", () => {
-	assert.equal(requestTimeoutMs("/api/v1/workspaces/w1/agent-tools/browser"), 130_000);
+test("browser calls may wait for the driver's answer on the desktop or the cloud browser", () => {
+	// desktop: 110 s; cloud browser: two questions, a human check and the step (server/internal/cloudbrowser)
+	assert.equal(requestTimeoutMs("/api/v1/workspaces/w1/agent-tools/browser"), 330_000);
 	assert.equal(BROWSER_LABELS.browser_navigate({ url: "https://news.example.org/a" }), "Going to news.example.org");
 	assert.equal(BROWSER_LABELS.browser_open({ url: "::nonsense::" }), "Opening a site");
 });

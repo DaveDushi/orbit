@@ -141,6 +141,8 @@ test("team instructions sit in their own block, which their text cannot close", 
 test("a tool call waits longer than Orbit's worst case for it; other requests keep the short limit", () => {
 	// Orbit: token, API call, new token and one retry, 30 seconds each, with no request timeout on this route.
 	assert.ok(requestTimeoutMs("/api/v1/workspaces/w/agent-tools/call") > 4 * 30_000);
+	// a cloud browser step: two questions of 100 s, a human check of 90 s, then the step (30 s)
+	assert.ok(requestTimeoutMs("/api/v1/workspaces/w/agent-tools/browser") > 2 * 100_000 + 90_000 + 30_000);
 	assert.equal(requestTimeoutMs("/api/v1/workspaces/w/tasks"), 40_000);
 });
 
