@@ -21,7 +21,7 @@ describe('appPathOf', () => {
   })
 
   test('anything else, or no url, opens Home', () => {
-    expect(appPathOf('/tasks/1')).toBe('/')
+    expect(appPathOf('/settings/agentic')).toBe('/')
     expect(workspaceOf('/mail/t/0193c?workspace=w-9')).toBe('w-9')
     expect(appPathOf('https://evil.example/chat/1')).toBe('/')
     expect(appPathOf('/chat/../settings')).toBe('/')

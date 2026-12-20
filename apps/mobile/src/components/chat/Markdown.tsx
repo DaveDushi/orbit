@@ -1,12 +1,15 @@
+import { router } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { Fragment, type ReactNode, useMemo } from 'react'
 import { ScrollView, View } from 'react-native'
 
+import { linkTarget } from '../../data/app-links'
 import { inlineSpans, type MarkdownBlock, markdownBlocks, type MarkdownTable as Table, type Span } from '../../data/markdown'
 import { unmarkMentions } from '../../data/chat'
 import { columnWidths } from '../../data/table-columns'
 import { unmarkTaskIds } from '../../data/task-links'
 import { useWriteTo } from '../../hooks/mail'
+import { useOrbit } from '../../orbit-context'
 import { useTheme } from '../../theme'
 import { Text } from '../../ui'
 import { NativeText, useTextScale } from '../../ui/scaled'
@@ -16,9 +19,7 @@ import { TaskLinkedText } from './TaskLink'
 /** A marked text without its marks: task identifiers and mentions. */
 const unmark = (text: string) => unmarkMentions(unmarkTaskIds(text))
 
-const openUrl = (url: string) => void WebBrowser.openBrowserAsync(url).catch(() => undefined)
-
-/** Styled runs inside a `Text`: bold, italic, underline, strike, inline code and http(s) links, as on the web. */
+/** Styled runs inside a `Text`: bold, italic, underline, strike, inline code and links, as on the web. */
 export function Spans({ spans }: { spans: readonly Span[] }) {
   return spans.map((span, index) => {
     // A link or code is one piece: no task link inside it (`markTaskIds` marks none there).
@@ -35,13 +36,32 @@ export function Spans({ spans }: { spans: readonly Span[] }) {
       .join(' ')
     if (!classes) return <Fragment key={index}>{content}</Fragment>
     if (span.email) return <EmailText key={index} address={span.email} className={classes} />
-    const href = span.href
+    if (span.href) return <LinkText key={index} href={span.href} className={classes}>{content}</LinkText>
     return (
-      <NativeText key={index} className={classes} accessibilityRole={href ? 'link' : undefined} onPress={href ? () => openUrl(href) : undefined}>
+      <NativeText key={index} className={classes}>
         {content}
       </NativeText>
     )
   })
+}
+
+/**
+ * A link: one to this server (`/mail/t/<id>`, or its full address) opens its app screen, or that web page in the in-app
+ * browser when the app has no screen for it; another http(s) link opens in the in-app browser. Another scheme is text.
+ */
+function LinkText({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+  const { session } = useOrbit()
+  const target = linkTarget(href, session.server)
+  if (!target) return <NativeText className={className.replace('text-primary', '')}>{children}</NativeText>
+  const open = () => {
+    if (target.kind === 'app') router.push(target.route as never)
+    else void WebBrowser.openBrowserAsync(target.url).catch(() => undefined)
+  }
+  return (
+    <NativeText className={className} accessibilityRole="link" onPress={open}>
+      {children}
+    </NativeText>
+  )
 }
 
 /** A bare email address: a tap writes to it in Orbit Mail, or opens the phone's mail app. */
