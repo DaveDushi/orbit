@@ -344,6 +344,26 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 19, 2026 iPhone build 32: iPhone speaker route + Speaker button, call quality on weak networks, notes in Drive › Meetings, Drive links on tasks, menu fix (TestFlight internal; server unchanged)
+
+Built from `main` at `c8b8a108` (= production `ea2fa47` + its record; coordinator Jean a249c63d; schedule: day 19 →
+allowance 10, used 9 before). EAS build `737fb66f-6fd3-41e8-b7f9-1f73466ca071` (build number 32, ~6 min), submission
+`bb7cfb75-9bb5-4d09-87e0-da192038fbed` (queue ~1 min), ASC build `2693a32e-0453-4716-bc40-61f7c42449f6` VALID ~2 min
+after, internal state IN_BETA_TESTING; What to Test set. Plain `--non-interactive --no-wait` (no prompt).
+Native changes since build 31 (`9604029c`): `modules/orbit-call/ios/OrbitAudioRoute.swift` (speaker override, route
+events, `AVRoutePickerView`; podspec adds AVKit), CallKit answer adds `defaultToSpeaker`. Entitlements unchanged
+(`aps-environment`, app group; `UIBackgroundModes` audio + voip), so no throwaway-profile check. Checks: mobile `tsc`
+clean, `bun test src` 517 pass / 0 fail, iOS bundle export OK (`--clear`, private TMPDIR). No device check on the VM.
+EAS usage after: 10 of 15 iOS, 0 cost.
+
+Changes since build 31: huddles start on the loudspeaker (headphones/Bluetooth take the sound) + labelled Speaker
+button with the system route picker (eceb4aced), call quality on poor networks / ICE restart (eceb4aced), huddle notes
+saved to Drive › Meetings (989e6fb80), Drive files and folders linked to tasks (b58f96328), iOS menu-close fix for the
+emoji picker and settings menu (3606b61b0), deleted custom emoji out of quick reactions (6cf312643). Device tests open:
+speaker route with and without AirPods (connect/remove during a call), CallKit answer + system speaker button in sync
+with the app's button, call on weak cellular, Wi-Fi ↔ cellular switch during a call; still open from build 31: CallKit
+ring/Accept/Decline, background audio, notes recorder. Scripts: `/root/ops/iphone-build32/`.
+
 ### December 19, 2026 fast deploy: ea2fa47, Merge branch 'upstream-1219-batch': upstream 2026-12-19 NO-BRAINER items (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261219T061838Z-3995829`, log `/root/ops/deploy/runs/20261219T061838Z-ea2fa47/deploy.log`. `main` 4588a15 → ea2fa47 (16 files; areas: docs mobile web).
