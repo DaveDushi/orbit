@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { type CloudControl, type CloudState, liveSocketUrl, parseLiveMessage, stoppedText } from '@orbit/api/cloudBrowser'
 
 export type LiveStatus = 'connecting' | 'live' | 'stopped' | 'error'
@@ -22,7 +23,9 @@ export function useCloudLive(on: boolean) {
     ws.binaryType = 'blob'
     socket.current = ws
     let ended = false
+    let opened = false
     ws.onopen = () => {
+      opened = true
       setStatus('live')
       setMessage('')
     }
@@ -44,8 +47,9 @@ export function useCloudLive(on: boolean) {
         setStatus('stopped')
         setMessage(stoppedText(parsed.reason))
       } else if (parsed.type === 'error') {
-        // a refusal before the browser started ends the socket; an input error leaves it open
-        setMessage(parsed.text)
+        // a refusal before the browser started ends the socket; a step's error (a page that did not load) shows
+        if (ws.readyState === WebSocket.OPEN && opened) toast.error(parsed.text)
+        else setMessage(parsed.text)
       }
     }
     ws.onclose = () => {

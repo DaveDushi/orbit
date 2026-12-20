@@ -330,6 +330,9 @@ func (b *Browser) event(event cdpEvent) {
 		b.mu.Unlock()
 		if t != nil {
 			b.broadcastState()
+			if event.Method != "Page.frameStartedLoading" {
+				go b.refreshInfo(t)
+			}
 		}
 	case "Page.screencastFrame":
 		var params struct {
@@ -428,6 +431,25 @@ func (b *Browser) event(event cdpEvent) {
 			}
 			_ = b.cdp.call(ctx, event.SessionID, "Fetch.continueRequest", map[string]any{"requestId": params.RequestID}, nil)
 		}()
+	}
+}
+
+// refreshInfo reads a tab's address and title again after a load (Chromium does not always send a title change).
+func (b *Browser) refreshInfo(t *tab) {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	var got struct {
+		TargetInfo targetInfo `json:"targetInfo"`
+	}
+	if b.cdp.call(ctx, "", "Target.getTargetInfo", map[string]any{"targetId": t.id}, &got) != nil {
+		return
+	}
+	b.mu.Lock()
+	changed := t.title != got.TargetInfo.Title || t.url != got.TargetInfo.URL
+	t.url, t.title = got.TargetInfo.URL, got.TargetInfo.Title
+	b.mu.Unlock()
+	if changed {
+		b.broadcastState()
 	}
 }
 
@@ -865,7 +887,16 @@ func (b *Browser) HandleInput(in Input) error {
 		if err != nil {
 			return err
 		}
-		return b.cdp.call(ctx, t.session, "Page.navigate", map[string]any{"url": address}, nil)
+		var navigated struct {
+			ErrorText string `json:"errorText"`
+		}
+		if err := b.cdp.call(ctx, t.session, "Page.navigate", map[string]any{"url": address}, &navigated); err != nil {
+			return err
+		}
+		if navigated.ErrorText != "" {
+			return fmt.Errorf("%s could not load (%s).", address, navigated.ErrorText)
+		}
+		return nil
 	case "back", "forward":
 		t, err := b.activeTab(ctx, false)
 		if err != nil {

@@ -354,11 +354,20 @@ func TestBrowserLifecycle(t *testing.T) {
 		Limits: Limits{MemoryMB: 1024, IdleMinutes: 10}}
 	ctx := context.Background()
 	user := "11111111-2222-3333-4444-555555555555"
+	// the live view and an agent start the same browser at once: one browser, both get it
+	other := make(chan *Browser, 1)
+	go func() {
+		second, _ := manager.Start(ctx, user, request)
+		other <- second
+	}()
 	b, err := manager.Start(ctx, user, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer manager.StopAll("test end")
+	if second := <-other; second != b {
+		t.Fatal("two starts made two browsers, or one failed")
+	}
 	allowed := []string{"127.0.0.1"}
 	step := func(tool string, args map[string]any) StepResult {
 		t.Helper()

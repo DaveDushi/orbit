@@ -70,7 +70,8 @@ type Manager struct {
 	cg       *cgroups
 	mu       sync.Mutex
 	browsers map[string]*Browser
-	starting map[string]bool
+	// starting: a start in progress per user; a second start waits for it
+	starting map[string]chan struct{}
 }
 
 // NewManager prepares the state folders. Plain profiles left by a crash are removed: without the key they cannot
@@ -87,7 +88,7 @@ func NewManager(cfg Config, useCgroups bool) (*Manager, error) {
 			_ = os.RemoveAll(filepath.Join(cfg.StateDir, "run", entry.Name()))
 		}
 	}
-	m := &Manager{cfg: cfg, browsers: map[string]*Browser{}, starting: map[string]bool{}}
+	m := &Manager{cfg: cfg, browsers: map[string]*Browser{}, starting: map[string]chan struct{}{}}
 	if useCgroups {
 		cg, err := setupCgroups()
 		if err != nil {
@@ -126,17 +127,27 @@ func (m *Manager) Start(ctx context.Context, user string, request StartRequest) 
 	}
 	request.MaxConcurrent = min(max(request.MaxConcurrent, 1), 20)
 	m.mu.Lock()
-	if b := m.browsers[user]; b != nil {
-		b.mu.Lock()
-		b.limits = request.Limits
-		b.activity = time.Now()
-		b.mu.Unlock()
+	for {
+		if b := m.browsers[user]; b != nil {
+			b.mu.Lock()
+			b.limits = request.Limits
+			b.activity = time.Now()
+			b.mu.Unlock()
+			m.mu.Unlock()
+			return b, nil
+		}
+		wait := m.starting[user]
+		if wait == nil {
+			break
+		}
+		// the same person's browser is starting (the live view and an agent at once): wait for it
 		m.mu.Unlock()
-		return b, nil
-	}
-	if m.starting[user] {
-		m.mu.Unlock()
-		return nil, errors.New("The cloud browser is starting.")
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		m.mu.Lock()
 	}
 	var evict *Browser
 	if len(m.browsers)+len(m.starting) >= request.MaxConcurrent {
@@ -153,12 +164,14 @@ func (m *Manager) Start(ctx context.Context, user string, request StartRequest) 
 			return nil, ErrBusy
 		}
 	}
-	m.starting[user] = true
+	done := make(chan struct{})
+	m.starting[user] = done
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
 		delete(m.starting, user)
 		m.mu.Unlock()
+		close(done)
 	}()
 	if evict != nil {
 		evict.shutdown("evicted", true)

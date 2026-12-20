@@ -41,6 +41,8 @@ export function CloudBrowserView() {
   const [state, setState] = useState<CloudState | null>(null)
   const [control, setControl] = useState<CloudControl | null>(null)
   const [attempt, setAttempt] = useState(0)
+  // a step's error while live (a page that did not load), shown for a few seconds
+  const [notice, setNotice] = useState('')
   const socket = useRef<WebSocket | null>(null)
 
   useEffect(() => {
@@ -48,7 +50,10 @@ export function CloudBrowserView() {
     ws.binaryType = 'arraybuffer'
     socket.current = ws
     let ended = false
+    let opened = false
+    let clearNotice: ReturnType<typeof setTimeout> | undefined
     ws.onopen = () => {
+      opened = true
       setStatus('live')
       setMessage('')
     }
@@ -65,6 +70,10 @@ export function CloudBrowserView() {
         ended = true
         setStatus('stopped')
         setMessage(stoppedText(parsed.reason))
+      } else if (parsed.type === 'error' && opened) {
+        setNotice(parsed.text)
+        clearTimeout(clearNotice)
+        clearNotice = setTimeout(() => setNotice(''), 5000)
       } else if (parsed.type === 'error') setMessage(parsed.text)
     }
     ws.onclose = () => {
@@ -80,6 +89,7 @@ export function CloudBrowserView() {
     })
     return () => {
       ended = true
+      clearTimeout(clearNotice)
       app.remove()
       ws.close()
       socket.current = null
@@ -100,6 +110,7 @@ export function CloudBrowserView() {
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
       <Toolbar state={state} disabled={agentWorks || status !== 'live'} send={send} />
+      {notice ? <Text accessibilityRole="alert" className="border-b border-border bg-secondary px-3 py-1.5 text-[13px] text-destructive">{notice}</Text> : null}
       <ControlBars control={control} send={send} />
       {state?.dialog && !agentWorks ? <DialogBar dialog={state.dialog} send={send} /> : null}
       <View className="flex-1 bg-muted">

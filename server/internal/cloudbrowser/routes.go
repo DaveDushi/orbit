@@ -349,9 +349,17 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 	status, _ := json.Marshal(s.statusLocked(p))
 	s.mu.Unlock()
 	defer func() {
+		// the owner left: with no live view open, nobody can hold control, so the agent may go on
 		s.mu.Lock()
 		delete(p.viewers, viewer)
+		released := len(p.viewers) == 0 && p.taken
+		if released {
+			p.taken = false
+		}
 		s.mu.Unlock()
+		if released {
+			s.broadcast(user)
+		}
 	}()
 	_ = viewer.write(websocket.TextMessage, status)
 	var upstreamMu sync.Mutex

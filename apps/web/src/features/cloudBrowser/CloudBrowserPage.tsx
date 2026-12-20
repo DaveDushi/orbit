@@ -37,15 +37,15 @@ function LiveBrowser() {
   const stop = useStopCloudBrowser()
   const clear = useClearCloudBrowser()
   const { state, control, send } = live
+  // while the field has focus it shows what the person types, else the page's address
   const [address, setAddress] = useState('')
-  const editing = useRef(false)
-  useEffect(() => {
-    if (!editing.current) setAddress(state?.url && state.url !== 'about:blank' ? state.url : '')
-  }, [state?.url])
+  const [editing, setEditing] = useState(false)
+  const shown = editing ? address : state?.url && state.url !== 'about:blank' ? state.url : ''
   const agentWorks = Boolean(control?.agent) && !control?.taken_over
-  const go = (event: FormEvent) => {
+  const go = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    editing.current = false
+    setEditing(false)
+    event.currentTarget.querySelector('input')?.blur()
     if (address.trim()) send(liveInput.navigate(address.trim()))
   }
   const clearData = async () => {
@@ -86,13 +86,14 @@ function LiveBrowser() {
           <Input
             aria-label="Address"
             placeholder="Search or enter an address"
-            value={address}
+            value={shown}
             disabled={agentWorks}
             onFocus={(event) => {
-              editing.current = true
+              setAddress(shown)
+              setEditing(true)
               event.currentTarget.select()
             }}
-            onBlur={() => (editing.current = false)}
+            onBlur={() => setEditing(false)}
             onChange={(event) => setAddress(event.target.value)}
             className="h-8"
           />
