@@ -89,8 +89,9 @@ const (
 var dockerGateway = netip.MustParseAddr("172.17.0.1")
 
 // Variables that scripts and tests use, not the server. Fork: the team agent's settings (ORBIT_AGENT_*) and the
-// file preview settings (ORBIT_MEDIA_*), which their own packages read and check.
-var ignoredEnvPrefixes = []string{"ORBIT_DEV_", "ORBIT_TEST_", "ORBIT_AGENT_", "ORBIT_MEDIA_"}
+// file preview settings (ORBIT_MEDIA_*) and the cloud browser's host socket (ORBIT_CLOUD_BROWSER_*), which their own
+// packages read and check.
+var ignoredEnvPrefixes = []string{"ORBIT_DEV_", "ORBIT_TEST_", "ORBIT_AGENT_", "ORBIT_MEDIA_", "ORBIT_CLOUD_BROWSER_"}
 
 type Config struct {
 	Environment EnvironmentMode

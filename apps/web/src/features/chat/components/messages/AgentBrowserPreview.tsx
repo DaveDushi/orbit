@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { Global } from 'reicon-react'
 import { type BrowserFrame, frameView } from '@orbit/api/agentBrowser'
 import { useCurrentUser } from '@/features/auth/api'
@@ -34,8 +35,9 @@ function useExpandedPreview(): [boolean, (next: boolean) => void] {
 export function AgentBrowserPreview({ frame, working }: { frame: BrowserFrame; working: boolean }) {
   const [expanded, setExpanded] = useExpandedPreview()
   const desktop = useDesktopApp()
-  const panelOpen = desktop?.panelOpen === true
-  const hidden = desktop?.panelOpen === false && working
+  // a step on the cloud browser: the desktop app's panel has nothing to do with it
+  const panelOpen = desktop?.panelOpen === true && !frame.cloud
+  const hidden = desktop?.panelOpen === false && working && !frame.cloud
   const { site, title, failedLoad } = frameView(frame)
   const open = expanded && !panelOpen
   const failed = frame.status !== 'ok' || failedLoad
@@ -59,7 +61,11 @@ export function AgentBrowserPreview({ frame, working }: { frame: BrowserFrame; w
           </span>
           {working ? <span data-slot="agent-browser-live" className={`size-1.5 shrink-0 rounded-full bg-primary ${hidden ? 'animate-ping' : 'animate-pulse'}`} aria-label="Live" /> : null}
         </button>
-        {desktop?.panelOpen === undefined ? null : (
+        {frame.cloud ? (
+          <Link to="/cloud-browser" data-slot="agent-browser-cloud" className="shrink-0 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
+            Open cloud browser
+          </Link>
+        ) : desktop?.panelOpen === undefined ? null : (
           <button type="button" onClick={() => desktopAction('togglePanel')} className="shrink-0 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" title="Ctrl+Shift+B">
             {panelOpen ? 'Hide browser' : 'Show browser'}
           </button>

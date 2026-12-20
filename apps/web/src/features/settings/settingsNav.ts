@@ -1,5 +1,5 @@
 import { useContext, type ComponentType } from 'react'
-import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global, Routing, DirectInbox, Tag, SmsTracking, Send2, ShieldCross, Edit2, Headphones } from 'reicon-react'
+import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global, Routing, DirectInbox, Tag, SmsTracking, Send2, ShieldCross, Edit2, Headphones, Monitor } from 'reicon-react'
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
@@ -159,6 +159,7 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/admin/mail/providers', label: 'Mail providers', icon: Routing, mail: true },
           { to: '/admin/limits', label: 'Limits', icon: Chart },
           { to: '/admin/huddles', label: 'Huddles', icon: Headphones },
+          { to: '/admin/cloud-browser', label: 'Cloud browser', icon: Monitor },
           { to: '/admin/feedback', label: 'Feedback & fixes', icon: LampCharge, improvements: true },
         ],
       },

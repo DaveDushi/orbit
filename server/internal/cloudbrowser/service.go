@@ -1,0 +1,541 @@
+// Package cloudbrowser is Orbit's side of the cloud browser (.ai/cloud-browser.md): each person's Chromium on the
+// browser host, the live view over Orbit's WebSocket, and the cloud backend of the agent browser tools. Orbit is the
+// judge: it checks who may use a browser and whose it is, asks the driver what the desktop app would ask, and keeps
+// "Take over" and "Stop". The host (package host) only runs browsers.
+package cloudbrowser
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coollabsio/orbit/server/internal/agent"
+	"github.com/coollabsio/orbit/server/internal/cloudbrowser/host"
+	"github.com/coollabsio/orbit/server/internal/identity"
+	"github.com/coollabsio/orbit/server/internal/live"
+	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/session"
+)
+
+const (
+	// Topic is the live topic of questions and "needs you" for the person's other tabs and phones.
+	Topic = "cloud_browser"
+	// questionWait: the desktop app's question deadline.
+	questionWait = 100 * time.Second
+	// humanWait: how long a step waits for the driver to solve a captcha or type a code.
+	humanWait = 90 * time.Second
+	// consentLife: a run's consent ends this long after its last step (the desktop's 15 minutes).
+	consentLife = 15 * time.Minute
+	// workingShown: the live view keeps "Agent is working" this long after a step (the model thinks between steps).
+	workingShown = 20 * time.Second
+	// Stopped is the answer after the driver pressed Stop (the desktop's text).
+	Stopped = agent.BrowserStopped
+)
+
+// Service is the cloud browser of this Orbit server. Questions, Take over and Stop live in this process (one
+// Orbit server, as for the desktop relay).
+type Service struct {
+	db       *db.Database
+	auth     *session.Authenticator
+	identity *identity.Store
+	client   *Client
+	appKey   *[32]byte
+	mu       sync.Mutex
+	people   map[id.ID]*person
+}
+
+// person is one owner's live state on this server.
+type person struct {
+	// step: one agent step at a time
+	step     sync.Mutex
+	taken    bool
+	stopped  map[string]bool
+	consent  map[string]*runConsent
+	question *Question
+	needsYou string
+	working  *Working
+	// workedAt: when the last step ended (the banner stays a little)
+	workedAt time.Time
+	viewers  map[*clientViewer]struct{}
+	// solved closes when the driver says the human check is done
+	solved chan struct{}
+}
+
+type runConsent struct {
+	allowed bool
+	sites   []string
+	last    time.Time
+}
+
+// Question is what the live view (and the person's other tabs) ask the driver.
+type Question struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Agent string `json:"agent"`
+	Host  string `json:"host,omitempty"`
+	Name  string `json:"name,omitempty"`
+	// ConversationID: where the agent works (the preview under its message links here).
+	ConversationID string `json:"conversation_id"`
+	answer         chan string
+}
+
+// Working is the agent that uses the browser now.
+type Working struct {
+	Agent          string `json:"agent"`
+	Step           string `json:"step"`
+	ConversationID string `json:"conversation_id"`
+	WorkspaceID    string `json:"workspace_id"`
+}
+
+// New makes the service; client nil: no host (the cloud browser is "not installed").
+func New(database *db.Database, auth *session.Authenticator, client *Client, appKey *[32]byte) *Service {
+	return &Service{db: database, auth: auth, identity: identity.NewStore(database), client: client, appKey: appKey,
+		people: map[id.ID]*person{}}
+}
+
+func (s *Service) person(user id.ID) *person {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.people[user]
+	if p == nil {
+		p = &person{stopped: map[string]bool{}, consent: map[string]*runConsent{}, viewers: map[*clientViewer]struct{}{}}
+		s.people[user] = p
+	}
+	return p
+}
+
+// Status is the owner's control state, as the live view shows it.
+type Status struct {
+	Type     string    `json:"type"`
+	Agent    *Working  `json:"agent"`
+	Taken    bool      `json:"taken_over"`
+	Question *Question `json:"question"`
+	NeedsYou string    `json:"needs_you"`
+}
+
+func (s *Service) status(user id.ID) Status {
+	p := s.person(user)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.statusLocked(p)
+}
+
+func (s *Service) statusLocked(p *person) Status {
+	status := Status{Type: "control", Taken: p.taken, Question: p.question, NeedsYou: p.needsYou}
+	if p.working != nil && (p.workedAt.IsZero() || time.Since(p.workedAt) < workingShown) {
+		status.Agent = p.working
+	}
+	return status
+}
+
+// broadcast sends the control state to the owner's live views, and to their other tabs and phones (live topic).
+func (s *Service) broadcast(user id.ID) {
+	p := s.person(user)
+	s.mu.Lock()
+	status := s.statusLocked(p)
+	data, _ := json.Marshal(status)
+	for viewer := range p.viewers {
+		viewer.send(data)
+	}
+	s.mu.Unlock()
+	live.Of(s.db).SignalUser(user, false, Topic, status)
+}
+
+// Choose is the backend of a driver's step (agent.CloudBrowser).
+func (s *Service) Choose(ctx context.Context, user id.ID, desktopOpen bool) (bool, string, error) {
+	preference, err := s.Preference(ctx, user)
+	if err != nil {
+		return false, "", err
+	}
+	if preference == DesktopOnly {
+		return false, "", nil
+	}
+	if preference == DesktopFirst && desktopOpen {
+		return false, "", nil
+	}
+	allowed, why, err := s.Access(ctx, user)
+	if err != nil {
+		return false, "", err
+	}
+	if !allowed {
+		if preference == CloudOnly {
+			return false, "The driver's cloud browser is not available: " + why + " Tell the driver, or do the task " +
+				"without the browser.", nil
+		}
+		return false, "", nil
+	}
+	return true, "", nil
+}
+
+// Start starts the person's browser with Orbit's settings (or keeps it running).
+func (s *Service) Start(ctx context.Context, user id.ID) (host.Info, error) {
+	if s.client == nil || s.appKey == nil {
+		return host.Info{}, errors.New("The cloud browser is not installed on this server.")
+	}
+	settings, err := s.LoadSettings(ctx)
+	if err != nil {
+		return host.Info{}, err
+	}
+	key := host.ProfileKey(s.appKey, user.String())
+	info, err := s.client.Start(ctx, user.String(), host.StartRequest{Key: base64.StdEncoding.EncodeToString(key[:]),
+		MaxConcurrent: int(settings.MaxConcurrent), Limits: host.Limits{MemoryMB: settings.MemoryMB,
+			IdleMinutes: settings.IdleMinutes}})
+	clear(key[:])
+	if errors.Is(err, ErrHostBusy) {
+		return info, errors.New("All cloud browsers are in use. Try again in a few minutes.")
+	}
+	return info, err
+}
+
+func randomID() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// ask shows a question to the driver and waits for the answer ("" after the deadline or when the call ends).
+func (s *Service) ask(ctx context.Context, user id.ID, question *Question) string {
+	question.ID = randomID()
+	question.answer = make(chan string, 1)
+	p := s.person(user)
+	s.mu.Lock()
+	p.question = question
+	s.mu.Unlock()
+	s.broadcast(user)
+	defer func() {
+		s.mu.Lock()
+		if p.question == question {
+			p.question = nil
+		}
+		s.mu.Unlock()
+		s.broadcast(user)
+	}()
+	select {
+	case answer := <-question.answer:
+		return answer
+	case <-time.After(questionWait):
+		return ""
+	case <-ctx.Done():
+		return ""
+	}
+}
+
+// Answer is the driver's button on a question.
+func (s *Service) Answer(user id.ID, questionID, answer string) bool {
+	p := s.person(user)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p.question == nil || p.question.ID != questionID {
+		return false
+	}
+	select {
+	case p.question.answer <- answer:
+	default:
+	}
+	return true
+}
+
+// Control is Take over, Give back, Stop (the run's steps end) and Done (a human check is solved).
+func (s *Service) Control(user id.ID, action string) error {
+	p := s.person(user)
+	s.mu.Lock()
+	switch action {
+	case "take":
+		p.taken = true
+	case "give":
+		p.taken = false
+	case "stop":
+		p.taken = false
+		if p.working != nil {
+			for run, consent := range p.consent {
+				if strings.HasPrefix(run, p.working.ConversationID+"/") {
+					consent.allowed = false
+					p.stopped[run] = true
+				}
+			}
+			p.working = nil
+		}
+		if p.question != nil {
+			select {
+			case p.question.answer <- "stop":
+			default:
+			}
+		}
+		if p.solved != nil {
+			close(p.solved)
+			p.solved = nil
+		}
+	case "done":
+		if p.solved != nil {
+			close(p.solved)
+			p.solved = nil
+		}
+	default:
+		s.mu.Unlock()
+		return errors.New("unknown action")
+	}
+	s.mu.Unlock()
+	s.broadcast(user)
+	return nil
+}
+
+// consentState is the run's consent: allowed, denied (or stopped), unknown.
+func (p *person) consentState(run string, now time.Time) (*runConsent, bool) {
+	for key, consent := range p.consent {
+		if now.Sub(consent.last) > consentLife {
+			delete(p.consent, key)
+		}
+	}
+	if p.stopped[run] {
+		return nil, true
+	}
+	return p.consent[run], false
+}
+
+// Step runs an agent's step on the driver's cloud browser (agent.CloudBrowser), as the desktop app would.
+func (s *Service) Step(ctx context.Context, step agent.CloudStep) agent.BrowserResult {
+	p := s.person(step.User)
+	locked := make(chan struct{})
+	go func() {
+		p.step.Lock()
+		close(locked)
+	}()
+	select {
+	case <-locked:
+	case <-ctx.Done():
+		go func() {
+			<-locked
+			p.step.Unlock()
+		}()
+		return agent.BrowserResult{Status: "failed", Detail: "The call ended."}
+	}
+	defer p.step.Unlock()
+	return s.step(ctx, p, step)
+}
+
+func refused(text string) agent.BrowserResult {
+	return agent.BrowserResult{Status: "refused", Detail: text}
+}
+
+// stepTools that read without acting (a routine's grant covers them; the site question does not apply).
+var siteSteps = []string{"browser_open", "browser_navigate"}
+
+func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) agent.BrowserResult {
+	user := step.User
+	s.mu.Lock()
+	taken := p.taken
+	consent, stopped := p.consentState(step.Run, time.Now())
+	s.mu.Unlock()
+	if taken {
+		return refused("The driver has taken over the cloud browser. Wait until they give it back, then take a new " +
+			"snapshot.")
+	}
+	if stopped {
+		return refused(Stopped)
+	}
+	info, err := s.Start(ctx, user)
+	if err != nil {
+		return refused("The driver's cloud browser did not start: " + err.Error())
+	}
+	address, _ := step.Command.Args["url"].(string)
+	site := ""
+	if address != "" {
+		site = agent.BrowserSite(address)
+	} else if info.State != nil {
+		site = agent.BrowserSite(info.State.URL)
+	}
+	question := func(kind string) *Question {
+		return &Question{Kind: kind, Agent: step.Agent, Host: site, ConversationID: step.ConversationID}
+	}
+	result := agent.BrowserResult{}
+	// a routine's read-only step on one of its sites: no question
+	unattended := step.Unattended && step.Routine != nil && site != "" && !listed(step.Deny, site) &&
+		listed(step.Routine.Sites, site)
+	runSites := []string{}
+	if !unattended {
+		if consent == nil {
+			allowed := step.NeverAsk || step.RunsAllowed
+			if !allowed {
+				switch s.ask(ctx, user, question("run")) {
+				case "always":
+					result.AllowRuns = true
+					allowed = true
+				case "allow":
+					allowed = true
+				case "stop":
+					return refused(Stopped)
+				default:
+					return refused("The driver did not allow the cloud browser for this task.")
+				}
+			}
+			s.mu.Lock()
+			consent = &runConsent{allowed: allowed, sites: []string{}, last: time.Now()}
+			p.consent[step.Run] = consent
+			s.mu.Unlock()
+		}
+		if !consent.allowed {
+			return refused(Stopped)
+		}
+		s.mu.Lock()
+		runSites = slices.Clone(consent.sites)
+		s.mu.Unlock()
+		if slices.Contains(siteSteps, step.Command.Tool) {
+			switch {
+			case step.Orbit != "" && (site == step.Orbit || strings.HasSuffix(site, "."+step.Orbit)):
+				return refused("The browser does not open Orbit itself; use your Orbit tools.")
+			case listed(step.Deny, site):
+				return refused("The driver never allows agents on " + site + ".")
+			case step.NeverAsk || listed(step.Allow, site) || slices.Contains(runSites, site):
+			default:
+				switch s.ask(ctx, user, question("site")) {
+				case "always":
+					result.Allow = site
+				case "once":
+				case "stop":
+					return refused(Stopped)
+				default:
+					return refused("The driver did not allow " + site + ".")
+				}
+				s.mu.Lock()
+				consent.sites = append(consent.sites, site)
+				runSites = slices.Clone(consent.sites)
+				s.mu.Unlock()
+			}
+		}
+		if read, ok := step.Command.Args["read"].(string); ok && step.Command.Tool == "browser_downloads" && !step.NeverAsk {
+			q := question("read")
+			q.Name = read
+			if s.ask(ctx, user, q) != "allow" {
+				return refused("The driver did not allow reading " + read + ".")
+			}
+		}
+	}
+	allowed := slices.Concat(step.Allow, runSites)
+	if result.Allow != "" {
+		allowed = append(allowed, result.Allow)
+	}
+	if step.Routine != nil && step.Unattended {
+		allowed = append(allowed, step.Routine.Sites...)
+	}
+	hostStep := host.Step{Tool: step.Command.Tool, Args: step.Command.Args, Allowed: allowed, Any: step.NeverAsk,
+		Deny: step.Deny, Orbit: step.Orbit, Readonly: unattended}
+	s.working(user, &Working{Agent: step.Agent, Step: step.Label, ConversationID: step.ConversationID,
+		WorkspaceID: step.WorkspaceID.String()})
+	defer s.worked(user)
+	ran, err := s.client.Step(ctx, user.String(), hostStep)
+	if err == nil && ran.Ask && unattended {
+		// a routine's click that may change something: the usual consent
+		if s.ask(ctx, user, question("run")) != "allow" {
+			return refused("The driver did not allow the step.")
+		}
+		hostStep.Readonly = false
+		ran, err = s.client.Step(ctx, user.String(), hostStep)
+	}
+	if err != nil {
+		return agent.BrowserResult{Status: "failed", Detail: "The cloud browser did not answer: " + err.Error()}
+	}
+	s.mu.Lock()
+	consent.last = time.Now()
+	s.mu.Unlock()
+	if ran.HumanCheck != "" && ran.Status == "ok" {
+		ran.Notes = append(ran.Notes, s.waitForHuman(ctx, user, ran.HumanCheck))
+	}
+	result.Status, result.Detail, result.URL, result.Title = ran.Status, ran.Detail, ran.URL, ran.Title
+	result.Text, result.Image, result.Frame, result.Notes = ran.Text, ran.Image, ran.Frame, ran.Notes
+	if ran.Pointer != nil {
+		x, _ := ran.Pointer["x"].(float64)
+		y, _ := ran.Pointer["y"].(float64)
+		result.Pointer = &agent.BrowserPoint{X: x, Y: y}
+	}
+	if ran.Document != nil {
+		name, _ := ran.Document["name"].(string)
+		mime, _ := ran.Document["mime"].(string)
+		data, _ := ran.Document["data"].(string)
+		result.Document = &agent.BrowserDocument{Name: name, Mime: mime, Data: data}
+	}
+	return result
+}
+
+// waitForHuman shows "Needs you" and waits until the driver solved the check (Done, or the check is gone), up to
+// humanWait; the note tells the agent what happened.
+func (s *Service) waitForHuman(ctx context.Context, user id.ID, check string) string {
+	what := "a human check (captcha)"
+	if check == "code" {
+		what = "a one-time code (2FA)"
+	}
+	p := s.person(user)
+	solved := make(chan struct{})
+	s.mu.Lock()
+	p.needsYou, p.solved = check, solved
+	s.mu.Unlock()
+	s.broadcast(user)
+	defer func() {
+		s.mu.Lock()
+		p.needsYou = ""
+		if p.solved == solved {
+			p.solved = nil
+		}
+		s.mu.Unlock()
+		s.broadcast(user)
+	}()
+	deadline := time.After(humanWait)
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-solved:
+			return fmt.Sprintf("The page asked for %s; the driver handled it in the cloud browser. Take a new snapshot.", what)
+		case <-ticker.C:
+			if current, err := s.client.HumanCheck(ctx, user.String()); err == nil && current == "" {
+				return fmt.Sprintf("The page asked for %s; it is gone now (the driver handled it). Take a new snapshot.", what)
+			}
+		case <-deadline:
+			return fmt.Sprintf("Needs you: the page asks for %s. Never try to solve it yourself: ask the driver to "+
+				"handle it in the cloud browser (Orbit → Cloud browser), then stop and wait for their answer.", what)
+		case <-ctx.Done():
+			return ""
+		}
+	}
+}
+
+func (s *Service) working(user id.ID, work *Working) {
+	p := s.person(user)
+	s.mu.Lock()
+	p.working, p.workedAt = work, time.Time{}
+	s.mu.Unlock()
+	s.broadcast(user)
+}
+
+// worked: the step ended; the banner stays workingShown, then goes (unless another step began).
+func (s *Service) worked(user id.ID) {
+	p := s.person(user)
+	s.mu.Lock()
+	p.workedAt = time.Now()
+	at := p.workedAt
+	s.mu.Unlock()
+	time.AfterFunc(workingShown+time.Second, func() {
+		s.mu.Lock()
+		ended := p.workedAt.Equal(at)
+		if ended {
+			p.working = nil
+		}
+		s.mu.Unlock()
+		if ended {
+			s.broadcast(user)
+		}
+	})
+}
+
+// listed: a rule covers the site and its subdomains.
+func listed(rules []string, site string) bool {
+	return slices.ContainsFunc(rules, func(rule string) bool { return site == rule || strings.HasSuffix(site, "."+rule) })
+}

@@ -5,6 +5,10 @@ person's Orbit desktop app (0.1.13 or newer). The agent runs on the server; the 
 the person's own sign-ins. Design and T3 Code study: `/root/ops/desktop-browser/agent-control-design.md`,
 `/root/ops/desktop-browser/t3-study.md`.
 
+**Cloud browser (2026-12-20):** when the driver's desktop app is closed (or they chose "Cloud browser only"), Orbit
+runs the same tools on the driver's cloud browser on the server, with the same questions, site lists and refusals:
+[`docs/cloud-browser.md`](cloud-browser.md).
+
 ## Path of a step
 
 ```

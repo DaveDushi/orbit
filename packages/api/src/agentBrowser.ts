@@ -30,6 +30,8 @@ export interface BrowserFrame {
   pointer?: BrowserPoint
   /** Unix milliseconds. */
   at: number
+  /** The step ran on the driver's cloud browser (Orbit → Cloud browser), not in the desktop app. */
+  cloud?: boolean
 }
 
 export interface BrowserSite {

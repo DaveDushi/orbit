@@ -6,6 +6,7 @@ import { AskAgentCard } from '../agentic/AskAgent'
 import { HeartbeatCard } from '../agentic/Heartbeat'
 import { AgentToolsCard } from '../agentic/AgentTools'
 import { AgentMemory } from '../agentic/AgentMemory'
+import { CloudBrowserCard } from '../agentic/CloudBrowser'
 import { AgentsCard } from '../agentic/Agents'
 import { InternetAccess } from '../agentic/AgentSandbox'
 import { DefaultModelCard } from '../agentic/DefaultModel'
@@ -44,6 +45,7 @@ export function AgenticScreen() {
           {agent ? <Approvals /> : null}
           {agent ? <AskAgentCard /> : null}
           {agent ? <HeartbeatCard /> : null}
+          {agent ? <CloudBrowserCard /> : null}
           <AgentMemory />
         </>
       ) : null}

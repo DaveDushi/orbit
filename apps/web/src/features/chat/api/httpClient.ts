@@ -229,6 +229,9 @@ export function createHttpChatClient(options: HttpChatClientOptions): ChatClient
           // desktop app's bridge (assets/bridge.js) through the window event.
           applyBrowserEvent(event)
           window.dispatchEvent(new CustomEvent(AGENT_BROWSER_EVENT, { detail: event }))
+        } else if (topic === 'cloud_browser') {
+          // the person's cloud browser: an agent's question or "needs you" (features/cloudBrowser/CloudBrowserNotice.tsx)
+          window.dispatchEvent(new CustomEvent('orbit-cloud-browser', { detail: event }))
         } else if (topic === 'mail') {
           options.onMailEvent?.(event)
         } else if (topic === 'huddle') {

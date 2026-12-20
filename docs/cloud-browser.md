@@ -1,0 +1,57 @@
+# Cloud browser
+
+Each person can have their own browser on the Orbit server: agents use it when the person's Orbit desktop app is
+closed, and the person uses or watches it from the web, the desktop app or the iPhone. Design, sources and numbers:
+[`.ai/cloud-browser.md`](../.ai/cloud-browser.md). Install: [`deploy/cloud-browser/README.md`](../deploy/cloud-browser/README.md).
+
+## For people
+
+- **Open it:** sidebar → **Cloud browser** (`/cloud-browser`), or Settings → Agentic → You → Cloud browser → **Open
+  cloud browser**; iPhone: the same card, or **Open cloud browser** under an agent's message. Opening it starts it (about
+  half a second; the first page a few seconds).
+- **Use it:** the address bar (words search DuckDuckGo; an address without `http://` gets `https://`), back, forward,
+  reload, tabs (at most 10). Web and desktop: click, scroll with the wheel, type, paste. iPhone: the page fits the
+  screen, pinch to zoom, tap to click, drag to scroll, the bottom field types into the page (⌫ and Return work), Tab.
+- **Sign-ins stay:** cookies (also session cookies), site storage, open tabs and downloads are saved encrypted when the
+  browser stops, and come back at the next start. **Clear cloud browser data** (the card, or the page's **Clear
+  data**) signs out of every site and deletes it all.
+- **Stops by itself** after the idle time (Admin, default 10 minutes). The page says so; **Start cloud browser** opens
+  it again.
+- **Browser for agents** (Settings → Agentic → You → Cloud browser): **Desktop app first, then cloud browser**
+  (default) · **Cloud browser only** · **Desktop app only**.
+
+## When an agent works in it
+
+- The live view shows "<Agent> is working · step" with **Take over** and **Stop**. While an agent works, your clicks
+  and keys do nothing until you take over; agent steps wait (refused) until you **Give back**. Closing your last live
+  view gives control back.
+- **Questions** (as in the desktop app): the run ("Allow for this task" / "Always allow" / "Deny"), a new site ("Allow
+  once" / "Always allow" / "Deny"), reading a download. They show in the live view, and as a toast with **Open** on
+  any other Orbit page. Unanswered after 100 s: the step is refused. "Always allow", "Never allow" sites, Never ask and
+  routine grants are the same lists as for the desktop app.
+- **Needs you:** after a step that lands on a captcha ("verify you are human", reCAPTCHA, hCaptcha, Cloudflare
+  Turnstile …) or a one-time-code field, the step waits up to 90 s; the live view says "Needs you" with **Take over**
+  and **Done**. If nobody does it, the agent is told to ask you and stop. Agents never solve captchas or type codes.
+- Never: typing into password, one-time-code or payment fields (refused; take over and type them yourself), opening
+  Orbit itself. Pictures for the agent mask those fields.
+- Not on the cloud browser yet: `browser_upload`, `browser_eval`, `browser_network_requests` / `_response`,
+  `browser_console` (the tools say so). Downloads (≤ 50 MB each, 200 MB in all) stay in the person's encrypted cloud
+  profile; `browser_downloads` lists and reads them after a yes.
+- Under the agent's message the preview shows the step's picture and **Open cloud browser**. Each step is an audit
+  row `agent_browser.<tool>` as for the desktop.
+
+## For admins (Admin → Cloud browser)
+
+On/off (off by default) · who may use it (every member but guests / installation admins / chosen people) · at most at
+the same time (3; a new start stops the one idle the longest, if idle ≥ 2 min, else "all cloud browsers are in use") ·
+idle stop (10 min) · memory per browser (1024 MB; a page over it crashes its tab, not the server). "Running now"
+lists the browsers with memory and CPU time. Changes are audit rows `instance.cloud_browser_updated`.
+
+## Safety, in short
+
+The browser host (`orbit-cloud-browser.service`, user `orbit-browser`) has no access to Orbit's database, files or app
+key. Each browser runs in bwrap with its own user, network, PID and IPC namespaces and no network but a filtering
+proxy that refuses every non-public address (Orbit's ports, Postgres, the VM's own address, `169.254.169.254`,
+private and link-local ranges, also through DNS names that point there) and SMTP ports; there is no UDP. Only the
+owner's own session reaches their browser: every route takes the user from the session, agent sessions are refused
+on the owner routes, and an agent acts only on its driver's browser.

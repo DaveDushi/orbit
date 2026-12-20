@@ -327,3 +327,10 @@
 ## Desktop app (apps/desktop)
 - The desktop app is the web UI in a system web view (WebView2 / WKWebView / WebKitGTK). Its bridge (`apps/desktop/crates/orbit-desktop/assets/bridge.js`) replaces `Notification`, `ServiceWorkerRegistration.showNotification` and `navigator.setAppBadge`, and dispatches the worker's `orbit:navigate` message on a notification click. When you change how the web app notifies, badges or follows a notification click (`features/realtime/notify.ts`, `push.ts`, `lib/favicon.ts`), keep those calls or update the bridge (2026-11-09).
 - Windows clippy of `orbit-desktop` on the VM (no CMake, no mingw g++): `DOCS_RS=1` makes `whisper-rs-sys` skip the C++ build, and its bindings must come from bindgen for the Windows target (the bundled Linux ones fail with "attempt to compute `12_usize - 16_usize`"): put libclang from `pip install libclang` (temp venv) in `LIBCLANG_PATH`, with `BINDGEN_EXTRA_CLANG_ARGS_x86_64_pc_windows_gnu="-I/usr/lib/gcc/x86_64-w64-mingw32/13-win32/include -I/usr/x86_64-w64-mingw32/include"`, then `orbit-build cargo clippy -p orbit-desktop --target x86_64-pc-windows-gnu --all-targets -- -D warnings` (2026-11-17).
+
+## New ORBIT_* settings and systemd drop-ins
+- Orbit refuses to start on an unknown `ORBIT_*` variable. A new one needs its name (or prefix) in
+  `platform/config` (`ignoredEnvPrefixes` for a package-read setting) and a line in `fork_test.go`. An older binary
+  refuses it too: add the env drop-in only after the deploy, and remove it before a rollback (2026-12-20).
+- `IPAddressDeny=` in a unit is a cgroup filter: it applies to every process below the unit's cgroup, also inside their
+  own network namespaces (bwrap sandboxes) (2026-12-20).

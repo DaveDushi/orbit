@@ -1,0 +1,13 @@
+# The cloud browser host's API socket (.ai/cloud-browser.md). Only orbit (and root) may connect; the host also checks
+# the caller's uid. Socket activation: the host starts with the first browser and uses no memory before.
+[Unit]
+Description=Orbit cloud browser host socket
+
+[Socket]
+ListenStream=/run/orbit-cloud-browser.sock
+SocketUser=orbit-browser
+SocketGroup=orbit
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

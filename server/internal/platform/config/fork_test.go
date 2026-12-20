@@ -16,6 +16,7 @@ func TestForkSettings(t *testing.T) {
 		"ORBIT_APNS_KEY_ID":            "id",
 		"ORBIT_APNS_TEAM_ID":           "team",
 		"ORBIT_APNS_SANDBOX":           "true",
+		"ORBIT_CLOUD_BROWSER_SOCKET":   "/run/orbit-cloud-browser.sock",
 	}))
 	if err != nil {
 		t.Fatal(err)

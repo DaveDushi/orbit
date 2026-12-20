@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
+import { router } from 'expo-router'
 import type { AgentActivity } from '@orbit/api/agentActivity'
 import { frameView, usedBrowser } from '@orbit/api/agentBrowser'
 
@@ -35,6 +36,11 @@ export function AgentBrowserPreview({ conversationId, threadRootId, activity }: 
         </Text>
         {working ? <View className="size-1.5 rounded-full bg-primary" /> : null}
       </Pressable>
+      {frame.cloud ? (
+        <Pressable accessibilityRole="link" onPress={() => router.push('/cloud-browser')} className="mt-1 self-start rounded-full px-2 py-1">
+          <Text className="text-[12px] text-primary">Open cloud browser</Text>
+        </Pressable>
+      ) : null}
       {open && frame.image ? (
         <View className="mt-1.5 overflow-hidden rounded-lg border border-border bg-card">
           <Image source={{ uri: frame.image }} style={{ width: '100%', aspectRatio: 16 / 10 }} resizeMode="contain" accessibilityLabel={title} />

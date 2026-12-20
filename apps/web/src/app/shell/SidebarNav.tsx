@@ -4,7 +4,7 @@ import { useBindings } from '@/shortcuts/useCommand'
 import { createContext, Fragment, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link, useLocation, useMatch, useNavigate, useResolvedPath, type LinkProps } from 'react-router'
 import { cva, type VariantProps } from 'class-variance-authority'
-import { Calendar, ChevronDown, CalendarTick, Danger, SecurityUser, Home2 as Home, Layer, Message as MessageSquare, DocumentText as FileText, Search4 as Search, Setting2 as Settings, Sms as Mail, Star, TaskSquare as SquareCheck, Timer, Folder, Add as Plus, Trash, Global } from 'reicon-react'
+import { Calendar, ChevronDown, CalendarTick, Danger, SecurityUser, Home2 as Home, Layer, Message as MessageSquare, DocumentText as FileText, Search4 as Search, Setting2 as Settings, Sms as Mail, Star, TaskSquare as SquareCheck, Timer, Folder, Add as Plus, Trash, Global, Monitor } from 'reicon-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -24,6 +24,7 @@ import { useApps, useBookmarks } from '@/features/apps/api'
 import { AddBookmarkDialog } from '@/features/apps/AddBookmarkDialog'
 import { type OpenItem, useOpenItem } from '@/features/apps/openItem'
 import { desktopBrowser, useDesktopApp } from '@/lib/desktopApp'
+import { useCloudBrowser } from '@/features/cloudBrowser/api'
 import { appIcon } from '@/features/apps/appIcons'
 import { useIsGuest } from '@/features/workspaces/permissions'
 import { phonePath, settingsAreaOf, useSettingsArea, type SettingsAreaName } from '@/features/settings/settingsNav'
@@ -513,6 +514,12 @@ function BrowserLinks({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
+/** The person's cloud browser (.ai/cloud-browser.md), when they may use it. */
+function CloudBrowserLink({ onNavigate }: { onNavigate?: () => void }) {
+  if (useCloudBrowser().data?.available !== true) return null
+  return <SidebarNavItem to="/cloud-browser" icon={Monitor} label="Cloud browser" onClick={onNavigate} />
+}
+
 /**
  * The workspace's apps this person may open and their own bookmarks (docs/apps.md), with "Add bookmark". The desktop
  * app opens them in its browser panel; a browser frames them when the site allows it, else opens a new tab.
@@ -711,6 +718,7 @@ export function SidebarNav({
                     <SidebarNavComingSoon key={link.to} icon={link.icon} label={link.label} />
                   ))}
                   <BrowserLinks onNavigate={onNavigate} />
+                  {workspaceId ? <CloudBrowserLink onNavigate={onNavigate} /> : null}
                   {workspaceId ? <AppLinks workspaceId={workspaceId} onNavigate={onNavigate} /> : null}
                   <SidebarSection label="Manage" collapsed={collapsed} />
                   <SidebarNavItem to="/settings" icon={Settings} label="Settings" onClick={onNavigate} />
