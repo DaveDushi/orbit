@@ -394,6 +394,11 @@ type PendingInput struct {
 	FollowedThread bool `json:"followed_thread"`
 	// ThreadContext is the thread's root and latest replies up to this one, oldest first; only for FollowedThread.
 	ThreadContext []ThreadLine `json:"thread_context"`
+	// ReplyTo is the message this one answers with chat's Reply (a quote reply); nil when none or deleted.
+	ReplyTo *ReplyContext `json:"reply_to"`
+	// Relay: this message is the target's reply in the thread of a message the agent sent for someone else
+	// (agent_relays) that Orbit did not relay (it mentions the agent): the replier's own instruction to the agent.
+	Relay *RelayContext `json:"relay"`
 	// refused: "channel": Orbit answers these itself; the sidecar never gets them.
 	refused *string
 }
@@ -406,6 +411,53 @@ type ThreadLine struct {
 	Agent bool   `json:"agent"`
 	Body  string `json:"body"`
 }
+
+// ReplyContext is a quoted message, as the agent reads it with the reply.
+type ReplyContext struct {
+	MessageID  string `json:"message_id"`
+	AuthorID   string `json:"author_id"`
+	AuthorName string `json:"author_name"`
+	CreatedAt  int64  `json:"created_at"`
+	// Body is the first replyContextChars characters of its text.
+	Body string `json:"body"`
+	// Files and Cards are its files' names and its cards' titles; Sticker: it is a sticker.
+	Files   []string `json:"files"`
+	Cards   []string `json:"cards"`
+	Sticker bool     `json:"sticker"`
+}
+
+// Text is the quoted message as one text: its words, then its files, cards or sticker.
+func (r *ReplyContext) Text() string {
+	parts := []string{}
+	if body := strings.TrimSpace(r.Body); body != "" {
+		parts = append(parts, body)
+	}
+	if len(r.Files) > 0 {
+		parts = append(parts, "[files: "+strings.Join(r.Files, ", ")+"]")
+	}
+	if len(r.Cards) > 0 {
+		parts = append(parts, "[cards: "+strings.Join(r.Cards, ", ")+"]")
+	}
+	if r.Sticker {
+		parts = append(parts, "[a sticker]")
+	}
+	return strings.Join(parts, "\n")
+}
+
+// RelayContext is the relayed message a reply in its thread answers, and for whom the agent sent it.
+type RelayContext struct {
+	RelayID       string `json:"relay_id"`
+	RequesterID   string `json:"requester_id"`
+	RequesterName string `json:"requester_name"`
+	// MessageID and Body: the message the agent sent (its first replyContextChars characters).
+	MessageID string `json:"message_id"`
+	Body      string `json:"body"`
+	// Open: the target's next reply in the thread without a mention still goes back to the requester.
+	Open bool `json:"open"`
+}
+
+// replyContextChars is how much of a quoted or relayed message the agent reads with a reply.
+const replyContextChars = 1_500
 
 // threadContextLines is how many messages of a followed thread the check reads (the root and the latest replies).
 const threadContextLines = 15
@@ -524,7 +576,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"(SELECT CAST(COALESCE(SUM(mu.cost_micros), 0) AS BIGINT) FROM agent_model_usage mu "+
 		"WHERE mu.workspace_id = i.workspace_id AND mu.month = $2) AS key_spent, w.kind AS wake_kind, "+
 		"w.followup_id AS wake_followup, wf.title AS wake_title, w.team AS wake_team, w.mailbox_id AS wake_mailbox, tpa.agent_user_id AS team_pa, "+
-		"tpu.display_name AS team_pa_name, i.followed "+
+		"tpu.display_name AS team_pa_name, i.followed, m.reply_to_id "+
 		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
 		"LEFT JOIN agent_routine_trigger_events ev ON ev.id = rr.event_id "+
@@ -576,6 +628,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			eventID, eventTopic, eventPayload, eventTrigger             sql.NullString
 			eventReceived                                               sql.NullInt64
 			followed                                                    int64
+			replyToID                                                   sql.NullString
 		)
 		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
 			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
@@ -586,7 +639,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &defaultSandbox, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
 			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent, &wakeKind, &wakeFollowup, &wakeTitle, &wakeTeam, &wakeMailbox, &teamPA, &teamPAName,
-			&followed); err != nil {
+			&followed, &replyToID); err != nil {
 			return nil, err
 		}
 		in.ConversationName = convName.String
@@ -597,6 +650,9 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		in.Files = []InputFile{}
 		in.refused = nullString(refused)
 		in.FollowedThread = followed == 1
+		if replyToID.Valid {
+			in.ReplyTo = &ReplyContext{MessageID: replyToID.String}
+		}
 		if routineID.Valid {
 			writes := "normal" // a run from before history existed may write as before
 			if runWrites.Valid {
@@ -666,6 +722,9 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			}
 		}
 	}
+	if err := replyContexts(ctx, database.Pool(), inputs); err != nil {
+		return nil, err
+	}
 	query := db.NewSqlBuilder("SELECT f.id, f.message_id, f.file_name, f.mime_type, f.size_bytes, " +
 		"COALESCE(vn.duration_ms, f.voice_duration_ms), vn.transcript FROM chat_message_files f " +
 		"LEFT JOIN chat_voice_notes vn ON vn.source_blob_id = f.blob_id WHERE f.message_id IN (")
@@ -696,6 +755,122 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		}
 	}
 	return inputs, fileRows.Err()
+}
+
+// replyContexts fills in the quoted messages of inputs (ReplyTo; a deleted one is dropped) and, for a reply in the
+// thread of a relayed message that Orbit did not relay, the relay (Relay). Chat keeps a quote in its own conversation,
+// so the agent reads nothing that the thread's members cannot.
+func replyContexts(ctx context.Context, q db.Querier, inputs []PendingInput) error {
+	quoted := map[string]*ReplyContext{}
+	query := db.NewSqlBuilder("SELECT q.id, q.author_id, COALESCE(q.bot_name, u.display_name), q.created_at, q.body, " +
+		"q.blocks, q.sticker_id FROM chat_messages q JOIN users u ON u.id = q.author_id WHERE q.deleted_at IS NULL AND q.id IN (")
+	separated := query.Separated(", ")
+	for _, in := range inputs {
+		if in.ReplyTo != nil && quoted[in.ReplyTo.MessageID] == nil {
+			quoted[in.ReplyTo.MessageID] = &ReplyContext{}
+			separated.PushBind(in.ReplyTo.MessageID)
+		}
+	}
+	query.Push(")")
+	if len(quoted) > 0 {
+		rows, err := q.QueryContext(ctx, query.SQL(), query.Args()...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				reply           ReplyContext
+				blocks, sticker sql.NullString
+			)
+			if err := rows.Scan(&reply.MessageID, &reply.AuthorID, &reply.AuthorName, &reply.CreatedAt, &reply.Body,
+				&blocks, &sticker); err != nil {
+				return err
+			}
+			reply.Body = truncateRunes(reply.Body, replyContextChars)
+			reply.Files, reply.Cards, reply.Sticker = []string{}, cardTitles(blocks), sticker.Valid
+			*quoted[reply.MessageID] = reply
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		files := db.NewSqlBuilder("SELECT message_id, file_name FROM chat_message_files WHERE message_id IN (")
+		separated := files.Separated(", ")
+		for messageID := range quoted {
+			separated.PushBind(messageID)
+		}
+		files.Push(") ORDER BY created_at, id")
+		fileRows, err := q.QueryContext(ctx, files.SQL(), files.Args()...)
+		if err != nil {
+			return err
+		}
+		defer fileRows.Close()
+		for fileRows.Next() {
+			var messageID, name string
+			if err := fileRows.Scan(&messageID, &name); err != nil {
+				return err
+			}
+			quoted[messageID].Files = append(quoted[messageID].Files, name)
+		}
+		if err := fileRows.Err(); err != nil {
+			return err
+		}
+	}
+	for i := range inputs {
+		if reply := inputs[i].ReplyTo; reply != nil {
+			inputs[i].ReplyTo = nil
+			if found := quoted[reply.MessageID]; found != nil && found.AuthorID != "" {
+				inputs[i].ReplyTo = found
+			}
+		}
+		// Only the people's own messages in a DM thread (a relayed reply, refused "relay", is Orbit's to post).
+		if inputs[i].ConversationKind != "dm" || inputs[i].RootMessageID == nil || inputs[i].refused != nil || inputs[i].Wake != nil ||
+			inputs[i].Routine != nil || inputs[i].Task != nil {
+			continue
+		}
+		var (
+			relay   RelayContext
+			body    string
+			closed  sql.NullInt64
+			answer  sql.NullInt64
+			expires int64
+		)
+		err := q.QueryRowContext(ctx, "SELECT r.id, r.requester_user_id, u.display_name, r.sent_message_id, m.body, "+
+			"r.closed_at, r.answered_at, r.expires_at FROM agent_relays r JOIN users u ON u.id = r.requester_user_id "+
+			"JOIN chat_messages m ON m.id = r.sent_message_id WHERE r.dm_conversation_id = $1 AND r.sent_message_id = $2 "+
+			"AND r.target_user_id = $3 ORDER BY r.created_at DESC LIMIT 1", inputs[i].ConversationID,
+			*inputs[i].RootMessageID, inputs[i].AuthorID).Scan(&relay.RelayID, &relay.RequesterID, &relay.RequesterName,
+			&relay.MessageID, &body, &closed, &answer, &expires)
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		relay.Body = truncateRunes(body, replyContextChars)
+		relay.Open = !closed.Valid && !answer.Valid && expires > timestamp.Now().Int64()
+		inputs[i].Relay = &relay
+	}
+	return nil
+}
+
+// cardTitles is the titles of a message's cards (its blocks), for a quote of it.
+func cardTitles(blocks sql.NullString) []string {
+	titles := []string{}
+	var parsed []struct {
+		Title string `json:"title"`
+	}
+	if !blocks.Valid || json.Unmarshal([]byte(blocks.String), &parsed) != nil {
+		return titles
+	}
+	for _, block := range parsed {
+		if title := strings.TrimSpace(block.Title); title != "" {
+			titles = append(titles, title)
+		} else {
+			titles = append(titles, "a card")
+		}
+	}
+	return titles
 }
 
 // threadContext is the root of a thread and its latest replies up to messageID, oldest first.
