@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 21, 2026 iPhone build 33: cloud browser screen + settings card, in-app links open in the app, no empty chat notifications (TestFlight internal; server unchanged)
+
+Built from `main` at `dd6a41ff` (= production `0854a55` + its record; coordinator Jean a249c63d; schedule: day 21 →
+allowance 11, used 10 before). EAS build `3c82e166-00ec-47c2-a9c5-28ad558bb6c8` (build number 33, ~7 min), submission
+`49f125e6-efa8-4d3f-b2e4-6ddcc43208c6` (queue ~1 min), ASC build `38527e64-0ac9-461f-a053-03a616d04316` VALID ~2 min
+after, internal state IN_BETA_TESTING; What to Test set. Plain `--non-interactive --no-wait` (no prompt).
+No native change since build 32 (`c8b8a108`): JS only (`package.json` adds only a `lint` script). Entitlements unchanged
+(`aps-environment`, app group; `UIBackgroundModes` audio + voip), so no throwaway-profile check. Checks: mobile `tsc`
+clean, `bun test src` 524 pass / 0 fail, iOS bundle export OK (`--clear`). No device check on the VM. EAS usage after:
+11 of 15 iOS, 0 cost.
+
+Changes since build 32: cloud browser iPhone screen, settings card (Agentic → Cloud browser) and preview link
+(bc60d3b89, e90edbf5f, 3beb1b2f3), in-app links such as the agent's "View email" open in the app (e22ac4bb5), no empty
+or content-free chat notifications (07d201d7e), MCP/SDK types (6326e0cbe). Device tests open: cloud browser live view
+(tap, type + keyboard, pinch), log-in to a site and watch an agent, in-app links, empty-notification fix; still open
+from builds 31/32: CallKit, speaker route, background audio, notes recorder. Scripts: `/root/ops/iphone-build33/`.
+
 ### December 21, 2026 fast deploy: 0854a55, Merge branch 'agent-reply-context-relay-mention': quote replies reach the agent; a mention in a relay thread is the replier's instruction (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261221T145434Z-389346`, log `/root/ops/deploy/runs/20261221T145434Z-0854a55/deploy.log`. `main` f400eb6 → 0854a55 (11 files; areas: agent docs other server).
