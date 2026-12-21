@@ -234,6 +234,19 @@ the target in that DM within 24 hours comes back into the driver's thread as the
 `answer` there when it still waits for them, so the run goes on. Those replies do not start a run in the DM. After 24
 hours without an answer the thread stops waiting and gets a note. Migration `20261207132343_agent_relays`.
 
+Only the target's reply in the thread of the sent message is relayed, once. A reply there that **mentions the agent**,
+or that comes while the agent runs or waits in that thread for the target, is the target's own instruction: the agent
+works on it in the target's DM, for the target, with the target's access and memory, and the relay stays open for a
+later plain reply. Its input carries `relay` (the requester and the sent message), so the agent tells the requester
+something (`send_direct_message`) only when the target asks for it or the task is to answer them.
+
+### Quote replies
+
+A chat message sent with Reply on a specific message carries that message to the agent (`reply_to` on the input:
+author, time, id, the first 1,500 characters, file names, card titles, sticker), on every path that reads a chat
+message (a DM, a mention, a thread, an answer, a steer). The sidecar adds it after the text as data. A relayed reply
+that quotes a message names it too ("_In reply to …_"). A quote of a deleted message is dropped.
+
 ### Posts in channels (`post_in_channel`)
 
 When the driver asks "post the summary in #sales" or "introduce yourself in #general", or a heartbeat or the Team PA's

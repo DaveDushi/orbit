@@ -2,6 +2,7 @@ import type { Config } from "./config.ts";
 import type { ChatFile } from "./files.ts";
 import type { PageContext } from "./page.ts";
 import type { ThreadLine } from "./reply-check.ts";
+import type { RelayContext, ReplyContext } from "./reply.ts";
 
 /**
  * How long a request to Orbit may take. A tool call may wait for a token, the API, a new token and one retry, each up
@@ -67,6 +68,10 @@ export type PendingInput = {
 	readonly followed_thread?: boolean;
 	/** For `followed_thread`: the thread's root and latest replies up to this one, oldest first. */
 	readonly thread_context?: readonly ThreadLine[] | null;
+	/** The message this one answers with chat's Reply (`reply.ts`); `null` or absent: none, or an older Orbit. */
+	readonly reply_to?: ReplyContext | null;
+	/** A reply in the thread of a message the agent sent for someone else, that Orbit did not relay (`reply.ts`). */
+	readonly relay?: RelayContext | null;
 };
 
 /**

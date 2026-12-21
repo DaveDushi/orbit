@@ -179,8 +179,8 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 			t.Fatal(err)
 		}
 		bot, _ := agent.BotUserID(ctx, database.Pool())
-		if author != bot.String() || body != "Which project is late?\n\n_Reply in this thread to answer David; "+
-			"other messages go to me as usual._" {
+		if author != bot.String() || body != "Which project is late?\n\n_Reply in this thread to answer David (mention me in it to ask me "+
+			"instead); other messages go to me as usual._" {
 			t.Fatalf("the DM: %q by %s", body, author)
 		}
 		if n := count("SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1 AND user_id IN ($2, $3)", annDm,
@@ -284,7 +284,7 @@ func TestMessagesToPeopleAndAgentsAreTheDriversAndTheirRepliesComeBack(t *testin
 		fromDavid := relayed(send(token, root, "Ann", "Is the report done?", true))
 		fromBob := relayed(send(bobSession, bobRoot, "Ann", "Lunch on Friday?", false))
 		if n := count("SELECT COUNT(*) FROM chat_messages WHERE id = $1 AND body LIKE '%Reply in this thread to "+
-			"answer Bob; other messages go to me as usual._'", fromBob); n != 1 {
+			"answer Bob (mention me in it to ask me instead); other messages go to me as usual._'", fromBob); n != 1 {
 			t.Fatalf("Bob's relayed message lacks the thread note")
 		}
 		post := func(text string, thread *string) string {

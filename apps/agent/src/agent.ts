@@ -34,6 +34,7 @@ import { codexModels, PROVIDER, PeopleModels, routedModels, WORKSPACE_PROVIDER, 
 import { mockSuggest, suggestThread, type SuggestInput } from "./thread-suggest.ts";
 import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop, type WakeInput } from "./orbit.ts";
 import { withPageContext } from "./page.ts";
+import { withReplyContext } from "./reply.ts";
 import { DEFAULT_AGENT_NAME, MEMORY_CHECK } from "./prompt.ts";
 import { brokerRequest, Sandbox } from "./sandbox.ts";
 import { activityBlock, groupSteps, WORKING, type ActivityBlock, type Step } from "./steps.ts";
@@ -882,7 +883,7 @@ export class Agent {
 					? routineText(input.routine, input.author_name, body)
 					: input.task
 						? taskText(input.task, input.author_name, body)
-						: withPageContext(withMessageFiles(body, input.files, this.#canView(input)), input.page_context);
+						: withPageContext(withReplyContext(withMessageFiles(body, input.files, this.#canView(input)), input.author_name, input.reply_to, input.relay, (text) => tokensToNames(text, people)), input.page_context);
 		const timeZone = people.find((person) => person.id === input.author_id)?.timezone;
 
 		// This input started the current run before a restart: finish what is missing.

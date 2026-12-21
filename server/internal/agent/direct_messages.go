@@ -5,8 +5,10 @@ package agent
 // DM between its own bot user and the target and posts only the text there as itself. A reply of the
 // target in the thread of that message goes back into the thread where the driver asked ("Cody replied: …") and
 // answers the agent there when it waits (agent_relays; recordInput, relayReply). A relay takes that one reply, then
-// closes; after relayLifetimeMs it closes with a note. Any other message of the target in the DM is the target's own
-// message to the agent, never sent to the driver (an external agent target may also answer at top level).
+// closes; after relayLifetimeMs it closes with a note. A reply there that mentions the agent (or comes while the agent
+// works in that thread) is the target's own instruction to the agent, as their agent; the relay stays open. Any other
+// message of the target in the DM is the target's own message to the agent, never sent to the driver (an external
+// agent target may also answer at top level).
 //
 // To the driver themselves (messageDriver): the text goes into the driver's own DM with the agent, so a run in a
 // channel thread can tell them something private there. Rules for anyone else: the target is a member of the
@@ -27,6 +29,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -47,6 +50,9 @@ const relayLifetimeMs = 24 * 60 * 60 * 1_000
 
 // maxDirectMessageChars is the longest text one call sends.
 const maxDirectMessageChars = 4_000
+
+// relayQuoteChars is the characters of a quoted message that a relayed reply shows.
+const relayQuoteChars = 300
 
 // refusedRelay marks an agent_inputs row of a target's reply: Orbit relays it itself (listInputs).
 const refusedRelay = "relay"
@@ -334,7 +340,8 @@ func (s *Service) directMessageCall(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
-	footer := fmt.Sprintf("\n\n_Reply in this thread to answer %s; other messages go to me as usual._", driverName)
+	footer := fmt.Sprintf("\n\n_Reply in this thread to answer %s (mention me in it to ask me instead); other messages "+
+		"go to me as usual._", driverName)
 	nonce := "dm:" + approval.ID
 	if body.CallID != "" {
 		nonce = "dm:" + body.CallID
@@ -632,10 +639,31 @@ func queueRelay(ctx context.Context, tx *sql.Tx, input chat.AgentInput) (bool, e
 		return false, err
 	}
 	var threadKey string
+	var sender id.ID
 	var root, agentUser sql.NullString
-	if err := tx.QueryRowContext(ctx, "SELECT origin_thread_key, origin_root_message_id, agent_user_id "+
-		"FROM agent_relays WHERE id = $1", *relay).Scan(&threadKey, &root, &agentUser); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT origin_thread_key, origin_root_message_id, agent_user_id, sender_user_id "+
+		"FROM agent_relays WHERE id = $1", *relay).Scan(&threadKey, &root, &agentUser, &sender); err != nil {
 		return false, err
+	}
+	// A reply that mentions the agent is its author's instruction to the agent, not an answer for the requester; so is
+	// a reply while the agent works in this thread for someone (it steers or answers that run). The agent runs for the
+	// replier as usual (recordInput; pendingInputs names the relay), and the relay stays open for a plain reply.
+	if message.ThreadRootID != nil {
+		if slices.Contains(message.Mentions.UserIDs, sender) {
+			return false, nil
+		}
+		var agentColumn *id.ID
+		if parsed, err := id.Parse(agentUser.String); agentUser.Valid && err == nil {
+			agentColumn = &parsed
+		}
+		var busy db.Flag
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_threads WHERE thread_key = $1 "+
+			"AND status IN ('running', 'waiting'))", AgentThreadKey(agentColumn, *message.ThreadRootID)).Scan(&busy); err != nil {
+			return false, err
+		}
+		if busy {
+			return false, nil
+		}
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE agent_relays SET closed_at = $1 WHERE id = $2 AND closed_at IS NULL",
 		int64(message.CreatedAt), *relay); err != nil {
@@ -693,6 +721,11 @@ func (s *Service) relayReply(ctx context.Context, input PendingInput) {
 		body := fmt.Sprintf("**%s** replied:\n%s", input.AuthorName, quoted(input.Body))
 		if strings.TrimSpace(input.Body) == "" {
 			body = fmt.Sprintf("**%s** replied with a file in our direct message.", input.AuthorName)
+		}
+		// A quote reply names the message it answers, so the requester (and the waiting agent) knows which one.
+		if input.ReplyTo != nil {
+			body += fmt.Sprintf("\n\n_In reply to %s's message:_\n%s", input.ReplyTo.AuthorName,
+				quoted(truncateRunes(input.ReplyTo.Text(), relayQuoteChars)))
 		}
 		posted, err := s.chat.Send(ctx, workspaceID, sender, chat.SendInput{ConversationID: conversation,
 			ThreadRootID: rootID, Body: body, Nonce: truncate("relay:"+input.MessageID, 64)}, true)
