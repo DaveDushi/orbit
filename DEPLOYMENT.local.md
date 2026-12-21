@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 21, 2026 fast deploy: 0854a55, Merge branch 'agent-reply-context-relay-mention': quote replies reach the agent; a mention in a relay thread is the replier's instruction (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261221T145434Z-389346`, log `/root/ops/deploy/runs/20261221T145434Z-0854a55/deploy.log`. `main` f400eb6 → 0854a55 (11 files; areas: agent docs other server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 4 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:0854a55` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 44 ms (expected 0), schema now 20261220151520|205
+Switch: snapshot `01a2991c-cd13-790a-9794-4c09535dae60` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-0854a55.sqlite`; schema 20261220151520|205 → 20261220151520|205; sidecar code swapped (old: `/opt/orbit-agent.before-0854a55`); down **41s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261220151520|205, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 126s; 3 image+smoke+sidecar dir 251s; 2+3 wall time (parallel) 251s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 44s; 7 smoke 6s; total 306s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback f400eb6
+# = stop orbit-agent orbit; install the f400eb6 binary and its proxy copy; /opt/orbit-agent.before-0854a55 back; start; vm-health.conf.before-0854a55 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-f400eb6 /usr/local/bin/orbit
+# Only for a data problem (work after 14:58 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-0854a55.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 20, 2026 fast deploy: f400eb6, Merge branch 'cloud-browser': About Orbit names the cloud browser (1 migration(s): 20261220151520_cloud_browser)
 
 `deploy/fast-deploy.sh`, deploy id `20261220T161426Z-172295`, log `/root/ops/deploy/runs/20261220T161426Z-f400eb6/deploy.log`. `main` ec64515 → f400eb6 (68 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
