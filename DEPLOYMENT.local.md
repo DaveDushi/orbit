@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 22, 2026 fast deploy: bacecbe, Merge branch 'iphone-clear-notifications': iPhone notifications clear when what they show is read (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261222T101430Z-616705`, log `/root/ops/deploy/runs/20261222T101430Z-bacecbe/deploy.log`. `main` 2f8cff0 → bacecbe (20 files; areas: docs js-deps mobile packages server).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 5 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:bacecbe` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 56 ms (expected 0), schema now 20261222075417|206
+Switch: snapshot `01a29d42-8d20-7d97-b06b-afd6d3f8bf56` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-bacecbe.sqlite`; schema 20261222075417|206 → 20261222075417|206; sidecar code unchanged; down **16s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261222075417|206, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 74s; 3 image+smoke+sidecar dir 239s; 2+3 wall time (parallel) 239s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 20s; 7 smoke 5s; total 268s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 2f8cff0
+# = stop orbit-agent orbit; install the 2f8cff0 binary and its proxy copy; start; vm-health.conf.before-bacecbe back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-2f8cff0 /usr/local/bin/orbit
+# Only for a data problem (work after 10:18 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-bacecbe.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 22, 2026 iPhone build 34 (early, approved by David): cloud browser approval cards, live thumbnail, typing passwords from the phone, member profile per workspace (TestFlight internal; server unchanged)
 
 Built from `main` at `423e2eb1` (= production `2f8cff0` + its record; coordinator Jean a249c63d). Early build outside
