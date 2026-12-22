@@ -344,6 +344,22 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 22, 2026 iPhone build 34 (early, approved by David): cloud browser approval cards, live thumbnail, typing passwords from the phone, member profile per workspace (TestFlight internal; server unchanged)
+
+Built from `main` at `423e2eb1` (= production `2f8cff0` + its record; coordinator Jean a249c63d). Early build outside
+the schedule, approved by David (he needs the cloud browser on his phone while away from his laptop). EAS build
+`4c575af5-2d0c-48e4-90bc-193dab5dc365` (build number 34, ~7 min), submission `104bc617-565c-404b-ae5f-5f527a28be81`
+(queue ~1 min), ASC build `c42a362a-d7c3-4666-a73e-54471d9e7fa6` VALID ~8 min after, internal state IN_BETA_TESTING;
+What to Test set. Plain `--non-interactive --no-wait` (no prompt). No native change since build 33 (`dd6a41ff`): JS only.
+Checks: mobile `tsc` clean, `bun test src` 527 pass / 0 fail, iOS bundle export OK (`--clear`). EAS usage after: 12 of 15 iOS.
+
+Changes since build 33: cloud browser questions as chat approval cards + live thumbnail under the agent's message
+(61c27fa51), typing passwords from the phone (secure keyboard following the page's focused field, AutoFill content
+types) and a tap fallback (9825fc295), member profile per workspace (ca1b0e91d). Tested on a test instance (Expo web
+preview of the app: secure field, Return, drag scroll) and on production as David (web, phone size). Device tests open:
+secure keyboard + Password AutoFill + paste on a real iPhone, pinch, the live thumbnail; still open from builds 31-33:
+CallKit, speaker route, background audio. Scripts: `/root/ops/iphone-build34/`.
+
 ### December 22, 2026 fast deploy: 2f8cff0, Merge branch 'cloud-browser-approve-preview': type passwords in the cloud browser from the phone; Always allow on a site also lets the agent use the browser (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261222T085751Z-591252`, log `/root/ops/deploy/runs/20261222T085751Z-2f8cff0/deploy.log`. `main` 332b051 → 2f8cff0 (12 files; areas: docs mobile packages server web).
