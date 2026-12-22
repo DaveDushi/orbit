@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 22, 2026 fast deploy: 64e9972, Merge branch 'cloud-browser-upload': agents upload Drive and /work files through the cloud browser, one approval per batch (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261222T181202Z-739457`, log `/root/ops/deploy/runs/20261222T181202Z-64e9972/deploy.log`. `main` 8fe54ed → 64e9972 (23 files; areas: agent docs server).
+Checks: go build; go vet + go test (SQLite) on 4 changed + 8 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:64e9972` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 45 ms (expected 0), schema now 20261222075417|206
+Switch: snapshot `01a29ef7-ea61-7c06-9e47-75df65a2535b` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-64e9972.sqlite`; schema 20261222075417|206 → 20261222075417|206; sidecar code swapped (old: `/opt/orbit-agent.before-64e9972`); down **30s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261222075417|206, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 124s; 3 image+smoke+sidecar dir 251s; 2+3 wall time (parallel) 251s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 33s; 7 smoke 6s; total 293s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 8fe54ed
+# = stop orbit-agent orbit; install the 8fe54ed binary and its proxy copy; /opt/orbit-agent.before-64e9972 back; start; vm-health.conf.before-64e9972 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-8fe54ed /usr/local/bin/orbit
+# Only for a data problem (work after 18:16 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-64e9972.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 22, 2026 fast deploy: 8fe54ed, Merge branch 'cloud-browser-iphone-frames': the cloud browser live view shows the picture on the iPhone (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261222T174341Z-721974`, log `/root/ops/deploy/runs/20261222T174341Z-8fe54ed/deploy.log`. `main` 55add80 → 8fe54ed (8 files; areas: docs server).
