@@ -4,6 +4,7 @@ package mailroutes
 // search, and what the mail app needs at start (me).
 
 import (
+	"github.com/coollabsio/orbit/server/internal/hooks"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/mailstore"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -230,6 +231,7 @@ func (h *handlers) updateMailThread(c *httpx.Ctx) error {
 	if body.Read != nil && *body.Read { // Fork: the thread's inbox items are read too.
 		h.Mail.ReadMailItems(c.Context(), call.WorkspaceID, call.ActorID, []id.ID{threadID})
 	}
+	hooks.PushBadgeChanged(call.ActorID) // Fork: a read or a move clears the thread's iPhone notifications.
 	return c.OK(summary)
 }
 
@@ -258,6 +260,7 @@ func (h *handlers) updateMailThreads(c *httpx.Ctx) error {
 	if body.Read != nil && *body.Read { // Fork: the threads' inbox items are read too.
 		h.Mail.ReadMailItems(c.Context(), call.WorkspaceID, call.ActorID, threadIDs)
 	}
+	hooks.PushBadgeChanged(call.ActorID) // Fork: a read or a move clears the threads' iPhone notifications.
 	return c.OK(mailThreadList{Items: items})
 }
 

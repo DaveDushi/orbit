@@ -15,6 +15,7 @@ func registerFork(r *httpx.Router, h *routes) {
 	r.Handle("DELETE /api/v1/push/devices", h.unregisterPushDeviceByBody)
 	r.Handle("DELETE /api/v1/push/devices/{token}", h.unregisterPushDevice)
 	r.Handle("GET /api/v1/push/badge", h.getPushBadge)
+	r.Handle("POST /api/v1/push/notifications/read", h.readPushNotifications)
 	r.Handle("POST /api/v1/push/voip-devices", h.registerVoipDevice)
 	r.Handle("DELETE /api/v1/push/voip-devices", h.unregisterVoipDevice)
 }
@@ -115,6 +116,40 @@ func (h *routes) getPushBadge(c *httpx.Ctx) error {
 		return internal(err, "")
 	}
 	return c.OK(pushBadge{Count: count})
+}
+
+type pushTagsBody struct {
+	// The tags of the notifications the iPhone shows (each push's `tag`), at most 40.
+	Tags []string `json:"tags"`
+}
+
+type pushReadTags struct {
+	// The tags whose notifications are read (or answered, or gone): the app removes them.
+	Read []string `json:"read"`
+}
+
+// readPushNotifications says which of the iPhone's notifications show something the user has read since: the app
+// asks when it opens and after each read, and removes those (fork_cleared.go).
+func (h *routes) readPushNotifications(c *httpx.Ctx) error {
+	var body pushTagsBody
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	s, err := h.session(c, "")
+	if err != nil {
+		return err
+	}
+	if len(body.Tags) > MaxReadTags {
+		return httpx.NewError(http.StatusUnprocessableEntity, "too_many_tags", "Too many tags", "Send at most 40 tags.")
+	}
+	read, err := h.service.ReadTags(c.Context(), s.User.ID, body.Tags)
+	if err != nil {
+		return internal(err, "")
+	}
+	if read == nil {
+		read = []string{}
+	}
+	return c.OK(pushReadTags{Read: read})
 }
 
 // registerVoipDevice registers the iPhone's PushKit token for the signed-in user and this session: a huddle's ring

@@ -40,6 +40,7 @@
     "expo-speech-recognition": "~58.0.1",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.15",
     "expo-web-browser": "~58.1.0",
     "katex": "0.19.1",
     "react": "19.3.0",
