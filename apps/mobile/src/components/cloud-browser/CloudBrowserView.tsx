@@ -11,7 +11,6 @@ import {
   needsYouText,
   pagePoint,
   parseLiveMessage,
-  questionView,
   stoppedText,
 } from '@orbit/api/cloudBrowser'
 
@@ -29,7 +28,8 @@ type Status = 'connecting' | 'live' | 'stopped' | 'error'
 /**
  * The web's `/cloud-browser` on the phone: the page fitted to the screen (pinch to zoom), a tap clicks, a drag scrolls
  * the page (when not zoomed in), the keyboard button types, the address bar, back, forward, reload and tabs. While an
- * agent works a bar says so with Take over and Stop; its questions and "Needs you" show here too.
+ * agent works a bar says so with Take over and Stop; "Needs you" shows here too (its questions are approval cards in
+ * the chat).
  */
 export function CloudBrowserView() {
   const { session } = useOrbit()
@@ -194,7 +194,6 @@ function Toolbar({ state, disabled, send }: { state: CloudState | null; disabled
 
 function ControlBars({ control, send }: { control: CloudControl | null; send: (input: object) => void }) {
   if (!control) return null
-  const question = control.question ? questionView(control.question) : null
   return (
     <>
       {control.agent || control.taken_over ? (
@@ -208,16 +207,6 @@ function ControlBars({ control, send }: { control: CloudControl | null; send: (i
             <Button size="sm" variant="outline" label="Take over" onPress={() => send(liveInput.control('take'))} />
           )}
           {control.agent ? <Button size="sm" variant="ghost" label="Stop" onPress={() => send(liveInput.control('stop'))} /> : null}
-        </View>
-      ) : null}
-      {control.question && question ? (
-        <View accessibilityRole="alert" className="gap-2 border-b border-border bg-secondary px-3 py-2">
-          <Text className="text-[13px] text-foreground">{question.text}</Text>
-          <View className="flex-row flex-wrap gap-2">
-            {question.answers.map((answer) => (
-              <Button key={answer.answer} size="sm" variant={answer.primary ? 'primary' : 'outline'} label={answer.label} onPress={() => send(liveInput.answer(control.question!.id, answer.answer))} />
-            ))}
-          </View>
         </View>
       ) : null}
       {control.needs_you ? (

@@ -1,7 +1,7 @@
 package cloudbrowser_test
 
 // Orbit's side of the cloud browser against a fake browser host: who may use it, which browser an agent step goes
-// to, the driver's questions (only the owner can answer them), Take over and Stop, the "Always allow" rules and
+// to, the driver's questions (approval cards that only the owner can answer), Take over and Stop, the "Always allow" rules and
 // the audit row, and the owner-only routes (agent sessions refused; the user id always comes from the session).
 
 import (
@@ -238,8 +238,9 @@ func TestAccessAndBackendChoice(t *testing.T) {
 	})
 }
 
-// An agent's step with the desktop closed goes to the driver's cloud browser; the driver answers the run's and the
-// site's question (another member cannot); "Always allow" lands in the driver's site list; Take over and Stop refuse
+// An agent's step with the desktop closed goes to the driver's cloud browser; a new site asks one approval card in the
+// chat for the run and the site (also in risky_only mode; another member cannot answer it); "Always allow" lands in
+// the driver's site list and the same call after the yes runs; Never ask skips the card; Take over and Stop refuse
 // later steps; a password refusal of the host reaches the agent.
 func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 	testdb.EachBackendNamed(t, "go_cloud_browser_steps_", func(t *testing.T, database *db.Database) {
@@ -257,6 +258,10 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 		cloud := cloudbrowser.New(database, auth, cloudbrowser.NewClient(socket), &appKey)
 		cloudbrowser.Register(router, cloud)
 		agents.SetCloudBrowser(cloud)
+		// the app's wiring: a button's answer goes on the question and saves its Always allow
+		defaultAnswer := chat.AnswerApproval
+		chat.AnswerApproval = agent.AnswerApproval
+		t.Cleanup(func() { chat.AnswerApproval = defaultAnswer })
 		server := httptest.NewServer(agent.ScopeLayer(database)(router))
 		t.Cleanup(server.Close)
 		c := client{t, server}
@@ -296,12 +301,14 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 			status int
 			body   map[string]any
 		}
+		runID := "run-1"
 		tool := func(name string, arguments map[string]any) chan answer {
 			done := make(chan answer, 1)
+			run := runID
 			go func() {
 				status, body := c.call("POST", ws+"/agent-tools/browser", token, map[string]any{"tool": name,
 					"arguments": arguments, "conversation_id": ops, "root_message_id": root, "label": "Opening the shop",
-					"run_id": "run-1"})
+					"run_id": run})
 				done <- answer{status, body}
 			}()
 			return done
@@ -319,34 +326,40 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 			}
 			return nil
 		}
-		question := func(kind string) string {
-			t.Helper()
-			for range 200 {
-				view := must(c.call("GET", "/api/v1/cloud-browser", ownerToken, nil))(200, "view")
-				if q, ok := view["control"].(map[string]any)["question"].(map[string]any); ok && q["kind"] == kind {
-					return q["id"].(string)
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			t.Fatalf("no %s question", kind)
-			return ""
-		}
-
 		// the agent session cannot use the owner's routes
 		must(c.call("GET", "/api/v1/cloud-browser", token, nil))(403, "agent session")
 		must(c.call("POST", "/api/v1/cloud-browser/start", token, nil))(403, "agent session start")
 
-		opening := tool("browser_open", map[string]any{"url": "https://example.com/"})
-		run := question("run")
-		// another member cannot answer the owner's question (and has no question of their own)
-		must(c.call("POST", "/api/v1/cloud-browser/control", bobToken, map[string]any{"action": "answer",
-			"question_id": run, "answer": "always"}))(404, "bob answers")
-		must(c.call("POST", "/api/v1/cloud-browser/control", ownerToken, map[string]any{"action": "answer",
-			"question_id": run, "answer": "allow"}))(204, "owner allows the run")
-		site := question("site")
-		must(c.call("POST", "/api/v1/cloud-browser/control", ownerToken, map[string]any{"action": "answer",
-			"question_id": site, "answer": "always"}))(204, "owner allows the site")
-		opened := result(opening)
+		// risky_only does not skip a browser question
+		exec(t, database, "INSERT INTO agent_approval_modes (workspace_id, user_id, mode, updated_at) VALUES "+
+			"($1, $2, 'risky_only', 1)", workspace, owner)
+		asked := result(tool("browser_open", map[string]any{"url": "https://example.com/"}))
+		if asked["status"] != "approval_required" || asked["action"] != "Open example.com" ||
+			asked["always_allow"] != "Browser: agents open example.com" {
+			t.Fatalf("question: %v", asked)
+		}
+		approval := asked["approval_id"].(string)
+		if again := result(tool("browser_open", map[string]any{"url": "https://example.com/"})); again["approval_id"] != approval {
+			t.Fatalf("the same call asks the same question: %v", again)
+		}
+		fake.mu.Lock()
+		ran := len(fake.steps)
+		fake.mu.Unlock()
+		if ran != 0 {
+			t.Fatalf("%d steps ran before the yes", ran)
+		}
+		// the agent posts the card (the sidecar's askForApproval); the owner answers it, another member cannot
+		must(c.call("POST", "/api/internal/agent/messages", secret, map[string]any{"workspace_id": workspace,
+			"conversation_id": ops, "root_message_id": root, "nonce": "approve:" + approval + ":always",
+			"body": "<@" + owner.String() + "> I need your approval to use your cloud browser:\n```\nopen example.com\n```\n" +
+				"Reply **yes** in this thread within 30 minutes to allow it once."}))(200, "question")
+		must(c.call("POST", ws+"/agent/approvals/"+approval+"/answer", bobToken, map[string]any{"answer": "always"}))(404,
+			"bob answers")
+		must(c.call("POST", ws+"/agent/approvals/"+approval+"/answer", ownerToken, map[string]any{"answer": "always"}))(200,
+			"owner always allows the site")
+		// the driver's yes starts a new run, which calls again
+		runID = "run-2"
+		opened := result(tool("browser_open", map[string]any{"url": "https://example.com/"}))
 		if opened["status"] != "ok" || opened["result"].(map[string]any)["title"] != "Example" {
 			t.Fatalf("open: %v", opened)
 		}
@@ -375,6 +388,13 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 		if got := result(tool("browser_snapshot", map[string]any{})); got["status"] != "ok" {
 			t.Fatalf("snapshot: %v", got)
 		}
+		// Never ask (per agent): a new site opens without a card
+		exec(t, database, "INSERT INTO agent_approval_never_ask (workspace_id, user_id, agent, created_at) VALUES "+
+			"($1, $2, 'default', 1)", workspace, owner)
+		if got := result(tool("browser_navigate", map[string]any{"url": "https://shop.example/"})); got["status"] != "ok" {
+			t.Fatalf("never ask: %v", got)
+		}
+		exec(t, database, "DELETE FROM agent_approval_never_ask WHERE user_id = $1", owner)
 		// Orbit itself and a never-allowed site are refused without a question
 		exec(t, database, "INSERT INTO agent_browser_sites (user_id, host, rule, created_at, read_data) VALUES "+
 			"($1, 'bank.example', 'deny', 1, 0)", owner)

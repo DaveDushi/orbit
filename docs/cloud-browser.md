@@ -25,10 +25,13 @@ closed, and the person uses or watches it from the web, the desktop app or the i
 - The live view shows "<Agent> is working · step" with **Take over** and **Stop**. While an agent works, your clicks
   and keys do nothing until you take over; agent steps wait (refused) until you **Give back**. Closing your last live
   view gives control back.
-- **Questions** (as in the desktop app): the run ("Allow for this task" / "Always allow" / "Deny"), a new site ("Allow
-  once" / "Always allow" / "Deny"), reading a download. They show in the live view, and as a toast with **Open** on
-  any other Orbit page. Unanswered after 100 s: the step is refused. "Always allow", "Never allow" sites, Never ask and
-  routine grants are the same lists as for the desktop app.
+- **Questions** are normal approval cards in the chat, under the agent's message, on web, desktop and iPhone (with
+  the mention's push and inbox entry): "I need your approval to use your cloud browser: Open example.com" with
+  **Allow** / **Always allow** / **Deny**. A new site asks one card (it also allows the run); a new run on an allowed
+  site asks "Use it for this task"; reading a download asks too. The agent stops and waits; your answer starts it
+  again (the card stays open 30 minutes). **Always allow** on a site saves it in your allowed sites; on the run, the
+  rule "Browser: <agent> uses your Orbit browser". "Never allow" sites, Never ask (per agent) and routine grants are
+  the same lists as for the desktop app; "Ask only for risky actions" does not skip browser questions.
 - **Needs you:** after a step that lands on a captcha ("verify you are human", reCAPTCHA, hCaptcha, Cloudflare
   Turnstile …) or a one-time-code field, the step waits up to 90 s; the live view says "Needs you" with **Take over**
   and **Done**. If nobody does it, the agent is told to ask you and stop. Agents never solve captchas or type codes.
@@ -37,7 +40,9 @@ closed, and the person uses or watches it from the web, the desktop app or the i
 - Not on the cloud browser yet: `browser_upload`, `browser_eval`, `browser_network_requests` / `_response`,
   `browser_console` (the tools say so). Downloads (≤ 50 MB each, 200 MB in all) stay in the person's encrypted cloud
   profile; `browser_downloads` lists and reads them after a yes.
-- Under the agent's message the preview shows the step's picture and **Open cloud browser**. Each step is an audit
+- Under the agent's message the preview shows the step's picture and **Open cloud browser**; while the agent works
+  there, a live thumbnail (one frame every 2 s at most) shows the cloud browser, and a tap or click opens it full size
+  with **Take over** and **Stop**. Only the browser's owner gets it. Each step is an audit
   row `agent_browser.<tool>` as for the desktop.
 
 ## For admins (Admin → Cloud browser)

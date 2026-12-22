@@ -12,12 +12,16 @@ type Result = { output: ({ type: "text"; text: string } | { type: "image"; data:
 /** Runs a browser tool against a fake Orbit that answers every call with `answer`. */
 function harness(answer: unknown) {
 	const calls: { method: string; path: string; body: any }[] = [];
+	const posted: { body: string; nonce?: string }[] = [];
 	const orbit = {
 		asUser: async (_userId: string, _workspaceId: string, method: string, path: string, body?: unknown) => {
 			calls.push({ method, path, body });
 			return answer;
 		},
-		postMessage: async () => "m1",
+		postMessage: async (message: { body: string; nonce?: string }) => {
+			posted.push(message);
+			return "m1";
+		},
 		editMessage: async () => undefined,
 	} as unknown as OrbitClient;
 	orbitExtension({ orbit, publicUrl: "https://orbit.test", maxToolCalls: 10, botUserId: () => undefined });
@@ -31,7 +35,7 @@ function harness(answer: unknown) {
 		const tool = ORBIT_TOOLS.find((candidate) => candidate.name === name) as unknown as { execute(args: unknown, api: unknown, context: unknown): Promise<Result> };
 		return tool.execute(args, api, {});
 	};
-	return { calls, run };
+	return { calls, posted, run };
 }
 
 test("a browser tool goes to Orbit with the thread and a step label for the preview", async () => {
@@ -45,6 +49,18 @@ test("a browser tool goes to Orbit with the thread and a step label for the prev
 		},
 	]);
 	assert.equal(result.output[0].type === "text" && result.output[0].text, "Now at https://example.com/ (“Example”).");
+});
+
+test("a cloud browser question is a normal approval card: posted once, the run ends, no more browser calls", async () => {
+	const { calls, posted, run } = harness({ status: "approval_required", approval_id: "a1", action: "Open wellrox.com", expires_at: 1, always_allow: "Browser: agents open wellrox.com", risky: null });
+	const result = (await run("browser_open", { url: "https://wellrox.com/" })) as Result & { control?: { terminate?: boolean } };
+	assert.equal(calls.length, 1, "no outline after the question");
+	assert.equal(posted.length, 1);
+	assert.equal(posted[0].nonce, "approve:a1:always");
+	assert.ok(posted[0].body.startsWith("<@ann> I need your approval to use your cloud browser:"));
+	assert.ok(posted[0].body.includes("Open wellrox.com"));
+	assert.equal(result.control?.terminate, true);
+	assert.ok(result.output[0].type === "text" && result.output[0].text.includes("call the same browser tool again"));
 });
 
 test("page text comes back as data the page cannot break out of", async () => {

@@ -6,9 +6,7 @@ package cloudbrowser
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,8 +27,6 @@ import (
 const (
 	// Topic is the live topic of questions and "needs you" for the person's other tabs and phones.
 	Topic = "cloud_browser"
-	// questionWait: the desktop app's question deadline.
-	questionWait = 100 * time.Second
 	// humanWait: how long a step waits for the driver to solve a captcha or type a code.
 	humanWait = 90 * time.Second
 	// consentLife: a run's consent ends this long after its last step (the desktop's 15 minutes).
@@ -41,8 +37,8 @@ const (
 	Stopped = agent.BrowserStopped
 )
 
-// Service is the cloud browser of this Orbit server. Questions, Take over and Stop live in this process (one
-// Orbit server, as for the desktop relay).
+// Service is the cloud browser of this Orbit server. Take over, Stop and the runs' consent live in this process (one
+// Orbit server, as for the desktop relay). Questions to the driver are approval cards in the chat (agent.CloudAsk).
 type Service struct {
 	db       *db.Database
 	auth     *session.Authenticator
@@ -60,7 +56,6 @@ type person struct {
 	taken    bool
 	stopped  map[string]bool
 	consent  map[string]*runConsent
-	question *Question
 	needsYou string
 	working  *Working
 	// workedAt: when the last step ended (the banner stays a little)
@@ -74,18 +69,6 @@ type runConsent struct {
 	allowed bool
 	sites   []string
 	last    time.Time
-}
-
-// Question is what the live view (and the person's other tabs) ask the driver.
-type Question struct {
-	ID    string `json:"id"`
-	Kind  string `json:"kind"`
-	Agent string `json:"agent"`
-	Host  string `json:"host,omitempty"`
-	Name  string `json:"name,omitempty"`
-	// ConversationID: where the agent works (the preview under its message links here).
-	ConversationID string `json:"conversation_id"`
-	answer         chan string
 }
 
 // Working is the agent that uses the browser now.
@@ -115,11 +98,10 @@ func (s *Service) person(user id.ID) *person {
 
 // Status is the owner's control state, as the live view shows it.
 type Status struct {
-	Type     string    `json:"type"`
-	Agent    *Working  `json:"agent"`
-	Taken    bool      `json:"taken_over"`
-	Question *Question `json:"question"`
-	NeedsYou string    `json:"needs_you"`
+	Type     string   `json:"type"`
+	Agent    *Working `json:"agent"`
+	Taken    bool     `json:"taken_over"`
+	NeedsYou string   `json:"needs_you"`
 }
 
 func (s *Service) status(user id.ID) Status {
@@ -130,7 +112,7 @@ func (s *Service) status(user id.ID) Status {
 }
 
 func (s *Service) statusLocked(p *person) Status {
-	status := Status{Type: "control", Taken: p.taken, Question: p.question, NeedsYou: p.needsYou}
+	status := Status{Type: "control", Taken: p.taken, NeedsYou: p.needsYou}
 	if p.working != nil && (p.workedAt.IsZero() || time.Since(p.workedAt) < workingShown) {
 		status.Agent = p.working
 	}
@@ -196,54 +178,6 @@ func (s *Service) Start(ctx context.Context, user id.ID) (host.Info, error) {
 	return info, err
 }
 
-func randomID() string {
-	var b [12]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
-}
-
-// ask shows a question to the driver and waits for the answer ("" after the deadline or when the call ends).
-func (s *Service) ask(ctx context.Context, user id.ID, question *Question) string {
-	question.ID = randomID()
-	question.answer = make(chan string, 1)
-	p := s.person(user)
-	s.mu.Lock()
-	p.question = question
-	s.mu.Unlock()
-	s.broadcast(user)
-	defer func() {
-		s.mu.Lock()
-		if p.question == question {
-			p.question = nil
-		}
-		s.mu.Unlock()
-		s.broadcast(user)
-	}()
-	select {
-	case answer := <-question.answer:
-		return answer
-	case <-time.After(questionWait):
-		return ""
-	case <-ctx.Done():
-		return ""
-	}
-}
-
-// Answer is the driver's button on a question.
-func (s *Service) Answer(user id.ID, questionID, answer string) bool {
-	p := s.person(user)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if p.question == nil || p.question.ID != questionID {
-		return false
-	}
-	select {
-	case p.question.answer <- answer:
-	default:
-	}
-	return true
-}
-
 // Control is Take over, Give back, Stop (the run's steps end) and Done (a human check is solved).
 func (s *Service) Control(user id.ID, action string) error {
 	p := s.person(user)
@@ -263,12 +197,6 @@ func (s *Service) Control(user id.ID, action string) error {
 				}
 			}
 			p.working = nil
-		}
-		if p.question != nil {
-			select {
-			case p.question.answer <- "stop":
-			default:
-			}
 		}
 		if p.solved != nil {
 			close(p.solved)
@@ -353,92 +281,91 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 	} else if info.State != nil {
 		site = agent.BrowserSite(info.State.URL)
 	}
-	question := func(kind string) *Question {
-		return &Question{Kind: kind, Agent: step.Agent, Host: site, ConversationID: step.ConversationID}
+	// ask: the step needs the driver's yes (an approval card in the chat), unless this call carries it
+	ask := func(kind, key string) (*agent.CloudAsk, bool) {
+		if step.Approved == key {
+			return nil, true
+		}
+		return &agent.CloudAsk{Kind: kind, Host: site, Key: key}, false
 	}
+	asked := func(question *agent.CloudAsk) agent.BrowserResult {
+		return agent.BrowserResult{Status: "ask", Ask: question}
+	}
+	siteKey := "site:" + site
 	result := agent.BrowserResult{}
 	// a routine's read-only step on one of its sites: no question
 	unattended := step.Unattended && step.Routine != nil && site != "" && !listed(step.Deny, site) &&
 		listed(step.Routine.Sites, site)
 	runSites := []string{}
+	approvedRun := false
 	if !unattended {
+		siteStep := slices.Contains(siteSteps, step.Command.Tool)
+		if siteStep {
+			switch {
+			case step.Orbit != "" && (site == step.Orbit || strings.HasSuffix(site, "."+step.Orbit)):
+				return refused("The browser does not open Orbit itself; use your Orbit tools.")
+			case listed(step.Deny, site):
+				return refused("The driver never allows agents on " + site + ".")
+			}
+		}
+		newSite := siteStep && !step.NeverAsk && !listed(step.Allow, site) &&
+			(consent == nil || !slices.Contains(consent.sites, site))
 		if consent == nil {
-			allowed := step.NeverAsk || step.RunsAllowed
-			if !allowed {
-				switch s.ask(ctx, user, question("run")) {
-				case "always":
-					result.AllowRuns = true
-					allowed = true
-				case "allow":
-					allowed = true
-				case "stop":
-					return refused(Stopped)
-				default:
-					return refused("The driver did not allow the cloud browser for this task.")
+			if !step.NeverAsk && !step.RunsAllowed {
+				// a new site's question is also the run's: one card
+				kind := "run"
+				if newSite {
+					kind = "site"
 				}
+				if question, ok := ask(kind, siteKey); !ok {
+					return asked(question)
+				}
+				approvedRun = true
 			}
 			s.mu.Lock()
-			consent = &runConsent{allowed: allowed, sites: []string{}, last: time.Now()}
+			consent = &runConsent{allowed: true, sites: []string{}, last: time.Now()}
 			p.consent[step.Run] = consent
 			s.mu.Unlock()
 		}
 		if !consent.allowed {
 			return refused(Stopped)
 		}
+		if newSite {
+			if question, ok := ask("site", siteKey); !ok && !approvedRun {
+				return asked(question)
+			}
+			s.mu.Lock()
+			consent.sites = append(consent.sites, site)
+			s.mu.Unlock()
+		}
 		s.mu.Lock()
 		runSites = slices.Clone(consent.sites)
 		s.mu.Unlock()
-		if slices.Contains(siteSteps, step.Command.Tool) {
-			switch {
-			case step.Orbit != "" && (site == step.Orbit || strings.HasSuffix(site, "."+step.Orbit)):
-				return refused("The browser does not open Orbit itself; use your Orbit tools.")
-			case listed(step.Deny, site):
-				return refused("The driver never allows agents on " + site + ".")
-			case step.NeverAsk || listed(step.Allow, site) || slices.Contains(runSites, site):
-			default:
-				switch s.ask(ctx, user, question("site")) {
-				case "always":
-					result.Allow = site
-				case "once":
-				case "stop":
-					return refused(Stopped)
-				default:
-					return refused("The driver did not allow " + site + ".")
-				}
-				s.mu.Lock()
-				consent.sites = append(consent.sites, site)
-				runSites = slices.Clone(consent.sites)
-				s.mu.Unlock()
-			}
-		}
 		if read, ok := step.Command.Args["read"].(string); ok && step.Command.Tool == "browser_downloads" && !step.NeverAsk {
-			q := question("read")
-			q.Name = read
-			if s.ask(ctx, user, q) != "allow" {
-				return refused("The driver did not allow reading " + read + ".")
+			question, ok := ask("read", "read:"+read)
+			if !ok {
+				question.Name = read
+				return asked(question)
 			}
 		}
 	}
 	allowed := slices.Concat(step.Allow, runSites)
-	if result.Allow != "" {
-		allowed = append(allowed, result.Allow)
-	}
 	if step.Routine != nil && step.Unattended {
 		allowed = append(allowed, step.Routine.Sites...)
 	}
+	// a routine's step that may change something needs the run's consent (Never ask, Always allow, or this card)
+	changeKey := "change:" + site
+	readonly := unattended && !step.NeverAsk && !step.RunsAllowed && step.Approved != changeKey
 	hostStep := host.Step{Tool: step.Command.Tool, Args: step.Command.Args, Allowed: allowed, Any: step.NeverAsk,
-		Deny: step.Deny, Orbit: step.Orbit, Readonly: unattended}
+		Deny: step.Deny, Orbit: step.Orbit, Readonly: readonly}
 	s.working(user, &Working{Agent: step.Agent, Step: step.Label, ConversationID: step.ConversationID,
 		WorkspaceID: step.WorkspaceID.String()})
 	defer s.worked(user)
 	ran, err := s.client.Step(ctx, user.String(), hostStep)
-	if err == nil && ran.Ask && unattended {
-		// a routine's click that may change something: the usual consent
-		if s.ask(ctx, user, question("run")) != "allow" {
-			return refused("The driver did not allow the step.")
-		}
-		hostStep.Readonly = false
-		ran, err = s.client.Step(ctx, user.String(), hostStep)
+	if err == nil && ran.Ask && readonly {
+		// a routine's click that may change something: it did not run
+		question, _ := ask("change", changeKey)
+		return asked(question)
 	}
 	if err != nil {
 		return agent.BrowserResult{Status: "failed", Detail: "The cloud browser did not answer: " + err.Error()}

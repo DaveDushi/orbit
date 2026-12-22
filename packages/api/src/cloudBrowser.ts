@@ -4,6 +4,8 @@
  * app is closed. Not in the OpenAPI contract. The live view is a WebSocket (`/api/v1/cloud-browser/live`): binary
  * messages are JPEG frames of the page (viewport CSS size in `state.viewport`), text messages are JSON (`state`
  * from the browser, `control` from Orbit, `stopped`, `error`). The client sends input as JSON text (`liveInput`).
+ * With `?thumb=1` it is the thumbnail under the agent's message: only frames, at most one every 2 s, no input.
+ * The agent's questions (a new site, the run, a download) are normal approval cards in the chat.
  */
 import type { Client } from './generated/client/index'
 
@@ -34,24 +36,11 @@ export interface CloudState {
   viewport: { width: number; height: number }
 }
 
-export type CloudQuestionKind = 'run' | 'site' | 'read'
-
-/** A question to the driver (what the desktop app asks in its agent bar). */
-export interface CloudQuestion {
-  id: string
-  kind: CloudQuestionKind
-  agent: string
-  host?: string
-  name?: string
-  conversation_id: string
-}
-
-/** Orbit's control state: who works in the browser, Take over, the question, a human check. */
+/** Orbit's control state: who works in the browser, Take over, a human check. */
 export interface CloudControl {
   type: 'control'
   agent: { agent: string; step: string; conversation_id: string; workspace_id: string } | null
   taken_over: boolean
-  question: CloudQuestion | null
   /** 'captcha' or 'code' while the agent waits for the person; '' otherwise. */
   needs_you: '' | 'captcha' | 'code'
 }
@@ -117,10 +106,6 @@ export async function cloudControl(client: Client, action: CloudAction): Promise
   await client.post({ url: '/api/v1/cloud-browser/control', body: { action }, throwOnError: true })
 }
 
-export async function answerCloudQuestion(client: Client, questionId: string, answer: string): Promise<void> {
-  await client.post({ url: '/api/v1/cloud-browser/control', body: { action: 'answer', question_id: questionId, answer }, throwOnError: true })
-}
-
 export async function readCloudAdmin(client: Client): Promise<CloudAdminView> {
   const { data } = await client.get({ url: '/api/v1/admin/settings/cloud-browser', throwOnError: true })
   return data as CloudAdminView
@@ -135,25 +120,6 @@ export const preferenceLabels: Record<CloudPreference, string> = {
   desktop_first: 'Desktop app first, then cloud browser',
   cloud_only: 'Cloud browser only',
   desktop_only: 'Desktop app only',
-}
-
-/** A question's words and buttons (the answers the server takes for its kind). */
-export function questionView(question: CloudQuestion): { text: string; answers: { answer: string; label: string; primary?: boolean }[] } {
-  const deny = { answer: 'deny', label: 'Deny' }
-  switch (question.kind) {
-    case 'run':
-      return {
-        text: `${question.agent} wants to use your cloud browser for this task${question.host ? ` (${question.host})` : ''}.`,
-        answers: [{ answer: 'allow', label: 'Allow for this task', primary: true }, { answer: 'always', label: 'Always allow' }, deny],
-      }
-    case 'site':
-      return {
-        text: `${question.agent} wants to open ${question.host} in your cloud browser.`,
-        answers: [{ answer: 'once', label: 'Allow once', primary: true }, { answer: 'always', label: 'Always allow' }, deny],
-      }
-    case 'read':
-      return { text: `${question.agent} wants to read the download ${question.name}.`, answers: [{ answer: 'allow', label: 'Allow', primary: true }, deny] }
-  }
 }
 
 export function needsYouText(check: CloudControl['needs_you']): string {
@@ -230,12 +196,12 @@ export const liveInput = {
   tab: (action: 'new' | 'switch' | 'close', id?: string) => ({ t: 'tab', action, id }),
   dialog: (accept: boolean, text = '') => ({ t: 'dialog', accept, text }),
   control: (action: CloudAction) => ({ t: 'control', action }),
-  answer: (questionId: string, answer: string) => ({ t: 'control', action: 'answer', question_id: questionId, answer }),
 }
 
-/** The live socket's address on an Orbit server. */
-export function liveSocketUrl(origin: string): string {
+/** The live socket's address on an Orbit server; `thumb`: the thumbnail's (frames only, one every 2 s). */
+export function liveSocketUrl(origin: string, thumb = false): string {
   const url = new URL('/api/v1/cloud-browser/live', origin)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (thumb) url.search = 'thumb=1'
   return url.toString()
 }

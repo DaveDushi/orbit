@@ -1,7 +1,7 @@
 import { type FormEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { Add, ArrowLeft, ArrowRight, CloseCircle, Global, Refresh } from 'reicon-react'
 import { toast } from 'sonner'
-import { type CloudControl, type CloudState, keyInput, liveInput, modifierBits, needsYouText, pagePoint, questionView } from '@orbit/api/cloudBrowser'
+import { type CloudControl, type CloudState, keyInput, liveInput, modifierBits, needsYouText, pagePoint } from '@orbit/api/cloudBrowser'
 import { ApiProblem } from '@orbit/api/problem'
 import { confirmAction } from '@/components/common/confirmAction'
 import { Pane, PaneHeader, PaneTitle } from '@/components/common/Pane'
@@ -14,7 +14,7 @@ import { useCloudLive } from './useCloudLive'
 /**
  * `/cloud-browser`: the person's browser on the Orbit server (.ai/cloud-browser.md). Opening the page starts it;
  * the picture is its screen, and clicks, the wheel, keys and paste go to it. While an agent works in it, a bar says
- * so with Take over and Stop; the agent's questions and "Needs you" (a captcha or a one-time code) show here too.
+ * so with Take over and Stop; "Needs you" (a captcha or a one-time code) shows here too.
  */
 export function CloudBrowserPage() {
   const view = useCloudBrowser()
@@ -149,10 +149,9 @@ function Tabs({ state, disabled, send }: { state: CloudState | null; disabled: b
   )
 }
 
-/** The agent's bar, its question and "Needs you". */
+/** The agent's bar and "Needs you" (its questions are approval cards in the chat). */
 function ControlBars({ control, send }: { control: CloudControl | null; send: (input: object) => void }) {
   if (!control) return null
-  const question = control.question ? questionView(control.question) : null
   return (
     <>
       {control.agent ? (
@@ -171,16 +170,6 @@ function ControlBars({ control, send }: { control: CloudControl | null; send: (i
         <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-sm">
           <span className="flex-1">You have control.</span>
           <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('give'))}>Give back</Button>
-        </div>
-      ) : null}
-      {control.question && question ? (
-        <div data-slot="cloud-question" role="alertdialog" aria-label="The agent asks" className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-sm">
-          <span className="min-w-0 flex-1">{question.text}</span>
-          {question.answers.map((answer) => (
-            <Button key={answer.answer} type="button" size="sm" variant={answer.primary ? 'default' : 'outline'} onClick={() => send(liveInput.answer(control.question!.id, answer.answer))}>
-              {answer.label}
-            </Button>
-          ))}
         </div>
       ) : null}
       {control.needs_you ? (

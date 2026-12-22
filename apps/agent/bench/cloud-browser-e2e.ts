@@ -2,7 +2,7 @@
  * Cloud browser end to end on a test instance (.ai/cloud-browser.md): the sidecar's real browser tools → Orbit's
  * /agent-tools/browser with an agent session of the driver (no desktop app: the cloud browser takes the step) → the
  * browser host → Chromium in its sandbox, on a local test page the host allows (--test-allow). Also the owner's live
- * socket (frames, a click and typing), the run's question answered by the owner, the password refusal, and an idle
+ * socket (frames, a click and typing), the run's approval card answered by the owner, the password refusal, and an idle
  * stop + resume that keeps the cookies. It prints the memory and CPU of the browser.
  *
  *   ORBIT_AGENT_SECRET=… node bench/cloud-browser-e2e.ts http://127.0.0.1:18930 http://127.0.0.1:18931
@@ -46,20 +46,14 @@ const root = (await http("POST", `${ws}/chat/conversations/${channel}/messages`,
 await http("PUT", `/api/internal/agent/threads/${root}`, secret, { workspace_id: workspace, conversation_id: channel, root_message_id: root, status: "running", driver_user_id: me.id, waiting_for_user_id: null });
 const agentToken = (await http("POST", "/api/internal/agent/sessions", secret, { user_id: me.id, workspace_id: workspace, thread_key: root })).token;
 
-// the owner answers the run's question (and any other) the first time
-let answered = 0;
-const answering = setInterval(async () => {
-	const control = (await http("GET", "/api/v1/cloud-browser", owner).catch(() => null))?.control;
-	if (!control?.question) return;
-	const answer = control.question.kind === "site" ? "once" : "allow";
-	await http("POST", "/api/v1/cloud-browser/control", owner, { action: "answer", question_id: control.question.id, answer }).catch(() => undefined);
-	answered++;
-}, 300);
-
-// the sidecar's own tools, with Orbit's real route behind asUser
+// the sidecar's own tools, with Orbit's real route behind asUser; its questions are posted as the agent's cards
+const cards: string[] = [];
 const orbit = {
 	asUser: async (_u: string, w: string, method: string, path: string, body: unknown) => http(method, `/api/v1/workspaces/${w}${path}`, agentToken, body),
-	postMessage: async () => "m1",
+	postMessage: async (m: { body: string; nonce: string }) => {
+		cards.push(m.nonce);
+		return (await http("POST", "/api/internal/agent/messages", secret, { workspace_id: workspace, conversation_id: channel, root_message_id: root, nonce: m.nonce, body: m.body })).id;
+	},
 	editMessage: async () => undefined,
 };
 orbitExtension({ orbit, publicUrl: base, maxToolCalls: 1000, botUserId: () => undefined });
@@ -90,10 +84,14 @@ await new Promise((resolve, reject) => {
 	live.onerror = reject;
 });
 
+// a new site: one approval card for the run and the site; the owner allows it once, and the same call runs
+const asked = await tool("browser_open", { url: `${site}/` });
+check(/asked the driver to approve/.test(asked.text) && cards.length === 1, "the agent asked with an approval card");
+const approval = /^approve:([^:]+)/.exec(cards[0])![1];
+await http("POST", `${ws}/agent/approvals/${approval}/answer`, owner, { answer: "allow" });
 const started = Date.now();
 const opened = await tool("browser_open", { url: `${site}/` });
-check(!opened.error && opened.text.includes("Test shop"), `the agent opened the test page on the cloud browser (${((Date.now() - started) / 1000).toFixed(1)} s, with the run's question)`);
-check(answered >= 1, "the owner answered the run's question");
+check(!opened.error && opened.text.includes("Test shop"), `after the owner's Allow the agent opened the test page on the cloud browser (${((Date.now() - started) / 1000).toFixed(1)} s)`);
 const nameRef = refOf(opened.text, /textbox "Name/);
 const passwordRef = refOf(opened.text, /Password/);
 const refused = await tool("browser_type", { ref: passwordRef, text: "hunter2" });
@@ -140,7 +138,6 @@ console.log(`measure: ${Math.round(mine.memory_bytes / 1048576)} MB memory now, 
 // idle stop (2 minutes, checked every 15 s) and resume: the cookies are back, the session cookie too
 await tool("browser_navigate", { url: `${site}/` });
 live.close();
-clearInterval(answering);
 const idleFrom = Date.now();
 while ((await http("GET", "/api/v1/cloud-browser", owner)).running) {
 	if (Date.now() - idleFrom > 200_000) throw new Error("FAILED: the idle browser did not stop");

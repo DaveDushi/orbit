@@ -33,8 +33,8 @@ guide is [`docs/cloud-browser.md`](../docs/cloud-browser.md).
   **Cloud only** / **Desktop only**.
 - **Same safety rules as the desktop**: the run's consent, per-site consent, "Never allow" sites, routine grants,
   never typing into password, one-time-code or payment fields (`agent.js` detection, the same file as the desktop),
-  masked fields in every picture, an audit row per step. Questions show in the live view and under the agent's
-  message; an unanswered question refuses the step after 100 s (the desktop does the same).
+  masked fields in every picture, an audit row per step. Questions are normal approval cards in the chat
+  (2026-12-22, below); the desktop app asks in its own bar.
 - **Human checks (captcha, 2FA)**: after each agent step the host looks for a captcha frame or a one-time-code field;
   the step then waits up to 90 s for the person to solve it in the live view ("Needs you" banner); if they do not,
   the tool result tells the agent to ask the driver and stop.
@@ -190,7 +190,32 @@ ORBIT_AGENT_SECRET=… node apps/agent/bench/cloud-browser-e2e.ts http://127.0.0
 
 - `browser_upload`, `browser_eval`, the network tools and `browser_console` on the cloud browser.
 - Downloads are not in a thread's `/work` (the browser host has no path to the agent sandbox, by design).
-- Push notification for questions and "Needs you" (today: the live view, a toast on other web pages, the agent's own
-  chat message that the tool result asks for).
+- Push notification for "Needs you" (today: the live view, a toast on other web pages, the agent's own chat message
+  that the tool result asks for). Questions are approval cards since 2026-12-22 (mention push).
 - iPhone: the screen ships with the next scheduled iPhone build; not tried on a device yet.
-- One Orbit server: questions, Take over and Stop live in the Orbit process (as the desktop relay).
+- One Orbit server: the runs' consent, Take over and Stop live in the Orbit process (as the desktop relay).
+
+## Questions as approval cards, live thumbnail (2026-12-22)
+
+David (iPhone build 33): "I can't approve the sites. There is no way to click approve." Cause: the cloud step asked
+in memory (`Service.ask`) and showed the question only in the live view (`/cloud-browser`, a full-screen modal on the
+iPhone) and as a web toast; no chat card, no push, 100 s deadline. His two tries on 2026-12-22 (07:51 and 07:54 UTC)
+were refused after ~105 s each (audit `agent_browser.open` failure, host wellrox.com; Donna had no `browser:run` rule,
+so the run's question came first).
+
+Now:
+- The cloud step returns the question (`agent.CloudAsk`: run, site, read, change) instead of waiting. `browserCall`
+  makes it a normal approval (`Approve`, the Drive table, tool `browser_cloud`, hash of the key `site:<host>`,
+  `read:<name>` or `change:<host>`) and answers `approval_required`; the sidecar's browser relay posts the card with
+  `askForApproval` and ends the run. The driver's button sends "yes"; the new run calls again; `Approve` grants it
+  once and the step passes with `CloudStep.Approved = key`, which also sets the run's consent.
+- One card for a new site in a new run (run and site share the key `site:<host>`); a run on an allowed site asks
+  kind run with the same key, so "Always allow" on a site card needs no second card for that call.
+- Always allow: a site card saves the site in `agent_browser_sites` (`saveApprovalRule`, prefix `browser:site:`); a
+  run or routine-change card saves `browser:run:<agent>`. A download has no rule (as on the desktop).
+- `Policy.NoMode`: risky_only never skips a browser question. Never ask (per agent) skips them all.
+- The installed iPhone build renders the card already (nonce `approve:<id>:always`, body starting with the
+  driver's mention): no new iPhone build needed for the fix.
+- Live thumbnail: `/api/v1/cloud-browser/live?thumb=1` passes only the newest frame, at most one per 2 s, takes no
+  input and holds no control. Web and iPhone show it under the agent's message while the run works and its newest
+  step ran on the cloud browser; a tap opens `/cloud-browser`.
