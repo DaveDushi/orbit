@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 22, 2026 fast deploy: 332b051, Merge branch 'cloud-browser-approve-preview': cloud browser questions are approval cards in the chat; live thumbnail under the agent's message (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261222T082927Z-578202`, log `/root/ops/deploy/runs/20261222T082927Z-332b051/deploy.log`. `main` 14ef663 → 332b051 (23 files; areas: agent docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 3 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:332b051` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 52 ms (expected 0), schema now 20261222075417|206
+Switch: snapshot `01a29ce2-b0c9-7e8c-b7c0-26c290bf30a3` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-332b051.sqlite`; schema 20261222075417|206 → 20261222075417|206; sidecar code swapped (old: `/opt/orbit-agent.before-332b051`); down **28s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261222075417|206, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 147s; 3 image+smoke+sidecar dir 262s; 2+3 wall time (parallel) 262s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 30s; 7 smoke 6s; total 300s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 14ef663
+# = stop orbit-agent orbit; install the 14ef663 binary and its proxy copy; /opt/orbit-agent.before-332b051 back; start; vm-health.conf.before-332b051 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-14ef663 /usr/local/bin/orbit
+# Only for a data problem (work after 08:33 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-332b051.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 22, 2026 fast deploy: 14ef663, Merge branch 'upstream-1222-member-profiles': a separate profile per workspace (upstream e5ea6e4e) (1 migration(s): 20261222075417_member_profiles)
 
 `deploy/fast-deploy.sh`, deploy id `20261222T081046Z-566069`, log `/root/ops/deploy/runs/20261222T081046Z-14ef663/deploy.log`. `main` 0854a55 → 14ef663 (29 files; areas: docs migrations migrations-postgres mobile ops packages server web).
