@@ -14,11 +14,18 @@ import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-d
 import { Type } from "typebox";
 
 import { untrusted } from "./files.ts";
-import type { Driver } from "./integrations.ts";
+import type { ApprovalOffer, Driver } from "./integrations.ts";
+import type { ThreadState } from "./docs.ts";
 
 export type BrowserAnswer =
 	| { status: "ok"; label: string; result: BrowserPage; image?: string }
 	| { status: "refused" | "failed"; detail: string };
+
+/** The cloud browser needs the driver's yes first (a new site, the run, a download): a normal approval card. */
+export type BrowserApproval = { status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer;
+
+/** Posts the approval card and ends the run (`askForApproval`). */
+export type AskApproval = (api: ToolExecutionApi, context: Context, state: ThreadState, approval: BrowserApproval) => Promise<ToolExecutionResult>;
 
 type BrowserPage = { url?: string; title?: string; text?: string; notes?: string[] };
 
@@ -196,8 +203,8 @@ export function findInText(text: string, find: string, max: number): string {
 
 type Relay = (tool: string, args: Record<string, unknown>) => Promise<BrowserAnswer>;
 
-/** The browser tools; `asDriver` comes from the Orbit tools. */
-export function browserTools(asDriver: Driver) {
+/** The browser tools; `asDriver` and `ask` come from the Orbit tools. */
+export function browserTools(asDriver: Driver, ask: AskApproval) {
 	const where = (result: { url?: string; title?: string }) => `Now at ${result.url ?? "?"}${result.title ? ` (“${result.title}”)` : ""}.`;
 	const page = (label: string) => (result: BrowserPage) => `${where(result)}\n${untrusted(label, result.text ?? "")}`;
 	const said = (result: BrowserPage) => `${where(result)}${result.text ? `\n${result.text}` : ""}`;
@@ -206,13 +213,19 @@ export function browserTools(asDriver: Driver) {
 	// dialogs, new tabs and downloads beside the step (page text in part: data)
 	const notesOf = (notes: string[]) => (notes.length ? `\n${untrusted("browser:events", notes.join("\n"))}` : "");
 
-	/** Runs `work` with a relay to the driver's browser: one tool call of the run, however many browser calls. */
+	/**
+	 * Runs `work` with a relay to the driver's browser: one tool call of the run, however many browser calls. When the
+	 * cloud browser asks the driver (an approval), the browser calls after it are refused and the tool posts the card.
+	 */
 	const session =
 		(work: (relay: Relay, thread: string) => Promise<ToolExecutionResult>) =>
 		(api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> =>
 			asDriver(api, context, async (as, state) => {
-				const relay: Relay = async (tool, args) =>
-					(await as("POST", "/agent-tools/browser", {
+				let approval: BrowserApproval | undefined;
+				const asking = { status: "refused", detail: "Waiting for the driver's approval." } as const;
+				const relay: Relay = async (tool, args) => {
+					if (approval) return asking;
+					const answer = (await as("POST", "/agent-tools/browser", {
 						tool,
 						arguments: Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)),
 						conversation_id: state.conversationId,
@@ -220,9 +233,14 @@ export function browserTools(asDriver: Driver) {
 						// The driver allows the browser per run: a DM's runs share the conversation and thread.
 						...(state.run?.inputId ? { run_id: state.run.inputId } : {}),
 						label: BROWSER_LABELS[tool]?.(args as Record<string, unknown>) ?? tool,
-					})) as BrowserAnswer;
+					})) as BrowserAnswer | BrowserApproval;
+					if (answer.status !== "approval_required") return answer;
+					approval = answer;
+					return asking;
+				};
 				// the outline memory is per run: a new run has not seen the last run's outline
-				return work(relay, `${state.conversationId}/${state.rootMessageId ?? ""}/${state.run?.inputId ?? ""}`);
+				const result = await work(relay, `${state.conversationId}/${state.rootMessageId ?? ""}/${state.run?.inputId ?? ""}`);
+				return approval ? ask(api, context, state, approval) : result;
 			});
 
 	/** One browser call, its result as `format` says. */

@@ -3,11 +3,14 @@ package agent
 // browser_cloud.go: the driver's cloud browser as a second backend of the browser tools (.ai/cloud-browser.md,
 // package cloudbrowser). browserCall checks a step as before; then CloudBrowser.Choose says whether it goes to the
 // cloud browser (the person's setting: desktop first, cloud only, desktop only; the desktop app's presence) and
-// CloudBrowser.Step runs it there, asking the driver what the desktop app would ask. The result comes back as the
-// desktop's would, so the audit row, the "Always allow" rules and the preview frame are the same.
+// CloudBrowser.Step runs it there. Where the desktop app would ask the driver, the cloud step answers with the question
+// (BrowserResult.Ask) instead: browserCall makes it a normal approval card in the chat (Approve), and the same call
+// after the driver's yes passes it (CloudStep.Approved). The result comes back as the desktop's would, so the audit
+// row, the "Always allow" rules and the preview frame are the same.
 
 import (
 	"context"
+	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 )
@@ -41,6 +44,20 @@ type CloudStep struct {
 	Unattended bool
 	// Orbit's own site: the browser never opens it.
 	Orbit string
+	// Approved is the key of the question (CloudAsk.Key) that the driver allowed for this call; "" for none.
+	Approved string
+}
+
+// CloudAsk is a question of the cloud browser to the driver: the step waits for their yes in the chat.
+type CloudAsk struct {
+	// Kind: run (the agent uses the browser for this task), site (a new site; also the run's consent), read (a
+	// download), change (a routine's step that may change something).
+	Kind string
+	Host string
+	// Name: the download (read).
+	Name string
+	// Key is what the approval is for: the same call after the yes asks the same key.
+	Key string
 }
 
 // CloudRoutine is a routine's browser access.
@@ -51,3 +68,45 @@ type CloudRoutine struct {
 
 // SetCloudBrowser plugs in the cloud backend (app wiring).
 func (s *Service) SetCloudBrowser(cloud CloudBrowser) { s.cloud = cloud }
+
+// cloudAskTool is the tool of a cloud browser question's approval.
+const cloudAskTool = "browser_cloud"
+
+// browserSiteRulePrefix: "Always allow" on a site's question saves the site in the driver's allowed sites
+// (agent_browser_sites, as the desktop's Always allow does), not as an approval rule (saveApprovalRule).
+const browserSiteRulePrefix = "browser:site:"
+
+// cloudAskPolicy is what the question offers: Always allow the site, or the browser for this agent's runs. A
+// download has no rule (as on the desktop). NoMode: risky_only never skips a browser question.
+func cloudAskPolicy(driver *Driver, agentName string, ask *CloudAsk) *Policy {
+	switch ask.Kind {
+	case "site":
+		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserSiteRulePrefix + ask.Host,
+			RuleLabel: "Browser: agents open " + ask.Host, NoMode: true}
+	case "run", "change":
+		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserRunsRuleKey(browserAgentKey(driver)),
+			RuleLabel: "Browser: " + agentName + " uses your Orbit browser", NoMode: true}
+	}
+	return nil
+}
+
+// cloudAskAction is the question's words in the card, after "I need your approval to use your cloud browser:".
+func cloudAskAction(ask *CloudAsk, routine *CloudRoutine) string {
+	on := ""
+	if ask.Host != "" {
+		on = " on " + ask.Host
+	}
+	switch ask.Kind {
+	case "site":
+		return "Open " + ask.Host
+	case "read":
+		return "Read the download " + ask.Name
+	case "change":
+		name := "a routine"
+		if routine != nil {
+			name = "the routine " + strings.TrimSpace(routine.Name)
+		}
+		return "Do a step that may change something" + on + ", for " + name
+	}
+	return "Use it for this task" + on
+}

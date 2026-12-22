@@ -143,6 +143,8 @@ type Policy struct {
 	Risky string
 	// Recipients is an email's offer (mail_send, risky): "Always allow" for each of these exact addresses.
 	Recipients *RecipientOffer
+	// NoMode: risky_only does not let it run unasked (the browser's questions, as on the desktop).
+	NoMode bool
 }
 
 // RecipientOffer is what an email's question offers: a rule per exact recipient address (lower case), for its
@@ -285,7 +287,7 @@ func autoAllow(ctx context.Context, database *db.Database, p *Policy, user id.ID
 				resource = &parsed
 			}
 		case errors.Is(err, sql.ErrNoRows):
-			if p.Risky != "" {
+			if p.Risky != "" || p.NoMode {
 				return "", nil
 			}
 			mode, err := approvalMode(ctx, database.Pool(), p.WorkspaceID, user)

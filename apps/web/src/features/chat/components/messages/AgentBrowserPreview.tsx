@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Global } from 'reicon-react'
 import { type BrowserFrame, frameView } from '@orbit/api/agentBrowser'
+import { liveSocketUrl } from '@orbit/api/cloudBrowser'
 import { useCurrentUser } from '@/features/auth/api'
 import { desktopAction, useDesktopApp } from '@/lib/desktopApp'
 
@@ -31,6 +32,7 @@ function useExpandedPreview(): [boolean, (next: boolean) => void] {
  * compact chip (the site's icon, its host, the step, a Live dot); a click opens the picture after the newest step,
  * with the agent's pointer, and closes it again (remembered). While the desktop app shows the panel, the chip is
  * enough: the page is right there. While the panel is hidden and the agent works, the chip says so and has Show.
+ * While the agent works in the driver's cloud browser, a live thumbnail shows it; a click opens it full size.
  */
 export function AgentBrowserPreview({ frame, working }: { frame: BrowserFrame; working: boolean }) {
   const [expanded, setExpanded] = useExpandedPreview()
@@ -40,6 +42,7 @@ export function AgentBrowserPreview({ frame, working }: { frame: BrowserFrame; w
   const hidden = desktop?.panelOpen === false && working && !frame.cloud
   const { site, title, failedLoad } = frameView(frame)
   const open = expanded && !panelOpen
+  const live = frame.cloud === true && working
   const failed = frame.status !== 'ok' || failedLoad
   return (
     <div data-slot="agent-browser-preview" data-working={working ? '' : undefined} data-expanded={open ? '' : undefined} className={`mt-2 min-w-0 ${open ? 'max-w-[400px]' : 'max-w-[480px]'}`}>
@@ -71,8 +74,41 @@ export function AgentBrowserPreview({ frame, working }: { frame: BrowserFrame; w
           </button>
         )}
       </div>
-      {open ? <Picture frame={frame} site={site} title={title} /> : null}
+      {live ? <CloudThumbnail title={title} /> : open ? <Picture frame={frame} site={site} title={title} /> : null}
     </div>
+  )
+}
+
+/**
+ * The driver's cloud browser, live and small (the server sends one frame every 2 s at most) while the agent works
+ * there; a click opens the full cloud browser with Take over and Stop. Only the owner's socket gets frames.
+ */
+function CloudThumbnail({ title }: { title: string }) {
+  const [image, setImage] = useState<string | null>(null)
+  useEffect(() => {
+    const ws = new WebSocket(liveSocketUrl(window.location.href, true))
+    ws.binaryType = 'blob'
+    let current: string | null = null
+    ws.onmessage = (event) => {
+      if (!(event.data instanceof Blob)) return
+      const previous = current
+      current = URL.createObjectURL(event.data)
+      setImage(current)
+      if (previous) window.setTimeout(() => URL.revokeObjectURL(previous), 1000)
+    }
+    return () => {
+      ws.close()
+      if (current) URL.revokeObjectURL(current)
+    }
+  }, [])
+  return (
+    <Link to="/cloud-browser" data-slot="agent-browser-live-thumb" title="Open the cloud browser" className="mt-1.5 block max-w-[320px] overflow-hidden rounded-lg border border-border bg-muted hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      {image ? (
+        <img src={image} alt={`The agent's cloud browser, live: ${title}`} className="block w-full" draggable={false} />
+      ) : (
+        <span className="flex aspect-video items-center justify-center text-xs text-muted-foreground">Connecting to the cloud browser…</span>
+      )}
+    </Link>
   )
 }
 

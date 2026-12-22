@@ -1406,7 +1406,9 @@ const API_TOOLS = apiTools(asDriver, () => deps().orbit);
 /** The driver's Orbit Mail, only in their DM with the agent (./mail.ts). */
 const MAIL_TOOLS = mailTools(asDriver, () => deps().orbit);
 /** The driver's Orbit desktop browser (./browser.ts). */
-const BROWSER_TOOLS = browserTools(asDriver);
+const BROWSER_TOOLS = browserTools(asDriver, (api, context, state, approval) =>
+	askForApproval(api, context, deps().orbit, state, approval, "to use your cloud browser", "call the same browser tool again with exactly the same arguments"),
+);
 export const MEDIA_TOOLS = mediaTools(asDriver, () => deps().sandbox);
 /** `sandbox_shell`: a custom agent with the tool ticked, or the default agent with its Code sandbox switch on (`Agent.#startRun`; Orbit checks it again). */
 export const SANDBOX_TOOLS = sandboxTools(asDriver, () => deps().orbit, () => deps().agentSandbox);

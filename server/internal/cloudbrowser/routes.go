@@ -175,12 +175,10 @@ func (s *Service) clearData(c *httpx.Ctx) error {
 	return c.NoContent()
 }
 
-// control is a button of the live view or the agent preview: take, give, stop, done, or a question's answer.
+// control is a button of the live view or the agent preview: take, give, stop, done.
 func (s *Service) control(c *httpx.Ctx) error {
 	var body struct {
-		Action     string `json:"action"`
-		QuestionID string `json:"question_id" default:""`
-		Answer     string `json:"answer" default:""`
+		Action string `json:"action"`
 	}
 	if err := c.DecodeJSON(&body); err != nil {
 		return err
@@ -188,12 +186,6 @@ func (s *Service) control(c *httpx.Ctx) error {
 	current, err := s.owner(c)
 	if err != nil {
 		return err
-	}
-	if body.Action == "answer" {
-		if !s.Answer(current.User.ID, body.QuestionID, body.Answer) {
-			return httpx.NewError(http.StatusNotFound, "question_gone", "Question gone", "The question was answered or ended.")
-		}
-		return c.NoContent()
 	}
 	if err := s.Control(current.User.ID, body.Action); err != nil {
 		return httpx.Validation("action")
@@ -299,7 +291,8 @@ func (v *clientViewer) write(kind int, data []byte) error {
 func (v *clientViewer) send(data []byte) { go func() { _ = v.write(websocket.TextMessage, data) }() }
 
 // live is the live view: the host's frames and state to the owner, the owner's input to the host (not while an
-// agent works, unless they took over), and the control state (agent, questions, needs you) from Orbit.
+// agent works, unless they took over), and the control state (agent, needs you) from Orbit. With ?thumb=1 it is the
+// thumbnail under the agent's message: frames only, at most one per thumbEvery, no input, no control.
 func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 	if rejection := httpx.WebSocketUpgradeRejection(r); rejection != "" {
 		httpx.PlainText(w, httpx.WebSocketUpgradeStatus(rejection), rejection)
@@ -343,6 +336,10 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer upstream.Close()
+	if r.URL.Query().Get("thumb") == "1" {
+		thumbnail(ctx, viewer, upstream)
+		return
+	}
 	p := s.person(user)
 	s.mu.Lock()
 	p.viewers[viewer] = struct{}{}
@@ -389,21 +386,14 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var message struct {
-			T          string `json:"t"`
-			Action     string `json:"action"`
-			QuestionID string `json:"question_id"`
-			Answer     string `json:"answer"`
+			T      string `json:"t"`
+			Action string `json:"action"`
 		}
 		if json.Unmarshal(data, &message) != nil {
 			continue
 		}
-		switch message.T {
-		case "control":
-			if message.Action == "answer" {
-				s.Answer(user, message.QuestionID, message.Answer)
-			} else {
-				_ = s.Control(user, message.Action)
-			}
+		if message.T == "control" {
+			_ = s.Control(user, message.Action)
 			continue
 		}
 		status := s.status(user)
@@ -416,6 +406,64 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 		err = upstream.WriteMessage(websocket.TextMessage, data)
 		upstreamMu.Unlock()
 		if err != nil {
+			return
+		}
+	}
+}
+
+// thumbEvery: the thumbnail's frame rate (the newest frame, at most this often; less data on a phone).
+const thumbEvery = 2 * time.Second
+
+// thumbnail passes the host's newest frame to the socket at most once per thumbEvery, until either side closes.
+// The client's messages are read and dropped (a thumbnail never types or clicks).
+func thumbnail(ctx context.Context, viewer *clientViewer, upstream *websocket.Conn) {
+	var mu sync.Mutex
+	var newest []byte
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			kind, data, err := upstream.ReadMessage()
+			if err != nil {
+				return
+			}
+			if kind == websocket.BinaryMessage {
+				mu.Lock()
+				newest = data
+				mu.Unlock()
+			}
+		}
+	}()
+	go func() {
+		for {
+			if _, _, err := viewer.conn.ReadMessage(); err != nil {
+				upstream.Close()
+				return
+			}
+		}
+	}()
+	ticker := time.NewTicker(thumbEvery)
+	defer ticker.Stop()
+	send := func() bool {
+		mu.Lock()
+		frame := newest
+		newest = nil
+		mu.Unlock()
+		return frame == nil || viewer.write(websocket.BinaryMessage, frame) == nil
+	}
+	// the first frame at once, then the newest one per tick
+	first := time.NewTimer(300 * time.Millisecond)
+	defer first.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+			return
+		case <-first.C:
+		case <-ticker.C:
+		}
+		if !send() {
 			return
 		}
 	}

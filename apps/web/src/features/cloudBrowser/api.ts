@@ -3,7 +3,6 @@ import {
   type CloudAction,
   type CloudPreference,
   type CloudSettings,
-  answerCloudQuestion,
   clearCloudBrowserData,
   cloudControl,
   readCloudAdmin,
@@ -42,10 +41,6 @@ export function useClearCloudBrowser() {
 
 export function useCloudControl() {
   return useMutation({ mutationFn: (action: CloudAction) => cloudControl(apiClient, action) })
-}
-
-export function useAnswerCloudQuestion() {
-  return useMutation({ mutationFn: ({ id, answer }: { id: string; answer: string }) => answerCloudQuestion(apiClient, id, answer) })
 }
 
 export function useCloudAdmin() {

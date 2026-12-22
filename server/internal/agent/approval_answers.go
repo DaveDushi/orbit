@@ -252,6 +252,15 @@ func saveApprovalRule(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, 
 		}
 		return nil
 	}
+	if site, ok := strings.CutPrefix(row.ruleKey.String, browserSiteRulePrefix); ok {
+		// a cloud browser site: the driver's allowed sites, as the desktop's Always allow
+		if err := writeBrowserSite(ctx, tx, user, site, "allow", nil); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &user, Action: "agent_browser.site_allowed",
+			Outcome: audit.Success, ResourceType: "agent_browser", RequestID: requestID, Now: now,
+			Metadata: map[string]any{"host": site, "approval_id": row.id}})
+	}
 	var integration *string
 	if row.integration.Valid {
 		integration = &row.integration.String

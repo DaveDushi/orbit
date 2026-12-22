@@ -42,6 +42,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/fileparse"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/live"
+	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
@@ -174,6 +175,8 @@ type BrowserResult struct {
 	unattended bool
 	// cloud: the step ran on the driver's cloud browser (the preview links there)
 	cloud bool
+	// Ask: the cloud step needs the driver's yes first (it did not run).
+	Ask *CloudAsk `json:"-"`
 }
 
 // BrowserDocument is a downloaded file the desktop sends for reading (base64, at most 1.4 MB).
@@ -590,9 +593,35 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		if granted {
 			step.Routine = &CloudRoutine{Name: routine.Name, Sites: routine.Sites}
 		}
-		result = s.cloud.Step(ctx, step)
-		if ctx.Err() != nil {
-			return nil
+		// A question is a normal approval card in the chat (Approve): the same call after the driver's yes passes it.
+		// One step asks at most twice (the run or a site, then a download).
+		for range 3 {
+			result = s.cloud.Step(ctx, step)
+			if ctx.Err() != nil {
+				return nil
+			}
+			if result.Ask == nil {
+				break
+			}
+			policy := cloudAskPolicy(driver, agentName, result.Ask)
+			approval, err := Approve(ctx, s.db, ApprovesDrive(driver.WorkspaceID.String()), driver.UserID,
+				body.ConversationID, body.RootMessageID, cloudAskTool, Hash("cloud-browser:"+result.Ask.Key), policy)
+			if err != nil {
+				return unavailable(err)
+			}
+			if !approval.Granted {
+				answer := map[string]any{"status": "approval_required", "approval_id": approval.ID,
+					"action": cloudAskAction(result.Ask, step.Routine), "expires_at": approval.ExpiresAt}
+				if policy == nil {
+					answer["always_allow"], answer["risky"] = nil, nil
+					return c.OK(answer)
+				}
+				return c.OK(policy.Question(answer))
+			}
+			step.Approved = result.Ask.Key
+		}
+		if result.Ask != nil {
+			return refusedJSON(c, "The cloud browser kept asking; ask the driver before you try again.")
 		}
 		result.cloud = true
 	} else {
@@ -786,7 +815,7 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	command BrowserCommand, label string, result *BrowserResult) {
 	if result.Allow != "" {
 		if site := BrowserSite("https://" + result.Allow); site != "" {
-			if err := s.writeBrowserSite(ctx, driver.UserID, site, "allow", nil); err != nil {
+			if err := writeBrowserSite(ctx, s.db.Pool(), driver.UserID, site, "allow", nil); err != nil {
 				slog.Warn("agent browser site", "error", err.Error())
 			}
 		}
@@ -1130,7 +1159,7 @@ func (s *Service) saveBrowserSite(c *httpx.Ctx) error {
 		}
 		readData = &flag
 	}
-	if err := s.writeBrowserSite(c.Context(), user, site, body.Rule, readData); err != nil {
+	if err := writeBrowserSite(c.Context(), s.db.Pool(), user, site, body.Rule, readData); err != nil {
 		return unavailable(err)
 	}
 	return c.OK(map[string]any{"host": site, "rule": body.Rule})
@@ -1150,8 +1179,8 @@ func (s *Service) deleteBrowserSite(c *httpx.Ctx) error {
 }
 
 // writeBrowserSite: one atomic upsert of the person's own row; readData nil keeps the row's "read data" switch.
-func (s *Service) writeBrowserSite(ctx context.Context, user id.ID, host, rule string, readData *int64) error {
-	_, err := s.db.Pool().ExecContext(ctx, "INSERT INTO agent_browser_sites (user_id, host, rule, created_at, read_data) "+
+func writeBrowserSite(ctx context.Context, q db.Querier, user id.ID, host, rule string, readData *int64) error {
+	_, err := q.ExecContext(ctx, "INSERT INTO agent_browser_sites (user_id, host, rule, created_at, read_data) "+
 		"VALUES ($1, $2, $3, $4, COALESCE(CAST($5 AS BIGINT), 0)) ON CONFLICT (user_id, host) DO UPDATE SET rule = excluded.rule, "+
 		"created_at = excluded.created_at, read_data = COALESCE(CAST($5 AS BIGINT), agent_browser_sites.read_data)",
 		user, host, rule, timestamp.Now(), readData)
