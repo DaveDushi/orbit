@@ -118,8 +118,8 @@ Live events (topic `huddle`, to the readers of the conversation): `{type: "huddl
 
 ## 5. Signaling flows
 
-- **Join**: the server checks access, creates a Cloudflare session (`POST sessions/new`), mints TURN credentials
-  (`generate-ice-servers`, TTL 6 h), then writes the participant in one workspace transaction and publishes
+- **Join**: the server checks access, creates a Cloudflare session (`POST sessions/new`) and mints TURN credentials
+  (`generate-ice-servers`, TTL 6 h) at the same time, then writes the participant in one workspace transaction and publishes
   `huddle.updated`. The client makes its `RTCPeerConnection` with the ICE servers.
 - **Publish** (client offer): `addTransceiver(track, sendonly)` → `createOffer` → `publish` → the server calls
   `tracks/new` with `location: local` and a new track name → the client applies the answer. The server records the
@@ -188,6 +188,38 @@ Sources: [negotiation and reconnect](https://developers.cloudflare.com/realtime/
 [WebRTC Priority Control API](https://www.w3.org/TR/webrtc-priority),
 [RFC 7587 (Opus `useinbandfec`, `usedtx`)](https://www.rfc-editor.org/rfc/rfc7587),
 [IANA audio/opus](https://www.iana.org/assignments/media-types/audio/opus).
+
+## 5e. Time to connect (2026-12-22)
+
+Feedback: "Huddles took a bit to connect." Production (Rachel starts a DM huddle 17:08:09, David joins on the web
+17:08:13; request ids are UUIDv7, so they give each request's start): the server's join took 157–496 ms. Rachel's
+client joined again at 17:08:36 ("replaced"), and its `publish` at 17:08:39 was refused with **429 by the iPhone
+gateway** (`orbit-app-gateway`, 30 r/s + 300 burst per client address). The engine then drops the microphone, so
+nobody hears that person. The gateway refused 14,623 requests that day, in bursts of 100–200 per second.
+
+Causes and fixes:
+
+| Cause | Fix |
+|---|---|
+| The engine waited for ICE gathering before the first `publish` and the listener's first answer: 800 ms each time, as the TURN-over-TLS candidates finish after ~1.4 s. Cloudflare's SFU answers `a=ice-lite`: it learns the client's address from the client's own connectivity checks, so the candidates in the offer are not needed. | No wait (`packages/api/src/huddle.ts`). The ICE restart keeps its wait (measured with it in 5c). |
+| The microphone opened only after the join answered. | `getUserMedia` runs during the join request; a microphone that starts after a failed join or a Leave is stopped. |
+| The server made Cloudflare's two calls one after the other. | `sessions/new` and the TURN credentials at the same time (`store.go` `join`). |
+| iPhone app: every `inactive → active` (the CallKit screen, the microphone prompt, Control Center) closed and opened both live sockets, and each reopen refetched every screen's data (`invalidateQueries` also restarts requests in flight: the same task 14 times in 2 s). | Sockets open again only after the background closed them (`apps/mobile/src/live.ts`); React Query's focus is lost only in the background (`_layout.tsx`). |
+| The huddle routes shared the gateway's limit with all other requests. | Own zone `huddle` (20 r/s, burst 100) in `/etc/orbit-app-gateway/nginx.conf` (host config, not in the repo; backup `nginx.conf.before-huddle-zone-20261222`). The other routes: zone `app_rest` (same 30 r/s + 300; nginx cannot change a zone's key on reload). |
+
+Measured with `scripts/huddles/connect-e2e.ts` (two headless Chromium, fake devices, real Cloudflare app with TURN, as
+production; medians in ms from the click; `E2E_SCRIPT=scripts/huddles/connect-e2e.ts` with `run-e2e.sh`):
+
+| Step | Before | After | Relay only (no UDP), before → after |
+|---|---|---|---|
+| Start alone: connected | 1032 | 842 | 945 → 894 |
+| Join: the joiner hears the others | 2102 | 1276 | 1894 → 1522 |
+| Join: the others hear the joiner | 1976 | 1081 | 1600 → 1189 |
+
+What is left (after): join request ~170 ms, `publish` ~300 ms (Cloudflare `tracks/new`), ICE + DTLS ~400 ms, the
+pull ~500–650 ms (Cloudflare `tracks/new` with remote tracks). One SDP exchange at a time per session (Cloudflare
+answers 406 to overlapping ones), so publish and pull cannot overlap. Not built: a session warmed up on the ring (a
+Cloudflare session per ring, also for declined ones, for about 0.2 s).
 
 ## 5d. Audio route on the iPhone (2026-12-18)
 

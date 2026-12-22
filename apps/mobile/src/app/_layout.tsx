@@ -34,9 +34,10 @@ onlineManager.setEventListener((setOnline) => {
   return () => subscription.remove()
 })
 
-// React Native has no window focus: coming back to the foreground refetches stale queries.
+// React Native has no window focus: coming back from the background refetches stale queries. `inactive` (the CallKit
+// screen, a permission prompt, Control Center) is not a return.
 focusManager.setEventListener((setFocused) => {
-  const subscription = AppState.addEventListener('change', (state) => setFocused(state === 'active'))
+  const subscription = AppState.addEventListener('change', (state) => setFocused(state !== 'background'))
   return () => subscription.remove()
 })
 
