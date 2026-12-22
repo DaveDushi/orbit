@@ -167,6 +167,13 @@ read on any device, or a notification that "do not disturb" or a turned-off sett
 iPhones get the new number alone: a silent badge-only push (`{"aps":{"badge":N}}`, priority 5), only when it differs
 from the last one sent.
 
+The app removes the notifications of what is read, as Slack and iMessage do: those of a conversation, thread or mail
+thread when it opens, and, each time it asks for the badge (open, foreground, after a read), those the server says
+are read (`POST /api/v1/push/notifications/read` with the shown tags). After a read on another device the server
+also sends the iPhones a background push (`{"aps":{"content-available":1},"cleared":[tags]}`, push type `background`,
+priority 5) for the notices it pushed this run that are now read; iOS may hold such pushes back, so the check on open
+stays the sure way. It needs iPhone build 35 or later (background mode `remote-notification`).
+
 Set `ORBIT_APNS_KEY_FILE`, `ORBIT_APNS_KEY_ID` and `ORBIT_APNS_TEAM_ID`. At start Orbit logs `iPhone push (APNs) is on`,
 or `iPhone push (APNs) is off` with the reason when a setting is wrong (Orbit still starts). One key works for all
 apps of the team and for both APNs environments; only `ORBIT_APNS_SANDBOX` picks the environment. **Account →

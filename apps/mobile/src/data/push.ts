@@ -2,7 +2,7 @@
  * The iPhone's push notifications: the device registration calls and where a tapped notification goes. No React, so
  * a Bun test checks the same functions. The server sends through APNs (`server/internal/push/apns.go`).
  */
-import { getPushBadge, registerPushDevice, unregisterPushDeviceByBody } from '@orbit/api/generated/sdk.gen'
+import { getPushBadge, readPushNotifications, registerPushDevice, unregisterPushDeviceByBody } from '@orbit/api/generated/sdk.gen'
 
 import type { OrbitClient } from './orbit'
 import { appRoute } from './app-links'
@@ -20,6 +20,84 @@ export async function unregisterDevice(client: OrbitClient, token: string): Prom
 /** The number on the app icon: unread chat (as the Chat tab counts it) and unread inbox, in every workspace. */
 export async function appBadge(client: OrbitClient): Promise<number> {
   return (await getPushBadge({ client, throwOnError: true })).data.count
+}
+
+/**
+ * The tags of shown notifications whose content is read now (or answered, or gone): the app removes those
+ * notifications (`server/internal/push/fork_cleared.go`).
+ */
+export async function readTags(client: OrbitClient, tags: string[]): Promise<string[]> {
+  if (tags.length === 0) return []
+  return (await readPushNotifications({ client, body: { tags }, throwOnError: true })).data.read
+}
+
+/** The most tags one check sends (the server's limit). */
+export const MAX_READ_TAGS = 40
+
+/** A notification that iOS shows in Notification Center, as the app reads it. */
+export type Shown = { identifier: string; tag: string | null; userId: string | null }
+
+/** What a presented notification is about: its `tag` (`chat:<conversation>`, `inbox:<id>`, `mail:<thread>`…) and its user. */
+export function shownOf(notification: { request: { identifier: string; content: { data?: unknown }; trigger: unknown } }): Shown {
+  const { identifier, content, trigger } = notification.request
+  const push = trigger as { type?: unknown; payload?: { tag?: unknown } } | null | undefined
+  const tag = (content.data as { tag?: unknown } | null | undefined)?.tag ?? (push?.type === 'push' ? push.payload?.tag : undefined)
+  return { identifier, tag: typeof tag === 'string' && tag.length > 0 ? tag : null, userId: notificationUserId(content.data, trigger) }
+}
+
+/** The notifications of the open account (a server that sends no user counts as it); other accounts' stay. */
+function mine(shown: readonly Shown[], userId: string): Shown[] {
+  return shown.filter((notification) => notification.tag !== null && (notification.userId === null || notification.userId === userId))
+}
+
+/** The tags to ask the server about: the open account's, each once, at most `MAX_READ_TAGS`. */
+export function tagsToCheck(shown: readonly Shown[], userId: string): string[] {
+  return [...new Set(mine(shown, userId).map((notification) => notification.tag!))].slice(0, MAX_READ_TAGS)
+}
+
+/** The ids of the open account's notifications with one of these tags. */
+export function withTags(shown: readonly Shown[], tags: readonly string[], userId: string): string[] {
+  return mine(shown, userId)
+    .filter((notification) => tags.includes(notification.tag!))
+    .map((notification) => notification.identifier)
+}
+
+/**
+ * The ids of the notifications about the screen that is open (`pathname`): a conversation (its messages and its
+ * huddle), a thread, or a mail thread. The person sees it now, so they go before the server knows it is read.
+ */
+export function shownOnScreen(shown: readonly Shown[], pathname: string | null, userId: string): string[] {
+  const conversation = /^\/chat\/([\w-]+)$/.exec(pathname ?? '')?.[1]
+  const thread = /^\/chat\/thread\/([\w-]+)$/.exec(pathname ?? '')?.[1]
+  const mail = /^\/mail\/([^/?]+)$/.exec(pathname ?? '')?.[1]
+  const about = (tag: string) => {
+    if (thread) return tag.startsWith('chat:') && tag.endsWith(`:${thread}`) && tag.split(':').length === 3
+    if (conversation && conversation !== 'thread' && conversation !== 'unreads' && conversation !== 'threads') return tag === `chat:${conversation}` || tag === `huddle:${conversation}`
+    if (mail) return tag === `mail:${safeDecode(mail)}`
+    return false
+  }
+  return mine(shown, userId)
+    .filter((notification) => about(notification.tag!))
+    .map((notification) => notification.identifier)
+}
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
+/**
+ * The read tags of the server's background push (`ClearedPayload`): `{ cleared: [...], user_id }` beside `aps`, as
+ * `expo-notifications` gives it to a background task (`data`). `null` for any other push.
+ */
+export function clearedOf(data: unknown): { userId: string; tags: string[] } | null {
+  const payload = data as { cleared?: unknown; user_id?: unknown } | null | undefined
+  if (!payload || !Array.isArray(payload.cleared) || typeof payload.user_id !== 'string' || payload.user_id.length === 0) return null
+  const tags = payload.cleared.filter((tag): tag is string => typeof tag === 'string' && tag.length > 0)
+  return { userId: payload.user_id, tags }
 }
 
 /**

@@ -4,10 +4,17 @@
  * its conversation or Activity. The app icon's badge is the server's count of unread chat and inbox: each push sets
  * it, the server sends it alone when it changes without a shown push (a read on another device), and the app sets it
  * again when it comes to the foreground and when the counts it shows change (something was read, or arrived). `push.web.ts` replaces this in the web preview, which has no APNs.
+ *
+ * iOS keeps a delivered notification until the app removes it. The app removes the notifications of what is read, as
+ * Slack and iMessage do: those of the screen it opens at once, and the others the server says are read
+ * (`readTags`) each time the badge is asked for again (the app comes to the foreground, something was read). A read
+ * on another device sends a background push with the read tags (`CLEARED_TASK`), which removes them while the app is
+ * in the background; iOS may hold such pushes back, so the check on the next open stays the sure way.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Notifications from 'expo-notifications'
 import { router, usePathname } from 'expo-router'
+import * as TaskManager from 'expo-task-manager'
 import { useEffect, useState } from 'react'
 import { Keyboard, Linking, Platform } from 'react-native'
 
@@ -15,7 +22,7 @@ import { chatQueryKeys } from './chat-cache'
 import { keys, mailKeys } from './data/keys'
 import type { OrbitClient } from './data/orbit'
 import { accountKey } from './data/accounts'
-import { appBadge, appPathOf, isEmptyNotice, isOpenOnScreen, notificationUrl, notificationUserId, PUSH_OFF_KEY, pushTarget, registerDevice, shouldRegister, thisDeviceState, type ThisDevice, unregisterDevice, workspaceOf } from './data/push'
+import { appBadge, appPathOf, clearedOf, isEmptyNotice, isOpenOnScreen, notificationUrl, notificationUserId, PUSH_OFF_KEY, pushTarget, readTags, registerDevice, shouldRegister, shownOf, shownOnScreen, tagsToCheck, thisDeviceState, type ThisDevice, unregisterDevice, withTags, workspaceOf } from './data/push'
 import { useIsGuest, useOrbit } from './orbit-context'
 import { useChatBadge, useUnreadNotifications } from './queries'
 import { useSession } from './session-context'
@@ -26,15 +33,44 @@ import { syncVoip } from './callkit'
 let openPath: string | null = null
 
 // A push that arrives while the app is open shows as a banner too (the server pushes also while the person is active in
-// Orbit), but not over the conversation or thread it is about: the message shows there, without a sound. A badge-only
-// push (no title, no text) only sets the badge.
+// Orbit), but not over the conversation or thread it is about: the message shows there, without a sound, and it does
+// not stay in Notification Center either. A badge-only push (no title, no text) only sets the badge.
 Notifications.setNotificationHandler({
   handleNotification: async ({ request }) => {
-    const empty = isEmptyNotice(request.content)
-    const show = !empty && !isOpenOnScreen(notificationUrl(request.content.data, request.trigger), openPath)
-    return { shouldShowBanner: show, shouldShowList: !empty, shouldPlaySound: show, shouldSetBadge: true }
+    const show = !isEmptyNotice(request.content) && !isOpenOnScreen(notificationUrl(request.content.data, request.trigger), openPath)
+    return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: true }
   },
 })
+
+/** Removes these notifications from Notification Center. */
+async function dismiss(identifiers: readonly string[]) {
+  await Promise.all(identifiers.map((identifier) => Notifications.dismissNotificationAsync(identifier).catch(() => undefined)))
+}
+
+async function presented() {
+  return (await Notifications.getPresentedNotificationsAsync()).map(shownOf)
+}
+
+/** Removes the open account's notifications of what the server says is read now. */
+async function clearRead(client: OrbitClient, userId: string) {
+  const shown = await presented()
+  const read = await readTags(client, tagsToCheck(shown, userId))
+  await dismiss(withTags(shown, read, userId))
+}
+
+// The server's background push after a read on another device: it names the read tags of one account. It must be
+// defined when the bundle loads, as iOS may start the app in the background just for it.
+const CLEARED_TASK = 'orbit-cleared-notifications'
+if (Platform.OS === 'ios') {
+  TaskManager.defineTask<Notifications.NotificationTaskPayload>(CLEARED_TASK, async ({ data }) => {
+    const cleared = clearedOf(data && 'data' in data ? data.data : null)
+    if (!cleared) return Notifications.BackgroundNotificationTaskResult.NoData
+    await dismiss(withTags(await presented(), cleared.tags, cleared.userId)).catch(() => undefined)
+    return Notifications.BackgroundNotificationTaskResult.NewData
+  })
+  // A build without the background mode refuses it; the check on open still removes them.
+  Notifications.registerTaskAsync(CLEARED_TASK).catch(() => undefined)
+}
 
 /** The tapped notification that a switch to its account started: that account's screens open it, or it is dropped. */
 let switchedFor: string | null = null
@@ -74,14 +110,22 @@ export function usePushNotifications(client: OrbitClient) {
     if (badge.data !== undefined) Notifications.setBadgeCountAsync(badge.data).catch(() => undefined)
   }, [badge.data])
 
-  const pathname = usePathname()
-  useEffect(() => {
-    openPath = pathname
-  }, [pathname])
-
   // A tap opens its screen in the push's workspace: when that is not the open one, the app switches first, and opens
   // the screen once the switch is done.
   const { workspaceId, workspaces, selectWorkspace, user } = useOrbit()
+
+  // Each new badge (the app came to the foreground, or something was read) also removes the notifications of what is
+  // read now.
+  useEffect(() => {
+    if (ios && badge.dataUpdatedAt > 0) clearRead(client, user.id).catch(() => undefined)
+  }, [ios, client, user.id, badge.dataUpdatedAt])
+
+  // The notifications of the screen that opens go at once.
+  const pathname = usePathname()
+  useEffect(() => {
+    openPath = pathname
+    if (ios) presented().then((shown) => dismiss(shownOnScreen(shown, pathname, user.id)), () => undefined)
+  }, [ios, pathname, user.id])
   const { accounts, switchAccount } = useSession()
   const queryClient = useQueryClient()
   const [tapped, setTapped] = useState<{ path: string; workspaceId: string | null } | null>(null)

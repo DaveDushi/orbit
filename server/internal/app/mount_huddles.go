@@ -33,6 +33,10 @@ func init() {
 		store.OnRingStopped = func(stop huddles.RingStop) {
 			notifications.HuddleRingStopped(push.RingStop{WorkspaceID: stop.WorkspaceID, ConversationID: stop.ConversationID,
 				HuddleID: stop.HuddleID, UserID: stop.UserID, Reason: stop.Reason, ExceptToken: stop.ExceptToken})
+			// An answered or declined ring clears its notification on the person's iPhones (fork_cleared.go).
+			if stop.Reason != "ended" {
+				notifications.BadgeChanged(stop.UserID)
+			}
 		}
 		// Huddle notes (.ai/huddle-notes.md): this server's whisper.cpp, the agent's run, the transcript link and the
 		// copy in Drive › Meetings.

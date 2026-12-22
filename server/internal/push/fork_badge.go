@@ -113,7 +113,7 @@ func (s *Service) UpdateBadge(ctx context.Context, userID id.ID) (int, error) {
 }
 
 // BadgeChanged is UpdateBadge after something changed the badge without a push (the user read something), after
-// the response went out.
+// the response went out; the iPhones also remove the notifications of what is now read (fork_cleared.go).
 func (s *Service) BadgeChanged(userID id.ID) {
 	if s.deviceSender() == nil {
 		return
@@ -123,6 +123,9 @@ func (s *Service) BadgeChanged(userID id.ID) {
 		defer cancel()
 		if _, err := s.UpdateBadge(ctx, userID); err != nil {
 			slog.Warn("iPhone badge push", "error", err.Error())
+		}
+		if err := s.clearRead(ctx, userID); err != nil {
+			slog.Warn("iPhone background push", "error", err.Error())
 		}
 	}()
 }

@@ -30,9 +30,16 @@ type devicePush struct {
 // fakeDevices records the pushes to iPhones. A token that starts with "dead" answers as one APNs no longer knows,
 // one that starts with "bad" is refused every time, and one that starts with "b0" is busy the first time.
 type fakeDevices struct {
-	mu    sync.Mutex
-	sent  []devicePush
-	tried []string
+	mu      sync.Mutex
+	sent    []devicePush
+	tried   []string
+	cleared []clearedPush
+}
+
+type clearedPush struct {
+	token string
+	user  id.ID
+	tags  []string
 }
 
 func (f *fakeDevices) Send(_ context.Context, token string, userID id.ID, notice *Notice, badge int64) error {
@@ -50,6 +57,21 @@ func (f *fakeDevices) Send(_ context.Context, token string, userID id.ID, notice
 	}
 	f.sent = append(f.sent, devicePush{token, userID, notice, badge})
 	return nil
+}
+
+func (f *fakeDevices) SendCleared(_ context.Context, token string, userID id.ID, tags []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cleared = append(f.cleared, clearedPush{token, userID, tags})
+	return nil
+}
+
+func (f *fakeDevices) takeCleared() []clearedPush {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	taken := f.cleared
+	f.cleared = nil
+	return taken
 }
 
 func (f *fakeDevices) take() []devicePush {

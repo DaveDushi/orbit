@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { appPathOf, isEmptyNotice, isOpenOnScreen, notificationUrl, notificationUserId, pushTarget, shouldRegister, thisDeviceState, workspaceOf } from './push'
+import { appPathOf, clearedOf, isEmptyNotice, isOpenOnScreen, MAX_READ_TAGS, notificationUrl, notificationUserId, pushTarget, shouldRegister, shownOf, shownOnScreen, tagsToCheck, thisDeviceState, withTags, workspaceOf } from './push'
 
 describe('appPathOf', () => {
   test('a chat notification opens its conversation, or the thread of a reply', () => {
@@ -109,5 +109,60 @@ describe('isEmptyNotice', () => {
     expect(isEmptyNotice({ title: ' ', body: '' })).toBe(true)
     expect(isEmptyNotice({ title: 'Donna', body: 'Done' })).toBe(false)
     expect(isEmptyNotice({ title: '', body: 'Done' })).toBe(false)
+  })
+})
+
+describe('clearing read notifications', () => {
+  const remote = (identifier: string, body: Record<string, unknown> | null, payload: Record<string, unknown> = {}) => ({
+    request: { identifier, content: { data: body }, trigger: { type: 'push', payload } },
+  })
+  const shown = [
+    shownOf(remote('a', { tag: 'chat:c1', user_id: 'u1' })),
+    shownOf(remote('b', { tag: 'chat:c1', user_id: 'u1' })),
+    shownOf(remote('c', { tag: 'chat:c1:r1', user_id: 'u1' })),
+    shownOf(remote('d', { tag: 'huddle:c1', user_id: 'u1' })),
+    shownOf(remote('e', { tag: 'mail:t 1', user_id: 'u1' })),
+    // another account's on this phone
+    shownOf(remote('f', { tag: 'chat:c1', user_id: 'u2' })),
+    // an older server: the tag at the top level only, no user
+    shownOf(remote('g', null, { tag: 'inbox:n1' })),
+    // a local notification without a tag
+    shownOf({ request: { identifier: 'h', content: { data: {} }, trigger: null } }),
+  ]
+
+  test('a notification gives its tag and user, from the body or the payload', () => {
+    expect(shown[0]).toEqual({ identifier: 'a', tag: 'chat:c1', userId: 'u1' })
+    expect(shown[6]).toEqual({ identifier: 'g', tag: 'inbox:n1', userId: null })
+    expect(shown[7]).toEqual({ identifier: 'h', tag: null, userId: null })
+  })
+
+  test('the server is asked about the open account’s tags, each once', () => {
+    expect(tagsToCheck(shown, 'u1')).toEqual(['chat:c1', 'chat:c1:r1', 'huddle:c1', 'mail:t 1', 'inbox:n1'])
+    expect(tagsToCheck(shown, 'u2')).toEqual(['chat:c1', 'inbox:n1'])
+    const many = Array.from({ length: 50 }, (_, n) => ({ identifier: `${n}`, tag: `inbox:${n}`, userId: 'u1' }))
+    expect(tagsToCheck(many, 'u1')).toHaveLength(MAX_READ_TAGS)
+  })
+
+  test('read tags remove every notification with them, of that account only', () => {
+    expect(withTags(shown, ['chat:c1', 'inbox:n1'], 'u1')).toEqual(['a', 'b', 'g'])
+    expect(withTags(shown, ['chat:c1'], 'u2')).toEqual(['f'])
+    expect(withTags(shown, [], 'u1')).toEqual([])
+  })
+
+  test('an open conversation, thread or mail thread removes its notifications', () => {
+    // the conversation's messages and its huddle, not its threads
+    expect(shownOnScreen(shown, '/chat/c1', 'u1')).toEqual(['a', 'b', 'd'])
+    expect(shownOnScreen(shown, '/chat/thread/r1', 'u1')).toEqual(['c'])
+    expect(shownOnScreen(shown, '/mail/t%201', 'u1')).toEqual(['e'])
+    expect(shownOnScreen(shown, '/chat', 'u1')).toEqual([])
+    expect(shownOnScreen(shown, '/chat/unreads', 'u1')).toEqual([])
+    expect(shownOnScreen(shown, null, 'u1')).toEqual([])
+  })
+
+  test('the background push names an account and its read tags', () => {
+    expect(clearedOf({ cleared: ['chat:c1', 3, ''], user_id: 'u1' })).toEqual({ userId: 'u1', tags: ['chat:c1'] })
+    expect(clearedOf({ url: '/chat/c1', user_id: 'u1' })).toBeNull()
+    expect(clearedOf({ cleared: ['chat:c1'] })).toBeNull()
+    expect(clearedOf(null)).toBeNull()
   })
 })

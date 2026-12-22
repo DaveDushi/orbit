@@ -356,6 +356,8 @@ type Service struct {
 	// Fork: the badge each user's iPhones got last (fork_badge.go).
 	badgeMu sync.Mutex
 	badges  map[id.ID]int64
+	// Fork: the tags of the notices each user's iPhones may still show, newest last (fork_cleared.go).
+	shown map[id.ID][]string
 	// Set when the server has an FCM service account (or a test set a fake one); the first one set stays.
 	fcm FcmSender
 }

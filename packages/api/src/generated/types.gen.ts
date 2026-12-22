@@ -8153,6 +8153,20 @@ export type PushDeviceTokenBody = {
     token: string;
 };
 
+export type PushReadTags = {
+    /**
+     * The tags whose notifications are read (or answered, or gone): the app removes them.
+     */
+    read: Array<string>;
+};
+
+export type PushTagsBody = {
+    /**
+     * The tags of the notifications the iPhone shows (each push's `tag`), at most 40.
+     */
+    tags: Array<string>;
+};
+
 export type PushKey = {
     /**
      * The `applicationServerKey` a browser subscribes with.
@@ -28582,6 +28596,62 @@ export type UnregisterPushDeviceResponses = {
 };
 
 export type UnregisterPushDeviceResponse = UnregisterPushDeviceResponses[keyof UnregisterPushDeviceResponses];
+
+export type ReadPushNotificationsData = {
+    body: PushTagsBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/push/notifications/read';
+};
+
+export type ReadPushNotificationsErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: WorkspaceProblem;
+    /**
+     * authentication_required
+     */
+    401: WorkspaceProblem;
+    /**
+     * origin_forbidden
+     */
+    403: WorkspaceProblem;
+    /**
+     * contract_mismatch
+     */
+    409: WorkspaceProblem;
+    /**
+     * request_too_large
+     */
+    413: WorkspaceProblem;
+    /**
+     * invalid_device or too_many_tags
+     */
+    422: AuthProblem;
+    /**
+     * internal_error
+     */
+    500: WorkspaceProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: WorkspaceProblem;
+};
+
+export type ReadPushNotificationsError = ReadPushNotificationsErrors[keyof ReadPushNotificationsErrors];
+
+export type ReadPushNotificationsResponses = {
+    200: PushReadTags;
+};
+
+export type ReadPushNotificationsResponse = ReadPushNotificationsResponses[keyof ReadPushNotificationsResponses];
 
 export type UnregisterPushVoipDeviceData = {
     body: PushVoipDeviceBody;

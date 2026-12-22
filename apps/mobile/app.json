@@ -46,6 +46,7 @@
         "expo-notifications",
         {
           "mode": "production",
+          "enableBackgroundRemoteNotifications": true,
           "sounds": [
             "./assets/sounds/huddle-ring.wav"
           ]

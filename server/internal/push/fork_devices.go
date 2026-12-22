@@ -8,13 +8,11 @@ package push
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +30,8 @@ const badgeCollapseID = "badge"
 // notice changes the badge only: nothing shows and nothing sounds.
 type DeviceSender interface {
 	Send(ctx context.Context, token string, userID id.ID, notice *Notice, badge int64) error
+	// SendCleared sends a background push that names the tags of notifications that are read (fork_cleared.go).
+	SendCleared(ctx context.Context, token string, userID id.ID, tags []string) error
 }
 
 // PushDeviceRecord is a phone the user gets pushes on.
@@ -131,16 +131,33 @@ func (d *DeviceClient) Send(ctx context.Context, token string, userID id.ID, not
 	if len(body) > ApnsMaxPayloadBytes {
 		return failed("the notice is too large")
 	}
-	credentials := d.credentials
-	bearer := credentials.currentToken()
 	// Apple: the alert type is for an alert, a sound or a badge. A badge-only push goes at the priority that saves
 	// the phone's power, and a newer one replaces it. An alert has no collapse id: one with the tag of a notification
 	// still in the iPhone's list (a conversation's earlier message) replaced it there without a banner or a sound,
 	// so a second answer in a DM went unseen. thread-id still groups a conversation's notifications.
-	priority, collapseID := "10", ""
 	if notice == nil {
-		priority, collapseID = "5", badgeCollapseID
+		return d.post(ctx, token, body, "alert", "5", badgeCollapseID, "badge")
 	}
+	return d.post(ctx, token, body, "alert", "10", "", "alert")
+}
+
+// clearedCollapseID is the apns-collapse-id of a background push with read tags: a newer one replaces one that waits.
+const clearedCollapseID = "cleared"
+
+// SendCleared: Apple wants a background push with only content-available in aps, the background type and priority 5.
+func (d *DeviceClient) SendCleared(ctx context.Context, token string, userID id.ID, tags []string) error {
+	body := ClearedPayload(userID, tags)
+	if len(body) > ApnsMaxPayloadBytes {
+		return failed("the push is too large")
+	}
+	return d.post(ctx, token, body, "background", "5", clearedCollapseID, "cleared")
+}
+
+// post sends one push to APNs; what names the push in the log.
+func (d *DeviceClient) post(ctx context.Context, token string, body []byte, pushType, priority, collapseID,
+	what string) error {
+	credentials := d.credentials
+	bearer := credentials.currentToken()
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, d.host+"/3/device/"+token, bytes.NewReader(body))
@@ -149,7 +166,7 @@ func (d *DeviceClient) Send(ctx context.Context, token string, userID id.ID, not
 	}
 	request.Header.Set("authorization", "bearer "+bearer)
 	request.Header.Set("apns-topic", credentials.topic)
-	request.Header.Set("apns-push-type", "alert")
+	request.Header.Set("apns-push-type", pushType)
 	request.Header.Set("apns-priority", priority)
 	request.Header.Set("apns-expiration", strconv.FormatInt(timestamp.Now().Int64()/1000+ttlSeconds, 10))
 	request.Header.Set("content-type", "application/json")
@@ -164,7 +181,7 @@ func (d *DeviceClient) Send(ctx context.Context, token string, userID id.ID, not
 	// APNs' id of the push: what Apple's Push Notifications Console finds it by.
 	apnsID := response.Header.Get("apns-id")
 	if response.StatusCode == http.StatusOK {
-		slog.Info("APNs took the iPhone push", "apns_id", apnsID, "alert", notice != nil)
+		slog.Info("APNs took the iPhone push", "apns_id", apnsID, "push", what)
 		return nil
 	}
 	var refusal struct {
@@ -172,7 +189,7 @@ func (d *DeviceClient) Send(ctx context.Context, token string, userID id.ID, not
 	}
 	raw, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	_ = json.Unmarshal(raw, &refusal)
-	slog.Info("APNs refused the iPhone push", "apns_id", apnsID, "alert", notice != nil,
+	slog.Info("APNs refused the iPhone push", "apns_id", apnsID, "push", what,
 		"status", response.StatusCode, "reason", refusal.Reason)
 	if refusal.Reason == "ExpiredProviderToken" {
 		// The next send makes a new token.
@@ -225,25 +242,7 @@ func (s *Service) deliverDevices(ctx context.Context, userID id.ID, notice *Noti
 	if sender == nil {
 		return 0, nil
 	}
-	type device struct{ id, token string }
-	var devices []device
-	err := s.liveDevices(ctx, "SELECT devices.id, devices.token, devices.session_id FROM push_devices AS devices "+
-		"JOIN sessions ON sessions.id = devices.session_id "+
-		"WHERE devices.user_id = $1 AND sessions.revoked_at IS NULL "+
-		"AND sessions.idle_expires_at > $2 AND sessions.absolute_expires_at > $3", userID,
-		func(rows *sql.Rows) error {
-			var d device
-			var session id.ID
-			if err := rows.Scan(&d.id, &d.token, &session); err != nil {
-				return err
-			}
-			// The phone shows this ring as a call already (a VoIP push of the same session).
-			if slices.Contains(called, session) {
-				return nil
-			}
-			devices = append(devices, d)
-			return nil
-		})
+	devices, err := s.iphones(ctx, userID, called)
 	if err != nil || len(devices) == 0 {
 		return 0, err
 	}
@@ -287,6 +286,9 @@ func (s *Service) deliverDevices(ctx context.Context, userID id.ID, notice *Noti
 			rowID, int64(maxFailures)); err != nil {
 			return 0, err
 		}
+	}
+	if notice != nil && sent > 0 {
+		s.rememberShown(userID, notice.Tag)
 	}
 	return sent, nil
 }
