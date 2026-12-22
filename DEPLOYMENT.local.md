@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 22, 2026 fast deploy: 55add80, Merge branch 'huddle-connect-time': huddles connect in about 1 s; no 429 storm from the iPhone app (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261222T173313Z-708603`, log `/root/ops/deploy/runs/20261222T173313Z-55add80/deploy.log`. `main` bacecbe → 55add80 (9 files; areas: docs mobile ops packages server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 1 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:55add80` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 56 ms (expected 0), schema now 20261222075417|206
+Switch: snapshot `01a29ed3-ffd4-75b5-89ec-1d88e52bdee3` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-55add80.sqlite`; schema 20261222075417|206 → 20261222075417|206; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261222075417|206, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 64s; 3 image+smoke+sidecar dir 225s; 2+3 wall time (parallel) 225s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 21s; 7 smoke 6s; total 256s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback bacecbe
+# = stop orbit-agent orbit; install the bacecbe binary and its proxy copy; start; vm-health.conf.before-55add80 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-bacecbe /usr/local/bin/orbit
+# Only for a data problem (work after 17:37 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-55add80.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 22, 2026 fast deploy: bacecbe, Merge branch 'iphone-clear-notifications': iPhone notifications clear when what they show is read (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261222T101430Z-616705`, log `/root/ops/deploy/runs/20261222T101430Z-bacecbe/deploy.log`. `main` 2f8cff0 → bacecbe (20 files; areas: docs js-deps mobile packages server).
