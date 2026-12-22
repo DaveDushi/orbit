@@ -1049,6 +1049,15 @@ turns its routes, navigation and shortcuts off.
   with the thread; page body mentions open the page at the mentioned block).
 - Inbox and Profile remain mock-backed.
 - Profile edits the current mock user's name, email, and title.
+- Account → Profile → `Profile in <workspace>` (upstream e5ea6e4e / #49, `member_profiles`,
+  `GET/PUT/DELETE /api/v1/workspaces/{id}/profile`): a separate title, phone and bio for the current workspace (fork:
+  no pronouns; the column stays for upstream and the API rejects the field). While it is on, the profile popover/sheet
+  of that workspace shows it in place of the account's parts (an empty part stays empty); name, picture and time zone
+  stay account-wide. Only the member sets their own; members of the workspace read it through
+  `GET /profiles/{user_id}` (also the agent's `orbit_api` `get_member_profile`). The row goes with the membership and
+  the account. Mobile has the same card in Settings → Profile. Not changed: mail signatures keep their own
+  per-membership title and phone (Mail → Signatures, set by the member or `mail.manage`), the people search keeps the
+  account title, and MCP `list_members`/`get_me` show no profile parts.
 - Account → Profile changes the email (`POST /api/v1/auth/me/email`, password or a fresh sign-in; a one-use 60-minute
   link to the new address, confirmed on `/confirm-email` via `POST /api/v1/auth/email-change/confirm`; other sessions
   are signed out, the old address gets a notice, and on Orbit Cloud the owned workspaces' Stripe customers get the new

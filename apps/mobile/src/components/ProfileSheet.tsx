@@ -7,6 +7,7 @@ import { Linking, Pressable, View } from 'react-native'
 
 import * as chat from '../data/chat-api'
 import { localTimeLabel, memberProfile, noteToSave, phoneHref, profileKey, roleLabel, saveMemberNote } from '../data/profiles'
+import { workspaceProfile, workspaceProfileKey } from '../data/workspace-profile-api'
 import { useChatWrite, useIsBlocked, useSetBlocked } from '../hooks/chat'
 import { useOrbit } from '../orbit-context'
 import { useMembers } from '../queries'
@@ -45,6 +46,7 @@ function ProfileCard({ userId, name, onClose }: { userId: string; name: string; 
   const member = members.data?.find((candidate) => candidate.user_id === userId)
   const own = userId === user.id
   const profile = useQuery({ queryKey: profileKey(workspaceId, userId), queryFn: () => memberProfile(client, workspaceId, userId), enabled: Boolean(member) })
+  const ownWorkspaceProfile = useQuery({ queryKey: workspaceProfileKey(workspaceId), queryFn: () => workspaceProfile(client, workspaceId), enabled: own }).data
   const run = useChatWrite()
   const isBlocked = useIsBlocked()
   const setBlocked = useSetBlocked()
@@ -58,7 +60,10 @@ function ProfileCard({ userId, name, onClose }: { userId: string; name: string; 
       </View>
     )
   }
-  const shown = own ? { title: user.title, phone: user.phone, timezone: user.timezone, bio: user.bio } : profile.data
+  // a separate workspace profile replaces title, phone and bio as a whole (an empty part stays empty); the time zone
+  // stays the account's (the web's ProfilePopover)
+  const ownParts = ownWorkspaceProfile?.enabled ? ownWorkspaceProfile : user
+  const shown = own ? { title: ownParts.title, phone: ownParts.phone, timezone: user.timezone, bio: ownParts.bio } : profile.data
   const localTime = localTimeLabel(shown?.timezone)
   // an agent's address is a placeholder: never shown
   const email = visibleEmail(member.email)

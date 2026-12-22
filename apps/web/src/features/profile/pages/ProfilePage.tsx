@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { ApiProblem } from '@orbit/api/problem'
 import { UnsavedBar } from '@/components/common/UnsavedBar'
 import { InfoTip } from '@/components/common/InfoTip'
@@ -9,11 +9,13 @@ import { PasswordInput } from '@/components/ui/password-input'
 import { Button } from '@/components/ui/button'
 import { useAuthOptions, useChangePassword, useCurrentUser, useSetAvatar, useUpdateProfile } from '@/features/auth/api'
 import { userColor } from '@/features/workspaces/api'
+import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { avatarImage } from '@/features/profile/avatarImage'
 import { TimeZonePicker } from '@/features/profile/components/TimeZonePicker'
 import { DeleteAccountCard } from '@/features/profile/components/DeleteAccountCard'
 import { EmailChangeDialog } from '@/features/profile/components/EmailChangeDialog'
+import { WorkspaceProfileCard } from '@/features/profile/components/WorkspaceProfileCard'
 import { PROFILE_LIMITS, phoneValid, profileChanges, profileDirty, profileFormOf, type ProfileForm } from '@/features/profile/profileLib'
 import { SettingsCard } from '@/components/common/SettingsCard'
 import { FieldGrid, RequiredMark } from '@/features/settings/components/SettingsParts'
@@ -130,6 +132,8 @@ export function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const options = useAuthOptions()
+  // a separate profile is for the current workspace; Account settings without a workspace has none
+  const workspace = useContext(WorkspaceContext)?.workspace
   // The new address confirms the change with an emailed link.
   const emailEnabled = options.data?.email_enabled === true
   const [changingEmail, setChangingEmail] = useState(false)
@@ -239,6 +243,8 @@ export function ProfilePage() {
                 ) : null}
               </SettingsCard>
             </form>
+
+            {workspace ? <WorkspaceProfileCard key={workspace.id} workspace={workspace} /> : null}
 
             <form onSubmit={submitPassword}>
               <SettingsCard
