@@ -361,14 +361,20 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 			consent.sites = append(consent.sites, site)
 			s.mu.Unlock()
 		}
-		s.mu.Lock()
-		runSites = slices.Clone(consent.sites)
-		s.mu.Unlock()
 		if uploadKey != "" && !step.NeverAsk && !approvedRun {
 			if question, ok := askUpload(); !ok {
 				return asked(question)
 			}
 		}
+		// the driver's yes to an upload is also a yes to the page's site for this run: the form's send goes there
+		if uploadKey != "" && !slices.Contains(consent.sites, site) {
+			s.mu.Lock()
+			consent.sites = append(consent.sites, site)
+			s.mu.Unlock()
+		}
+		s.mu.Lock()
+		runSites = slices.Clone(consent.sites)
+		s.mu.Unlock()
 		if read, ok := step.Command.Args["read"].(string); ok && step.Command.Tool == "browser_downloads" && !step.NeverAsk {
 			question, ok := ask("read", "read:"+read)
 			if !ok {
