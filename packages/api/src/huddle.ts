@@ -304,6 +304,9 @@ export class HuddleCall {
   /** One connection: join, a new peer connection, the local tracks, then the others' tracks. */
   private async connect(): Promise<void> {
     const attempt = ++this.attempt
+    // The microphone (once for the call: a reconnect publishes the same tracks again) opens while the join runs: the
+    // permission prompt and the device's start overlap the server's calls to Cloudflare.
+    const microphone = !this.published.has('audio') && !this.state.microphoneError ? this.openMicrophone() : undefined
     let joined: HuddleJoined
     try {
       joined = await this.request(this.api.join(this.options.conversationId, this.options.huddleId))
@@ -326,8 +329,7 @@ export class HuddleCall {
     pc.addEventListener('connectionstatechange', () => this.connectionChanged(attempt))
     this.set({ huddle: joined.huddle, participantId: joined.participant_id })
 
-    // The microphone: once for the call. A reconnect publishes the same tracks again.
-    if (!this.published.has('audio') && !this.state.microphoneError) await this.openMicrophone()
+    await microphone
     if (attempt !== this.attempt || !this.live) return
     await this.enqueue(attempt, () => this.publishAll(pc))
     if (attempt !== this.attempt || !this.live) return
@@ -344,6 +346,8 @@ export class HuddleCall {
       const stream = await this.platform.getUserMedia({ audio: audioConstraints(this.microphoneId) })
       const track = stream.getAudioTracks()[0]
       if (!track) throw new Error('no audio track')
+      // The call ended (a failed join, Leave) while the device started.
+      if (!this.live) return track.stop()
       this.adopt('audio', track)
     } catch (error) {
       this.set({ microphoneError: mediaErrorText(error, 'microphone') })
@@ -407,10 +411,9 @@ export class HuddleCall {
       fresh.push({ kind, entry, transceiver })
     }
     if (fresh.length === 0) return
-    const first = pc.remoteDescription === null
+    // Sent at once, without waiting for the network candidates: Cloudflare's SFU is ICE-lite and learns this side's
+    // address from its connectivity checks, which use every candidate as it is gathered (`.ai/huddles.md` 5e).
     await pc.setLocalDescription(await pc.createOffer())
-    // The first offer carries the network candidates; later ones use the connection that exists.
-    if (first) await gathered(pc)
     const tracks = fresh.map(({ kind, transceiver }) => ({ kind, mid: transceiver.mid ?? '' }))
     let answer: HuddlePublished
     try {
@@ -527,12 +530,9 @@ export class HuddleCall {
       }
     }
     if (answer.offer) {
-      // A listener's first exchange starts here: its answer carries the network candidates, as a first offer does.
-      const first = pc.remoteDescription === null
       // The SFU's offer describes this sender's microphone again: it keeps DTX and FEC only when the offer says so.
       await pc.setRemoteDescription({ type: 'offer', sdp: withOpusOptions(answer.offer) })
       await pc.setLocalDescription(await pc.createAnswer())
-      if (first) await gathered(pc)
       await this.request(this.api.renegotiate(huddle.id, { participant_id: participantId, answer: pc.localDescription?.sdp ?? '' }))
     }
     if (failed) {

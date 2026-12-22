@@ -183,7 +183,7 @@ function fakeServer() {
   return { server, api }
 }
 
-function fakePlatform(options: { microphone?: boolean; screen?: boolean } = {}) {
+function fakePlatform(options: { microphone?: boolean; screen?: boolean; microphoneMs?: number } = {}) {
   const tracks: FakeTrack[] = []
   const stream = (kind: 'audio' | 'video') => {
     const track = new FakeTrack(kind)
@@ -194,6 +194,7 @@ function fakePlatform(options: { microphone?: boolean; screen?: boolean } = {}) 
     createPeerConnection: (config) => new FakePeer(config) as unknown as RTCPeerConnection,
     async getUserMedia(constraints) {
       if (constraints.audio && options.microphone === false) throw Object.assign(new Error('denied'), { name: 'NotAllowedError' })
+      if (constraints.audio && options.microphoneMs) await new Promise((resolve) => setTimeout(resolve, options.microphoneMs))
       return stream(constraints.audio ? 'audio' : 'video')
     },
     ...(options.screen === false ? {} : { getDisplayMedia: async () => stream('video') }),
@@ -206,7 +207,7 @@ const settle = async () => {
   for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-function start(overrides: { microphone?: boolean; screen?: boolean; muted?: boolean; video?: boolean; restart?: boolean; qualityMs?: number } = {}) {
+function start(overrides: { microphone?: boolean; microphoneMs?: number; screen?: boolean; muted?: boolean; video?: boolean; restart?: boolean; qualityMs?: number } = {}) {
   FakePeer.made = []
   const { server, api } = fakeServer()
   if (overrides.restart === false) delete api.restart
@@ -235,6 +236,29 @@ describe('HuddleCall', () => {
     expect(server.calls).toEqual(['join', 'publish me-1 audio@m0'])
     expect(peer().log).toEqual(['add audio', 'local offer', 'remote answer'])
     expect(call.getState()).toMatchObject({ status: 'connected', participantId: 'me-1', muted: false, microphoneError: null })
+  })
+
+  test('the microphone opens while the join runs, not after it', async () => {
+    const { call, server, tracks } = start()
+    const join = server.calls.length
+    const started = call.start()
+    // the join request is out and has not answered yet
+    expect(server.calls.length).toBe(join + 1)
+    await Promise.resolve()
+    expect(tracks).toHaveLength(1)
+    await started
+    expect(call.getState().status).toBe('connected')
+  })
+
+  test('a microphone that starts after a failed join is stopped', async () => {
+    const { call, server, tracks } = start({ microphoneMs: 5 })
+    server.failJoin = new Error('Huddles are off.')
+    await call.start()
+    expect(tracks).toHaveLength(0)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(call.getState()).toMatchObject({ status: 'ended', end: 'failed' })
+    expect(tracks).toHaveLength(1)
+    expect(tracks[0].stopped).toBe(true)
   })
 
   test('a refused microphone joins as a listener and pulls the others', async () => {

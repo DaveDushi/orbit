@@ -414,16 +414,19 @@ func (s *Store) join(ctx context.Context, workspaceID, actorID, conversationID i
 		return nil, ErrFull
 	}
 	// Cloudflare before the transaction: a session that the transaction then does not use is never connected and
-	// costs nothing.
+	// costs nothing. The TURN credentials come at the same time: the join waits for one round trip, not two.
+	iceServers, iceErr := stunOnly(), error(nil)
+	var turn sync.WaitGroup
+	if settings.Turn != nil {
+		turn.Go(func() { iceServers, iceErr = s.client.IceServers(ctx, *settings.Turn, credentialsTTL) })
+	}
 	sessionID, err := s.client.NewSession(ctx, settings.App)
+	turn.Wait()
 	if err != nil {
 		return nil, err
 	}
-	iceServers := stunOnly()
-	if settings.Turn != nil {
-		if iceServers, err = s.client.IceServers(ctx, *settings.Turn, credentialsTTL); err != nil {
-			return nil, err
-		}
+	if iceErr != nil {
+		return nil, iceErr
 	}
 	joined := &Joined{ParticipantID: id.New(), IceServers: iceServers}
 	var (

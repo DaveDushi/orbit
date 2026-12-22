@@ -160,9 +160,16 @@ export function useLiveUpdates(): LiveStatus {
       events.reconnect()
       live.reconnect()
     }
+    // Only the background closes the sockets, so only a return from it opens them again. `inactive` (the CallKit
+    // screen, a permission prompt, Control Center) keeps them open: a reconnect there refetched every screen's data
+    // each time, hundreds of requests that the gateway refused with 429, a huddle's own requests among them.
+    let asleep = false
     const appState = AppState.addEventListener('change', (next) => {
-      if (next === 'active') reconnect()
-      else if (next === 'background') {
+      if (next === 'active' && asleep) {
+        asleep = false
+        reconnect()
+      } else if (next === 'background') {
+        asleep = true
         events.close()
         live.close()
       }
