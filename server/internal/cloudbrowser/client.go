@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -122,6 +124,30 @@ func (c *Client) Step(ctx context.Context, user string, step host.Step) (host.St
 	var result host.StepResult
 	err := c.do(ctx, http.MethodPost, browserPath(user)+"/step", step, &result)
 	return result, err
+}
+
+// PutUpload sends one file of an agent's upload batch to the person's browser (index: its place in the batch).
+func (c *Client) PutUpload(ctx context.Context, user, batch string, index int, name string, size int64,
+	body io.Reader) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://host"+browserPath(user)+"/uploads/"+
+		url.PathEscape(batch)+"/"+strconv.Itoa(index)+"?name="+url.QueryEscape(name), body)
+	if err != nil {
+		return err
+	}
+	request.ContentLength = size
+	response, err := c.http.Do(request)
+	if err != nil {
+		return fmt.Errorf("the cloud browser host does not answer: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		var problem struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(response.Body).Decode(&problem)
+		return &hostError{status: response.StatusCode, text: problem.Error}
+	}
+	return nil
 }
 
 // HumanCheck is the page's human check now ("" when none).

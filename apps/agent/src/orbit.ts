@@ -488,6 +488,32 @@ export class OrbitClient {
 		}
 	}
 
+	/** A POST of one file (multipart, part `file`) as `userId`, like `asUser`: a /work file staged for a browser upload. */
+	async uploadAsUser(userId: string, workspaceId: string, path: string, name: string, bytes: Buffer, agentUserId: string | null = null, threadKey: string | null = null): Promise<unknown> {
+		const call = async (fresh: boolean) => {
+			const form = new FormData();
+			form.append("file", new Blob([new Uint8Array(bytes)]), name);
+			return fetch(`${this.#config.orbitUrl}/api/v1/workspaces/${workspaceId}${path}`, {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${await this.#session(userId, workspaceId, agentUserId, threadKey, fresh)}`,
+					...(this.#config.forwardedProto ? { "x-forwarded-proto": this.#config.forwardedProto } : {}),
+				},
+				body: form,
+				signal: AbortSignal.timeout(120_000),
+			});
+		};
+		let response = await call(false);
+		if (response.status === 401) {
+			await response.body?.cancel();
+			response = await call(true);
+		}
+		const text = await response.text();
+		const parsed = text ? safeJson(text) : undefined;
+		if (!response.ok) throw new OrbitError(response.status, parsed as OrbitError["problem"], `POST ${path}`);
+		return parsed;
+	}
+
 	/**
 	 * A GET of bytes as `userId` (a chat image), like `asUser`: the response, with its body still to read. A file kept
 	 * in Drive answers with a redirect to the bucket, which fetch follows without the session token.

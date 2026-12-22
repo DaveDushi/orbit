@@ -39,8 +39,12 @@ func ProfileKey(appKey *[32]byte, user string) [32]byte {
 
 func profileAAD(user string) []byte { return []byte("orbit-cloud-browser-profile:" + user) }
 
-// skipped are the parts of a Chromium profile that are not kept: caches (they come back), locks, crash dumps.
+// skipped are the parts of a Chromium profile that are not kept: caches (they come back), locks, crash dumps; and
+// the agent's uploads (copies of Drive files, upload.go).
 func skipped(rel string) bool {
+	if rel == "uploads" {
+		return true
+	}
 	base := path.Base(rel)
 	switch base {
 	case "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "DawnCache",

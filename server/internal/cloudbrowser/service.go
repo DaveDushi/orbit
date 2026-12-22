@@ -6,10 +6,14 @@ package cloudbrowser
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -292,6 +296,21 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 		return agent.BrowserResult{Status: "ask", Ask: question}
 	}
 	siteKey := "site:" + site
+	// an upload asks once per batch, on the page's site (also as the run's question)
+	uploadKey := ""
+	if step.Command.Tool == "browser_upload" {
+		if site == "" {
+			return refused("Open the page with the file field first.")
+		}
+		uploadKey = "upload:" + site + ":" + uploadDigest(step.Uploads)
+	}
+	askUpload := func() (*agent.CloudAsk, bool) {
+		question, ok := ask("upload", uploadKey)
+		if !ok {
+			question.Name = agent.UploadSummary(step.Uploads)
+		}
+		return question, ok
+	}
 	result := agent.BrowserResult{}
 	// a routine's read-only step on one of its sites: no question
 	unattended := step.Unattended && step.Routine != nil && site != "" && !listed(step.Deny, site) &&
@@ -312,12 +331,16 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 			(consent == nil || !slices.Contains(consent.sites, site))
 		if consent == nil {
 			if !step.NeverAsk && !step.RunsAllowed {
-				// a new site's question is also the run's: one card
+				// a new site's question, or an upload's, is also the run's: one card
 				kind := "run"
 				if newSite {
 					kind = "site"
 				}
-				if question, ok := ask(kind, siteKey); !ok {
+				question, ok := ask(kind, siteKey)
+				if uploadKey != "" {
+					question, ok = askUpload()
+				}
+				if !ok {
 					return asked(question)
 				}
 				approvedRun = true
@@ -341,6 +364,11 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 		s.mu.Lock()
 		runSites = slices.Clone(consent.sites)
 		s.mu.Unlock()
+		if uploadKey != "" && !step.NeverAsk && !approvedRun {
+			if question, ok := askUpload(); !ok {
+				return asked(question)
+			}
+		}
 		if read, ok := step.Command.Args["read"].(string); ok && step.Command.Tool == "browser_downloads" && !step.NeverAsk {
 			question, ok := ask("read", "read:"+read)
 			if !ok {
@@ -361,6 +389,14 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 	s.working(user, &Working{Agent: step.Agent, Step: step.Label, ConversationID: step.ConversationID,
 		WorkspaceID: step.WorkspaceID.String()})
 	defer s.worked(user)
+	if len(step.Uploads) > 0 {
+		batch, err := s.sendUploads(ctx, user, step)
+		if err != nil {
+			return agent.BrowserResult{Status: "failed", Detail: "The files could not be copied to the cloud browser: " +
+				err.Error()}
+		}
+		hostStep.Args = map[string]any{"ref": step.Command.Args["ref"], "batch": batch}
+	}
 	ran, err := s.client.Step(ctx, user.String(), hostStep)
 	if err == nil && ran.Ask && readonly {
 		// a routine's click that may change something: it did not run
@@ -390,6 +426,43 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 		result.Document = &agent.BrowserDocument{Name: name, Mime: mime, Data: data}
 	}
 	return result
+}
+
+// uploadDigest names a batch in its approval: the same files ask the same question.
+func uploadDigest(uploads []agent.CloudUpload) string {
+	hash := sha256.New()
+	for _, upload := range uploads {
+		fmt.Fprintf(hash, "%s\x00%d\x00", upload.Key, upload.Size)
+	}
+	return hex.EncodeToString(hash.Sum(nil))[:24]
+}
+
+// sendUploads copies an upload's files to the person's browser, one after the other; the live view's banner shows
+// how far it is. The answer is the batch on the host.
+func (s *Service) sendUploads(ctx context.Context, user id.ID, step agent.CloudStep) (string, error) {
+	raw := make([]byte, 16)
+	_, _ = rand.Read(raw)
+	batch := hex.EncodeToString(raw)
+	for i, upload := range step.Uploads {
+		s.working(user, &Working{Agent: step.Agent, Step: fmt.Sprintf("Copying file %d of %d (%s)", i+1,
+			len(step.Uploads), upload.Name), ConversationID: step.ConversationID, WorkspaceID: step.WorkspaceID.String()})
+		err := func() error {
+			body, err := upload.Open(ctx)
+			if err != nil {
+				return err
+			}
+			defer body.Close()
+			// at most the size Orbit checked (a file that grew since is cut off by the host's limit too)
+			return s.client.PutUpload(ctx, user.String(), batch, i, upload.Name, upload.Size,
+				io.LimitReader(body, upload.Size))
+		}()
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", upload.Name, err)
+		}
+	}
+	s.working(user, &Working{Agent: step.Agent, Step: step.Label, ConversationID: step.ConversationID,
+		WorkspaceID: step.WorkspaceID.String()})
+	return batch, nil
 }
 
 // waitForHuman shows "Needs you" and waits until the driver solved the check (Done, or the check is gone), up to

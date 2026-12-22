@@ -116,7 +116,7 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 		refused(tool("browser_open", map[string]any{"app": "Bobs notes"}), "No app or bookmark by that name")
 		// An upload's file address comes from Orbit (file_id), never from the agent.
 		refused(tool("browser_upload", map[string]any{"ref": "e4", "source": "drive", "file_url": "https://evil.example/x",
-			"file_name": "x.pdf"}), "Drive is not available")
+			"file_name": "x.pdf"}), "file_id")
 		// No desktop app: a clear refusal at once.
 		refused(tool("browser_open", map[string]any{"url": "example.com"}), "Orbit desktop app")
 
@@ -397,6 +397,10 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		{"browser_upload", map[string]any{"ref": "e4", "source": "pc"}, "", ""},
 		{"browser_upload", map[string]any{"ref": "e4", "source": "drive"}, "", "file_id"},
 		{"browser_upload", map[string]any{"ref": "e4", "source": "disk"}, "", "source must be"},
+		{"browser_upload", map[string]any{"ref": "e4", "source": "drive", "file_ids": []any{"a", "b", "a"}}, "", ""},
+		{"browser_upload", map[string]any{"ref": "e4", "source": "drive", "file_ids": []any{"a", 3.0}}, "", "file_id"},
+		{"browser_upload", map[string]any{"ref": "e4", "source": "work"}, "", "work_paths"},
+		{"browser_upload", map[string]any{"ref": "e4", "source": "work", "staged": []any{"t1"}}, "", ""},
 		{"browser_downloads", map[string]any{"read": "report.csv"}, "", ""},
 		{"browser_inspect", map[string]any{}, "", "ref must be"},
 		{"browser_evaluate", map[string]any{"code": "1"}, "", "Unknown browser tool"},

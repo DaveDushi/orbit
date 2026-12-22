@@ -16,6 +16,8 @@ import { Type } from "typebox";
 import { untrusted } from "./files.ts";
 import type { ApprovalOffer, Driver } from "./integrations.ts";
 import type { ThreadState } from "./docs.ts";
+import { workPath } from "./media.ts";
+import { type Sandbox, workId } from "./sandbox.ts";
 
 export type BrowserAnswer =
 	| { status: "ok"; label: string; result: BrowserPage; image?: string }
@@ -23,6 +25,13 @@ export type BrowserAnswer =
 
 /** The cloud browser needs the driver's yes first (a new site, the run, a download): a normal approval card. */
 export type BrowserApproval = { status: "approval_required"; approval_id: string; action: string; expires_at: number } & ApprovalOffer;
+
+/** Sends one /work file to Orbit for a cloud upload (`OrbitClient.uploadAsUser`); its answer has the staged file's token. */
+export type StageFile = (state: ThreadState, name: string, bytes: Buffer) => Promise<unknown>;
+
+/** A cloud upload's batch at most (Orbit and the browser host check the same). */
+const MAX_UPLOAD_FILES = 100;
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 /** Posts the approval card and ends the run (`askForApproval`). */
 export type AskApproval = (api: ToolExecutionApi, context: Context, state: ThreadState, approval: BrowserApproval) => Promise<ToolExecutionResult>;
@@ -51,7 +60,11 @@ export const BROWSER_LABELS: Record<string, (args: Record<string, unknown>) => s
 	browser_press: (args) => `Pressing ${keyName(args)}`,
 	browser_drag: () => "Dragging on the page",
 	browser_click_at: () => "Clicking on the page",
-	browser_upload: (args) => (args.source === "drive" ? "Uploading a Drive file" : "Uploading a file"),
+	browser_upload: (args) => {
+		const count = (Array.isArray(args.file_ids) ? args.file_ids.length : 0) + (args.file_id ? 1 : 0) + (Array.isArray(args.work_paths) ? args.work_paths.length : 0) + (Array.isArray(args.staged) ? args.staged.length : 0);
+		const what = args.source === "drive" ? "Drive file" : "file";
+		return count > 1 ? `Uploading ${count} ${what}s` : `Uploading a ${what}`;
+	},
 	browser_downloads: (args) => (args.read ? `Reading the download ${String(args.read)}` : "Listing the downloads"),
 	browser_console: () => "Reading the page's console",
 	browser_inspect: () => "Inspecting an element",
@@ -204,7 +217,7 @@ export function findInText(text: string, find: string, max: number): string {
 type Relay = (tool: string, args: Record<string, unknown>) => Promise<BrowserAnswer>;
 
 /** The browser tools; `asDriver` and `ask` come from the Orbit tools. */
-export function browserTools(asDriver: Driver, ask: AskApproval) {
+export function browserTools(asDriver: Driver, ask: AskApproval, stage?: StageFile, sandbox?: () => Sandbox | undefined) {
 	const where = (result: { url?: string; title?: string }) => `Now at ${result.url ?? "?"}${result.title ? ` (“${result.title}”)` : ""}.`;
 	const page = (label: string) => (result: BrowserPage) => `${where(result)}\n${untrusted(label, result.text ?? "")}`;
 	const said = (result: BrowserPage) => `${where(result)}${result.text ? `\n${result.text}` : ""}`;
@@ -218,7 +231,7 @@ export function browserTools(asDriver: Driver, ask: AskApproval) {
 	 * cloud browser asks the driver (an approval), the browser calls after it are refused and the tool posts the card.
 	 */
 	const session =
-		(work: (relay: Relay, thread: string) => Promise<ToolExecutionResult>) =>
+		(work: (relay: Relay, thread: string, state: ThreadState) => Promise<ToolExecutionResult>) =>
 		(api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> =>
 			asDriver(api, context, async (as, state) => {
 				let approval: BrowserApproval | undefined;
@@ -239,7 +252,7 @@ export function browserTools(asDriver: Driver, ask: AskApproval) {
 					return asking;
 				};
 				// the outline memory is per run: a new run has not seen the last run's outline
-				const result = await work(relay, `${state.conversationId}/${state.rootMessageId ?? ""}/${state.run?.inputId ?? ""}`);
+				const result = await work(relay, `${state.conversationId}/${state.rootMessageId ?? ""}/${state.run?.inputId ?? ""}`, state);
 				return approval ? ask(api, context, state, approval) : result;
 			});
 
@@ -503,10 +516,40 @@ export function browserTools(asDriver: Driver, ask: AskApproval) {
 		}),
 		defineTool({
 			name: "browser_upload",
-			description:
-				"Put a file into a file field (<input type=file>, by its ref) of your agent tab. source pc: the driver chooses the file on their PC (Orbit asks them). source drive with file_id: a Drive file you may read (Orbit asks the driver first). It only fills the field: submit the form after. Windows app only.",
-			parameters: Type.Object({ ref, source: Type.Union([Type.Literal("pc"), Type.Literal("drive")]), file_id: Type.Optional(Type.String({ description: "The id of an Orbit Drive file (source drive)" })) }),
-			execute: (args, api, context) => call("browser_upload", args, said)(api, context),
+			description: `Put files into a file field of your agent tab (ref: the <input type=file>, or on the cloud browser also the page's upload button). source drive: Drive files you may read (file_ids; up to ${MAX_UPLOAD_FILES} in one call on the cloud browser, one file_id on the desktop app). source work: files in /work of your media sandbox (work_paths; cloud browser only). source pc: the driver chooses the file on their PC (desktop app only). Orbit asks the driver once per call (the files, their size and the site; they may always allow uploads to that site). Each file at most 50 MB, at most 500 MB per call; programs and scripts are refused. A field that takes one file: one call per file. It only fills the field: then wait for the site's upload (browser_wait_for) and send the form if the task needs it.`,
+			parameters: Type.Object({
+				ref,
+				source: Type.Union([Type.Literal("drive"), Type.Literal("work"), Type.Literal("pc")]),
+				file_id: Type.Optional(Type.String({ description: "The id of one Orbit Drive file (source drive)" })),
+				file_ids: Type.Optional(Type.Array(Type.String(), { maxItems: MAX_UPLOAD_FILES, description: "Ids of Orbit Drive files (source drive)" })),
+				work_paths: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 500 }), { maxItems: MAX_UPLOAD_FILES, description: "Files in /work (source work)" })),
+			}),
+			execute: (args, api, context) =>
+				session(async (relay, _thread, state) => {
+					const { work_paths, ...rest } = args;
+					const fail = (text: string): ToolExecutionResult => ({ output: [{ type: "text", text }], isError: true });
+					let sent: Record<string, unknown> = rest;
+					if (args.source === "work") {
+						const box = sandbox?.();
+						if (!box || !stage) return fail("The media sandbox is not set up on this server: there is no /work.");
+						if (!work_paths?.length) return fail("Give work_paths: the files in /work.");
+						// each file goes to Orbit first (a sandbox run reads it, so a link in /work cannot point at this process's files)
+						const staged: string[] = [];
+						for (const raw of work_paths) {
+							const path = workPath(raw);
+							if (!path) return fail(`Nothing was uploaded: ${raw} is not a path in /work.`);
+							const read = await box.run(workId(String(api.conversationId)), '[ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %s -- "$1")" -le "$2" ] && cat -- "$1"', { args: [path, String(MAX_UPLOAD_BYTES)], stdoutMax: MAX_UPLOAD_BYTES, timeoutSeconds: 120 });
+							if (read.exit !== 0 || read.stdoutTruncated) return fail(`Nothing was uploaded: /work/${path} is not a file, or it is larger than 50 MB.`);
+							const answer = (await stage(state, path.split("/").pop() || "file", read.stdout)) as { status?: string; token?: string; detail?: string };
+							if (answer?.status !== "ok" || !answer.token) return fail(`Nothing was uploaded: ${answer?.detail ?? "Orbit did not take " + path}.`);
+							staged.push(answer.token);
+						}
+						sent = { ref: rest.ref, source: "work", staged };
+					}
+					const answer = await relay("browser_upload", sent);
+					if (answer.status !== "ok") return { output: [{ type: "text", text: failed(answer) }], isError: true };
+					return { output: [{ type: "text", text: said(answer.result) + notesOf(answer.result.notes ?? []) }] };
+				})(api, context),
 		}),
 		defineTool({
 			name: "browser_downloads",

@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -203,7 +204,8 @@ func (m *Manager) Start(ctx context.Context, user string, request StartRequest) 
 func (m *Manager) launch(ctx context.Context, user string, key [32]byte, limits Limits) (*Browser, error) {
 	runDir := filepath.Join(m.cfg.StateDir, "run", user)
 	_ = os.RemoveAll(runDir)
-	for _, dir := range []string{runDir, filepath.Join(runDir, "profile"), filepath.Join(runDir, "downloads")} {
+	for _, dir := range []string{runDir, filepath.Join(runDir, "profile"), filepath.Join(runDir, "downloads"),
+		filepath.Join(runDir, "uploads")} {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			return nil, err
 		}
@@ -533,6 +535,25 @@ func (m *Manager) Handler() http.Handler {
 		}
 		step.Args = floats(step.Args)
 		reply(w, http.StatusOK, b.Run(r.Context(), step))
+	})
+	mux.HandleFunc("PUT /v1/browsers/{user}/uploads/{batch}/{index}", func(w http.ResponseWriter, r *http.Request) {
+		name, _ := user(r)
+		b := m.Get(name)
+		if b == nil {
+			problem(w, http.StatusConflict, ErrNotRunning)
+			return
+		}
+		index, err := strconv.Atoi(r.PathValue("index"))
+		if err != nil {
+			problem(w, http.StatusBadRequest, errBadUpload)
+			return
+		}
+		b.touch()
+		if err := b.SaveUpload(r.PathValue("batch"), index, r.URL.Query().Get("name"), r.Body); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{})
 	})
 	mux.HandleFunc("GET /v1/browsers/{user}/human-check", func(w http.ResponseWriter, r *http.Request) {
 		name, _ := user(r)

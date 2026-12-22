@@ -175,6 +175,9 @@ type Browser struct {
 	reason    string
 	// a new page target waits for its session here
 	attached map[string]chan struct{}
+	// an upload step waits for the file chooser its click opens (upload.go)
+	chooser  chan chooserEvent
+	uploadMu sync.Mutex
 }
 
 // Limits are Orbit's settings for one browser.
@@ -412,6 +415,19 @@ func (b *Browser) event(event cdpEvent) {
 		b.mu.Unlock()
 	case "Browser.downloadProgress":
 		b.downloadProgress(event.Params)
+	case "Page.fileChooserOpened":
+		var opened chooserEvent
+		if json.Unmarshal(event.Params, &opened) != nil {
+			return
+		}
+		b.mu.Lock()
+		if b.chooser != nil {
+			select {
+			case b.chooser <- opened:
+			default:
+			}
+		}
+		b.mu.Unlock()
 	case "Fetch.requestPaused":
 		var params struct {
 			RequestID    string `json:"requestId"`

@@ -46,15 +46,18 @@ type CloudStep struct {
 	Orbit string
 	// Approved is the key of the question (CloudAsk.Key) that the driver allowed for this call; "" for none.
 	Approved string
+	// Uploads: browser_upload's files (checked: the driver may read them, the limits); the step asks once for them.
+	Uploads []CloudUpload
 }
 
 // CloudAsk is a question of the cloud browser to the driver: the step waits for their yes in the chat.
 type CloudAsk struct {
 	// Kind: run (the agent uses the browser for this task), site (a new site; also the run's consent), read (a
-	// download), change (a routine's step that may change something).
+	// download), change (a routine's step that may change something), upload (files to the page's site; also the
+	// run's consent).
 	Kind string
 	Host string
-	// Name: the download (read).
+	// Name: the download (read); the files (upload: UploadSummary).
 	Name string
 	// Key is what the approval is for: the same call after the yes asks the same key.
 	Key string
@@ -77,6 +80,9 @@ const cloudAskTool = "browser_cloud"
 // so the next run on that site asks nothing (saveApprovalRule).
 const browserSiteRulePrefix = "browser:site:"
 
+// browserUploadRuleKey: "Always allow" on an upload card lets this agent upload the driver's files to the site.
+func browserUploadRuleKey(agent, site string) string { return "browser:upload:" + agent + ":" + site }
+
 // cloudAskPolicy is what the question offers: Always allow the site, or the browser for this agent's runs. A
 // download has no rule (as on the desktop). NoMode: risky_only never skips a browser question.
 func cloudAskPolicy(driver *Driver, agentName string, ask *CloudAsk) *Policy {
@@ -84,6 +90,9 @@ func cloudAskPolicy(driver *Driver, agentName string, ask *CloudAsk) *Policy {
 	case "site":
 		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserSiteRulePrefix + browserAgentKey(driver) + ":" +
 			ask.Host, RuleLabel: "Browser: " + agentName + " opens " + ask.Host, NoMode: true}
+	case "upload":
+		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserUploadRuleKey(browserAgentKey(driver), ask.Host),
+			RuleLabel: "Browser: " + agentName + " uploads files to " + ask.Host, NoMode: true}
 	case "run", "change":
 		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserRunsRuleKey(browserAgentKey(driver)),
 			RuleLabel: "Browser: " + agentName + " uses your Orbit browser", NoMode: true}
@@ -102,6 +111,8 @@ func cloudAskAction(ask *CloudAsk, routine *CloudRoutine) string {
 		return "Open " + ask.Host
 	case "read":
 		return "Read the download " + ask.Name
+	case "upload":
+		return "Upload " + ask.Name + " to " + ask.Host
 	case "change":
 		name := "a routine"
 		if routine != nil {
