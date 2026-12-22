@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 22, 2026 fast deploy: 2f8cff0, Merge branch 'cloud-browser-approve-preview': type passwords in the cloud browser from the phone; Always allow on a site also lets the agent use the browser (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261222T085751Z-591252`, log `/root/ops/deploy/runs/20261222T085751Z-2f8cff0/deploy.log`. `main` 332b051 → 2f8cff0 (12 files; areas: docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 4 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:2f8cff0` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 49 ms (expected 0), schema now 20261222075417|206
+Switch: snapshot `01a29cfc-52f0-79e9-9946-0e6d1c838fe5` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-2f8cff0.sqlite`; schema 20261222075417|206 → 20261222075417|206; sidecar code unchanged; down **16s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261222075417|206, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 72s; 3 image+smoke+sidecar dir 237s; 2+3 wall time (parallel) 237s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 19s; 7 smoke 5s; total 264s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 332b051
+# = stop orbit-agent orbit; install the 332b051 binary and its proxy copy; start; vm-health.conf.before-2f8cff0 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-332b051 /usr/local/bin/orbit
+# Only for a data problem (work after 09:01 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-2f8cff0.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 22, 2026 fast deploy: 332b051, Merge branch 'cloud-browser-approve-preview': cloud browser questions are approval cards in the chat; live thumbnail under the agent's message (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261222T082927Z-578202`, log `/root/ops/deploy/runs/20261222T082927Z-332b051/deploy.log`. `main` 14ef663 → 332b051 (23 files; areas: agent docs mobile packages server web).
