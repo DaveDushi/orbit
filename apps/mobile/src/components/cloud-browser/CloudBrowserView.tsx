@@ -5,6 +5,8 @@ import { router } from 'expo-router'
 import {
   type CloudControl,
   type CloudState,
+  type FieldKind,
+  fieldKeyboard,
   keyInput,
   liveInput,
   liveSocketUrl,
@@ -132,7 +134,7 @@ export function CloudBrowserView() {
           </View>
         )}
       </View>
-      <KeyboardBar disabled={agentWorks || status !== 'live'} send={send} bottom={insets.bottom} color={colors.mutedForeground} />
+      <KeyboardBar disabled={agentWorks || status !== 'live'} focus={state?.focus} send={send} bottom={insets.bottom} color={colors.mutedForeground} />
     </View>
   )
 }
@@ -274,7 +276,9 @@ function Page({ frame, state, blocked, send }: { frame: string; state: CloudStat
             accessibilityLabel={state.title || 'The cloud browser page'}
             disabled={blocked}
             onPress={(event) => {
-              const at = pagePoint(event.nativeEvent.locationX, event.nativeEvent.locationY, size, viewport)
+              // iOS: locationX/Y in the picture; the web preview's press event has offsetX/Y instead
+              const native = event.nativeEvent as { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number }
+              const at = pagePoint(native.locationX ?? native.offsetX ?? 0, native.locationY ?? native.offsetY ?? 0, size, viewport)
               send(liveInput.mouse('down', at))
               send(liveInput.mouse('up', at))
             }}
@@ -315,9 +319,15 @@ function dragScroller(drag: { current: Drag }) {
   })
 }
 
-/** The phone keyboard: what it types goes to the page's focused field; ⌫ and Return are keys. */
-function KeyboardBar({ disabled, send, bottom, color }: { disabled: boolean; send: (input: object) => void; bottom: number; color: string }) {
+/**
+ * The phone keyboard: what it types (or pastes, or Password AutoFill fills) goes to the page's focused field; ⌫ and
+ * Return are keys. It follows the page's field: a tap on a password field opens a secure keyboard (hidden, no
+ * autocorrect or predictions) with AutoFill, a tap on a code field the number pad; a tap elsewhere closes it. The
+ * text goes only over the live socket, never into a log.
+ */
+function KeyboardBar({ disabled, focus, send, bottom, color }: { disabled: boolean; focus: FieldKind | undefined; send: (input: object) => void; bottom: number; color: string }) {
   const [value, setValue] = useState('')
+  const field = fieldKeyboard(focus)
   const key = (name: string) => {
     const down = keyInput('down', { key: name })
     const up = keyInput('up', { key: name })
@@ -327,12 +337,20 @@ function KeyboardBar({ disabled, send, bottom, color }: { disabled: boolean; sen
   return (
     <View className="flex-row items-center gap-2 border-t border-border px-3 pt-1.5" style={{ paddingBottom: Math.max(bottom, 6) }}>
       <TextInput
-        accessibilityLabel="Type on the page"
-        placeholder="Tap here to type on the page"
+        // a new field kind: a new input, focused when the page has a field (the keyboard opens), else closed
+        key={field.kind}
+        autoFocus={field.kind !== '' && !disabled}
+        accessibilityLabel={field.secure ? 'Type the password on the page' : 'Type on the page'}
+        placeholder={field.placeholder}
         placeholderTextColor={color}
         editable={!disabled}
+        secureTextEntry={field.secure}
+        textContentType={field.textContentType}
+        autoComplete={field.autoComplete}
+        keyboardType={field.keyboardType}
         autoCapitalize="none"
         autoCorrect={false}
+        spellCheck={false}
         blurOnSubmit={false}
         value={value}
         onChangeText={(text) => {

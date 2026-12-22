@@ -72,8 +72,9 @@ func (s *Service) SetCloudBrowser(cloud CloudBrowser) { s.cloud = cloud }
 // cloudAskTool is the tool of a cloud browser question's approval.
 const cloudAskTool = "browser_cloud"
 
-// browserSiteRulePrefix: "Always allow" on a site's question saves the site in the driver's allowed sites
-// (agent_browser_sites, as the desktop's Always allow does), not as an approval rule (saveApprovalRule).
+// browserSiteRulePrefix: "Always allow" on a site's question (key browser:site:<agent>:<host>) saves the site in the
+// driver's allowed sites (agent_browser_sites, as the desktop's Always allow does) and the agent's browser:run rule,
+// so the next run on that site asks nothing (saveApprovalRule).
 const browserSiteRulePrefix = "browser:site:"
 
 // cloudAskPolicy is what the question offers: Always allow the site, or the browser for this agent's runs. A
@@ -81,8 +82,8 @@ const browserSiteRulePrefix = "browser:site:"
 func cloudAskPolicy(driver *Driver, agentName string, ask *CloudAsk) *Policy {
 	switch ask.Kind {
 	case "site":
-		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserSiteRulePrefix + ask.Host,
-			RuleLabel: "Browser: agents open " + ask.Host, NoMode: true}
+		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserSiteRulePrefix + browserAgentKey(driver) + ":" +
+			ask.Host, RuleLabel: "Browser: " + agentName + " opens " + ask.Host, NoMode: true}
 	case "run", "change":
 		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserRunsRuleKey(browserAgentKey(driver)),
 			RuleLabel: "Browser: " + agentName + " uses your Orbit browser", NoMode: true}

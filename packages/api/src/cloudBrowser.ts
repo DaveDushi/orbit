@@ -34,6 +34,32 @@ export interface CloudState {
   dialog: CloudDialog | null
   agent: boolean
   viewport: { width: number; height: number }
+  /** The kind of the page's focused field (never its value); '' when none. Older hosts: absent. */
+  focus?: FieldKind
+}
+
+/** What kind of field has the focus on the page: the phone opens the matching keyboard. */
+export type FieldKind = '' | 'text' | 'password' | 'new-password' | 'username' | 'email' | 'tel' | 'url' | 'number' | 'search' | 'code'
+
+const AUTO_COMPLETE = { password: 'current-password', 'new-password': 'new-password', username: 'username', email: 'email', tel: 'tel', url: 'url', code: 'one-time-code' } as const
+const CONTENT_TYPE = { password: 'password', 'new-password': 'newPassword', username: 'username', email: 'emailAddress', tel: 'telephoneNumber', url: 'URL', code: 'oneTimeCode' } as const
+const KEYBOARD = { email: 'email-address', tel: 'phone-pad', url: 'url', number: 'number-pad', code: 'number-pad' } as const
+const INPUT_MODE = { email: 'email', tel: 'tel', url: 'url', number: 'numeric', code: 'numeric', search: 'search' } as const
+const pick = <T extends object>(map: T, kind: FieldKind): T[keyof T] | undefined => (kind in map ? map[kind as keyof T] : undefined)
+
+/** How the phone's typing field looks for the page's focused field (iOS: secure entry and Password AutoFill). */
+export function fieldKeyboard(focus: FieldKind | undefined) {
+  const kind: FieldKind = focus ?? ''
+  const secure = kind === 'password' || kind === 'new-password'
+  return {
+    kind,
+    secure,
+    autoComplete: pick(AUTO_COMPLETE, kind) ?? 'off',
+    textContentType: pick(CONTENT_TYPE, kind) ?? 'none',
+    keyboardType: pick(KEYBOARD, kind) ?? 'default',
+    inputMode: pick(INPUT_MODE, kind) ?? 'text',
+    placeholder: secure ? 'Password (hidden): type or paste, Return sends' : kind === 'username' ? 'Username or email' : kind === 'code' ? 'Code' : 'Tap here to type on the page',
+  } as const
 }
 
 /** Orbit's control state: who works in the browser, Take over, a human check. */

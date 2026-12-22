@@ -36,7 +36,12 @@ closed, and the person uses or watches it from the web, the desktop app or the i
   Turnstile …) or a one-time-code field, the step waits up to 90 s; the live view says "Needs you" with **Take over**
   and **Done**. If nobody does it, the agent is told to ask you and stop. Agents never solve captchas or type codes.
 - Never: typing into password, one-time-code or payment fields (refused; take over and type them yourself), opening
-  Orbit itself. Pictures for the agent mask those fields.
+  Orbit itself.
+- **Typing passwords yourself** (phone and tablet): tap the field in the picture. The typing bar follows the page's
+  field: a password field gives a hidden, secure keyboard without autocorrect or predictions, with iOS Password
+  AutoFill (username fields too); a code field the number pad. Type or paste, then Return. The text goes only over
+  your own live-view socket to your browser: Orbit never logs it, never stores it, and agents never see it (their
+  outline and pictures mask password fields). Pictures for the agent mask those fields.
 - Not on the cloud browser yet: `browser_upload`, `browser_eval`, `browser_network_requests` / `_response`,
   `browser_console` (the tools say so). Downloads (≤ 50 MB each, 200 MB in all) stay in the person's encrypted cloud
   profile; `browser_downloads` lists and reads them after a yes.

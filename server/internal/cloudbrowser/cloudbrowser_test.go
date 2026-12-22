@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/chat"
@@ -40,6 +43,8 @@ type fakeHost struct {
 	steps   []host.Step
 	running map[string]bool
 	result  func(host.Step) host.StepResult
+	// live: the text messages that reached the host's live socket
+	live []string
 }
 
 func newFakeHost(t *testing.T) (*fakeHost, string) {
@@ -82,6 +87,23 @@ func newFakeHost(t *testing.T) (*fakeHost, string) {
 		answer := fake.result
 		fake.mu.Unlock()
 		reply(w, answer(step))
+	})
+	mux.HandleFunc("GET /v1/browsers/{user}/live", func(w http.ResponseWriter, r *http.Request) {
+		socket, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer socket.Close()
+		_ = socket.WriteMessage(websocket.BinaryMessage, []byte{0xff, 0xd8, 0xff})
+		for {
+			_, data, err := socket.ReadMessage()
+			if err != nil {
+				return
+			}
+			fake.mu.Lock()
+			fake.live = append(fake.live, string(data))
+			fake.mu.Unlock()
+		}
 	})
 	mux.HandleFunc("GET /v1/browsers/{user}/human-check", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"check": ""})
@@ -335,7 +357,7 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 			"($1, $2, 'risky_only', 1)", workspace, owner)
 		asked := result(tool("browser_open", map[string]any{"url": "https://example.com/"}))
 		if asked["status"] != "approval_required" || asked["action"] != "Open example.com" ||
-			asked["always_allow"] != "Browser: agents open example.com" {
+			!strings.Contains(asked["always_allow"].(string), "opens example.com") {
 			t.Fatalf("question: %v", asked)
 		}
 		approval := asked["approval_id"].(string)
@@ -378,10 +400,21 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 			"host = 'example.com'", owner).Scan(&rule); err != nil || rule != "allow" {
 			t.Fatalf("Always allow: %q %v", rule, err)
 		}
+		// Always allow on a site also lets the agent use the browser: the next run on the site asks nothing
+		var runRules int64
+		if err := database.Pool().QueryRowContext(ctx, "SELECT CAST(COUNT(*) AS BIGINT) FROM agent_approval_rules "+
+			"WHERE user_id = $1 AND rule_key = 'browser:run:default'", owner).Scan(&runRules); err != nil || runRules != 1 {
+			t.Fatalf("run rule: %d %v", runRules, err)
+		}
+		runID = "run-3"
+		if got := result(tool("browser_open", map[string]any{"url": "https://example.com/"})); got["status"] != "ok" {
+			t.Fatalf("a new run on the always allowed site: %v", got)
+		}
+		runID = "run-2"
 		var audits int
 		_ = database.Pool().QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_events WHERE action = 'agent_browser.open'").
 			Scan(&audits)
-		if audits != 1 {
+		if audits != 2 {
 			t.Fatalf("audit rows: %d", audits)
 		}
 		// the run's consent stays: no question for the next step
@@ -442,5 +475,84 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 			t.Fatalf("bob's start went to %s", last)
 		}
 		must(c.call("GET", "/api/v1/admin/settings/cloud-browser", bobToken, nil))(403, "bob is no admin")
+	})
+}
+
+// Text the owner types in the live view (a password from the phone) goes only to the browser host: never to Orbit's
+// log or audit rows. The thumbnail socket takes no input at all.
+func TestLiveTypingIsNotLogged(t *testing.T) {
+	testdb.EachBackendNamed(t, "go_cloud_browser_typing_", func(t *testing.T, database *db.Database) {
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		defer slog.SetDefault(previous)
+		fake, socket := newFakeHost(t)
+		router := httpx.NewRouter()
+		auth := session.NewAuthenticator(database, session.SecureCookies())
+		cloud := cloudbrowser.New(database, auth, cloudbrowser.NewClient(socket), &appKey)
+		cloudbrowser.Register(router, cloud)
+		server := httptest.NewServer(router)
+		t.Cleanup(server.Close)
+		owner := testdb.User(t, database, "david@example.com")
+		testdb.Workspace(t, database, owner, "Acme")
+		settings := cloudbrowser.DefaultSettings()
+		settings.Enabled = true
+		if err := cloud.SaveSettings(context.Background(), owner, settings, "r"); err != nil {
+			t.Fatal(err)
+		}
+		token := testdb.Session(t, database, owner)
+		dial := func(query string) *websocket.Conn {
+			t.Helper()
+			header := http.Header{"Authorization": {"Bearer " + token}, "Origin": {server.URL}}
+			conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+
+				"/api/v1/cloud-browser/live"+query, header)
+			if err != nil {
+				status := 0
+				if response != nil {
+					status = response.StatusCode
+				}
+				t.Fatalf("live socket: %v (%d)", err, status)
+			}
+			return conn
+		}
+		const secret = "Zq9-typed-on-the-phone"
+		thumb := dial("?thumb=1")
+		_ = thumb.WriteMessage(websocket.TextMessage, []byte(`{"t":"text","text":"thumb-`+secret+`"}`))
+		live := dial("")
+		for _, message := range []string{`{"t":"text","text":"` + secret + `"}`,
+			`{"t":"key","type":"down","key":"Enter","code":"Enter","keyCode":13,"text":"\r"}`} {
+			if err := live.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reached := false
+		for range 200 {
+			fake.mu.Lock()
+			reached = len(fake.live) >= 2
+			fake.mu.Unlock()
+			if reached {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		live.Close()
+		thumb.Close()
+		fake.mu.Lock()
+		got := strings.Join(fake.live, "\n")
+		fake.mu.Unlock()
+		if !reached || !strings.Contains(got, `"text":"`+secret+`"`) {
+			t.Fatalf("the host got: %s", got)
+		}
+		if strings.Contains(got, "thumb-") {
+			t.Fatal("the thumbnail socket passed input on")
+		}
+		if strings.Contains(logs.String(), secret) {
+			t.Fatalf("the typed text is in the log:\n%s", logs.String())
+		}
+		var audits int64
+		if err := database.Pool().QueryRowContext(context.Background(), "SELECT CAST(COUNT(*) AS BIGINT) FROM "+
+			"audit_events WHERE metadata_json LIKE $1", "%"+secret+"%").Scan(&audits); err != nil || audits != 0 {
+			t.Fatalf("audit rows with the typed text: %d %v", audits, err)
+		}
 	})
 }
