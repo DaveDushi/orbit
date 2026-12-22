@@ -1,7 +1,7 @@
 import { type FormEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { Add, ArrowLeft, ArrowRight, CloseCircle, Global, Refresh } from 'reicon-react'
 import { toast } from 'sonner'
-import { type CloudControl, type CloudState, keyInput, liveInput, modifierBits, needsYouText, pagePoint } from '@orbit/api/cloudBrowser'
+import { type CloudControl, type CloudState, type FieldKind, fieldKeyboard, keyInput, liveInput, modifierBits, needsYouText, pagePoint } from '@orbit/api/cloudBrowser'
 import { ApiProblem } from '@orbit/api/problem'
 import { confirmAction } from '@/components/common/confirmAction'
 import { Pane, PaneHeader, PaneTitle } from '@/components/common/Pane'
@@ -118,7 +118,59 @@ function LiveBrowser() {
           </div>
         )}
       </div>
+      {live.status === 'live' && state?.focus && !agentWorks && touchScreen() ? <TypeBar focus={state.focus} send={send} /> : null}
     </Pane>
+  )
+}
+
+/** A phone or tablet: its keyboard opens only for a real input (the picture is no input). */
+const touchScreen = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
+
+/**
+ * On a touch screen, while the page has a focused field: a field whose keyboard matches it (a password field: a
+ * hidden password input with the browser's password AutoFill). What it types or pastes goes to the page's field;
+ * Backspace and Return are keys. The text goes only over the live socket.
+ */
+function TypeBar({ focus, send }: { focus: FieldKind; send: (input: object) => void }) {
+  const field = fieldKeyboard(focus)
+  const [value, setValue] = useState('')
+  const key = (name: string) => {
+    for (const type of ['down', 'up'] as const) {
+      const input = keyInput(type, { key: name })
+      if (input) send(input)
+    }
+  }
+  return (
+    <form
+      data-slot="cloud-type-bar"
+      className="flex items-center gap-2 border-t border-border px-3 py-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        key('Enter')
+      }}
+    >
+      <Input
+        key={field.kind}
+        type={field.secure ? 'password' : 'text'}
+        aria-label={field.secure ? 'Type the password on the page' : 'Type on the page'}
+        placeholder={field.placeholder}
+        autoComplete={field.autoComplete}
+        inputMode={field.inputMode}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        value={value}
+        onChange={(event) => {
+          if (event.target.value) send(liveInput.text(event.target.value))
+          setValue('')
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Backspace' && !value) key('Backspace')
+        }}
+        className="h-9 flex-1"
+      />
+      <Button type="button" size="sm" variant="outline" onClick={() => key('Tab')}>Tab</Button>
+    </form>
   )
 }
 

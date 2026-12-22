@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { keyInput, liveSocketUrl, pagePoint, parseLiveMessage } from './cloudBrowser'
+import { fieldKeyboard, keyInput, liveSocketUrl, pagePoint, parseLiveMessage } from './cloudBrowser'
 
 describe('cloud browser live view', () => {
   test('a point of the shown picture maps to the page and stays inside it', () => {
@@ -22,6 +22,14 @@ describe('cloud browser live view', () => {
     expect(parseLiveMessage('{"type":"stopped","reason":"idle"}')).toEqual({ type: 'stopped', reason: 'idle' })
     expect(parseLiveMessage('{"type":"other"}')).toBeNull()
     expect(parseLiveMessage('not json')).toBeNull()
+  })
+
+  test('a password field gets a secure keyboard with AutoFill; other fields their own', () => {
+    expect(fieldKeyboard('password')).toMatchObject({ secure: true, autoComplete: 'current-password', textContentType: 'password' })
+    expect(fieldKeyboard('new-password')).toMatchObject({ secure: true, textContentType: 'newPassword' })
+    expect(fieldKeyboard('username')).toMatchObject({ secure: false, textContentType: 'username' })
+    expect(fieldKeyboard('code')).toMatchObject({ secure: false, keyboardType: 'number-pad', textContentType: 'oneTimeCode' })
+    expect(fieldKeyboard(undefined)).toMatchObject({ secure: false, autoComplete: 'off', kind: '' })
   })
 
   test('the socket is wss on https', () => {

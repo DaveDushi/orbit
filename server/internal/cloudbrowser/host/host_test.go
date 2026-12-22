@@ -8,9 +8,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -455,5 +457,121 @@ func TestBrowserLifecycle(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(state, "profiles", user+".sealed")); !os.IsNotExist(err) {
 		t.Fatal("Clear kept the sealed profile")
+	}
+}
+
+const loginPage = `<!doctype html><title>Demo login</title>
+<form action="/signed-in"><label>User <input name="user" autocomplete="username"></label>
+<label>Password <input type="password" name="pw" autocomplete="current-password"></label><button>Sign in</button></form>`
+
+// The owner types a password through the live view (the phone's secure field): the page's focused field says
+// "password" (never its value), the text and Enter reach the page, and the secret is in no log and in nothing the
+// agent reads (outline, page text).
+func TestLiveViewPassword(t *testing.T) {
+	chrome, bwrap := chromeForTest(t)
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(previous)
+	got := make(chan string, 1)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/signed-in" {
+			got <- r.URL.Query().Get("pw")
+			_, _ = io.WriteString(w, "<title>Signed in</title><p>Welcome</p>")
+			return
+		}
+		_, _ = io.WriteString(w, loginPage)
+	}))
+	defer site.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewManager(Config{StateDir: state, Chrome: chrome, Bwrap: bwrap, Self: self,
+		TestAllow: []string{strings.TrimPrefix(site.URL, "http://")}, NoChromeSandbox: os.Geteuid() == 0}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.StopAll("test end")
+	key := randomKey(t)
+	ctx := context.Background()
+	b, err := manager.Start(ctx, "33333333-2222-3333-4444-555555555555", StartRequest{
+		Key: base64.StdEncoding.EncodeToString(key[:]), MaxConcurrent: 1, Limits: Limits{MemoryMB: 1024, IdleMinutes: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := []string{"127.0.0.1"}
+	if opened := b.Run(ctx, Step{Tool: "browser_open", Args: map[string]any{"url": site.URL + "/"}, Allowed: allowed}); opened.Status != "ok" {
+		t.Fatalf("open: %+v", opened.Detail)
+	}
+	viewer, stop := b.Watch()
+	defer stop()
+	center := func(selector string) (float64, float64) {
+		t.Helper()
+		tab, err := b.activeTab(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var box struct {
+			Result struct {
+				Value []float64 `json:"value"`
+			} `json:"result"`
+		}
+		expression := `(() => { const r = document.querySelector('` + selector + `').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`
+		if err := b.cdp.call(ctx, tab.session, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true}, &box); err != nil || len(box.Result.Value) != 2 {
+			t.Fatalf("box of %s: %v", selector, err)
+		}
+		return box.Result.Value[0], box.Result.Value[1]
+	}
+	tap := func(selector, want string) {
+		t.Helper()
+		x, y := center(selector)
+		for _, kind := range []string{"down", "up"} {
+			if err := b.HandleInput(Input{T: "mouse", Type: kind, X: x, Y: y, Button: "left", Buttons: 1, ClickCount: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		deadline := time.After(5 * time.Second)
+		for {
+			select {
+			case data := <-viewer.Texts:
+				var message State
+				if json.Unmarshal(data, &message) == nil && message.Type == "state" && message.Focus == want {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("no focus %q after a tap on %s", want, selector)
+			}
+		}
+	}
+	const secret = "Zq9-live-view-secret"
+	tap(`input[name=user]`, "username")
+	_ = b.HandleInput(Input{T: "text", Text: "demo"})
+	tap(`input[name=pw]`, "password")
+	// typed in two parts (keys, then a paste)
+	_ = b.HandleInput(Input{T: "text", Text: secret[:5]})
+	_ = b.HandleInput(Input{T: "text", Text: secret[5:]})
+	for _, tool := range []string{"browser_snapshot", "browser_extract"} {
+		read := b.Run(ctx, Step{Tool: tool, Args: map[string]any{}, Allowed: allowed})
+		if strings.Contains(read.Text, secret) || strings.Contains(read.Text, secret[5:]) {
+			t.Fatalf("the agent's %s shows the password: %s", tool, read.Text)
+		}
+	}
+	_ = b.HandleInput(Input{T: "key", Type: "down", Key: "Enter", Code: "Enter", KeyCode: 13, Text: "\r"})
+	_ = b.HandleInput(Input{T: "key", Type: "up", Key: "Enter", Code: "Enter", KeyCode: 13})
+	select {
+	case pw := <-got:
+		if pw != secret {
+			t.Fatalf("the page got %q", pw)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Enter did not submit the form")
+	}
+	if strings.Contains(logs.String(), secret[5:]) {
+		t.Fatalf("the password is in the log:\n%s", logs.String())
 	}
 }

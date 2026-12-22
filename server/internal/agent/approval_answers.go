@@ -252,14 +252,27 @@ func saveApprovalRule(ctx context.Context, tx *sql.Tx, workspaceID, user id.ID, 
 		}
 		return nil
 	}
-	if site, ok := strings.CutPrefix(row.ruleKey.String, browserSiteRulePrefix); ok {
-		// a cloud browser site: the driver's allowed sites, as the desktop's Always allow
+	if rest, ok := strings.CutPrefix(row.ruleKey.String, browserSiteRulePrefix); ok {
+		// a cloud browser site: the driver's allowed sites (as the desktop's Always allow), and the agent's use of
+		// the browser, so the next run on the site asks nothing
+		agentKey, site, _ := strings.Cut(rest, ":")
 		if err := writeBrowserSite(ctx, tx, user, site, "allow", nil); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &user, Action: "agent_browser.site_allowed",
+		if err := audit.Record(ctx, tx, workspaceID, audit.Entry{ActorID: &user, Action: "agent_browser.site_allowed",
 			Outcome: audit.Success, ResourceType: "agent_browser", RequestID: requestID, Now: now,
-			Metadata: map[string]any{"host": site, "approval_id": row.id}})
+			Metadata: map[string]any{"host": site, "approval_id": row.id}}); err != nil {
+			return err
+		}
+		name := "the agent"
+		if agentKey != DefaultAgentKey {
+			_ = tx.QueryRowContext(ctx, "SELECT display_name FROM users WHERE id = $1", agentKey).Scan(&name)
+		} else if bot, err := botName(ctx, tx); err == nil && strings.TrimSpace(bot) != "" {
+			name = bot
+		}
+		run := &approvalRow{id: row.id, ruleKey: sql.NullString{String: browserRunsRuleKey(agentKey), Valid: true},
+			ruleLabel: sql.NullString{String: "Browser: " + name + " uses your Orbit browser", Valid: true}}
+		return saveApprovalRule(ctx, tx, workspaceID, user, run, nil, requestID, now)
 	}
 	var integration *string
 	if row.integration.Valid {

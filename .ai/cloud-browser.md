@@ -219,3 +219,17 @@ Now:
 - Live thumbnail: `/api/v1/cloud-browser/live?thumb=1` passes only the newest frame, at most one per 2 s, takes no
   input and holds no control. Web and iPhone show it under the agent's message while the run works and its newest
   step ran on the cloud browser; a tap opens `/cloud-browser`.
+
+## Passwords from the phone (2026-12-22)
+
+David, away from his laptop: he must sign in to sites in the cloud browser from the iPhone. The host's state has
+`focus`: the kind of the page's focused field (`focusJS`: text, password, new-password, username, email, tel, url,
+number, search, code; never the value), read 150 ms after each tap and after Tab/Enter, cleared when the main frame
+loads. The iPhone's typing bar remounts with that kind (`fieldKeyboard`, `@orbit/api/cloudBrowser`):
+`secureTextEntry`, `textContentType` password / newPassword / username / oneTimeCode (Password AutoFill),
+`autoCorrect` and `spellCheck` off, and opens (autoFocus) when the page has a field. The web shows a typing bar on touch
+screens (`pointer: coarse`) while a field has focus (input type password, autocomplete current-password). Typed text
+goes `{t: "text"}` over the live socket → Orbit passes it through → host `Input.insertText`; nothing logs it
+(tests: `TestLiveViewPassword` real Chromium, `TestLiveTypingIsNotLogged` Orbit side, also the thumbnail socket takes
+no input). Agents still never type into password fields and never see their values.
+Test instance scripts: /root/ops/cloud-browser-approve (e2e.ts, app.ts for the Expo web preview of the iPhone app).

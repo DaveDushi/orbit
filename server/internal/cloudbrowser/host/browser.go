@@ -152,15 +152,17 @@ type Browser struct {
 	proxy        *Proxy
 	proxyLn      net.Listener
 
-	mu        sync.Mutex
-	tabs      []*tab
-	active    *tab
-	activity  time.Time
-	viewers   map[*Viewer]struct{}
-	casting   string
-	castMu    sync.Mutex
-	lastAck   time.Time
-	dialog    *dialogInfo
+	mu       sync.Mutex
+	tabs     []*tab
+	active   *tab
+	activity time.Time
+	viewers  map[*Viewer]struct{}
+	casting  string
+	castMu   sync.Mutex
+	lastAck  time.Time
+	dialog   *dialogInfo
+	// focus: the kind of the page's focused field (focusJS), so a phone opens the right keyboard; never its value
+	focus     string
 	armed     *armedDialog
 	notes     []string
 	gate      *gate
@@ -326,6 +328,9 @@ func (b *Browser) event(event cdpEvent) {
 		t := b.tabBySession(event.SessionID)
 		if t != nil && (params.FrameID == "" || params.FrameID == t.id) {
 			t.loading = event.Method == "Page.frameStartedLoading"
+			if t.loading && t == b.active {
+				b.focus = ""
+			}
 		}
 		b.mu.Unlock()
 		if t != nil {
@@ -712,15 +717,77 @@ func (b *Browser) syncCast() {
 	b.mu.Unlock()
 }
 
+// focusJS says what kind of field has the focus (also inside open shadow roots and same-origin frames), never
+// its value. It runs in the page: a page could lie, which only changes the phone's keyboard.
+const focusJS = `(() => {
+  let el = document.activeElement
+  for (let i = 0; i < 10 && el; i++) {
+    if (el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue }
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+      let inner = null
+      try { inner = el.contentDocument && el.contentDocument.activeElement } catch (e) {}
+      if (inner && inner !== el.contentDocument.body) { el = inner; continue }
+      return 'text'
+    }
+    break
+  }
+  if (!el || el === document.body) return ''
+  if (el.isContentEditable || el.tagName === 'TEXTAREA') return 'text'
+  if (el.tagName !== 'INPUT' || el.disabled || el.readOnly) return ''
+  const type = (el.getAttribute('type') || 'text').toLowerCase()
+  const auto = (el.getAttribute('autocomplete') || '').toLowerCase()
+  if (type === 'password') return auto.includes('new-password') ? 'new-password' : 'password'
+  if (auto.includes('one-time-code')) return 'code'
+  if (auto.includes('username') || ((type === 'email' || type === 'text') && el.form && el.form.querySelector('input[type=password]'))) return 'username'
+  if (['email', 'tel', 'url', 'number', 'search'].includes(type)) return type
+  return type === 'text' ? 'text' : ''
+})()`
+
+// probeFocus reads the focused field's kind a moment after a tap or a key (the page moves the focus first) and
+// tells the viewers when it changed.
+func (b *Browser) probeFocus() {
+	time.Sleep(focusSettle)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	t, err := b.activeTab(ctx, false)
+	if err != nil {
+		return
+	}
+	var evaluated struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	if b.cdp.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": focusJS, "returnByValue": true},
+		&evaluated) != nil {
+		return
+	}
+	b.mu.Lock()
+	changed := b.focus != evaluated.Result.Value && t == b.active
+	if changed {
+		b.focus = evaluated.Result.Value
+	}
+	b.mu.Unlock()
+	if changed {
+		b.broadcastState()
+	}
+}
+
+// focusSettle: how long after a tap the focus is read.
+var focusSettle = 150 * time.Millisecond
+
 // State is what the viewers show around the picture.
 type State struct {
-	Type     string      `json:"type"`
-	URL      string      `json:"url"`
-	Title    string      `json:"title"`
-	Loading  bool        `json:"loading"`
-	Tabs     []TabState  `json:"tabs"`
-	Dialog   *dialogInfo `json:"dialog"`
-	Agent    bool        `json:"agent"`
+	Type    string      `json:"type"`
+	URL     string      `json:"url"`
+	Title   string      `json:"title"`
+	Loading bool        `json:"loading"`
+	Tabs    []TabState  `json:"tabs"`
+	Dialog  *dialogInfo `json:"dialog"`
+	Agent   bool        `json:"agent"`
+	// Focus is the kind of the focused field: text, password, new-password, username, email, tel, url, number,
+	// search, code (one-time code), or "" (none). Never its value.
+	Focus    string `json:"focus"`
 	Viewport struct {
 		Width  int `json:"width"`
 		Height int `json:"height"`
@@ -742,7 +809,7 @@ func (b *Browser) Snapshot() State {
 }
 
 func (b *Browser) stateLocked() State {
-	state := State{Type: "state", Tabs: []TabState{}, Dialog: b.dialog, Agent: b.agent}
+	state := State{Type: "state", Tabs: []TabState{}, Dialog: b.dialog, Agent: b.agent, Focus: b.focus}
 	state.Viewport.Width, state.Viewport.Height = viewWidth, viewHeight
 	for _, t := range b.tabs {
 		state.Tabs = append(state.Tabs, TabState{ID: t.id, URL: t.url, Title: t.title, Active: t == b.active})
@@ -853,7 +920,11 @@ func (b *Browser) HandleInput(in Input) error {
 		if kind == "mouseWheel" {
 			params["deltaX"], params["deltaY"] = in.DeltaX, in.DeltaY
 		}
-		return b.cdp.call(ctx, t.session, "Input.dispatchMouseEvent", params, nil)
+		err = b.cdp.call(ctx, t.session, "Input.dispatchMouseEvent", params, nil)
+		if kind == "mouseReleased" {
+			go b.probeFocus()
+		}
+		return err
 	case "key":
 		t, err := b.activeTab(ctx, false)
 		if err != nil {
@@ -871,7 +942,11 @@ func (b *Browser) HandleInput(in Input) error {
 		if in.Text != "" && kind == "keyDown" {
 			params["text"], params["unmodifiedText"] = clip(in.Text, 8), clip(in.Text, 8)
 		}
-		return b.cdp.call(ctx, t.session, "Input.dispatchKeyEvent", params, nil)
+		err = b.cdp.call(ctx, t.session, "Input.dispatchKeyEvent", params, nil)
+		if kind != "keyUp" && (in.Key == "Tab" || in.Key == "Enter") {
+			go b.probeFocus()
+		}
+		return err
 	case "text":
 		t, err := b.activeTab(ctx, false)
 		if err != nil || in.Text == "" {
@@ -920,6 +995,7 @@ func (b *Browser) HandleInput(in Input) error {
 			b.mu.Lock()
 			if t := b.tabByID(in.ID); t != nil {
 				b.active = t
+				b.focus = ""
 			}
 			b.mu.Unlock()
 			b.syncCast()
