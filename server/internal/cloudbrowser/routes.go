@@ -359,6 +359,10 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	_ = viewer.write(websocket.TextMessage, status)
+	var frames *pacer
+	if _, cookie, _ := s.auth.Mode().Credential(r.Header); !cookie {
+		frames = pace(ctx, viewer, appFrameEvery)
+	}
 	var upstreamMu sync.Mutex
 	go func() {
 		defer socket.Close()
@@ -366,6 +370,10 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 			kind, data, err := upstream.ReadMessage()
 			if err != nil {
 				return
+			}
+			if kind == websocket.BinaryMessage && frames != nil {
+				frames.frame(data)
+				continue
 			}
 			if viewer.write(kind, data) != nil {
 				return
@@ -414,26 +422,14 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 // thumbEvery: the thumbnail's frame rate (the newest frame, at most this often; less data on a phone).
 const thumbEvery = 2 * time.Second
 
+// appFrameEvery: the full live view's frame rate in the iPhone app (a bearer session; the web has the cookie). The
+// app turns each frame into an image on its one JS thread (~25 ms for a full frame): the host's ~12 a second take a
+// third of that thread, and ~30 (before the host's ack fix) left the screen on "Starting…" (2026-12-22).
+const appFrameEvery = 200 * time.Millisecond
+
 // thumbnail passes the host's newest frame to the socket at most once per thumbEvery, until either side closes.
 // The client's messages are read and dropped (a thumbnail never types or clicks).
 func thumbnail(ctx context.Context, viewer *clientViewer, upstream *websocket.Conn) {
-	var mu sync.Mutex
-	var newest []byte
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			kind, data, err := upstream.ReadMessage()
-			if err != nil {
-				return
-			}
-			if kind == websocket.BinaryMessage {
-				mu.Lock()
-				newest = data
-				mu.Unlock()
-			}
-		}
-	}()
 	go func() {
 		for {
 			if _, _, err := viewer.conn.ReadMessage(); err != nil {
@@ -442,30 +438,64 @@ func thumbnail(ctx context.Context, viewer *clientViewer, upstream *websocket.Co
 			}
 		}
 	}()
-	ticker := time.NewTicker(thumbEvery)
-	defer ticker.Stop()
-	send := func() bool {
-		mu.Lock()
-		frame := newest
-		newest = nil
-		mu.Unlock()
-		return frame == nil || viewer.write(websocket.BinaryMessage, frame) == nil
-	}
-	// the first frame at once, then the newest one per tick
-	first := time.NewTimer(300 * time.Millisecond)
-	defer first.Stop()
+	go func() {
+		<-ctx.Done()
+		upstream.Close()
+	}()
+	frames := pace(ctx, viewer, thumbEvery)
 	for {
-		select {
-		case <-done:
-			return
-		case <-ctx.Done():
-			return
-		case <-first.C:
-		case <-ticker.C:
-		}
-		if !send() {
+		kind, data, err := upstream.ReadMessage()
+		if err != nil {
 			return
 		}
+		if kind == websocket.BinaryMessage {
+			frames.frame(data)
+		}
+	}
+}
+
+// pacer passes a viewer only the newest frame, at once and then at most one per its interval; the frames in between
+// are dropped. The last frame always goes out (a page that stopped changing still shows its newest picture).
+type pacer struct {
+	mu     sync.Mutex
+	newest []byte
+	wake   chan struct{}
+}
+
+// pace starts a pacer that writes to viewer until ctx ends or a write fails.
+func pace(ctx context.Context, viewer *clientViewer, every time.Duration) *pacer {
+	p := &pacer{wake: make(chan struct{}, 1)}
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-p.wake:
+			}
+			p.mu.Lock()
+			frame := p.newest
+			p.newest = nil
+			p.mu.Unlock()
+			if frame != nil && viewer.write(websocket.BinaryMessage, frame) != nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(every):
+			}
+		}
+	}()
+	return p
+}
+
+func (p *pacer) frame(jpeg []byte) {
+	p.mu.Lock()
+	p.newest = jpeg
+	p.mu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default:
 	}
 }
 

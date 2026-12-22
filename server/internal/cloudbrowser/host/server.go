@@ -128,6 +128,10 @@ func (m *Manager) Start(ctx context.Context, user string, request StartRequest) 
 	request.MaxConcurrent = min(max(request.MaxConcurrent, 1), 20)
 	m.mu.Lock()
 	for {
+		// an ended browser (its profile already sealed) would leave the map a moment later: start a new one
+		if b := m.browsers[user]; b != nil && b.hasEnded() {
+			delete(m.browsers, user)
+		}
 		if b := m.browsers[user]; b != nil {
 			b.mu.Lock()
 			b.limits = request.Limits
@@ -334,6 +338,15 @@ func (b *Browser) cleanup(save bool) {
 	case <-b.ended:
 	default:
 		close(b.ended)
+	}
+}
+
+func (b *Browser) hasEnded() bool {
+	select {
+	case <-b.ended:
+		return true
+	default:
+		return false
 	}
 }
 

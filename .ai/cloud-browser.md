@@ -233,3 +233,25 @@ goes `{t: "text"}` over the live socket → Orbit passes it through → host `In
 (tests: `TestLiveViewPassword` real Chromium, `TestLiveTypingIsNotLogged` Orbit side, also the thumbnail socket takes
 no input). Agents still never type into password fields and never see their values.
 Test instance scripts: /root/ops/cloud-browser-approve (e2e.ts, app.ts for the Expo web preview of the iPhone app).
+
+## No picture on the iPhone (2026-12-22)
+
+David (iPhone build 34, Donna working): the full-screen cloud browser showed the address, the tab count and "Donna is
+working", but stayed on "Starting your cloud browser…"; the thumbnail showed nothing either. The socket, the auth and
+the network path (`orbit-app.easytomanage.com`) were fine: a bearer client got frames there. Three host/Orbit causes:
+
+- The cast did not follow a new tab: `newTab` (the agent's `browser_open` on a tab with a page, the owner's address bar
+  with no tab) and `restoreSession` set `b.active` without `syncCast`, so the cast stayed on the old, still tab. And
+  `Page.startScreencast` on a tab whose first page has not committed fails ("Not attached to an active page") and was
+  never tried again. Now both call `syncCast`, and every page load of a tab calls it again (cheap when nothing changed).
+- The ack throttle let ~33 frames a second through (Chrome keeps two frames in flight; the wait counted from the last
+  sent ack): ~86 KB each, ~2.8 MB/s on David's page. Acks now take slots `frameEvery` apart: ≤ ~12 a second.
+- The iPhone app turns each frame into an image on its one JS thread: native base64 → `ArrayBuffer` → `btoa` again,
+  ~27 ms per 86 KB frame in Hermes (CLI measurement). At ~33 a second that thread never caught up. Orbit's live socket
+  now passes a bearer session (the app; the web uses the cookie) only the newest frame, at most 5 a second
+  (`appFrameEvery`, `pacer`; the thumbnail uses the same pacer at one per 2 s).
+
+Also: `Manager.Start` right after a stop returned the ended browser ("the browser is closed") until a goroutine removed
+it; Start now drops an ended browser itself. Server-only fix: the installed iPhone build gets the frames.
+Tests: `TestLiveViewFollowsTheActiveTab` (real Chromium: the agent's new tab, restart + address bar, frame rate),
+`TestPacerSendsTheNewestFrameAtMostOncePerInterval`. Test instance scripts: /tmp/cbif/scripts (rate.ts, phone.ts).

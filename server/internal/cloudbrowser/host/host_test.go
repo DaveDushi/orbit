@@ -575,3 +575,90 @@ func TestLiveViewPassword(t *testing.T) {
 		t.Fatalf("the password is in the log:\n%s", logs.String())
 	}
 }
+
+const movingPage = `<!doctype html><title>Moving</title><style>@keyframes s{to{transform:rotate(360deg)}}
+div{width:200px;height:200px;background:linear-gradient(red,blue);animation:s 1s linear infinite}</style><div></div>`
+
+// The live view shows the tab the browser is on: when the agent opens a page in a new tab while someone watches,
+// and after a restart that opens the saved tabs again. The cast stayed on the old (still) tab, so the phone got the
+// new tab's address but no picture (2026-12-22). Frames stay at about 12 a second (Chrome keeps two in flight).
+func TestLiveViewFollowsTheActiveTab(t *testing.T) {
+	chrome, bwrap := chromeForTest(t)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/still" {
+			_, _ = io.WriteString(w, "<title>Still</title><p>Nothing moves here.</p>")
+			return
+		}
+		_, _ = io.WriteString(w, movingPage)
+	}))
+	defer site.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewManager(Config{StateDir: state, Chrome: chrome, Bwrap: bwrap, Self: self,
+		TestAllow: []string{strings.TrimPrefix(site.URL, "http://")}, NoChromeSandbox: os.Geteuid() == 0}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.StopAll("test end")
+	key := randomKey(t)
+	request := StartRequest{Key: base64.StdEncoding.EncodeToString(key[:]), MaxConcurrent: 1, Limits: Limits{MemoryMB: 1024, IdleMinutes: 10}}
+	ctx := context.Background()
+	user := "44444444-2222-3333-4444-555555555555"
+	allowed := []string{"127.0.0.1"}
+	// frames counts the frames a viewer gets in two seconds
+	frames := func(viewer *Viewer) int {
+		count := 0
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case <-viewer.Frames:
+				count++
+			case <-viewer.Texts:
+			case <-deadline:
+				return count
+			}
+		}
+	}
+	b, err := manager.Start(ctx, user, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened := b.Run(ctx, Step{Tool: "browser_open", Args: map[string]any{"url": site.URL + "/one"}, Allowed: allowed}); opened.Status != "ok" {
+		t.Fatalf("open: %+v", opened.Detail)
+	}
+	_ = b.HandleInput(Input{T: "nav", URL: site.URL + "/still"})
+	time.Sleep(500 * time.Millisecond)
+	viewer, stop := b.Watch()
+	// the agent opens a page while the owner watches: a tab with a page stays, the new page gets a new tab
+	if opened := b.Run(ctx, Step{Tool: "browser_open", Args: map[string]any{"url": site.URL + "/two"}, Allowed: allowed}); opened.Status != "ok" {
+		t.Fatalf("open in a new tab: %+v", opened.Detail)
+	}
+	if got := frames(viewer); got < 6 || got > 30 {
+		t.Fatalf("%d frames in 2 s of a moving page in the agent's new tab, want about 24", got)
+	}
+	stop()
+	manager.Stop(user, "test")
+	select {
+	case <-b.Ended():
+	case <-time.After(20 * time.Second):
+		t.Fatal("the browser did not stop")
+	}
+	// started again and watched; the owner opens a page from the address bar (the browser has no tab yet)
+	if b, err = manager.Start(ctx, user, request); err != nil {
+		t.Fatal(err)
+	}
+	viewer, stop = b.Watch()
+	defer stop()
+	if err := b.HandleInput(Input{T: "nav", URL: site.URL + "/three"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := frames(viewer); got < 6 || got > 30 {
+		t.Fatalf("%d frames in 2 s after the restart, want about 24", got)
+	}
+}
