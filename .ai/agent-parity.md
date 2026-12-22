@@ -691,6 +691,9 @@ Columns: operation, method and path (after `/api/v1/workspaces/{id}`), hand-made
 | `list_notifications` | `GET /notifications` | missing | read (private: DM of two) |
 | `read_all_notifications` | `POST /notifications/read-all` | missing | write (private: DM of two) |
 | `read_notification` | `POST /notifications/{notification_id}/read` | missing | write (private: DM of two) |
+| `delete_workspace_profile` | `DELETE /profile` | missing | risky |
+| `get_workspace_profile` | `GET /profile` | missing | read |
+| `put_workspace_profile` | `PUT /profile` | missing | write |
 | `get_member_profile` | `GET /profiles/{user_id}` | missing | read |
 | `put_member_note` | `PUT /profiles/{user_id}/note` | missing | write |
 | `get_project_order` | `GET /project-order` | missing | read |

@@ -101,7 +101,7 @@ export type QueryKey = readonly string[]
  */
 export function workspaceDataKeys(workspaceId: string): QueryKey[] {
   return [
-    ...(['tasks', 'task', 'comments', 'task-activity', 'projects', 'statuses', 'labels', 'milestones', 'cycles', 'members', 'notifications', 'pages', 'page', 'teamspaces', 'drive', 'billing', 'workspace', 'views', 'home-layout', 'apps', 'managed-apps', 'agent-memory', 'workspace-exports', 'database'] as const).map(
+    ...(['tasks', 'task', 'comments', 'task-activity', 'projects', 'statuses', 'labels', 'milestones', 'cycles', 'members', 'workspace-profile', 'notifications', 'pages', 'page', 'teamspaces', 'drive', 'billing', 'workspace', 'views', 'home-layout', 'apps', 'managed-apps', 'agent-memory', 'workspace-exports', 'database'] as const).map(
       (resource) => [resource, workspaceId],
     ),
     ['agent'],
