@@ -73,7 +73,7 @@ func failed(text string) StepResult  { return StepResult{Status: "failed", Detai
 // actions settle (the page loads) after the step.
 var settling = []string{"browser_open", "browser_navigate", "browser_click", "browser_type", "browser_select",
 	"browser_press", "browser_hover", "browser_double_click", "browser_drag", "browser_click_at", "browser_back",
-	"browser_scroll"}
+	"browser_scroll", "browser_upload"}
 
 // Run runs one agent step. One step at a time per browser.
 func (b *Browser) Run(parent context.Context, step Step) StepResult {
@@ -373,7 +373,9 @@ func (b *Browser) run(ctx context.Context, step Step) StepResult {
 			return failed(err.Error())
 		}
 		return b.after(ctx, t, step, nil)
-	case "browser_upload", "browser_eval", "browser_network_requests", "browser_network_response", "browser_console":
+	case "browser_upload":
+		return b.uploadStep(ctx, t, step)
+	case "browser_eval", "browser_network_requests", "browser_network_response", "browser_console":
 		return refused(strings.TrimPrefix(step.Tool, "browser_") + " is not available on the cloud browser yet; it " +
 			"works in the driver's Orbit desktop app.")
 	}

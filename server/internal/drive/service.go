@@ -3,6 +3,7 @@ package drive
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -593,4 +594,28 @@ func completeParts(upload Upload, parts []files.S3Part) ([]files.S3Part, error) 
 		}
 	}
 	return parts, nil
+}
+
+// OpenFile is a live file's content as userID may read it (the caller closes it): an agent's browser upload copies it
+// to the cloud browser.
+func (s *Service) OpenFile(ctx context.Context, workspaceID, userID, nodeID id.ID) (io.ReadCloser, error) {
+	objects, err := s.repo.Objects(ctx, workspaceID, userID, []id.ID{nodeID})
+	if err != nil {
+		return nil, err
+	}
+	if len(objects) == 0 {
+		return nil, ErrNotFound
+	}
+	bucket, err := s.Bucket(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	body, found, err := bucket.Get(ctx, objects[0].R2Key)
+	if err != nil {
+		return nil, storageError(err)
+	}
+	if !found {
+		return nil, ErrNotFound
+	}
+	return body, nil
 }

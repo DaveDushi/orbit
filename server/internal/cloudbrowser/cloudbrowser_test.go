@@ -8,11 +8,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -45,11 +47,20 @@ type fakeHost struct {
 	result  func(host.Step) host.StepResult
 	// live: the text messages that reached the host's live socket
 	live []string
+	// url: the active tab's address; uploads: the files that reached it, per batch (in order)
+	url     string
+	uploads map[string][]fakeUpload
+}
+
+type fakeUpload struct {
+	index int
+	name  string
+	data  []byte
 }
 
 func newFakeHost(t *testing.T) (*fakeHost, string) {
 	t.Helper()
-	fake := &fakeHost{running: map[string]bool{}, result: func(step host.Step) host.StepResult {
+	fake := &fakeHost{running: map[string]bool{}, url: "about:blank", uploads: map[string][]fakeUpload{}, result: func(step host.Step) host.StepResult {
 		return host.StepResult{Status: "ok", URL: "https://example.com/", Title: "Example", Text: "- heading \"Example\""}
 	}}
 	mux := http.NewServeMux()
@@ -68,7 +79,19 @@ func newFakeHost(t *testing.T) (*fakeHost, string) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		reply(w, host.Info{User: r.PathValue("user"), Running: true, State: &host.State{URL: "about:blank"}})
+		fake.mu.Lock()
+		address := fake.url
+		fake.mu.Unlock()
+		reply(w, host.Info{User: r.PathValue("user"), Running: true, State: &host.State{URL: address}})
+	})
+	mux.HandleFunc("PUT /v1/browsers/{user}/uploads/{batch}/{index}", func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		index, _ := strconv.Atoi(r.PathValue("index"))
+		fake.mu.Lock()
+		fake.uploads[r.PathValue("batch")] = append(fake.uploads[r.PathValue("batch")],
+			fakeUpload{index, r.URL.Query().Get("name"), data})
+		fake.mu.Unlock()
+		reply(w, map[string]any{})
 	})
 	mux.HandleFunc("GET /v1/browsers/{user}", func(w http.ResponseWriter, r *http.Request) {
 		fake.mu.Lock()

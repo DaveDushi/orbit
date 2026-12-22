@@ -42,8 +42,17 @@ closed, and the person uses or watches it from the web, the desktop app or the i
   AutoFill (username fields too); a code field the number pad. Type or paste, then Return. The text goes only over
   your own live-view socket to your browser: Orbit never logs it, never stores it, and agents never see it (their
   outline and pictures mask password fields). Pictures for the agent mask those fields.
-- Not on the cloud browser yet: `browser_upload`, `browser_eval`, `browser_network_requests` / `_response`,
-  `browser_console` (the tools say so). Downloads (≤ 50 MB each, 200 MB in all) stay in the person's encrypted cloud
+- **Uploads** (`browser_upload`): the agent puts files into a page's file field: Drive files you can read
+  (`file_ids`, up to 100 in one call) or files it made in its private `/work` (`work_paths`). One card per call names
+  the files, their total size and the site ("Upload 45 files (product-01.jpg, …, and 40 more; 210 MB) to
+  shop.example"): **Allow** / **Always allow** (uploads to that site for this agent, rule "Browser: <agent> uploads
+  files to <site>") / **Deny** (nothing moves). Only after the yes Orbit copies the files to your browser (the live
+  view shows "Copying file 12 of 45") and sets them on the field, or on the field behind the page's own upload button.
+  Each file at most 50 MB, at most 500 MB per call; programs and scripts are refused; files you cannot read in Drive
+  and other people's files are refused. The copies stay in your browser's run folder (never in the saved profile)
+  for an hour or until it stops. Each call is an audit row `agent_browser.upload` with the file names and the site.
+- Not on the cloud browser yet: `browser_eval`, `browser_network_requests` / `_response`, `browser_console` (the
+  tools say so). Downloads (≤ 50 MB each, 200 MB in all) stay in the person's encrypted cloud
   profile; `browser_downloads` lists and reads them after a yes.
 - Under the agent's message the preview shows the step's picture and **Open cloud browser**; while the agent works
   there, a live thumbnail (one frame every 2 s at most) shows the cloud browser, and a tap or click opens it full size

@@ -26,6 +26,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -38,7 +39,6 @@ import (
 
 	"github.com/coollabsio/orbit/server/internal/agent/agentctx"
 	"github.com/coollabsio/orbit/server/internal/audit"
-	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/fileparse"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/live"
@@ -98,9 +98,6 @@ const maxBrowserCode = 10_000
 var browserKeys = []string{"Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft",
 	"ArrowRight", "Home", "End", "PageUp", "PageDown", "Space", "F5"}
 
-// maxUploadBytes: a Drive file an agent uploads to a site (the desktop downloads it first).
-const maxUploadBytes = 50 << 20
-
 // browserWait is how long a tool call waits for the desktop: the driver may answer a question first.
 var browserWait = 110 * time.Second
 
@@ -109,6 +106,7 @@ var browserRef = regexp.MustCompile(`^e[0-9]{1,5}$`)
 func init() {
 	extraRoutes = append(extraRoutes, func(r *httpx.Router, s *Service) {
 		r.HandleUndocumented("POST /api/v1/workspaces/{workspace_id}/agent-tools/browser", s.browserCall)
+		r.HandleUndocumented("POST /api/v1/workspaces/{workspace_id}/agent-tools/browser/files", s.stageBrowserFile)
 		r.HandleUndocumented("POST /api/v1/agent-browser/presence", s.browserPresence)
 		r.HandleUndocumented("POST /api/v1/agent-browser/results/{command_id}", s.browserResult)
 		r.HandleUndocumented("GET /api/v1/agent-browser/preview", s.browserPreview)
@@ -124,6 +122,8 @@ type browserRelay struct {
 	desktops map[id.ID]time.Time
 	pending  map[string]*browserPending
 	frames   map[browserFrameKey]map[string]any
+	// /work files staged for cloud uploads (browser_upload.go)
+	stage uploadStage
 }
 
 type browserPending struct {
@@ -138,7 +138,7 @@ type browserFrameKey struct {
 
 func newBrowserRelay() *browserRelay {
 	return &browserRelay{desktops: map[id.ID]time.Time{}, pending: map[string]*browserPending{},
-		frames: map[browserFrameKey]map[string]any{}}
+		frames: map[browserFrameKey]map[string]any{}, stage: uploadStage{files: map[string]*stagedFile{}}}
 }
 
 func (r *browserRelay) open(user id.ID, now time.Time) bool {
@@ -175,6 +175,9 @@ type BrowserResult struct {
 	unattended bool
 	// cloud: the step ran on the driver's cloud browser (the preview links there)
 	cloud bool
+	// uploads: the files of a cloud upload, for the audit row (UploadSummary and every name)
+	uploads     string
+	uploadNames []string
 	// Ask: the cloud step needs the driver's yes first (it did not run).
 	Ask *CloudAsk `json:"-"`
 }
@@ -369,20 +372,49 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 		if problem := ref("ref"); problem != "" {
 			return command, problem
 		}
+		// texts, at most maxUploadFiles
+		list := func(names ...string) ([]string, bool) {
+			values := []string{}
+			for _, name := range names {
+				switch value := arguments[name].(type) {
+				case nil:
+				case string:
+					values = append(values, value)
+				case []any:
+					for _, item := range value {
+						text, ok := item.(string)
+						if !ok {
+							return nil, false
+						}
+						values = append(values, text)
+					}
+				default:
+					return nil, false
+				}
+			}
+			return values, len(values) > 0 && len(values) <= maxUploadFiles &&
+				!slices.ContainsFunc(values, func(v string) bool { return v == "" || len(v) > 64 })
+		}
 		source, _ := arguments["source"].(string)
 		switch source {
 		case "pc":
 		case "drive":
-			// set by the server from file_id (browserCall), never by the agent
-			address, _ := arguments["file_url"].(string)
-			name, _ := arguments["file_name"].(string)
-			if !strings.HasPrefix(address, "https://") && !strings.HasPrefix(address, "http://") || name == "" {
-				return command, "Give file_id: the id of a Drive file you may read."
+			ids, ok := list("file_id", "file_ids")
+			if !ok {
+				return command, fmt.Sprintf("Give file_id or file_ids: the ids of Drive files you may read (at most %d).",
+					maxUploadFiles)
 			}
-			command.Args["file_url"] = address
-			command.Args["file_name"] = name
+			command.Args["file_ids"] = ids
+		case "work":
+			// tokens of the sidecar's staged /work files (stageBrowserFile)
+			tokens, ok := list("staged")
+			if !ok {
+				return command, fmt.Sprintf("Give work_paths: files in /work (at most %d).", maxUploadFiles)
+			}
+			command.Args["staged"] = tokens
 		default:
-			return command, "source must be pc (the driver chooses a file) or drive (with file_id)"
+			return command, "source must be pc (the driver chooses a file on their PC), drive (with file_ids) or " +
+				"work (with work_paths)"
 		}
 		command.Args["source"] = source
 	case "browser_extract_table":
@@ -517,18 +549,9 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		arguments["url"] = address
 	}
 	delete(arguments, "app")
-	// a Drive file for an upload: its short-lived download address, if the driver may read it
+	// an upload's file address comes from Orbit (file_ids), never from the agent
 	delete(arguments, "file_url")
 	delete(arguments, "file_name")
-	if body.Tool == "browser_upload" && arguments["source"] == "drive" {
-		problem, err := s.browserUploadFile(ctx, driver, arguments)
-		if err != nil {
-			return unavailable(err)
-		}
-		if problem != "" {
-			return refusedJSON(c, problem)
-		}
-	}
 	command, problem := CheckBrowserCommand(body.Tool, arguments, s.publicOrigin)
 	if problem != "" {
 		return refusedJSON(c, problem)
@@ -568,6 +591,25 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 			"(an app older than 0.1.23 also needs \"Let Orbit agents use this browser\" on in its menu). Tell the driver, "+
 			"or do the task without the browser.")
 	}
+	// an upload's files: the desktop's one Drive file (a short-lived download address), or the cloud's batch
+	var uploads []CloudUpload
+	if command.Tool == "browser_upload" {
+		if tokens, ok := command.Args["staged"].([]string); ok {
+			defer s.browser.dropStaged(tokens)
+		}
+		var problem string
+		if cloud {
+			uploads, problem, err = s.cloudUploads(ctx, driver, command.Args)
+		} else if command.Args["source"] != "pc" {
+			problem, err = s.browserUploadFile(ctx, driver, command.Args)
+		}
+		if err != nil {
+			return unavailable(err)
+		}
+		if problem != "" {
+			return refusedJSON(c, problem)
+		}
+	}
 	allow, deny, data, err := s.browserRules(ctx, driver.UserID)
 	if err != nil {
 		return unavailable(err)
@@ -589,7 +631,7 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		step := CloudStep{User: driver.UserID, WorkspaceID: driver.WorkspaceID, ConversationID: body.ConversationID,
 			RootMessageID: root, Run: run, Agent: agentName, Label: clipText(body.Label, 200), Command: command,
 			Allow: allow, Deny: deny, NeverAsk: approvals.neverAsk, RunsAllowed: approvals.runs,
-			Unattended: unattended, Orbit: BrowserSite(s.publicOrigin)}
+			Unattended: unattended, Orbit: BrowserSite(s.publicOrigin), Uploads: uploads}
 		if granted {
 			step.Routine = &CloudRoutine{Name: routine.Name, Sites: routine.Sites}
 		}
@@ -624,6 +666,12 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 			return refusedJSON(c, "The cloud browser kept asking; ask the driver before you try again.")
 		}
 		result.cloud = true
+		if len(uploads) > 0 {
+			result.uploads = UploadSummary(uploads)
+			for _, upload := range uploads {
+				result.uploadNames = append(result.uploadNames, clipText(upload.Name, 120))
+			}
+		}
 	} else {
 		var done bool
 		if result, done = s.desktopStep(c, driver, body.ConversationID, root, run, agentName, body.Label, command,
@@ -888,6 +936,10 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	if result.AllowEval != "" {
 		metadata["always_allowed_eval"] = BrowserSite("https://" + result.AllowEval)
 	}
+	if result.uploads != "" {
+		metadata["files"] = clipText(result.uploads, 1000)
+		metadata["file_names"] = result.uploadNames
+	}
 	if result.routine != "" {
 		metadata["routine_id"] = result.routine
 		metadata["unattended"] = result.unattended
@@ -908,40 +960,6 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	if err != nil {
 		slog.Warn("agent browser audit", "error", err.Error())
 	}
-}
-
-// browserUploadFile sets file_url and file_name of a Drive upload from file_id: a file the driver may read, signed
-// for a short time. The desktop downloads it after the driver's yes.
-func (s *Service) browserUploadFile(ctx context.Context, driver *Driver, arguments map[string]any) (string, error) {
-	if s.drive == nil {
-		return "Orbit Drive is not available on this server.", nil
-	}
-	raw, _ := arguments["file_id"].(string)
-	delete(arguments, "file_id")
-	nodeID, err := id.Parse(raw)
-	if err != nil {
-		return "Give file_id: the id of a Drive file you may read.", nil
-	}
-	detail, err := s.drive.Repository().Node(ctx, driver.WorkspaceID, driver.UserID, nodeID)
-	if err != nil {
-		return drive.FailureText(err), nil
-	}
-	if detail.Node.Kind != drive.File {
-		return "That is a folder, not a file.", nil
-	}
-	if detail.Node.Size != nil && *detail.Node.Size > maxUploadBytes {
-		return "The file is larger than 50 MB.", nil
-	}
-	urls, err := s.drive.DownloadURLs(ctx, driver.WorkspaceID, driver.UserID, []id.ID{nodeID}, true)
-	if err != nil {
-		return drive.FailureText(err), nil
-	}
-	if len(urls) == 0 {
-		return "No such Drive file.", nil
-	}
-	arguments["file_url"] = urls[0].URL
-	arguments["file_name"] = detail.Node.Name
-	return "", nil
 }
 
 // readBrowserDocument is the text of a downloaded PDF, Word or Excel file (fileparse, as for Drive files).

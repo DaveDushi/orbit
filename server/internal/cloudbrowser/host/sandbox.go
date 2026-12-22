@@ -150,6 +150,7 @@ func (l launch) bwrapArgs() []string {
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm",
 		"--bind", filepath.Join(l.runDir, "profile"), "/profile",
 		"--bind", filepath.Join(l.runDir, "downloads"), "/downloads",
+		"--ro-bind", filepath.Join(l.runDir, "uploads"), "/uploads",
 		"--bind", filepath.Join(l.runDir, "proxy.sock"), "/run/proxy.sock",
 		"--clearenv", "--setenv", "HOME", "/profile", "--setenv", "LANG", "C.UTF-8", "--setenv", "TZ", "UTC",
 		"--chdir", "/profile",

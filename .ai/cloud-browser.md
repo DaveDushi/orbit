@@ -108,8 +108,8 @@ finds the element and says whether it is a password/payment field; the host clic
 presses keys. Then: settle (load, 2.5 s at most), the masked frame for the preview under the agent's message, the
 human-check probe.
 
-Not on the cloud in this version (the tool says so): `browser_upload`, `browser_eval`, `browser_network_requests`,
-`browser_network_response`. Downloads land in the person's encrypted cloud profile (not in a thread's `/work`: the
+Not on the cloud in this version (the tool says so): `browser_eval`, `browser_network_requests`,
+`browser_network_response`. `browser_upload` since 2026-12-22 (section "Uploads"). Downloads land in the person's encrypted cloud profile (not in a thread's `/work`: the
 browser host has no access to the agent sandbox, by design); `browser_downloads` lists and reads them as on the
 desktop.
 
@@ -188,7 +188,7 @@ ORBIT_AGENT_SECRET=… node apps/agent/bench/cloud-browser-e2e.ts http://127.0.0
 
 ### Not done (open)
 
-- `browser_upload`, `browser_eval`, the network tools and `browser_console` on the cloud browser.
+- `browser_eval`, the network tools and `browser_console` on the cloud browser.
 - Downloads are not in a thread's `/work` (the browser host has no path to the agent sandbox, by design).
 - Push notification for "Needs you" (today: the live view, a toast on other web pages, the agent's own chat message
   that the tool result asks for). Questions are approval cards since 2026-12-22 (mention push).
@@ -255,3 +255,37 @@ Also: `Manager.Start` right after a stop returned the ended browser ("the browse
 it; Start now drops an ended browser itself. Server-only fix: the installed iPhone build gets the frames.
 Tests: `TestLiveViewFollowsTheActiveTab` (real Chromium: the agent's new tab, restart + address bar, frame rate),
 `TestPacerSendsTheNewestFrameAtMostOncePerInterval`. Test instance scripts: /tmp/cbif/scripts (rate.ts, phone.ts).
+
+## Uploads (2026-12-22)
+
+David (via Donna): upload 45 product photos from Drive to a listing site without the Windows app. `browser_upload`
+keeps its name; on the cloud browser it takes a batch:
+
+- **Sources:** `drive` + `file_ids` (or `file_id`), up to 100: each must be a live file the driver may read
+  (`Repository.Node` as the driver; another person's or another workspace's file is "Drive item is not available");
+  `work` + `work_paths`: the sidecar reads each file with a sandbox run (no symlinks, ≤ 50 MB) and stages it as the
+  driver (`POST /api/v1/workspaces/{ws}/agent-tools/browser/files`, multipart, agent sessions only; kept 30 min, at most
+  600 MB per driver and 2 GB on the server, used once, then deleted); the call carries the tokens (`staged`).
+  `pc` is refused on the cloud. The desktop app still takes one Drive `file_id` (Orbit refuses more or `work`).
+- **Checks before anything moves:** ≤ 50 MB per file, ≤ 500 MB per call, no programs or scripts
+  (`blockedUploadTypes`: .exe, .msi, .bat, .ps1, .js, .sh, .jar …).
+- **Question:** `CloudAsk` kind `upload`, key `upload:<page site>:<digest of the files>`; card "Upload 45 files
+  (product-01.jpg, …, and 40 more; 7.4 MiB) to <site>". It is also the run's question (one card). Always allow saves
+  `browser:upload:<agent>:<site>` (`Approve`'s rule check then grants later batches at once); Never ask skips it; Deny
+  closes it (the same call asks again). No page open: refused ("Open the page with the file field first").
+- **Copy:** after the yes, `Service.sendUploads` streams each file (Drive: `drive.Service.OpenFile` → bucket GET;
+  work: the staged file) to the host, `PUT /v1/browsers/{user}/uploads/{batch}/{index}?name=`, one after the other,
+  and the live view's banner says "Copying file i of n". The host keeps `<run>/uploads/<batch>/<index>/<name>`
+  (safe name; ≤ 50 MB per file and 500 MB per batch, all batches ≤ 1 GB, a batch lives 1 h; never sealed into the
+  profile; gone at stop), which bwrap shows read-only as `/uploads`. The step gets only `ref` and `batch`.
+- **Step (host):** `agent.js mark_upload` on the ref; an `<input type=file>` gets `DOM.setFileInputFiles` (one file
+  for a field without `multiple`, else refused: one call per file). Any other element (the page's "Add photos"
+  button): `Page.setInterceptFileChooserDialog`, a trusted click, `Page.fileChooserOpened` (5 s) → the files on its
+  `backendNodeId`; no chooser → refused. Then the step settles like a click (the site's own upload starts).
+- **Audit:** `agent_browser.upload` with `files` (the summary), `file_names` (all) and `host`.
+- Tests: `TestAgentUploadsIntoFileFields` (real Chromium: 45 files through the page's own fetch, the upload button's
+  chooser, a one-file field, a plain button, names that leave the folder, a 50 MB+1 file, uploads not sealed),
+  `TestAgentUploadsFilesToTheCloudBrowser` (SQLite + Postgres: card, Deny, Always allow, 45 files in order, the audit
+  row, another workspace's file, a program, 101 files, `pc`, staged /work files once and only by agent sessions).
+  E2E on a test instance: `/root/ops/cloud-browser-upload` (`env.sh`, `page.ts`, `e2e.ts`: the sidecar's real
+  `browser_upload`, Drive on a local versitygw S3, 45 JPEGs byte for byte, Deny, Always allow, a /work file).
