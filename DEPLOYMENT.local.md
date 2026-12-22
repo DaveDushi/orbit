@@ -429,6 +429,23 @@ install -m 755 /usr/local/bin/orbit-2f8cff0 /usr/local/bin/orbit
 # Only for a data problem (work after 10:18 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-bacecbe.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
 ```
 
+### December 22, 2026 iPhone build 35 (early, approved by David): notifications clear when read, badge from the server count, background silent push, faster huddle join without a 429 storm (TestFlight internal; server unchanged)
+
+Built from `main` at `99b1cbaa` (= production `8fe54ed` + its record; coordinator Jean a249c63d). Early build outside
+the schedule, approved by David (bug fixes). EAS build `e538cbd4-eb8a-413a-b3b9-145356e4b156` (build number 35, ~6 min),
+submission `f8e7ceed-0430-429a-806a-0fe4b169270a` (queue ~5 min), ASC build `07477ed0-d6f7-4685-86d7-86dd3ae3142b`
+VALID ~23 min after upload, internal state IN_BETA_TESTING; What to Test set. Plain `--non-interactive --no-wait` (no
+prompt). Native change since build 34: new module `expo-task-manager` and `enableBackgroundRemoteNotifications`, so
+`UIBackgroundModes` = audio, voip, fetch, remote-notification (Info.plist keys, no App ID capability); entitlements
+unchanged (aps-environment production + app group `group.com.easytomanage.orbit`), so no throwaway profile check.
+Checks: mobile `tsc` clean, `bun test src` 532 pass / 0 fail, iOS bundle export OK (`--clear`). EAS usage after: 13 of 15 iOS.
+
+Changes since build 34 (`423e2eb1`): no request storm / 429 on each inactive → active (for example after the CallKit
+screen, which refused a huddle publish) and faster huddle join (b08076293); clear delivered notifications of what is
+read, badge from the server count, background silent push (ab2f2ed77). Device tests open: notifications clear on open /
+on read from the laptop, huddle join after the call screen; still open from builds 31-34: CallKit, speaker route,
+background audio, secure keyboard + AutoFill. Scripts: `/root/ops/iphone-build35/`.
+
 ### December 22, 2026 iPhone build 34 (early, approved by David): cloud browser approval cards, live thumbnail, typing passwords from the phone, member profile per workspace (TestFlight internal; server unchanged)
 
 Built from `main` at `423e2eb1` (= production `2f8cff0` + its record; coordinator Jean a249c63d). Early build outside
