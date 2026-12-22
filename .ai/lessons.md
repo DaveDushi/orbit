@@ -65,6 +65,12 @@
 - Run the tests on Postgres with `ORBIT_TEST_POSTGRES_URL=postgres://orbit:orbit@127.0.0.1:15432/orbit`; `testdb.EachBackend` makes a new `orbit_test_<nanos>` database per test and drops it at the end.
 - No Postgres listens on 15432 after a reboot unless the persistent dev one runs: `orbit-dev-pg` (volume `orbit-dev-pg-data`, `--restart unless-stopped`, databases `orbit` for tests and `orbit_dev` for `just dev`). A `--rm` container loses all data on reboot (the dev data was lost this way on 2026-10-24). For the full test suite use `-c max_connections=300`, at least 1 GB of memory and `--shm-size=1g` (the 64 MB default `/dev/shm` gives error 53100 mid-suite), or run the tests on a short-lived `--shm-size=1g` container on another port (same `POSTGRES_INITDB_ARGS`) and remove it after; rerun a failed package before you suspect the code. Drop leftover `orbit_test_%` databases only, never `orbit` or `orbit_dev`.
 
+## iPhone app: native sockets are not the web preview
+- A web viewport at iPhone size, or the Expo web preview, uses the browser's WebSocket and image decoding. The app's
+  React Native WebSocket hands each binary message to the one JS thread as base64 (decode, then any re-encode, ~27 ms
+  for an 86 KB JPEG in Hermes), so a stream that a browser shows easily can starve the app: cap the rate per client
+  and measure it on a real page (moving content), not a still test page (cloud browser live view, 2026-12-22).
+
 ## iPhone app: several accounts on one phone
 - The iPhone app keeps one QueryClient and one disk cache per account, but module-level stores (a `Map` of drafts, a `let` with a frame or a secret) live across accounts. A new module store that holds account data registers `onAccountChange(reset)` (`apps/mobile/src/data/account-reset.ts`), or data of account A shows under account B (two users of one server share conversation ids). Keychain keys for one account use its `slot`, never a fixed key (2026-12-16).
 

@@ -28,7 +28,8 @@ const (
 	maxTabs           = 10
 	maxDownloadBytes  = 50 << 20
 	maxDownloadsBytes = 200 << 20
-	// at most about 12 frames a second go to the viewers: the screencast's next frame waits for the ack
+	// at most about 12 frames a second go to the viewers: the screencast's next frame waits for the ack, and the
+	// acks are at least this far apart (Chrome keeps more than one frame in flight)
 	frameEvery = 80 * time.Millisecond
 	// screencast JPEG quality: text stays readable at ~40–120 KB per full frame
 	castQuality = 55
@@ -159,8 +160,9 @@ type Browser struct {
 	viewers  map[*Viewer]struct{}
 	casting  string
 	castMu   sync.Mutex
-	lastAck  time.Time
-	dialog   *dialogInfo
+	// nextAck: when the newest frame's ack goes out; the next one goes at least frameEvery later
+	nextAck time.Time
+	dialog  *dialogInfo
 	// focus: the kind of the page's focused field (focusJS), so a phone opens the right keyboard; never its value
 	focus     string
 	armed     *armedDialog
@@ -337,6 +339,9 @@ func (b *Browser) event(event cdpEvent) {
 			b.broadcastState()
 			if event.Method != "Page.frameStartedLoading" {
 				go b.refreshInfo(t)
+				// a cast refused on a tab whose first page had not committed yet ("Not attached to an active
+				// page") starts now; with the cast running this does nothing
+				go b.syncCast()
 			}
 		}
 	case "Page.screencastFrame":
@@ -354,13 +359,15 @@ func (b *Browser) event(event cdpEvent) {
 				viewer.frame(jpeg)
 			}
 		}
-		wait := frameEvery - time.Since(b.lastAck)
+		// a slot per ack: with two frames in flight, a wait from the last sent ack let ~30 frames a second through
+		b.nextAck = b.nextAck.Add(frameEvery)
+		if now := time.Now(); b.nextAck.Before(now) {
+			b.nextAck = now
+		}
+		wait := time.Until(b.nextAck)
 		b.mu.Unlock()
 		session, frame := event.SessionID, params.SessionID
-		time.AfterFunc(max(wait, 0), func() {
-			b.mu.Lock()
-			b.lastAck = time.Now()
-			b.mu.Unlock()
+		time.AfterFunc(wait, func() {
 			ctx, cancel := b.ctx()
 			defer cancel()
 			_ = b.cdp.call(ctx, session, "Page.screencastFrameAck", map[string]any{"sessionId": frame}, nil)
@@ -646,12 +653,16 @@ func (b *Browser) newTab(ctx context.Context) (*tab, error) {
 		return nil, ctx.Err()
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	t = b.tabByID(created.TargetID)
+	if t != nil {
+		b.active = t
+	}
+	b.mu.Unlock()
 	if t == nil {
 		return nil, errors.New("the new tab closed")
 	}
-	b.active = t
+	// the live view follows the new tab (attach cast the one that was active then)
+	b.syncCast()
 	return t, nil
 }
 
@@ -1182,5 +1193,6 @@ func (b *Browser) restoreSession(ctx context.Context) {
 		b.mu.Lock()
 		b.active = active
 		b.mu.Unlock()
+		b.syncCast()
 	}
 }
