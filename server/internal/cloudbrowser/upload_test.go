@@ -296,6 +296,26 @@ func TestAgentUploadsFilesToTheCloudBrowser(t *testing.T) {
 		if response.StatusCode != http.StatusForbidden {
 			t.Fatalf("a person's session staged: %d", response.StatusCode)
 		}
+		// a site that is not in the driver's list: Allow once on the upload card also lets this run send the form there
+		exec(t, database, "DELETE FROM agent_browser_sites WHERE user_id = $1", owner)
+		exec(t, database, "DELETE FROM agent_approval_rules WHERE user_id = $1", owner)
+		runID = "run-4"
+		asked = tool(map[string]any{"ref": "e4", "source": "drive", "file_ids": images[:2]})
+		if asked["status"] != "approval_required" {
+			t.Fatalf("a new run on a site not in the list: %v", asked)
+		}
+		answer(asked["approval_id"].(string), "allow")
+		runID = "run-5"
+		if got := tool(map[string]any{"ref": "e4", "source": "drive", "file_ids": images[:2]}); got["status"] != "ok" {
+			t.Fatalf("upload after Allow once: %v", got)
+		}
+		clicked := must(c.call("POST", ws+"/agent-tools/browser", token, map[string]any{"tool": "browser_click",
+			"arguments": map[string]any{"ref": "e5"}, "conversation_id": ops, "root_message_id": root,
+			"label": "Sending the form", "run_id": runID}))(200, "click")
+		if step := fake.lastStep(); clicked["status"] != "ok" || step.Tool != "browser_click" ||
+			!strings.Contains(strings.Join(step.Allowed, ","), "shop.example") {
+			t.Fatalf("the form's send after the upload: %v, allowed %v", clicked, step.Allowed)
+		}
 		// no page open: the question needs the site
 		fake.mu.Lock()
 		fake.url = "about:blank"

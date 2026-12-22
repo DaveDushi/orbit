@@ -270,7 +270,8 @@ keeps its name; on the cloud browser it takes a batch:
 - **Checks before anything moves:** ≤ 50 MB per file, ≤ 500 MB per call, no programs or scripts
   (`blockedUploadTypes`: .exe, .msi, .bat, .ps1, .js, .sh, .jar …).
 - **Question:** `CloudAsk` kind `upload`, key `upload:<page site>:<digest of the files>`; card "Upload 45 files
-  (product-01.jpg, …, and 40 more; 7.4 MiB) to <site>". It is also the run's question (one card). Always allow saves
+  (product-01.jpg, …, and 40 more; 7.4 MiB) to <site>". It is also the run's question (one card), and its yes adds the page's site to the run's sites: the form's send
+  then passes the gate (production check 2026-12-22: without it Donna's click on Upload was refused in the new run). Always allow saves
   `browser:upload:<agent>:<site>` (`Approve`'s rule check then grants later batches at once); Never ask skips it; Deny
   closes it (the same call asks again). No page open: refused ("Open the page with the file field first").
 - **Copy:** after the yes, `Service.sendUploads` streams each file (Drive: `drive.Service.OpenFile` → bucket GET;
