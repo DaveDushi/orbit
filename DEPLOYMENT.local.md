@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 23, 2026 fast deploy: 75f4e1e, Merge branch 'cloud-browser-screenshot': cloud browser screenshots show the live view (no white after End), element pictures, share in the driver's DM (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261223T151622Z-1014803`, log `/root/ops/deploy/runs/20261223T151622Z-75f4e1e/deploy.log`. `main` 027cf7b → 75f4e1e (11 files; areas: agent docs server).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 5 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:75f4e1e` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 46 ms (expected 0), schema now 20261223133528|207
+Switch: snapshot `01a2a37d-0fdc-7905-a95a-f09630108066` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-75f4e1e.sqlite`; schema 20261223133528|207 → 20261223133528|207; sidecar code swapped (old: `/opt/orbit-agent.before-75f4e1e`); down **30s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223133528|207, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 122s; 3 image+smoke+sidecar dir 226s; 2+3 wall time (parallel) 226s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 32s; 7 smoke 6s; total 267s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 027cf7b
+# = stop orbit-agent orbit; install the 027cf7b binary and its proxy copy; /opt/orbit-agent.before-75f4e1e back; start; vm-health.conf.before-75f4e1e back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-027cf7b /usr/local/bin/orbit
+# Only for a data problem (work after 15:20 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-75f4e1e.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 23, 2026 fast deploy: 027cf7b, Merge branch 'doc-comment-agents': thread fixture with the agent fields (web build typecheck) (1 migration(s): 20261223133528_doc_comment_agents)
 
 `deploy/fast-deploy.sh`, deploy id `20261223T143513Z-985885`, log `/root/ops/deploy/runs/20261223T143513Z-027cf7b/deploy.log`. `main` e101c57 → 027cf7b (66 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
