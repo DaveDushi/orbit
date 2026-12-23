@@ -83,7 +83,7 @@ export function SignInCard({ message, card }: { message: Message; card: Card }) 
     const admins = (members.data ?? []).filter((member) => (member.role === 'Owner' || member.role === 'Admin') && member.id !== currentUserId)
     const mentions = admins.map((member) => `<@${member.id}>`).join(' ')
     const what = card.catalogId ? `add and connect **${card.integration}**` : `connect the team's **${card.integration}** account`
-    send({ conversationId: message.conversationId, threadRootId: message.threadRootId ?? message.id, body: `${mentions} Could you ${what} for the agent? Settings → Agentic → Workspace, or the card above.`.trim() })
+    send({ conversationId: message.conversationId, threadRootId: message.threadRootId ?? message.id, body: `${mentions} Could you ${what} for the agent? Settings → Connectors, or the card above.`.trim() })
     setAsked(true)
   }
 

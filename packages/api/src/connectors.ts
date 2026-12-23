@@ -62,7 +62,8 @@ export async function readConnectors(client: Client, workspaceId: string): Promi
 
 export async function readConnectorCatalog(client: Client, workspaceId: string): Promise<CatalogEntry[]> {
   const { data } = await client.get({ url: `${base(workspaceId)}/catalog`, throwOnError: true })
-  return (data as { items: CatalogEntry[] }).items
+  // A list the server left empty may come as null.
+  return (data as { items: CatalogEntry[] }).items.map((entry) => ({ ...entry, servers: entry.servers ?? [], reads: entry.reads ?? [], asks: entry.asks ?? [] }))
 }
 
 /** Adds a catalog entry (owners and admins): one integration per server. An entry added before answers its integrations. */

@@ -178,7 +178,7 @@ export function signInQuestion(driverId: string, answer: SignInRequired): string
 	const why = answer.reason ? ` The last sign-in ended: ${answer.reason}.` : "";
 	const ended = answer.reconnect ? " The sign-in has ended." : "";
 	if (!answer.can_sign_in) {
-		return `<@${driverId}> **${name}** needs a sign-in to the team's account, and only a workspace owner or admin can connect it (Settings → Agentic → Workspace).${ended}${why} Ask one of them (use **Ask an admin** below), then ask me again.`;
+		return `<@${driverId}> **${name}** needs a sign-in to the team's account, and only a workspace owner or admin can connect it (Settings → Connectors).${ended}${why} Ask one of them (use **Ask an admin** below), then ask me again.`;
 	}
 	const whose = answer.scope === "personal" ? " Use your own account: I use it only for your requests." : answer.scope === "team" ? " It is the team's shared account." : "";
 	return `<@${driverId}> To go on, sign in to **${name}**.${ended}${whose}${why} Use **Connect** below; I go on by myself after that.`;
@@ -273,7 +273,7 @@ export function catalogQuestion(driverId: string, name: string, canAdd: boolean)
 	const shown = name.replaceAll("*", "\\*");
 	return canAdd
 		? `<@${driverId}> To go on, add and connect **${shown}**. It is not set up in this workspace yet: **Connect** below adds it and opens its sign-in; I go on by myself after that.`
-		: `<@${driverId}> **${shown}** is not set up in this workspace yet, and only a workspace owner or admin can add it (Settings → Agentic → Workspace). Ask one of them (use **Ask an admin** below), then ask me again.`;
+		: `<@${driverId}> **${shown}** is not set up in this workspace yet, and only a workspace owner or admin can add it (Settings → Connectors). Ask one of them (use **Ask an admin** below), then ask me again.`;
 }
 
 /**

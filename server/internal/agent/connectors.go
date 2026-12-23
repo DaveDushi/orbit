@@ -597,5 +597,5 @@ func (s *Service) connectCard(c *httpx.Ctx) error {
 			"can_add": actor != nil && actor.Can(policy.AgentsManage), "connect_mode": entry.Mode})
 	}
 	return c.OK(map[string]any{"status": "not_found", "detail": "No connector " + body.Connector + " in this workspace " +
-		"or in Orbit's catalog. An owner or admin can add it as a custom connector (its MCP URL) in Settings → Agentic → Workspace."})
+		"or in Orbit's catalog. An owner or admin can add it as a custom connector (its MCP URL) in Settings → Connectors."})
 }

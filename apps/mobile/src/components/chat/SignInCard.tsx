@@ -62,7 +62,7 @@ export function SignInCard({ message, card }: { message: MessageRecord; card: Ca
     const what = card.catalogId ? `add and connect **${card.integration}**` : `connect the team's **${card.integration}** account`
     setAsked(true)
     void send(client, workspaceId, message.conversation_id, {
-      body: `${mentions} Could you ${what} for the agent? Settings → Agentic → Workspace, or the card above.`.trim(),
+      body: `${mentions} Could you ${what} for the agent? Settings → Connectors, or the card above.`.trim(),
       nonce: `ask-admin:${message.id}:${user.id}`.slice(0, 64),
       threadRootId: message.thread_root_id ?? message.id,
     }).catch(() => setAsked(false))
