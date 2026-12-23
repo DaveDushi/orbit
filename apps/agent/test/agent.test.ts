@@ -53,6 +53,13 @@ class FakeOrbit {
 	/** Followed threads' check logs, by input id. */
 	readonly replyChecks = new Map<string, { model: string; respond: boolean; tokens: number; invalid: boolean }>();
 	heartbeatModel: string | null = null;
+	/** Runs people stopped (`run_stops` in the poll), and the stops the sidecar confirmed. */
+	runStops: { id: string; thread_key: string; input_id: string | null; by_name: string }[] = [];
+	readonly runStopsDone: string[] = [];
+	/** Public API paths that answer only after this many ms (a slow tool: a cloud browser step). */
+	readonly slow = new Map<string, number>();
+	/** Requests the sidecar cut before Orbit answered them. */
+	readonly cut: string[] = [];
 	failAcks = false;
 	failEdits = false;
 	/** Orbit refuses the answer's card (422), as it does for one that breaks its rules. */
@@ -68,9 +75,15 @@ class FakeOrbit {
 		this.server = createServer((request, response) => {
 			let raw = "";
 			request.on("data", (chunk) => (raw += chunk));
+			let answered = false;
+			response.on("close", () => {
+				if (!answered) this.cut.push(request.url!);
+			});
 			request.on("end", async () => {
 				const body = raw && String(request.headers["content-type"]).includes("json") ? JSON.parse(raw) : raw || undefined;
 				const [status, value] = await this.route(request.method!, request.url!, request.headers, body);
+				answered = true;
+				if (response.destroyed) return;
 				response.writeHead(status, { "content-type": "application/json" });
 				response.end(value === undefined ? "" : JSON.stringify(value));
 			});
@@ -111,7 +124,12 @@ class FakeOrbit {
 			if (rest === "/inputs") {
 				const pending = this.queue.filter((input) => !input.acked);
 				if (!pending.length) await sleep(50);
-				return [200, { bot_user_id: BOT, bot_name: this.botName, model: this.model, thinking: this.thinking, heartbeat_model: this.heartbeatModel, inputs: pending }];
+				return [200, { bot_user_id: BOT, bot_name: this.botName, model: this.model, thinking: this.thinking, heartbeat_model: this.heartbeatModel, inputs: pending, run_stops: this.runStops }];
+			}
+			if ((match = /^\/run-stops\/([^/]+)\/done$/.exec(rest)) && method === "POST") {
+				this.runStopsDone.push(match[1]);
+				this.runStops = this.runStops.filter((stop) => stop.id !== match![1]);
+				return [204, undefined];
 			}
 			if ((match = /^\/inputs\/(.+)\/ack$/.exec(rest))) {
 				if (this.failAcks) return [503, { code: "unavailable" }];
@@ -172,6 +190,8 @@ class FakeOrbit {
 		if (!path.startsWith(prefix) || !token) return [401, { code: "authentication_required" }];
 		const rest = path.slice(prefix.length);
 		this.calls.push({ method, path: rest, as: token });
+		const delay = this.slow.get(rest);
+		if (delay) await sleep(delay);
 		const memory = /^\/agent-memory\/(team|private)(\/.*)?$/.exec(rest);
 		if (memory) return this.memoryRoute(method, memory[1], memory[2] ?? "", url, token, body);
 		if (rest === "/projects") return [200, { items: [{ id: "p1", key: "ORB", name: "General" }] }];
@@ -2206,4 +2226,197 @@ test("list_members marks the agents: Donna is in the list, kinds and roles are s
 	const forDonna = membersView([...everyone, { id: donna, name: "Donna" }], agents, donna);
 	assert.deepEqual(forDonna.map((member) => member.name), ["Ann", "Nora", "Cody"]);
 	assert.equal(forDonna[1].role, "Team PA");
+});
+
+/** Runs `check` with the mock model slowed to `tokensPerSecond`, so a run is still going when the test stops it. */
+async function slowModel(tokensPerSecond: string, check: () => Promise<void>): Promise<void> {
+	const before = process.env.AGENT_MOCK_TOKENS_PER_SECOND;
+	process.env.AGENT_MOCK_TOKENS_PER_SECOND = tokensPerSecond;
+	try {
+		await check();
+	} finally {
+		if (before === undefined) delete process.env.AGENT_MOCK_TOKENS_PER_SECOND;
+		else process.env.AGENT_MOCK_TOKENS_PER_SECOND = before;
+	}
+}
+
+const LONG = "please write a very long explanation of everything that happened in this project so far, with every detail";
+
+/** Stops a run as Orbit's poll does, and how long until its message said "Stopped by". */
+async function stopAndTime(orbit: FakeOrbit, runId: string, thread: string, inputId: string | null, by = "Ann"): Promise<number> {
+	const stopId = id();
+	const started = Date.now();
+	orbit.runStops.push({ id: stopId, thread_key: thread, input_id: inputId, by_name: by });
+	await until("the stopped message", () => progressOf(orbit, runId).endsWith(`⏹ Stopped by ${by}.`));
+	const elapsed = Date.now() - started;
+	await until("the stop confirmed", () => orbit.runStopsDone.includes(stopId));
+	return elapsed;
+}
+
+test("Stop during the model's answer: the run aborts within a second, keeps its partial answer, says who stopped it, and the thread works again", async () => {
+	await slowModel("4", async () => {
+		const orbit = new FakeOrbit();
+		current = orbit;
+		await orbit.listen();
+		const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+		await agent.open();
+		await agent.start();
+		try {
+			const thread = id();
+			const run = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: LONG });
+			// The working line is there from the first post, with its driver (the apps show Stop to them).
+			await until("the working message", () => orbit.messages.has(`agent:${run}`));
+			await until("the working line", () => orbit.edits.some((edit) => edit.id === orbit.messages.get(`agent:${run}`)!.id && edit.blocks?.some((block) => block.status === "working" && block.driver_id === ANN)));
+			await until("some text", () => /\w{3,}/.test(progressOf(orbit, run).replace("Working on it", "")));
+			// A stop of another run in the thread (it ended already) does not stop this one.
+			const other = id();
+			orbit.runStops.push({ id: other, thread_key: thread, input_id: id(), by_name: "Bob" });
+			await until("the other stop confirmed", () => orbit.runStopsDone.includes(other));
+			assert.ok(!progressOf(orbit, run).includes("Stopped"));
+
+			const elapsed = await stopAndTime(orbit, run, thread, run);
+			assert.ok(elapsed < 2_000, `stopped after ${elapsed} ms`);
+			const body = progressOf(orbit, run);
+			assert.ok(body.length > "⏹ Stopped by Ann.".length + 5, `the partial answer is kept: ${body}`);
+			assert.ok(!body.startsWith("⚠️"), body);
+			const last = orbit.edits.at(-1)!;
+			assert.equal(last.notify, undefined, "the stop notifies nobody");
+			assert.ok(last.blocks?.every((block) => block.status !== "working" && !block.driver_id), JSON.stringify(last.blocks));
+			await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
+			// Nothing more is written after the stop.
+			const edits = orbit.edits.length;
+			await sleep(1_500);
+			assert.equal(orbit.edits.length, edits);
+
+			// The agent can be asked again normally.
+			process.env.AGENT_MOCK_TOKENS_PER_SECOND = "400";
+			const again = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: "list projects" });
+			await until("the next answer", () => progressOf(orbit, again).startsWith("Done (list_projects)"));
+		} finally {
+			await agent.stop();
+			orbit.server.close();
+		}
+	});
+});
+
+test("Stop during a tool: a slow cloud browser step's Orbit request is cut and the run ends at once", async () => {
+	const orbit = new FakeOrbit();
+	current = orbit;
+	await orbit.listen();
+	orbit.slow.set("/agent-tools/browser", 60_000);
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const thread = id();
+		const run = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: "browser open https://example.com/" });
+		await until("the browser step", () => orbit.calls.some((call) => call.path === "/agent-tools/browser"));
+		const elapsed = await stopAndTime(orbit, run, thread, run);
+		assert.ok(elapsed < 2_000, `stopped after ${elapsed} ms`);
+		await until("the cut request", () => orbit.cut.some((url) => url.endsWith("/agent-tools/browser")));
+		await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
+test("Stop while the run waits for an answer: the thread stops waiting and says who stopped it", async () => {
+	const orbit = new FakeOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const thread = id();
+		orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: 'ask @Bob "Which title?"' });
+		await until("waiting for Bob", () => orbit.threads.get(thread)?.status === "waiting");
+		const stopId = id();
+		orbit.runStops.push({ id: stopId, thread_key: thread, input_id: null, by_name: "Ann" });
+		await until("the stop confirmed", () => orbit.runStopsDone.includes(stopId));
+		assert.equal(orbit.messages.get(`agent:stop:${stopId}`)?.body, "⏹ Stopped by Ann.");
+		assert.equal(orbit.threads.get(thread)?.status, "idle");
+		// Bob's reply is then a new run of his own, not an answer to Ann's run.
+		const reply = orbit.add({ thread_key: thread, author_id: BOB, author_name: "Bob", kind: "instruction", body: "list projects" });
+		await until("Bob's run", () => progressOf(orbit, reply).startsWith("Done (list_projects)"));
+		assert.ok(orbit.calls.filter((call) => call.path === "/projects").every((call) => call.as === BOB));
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
+test("Stop during a sandbox command: the broker connection closes (the broker kills the command) and the call ends as interrupted", async () => {
+	const ARTHUR = "0199c3a0-0000-7000-8000-0000000000a9";
+	const orbit = new SandboxOrbit();
+	current = orbit;
+	await orbit.listen();
+	const dir = mkdtempSync(join(tmpdir(), "agent-"));
+	const socketPath = join(dir, "broker.sock");
+	let closed = 0;
+	// The command runs on: the broker answers nothing until the connection closes.
+	const closeBroker = fakeBroker(socketPath, (_request, socket) => socket.on("close", () => (closed += 1)));
+	const settings = { ...config(orbit, join(dir, "data")), agentSandboxSocket: socketPath };
+	const agent = new Agent(settings, new OrbitClient(settings));
+	await agent.open();
+	await agent.start();
+	try {
+		const thread = id();
+		const arthur = { user_id: ARTHUR, name: "Arthur", instructions: "", tools: ["sandbox_shell"], model: null, thinking: null };
+		const run = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${ARTHUR}> sandbox: sleep 600`, agent: arthur });
+		await until("the sandbox call", () => orbit.tickets.length === 1);
+		await sleep(200);
+		const elapsed = await stopAndTime(orbit, run, thread, run);
+		assert.ok(elapsed < 2_000, `stopped after ${elapsed} ms`);
+		await until("the closed broker call", () => closed === 1);
+		await until("the call ended in Orbit", () => orbit.ends.some((end) => end.body.interrupted === "the run was stopped"));
+	} finally {
+		await agent.stop();
+		closeBroker();
+		orbit.server.close();
+	}
+});
+
+test("a run stopped while the sidecar was down is not resumed after the restart", async () => {
+	await slowModel("4", async () => {
+		const orbit = new FakeOrbit();
+		current = orbit;
+		await orbit.listen();
+		const dir = mkdtempSync(join(tmpdir(), "agent-"));
+		const first = new Agent(config(orbit, dir), new OrbitClient(config(orbit, "")));
+		await first.open();
+		await first.start();
+		const thread = id();
+		const run = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: LONG });
+		await until("some text", () => /\w{3,}/.test(progressOf(orbit, run).replace("Working on it", "")));
+		await first.stop();
+		// Ann pressed Stop while the sidecar was down.
+		const stopId = id();
+		orbit.runStops.push({ id: stopId, thread_key: thread, input_id: run, by_name: "Ann" });
+		const shown = progressOf(orbit, run);
+		const second = new Agent(config(orbit, dir), new OrbitClient(config(orbit, "")));
+		await second.open();
+		await second.start();
+		try {
+			await until("the stopped message", () => progressOf(orbit, run).endsWith("⏹ Stopped by Ann."));
+			await until("the stop confirmed", () => orbit.runStopsDone.includes(stopId));
+			await until("the idle thread", () => orbit.threads.get(thread)?.status === "idle");
+			// The stopped answer wrote nothing new: no text past what Ann saw before the restart.
+			const words = (text: string) => text.replace(/⏹ Stopped by Ann\.|⏳ Working on it…/g, "").trim();
+			assert.ok(shown.includes(words(progressOf(orbit, run))) || words(progressOf(orbit, run)) === "", `${shown} → ${progressOf(orbit, run)}`);
+			// A third process finds nothing to resume.
+			await second.stop();
+			const edits = orbit.edits.length;
+			const third = new Agent(config(orbit, dir), new OrbitClient(config(orbit, "")));
+			await third.open();
+			await third.start();
+			await sleep(1_000);
+			await third.stop();
+			assert.equal(orbit.edits.length, edits);
+		} finally {
+			await second.stop().catch(() => undefined);
+			orbit.server.close();
+		}
+	});
 });

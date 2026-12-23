@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native'
 import { type ActivityStep, type AgentActivity as Activity, type StepKind, activitySummary, liveLine, stepView } from '@orbit/api/agentActivity'
 
 import { useTheme } from '../../theme'
+import { StopRunButton, useMayStopRun } from '../agentic/StopRun'
 import { Icon, type IconName, Spinner, Text } from '../../ui'
 
 const ICONS: Record<StepKind, IconName> = {
@@ -17,19 +18,22 @@ const ICONS: Record<StepKind, IconName> = {
 
 /**
  * The web's `AgentActivity`: under the agent's answer, one live line while it works ("Working · reading a Drive
- * file…"), then one line ("6 steps · 42 s") that a tap opens into the steps. A step's arguments and error text show
+ * file…", with Stop for its driver and for owners and admins), then one line ("6 steps · 42 s") that a tap opens into the steps. A step's arguments and error text show
  * when a tap opens it.
  */
-export function AgentActivity({ activity }: { activity: Activity }) {
+export function AgentActivity({ activity, messageId }: { activity: Activity; messageId: string }) {
   const { colors } = useTheme()
   const [open, setOpen] = useState(false)
+  // Stop for the run's driver and for owners and admins (a run from before Stop names no driver: admins only).
+  const mayStop = useMayStopRun(activity.driver_id ?? '')
   if (activity.status === 'working') {
     return (
-      <View className="mt-1 flex-row items-center gap-1.5" accessibilityLiveRegion="polite">
+      <View className="mt-1 flex-row items-center gap-1.5">
         <Spinner />
-        <Text numberOfLines={1} className="shrink text-[12px] leading-[16px] text-muted-foreground">
+        <Text numberOfLines={1} accessibilityLiveRegion="polite" className="shrink text-[12px] leading-[16px] text-muted-foreground">
           {liveLine(activity)}
         </Text>
+        {mayStop ? <StopRunButton target={{ message_id: messageId }} /> : null}
       </View>
     )
   }

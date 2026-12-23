@@ -16,6 +16,9 @@ import {
   startChatgptLogin,
   createAgentProfile,
   deleteAgentProfile,
+  stopAgentRun,
+  stopAllAgentRuns,
+  type AgentRunTarget,
   updateAgentProfile,
   updateDefaultAgent,
   updateExternalAgent,
@@ -57,6 +60,18 @@ export function useStopThreadAgents(rootId: string) {
     mutationFn: () => stopThreadAgentFollows(client, workspaceId, rootId),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ['agent-thread-follows', workspaceId, rootId] }),
   })
+}
+
+/** Stops a running agent run (the web's `useStopAgentRun`); answers how many runs stopped. */
+export function useStopAgentRun() {
+  const { client, workspaceId } = useOrbit()
+  return useMutation({ mutationFn: (target: AgentRunTarget) => stopAgentRun(client, workspaceId, target) })
+}
+
+/** The emergency stop of every run of an agent here (owners and admins); `id` "default": the default agent. */
+export function useStopAllAgentRuns() {
+  const { client, workspaceId } = useOrbit()
+  return useMutation({ mutationFn: (id: string) => stopAllAgentRuns(client, workspaceId, id) })
 }
 
 /** Polls while a ChatGPT sign-in waits for its code to be entered. `enabled: false` skips it (a guest's Ask Donna). */

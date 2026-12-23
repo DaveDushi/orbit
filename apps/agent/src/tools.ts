@@ -120,7 +120,7 @@ async function asDriver(api: Api, context: Context, call: (as: As, state: Thread
 		}, context);
 	};
 	const as = async (method: string, path: string, body?: unknown) => {
-		const answer = (await deps().orbit.asUser(state.driverId, state.workspaceId, method, path, body, state.agentUserId ?? null, state.threadKey || null)) as { status?: unknown; action?: unknown } | undefined;
+		const answer = (await deps().orbit.asUser(state.driverId, state.workspaceId, method, path, body, state.agentUserId ?? null, state.threadKey || null, context.abortSignal)) as { status?: unknown; action?: unknown } | undefined;
 		// The agent tool routes run reads in a dry run and answer writes with what they would do.
 		if (answer?.status === "dry_run") throw new DryRunRefusal(typeof answer.action === "string" ? answer.action : undefined);
 		return answer;
@@ -128,7 +128,8 @@ async function asDriver(api: Api, context: Context, call: (as: As, state: Thread
 	const download: Download = (path) => deps().orbit.downloadAsUser(state.driverId as string, state.workspaceId, path, state.agentUserId ?? null, state.threadKey || null);
 	let result: ToolExecutionResult;
 	try {
-		result = await call(as, state, download);
+		// A stopped run does not wait for the call: its Orbit request is cut, and anything slower is left behind.
+		result = await untilAborted(call(as, state, download), context.abortSignal);
 	} catch (error) {
 		if (error instanceof DryRunRefusal || (error instanceof OrbitError && error.problem?.code === "agent_dry_run")) {
 			const wouldDo = wouldDoText(name, args, error instanceof DryRunRefusal ? error.action : undefined);
@@ -148,6 +149,17 @@ async function asDriver(api: Api, context: Context, call: (as: As, state: Thread
 	}
 	await record({ name, args, status: result.isError ? "error" : "ok" });
 	return result;
+}
+
+/** `work`, or its rejection with the abort's reason as soon as `signal` aborts (the run was stopped). */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+	if (!signal) return work;
+	if (signal.aborted) return Promise.reject(signal.reason);
+	return new Promise<T>((resolve, reject) => {
+		const abort = () => reject(signal.reason);
+		signal.addEventListener("abort", abort, { once: true });
+		work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+	});
 }
 
 /**

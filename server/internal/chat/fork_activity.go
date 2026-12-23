@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/jsonx"
 )
 
@@ -33,13 +34,15 @@ type ActivityStep struct {
 }
 
 // ActivityBlock is a run's steps. StartedAt and EndedAt are Unix milliseconds; Omitted counts the steps over the
-// limit, which the block leaves out.
+// limit, which the block leaves out. DriverID is the run's driver while it works: the apps show Stop to them (and to
+// owners and admins).
 type ActivityBlock struct {
 	Status    string
 	StartedAt int64
 	EndedAt   *int64
 	Steps     []ActivityStep
 	Omitted   *int64
+	DriverID  *string
 }
 
 func (ActivityBlock) isMessageBlock() {}
@@ -52,7 +55,8 @@ func (block ActivityBlock) marshal() ([]byte, error) {
 		EndedAt   *int64         `json:"ended_at,omitempty"`
 		Steps     []ActivityStep `json:"steps"`
 		Omitted   *int64         `json:"omitted,omitempty"`
-	}{"agent_activity", block.Status, block.StartedAt, block.EndedAt, nonNil(block.Steps), block.Omitted})
+		DriverID  *string        `json:"driver_id,omitempty"`
+	}{"agent_activity", block.Status, block.StartedAt, block.EndedAt, nonNil(block.Steps), block.Omitted, block.DriverID})
 }
 
 func decodeActivityStep(value any) (ActivityStep, error) {
@@ -75,6 +79,7 @@ func decodeActivityBlock(content any) (MessageBlock, error) {
 		{"ended_at", true, func(v any) (err error) { block.EndedAt, err = decodeOption(v, decodeI64); return }},
 		{"steps", false, func(v any) (err error) { block.Steps, err = decodeSeq(v, decodeActivityStep); return }},
 		{"omitted", true, func(v any) (err error) { block.Omitted, err = decodeOption(v, decodeI64); return }},
+		{"driver_id", true, func(v any) (err error) { block.DriverID, err = decodeOption(v, decodeString); return }},
 	})
 	return MessageBlock{block}, err
 }
@@ -88,6 +93,11 @@ func checkActivityBlock(block ActivityBlock, at string) error {
 	}
 	if block.Omitted != nil && *block.Omitted < 0 {
 		return blockFail(at+".omitted", "must not be negative")
+	}
+	if block.DriverID != nil {
+		if _, err := id.Parse(*block.DriverID); err != nil {
+			return blockFail(at+".driver_id", "must be a user id")
+		}
 	}
 	if len(block.Steps) > activityMaxSteps {
 		return blockFail(at+".steps", fmt.Sprintf("must have at most %d steps", activityMaxSteps))

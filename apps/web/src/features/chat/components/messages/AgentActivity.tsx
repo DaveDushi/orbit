@@ -2,6 +2,8 @@ import { useId, useState, type ComponentType } from 'react'
 import { ChevronRight, Code, Danger, DocumentText, Edit, Global, LampCharge, Message, Search4, Setting2 } from 'reicon-react'
 import { type ActivityStep, type AgentActivity as Activity, type StepKind, activitySummary, liveLine, stepView } from '@orbit/api/agentActivity'
 import { Spinner } from '@/components/ui/spinner'
+import { StopRunButton } from '@/features/agent/StopRunButton'
+import { useMayStopRun } from '@/features/agent/stopRun'
 
 const ICONS: Record<StepKind, ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean | 'true' }>> = {
   search: Search4,
@@ -15,18 +17,21 @@ const ICONS: Record<StepKind, ComponentType<{ size?: number; className?: string;
 
 /**
  * What the agent did in its run, under its answer: while it works one live line ("Working · reading a Drive
- * file…"); when it is done one collapsed line ("6 steps · 42 s") that opens the steps. A step's arguments and error
+ * file…", with Stop for its driver and for owners and admins); when it is done one collapsed line ("6 steps · 42 s") that opens the steps. A step's arguments and error
  * text show only when it is opened.
  */
-export function AgentActivity({ activity }: { activity: Activity }) {
+export function AgentActivity({ activity, messageId }: { activity: Activity; messageId: string }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
+  // Stop for the run's driver and for owners and admins (a run from before Stop names no driver: admins only).
+  const mayStop = useMayStopRun(activity.driver_id ?? '')
   if (activity.status === 'working') {
     return (
-      <p data-slot="agent-activity" data-status="working" aria-live="polite" className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <div data-slot="agent-activity" data-status="working" className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <Spinner className="size-3 shrink-0" />
-        <span className="truncate">{liveLine(activity)}</span>
-      </p>
+        <span aria-live="polite" className="truncate">{liveLine(activity)}</span>
+        {mayStop ? <StopRunButton target={{ message_id: messageId }} /> : null}
+      </div>
     )
   }
   if (activity.steps.length === 0 && !activity.omitted) return null

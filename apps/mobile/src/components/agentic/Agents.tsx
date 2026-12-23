@@ -1,6 +1,6 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { Image, View } from 'react-native'
+import { Alert, Image, View } from 'react-native'
 import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, FULL_ACCESS_HELP, MAX_AGENT_SUMMARY_CHARS, hasFullAccess, withFullAccess, agentAccessLabel, agentRunStatusView, agentSummaryLine, type AgentBilling, type AgentProfile, type AgentProfiles, type AgentRunStatus, type AnswerLevel } from '@orbit/api/agent'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
 import { selectionOf, toggleSection, withSelection } from '@orbit/api/selection'
@@ -15,7 +15,7 @@ import type { UploadFile } from '../../data/account-api'
 import { pickImage } from '../../hooks/account'
 import { useChatWrite } from '../../hooks/chat'
 import * as chat from '../../data/chat-api'
-import { useAgentProfiles, useDeleteAgentProfile, useSaveAgentProfile, useSaveDefaultAgent } from '../../hooks/agent'
+import { useAgentProfiles, useDeleteAgentProfile, useSaveAgentProfile, useSaveDefaultAgent, useStopAllAgentRuns } from '../../hooks/agent'
 import { SANDBOX_TOOL, sandboxOff, useAgentSandbox, useSaveAgentSandbox } from '../../hooks/agentSandbox'
 import { SandboxFields } from './AgentSandbox'
 import { useOrbit } from '../../orbit-context'
@@ -30,6 +30,19 @@ type Editing = { kind: 'default' } | { kind: 'custom'; agent: AgentProfile | nul
 export function AgentsCard() {
   const profiles = useAgentProfiles()
   const remove = useDeleteAgentProfile()
+  const stopAll = useStopAllAgentRuns()
+  // The emergency stop: every run of the agent here stops, its waiting messages are dropped; routines stay on.
+  const askStopAll = (id: string, name: string) =>
+    setConfirm({
+      title: `Stop all runs of ${name}?`,
+      description: `Every run of ${name} in this workspace stops now, and messages that wait for it are dropped. Its routines and heartbeats stay on. People can ask it again at once.`,
+      confirmLabel: 'Stop all runs',
+      danger: true,
+      onConfirm: () =>
+        stopAll.mutate(id, {
+          onSuccess: (stopped) => Alert.alert('Runs stopped', stopped === 0 ? `${name} had no running runs.` : stopped === 1 ? `Stopped 1 run of ${name}.` : `Stopped ${stopped} runs of ${name}.`),
+        }),
+    })
   const [editing, setEditing] = useState<Editing | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
   const data = profiles.data
@@ -58,7 +71,12 @@ export function AgentsCard() {
           <AgentRow first id={main.user_id} name={main.name} avatarUrl={main.avatar_url} badges={[{ label: 'Default' }, ...runBadge(main.run_status), ...(data.can_manage ? [...(main.billing === 'workspace' ? (main.run_status ? [] : [{ label: 'Workspace pays', secondary: true }]) : main.model ? [{ label: main.model, outline: true }] : []), { label: `${answerLevelLabel(main.answer_level)} answers`, outline: true }, ...(data.agent_sandbox ? [main.sandbox ? { label: 'Sandbox on', secondary: true } : { label: 'Sandbox off', outline: true }] : [])] : [])]} line={`Every channel and direct messages${data.can_manage ? ` · ${servicesLabel(data, main.integration_ids)}` : ''}`} summary={agentSummaryLine(main)}>
             <View className="flex-row flex-wrap justify-end">
               <AgentActions userId={main.user_id} name={main.name} status={main.run_status} />
-              {data.can_manage ? <Button label="Edit" variant="ghost" size="sm" onPress={() => setEditing({ kind: 'default' })} /> : null}
+              {data.can_manage ? (
+                <>
+                  <Button label="Edit" variant="ghost" size="sm" onPress={() => setEditing({ kind: 'default' })} />
+                  <Button label="Stop all runs" variant="ghost" size="sm" onPress={() => askStopAll('default', main.name)} />
+                </>
+              ) : null}
             </View>
           </AgentRow>
           {agents.map((agent) => (
@@ -70,6 +88,7 @@ export function AgentsCard() {
                     {agent.tools.includes(SANDBOX_TOOL) ? <SandboxBadge agentId={agent.id} /> : null}
                     {agent.tools.includes(SANDBOX_TOOL) ? <Button label="Internet access" variant="ghost" size="sm" onPress={() => openInternet(agent.id)} /> : null}
                     <Button label="Edit" variant="ghost" size="sm" onPress={() => setEditing({ kind: 'custom', agent })} />
+                    {agent.kind !== 'external' ? <Button label="Stop all runs" variant="ghost" size="sm" onPress={() => askStopAll(agent.id, agent.name)} /> : null}
                     <Button
                       label="Delete"
                       variant="ghost"
@@ -95,6 +114,7 @@ export function AgentsCard() {
             </SettingsRow>
           ) : null}
           {remove.isError ? <View className="p-4"><Note error>{problemDetail(remove.error, 'The agent could not be deleted.')}</Note></View> : null}
+          {stopAll.isError ? <View className="p-4"><Note error>{problemDetail(stopAll.error, 'The runs could not be stopped.')}</Note></View> : null}
         </>
       ) : null}
       {editing && data ? <AgentSheet profiles={data} editing={editing} onClose={() => setEditing(null)} /> : null}

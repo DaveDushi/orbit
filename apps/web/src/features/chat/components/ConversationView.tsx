@@ -1,7 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
+import { activityOf, canStopRun } from '@orbit/api/agentActivity'
+import { ApiProblem } from '@orbit/api/problem'
 import { Button } from '@/components/ui/button'
+import { useStopAgentRun } from '@/features/agent/api'
+import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useItemVisit } from '@/features/search/api'
 import { useChatContext } from '../api/chatContext'
 import { chatKeys } from '../api/keys'
@@ -84,6 +88,8 @@ function ConversationColumn({ conversation, state, focusMessageId, pageContext, 
   const [suspended, setSuspended] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [replyTo, setReplyTo] = useReplyTarget()
+  const canManageAgents = useContext(WorkspaceContext)?.workspace.permissions.includes('agents.manage') === true
+  const stopRun = useStopAgentRun(workspaceId)
 
   const query = useMessages(conversationId, { around: view.around })
   const receipts = useReceipts(conversationId, conversation.kind === 'dm' && !conversation.selfDm).data
@@ -134,9 +140,24 @@ function ConversationColumn({ conversation, state, focusMessageId, pageContext, 
     if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
     // Esc closes a thread or a search; the members, pins, files and threads panes stay until their own close button
     const paneOpen = location.view === 'conversation' && Boolean(location.thread || location.q)
-    if (!paneOpen) return
+    if (paneOpen) {
+      event.preventDefault()
+      closePane()
+      return
+    }
+    // With nothing to close, Esc stops the newest agent run here that the person may stop (as its Stop button).
+    const running = messages.findLast((message) => canStopRun(activityOf(message.blocks), currentUserId ?? undefined, canManageAgents))
+    if (!running || event.repeat) return
     event.preventDefault()
-    closePane()
+    stopRun.mutate(
+      { message_id: running.id },
+      {
+        onSuccess: (stopped) => {
+          if (stopped > 0) toast.success('Stopping the agent…')
+        },
+        onError: (error) => toast.error(error instanceof ApiProblem ? error.detail : 'The run could not be stopped.'),
+      },
+    )
   }
 
   function onDrop(event: DragEvent<HTMLElement>) {

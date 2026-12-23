@@ -193,7 +193,7 @@ export function MessageBody({ message }: { message: Message }) {
       <Attachments attachments={message.attachments.filter((attachment) => !attachment.voice)} hasTextContent={text !== ''} previews />
       {apps.length > 0 ? null : <LinkCards body={linkBody} />}
       {activity ? <AgentBrowser message={message} activity={activity} /> : null}
-      {activity ? <AgentActivity activity={activity} /> : null}
+      {activity ? <AgentActivity activity={activity} messageId={message.id} /> : null}
     </div>
   )
 }

@@ -83,6 +83,8 @@ import { errorMessage } from '../../../session-context'
 import { alpha, useTheme } from '../../../theme'
 import { Avatar, Button, ErrorView, Icon, type IconName, IconButton, KeyboardView, LoadingView, PaneHeader, PriorityIcon, SafeAreaView, StatusIcon, Text, useAutoGrowMaxHeight } from '../../../ui'
 import { ProjectMark } from '../../../ui/ProjectMark'
+import { isWorkingComment } from '@orbit/api/agentActivity'
+import { StopRunButton, useMayStopRun } from '../../../components/agentic/StopRun'
 
 /** The one sheet of the page and what it shows. */
 type TaskSheet =
@@ -1227,6 +1229,7 @@ function Thread({
 /** A comment's text, then its files (inline ones linked from the text, then attached ones). */
 function CommentBody({ comment, files }: { comment: api.CommentRecord; files: ShownFile[] }) {
   const text = markdownToText(splitInlineFiles(comment.body).text)
+  const mayStop = useMayStopRun(undefined)
   return (
     <>
       {text ? (
@@ -1235,6 +1238,12 @@ function CommentBody({ comment, files }: { comment: api.CommentRecord; files: Sh
         </Text>
       ) : null}
       <Attachments files={files} />
+      {/* an agent's task run that still writes its comment: its driver, owners and admins can stop it */}
+      {mayStop && isWorkingComment(comment.body) ? (
+        <View className="mt-1 flex-row">
+          <StopRunButton target={{ task_comment_id: comment.id }} />
+        </View>
+      ) : null}
     </>
   )
 }

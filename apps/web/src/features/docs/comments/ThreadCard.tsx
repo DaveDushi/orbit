@@ -19,7 +19,7 @@ import { COMMENT_PLACEHOLDERS, commentEditorDictionary } from './dictionary'
 import { CommentMembersContext } from './mentionContext'
 import { commentEditorSchema } from './mentions'
 import type { OrbitCommentMetadata, OrbitThreadMetadata } from './threadStore'
-import { AgentLabel, AgentMarkdown, AgentTag, AgentWorking, SuggestionCard } from './AgentThread'
+import { AgentLabel, AgentMarkdown, AgentStop, AgentTag, AgentWorking, SuggestionCard } from './AgentThread'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
 
 const FORMER_MEMBER = 'Former member'
@@ -177,7 +177,9 @@ export const ThreadCard = memo(function ThreadCard({ thread, selected = false, o
             <CommentRow key={comment.id + JSON.stringify(comment.body ?? null)} thread={thread} comment={comment} />
           ),
         )}
-        {working && agentUserId ? <AgentWorking agentUserId={agentUserId} /> : null}
+        {working && agentUserId ? <AgentWorking agentUserId={agentUserId} threadId={thread.id} /> : null}
+        {/* the agent's reply is there and its run still writes it: Stop under it */}
+        {!working && agentUserId && metadata?.agentWorking && !thread.resolved ? <AgentStop threadId={thread.id} /> : null}
       </div>
       {thread.resolved && thread.resolvedUpdatedAt ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-thread-resolved="">

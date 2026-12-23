@@ -13,6 +13,9 @@ import { uploadInlineFile } from '@/features/tasks/api/inlineFiles'
 import { commentSaveAction, isEmptyRichText } from '@/features/tasks/lib/richText'
 import { useNearViewport } from '@/features/tasks/lib/useNearViewport'
 import { renderMarkdownBlocks } from '@/lib/markdown'
+import { isWorkingComment } from '@orbit/api/agentActivity'
+import { StopRunButton } from '@/features/agent/StopRunButton'
+import { useMayStopRun } from '@/features/agent/stopRun'
 import { buildMentionTokens } from '@/lib/mentions'
 // Type-only import: erased at build time, so the BlockNote chunk stays lazy.
 import type { PageEditorHandle } from '@/features/docs/editor/PageEditor'
@@ -49,6 +52,7 @@ export function CommentItem({ state, taskId, task, comment, spent, reply, target
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [editingTime, setEditingTime] = useState(false)
+  const mayStop = useMayStopRun(undefined)
   const editorRef = useRef<PageEditorHandle>(null)
   /** Whether the open edit changed anything (an old markdown comment is not rewritten by a plain Save). */
   const dirty = useRef(false)
@@ -207,6 +211,12 @@ export function CommentItem({ state, taskId, task, comment, spent, reply, target
           ) : null}
           {comment.attachments && comment.attachments.length > 0 ? (
             <Attachments attachments={comment.attachments} hasTextContent={hasBody} />
+          ) : null}
+          {/* an agent's task run that still writes its comment: its driver, owners and admins can stop it */}
+          {!editing && mayStop && isWorkingComment(comment.body) ? (
+            <div className="mt-1">
+              <StopRunButton target={{ task_comment_id: comment.id }} />
+            </div>
           ) : null}
         </div>
       </article>

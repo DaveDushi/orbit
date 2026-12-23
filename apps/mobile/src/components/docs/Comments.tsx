@@ -15,6 +15,7 @@ import { alpha, useTheme } from '../../theme'
 import { Avatar, Button, IconButton, KeyboardSheetRoot, KeyboardView, LoadingView, PaneHeader, SafeAreaView, Spinner, Text, useAutoGrowMaxHeight } from '../../ui'
 import { MarkdownBlocks } from '../chat/Markdown'
 import { MentionSuggestions, useMentionField } from '../MentionSuggestions'
+import { StopRunButton, useMayStopRun } from '../agentic/StopRun'
 import { ActionSheet, PromptDialog, type PromptRequest, type SheetAction } from '../settings/Dialog'
 
 /** Selected text of the page that a new comment is about (the editor's selection when Comment was tapped). */
@@ -158,6 +159,7 @@ function ThreadCard({
     ...suggestions.map((suggestion) => ({ at: Date.parse(suggestion.created_at), comment: null, suggestion })),
   ].sort((a, b) => a.at - b.at)
   const working = agentId !== null && thread.agent_working && comments[comments.length - 1]?.author_id !== agentId
+  const mayStop = useMayStopRun(undefined)
   const accepted = thread.resolved && suggestions.some((suggestion) => suggestion.status === 'accepted' && suggestion.decided_by === thread.resolved_by)
   const decide = (suggestion: PageThreadSuggestion, accept: boolean) =>
     act.mutate(
@@ -234,10 +236,17 @@ function ThreadCard({
         ),
       )}
       {working && agentId ? (
-        <View className="flex-row items-center gap-2" accessibilityLabel={`${nameOf(agentId)} is working`}>
+        <View className="flex-row items-center gap-2">
           <Avatar id={agentId} name={nameOf(agentId)} size={24} />
           <Spinner />
-          <Text className="text-[13px] text-muted-foreground">{nameOf(agentId)} is working…</Text>
+          <Text accessibilityLabel={`${nameOf(agentId)} is working`} className="text-[13px] text-muted-foreground">{nameOf(agentId)} is working…</Text>
+          {mayStop ? <StopRunButton target={{ page_thread_id: thread.id }} /> : null}
+        </View>
+      ) : null}
+      {/* the agent's reply is there and its run still writes it: Stop under it */}
+      {!working && agentId && thread.agent_working && !thread.resolved && mayStop ? (
+        <View className="flex-row pl-8">
+          <StopRunButton target={{ page_thread_id: thread.id }} />
         </View>
       ) : null}
       <MentionSuggestions query={mention.query} suggestions={mention.suggestions} onPick={mention.pick} className="-mx-1 rounded-md border border-border bg-popover" />

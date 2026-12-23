@@ -13,6 +13,8 @@ export type RunState = {
 	/** The thread's model tokens (Pi's `pi.usage`) when the run started: the run's own are the rest. Absent: a run
 	 * from before the count, which is not reported. */
 	tokensAtStart?: number;
+	/** Set when a person stopped the run (Stop, Esc, a typed "stop"): their name, for "Stopped by …". */
+	stoppedBy?: string;
 };
 
 /** A routine run (Orbit's `agent_routine_runs`): what it may write, and the saved script it runs. */

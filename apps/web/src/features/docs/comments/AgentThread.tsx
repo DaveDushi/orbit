@@ -12,6 +12,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { UserAvatar } from '@/components/common/UserAvatar'
+import { StopRunButton } from '@/features/agent/StopRunButton'
+import { useMayStopRun } from '@/features/agent/stopRun'
 import { renderMarkdownBlocks } from '@/lib/markdown'
 import { CommentMembersContext } from './mentionContext'
 import { OrbitThreadStore } from './threadStore'
@@ -38,8 +40,19 @@ export function AgentTag() {
   return <span className="rounded-sm bg-primary/12 px-1 text-[0.625rem] font-semibold tracking-wide text-primary uppercase">Agent</span>
 }
 
-/** The agent's row while its run is queued and before its reply appears. */
-export function AgentWorking({ agentUserId }: { agentUserId: string }) {
+/** Stop for the thread's running agent run: every member sees it, Orbit lets its driver, owners and admins stop it. */
+export function AgentStop({ threadId }: { threadId: string }) {
+  const mayStop = useMayStopRun(undefined)
+  return mayStop ? (
+    <div className="pl-8">
+      <StopRunButton target={{ page_thread_id: threadId }} />
+    </div>
+  ) : null
+}
+
+/** The agent's row while its run is queued and before its reply appears, with Stop. */
+export function AgentWorking({ agentUserId, threadId }: { agentUserId: string; threadId: string }) {
+  const mayStop = useMayStopRun(undefined)
   const members = use(CommentMembersContext)
   const member = members.get(agentUserId)
   const name = member?.name ?? 'Agent'
@@ -53,6 +66,7 @@ export function AgentWorking({ agentUserId }: { agentUserId: string }) {
         </div>
         <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
           <Spinner className="size-3.5" /> Working…
+          {mayStop ? <StopRunButton target={{ page_thread_id: threadId }} /> : null}
         </p>
       </div>
     </div>
