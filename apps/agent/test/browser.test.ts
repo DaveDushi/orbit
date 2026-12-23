@@ -10,10 +10,15 @@ import { orbitExtension, ORBIT_TOOLS } from "../src/tools.ts";
 type Result = { output: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; isError?: boolean };
 
 /** Runs a browser tool against a fake Orbit that answers every call with `answer`. */
-function harness(answer: unknown) {
+function harness(answer: unknown, thread: Record<string, unknown> = {}) {
 	const calls: { method: string; path: string; body: any }[] = [];
-	const posted: { body: string; nonce?: string }[] = [];
+	const posted: { body: string; nonce?: string; conversationId?: string; fileIds?: string[] }[] = [];
+	const uploads: { name: string; bytes: Buffer }[] = [];
 	const orbit = {
+		uploadAgentFile: async (_workspaceId: string, _agentUserId: string | null, name: string, bytes: Buffer) => {
+			uploads.push({ name, bytes });
+			return `f${uploads.length}`;
+		},
 		asUser: async (_userId: string, _workspaceId: string, method: string, path: string, body?: unknown) => {
 			calls.push({ method, path, body });
 			return answer;
@@ -28,14 +33,14 @@ function harness(answer: unknown) {
 	const api = {
 		conversationId: "c1",
 		callId: "call-1",
-		snapshot: async () => ({ driverId: "ann", driverName: "Ann", workspaceId: "w1", conversationId: "c1", rootMessageId: "r1", toolCalls: 0 }),
+		snapshot: async () => ({ driverId: "ann", driverName: "Ann", workspaceId: "w1", conversationId: "c1", rootMessageId: "r1", toolCalls: 0, ...thread }),
 		commit: async () => undefined,
 	};
 	const run = (name: string, args: unknown) => {
 		const tool = ORBIT_TOOLS.find((candidate) => candidate.name === name) as unknown as { execute(args: unknown, api: unknown, context: unknown): Promise<Result> };
 		return tool.execute(args, api, {});
 	};
-	return { calls, posted, run };
+	return { calls, posted, uploads, run };
 }
 
 test("a browser tool goes to Orbit with the thread and a step label for the preview", async () => {
@@ -78,6 +83,30 @@ test("a screenshot reaches the model as an image; refusals are errors with Orbit
 	const refused = await harness({ status: "refused", detail: "The driver's Orbit browser is not available" }).run("browser_click", { ref: "e3" });
 	assert.equal(refused.isError, true);
 	assert.match(refused.output[0].type === "text" ? refused.output[0].text : "", /^Refused: The driver's Orbit browser is not available/);
+});
+
+test("a shared screenshot is posted in the driver's DM only, as the agent's file; ref goes to Orbit", async () => {
+	const ok = { status: "ok", label: "x", result: { url: "https://shop.example.com/a" }, image: Buffer.from("JPEG").toString("base64") };
+	const dm = harness(ok, { conversationKind: "dm", conversationMembers: 2 });
+	const result = await dm.run("browser_screenshot", { ref: "e12", share: true, text: "The store checkboxes" });
+	assert.deepEqual(dm.calls[0].body.arguments, { ref: "e12" }, "share and text stay in the sidecar");
+	assert.equal(dm.uploads.length, 1);
+	assert.match(dm.uploads[0].name, /^screenshot-shop\.example\.com-\d{8}-\d{6}\.jpg$/);
+	assert.equal(dm.uploads[0].bytes.toString(), "JPEG");
+	assert.deepEqual(dm.posted.map((p) => [p.conversationId, p.body, p.fileIds]), [["c1", "The store checkboxes", ["f1"]]]);
+	assert.ok(result.output[0].type === "text" && result.output[0].text.includes("Posted screenshot-shop.example.com-"));
+	assert.equal(result.output[1].type, "image", "the model still sees it");
+	// a channel thread, a group DM, a routine's dry run: nothing is posted
+	for (const thread of [{ conversationKind: "channel", conversationMembers: 9 }, { conversationKind: "dm", conversationMembers: 3 }, { conversationKind: "dm", conversationMembers: 2, routineRun: { writes: "dry" } }]) {
+		const other = harness(ok, thread);
+		const answer = await other.run("browser_screenshot", { share: true });
+		assert.equal(other.uploads.length + other.posted.length, 0, JSON.stringify(thread));
+		assert.ok(answer.output[0].type === "text" && answer.output[0].text.includes("Not posted"));
+	}
+	// without share nothing is posted
+	const plain = harness(ok, { conversationKind: "dm", conversationMembers: 2 });
+	await plain.run("browser_screenshot", {});
+	assert.equal(plain.uploads.length + plain.posted.length, 0);
 });
 
 test("browser calls may wait for the driver's answer on the desktop or the cloud browser", () => {
