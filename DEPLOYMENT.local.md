@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 23, 2026 fast deploy: e101c57, Merge branch 'improvements-cli-approve': server CLI approves and declines Suggest a change requests for an admin (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261223T133621Z-954123`, log `/root/ops/deploy/runs/20261223T133621Z-e101c57/deploy.log`. `main` 0063f5f → e101c57 (5 files; areas: docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:e101c57` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 69 ms (expected 0), schema now 20261222075417|206
+Switch: snapshot `01a2a321-1d8c-766f-b02a-b3b735b3eab3` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-e101c57.sqlite`; schema 20261222075417|206 → 20261222075417|206; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261222075417|206, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 32s; 3 image+smoke+sidecar dir 201s; 2+3 wall time (parallel) 201s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 22s; 7 smoke 5s; total 231s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 0063f5f
+# = stop orbit-agent orbit; install the 0063f5f binary and its proxy copy; start; vm-health.conf.before-e101c57 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-0063f5f /usr/local/bin/orbit
+# Only for a data problem (work after 13:39 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-e101c57.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 23, 2026 fast deploy: 0063f5f, Merge branch 'cloud-upload-hidden-inputs': browser_upload finds hidden file fields, upload buttons and drop zones (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261223T091336Z-903091`, log `/root/ops/deploy/runs/20261223T091336Z-0063f5f/deploy.log`. `main` 425e5d6 → 0063f5f (10 files; areas: agent desktop docs server).
