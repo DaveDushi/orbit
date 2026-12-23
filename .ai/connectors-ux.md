@@ -1,12 +1,15 @@
 # Connectors UX: research, design and build plan
 
-Status: research + design + clickable prototype (2026-12-23, branch `connectors-ux`, not merged). Request: David's voice
+Status: built and live (2026-12-23): phase 1 (per-person sign-ins, Connect card, ask to connect) in c412a28, phase 2
+(Settings → Connectors, Connect apps, agent access, bundles) after it. The prototype below is gone; screenshots of
+it stay in `/root/ops/demos/connectors-ux/` (`d-*`/`m-*` 01–17), the real ones are 20–38. Request: David's voice
 note of 2026-12-23: "MCPs, connectors and APIs work, but the UX is not the best. Look how Grok Bot and Muse do it (David
 confirmed "Grokbot" = xAI's Grok Bot, not Rovo): you
 connect in chat and that's it. Orbit is technically better; make the setup easy and clean."
 
-Prototype: `apps/web/src/features/connectors/` behind the browser flag `localStorage['orbit.connectorsPreview'] = '1'`
-(mock data in the browser only, no server change). Screenshots and captions: `/root/ops/demos/connectors-ux/`.
+Code: `server/internal/agent/connectors*.go`, `apps/web/src/features/connectors/`, `packages/api/src/connectors.ts`,
+iPhone `apps/mobile/src/app/(tabs)/settings/connectors.tsx`. Not built yet: health job (Failing, Tools changed), the
+ChatGPT sign-in card, `@connector` in the composer, Google Workspace and HubSpot (need a registered OAuth app).
 
 ## 1. What Orbit has today
 

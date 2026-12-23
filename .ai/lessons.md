@@ -57,6 +57,11 @@
 - A sandboxed frame without `allow-same-origin` has an opaque origin, so its subresource requests carry no SameSite Lax/Strict cookie, also to the app's own host. The production web host sits behind the exe.dev login gate (cookie), so anything a mail frame loads (images, parts) must come from a host without the gate: mail content uses the app host (`Config.MailContentOrigin`). Check new frame content against production, not only a test instance without the gate (2026-12-15).
 - The production CSP has no `font-src`, so `default-src 'self'` blocks a `data:` font. Vite inlines any asset under 4 kB as a `data:` URL; `vite.config.ts` keeps fonts as files (`assetsInlineLimit`). After you add a CSS package with fonts or images, check the built CSS for `data:` URLs and open the page once with the console open (KaTeX, 2026-12-02).
 
+## JSON from Go
+- A nil Go slice marshals as `null`, not `[]`: a static list that leaves a field empty (the Connectors catalog's
+  `servers` for Shopify) crashed the whole web page on `.length`. Give every list field a non-nil value and guard it
+  with a test that marshals the data and looks for `null` (`TestCatalogEntriesAreWellFormed`, 2026-12-23).
+
 ## Two database backends (SQLite + Postgres)
 - `SqlBuilder.Separated(", ")` puts the separator before *every* `Push`/`PushBind` call after the first, so one
   multi-row `VALUES (…), (…)` built with several calls per row gets commas inside each row. Push the row's parts on
