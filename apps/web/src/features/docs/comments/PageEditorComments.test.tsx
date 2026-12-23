@@ -63,6 +63,9 @@ function threadBase(): PageThread {
     version: 0,
     created_at: '2026-09-25T10:00:00Z',
     updated_at: '2026-09-25T10:00:00Z',
+    agent_user_id: null,
+    agent_working: false,
+    suggestions: [],
     comments: [
       {
         id: 'c1',
