@@ -355,3 +355,8 @@ picture equals the newest live frame, every live frame is the whole view, a stil
 `browser.test.ts` (share in a DM, not in a channel / group DM / dry run; `ref` reaches Orbit). Open: the owner's
 wheel over an inner scroll box sometimes does not scroll it in headless Chromium (wheel events reach the page; seen
 in ~1 of 6 test runs), not yet looked into.
+
+Live since 75f4e1e (2026-12-23 15:20 UTC, setup.sh rerun). Production check as David (temp session, his DM with
+Donna, public site only, `/root/ops/cloud-browser-screenshot/prod`): Donna opened the-internet.herokuapp.com/large,
+pressed End and shared the bottom of the page (1280×800, the table's last rows and the footer), then shared the
+checkboxes of /checkboxes by ref (984×74). Pictures: `/root/ops/demos/cloud-screenshot/`.
