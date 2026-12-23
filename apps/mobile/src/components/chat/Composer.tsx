@@ -15,6 +15,7 @@ import * as chat from '../../data/chat-api'
 import { encodeMentions, notifiesEveryone } from '../../data/mentions'
 import type { MessageRecord } from '../../data/orbit'
 import { useAuthOptions } from '../../hooks/account'
+import { useAgentStatus } from '../../hooks/agent'
 import { confirmAction, showError } from '../../hooks/chat'
 
 import { onAccountChange } from '../../data/account-reset'
@@ -307,6 +308,10 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
   // the picked or pasted image open in the editor
   const [editing, setEditing] = useState<{ key: string; uri: string; name: string } | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  // Connect apps (the web's composer button): the Connectors page, while the server runs the agents
+  const agentOn = useAgentStatus().data?.enabled === true
+  const guestHere = useIsGuest()
+  const connectApps = agentOn && !guestHere
   const { draft, setDraft, mode } = state
   const recorder = useVoiceNoteRecorder()
   const recording = recorder.state.phase !== 'idle'
@@ -503,6 +508,7 @@ export function Composer({ state, placeholder, nameOf, alsoSendTo }: { state: Co
           { key: 'library', label: 'Photo library', icon: 'display', onPress: () => void pickImages(false).catch((error) => showError('Could not open the photo library', error)) },
           ...(Platform.OS === 'web' ? [] : [{ key: 'camera', label: 'Take a photo', icon: 'display' as const, onPress: () => void pickImages(true).catch((error) => showError('Could not open the camera', error)) }]),
           { key: 'file', label: 'Choose a file', icon: 'documentDownload', onPress: () => void pickDocuments().catch((error) => showError('Could not open the files', error)) },
+          ...(connectApps ? [{ key: 'connect', label: 'Connect apps', icon: 'category' as const, onPress: () => router.push('/settings/connectors') }] : []),
         ]}
         onClose={() => setAttachOpen(false)}
       />

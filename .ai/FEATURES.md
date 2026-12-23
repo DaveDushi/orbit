@@ -1193,6 +1193,30 @@ Import (M7): `orbit drive import-wellrox-cloud` (`drive_import.rs`, CLI in `cli.
 rows only, HEAD checks, trash with original dates, idempotent by `source_ref`, one transaction (dry run = rollback),
 needs Orbit stopped. Operator notes in `docs/operations.md`.
 
+## Connectors
+
+Settings → Connectors (`apps/web/src/features/connectors/`, iPhone `settings/connectors.tsx`; design and research
+`.ai/connectors-ux.md`; server `server/internal/agent/connectors.go`, `connectors_catalog.go`; user docs
+`docs/agent.md`, "Connectors"). One place for the services agents use, on top of `agent_integrations`:
+
+- **In this workspace**: each connector with Team / Each person / Each person or team, its state for the viewer
+  (Working, Sign-in ends soon, Signed out, Not connected, Ready) and Connect or Reconnect. Members see the connectors
+  their role may use; owners and admins see all.
+- **Add a connector**: the catalog as a gallery (logos, search, categories, "2 servers" for a bundle), Custom connector
+  (any MCP URL; owners and admins), Orbit's built-in apps as info tiles, and a link to API & MCP (the other direction).
+- **Detail**: Add and connect with Who connects (Just me = `personal`, The whole team = `team`, Both = `either`), the
+  person's own sign-in and the team's with Reconnect and Disconnect, what agents do without asking and what they ask
+  first, and for owners and admins Who connects, the agents that may use it, Remove.
+- **Agent access** (owners and admins): connectors × agents switches (`PUT /connectors/{id}/agents`).
+- A sign-in runs in a popup (`/settings/connectors?workspace=&start=&scope=`), which comes back to
+  `/settings/connectors?integration=&connect=`, tells other tabs (BroadcastChannel `orbit-connectors`), signs in to the
+  next server of a bundle, and closes. The iPhone opens the same page in the in-app browser.
+- **Connect apps**: the grid button in the chat composer (web) and Attach → Connect apps (iPhone).
+- **In chat**: the agent's Connect card (logo, can / asks first, whose account, Connect, Reconnect, Ask an admin) and
+  `connect_card` (ask to connect); see `docs/agent.md`.
+- Expiry emails: the team's sign-in to owners and admins, a person's own to that person (14 days before, or when it
+  stops working).
+
 ## Token API and MCP tools
 
 `token_api.rs` (and `token_api/*.rs`) holds every rule; `mcp.rs` (`mcp/*.rs`) and `public_api.rs` (`public_api/*.rs`) are

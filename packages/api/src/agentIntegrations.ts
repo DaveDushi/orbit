@@ -53,6 +53,10 @@ export interface AgentIntegration {
   /** MCP: `null` until the first successful test. */
   tools: AgentIntegrationTool[] | null
   tools_checked_at: number | null
+  /** Who signs in (Connectors): team, personal or either. Missing on older servers (team). */
+  connect_mode?: 'team' | 'personal' | 'either'
+  /** The Connectors catalog entry it was added from. */
+  catalog_id?: string | null
   created_at: number
   updated_at: number
 }
@@ -98,6 +102,8 @@ export interface AgentIntegrationInput {
   allowed_roles?: AgentIntegrationRole[]
   enabled_tools?: string[]
   allowed_methods?: AgentIntegrationMethod[]
+  /** MCP servers: who signs in (Connectors). */
+  connect_mode?: 'team' | 'personal' | 'either'
 }
 
 interface AgentIntegrationTest {

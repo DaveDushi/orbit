@@ -49,7 +49,7 @@ var Catalog = []CatalogEntry{
 		Description: "Orders, products, stock and the blog of your store.",
 		Reads:       []string{"Look up orders and customers", "Read products, prices and stock"},
 		Asks:        []string{"Change products, prices or stock", "Refund or cancel orders", "Publish blog posts"},
-		Mode:        "team", Modes: []string{"team"}, Setup: "shopify",
+		Mode:        "team", Modes: []string{"team"}, Servers: []CatalogServer{}, Setup: "shopify",
 		Docs: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant"},
 	{ID: "klaviyo", Name: "Klaviyo", Publisher: "Klaviyo", Category: "Marketing",
 		Description: "Email and SMS campaigns, flows, lists and their results.",

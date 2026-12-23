@@ -91,6 +91,8 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
       {
         label: 'Integrations',
         items: [
+          // the services the agents use: each person's own sign-ins and the team's
+          { to: '/settings/connectors', label: 'Connectors', icon: Category, agent: true },
           { to: '/settings/file-storage', label: 'File storage', icon: CloudConnection },
           { to: '/settings/github', label: 'GitHub', icon: Link2 },
           // MCP setup and connected apps for everyone; API tokens for owners and admins

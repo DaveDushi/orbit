@@ -954,6 +954,14 @@ owners and admins only, and opens its sign-in) or `not_found`. The agent never c
 
 ### Connectors: the team's sign-in or each person's own
 
+**Settings → Connectors** (also **Connect apps** in the chat composer; iPhone: Settings → Connectors and Attach →
+Connect apps) lists the workspace's connectors with their state for you and a Connect or Reconnect button, then the
+catalog as a gallery, a custom connector (any MCP URL, owners and admins), and **Agent access** (which agents may use
+which connector, owners and admins). A connector's detail adds a catalog entry with **Who connects** (Just me, The
+whole team, Both), shows your sign-in and the team's, and what agents do without asking and what they ask first. Owners
+and admins get an email 14 days before the team's sign-in ends (or when it stops working); a person gets one for their
+own. The old editor (tools, roles, credentials, HTTP APIs) stays in Agentic → Workspace.
+
 Each MCP integration has a connect mode (`PATCH …/agent-integrations/{id} {"connect_mode"}`, owners and admins):
 
 | Mode | Who signs in | Which sign-in a call uses |
