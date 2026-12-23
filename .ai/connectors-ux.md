@@ -1,7 +1,8 @@
 # Connectors UX: research, design and build plan
 
 Status: research + design + clickable prototype (2026-12-23, branch `connectors-ux`, not merged). Request: David's voice
-note of 2026-12-23: "MCPs, connectors and APIs work, but the UX is not the best. Look how Rovo (?) and Muse do it: you
+note of 2026-12-23: "MCPs, connectors and APIs work, but the UX is not the best. Look how Grok Bot and Muse do it (David
+confirmed "Grokbot" = xAI's Grok Bot, not Rovo): you
 connect in chat and that's it. Orbit is technically better; make the setup easy and clean."
 
 Prototype: `apps/web/src/features/connectors/` behind the browser flag `localStorage['orbit.connectorsPreview'] = '1'`
@@ -48,11 +49,24 @@ Sources were read through web search results on 2026-12-23 (summaries of the hel
 |---|---|---|
 | **Claude** (claude.ai) | Connectors Directory: one reviewed catalog for web, desktop, mobile and Claude Code; connect from the directory. Custom connector = paste a remote MCP URL (Settings → Connectors), OAuth details under "Advanced". Per-server, per-user OAuth. Team/Enterprise: owners **enable** a connector, then **each member authenticates**; optional org-wide auth (beta). Owners can limit actions (read but not write). Claude **suggests connectors while you work**, one click to install. Per-chat toggles from the "+" menu; "On demand" tool search for many tools. Asks before booking/buying. | [Directory](https://claude.com/docs/connectors/directory), [Use the directory](https://support.claude.com/en/articles/11724452-use-the-connectors-directory-to-extend-claude-s-capabilities), [Custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors), [Remote MCP](https://claude.com/docs/connectors/custom/remote-mcp), [Connectors for everyday life](https://claude.com/blog/connectors-for-everyday-life), [Tool access](https://support.claude.com/en/articles/13730515-manage-claude-s-tool-access), [Org-wide auth](https://support.claude.com/en/articles/15537633-authorize-mcp-connectors-for-your-entire-organization) |
 | **ChatGPT** | "Apps" (renamed from connectors, Dec 2025): directory + Settings → Apps; **Connect** → OAuth; then use with **@mention** or "+ → More". "Disabled by admin" state is explicit. App permissions say when ChatGPT must ask first. Needs refresh tokens (`offline_access`) or access ends. Custom MCP in developer mode. | [Apps in ChatGPT](https://help.openai.com/en/articles/11487775-apps-in-chatgpt), [Custom MCP servers](https://help-lb.openai.com/en/articles/12584461) |
+| **Grok Bot** (xAI; the product David meant) | Agent app, separate from the Grok chat app. Small-business connectors launched 2026-12-02 (HubSpot, Zoho, GoHighLevel, WhatsApp Business, Jobber, Google Ads/Analytics/Search Console, TikTok Business; coverage also names Shopify, QuickBooks, Gusto); reports of 150+ connectors and **one click for all of Google Workspace or Microsoft 365**. Connect from **"Connect apps" in the sidebar** (desktop) or **next to the search bar** (mobile), or **ask the Bot to connect an app**. Disconnect in Settings → Connectors. Guides advise per-app **"Ask first"** rules for messages, invoices, refunds, order changes, payroll (third-party, not confirmed by xAI). Custom connectors exist but have no settings form (forum). The Grok chat app has its own Connectors ("+" → Connectors → Add connector, BYO MCP URL with auth, tools discovered). | [Grok Bot small-business connectors (grok.com)](https://grok.com/news/grok-bot-small-business-connectors), [9to5Mac](https://9to5mac.com/2026/12/02/grok-bot-joins-chatgpt-and-claude-in-targeting-small-business-owners/), [Datanorth](https://datanorth.ai/news/grok-bot-small-business-connectors), [Digital Applied](https://www.digitalapplied.com/blog/grok-bot-small-business-connectors-shopify-google-ads), [Tesla North: 150 connectors](https://teslanorth.com/2026/12/17/grok-bot-150-connectors-google-workspace-microsoft-365), [Cursor forum: custom connectors](https://forum.cursor.com/t/grokbot-custom-connectors/169965), [Rebbel guide](https://rebbel.ai/blog/grok-bot-for-small-business), [Grok connectors docs](https://docs.x.ai/grok/connectors), [xAI: Grok connectors](https://x.ai/news/grok-connectors) |
 | **Muse** (Meta) | Connect **by asking Muse in chat** or in Settings → Connectors. Takes only the data a task needs. **No important action (sending mail) without approval.** Disconnect any time in Settings. Custom connectors made by asking Muse; credentials go into a secure prompt, never the chat. | [How Muse works with Connectors](https://www.meta.com/en-gb/help/superintelligence/1687253048996149/), [CData guide](https://www.cdata.com/blog/muse) |
-| **Atlassian Rovo** ("Rockbot" in the voice note is likely Rovo) | Admin-set connectors with a **"Before you begin"** summary, drafts for unfinished setups; **people sign in to the third-party app before a tool runs** and see only what they may see there. MCP gallery of partner apps (Figma, GitHub, Box, Canva…). | [Rovo connectors](https://www.atlassian.com/software/rovo/guides/admin-guide/rovo-connectors), [MCP gallery](https://www.atlassian.com/blog/announcements/rovo-mcp-gallery), [Manage connectors](https://support.atlassian.com/rovo/docs/manage-rovo-connectors/) |
+| **Atlassian Rovo** | Admin-set connectors with a **"Before you begin"** summary, drafts for unfinished setups; **people sign in to the third-party app before a tool runs** and see only what they may see there. MCP gallery of partner apps (Figma, GitHub, Box, Canva…). | [Rovo connectors](https://www.atlassian.com/software/rovo/guides/admin-guide/rovo-connectors), [MCP gallery](https://www.atlassian.com/blog/announcements/rovo-mcp-gallery), [Manage connectors](https://support.atlassian.com/rovo/docs/manage-rovo-connectors/) |
 | **Raycast** | MCP Servers tab **suggests popular servers**; **Connect** starts OAuth, token servers get **Set Up** with a prefilled form. **@server-name** in AI Chat. Read-only tools run alone, others ask. | [Raycast MCP manual](https://manual.raycast.com/ai/model-context-protocol) |
 | **Notion AI** | All connectors in Settings → Notion AI; connect also from the **⋯ menu of the AI chat**. Acts as the user (sees only what they see). Workspace-level install survives the installer leaving. | [Notion AI connectors](https://www.notion.com/help/category/notion-ai-connectors), [Guide](https://www.notion.com/help/guides/use-ai-connectors-to-access-more-of-your-teams-knowledge) |
 | **Slack** | Slackbot MCP client (Jun 2026) with an **MCP registry in the Marketplace**; agents in one "Agents" tab; "Add to Slack" then "connect your account". | [Slackbot MCP client](https://slack.com/blog/news/slackbots-mcp-client), [Slack is where agents work](https://slack.com/blog/news/slack-is-where-agents-work) |
+
+### Grok Bot vs Muse vs Orbit (direct comparison)
+
+| What Grok Bot / Muse do simply | How Orbit does it today | Covered by this design? |
+|---|---|---|
+| "Connect apps" is one visible button in the sidebar (and next to search on the phone) | Last card of Settings → Agentic → Workspace, admins only | Yes, plus 3.8: a **Connect apps** entry in the agent's DM header and in the chat composer's "+" menu, and Settings → Connectors |
+| Ask the bot "connect Shopify" (Grok Bot, Muse) | Not possible; the agent can only post a sign-in card after a call fails | Yes since this update: 3.3 "ask to connect" (`d-16`, `d-17`), built in P1 as a small agent tool |
+| One click for a whole suite (Google Workspace, Microsoft 365) | One integration per MCP URL | Yes since this update: 3.8 bundles in the catalog |
+| Small-business catalog with logos (Shopify, QuickBooks, TikTok, HubSpot) | No catalog; Shopify is an HTTP form with a client ID and secret | Yes: gallery + catalog (C1); Shopify becomes a tile |
+| "Ask first" per app for sends, money, orders | Approvals already enforced by Orbit (Allow / Always allow / Deny, risky list) but described in engineering words | Yes: "What agents can do" in plain words; the rules stay Orbit's (stronger than a prompt rule) |
+| Per-person accounts by default | Only one shared sign-in per integration | Yes: personal vs team (3.4, P2) |
+| Where Orbit is already ahead | Orbit makes every call (no token reaches the model), SSRF guard, approvals bound to driver and arguments, per-agent access, MCP Apps in chat, shared team threads | Keep; the design only changes the face |
 
 ### What makes them feel simple
 
@@ -148,6 +162,18 @@ instead of its tick boxes.
   because the driver's ChatGPT sign-in ended, the agent's placeholder message becomes a Reconnect card "Your ChatGPT
   sign-in ended — Reconnect" (same card, nonce `signin:chatgpt`), and Connectors shows "Your AI account" at the top.
 
+### 3.8 From Grok Bot: entry point, ask to connect, bundles
+
+- **Entry point.** Orbit is multi-app, so no new top-level sidebar item (lessons "Orbit is multi-app"): a **Connect
+  apps** button in the agent's DM header and in the chat composer's "+" menu opens the gallery as a sheet; Settings →
+  Connectors stays the full page.
+- **Ask to connect.** "Donna, connect our Klaviyo" → Donna answers with the Connect card at once, without a failed call
+  first (`d-16`, `d-17`). Needs a small agent tool `connect_card(catalog_id)` that only posts a card (it cannot connect
+  anything itself; the person's tap and the service's sign-in do).
+- **Bundles.** A catalog entry can stand for several MCP servers of one vendor with one sign-in when the vendor allows
+  it (Google Workspace: Gmail, Calendar, Drive; Microsoft 365). Orbit makes one integration per server and connects
+  them in one flow; the gallery shows one tile.
+
 ### 3.7 Not in the prototype (later phases)
 
 - `@Shopify` in the chat composer (ChatGPT, Raycast) to point a request at one connector, and a "+ → Connectors" menu.
@@ -181,7 +207,7 @@ credentials go on the `orbit_api` deny list (lessons "New agent tools").
 
 | Phase | Scope | Server change | Size |
 |---|---|---|---|
-| **P1: one place, nice face** | Connectors page over today's API: catalog in the web app (logos, presets, plain words), Add from catalog = today's create + Connect, Connected list with today's `connection` status, agent access matrix over today's tables, redesigned sign-in card (logo, permissions, scope) on today's `signin:` nonce. Mobile port. | none (or a static catalog route) | S–M |
+| **P1: one place, nice face** | Connectors page over today's API, the **Connect apps** entry in chat, the `connect_card` tool (ask to connect): catalog in the web app (logos, presets, plain words), Add from catalog = today's create + Connect, Connected list with today's `connection` status, agent access matrix over today's tables, redesigned sign-in card (logo, permissions, scope) on today's `signin:` nonce. Mobile port. | none (or a static catalog route) | S–M |
 | **P2: per person** | C2–C5: personal connections, migration, member connect, credential order, Connect card for members, Ask an admin. Tests on SQLite + Postgres, two-server test for the refresh lease. | yes | M–L |
 | **P3: no silent failures** | C7 health job and statuses, inbox items, ChatGPT sign-in card in chat, "Tools changed". | yes | M |
 | **P4: in the flow** | Agent suggests connectors (catalog in `find_tools`, `suggest_connector`), `@connector` in the composer, catalog growth, members-may-add switch. | yes | M |
