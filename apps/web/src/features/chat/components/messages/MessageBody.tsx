@@ -25,6 +25,8 @@ import { EgressCard } from './EgressCard'
 import { LinkEmbed } from './LinkEmbed'
 import { McpAppCard } from './McpAppCard'
 import { SignInCard } from './SignInCard'
+import { ConnectCard } from '@/features/connectors/ConnectCard'
+import { previewConnectMarker, withoutConnectMarker } from '@/features/connectors/preview'
 import { VoiceNotePlayer } from './VoiceNotePlayer'
 import { MessageBlocks } from './MessageBlocks'
 import { extractLinkUrls, isJumboEmoji, isLongMessage, standaloneLinkUrls } from './messageText'
@@ -95,12 +97,14 @@ export function MessageBody({ message }: { message: Message }) {
   const activity = activityOf(message.blocks)
   const question = approvalQuestion(message.nonce, message.body)
   const signIn = signInCard(message.nonce, message.body)
+  // PROTOTYPE (`orbit.connectorsPreview` flag): a marker stands for the connect card of .ai/connectors-ux.md
+  const connect = previewConnectMarker(message.body)
   const apps = message.blocks?.flatMap((block) => (block.type === 'mcp_app' ? [block] : [])) ?? []
 
   // An MCP App's card names its app and integration itself: its text is for previews, search and the iPhone app. A
   // working run's placeholder gives way to its live line, and a question's reply instructions to its card's buttons.
   const shown = question ? approvalText(message.body).text : activityBody(message.body, activity)
-  const text = apps.length > 0 ? '' : decodeMentions(shown, people.members, people.channels)
+  const text = apps.length > 0 ? '' : decodeMentions(connect ? withoutConnectMarker(shown) : shown, people.members, people.channels)
   const origin = window.location.origin
   const linkBody = linkTaskIds(message.body, taskKeys, origin)
   const standalone = standaloneLinkUrls(linkBody)
@@ -185,6 +189,7 @@ export function MessageBody({ message }: { message: Message }) {
       {isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversationId} messageId={message.id} /> : null}
       {question ? <ApprovalCard message={message} question={question} /> : null}
       {signIn ? <SignInCard message={message} card={signIn} /> : null}
+      {connect ? <ConnectCard kind={connect.kind} connectorId={connect.connectorId} agentName={message.bot?.name ?? undefined} /> : null}
       {message.attachments.filter((attachment) => attachment.voice).map((attachment) => (
         <div key={attachment.id} className={text !== '' ? 'mt-2' : 'mt-1'}>
           <VoiceNotePlayer attachment={attachment} />

@@ -7,6 +7,7 @@ import { useCanSuggest, useImprovementSettings, useImprovementsEnabled } from '@
 import { guestMayOpen } from '@/app/shell/productNavigation'
 import { useAgentStatus } from '@/features/agent/api'
 import { useMailEnabled } from '@/features/mail/enabled'
+import { connectorsPreview } from '@/features/connectors/preview'
 
 /** The API & MCP page: MCP setup, API tokens and connected apps. `/settings/api-tokens` redirects here. */
 const API_MCP_PATH = '/settings/api'
@@ -32,6 +33,8 @@ export interface SettingsNavItem {
   mail?: boolean
   /** Shown only to owners and admins, who manage mail (fork: `mail.manage` is not a published permission). */
   mailManage?: boolean
+  /** PROTOTYPE: shown only with the `orbit.connectorsPreview` flag in this browser (.ai/connectors-ux.md). */
+  connectorsPreview?: boolean
 }
 
 export interface SettingsNavSection {
@@ -91,6 +94,7 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
       {
         label: 'Integrations',
         items: [
+          { to: '/settings/connectors', label: 'Connectors', icon: Category, connectorsPreview: true },
           { to: '/settings/file-storage', label: 'File storage', icon: CloudConnection },
           { to: '/settings/github', label: 'GitHub', icon: Link2 },
           // MCP setup and connected apps for everyone; API tokens for owners and admins
@@ -246,12 +250,13 @@ export function useSettingsArea(name: SettingsAreaName, profileOnly = false): Se
   const pendingSuggestions = useImprovementSettings().data?.pending_count ?? 0
   const agentOff = useAgentStatus().data?.enabled === false
   const mail = useMailEnabled()
+  const preview = connectorsPreview()
   const mailManager = workspace?.role === 'owner' || workspace?.role === 'admin'
   const area = AREAS[name]
   const sections = area.sections
     .map((section) => ({
       ...section,
-      items: section.items.map((item) => (item.improvements ? { ...item, badge: pendingSuggestions } : item)).filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.suggestions || suggestions) && (!item.agent || !agentOff) && (!item.mail || mail) && (!item.mailManage || mailManager) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to))),
+      items: section.items.map((item) => (item.improvements ? { ...item, badge: pendingSuggestions } : item)).filter((item) => (!item.permission || permissions.includes(item.permission)) && (!item.cloud || cloud) && (!item.improvements || improvements) && (!item.suggestions || suggestions) && (!item.agent || !agentOff) && (!item.mail || mail) && (!item.mailManage || mailManager) && (!profileOnly || item.to === '/profile') && (!guest || guestMayOpen(item.to)) && (!item.connectorsPreview || preview)),
     }))
     .filter((section) => section.items.length > 0)
   return { ...area, sections }
