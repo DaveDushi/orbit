@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 23, 2026 fast deploy: 4e90fd6, Merge branch 'agent-stop-run': Stop for running agent runs (button, Esc, typed stop, stop all runs) (1 migration(s): 20261223193740_agent_run_stops)
+
+`deploy/fast-deploy.sh`, deploy id `20261223T205542Z-1110363`, log `/root/ops/deploy/runs/20261223T205542Z-4e90fd6/deploy.log`. `main` ae8e304 → 4e90fd6 (42 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 4 changed + 14 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:4e90fd6` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 54 ms (expected 1), schema now 20261223193740|209
+Switch: snapshot `01a2a4b4-80f5-7c15-9857-772fb7f0d925` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-4e90fd6.sqlite`; schema 20261223193528|208 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-4e90fd6`); down **30s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 209s; 3 image+smoke+sidecar dir 276s; 2+3 wall time (parallel) 276s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 32s; 7 smoke 6s; total 318s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback ae8e304
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261223193740_agent_run_stops.sqlite.sql newest first; install the ae8e304 binary and its proxy copy; /opt/orbit-agent.before-4e90fd6 back; start; vm-health.conf.before-4e90fd6 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-ae8e304 /usr/local/bin/orbit
+# Only for a data problem (work after 21:00 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-4e90fd6.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 23, 2026 fast deploy: ae8e304, Merge branch 'connectors-ux': Connectors phase 2 — Settings → Connectors, Connect apps, agent access (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261223T204316Z-1100933`, log `/root/ops/deploy/runs/20261223T204316Z-ae8e304/deploy.log`. `main` c412a28 → ae8e304 (31 files; areas: agent docs mobile packages server web).
