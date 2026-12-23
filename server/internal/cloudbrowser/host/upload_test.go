@@ -35,7 +35,7 @@ document.getElementById('add').addEventListener('click', () => document.getEleme
 </script>`
 
 // A real browser in its sandbox gets an agent's batch: 45 files into a multi-file field, which the page sends to its
-// server whole; the page's upload button (a hidden field's chooser); a one-file field refuses two files; the host's
+// server whole; the page's upload button (a hidden field's chooser); a one-file field takes two files one by one; the host's
 // limits on names, batches and sizes; uploads never go into the sealed profile.
 func TestAgentUploadsIntoFileFields(t *testing.T) {
 	chrome, bwrap := chromeForTest(t)
@@ -147,12 +147,12 @@ func TestAgentUploadsIntoFileFields(t *testing.T) {
 	if len(first) != 45 || first[0] != "product-01.jpg=image 1" || first[44] != "product-45.jpg=image 45" {
 		t.Fatalf("the page got %v", first)
 	}
-	// a one-file field refuses two files; the page's upload button opens a chooser that gets them
+	// a one-file field gets two files one after the other; the page's upload button opens a chooser that gets them
 	two := strings.Repeat("b", 32)
 	send(two, 0, "front.jpg", "front")
 	send(two, 1, "back.jpg", "back")
-	if single := step("browser_upload", map[string]any{"ref": ref(`Manual`), "batch": two}); single.Status != "refused" ||
-		!strings.Contains(single.Detail, "takes one file") {
+	if single := step("browser_upload", map[string]any{"ref": ref(`Manual`), "batch": two}); single.Status != "ok" ||
+		!strings.Contains(single.Text, "one after the other") {
 		t.Fatalf("one-file field: %+v", single)
 	}
 	if chosen := step("browser_upload", map[string]any{"ref": ref(`Add photos`), "batch": two}); chosen.Status != "ok" {
