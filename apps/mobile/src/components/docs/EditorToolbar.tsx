@@ -12,16 +12,38 @@ const STYLE_BUTTONS: { style: InlineStyle; glyph: string; label: string; classNa
 ]
 
 /**
- * The page editor's formatting bar, above the keyboard while the editor has focus: the block type, inline styles,
- * lists, indent, an image, undo and redo. Commands go to the editor in its web view.
+ * The page editor's formatting bar, above the keyboard while the editor has focus: Comment (with selected text, when
+ * `onComment` is given), the block type, inline styles, lists, indent, an image, undo and redo. Commands go to the
+ * editor in its web view.
  */
-export function EditorToolbar({ format, onCommand, onBlockMenu, onImage }: { format: FormatState; onCommand: (command: EditorCommand) => void; onBlockMenu: () => void; onImage: () => void }) {
+export function EditorToolbar({
+  format,
+  onCommand,
+  onBlockMenu,
+  onImage,
+  onComment,
+}: {
+  format: FormatState
+  onCommand: (command: EditorCommand) => void
+  onBlockMenu: () => void
+  onImage: () => void
+  onComment?: () => void
+}) {
   const { colors } = useTheme()
   const block = format.block ? BLOCK_KINDS[format.block].label : 'Block'
   const listToggle = (kind: 'bullet' | 'numbered' | 'check') => onCommand({ type: 'block', kind: format.block === kind ? 'paragraph' : kind })
   return (
     <View className="border-t border-border bg-background">
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerClassName="items-center gap-0.5 px-2 py-1.5">
+        {format.selection && onComment ? (
+          <>
+            <Pressable accessibilityRole="button" accessibilityLabel="Comment on the selected text" onPress={onComment} className="flex-row items-center gap-1 h-9 px-2.5 rounded-md active:bg-muted">
+              <Icon name="comment" size={16} color={colors.foreground} />
+              <Text className="text-[14px] font-noto-medium">Comment</Text>
+            </Pressable>
+            <Divider />
+          </>
+        ) : null}
         <Pressable accessibilityRole="button" accessibilityLabel={`Block type, ${block}`} onPress={onBlockMenu} className="flex-row items-center gap-1 h-9 px-2.5 rounded-md active:bg-muted">
           <Text className="text-[14px] font-noto-medium">{block}</Text>
           <Icon name="chevronDown" size={14} color={colors.mutedForeground} />

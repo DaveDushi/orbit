@@ -26,11 +26,14 @@ type Comment struct {
 	// Plain text of the body (mentions as @name).
 	BodyText string `json:"body_text"`
 	// Members this comment mentions who can see the page.
-	MentionedUserIDs []id.ID           `json:"mentioned_user_ids"`
-	CreatedAt        timestamp.Millis  `json:"created_at"`
-	UpdatedAt        timestamp.Millis  `json:"updated_at"`
-	EditedAt         *timestamp.Millis `json:"edited_at"`
-	DeletedAt        *timestamp.Millis `json:"deleted_at"`
+	MentionedUserIDs []id.ID `json:"mentioned_user_ids"`
+	// An agent's reply as the agent wrote it (Markdown: tables, lists); null for people's comments. Body holds its
+	// plain lines for older clients.
+	Markdown  *string           `json:"markdown"`
+	CreatedAt timestamp.Millis  `json:"created_at"`
+	UpdatedAt timestamp.Millis  `json:"updated_at"`
+	EditedAt  *timestamp.Millis `json:"edited_at"`
+	DeletedAt *timestamp.Millis `json:"deleted_at"`
 }
 
 // Thread is a comment thread on a page with its comments oldest first (PageThread).
@@ -47,6 +50,12 @@ type Thread struct {
 	CreatedAt  timestamp.Millis  `json:"created_at"`
 	UpdatedAt  timestamp.Millis  `json:"updated_at"`
 	Comments   []Comment         `json:"comments"`
+	// The agent the thread works with (the first agent mentioned in it): replies in the thread go to it.
+	AgentUserID *id.ID `json:"agent_user_id"`
+	// An agent run of the thread is queued or running (its reply shows "Working…").
+	AgentWorking bool `json:"agent_working"`
+	// The agents' suggested edits of the anchored text, oldest first.
+	Suggestions []Suggestion `json:"suggestions"`
 }
 
 // ThreadList is the open and resolved threads of a page, oldest first (PageThreadList).
@@ -111,7 +120,11 @@ func (s *Store) CreateThread(ctx context.Context, workspaceID, pageID, actorID i
 		quote(quoteText), int64(now), int64(now)); err != nil {
 		return Thread{}, err
 	}
-	if _, err := insertComment(ctx, tx, page, threadID, actorID, body, now); err != nil {
+	commentID, err := insertComment(ctx, tx, page, threadID, actorID, body, now)
+	if err != nil {
+		return Thread{}, err
+	}
+	if err := agentHook(ctx, tx, page, threadID, actorID, commentID, body, now); err != nil {
 		return Thread{}, err
 	}
 	if err := record(ctx, tx, page, actorID, "page.thread_created", "page_thread", threadID, requestID,
@@ -145,6 +158,9 @@ func (s *Store) AddComment(ctx context.Context, workspaceID, pageID, threadID, a
 		return Comment{}, err
 	}
 	if err := touchThread(ctx, tx, threadID, now); err != nil {
+		return Comment{}, err
+	}
+	if err := agentHook(ctx, tx, page, threadID, actorID, commentID, body, now); err != nil {
 		return Comment{}, err
 	}
 	if err := record(ctx, tx, page, actorID, "page.comment_created", "page_comment", commentID, requestID,
@@ -499,7 +515,7 @@ const commentSelect = "SELECT page_comments.id AS id, page_comments.thread_id AS
 	"page_comments.author_id AS author_id, page_comments.body_json AS body_json, " +
 	"page_comments.body_text AS body_text, page_comments.created_at AS created_at, " +
 	"page_comments.updated_at AS updated_at, page_comments.edited_at AS edited_at, " +
-	"page_comments.deleted_at AS deleted_at FROM page_comments"
+	"page_comments.deleted_at AS deleted_at, page_comments.markdown AS markdown FROM page_comments"
 
 func loadComment(ctx context.Context, tx *sql.Tx, pageID, commentID id.ID) (Comment, error) {
 	comments, err := queryComments(ctx, tx, commentSelect+" WHERE page_comments.id = $1 "+
@@ -523,7 +539,8 @@ func loadComment(ctx context.Context, tx *sql.Tx, pageID, commentID id.ID) (Comm
 
 func loadThreads(ctx context.Context, tx *sql.Tx, pageID id.ID, only *id.ID) ([]Thread, error) {
 	threadSQL := "SELECT id, page_id, created_by, quote, resolved_at, resolved_by, version, created_at, " +
-		"updated_at FROM page_threads WHERE page_id = $1"
+		"updated_at, agent_user_id, EXISTS (SELECT 1 FROM agent_page_runs r WHERE r.thread_id = page_threads.id " +
+		"AND r.status IN ('queued', 'running')) AS agent_working FROM page_threads WHERE page_id = $1"
 	commentSQL := commentSelect + " WHERE page_comments.page_id = $1"
 	args := []any{pageID}
 	if only != nil {
@@ -540,8 +557,9 @@ func loadThreads(ctx context.Context, tx *sql.Tx, pageID id.ID, only *id.ID) ([]
 		var thread Thread
 		var resolvedAt *int64
 		var version, createdAt, updatedAt int64
+		var working db.Flag
 		if err := rows.Scan(&thread.ID, &thread.PageID, &thread.CreatedBy, &thread.Quote, &resolvedAt,
-			&thread.ResolvedBy, &version, &createdAt, &updatedAt); err != nil || version < 0 {
+			&thread.ResolvedBy, &version, &createdAt, &updatedAt, &thread.AgentUserID, &working); err != nil || version < 0 {
 			rows.Close()
 			return nil, ErrCorrupt
 		}
@@ -553,6 +571,8 @@ func loadThreads(ctx context.Context, tx *sql.Tx, pageID id.ID, only *id.ID) ([]
 		thread.Version = uint64(version)
 		thread.CreatedAt, thread.UpdatedAt = timestamp.Millis(createdAt), timestamp.Millis(updatedAt)
 		thread.Comments = []Comment{}
+		thread.AgentWorking = bool(working)
+		thread.Suggestions = []Suggestion{}
 		threads = append(threads, thread)
 	}
 	rows.Close()
@@ -576,9 +596,16 @@ func loadThreads(ctx context.Context, tx *sql.Tx, pageID id.ID, only *id.ID) ([]
 		}
 		byThread[comment.ThreadID] = append(byThread[comment.ThreadID], comment)
 	}
+	suggestions, err := suggestionsOf(ctx, tx, pageID, only)
+	if err != nil {
+		return nil, err
+	}
 	for i := range threads {
 		if list, ok := byThread[threads[i].ID]; ok {
 			threads[i].Comments = list
+		}
+		if list, ok := suggestions[threads[i].ID]; ok {
+			threads[i].Suggestions = list
 		}
 	}
 	return threads, nil
@@ -597,7 +624,7 @@ func queryComments(ctx context.Context, tx *sql.Tx, query string, args ...any) (
 		var createdAt, updatedAt int64
 		var editedAt, deletedAt *int64
 		if err := rows.Scan(&comment.ID, &comment.ThreadID, &comment.AuthorID, &bodyJSON, &comment.BodyText,
-			&createdAt, &updatedAt, &editedAt, &deletedAt); err != nil {
+			&createdAt, &updatedAt, &editedAt, &deletedAt, &comment.Markdown); err != nil {
 			return nil, ErrCorrupt
 		}
 		body, err := doc.Parse([]byte(bodyJSON))

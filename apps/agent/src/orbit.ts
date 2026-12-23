@@ -52,6 +52,8 @@ export type PendingInput = {
 	readonly routine?: RoutineRun | null;
 	/** A run on a task, driven by the author; `body` is the comment that started it (empty when none). Absent from an older Orbit. */
 	readonly task?: TaskRunInput | null;
+	/** A run in a doc comment thread, driven by the author; `body` is the run's whole text (it frames itself). Absent from an older Orbit. */
+	readonly page_comment?: PageCommentRunInput | null;
 	/** A wake-up (a follow-up the agent set, or its heartbeat) as the author; `body` is what it reads on waking up. Absent from an older Orbit. */
 	readonly wake?: WakeInput | null;
 	/** The workspace's Team PA (team items, a team channel); `null` or absent: none, or an older Orbit. */
@@ -87,6 +89,17 @@ export type TaskRunInput = {
 	readonly cause: "assigned" | "mentioned" | "commented";
 	/** The comment that started the run. */
 	readonly comment_id: string | null;
+};
+
+/**
+ * A run in a doc comment thread (Orbit's `agent_page_runs`): the author mentioned the agent in a comment on a Docs page,
+ * or replied in a thread that works with it. Its progress and answer go into one reply in the thread, as the agent.
+ */
+export type PageCommentRunInput = {
+	readonly run_id: string;
+	readonly page_id: string;
+	readonly thread_id: string;
+	readonly title: string;
 };
 
 /** A task run that Orbit cancelled after it started (the agent was unassigned, or the task deleted): stop it. */
@@ -402,6 +415,20 @@ export class OrbitClient {
 	async writeTaskComment(runId: string, body: string): Promise<string> {
 		const result = (await this.internal("PUT", `/task-runs/${runId}/comment`, { body })) as { comment_id: string };
 		return result.comment_id;
+	}
+
+	/**
+	 * Writes a doc comment run's reply in its thread, as the agent: the first call makes it, later calls replace its
+	 * text. `final`: the answer, which mentions the driver (their notification).
+	 */
+	async writePageComment(runId: string, body: string, final: boolean): Promise<string> {
+		const result = (await this.internal("PUT", `/page-runs/${runId}/comment`, { body, final })) as { comment_id: string };
+		return result.comment_id;
+	}
+
+	/** Stores a doc comment run's suggested replacement of its thread's commented text (a 422 says why not). */
+	async suggestDocEdit(runId: string, replacement: string, rationale: string): Promise<{ suggestion_id: string; old_text: string }> {
+		return (await this.internal("POST", `/page-runs/${runId}/suggestion`, { replacement, rationale })) as { suggestion_id: string; old_text: string };
 	}
 
 	/** Tells Orbit that a cancelled task run is stopped (or was not running here). */

@@ -99,6 +99,10 @@ func Allows(workspaceID, method, path string) bool {
 	if segment == "chat" && method == http.MethodPut && n == 4 && parts[1] == "messages" && parts[3] == "pin" {
 		return false
 	}
+	// A suggested edit of a doc comment is decided by a person in their editor (page_runs.go), never by an agent.
+	if segment == "pages" && n == 7 && parts[2] == "threads" && parts[4] == "suggestions" {
+		return false
+	}
 	// The agent notes and reads memory; only people delete it.
 	if segment == "agent-memory" {
 		return method != http.MethodDelete

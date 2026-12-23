@@ -413,6 +413,35 @@ An agent (the default agent or any other) works on tasks like a teammate:
   (`assigned`, `mentioned`, `commented`), the starting comment, status (`queued`, `running`, `done`, `cancelled`) and
   reason, its DM thread and its comment.
 
+## Agents in doc comments
+
+A person asks an agent in a comment on a Docs page, as in Google Docs: select text, Comment, `@Agent make this
+shorter` (or `@Agent check these prices against Shopify`). The `@` picker lists the agents the person may use (the Ask
+bar's list, marked "Agent"); a comment on the whole page works too.
+
+- **Run.** A comment (new thread or reply) that mentions an agent queues a run for its author, in the comment's
+  transaction (`hooks.AgentPageCommented` → `agent.PageCommented`); the first agent mentioned becomes the thread's agent
+  (`page_threads.agent_user_id`), so later replies in the thread ("shorter still") go to it without the mention. The
+  driver is the commenter: their permissions, their billing. One run per thread at a time; a second comment of the same
+  person while theirs is queued joins it. An agent's own comment and any write through an agent session start nothing.
+- **Text.** When the run starts, Orbit builds its text as the driver sees the page (`pageRunPrompt`): the commented
+  (anchored) text read from the live Y.Doc, the thread so far, the page as Markdown (at most 40 000 characters) and the
+  instruction (the driver's comment). It says the run is a doc comment and that edits are only suggestions. Orbit posts
+  a header in the driver's DM with the agent (questions and approvals go there); a later run of the same driver and
+  agent in the thread continues that agent thread.
+- **Reply.** The agent writes its progress and answer as its own comment in the thread
+  (`PUT /api/internal/agent/page-runs/{run}/comment`; `page_comments.markdown` keeps its Markdown, tables too). The answer
+  mentions the driver, who gets the usual comment notification; others in the thread see it live.
+- **Suggested edits.** `suggest_doc_edit { replacement, rationale? }` (every agent has it; it works only in a doc
+  comment run) stores a pending suggestion of the thread (`POST /api/internal/agent/page-runs/{run}/suggestion`) with
+  the anchored text as it is in the live document (`old_text`); a newer one replaces it. The editors show it inline
+  (old text struck red, new text green). Accept (`POST …/threads/{id}/suggestions/{sid}/accept`) needs edit rights (the
+  page visible and not locked) and the live anchored text still equal to `old_text` (else 409 `page_suggestion_stale`,
+  "the text changed — ask again"); the server marks it accepted and resolves the thread, and the person's editor makes
+  the edit as one undoable change of the collaborative document. Reject keeps the page. Agent sessions are refused both
+  routes (`agent/scope.go`, `orbit_api`'s deny list): the agent never changes the page itself for a comment.
+- Data: `agent_page_runs` and `page_thread_suggestions` (migration `20261223133528_doc_comment_agents`).
+
 ## Skills
 
 Owners and admins give the agents **skills** in **Settings → Agentic → Skills**, in the open Agent Skills format

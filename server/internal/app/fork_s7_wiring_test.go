@@ -18,6 +18,7 @@ func init() {
 		"hooks.AgentTaskAssigned":   func() any { return hooks.AgentTaskAssigned },
 		"hooks.AgentTaskCommented":  func() any { return hooks.AgentTaskCommented },
 		"hooks.AgentTaskDeleted":    func() any { return hooks.AgentTaskDeleted },
+		"hooks.AgentPageCommented":  func() any { return hooks.AgentPageCommented },
 		"hooks.AgentProjectDeleted": func() any { return hooks.AgentProjectDeleted },
 		"hooks.AgentMayUse":         func() any { return hooks.AgentMayUse },
 		"hooks.AgentUnusableSQL":    func() any { return hooks.AgentUnusableSQL },

@@ -81,6 +81,26 @@ func (w *Write) CurrentBlocks(ctx context.Context) (blocks []any, ok bool, err e
 	return doc.DocToBlocks(w.st.doc), true, nil
 }
 
+// ReadDoc calls read with the live document (caught up with what other servers wrote) while it holds the room;
+// false for a document without a collaborative document. read must not keep the document.
+func (h *Hub) ReadDoc(ctx context.Context, key DocKey, read func(d *ygo.Doc)) (bool, error) {
+	w, err := h.Write(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	defer w.Close()
+	if w.st == nil || !w.st.initialized {
+		return false, nil
+	}
+	if h.shared() {
+		if err := h.catchUpOrReset(ctx, h.database.Pool(), w.room, w.st); err != nil {
+			return false, err
+		}
+	}
+	read(w.st.doc)
+	return true, nil
+}
+
 // Blocks are the blocks of the document as this room holds it (no catching up, so after Prepare they are the
 // prepared change); ok is false for a document without a collaborative document.
 func (w *Write) Blocks() (blocks []any, ok bool) {

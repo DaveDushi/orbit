@@ -21,8 +21,8 @@ test("Orbit's tool catalog for agent profiles names exactly the sidecar's tools"
 	assert.deepEqual(server, sidecar);
 });
 
-test("a custom agent has only its own tools, the skill tools, code mode and jobs, media tools and sandbox_shell only with their sandbox", () => {
-	const always = ["load_skill", "read_skill_file", "codemode", "run_saved_script", "plan_job", "run_job", "find_tools"];
+test("a custom agent has only its own tools, the skill tools, code mode and jobs, suggest_doc_edit, media tools and sandbox_shell only with their sandbox", () => {
+	const always = ["load_skill", "read_skill_file", "codemode", "run_saved_script", "plan_job", "run_job", "suggest_doc_edit", "find_tools"];
 	assert.deepEqual(
 		toolRegistrations(["read_page", "create_page", "view_image", "no_such_tool"], false).map((tool) => tool.name),
 		["read_page", "create_page", ...always],
@@ -40,7 +40,7 @@ test("a custom agent has only its own tools, the skill tools, code mode and jobs
 });
 
 test("the model is offered only find_tools, codemode, the jobs and the tools a script cannot stand in for", () => {
-	const always = ["load_skill", "read_skill_file", "codemode", "plan_job", "run_job", "find_tools"];
+	const always = ["load_skill", "read_skill_file", "codemode", "plan_job", "run_job", "suggest_doc_edit", "find_tools"];
 	assert.deepEqual(offeredTools(allRegistrations(false)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", "browser_screenshot", ...always]);
 	assert.deepEqual(offeredTools(allRegistrations(true)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", "browser_screenshot", "view_image", ...always]);
 	// A custom agent: only what it has.
@@ -66,6 +66,8 @@ test("scripts call only the agent's own tools; a script run offers the model onl
 	assert.equal(blockedCall(custom, "search_tasks", true, 40), undefined);
 	assert.match(blockedCall(custom, "create_task", true, 40)!, /does not have the tool create_task/);
 	assert.match(blockedCall(custom, "create_task", false, 40)!, /does not have the tool create_task/);
+	// a doc comment run's suggestion is every agent's (it changes nothing until a person accepts it)
+	assert.equal(blockedCall(custom, "suggest_doc_edit", false, 40), undefined);
 	assert.equal(blockedCall(custom, "codemode", false, 40), undefined);
 	// The run's limit counts the script's calls too, except a job's: the job bounds them (Orbit checks).
 	assert.match(blockedCall({ ...custom, toolCalls: 40 }, "search_tasks", true, 40)!, /limit of 40/);

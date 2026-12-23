@@ -6,6 +6,8 @@ export interface Person {
   name: string
   /** An agent whose card does not list the current user: kept for names, offered in no picker. */
   unavailable?: boolean
+  /** An agent: the comment pickers mark it (mentioning it in a doc comment asks it). */
+  agent?: boolean
 }
 
 const isMember = (conversation: ConversationRecord, userId: string) => conversation.member_ids.includes(userId)

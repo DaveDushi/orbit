@@ -321,6 +321,9 @@
   every editor from `createEditorSchemas` in `packages/editor` and pass only views; `packages/editor/src/schema.test.ts`
   checks the result against `server/internal/collab/doc/blocknote-schema.json`. Never PATCH `content` of a page from a client
   that is not the collaborative editor: it replaces the live document (the old mobile "Add text" did, 2026-10-24).
+- Server code that reads marks from a page's Y.Doc must match y-prosemirror's keys: a mark that may overlap others of
+  its type (BlockNote's `comment`) is stored as `comment--<hash of its attrs>`, not `comment` (`doc.AnchorOf`). A test
+  fixture that writes the plain key passes while real documents never match (2026-12-23).
 - Expo DOM components render in a web view whose `#root` is a flex row: give the component's root `flex: 1`, or it is
   only as wide as its content. The Expo web target renders the component inline, so the preview does not show this;
   check the exported bundle (`expo export --platform ios`, `www.bundle/*.html`) with a fake `window.ReactNativeWebView`.

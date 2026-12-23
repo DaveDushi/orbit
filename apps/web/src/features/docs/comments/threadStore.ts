@@ -5,7 +5,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { QueryObserver } from '@tanstack/react-query'
 import { ThreadStore, ThreadStoreAuth, type CommentData, type ThreadData } from '@blocknote/core/comments'
-import type { PageComment, PageThread } from '@orbit/api/generated/types.gen'
+import type { PageComment, PageThread, PageThreadSuggestion } from '@orbit/api/generated/types.gen'
 import type { CommentBlocks, CommentsApi } from './api'
 
 type Listener = (threads: Map<string, ThreadData>) => void
@@ -14,6 +14,24 @@ type Listener = (threads: Map<string, ThreadData>) => void
 export interface OrbitThreadMetadata {
   createdBy: string
   quote: string
+  /** The agent the thread works with (its first mentioned agent); null: none. */
+  agentUserId: string | null
+  /** An agent run of the thread is queued or running. */
+  agentWorking: boolean
+  /** The agents' suggested edits of the anchored text, oldest first. */
+  suggestions: PageThreadSuggestion[]
+}
+
+/** `metadata` of Orbit comments. */
+export interface OrbitCommentMetadata {
+  mentionedUserIds: string[]
+  /** An agent's reply as Markdown (tables, lists); null for people's comments. */
+  markdown: string | null
+}
+
+/** The thread's pending suggestion, if any (a newer one replaces the older). */
+export function pendingSuggestion(thread: ThreadData): PageThreadSuggestion | undefined {
+  return (thread.metadata as OrbitThreadMetadata | undefined)?.suggestions?.find((suggestion) => suggestion.status === 'pending')
 }
 
 function toCommentData(comment: PageComment): CommentData {
@@ -25,7 +43,7 @@ function toCommentData(comment: PageComment): CommentData {
     // BlockNote shows "(edited)" when these differ; only real edits move `edited_at`.
     updatedAt: new Date(comment.edited_at ?? comment.created_at),
     reactions: [],
-    metadata: { mentionedUserIds: comment.mentioned_user_ids },
+    metadata: { mentionedUserIds: comment.mentioned_user_ids, markdown: comment.markdown ?? null } satisfies OrbitCommentMetadata,
   }
   return comment.deleted_at
     ? { ...base, deletedAt: new Date(comment.deleted_at), body: undefined }
@@ -33,7 +51,13 @@ function toCommentData(comment: PageComment): CommentData {
 }
 
 export function toThreadData(thread: PageThread): ThreadData {
-  const metadata: OrbitThreadMetadata = { createdBy: thread.created_by, quote: thread.quote }
+  const metadata: OrbitThreadMetadata = {
+    createdBy: thread.created_by,
+    quote: thread.quote,
+    agentUserId: thread.agent_user_id ?? null,
+    agentWorking: thread.agent_working ?? false,
+    suggestions: thread.suggestions ?? [],
+  }
   return {
     type: 'thread',
     id: thread.id,
@@ -104,7 +128,7 @@ export interface OrbitThreadStoreOptions {
   /** The text a new thread is about (the editor's selection when the thread is created). */
   quote: () => string
   /** A request failed; the store rethrows so BlockNote keeps the composer/editor open. */
-  onError?: (action: 'create' | 'reply' | 'edit' | 'delete' | 'resolve', error: unknown) => void
+  onError?: (action: 'create' | 'reply' | 'edit' | 'delete' | 'resolve' | 'suggestion', error: unknown) => void
 }
 
 export class OrbitThreadStore extends ThreadStore {
@@ -222,6 +246,11 @@ export class OrbitThreadStore extends ThreadStore {
 
   unresolveThread = async (options: { threadId: string }) => {
     this.replaceThread(await this.run('resolve', () => this.options.api.reopenThread(options.threadId)))
+  }
+
+  /** Accepts (true) or rejects an agent's suggested edit; the caller's editor makes an accepted edit. */
+  decideSuggestion = async (threadId: string, suggestionId: string, accept: boolean) => {
+    this.replaceThread(await this.run('suggestion', () => this.options.api.decideSuggestion(threadId, suggestionId, accept)))
   }
 
   addReaction = async () => {

@@ -6,7 +6,8 @@ import { chatBadge, type Person } from './data/chat'
 import { keys } from './data/keys'
 import * as api from './data/orbit'
 import * as taskApi from './data/task-api'
-import { useOrbit } from './orbit-context'
+import { useAgentStatus, useAskAgents } from './hooks/agent'
+import { useIsGuest, useOrbit } from './orbit-context'
 
 /** `enabled` is off for a guest: it has no tasks. */
 export function useProjects(enabled = true) {
@@ -69,6 +70,22 @@ export function useMentionPeople(): Person[] {
     () => (members.data ?? []).filter((member) => !member.suspended_at && !member.agent_unavailable && member.user_id !== user.id).map((member) => ({ id: member.user_id, name: member.display_name })),
     [members.data, user.id],
   )
+}
+
+/**
+ * Who `@` offers in a doc comment: the people of `useMentionPeople` (nobody on a private page, which only its owner
+ * sees), and on every page the agents the user may use, as the Ask bar lists them, marked as agents.
+ */
+export function useCommentMentionPeople(privatePage: boolean): Person[] {
+  const people = useMentionPeople()
+  const guest = useIsGuest()
+  const status = useAgentStatus(!guest).data
+  const agents = useAskAgents(!guest && status?.enabled === true, status?.enabled === true && status.chatgpt.connected).data
+  return useMemo(() => {
+    const agentIds = new Set((agents?.agents ?? []).map((agent) => agent.user_id))
+    const humans = privatePage ? [] : people.filter((person) => !agentIds.has(person.id))
+    return [...humans, ...(agents?.agents ?? []).map((agent) => ({ id: agent.user_id, name: agent.name, agent: true }))]
+  }, [people, agents, privatePage])
 }
 
 export function useConversations() {

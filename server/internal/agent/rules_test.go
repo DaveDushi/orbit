@@ -256,3 +256,14 @@ func TestHuddleRoutesAreReadOnlyForAnAgentSession(t *testing.T) {
 		t.Errorf("orbit_api operation list_chat_huddles: %+v, want a read", op)
 	}
 }
+
+func TestAgentSessionsNeverDecideSuggestedEdits(t *testing.T) {
+	for _, verb := range []string{"accept", "reject"} {
+		if Allows(testWorkspace, "POST", wsPath("/pages/abc/threads/def/suggestions/ghi/"+verb)) {
+			t.Errorf("%s allowed", verb)
+		}
+	}
+	if !Allows(testWorkspace, "POST", wsPath("/pages/abc/threads/def/comments")) {
+		t.Error("comments refused")
+	}
+}

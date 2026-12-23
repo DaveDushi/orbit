@@ -49,6 +49,18 @@ export type TaskRunState = {
 	stopped?: string | null;
 };
 
+/**
+ * The doc comment run of a thread (Orbit's `agent_page_runs`): the run whose input is `runId` writes its progress and
+ * answer as one reply in the comment thread, and suggest_doc_edit suggests edits there; a later run in the same agent
+ * thread (an answer, a yes, the next reply in the comment thread) takes over.
+ */
+export type PageRunState = {
+	runId: string;
+	pageId: string;
+	threadId: string;
+	title: string;
+};
+
 /** One tool call of a routine run, for its history. `would_do`: a write a dry run did not make. */
 export type RunCall = { name: string; args: string; status: "ok" | "error" | "dry_run"; would_do?: string };
 
@@ -106,6 +118,8 @@ export type ThreadState = {
 	roles?: string | null;
 	/** The task run that made this thread; `null` or absent: a chat thread. */
 	taskRun?: TaskRunState | null;
+	/** The doc comment run of this thread; `null` or absent: none. */
+	pageRun?: PageRunState | null;
 };
 
 export const ThreadDoc = defineDoc<ThreadState>({
