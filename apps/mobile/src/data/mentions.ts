@@ -174,8 +174,10 @@ export interface MentionSuggestion {
   id: string
   /** What goes into the field after the trigger. */
   name: string
-  /** A second line: "everyone here" for `@channel`. */
+  /** A second line: "everyone here" for `@channel`, "Agent" for an agent. */
   note?: string
+  /** An agent (it keeps its avatar). */
+  agent?: boolean
 }
 
 /** What the picker lists for a query: names that contain it (people, then `@channel`/`@here`), at most `limit`. */
@@ -185,7 +187,7 @@ export function mentionSuggestions(query: MentionQuery, people: readonly Person[
     query.trigger === '#'
       ? channels.map((channel) => ({ id: channel.id, name: channel.name }))
       : [
-          ...[...people].sort((a, b) => a.name.localeCompare(b.name)).map((person) => ({ id: person.id, name: person.name })),
+          ...[...people].sort((a, b) => a.name.localeCompare(b.name)).map((person) => ({ id: person.id, name: person.name, ...(person.agent ? { note: 'Agent', agent: true } : {}) })),
           ...(options.everyone
             ? [
                 { id: '!channel', name: 'channel', note: 'everyone here' },

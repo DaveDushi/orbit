@@ -67,6 +67,7 @@ import { threadCounts, usePageThreads } from '@/features/docs/comments/api'
 import { CommentsPanel, type CommentsFilter } from '@/features/docs/comments/CommentsPanel'
 import { useSidePane } from '@/features/browser/sidePanes'
 import { mentionableMembers } from '@/features/docs/comments/mentionable'
+import { useCommentAgents } from '@/features/docs/comments/useCommentAgents'
 import { pageMentionCandidates } from '@/features/docs/editor/pageMentions'
 import { fileTargetOf, type FileTarget } from '@/features/docs/api/pageFiles'
 import { useBlockDeepLink } from '@/features/docs/useBlockDeepLink'
@@ -202,6 +203,7 @@ export function DocEditor({ workspaceId, page, pages, teamspaces, onRequestTrash
   useCommand('docs.history', () => setHistoryOpen((open) => !open), { enabled: !isDatabase && !peek })
   const [fullWidth, setFullWidth] = useState(page.full_width)
   const setPageLock = useSetPageLock(workspaceId)
+  const commentAgents = useCommentAgents(workspaceId)
   /** Locked pages are read-only here (the server refuses edits too, see `POST .../lock`). */
   const locked = page.locked_at !== null
   // Orbit Cloud without a subscription: the server drops edits, so offer none.
@@ -1237,11 +1239,13 @@ export function DocEditor({ workspaceId, page, pages, teamspaces, onRequestTrash
                       pageId,
                       userId: selfId,
                       members: membersQuery.data ?? null,
-                      mentionable: mentionableMembers(membersQuery.data ?? [], byId.get(pageId) ?? page, selfId),
+                      mentionable: mentionableMembers(membersQuery.data ?? [], byId.get(pageId) ?? page, selfId, commentAgents),
                       panel: commentsOpen && commentsList ? { container: commentsList, filter: commentsFilter } : null,
                       showThreadId,
                       onThreadShown: () => setShowThreadId(null),
                       onError: (action) =>
+                        // A suggested edit's Accept or Reject says what happened in its thread card.
+                        action !== 'suggestion' &&
                         toast.error(
                           action === 'create'
                             ? 'Could not add the comment.'

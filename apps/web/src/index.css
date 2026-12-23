@@ -713,3 +713,24 @@ html .bn-mobile-formatting-toolbar {
     height: var(--ask-bar-space, 0px);
   }
 }
+
+/* An agent's pending suggested edit of a comment's text (packages/editor/src/suggestions.ts): the old text struck red,
+   the new text green, as in Google Docs. Accept or Reject in the thread. */
+[data-slot='page-editor'] .bn-editor .orbit-suggestion-old {
+  color: var(--color-red-600);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-red-500);
+  background: color-mix(in oklab, var(--color-red-500) 10%, transparent);
+}
+[data-slot='page-editor'] .bn-editor .orbit-suggestion-new {
+  color: var(--color-green-700);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--color-green-500) 60%, transparent);
+  background: color-mix(in oklab, var(--color-green-500) 12%, transparent);
+}
+.dark [data-slot='page-editor'] .bn-editor .orbit-suggestion-old {
+  color: var(--color-red-400);
+}
+.dark [data-slot='page-editor'] .bn-editor .orbit-suggestion-new {
+  color: var(--color-green-400);
+}

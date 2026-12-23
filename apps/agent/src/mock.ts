@@ -18,6 +18,7 @@
  *   hit usage limit (the model call fails with ChatGPT's usage limit error: the agent shows as offline until a run succeeds)
  *   what's new (answers with the version section of the system prompt)
  *   <huddle-transcript> (huddle notes: answers with notes made of the transcript's lines)
+ *   suggest "New text" [because "Why"] (suggest_doc_edit, in a doc comment run; there only the driver's comment counts)
  *   remember "Fact"                 remember privately "Fact"             recall "words"
  *   recall privately "words"        what do you remember about "word"
  *   use <integration>__<tool> with {"json": "arguments"}
@@ -311,8 +312,11 @@ const PAGE_KINDS = { task: "task", page: "doc", drive: "drive_folder" } as const
 /** The tool call that the newest instruction asks for, or `undefined` when it asks for none. */
 export function plan(message: string, messages: readonly Message[]): { name: string; args: { [key: string]: unknown } } | undefined {
 	const open = pageItem(message);
+	let code0: RegExpExecArray | null;
 	// The page context is data: only the person's own words are the command.
-	const instruction = message.replace(/\n\nSent from the Ask bar[\s\S]*$/, "");
+	// A doc comment run's text holds the page and the thread as data: only the driver's comment is the command.
+	const instruction = /\(their comment\):\n([\s\S]*)$/.exec(message)?.[1] ?? message.replace(/\n\nSent from the Ask bar[\s\S]*$/, "");
+	if ((code0 = /\bsuggest "([^"]+)"(?: because "([^"]+)")?/i.exec(instruction))) return { name: "suggest_doc_edit", args: { replacement: code0[1], ...(code0[2] ? { rationale: code0[2] } : {}) } };
 	const fromPage = (kind: "task" | "page" | "drive") => (open?.kind === PAGE_KINDS[kind] ? open.id : undefined);
 	// Code first: a script's text may contain the words of other rules.
 	if (/call run_saved_script\b/.test(instruction)) return { name: "run_saved_script", args: {} };
@@ -546,6 +550,8 @@ function respond(transcript: readonly Message[], modelId = "mock", thinking?: st
 		// A saved script with nothing to report: the run answers [quiet] too.
 		if (last.toolName === "run_saved_script" && !last.isError && result.endsWith("[quiet]")) return fauxAssistantMessage(fauxText("[quiet]"));
 		const short = result.length > 900 ? `${result.slice(0, 900)}…` : result;
+		// A doc comment run's suggestion: a short note, as a model would write it in the comment thread.
+		if (last.toolName === "suggest_doc_edit" && !last.isError) return fauxAssistantMessage(fauxText("Here is a shorter, friendlier version. Accept or reject it here."));
 		return fauxAssistantMessage(fauxText(last.isError ? `I could not do that. ${short}` : `Done (${last.toolName}).\n\n\`\`\`\n${short}\n\`\`\``));
 	}
 	const instruction = newestInstruction(messages);

@@ -82,7 +82,7 @@ export function MentionSuggestions({ query, suggestions, onPick, className = '' 
           onPress={() => onPick(item.name)}
           className="h-9 flex-row items-center gap-2 px-2 rounded-md active:bg-muted"
         >
-          {query.trigger === '#' ? <Icon name="hashtag" size={16} color={colors.mutedForeground} /> : item.note ? <Icon name="people" size={16} color={colors.mutedForeground} /> : <Avatar id={item.id} name={item.name} size={20} />}
+          {query.trigger === '#' ? <Icon name="hashtag" size={16} color={colors.mutedForeground} /> : item.note && !item.agent ? <Icon name="people" size={16} color={colors.mutedForeground} /> : <Avatar id={item.id} name={item.name} size={20} />}
           <Text numberOfLines={1} className="font-noto-medium text-[14px] shrink">
             {item.name}
           </Text>

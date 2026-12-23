@@ -701,6 +701,10 @@ favorites through `/pages/favorites` (list), `/pages/{page_id}/favorite` (PUT/DE
   `/docs/<page>?thread=<id>` (Comments panel open, thread selected); entries hide while the page is trashed or out of the
   recipient's reach, and go when the comment is deleted. Every change is audited (`page.thread_created|resolved|reopened|
   deleted`, `page.comment_created|updated|deleted`), so other viewers refresh through workspace events.
+  Agents in comments (2026-12-23, `docs/agent.md` "Agents in doc comments"): mentioning an agent asks it for the
+  commenter; it answers in the thread (`markdown`) and may suggest a replacement of the anchored text (`suggestions`,
+  Accept / Reject with edit rights; the editor makes the accepted edit). iPhone: Comment on selected text from the
+  editor toolbar, agent replies and Accept / Reject on the Comments sheet, inline suggestion marks in the editor.
   Anchors: BlockNote's `comment` mark (`threadId`, `orphan`) inside the collaborative document (y-prosemirror key
   `comment--<hash>`), set by the author's editor; the JSON projection never contains it (the server's converter ignores it; golden
   `tests/fixtures/collab/marks/comment_marks.json`). Every collaborative editor loads `CommentsExtension` (without the

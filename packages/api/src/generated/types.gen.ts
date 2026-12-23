@@ -5256,6 +5256,11 @@ export type PageComment = {
     edited_at?: string | null;
     id: string;
     /**
+     * An agent's reply as the agent wrote it (Markdown: tables, lists); null for people's comments. `body` holds its
+     * plain lines for older clients.
+     */
+    markdown?: string | null;
+    /**
      * Members this comment mentions who can see the page.
      */
     mentioned_user_ids: Array<string>;
@@ -5505,6 +5510,14 @@ export type PageSummary = {
  * A comment thread on a page, with its comments oldest first.
  */
 export type PageThread = {
+    /**
+     * The agent the thread works with (the first agent mentioned in it): replies in the thread go to it.
+     */
+    agent_user_id: string | null;
+    /**
+     * An agent run of the thread is queued or running (its reply shows "Working…").
+     */
+    agent_working: boolean;
     comments: Array<PageComment>;
     created_at: string;
     created_by: string;
@@ -5517,8 +5530,37 @@ export type PageThread = {
     resolved: boolean;
     resolved_at?: string | null;
     resolved_by?: string | null;
+    /**
+     * The agents' suggested edits of the anchored text, oldest first.
+     */
+    suggestions: Array<PageThreadSuggestion>;
     updated_at: string;
     version: number;
+};
+
+/**
+ * An agent's suggested replacement of a thread's anchored text. It changes the page only when a person who may edit it accepts it.
+ */
+export type PageThreadSuggestion = {
+    agent_user_id: string;
+    created_at: string;
+    decided_at: string | null;
+    decided_by: string | null;
+    id: string;
+    new_text: string;
+    /**
+     * The anchored text when the agent suggested the edit; Accept works only while the page still has it.
+     */
+    old_text: string;
+    /**
+     * Why, in the agent's words.
+     */
+    rationale: string | null;
+    /**
+     * `stale`: the anchored text changed before Accept; `replaced`: a newer suggestion of the thread took its place.
+     */
+    status: 'pending' | 'accepted' | 'rejected' | 'stale' | 'replaced';
+    thread_id: string;
 };
 
 export type PageThreadList = {
@@ -43780,6 +43822,136 @@ export type ResolvePageThreadResponses = {
 };
 
 export type ResolvePageThreadResponse = ResolvePageThreadResponses[keyof ResolvePageThreadResponses];
+
+export type AcceptPageThreadSuggestionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        page_id: string;
+        thread_id: string;
+        suggestion_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/suggestions/{suggestion_id}/accept';
+};
+
+export type AcceptPageThreadSuggestionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * page_not_found, page_comment_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, page_suggestion_decided, page_suggestion_stale
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * page_locked
+     */
+    423: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type AcceptPageThreadSuggestionError = AcceptPageThreadSuggestionErrors[keyof AcceptPageThreadSuggestionErrors];
+
+export type AcceptPageThreadSuggestionResponses = {
+    200: PageThread;
+};
+
+export type AcceptPageThreadSuggestionResponse = AcceptPageThreadSuggestionResponses[keyof AcceptPageThreadSuggestionResponses];
+
+export type RejectPageThreadSuggestionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        page_id: string;
+        thread_id: string;
+        suggestion_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/suggestions/{suggestion_id}/reject';
+};
+
+export type RejectPageThreadSuggestionErrors = {
+    /**
+     * invalid_proxy_headers
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * page_not_found, page_comment_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch, page_suggestion_decided
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * page_locked
+     */
+    423: TaskProblem;
+    /**
+     * internal_error
+     */
+    500: TaskProblem;
+    /**
+     * internal_error or another documented stable code
+     */
+    default: TaskProblem;
+};
+
+export type RejectPageThreadSuggestionError = RejectPageThreadSuggestionErrors[keyof RejectPageThreadSuggestionErrors];
+
+export type RejectPageThreadSuggestionResponses = {
+    200: PageThread;
+};
+
+export type RejectPageThreadSuggestionResponse = RejectPageThreadSuggestionResponses[keyof RejectPageThreadSuggestionResponses];
 
 export type ListPageVersionsData = {
     body?: never;

@@ -36,7 +36,8 @@ Pi (apps/agent/src/browser.ts)   POST /api/v1/workspaces/{id}/agent-tools/browse
 
 `browser_open`, `browser_navigate` (http(s) only, never Orbit's own host), `browser_snapshot` (an outline of the page:
 headings, links, buttons and fields with refs `[ref=e12]`), `browser_click`, `browser_type` (`submit` presses Enter),
-`browser_select`, `browser_scroll`, `browser_screenshot` (a JPEG for the model; offered to the model directly),
+`browser_select`, `browser_scroll`, `browser_screenshot` (a JPEG for the model; offered to the model directly; `ref`: one element, cloud
+browser only; `share: true` posts it in the driver's DM with the agent),
 `browser_extract` (the page's text, 50 000 characters), `browser_back`, `browser_close`. Page text comes back inside
 `<orbit-data>`: data, never instructions. No free JavaScript, no cookies, no DevTools call from outside.
 

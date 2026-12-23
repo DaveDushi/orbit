@@ -20,7 +20,7 @@ import { THINKING, type Config } from "./config.ts";
 import { CodemodeStoreDoc } from "@earendil-works/pi-durable/codemode";
 
 import { closeCodemode, RUN_SCRIPT } from "./codemode.ts";
-import { IndexDoc, ThreadDoc, type RoutineRunState, type RunCall, type TaskRunState, type ThreadState } from "./docs.ts";
+import { IndexDoc, ThreadDoc, type RoutineRunState, type RunCall, type PageRunState, type TaskRunState, type ThreadState } from "./docs.ts";
 import { untrusted, withMessageFiles } from "./files.ts";
 import { IntegrationToolsDoc } from "./find-tools.ts";
 import { loadIntegrations, servicesSection, type IntegrationTool } from "./integrations.ts";
@@ -213,6 +213,12 @@ function taskDoneLine(task: Pick<TaskRunState, "taskId" | "identifier" | "title"
 	return task.stopped ? `⏹ Stopped on ${link}: ${task.stopped}.` : `✅ Done on ${link}: my result is in the task's comments.`;
 }
 
+/** The line in the driver's DM when a doc comment run ends: where its answer is. */
+function pageDoneLine(page: Pick<PageRunState, "pageId" | "title">, publicUrl: string): string {
+	const title = page.title.replaceAll(/[[\]\n]/g, " ").trim() || "Untitled";
+	return `✅ Answered in the comment thread on [${title}](${publicUrl}/docs/${page.pageId}).`;
+}
+
 /** The "would do" part of a dry run's answer: each write it did not make, in order. */
 function wouldDoSection(calls: readonly RunCall[] | undefined, test = true): string {
 	const lines = (calls ?? []).filter((call) => call.status === "dry_run").map((call) => `- ${(call.would_do ?? call.name).replaceAll("\n", " ").slice(0, 400)}`);
@@ -287,6 +293,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	create_task: (args) => `Creating task “${args.title}”`,
 	update_task: () => "Updating a task",
 	comment_on_task: () => "Commenting on a task",
+	suggest_doc_edit: () => "Suggesting an edit",
 	follow_task: (args) => (args.follow ? "Following a task" : "Unfollowing a task"),
 	list_label_rules: () => "Reading label rules",
 	create_label_rule: (args) => `Adding the label rule “${args.label}” → ${args.person}`,
@@ -883,7 +890,9 @@ export class Agent {
 					? routineText(input.routine, input.author_name, body)
 					: input.task
 						? taskText(input.task, input.author_name, body)
-						: withPageContext(withReplyContext(withMessageFiles(body, input.files, this.#canView(input)), input.author_name, input.reply_to, input.relay, (text) => tokensToNames(text, people)), input.page_context);
+						: input.page_comment
+							? body
+							: withPageContext(withReplyContext(withMessageFiles(body, input.files, this.#canView(input)), input.author_name, input.reply_to, input.relay, (text) => tokensToNames(text, people)), input.page_context);
 		const timeZone = people.find((person) => person.id === input.author_id)?.timezone;
 
 		// This input started the current run before a restart: finish what is missing.
@@ -917,7 +926,7 @@ export class Agent {
 
 		let driverId = input.author_id;
 		let driverName = input.author_name;
-		let kind: "instruction" | "answer" | "action" | "routine" | "task" | "wake" = input.kind === "action" ? "action" : input.wake ? "wake" : input.routine ? "routine" : input.task ? "task" : "instruction";
+		let kind: "instruction" | "answer" | "action" | "routine" | "task" | "wake" = input.kind === "action" ? "action" : input.wake ? "wake" : input.routine ? "routine" : input.task || input.page_comment ? "task" : "instruction";
 		if (input.kind === "answer" && state.driverId) {
 			driverId = state.driverId;
 			driverName = state.driverName ?? "the driver";
@@ -953,6 +962,8 @@ export class Agent {
 			}
 			// A task run's header too (Orbit posted it with this nonce); the task gets no comment.
 			if (input.task) await this.#orbit.editMessage(messageId, input.workspace_id, `📋 ${input.task.identifier} ${input.task.title}\n\n${body}`, undefined, agentUserId, true);
+			// A doc comment run says it in its comment thread too, where it was asked.
+			if (input.page_comment) await this.#pageComment(input.page_comment.run_id, tokensToNames(body, await this.peopleOf(input.workspace_id)), true);
 			await this.#orbit.updateThread(input.thread_key, this.#threadUpdate(state, "idle", state.driverId, null));
 			await this.#orbit.acknowledge(input.message_id);
 			return "done";
@@ -1101,6 +1112,8 @@ export class Agent {
 			doc.roles = rolesText(input.team_pa, agent?.user_id ?? null, this.botName, agent?.name);
 			// A thread keeps its task run: a later run in it (after an answer or a yes) writes its result to the task too.
 			if (input.task) doc.taskRun = { runId: input.message_id, taskId: input.task.task_id, identifier: input.task.identifier, title: input.task.title, stopped: null };
+			// A doc comment run: its answer and suggested edits go to its comment thread, also after an answer or a yes.
+			if (input.page_comment) doc.pageRun = { runId: input.message_id, pageId: input.page_comment.page_id, threadId: input.page_comment.thread_id, title: input.page_comment.title };
 			// A script run starts with the routine's `store()` values, kept from its last run.
 			if (routine?.script) (await tx.doc(CodemodeStoreDoc, conversation.id)).values = (routine.state ?? {}) as Record<string, never>;
 			// Each run takes the model chosen now and the driver's answer level; a run already going keeps its own.
@@ -1193,9 +1206,13 @@ export class Agent {
 		const onTask = task?.runId === run.inputId;
 		// Task comments show names: `<@id>` mentions are chat's.
 		const comment = async (body: string) => (task ? this.#taskComment(task.runId, tokensToNames(body, await this.peopleOf(state.workspaceId))) : undefined);
+		// A doc comment run writes into its reply in the comment thread (names, not chat tokens); the answer is final.
+		const page = state.pageRun ?? null;
+		const onPage = page?.runId === run.inputId;
+		const pageReply = async (body: string, final: boolean) => (page ? this.#pageComment(page.runId, tokensToNames(body, await this.peopleOf(state.workspaceId)), final) : undefined);
 		const edit = (body: string, blocks?: unknown[], notify = false) =>
-			onTask ? comment(body) : messageId ? this.#orbit.editMessage(messageId, state.workspaceId, run.title ? `${run.title}\n\n${body}` : body, blocks, agentUserId, notify) : Promise.resolve();
-		const progress = new Progress(edit, run.startedAt, onTask);
+			onTask ? comment(body) : onPage ? pageReply(body, false) : messageId ? this.#orbit.editMessage(messageId, state.workspaceId, run.title ? `${run.title}\n\n${body}` : body, blocks, agentUserId, notify) : Promise.resolve();
+		const progress = new Progress(edit, run.startedAt, onTask || onPage);
 		const watch = await conversation.watch(context);
 		progress.apply(watch.value);
 		watch.start(async (call) => {
@@ -1251,6 +1268,13 @@ export class Agent {
 		});
 		if (quiet || (wake && !card)) {
 			// Nothing more to post.
+		} else if (onPage && page) {
+			// The answer alone: the thread reads as a conversation (the steps are in the DM's activity).
+			await pageReply(body, true);
+			// The DM header says where the answer is, without a push (the comment's mention notifies); while the run waits for an answer, it stays as it is.
+			if (run.progressMessageId && !after.waitingFor) {
+				await this.#orbit.editMessage(run.progressMessageId, state.workspaceId, pageDoneLine(page, this.#config.publicUrl), [activity()], agentUserId, false).catch((error: unknown) => console.warn("agent: editing the doc comment run's message failed", String(error)));
+			}
 		} else if (onTask && task) {
 			await comment(stopped ? `⏹ Stopped: ${stopped}.` : `${body}${progress.footer()}`);
 			// The DM header says where the result is, with the run's steps; while the run waits for an answer, it stays as it is.
@@ -1273,8 +1297,10 @@ export class Agent {
 		}
 		// A later run in a task run's thread (after an answer or a yes): its result goes to the task too.
 		if (task && !onTask && !stopped) await comment(`${body}${progress.footer()}`);
+		// A later run in a doc comment run's thread (after an answer or a yes): its answer goes to the comment thread too.
+		if (page && !onPage && !wake) await pageReply(body, true);
 		// The rest of a long answer: its first part notified already, so one answer is one notification.
-		for (const [index, chunk] of onTask || quiet ? [] : rest.entries()) {
+		for (const [index, chunk] of onTask || onPage || quiet ? [] : rest.entries()) {
 			await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: chunk, nonce: `agent:${run.inputId}:${index + 1}`, agentUserId, silent: true });
 		}
 		// A repaired script: a note in the routine's thread, for its creator (the driver of the run).
@@ -1294,6 +1320,14 @@ export class Agent {
 	async #taskComment(runId: string, body: string): Promise<void> {
 		await this.#orbit.writeTaskComment(runId, body).catch((error: unknown) => {
 			if (error instanceof OrbitError && error.status >= 400 && error.status < 500) console.warn("agent: the task comment was refused", error.message);
+			else throw error;
+		});
+	}
+
+	/** Writes a doc comment run's reply. A page or thread that is gone, or a refusal, only loses the reply: the run must still end. */
+	async #pageComment(runId: string, body: string, final: boolean): Promise<void> {
+		await this.#orbit.writePageComment(runId, body, final).catch((error: unknown) => {
+			if (error instanceof OrbitError && error.status >= 400 && error.status < 500) console.warn("agent: the doc comment reply was refused", error.message);
 			else throw error;
 		});
 	}
@@ -1379,7 +1413,7 @@ export class Agent {
 			.join("");
 		const { text, card } = finalCard(written);
 		// A task run's question is in the driver's DM with the agent, not on the task.
-		const where = state.taskRun && state.taskRun.runId === state.run?.inputId ? " in our direct message" : "";
+		const where = (state.taskRun && state.taskRun.runId === state.run?.inputId) || (state.pageRun && state.pageRun.runId === state.run?.inputId) ? " in our direct message" : "";
 		const waiting = state.waitingFor ? `⏸ Waiting for an answer from <@${state.waitingFor}>${where}.` : "";
 		const self = state.agentUserId ?? this.botUserId;
 		const answer = namesToTokens(text, people.filter((person) => person.id !== self)) || (card && card !== "invalid" ? cardTitle(card) : "");

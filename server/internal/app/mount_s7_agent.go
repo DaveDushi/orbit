@@ -96,6 +96,10 @@ func setAgentHooks() {
 		mentioned []id.ID, automated bool, now timestamp.Millis) error {
 		return agent.TaskCommented(ctx, tx, workspaceID, taskID, authorID, commentID, mentioned, automated, now)
 	}
+	hooks.AgentPageCommented = func(ctx context.Context, tx *sql.Tx, workspaceID, pageID, threadID, authorID,
+		commentID id.ID, mentioned []id.ID, automated bool, now timestamp.Millis) error {
+		return agent.PageCommented(ctx, tx, workspaceID, pageID, threadID, authorID, commentID, mentioned, automated, now)
+	}
 	hooks.AgentTaskDeleted = func(ctx context.Context, tx *sql.Tx, taskID id.ID, now timestamp.Millis) error {
 		return agent.CancelTaskRuns(ctx, tx, taskID, nil, "the task was deleted", now)
 	}

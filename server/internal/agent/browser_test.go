@@ -421,6 +421,10 @@ func TestBrowserCommandsAndSites(t *testing.T) {
 		{"browser_extract", map[string]any{"ref": "main"}, "", "ref must be"},
 		{"browser_snapshot", map[string]any{"all": true}, "", ""},
 		{"browser_steps", map[string]any{"steps": []any{}}, "", "Unknown browser tool"},
+		// 2026-12-23: a picture of one element
+		{"browser_screenshot", map[string]any{}, "", ""},
+		{"browser_screenshot", map[string]any{"ref": "e12"}, "", ""},
+		{"browser_screenshot", map[string]any{"ref": "#stores"}, "", "ref must be"},
 	} {
 		command, problem := agent.CheckBrowserCommand(c.tool, c.args, "https://orbit.test")
 		if !strings.Contains(problem, c.error) || (c.error == "" && problem != "") {

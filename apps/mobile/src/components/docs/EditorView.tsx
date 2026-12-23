@@ -18,6 +18,9 @@ import PageEditor, { type PageCardInfo, type PageEditorProps, type PageEditorRef
 import { sessionHeaders } from '../../data/accounts'
 
 type EditorViewProps = Pick<PageEditorProps, 'kind' | 'docId' | 'epoch' | 'generation' | 'editable'> & {
+  /** Agents' pending suggested edits, by thread id (a page's comments); keep the object stable while they do not change. */
+  suggestions?: PageEditorProps['suggestions']
+  onSuggestionStale?: () => void
   ref: React.Ref<PageEditorRef>
   onStatus: (state: CollabState) => void
   onProblem: (problem: CollabProblem) => void
@@ -31,7 +34,9 @@ type EditorViewProps = Pick<PageEditorProps, 'kind' | 'docId' | 'epoch' | 'gener
  * Every render sends all props to the web view, so it renders only when they change: the screen re-renders on every
  * selection change (the toolbar), and the callbacks are read through a ref.
  */
-export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, generation, editable, ...callbacks }: EditorViewProps) {
+const NO_SUGGESTIONS: PageEditorProps['suggestions'] = {}
+
+export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, generation, editable, suggestions = NO_SUGGESTIONS, ...callbacks }: EditorViewProps) {
   const { client, workspaceId, session, user } = useOrbit()
   const { scheme, colors } = useTheme()
   const pages = usePages()
@@ -94,6 +99,7 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
       onProblem: whileMounted(mounted, async (problem: CollabProblem) => latest.current.onProblem(problem)),
       onProbe: whileMounted(mounted, async () => latest.current.onProbe()),
       onFormat: whileMounted(mounted, async (state: FormatState) => latest.current.onFormat(state)),
+      onSuggestionStale: whileMounted(mounted, async () => latest.current.onSuggestionStale?.()),
       onHeight: whileMounted(mounted, async (next: number) => setHeight(next)),
     }),
     [client, workspaceId, kind, docId, session.server, session.token, session.access],
@@ -116,6 +122,7 @@ export const EditorView = memo(function EditorView({ ref, kind, docId, epoch, ge
       user={me}
       pages={cards}
       members={names}
+      suggestions={suggestions}
       {...actions}
     />
   )

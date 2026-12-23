@@ -18,7 +18,8 @@ import { CommentEditor } from './CommentEditor'
 import { COMMENT_PLACEHOLDERS, commentEditorDictionary } from './dictionary'
 import { CommentMembersContext } from './mentionContext'
 import { commentEditorSchema } from './mentions'
-import type { OrbitThreadMetadata } from './threadStore'
+import type { OrbitCommentMetadata, OrbitThreadMetadata } from './threadStore'
+import { AgentLabel, AgentMarkdown, AgentTag, AgentWorking, SuggestionCard } from './AgentThread'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
 
 const FORMER_MEMBER = 'Former member'
@@ -73,8 +74,20 @@ export interface ThreadCardProps {
 export const ThreadCard = memo(function ThreadCard({ thread, selected = false, orphaned = false, variant, replyEditor, onSelect }: ThreadCardProps) {
   const comments = useExtension(CommentsExtension)
   const store = comments.threadStore
-  const quote = (thread.metadata as OrbitThreadMetadata | undefined)?.quote?.trim() ?? ''
+  const metadata = thread.metadata as OrbitThreadMetadata | undefined
+  const quote = metadata?.quote?.trim() ?? ''
   const { name: resolvedByName } = useMember(thread.resolvedBy)
+  const agentUserId = metadata?.agentUserId ?? null
+  const { name: agentName } = useMember(agentUserId ?? undefined)
+  const suggestions = metadata?.suggestions ?? []
+  // Comments and the agent's suggested edits, in the order they came.
+  const timeline = [
+    ...thread.comments.map((comment) => ({ at: comment.createdAt.getTime(), comment, suggestion: null })),
+    ...suggestions.map((suggestion) => ({ at: Date.parse(suggestion.created_at), comment: null, suggestion })),
+  ].sort((a, b) => a.at - b.at)
+  const lastLive = thread.comments.findLast((comment) => !comment.deletedAt)
+  const working = agentUserId !== null && (metadata?.agentWorking ?? false) && lastLive?.userId !== agentUserId
+  const accepted = thread.resolved && suggestions.some((suggestion) => suggestion.status === 'accepted' && suggestion.decided_by === thread.resolvedBy)
   const canToggle = thread.resolved ? store.auth.canUnresolveThread(thread) : store.auth.canResolveThread(thread)
   const toggleResolved = quietly(() =>
     thread.resolved ? store.unresolveThread({ threadId: thread.id }) : store.resolveThread({ threadId: thread.id }),
@@ -117,6 +130,7 @@ export const ThreadCard = memo(function ThreadCard({ thread, selected = false, o
               Text removed
             </span>
           ) : null}
+          {agentUserId ? <AgentLabel agentUserId={agentUserId} /> : null}
           {quote ? (
             <p
               className={cn(
@@ -151,8 +165,10 @@ export const ThreadCard = memo(function ThreadCard({ thread, selected = false, o
         ) : null}
       </header>
       <div className={cn('flex flex-col gap-3', thread.resolved && 'opacity-70')}>
-        {thread.comments.map((comment) =>
-          comment.deletedAt ? (
+        {timeline.map(({ comment, suggestion }) =>
+          suggestion ? (
+            <SuggestionCard key={suggestion.id} thread={thread} suggestion={suggestion} />
+          ) : comment.deletedAt ? (
             <p key={comment.id} className="pl-8 text-xs text-muted-foreground italic">
               Comment deleted
             </p>
@@ -161,12 +177,14 @@ export const ThreadCard = memo(function ThreadCard({ thread, selected = false, o
             <CommentRow key={comment.id + JSON.stringify(comment.body ?? null)} thread={thread} comment={comment} />
           ),
         )}
+        {working && agentUserId ? <AgentWorking agentUserId={agentUserId} /> : null}
       </div>
       {thread.resolved && thread.resolvedUpdatedAt ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-thread-resolved="">
           <CheckCircle className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-          <span className="min-w-0 truncate">
-            Resolved by <span className="font-medium text-foreground">{resolvedByName}</span>
+          <span className={cn('min-w-0', !accepted && 'truncate')}>
+            {accepted ? `${agentName}’s suggestion accepted by ` : 'Resolved by '}
+            <span className="font-medium text-foreground">{resolvedByName}</span>
           </span>
           <span aria-hidden="true">·</span>
           <time className="shrink-0" dateTime={thread.resolvedUpdatedAt.toISOString()} title={fullDate(thread.resolvedUpdatedAt.toISOString())}>
@@ -200,6 +218,7 @@ function CommentRow({ thread, comment }: { thread: ThreadData; comment: CommentD
       }),
     ],
   })
+  const markdown = (comment.metadata as OrbitCommentMetadata | undefined)?.markdown ?? null
   const canEdit = store.auth.canUpdateComment(comment)
   const canDelete = store.auth.canDeleteComment(comment)
   const edited = comment.updatedAt.getTime() !== comment.createdAt.getTime()
@@ -216,6 +235,7 @@ function CommentRow({ thread, comment }: { thread: ThreadData; comment: CommentD
           <ProfileTrigger userId={member?.id} name={name} className="min-w-0 truncate text-[0.8125rem] font-medium text-foreground">
             <span data-comment-author="">{name}</span>
           </ProfileTrigger>
+          {member?.agent || markdown !== null ? <AgentTag /> : null}
           <time className="shrink-0 text-xs text-muted-foreground" dateTime={comment.createdAt.toISOString()} title={fullDate(comment.createdAt.toISOString())}>
             {commentTime(comment.createdAt)}
             {edited ? ' · edited' : ''}
@@ -260,6 +280,8 @@ function CommentRow({ thread, comment }: { thread: ThreadData; comment: CommentD
         </div>
         {editing ? (
           <CommentComposer editor={editor} kind="edit" submitLabel="Save" label="Edit comment" onCancel={cancelEdit} autoFocus className="mt-1" />
+        ) : markdown !== null ? (
+          <AgentMarkdown markdown={markdown} id={comment.id} />
         ) : (
           <CommentEditor editor={editor} editable={false} />
         )}

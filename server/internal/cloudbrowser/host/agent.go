@@ -251,7 +251,16 @@ func (b *Browser) run(ctx context.Context, step Step) StepResult {
 			return *problem
 		}
 		result := b.readResult(answer)
-		jpeg, err := b.masked(ctx, t, shotQuality, shotScale)
+		var jpeg []byte
+		var err error
+		if ref != "" {
+			jpeg, err = b.elementShot(ctx, t, ref)
+		} else {
+			jpeg, err = b.masked(ctx, t, shotQuality, shotScale)
+		}
+		if errors.Is(err, errNoElement) {
+			return failed("No element " + ref + " on the page now: take a new browser_snapshot for its ref.")
+		}
 		if err != nil {
 			return failed("The picture failed: " + err.Error())
 		}
@@ -552,6 +561,55 @@ func (b *Browser) masked(ctx context.Context, t *tab, quality int, scale float64
 	_, _ = b.op(ctx, t, "mask", nil)
 	defer func() { _, _ = b.op(ctx, t, "unmask", nil) }()
 	return b.capture(ctx, t, quality, scale)
+}
+
+var errNoElement = errors.New("no element")
+
+// elementBoxJS scrolls the element of a ref into view (also inside inner scroll boxes and same-origin frames) and
+// says where it is in the viewport.
+const elementBoxJS = `((ref) => {
+  const el = (window[Symbol.for('orbit.agent.refs')] || new Map()).get(ref)
+  if (!el || !el.isConnected) return ''
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  const r = el.getBoundingClientRect()
+  let x = r.left, y = r.top
+  for (let view = el.ownerDocument.defaultView; view && view.frameElement; view = view.parent) {
+    const frame = view.frameElement, f = frame.getBoundingClientRect()
+    x += f.left + frame.clientLeft
+    y += f.top + frame.clientTop
+  }
+  return JSON.stringify({ x, y, w: r.width, h: r.height })
+})`
+
+// elementShot is a masked picture of one element (and a small margin), cut to the part in the viewport.
+func (b *Browser) elementShot(ctx context.Context, t *tab, ref string) ([]byte, error) {
+	encoded, _ := json.Marshal(ref)
+	var evaluated struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	if err := b.cdp.call(ctx, t.session, "Runtime.evaluate", map[string]any{
+		"expression": elementBoxJS + "(" + string(encoded) + ")", "returnByValue": true}, &evaluated); err != nil {
+		return nil, err
+	}
+	var box struct{ X, Y, W, H float64 }
+	if evaluated.Result.Value == "" || json.Unmarshal([]byte(evaluated.Result.Value), &box) != nil {
+		return nil, errNoElement
+	}
+	const margin = 8
+	left, top := max(box.X-margin, 0), max(box.Y-margin, 0)
+	right, bottom := min(box.X+box.W+margin, viewWidth), min(box.Y+box.H+margin, viewHeight)
+	if right-left < 1 || bottom-top < 1 {
+		return nil, errors.New("the element has no visible part (hidden or 0×0)")
+	}
+	_, _ = b.op(ctx, t, "mask", nil)
+	defer func() { _, _ = b.op(ctx, t, "unmask", nil) }()
+	x, y, err := b.scrolled(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return b.captureClip(ctx, t, shotQuality, x+left, y+top, right-left, bottom-top, shotScale)
 }
 
 // frame is the small masked preview under the agent's message, base64.

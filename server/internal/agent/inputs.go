@@ -376,6 +376,8 @@ type PendingInput struct {
 	PageContext         json.RawMessage `json:"page_context"`
 	Routine             *RoutineRun     `json:"routine"`
 	Task                *TaskInput      `json:"task"`
+	// PageComment is a doc comment run's thread (page_runs.go); Body is then the run's whole text.
+	PageComment *PageCommentInput `json:"page_comment"`
 	// Wake is a follow-up or heartbeat run (scheduled/proactive.go); Body is then what the agent reads on waking up.
 	Wake *WakeInput `json:"wake"`
 	// TeamPA is the workspace's Team PA (docs/agent.md, "Personal PA and Team PA"); nil when none is set. The default
@@ -556,7 +558,7 @@ func rawJSON(text sql.NullString) json.RawMessage {
 func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]PendingInput, error) {
 	rows, err := database.Pool().QueryContext(ctx, "SELECT i.message_id, i.workspace_id, i.conversation_id, i.thread_key, "+
 		"i.root_message_id, i.author_id, i.kind, i.created_at, i.action, i.page_context, u.display_name, "+
-		"COALESCE(m.body, r.prompt, tc.body, w.context, hn.prompt, '') AS body, r.id AS routine_id, r.name AS routine_name, "+
+		"COALESCE(m.body, r.prompt, tc.body, w.context, hn.prompt, pr.prompt, '') AS body, r.id AS routine_id, r.name AS routine_name, "+
 		"r.schedule AS routine_schedule, r.time_zone AS routine_time_zone, r.script_state AS routine_state, "+
 		"rr.test AS run_test, rr.writes AS run_writes, rr.script_id AS run_script_id, "+
 		"rr.script_name AS run_script_name, rr.script_code AS run_script_code, rr.script_hash AS run_script_hash, "+
@@ -576,7 +578,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"(SELECT CAST(COALESCE(SUM(mu.cost_micros), 0) AS BIGINT) FROM agent_model_usage mu "+
 		"WHERE mu.workspace_id = i.workspace_id AND mu.month = $2) AS key_spent, w.kind AS wake_kind, "+
 		"w.followup_id AS wake_followup, wf.title AS wake_title, w.team AS wake_team, w.mailbox_id AS wake_mailbox, tpa.agent_user_id AS team_pa, "+
-		"tpu.display_name AS team_pa_name, i.followed, m.reply_to_id "+
+		"tpu.display_name AS team_pa_name, i.followed, m.reply_to_id, pr.id AS page_run_id, pr.page_id AS page_run_page, "+
+		"pr.thread_id AS page_run_thread, pg.title AS page_run_title "+
 		"FROM agent_inputs i LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_routines r ON r.id = i.routine_id LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id "+
 		"LEFT JOIN agent_routine_trigger_events ev ON ev.id = rr.event_id "+
@@ -594,6 +597,8 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 		"LEFT JOIN agent_wake_runs w ON w.id = i.message_id LEFT JOIN agent_followups wf ON wf.id = w.followup_id "+
 		// Fork: a huddle notes run (huddles/notes_run.go): its instruction is the notes' prompt.
 		"LEFT JOIN huddle_notes hn ON hn.id = i.message_id "+
+		// A doc comment run (page_runs.go): its text is the run's prompt.
+		"LEFT JOIN agent_page_runs pr ON pr.id = i.message_id LEFT JOIN pages pg ON pg.id = pr.page_id "+
 		"LEFT JOIN agent_team_pa tpa ON tpa.workspace_id = i.workspace_id LEFT JOIN users tpu ON tpu.id = tpa.agent_user_id "+
 		"WHERE i.acked_at IS NULL AND (p.kind IS NULL OR p.kind <> 'external' OR i.refused IS NOT NULL) "+
 		"AND "+voiceWaitSQL+" ORDER BY i.message_id LIMIT $1", limit, month(timestamp.Now().Int64()),
@@ -629,6 +634,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			eventReceived                                               sql.NullInt64
 			followed                                                    int64
 			replyToID                                                   sql.NullString
+			pageRunID, pageRunPage, pageRunThread, pageRunTitle         sql.NullString
 		)
 		if err := rows.Scan(&in.MessageID, &in.WorkspaceID, &in.ConversationID, &in.ThreadKey, &rootID, &in.AuthorID,
 			&in.Kind, &in.CreatedAt, &action, &pageContext, &in.AuthorName, &in.Body, &routineID, &routineName,
@@ -639,7 +645,7 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			&in.AnswerLevel, &defaultSet, &defaultInstructions, &defaultModel, &defaultThink, &defaultSandbox, &taskRunID,
 			&taskRunTask, &taskRunCause, &taskRunComment, &taskTitle, &taskNumber, &taskProjectKey, &tokensMonth,
 			&modelTokens, &billing, &keyModel, &keyBudget, &keySpent, &wakeKind, &wakeFollowup, &wakeTitle, &wakeTeam, &wakeMailbox, &teamPA, &teamPAName,
-			&followed, &replyToID); err != nil {
+			&followed, &replyToID, &pageRunID, &pageRunPage, &pageRunThread, &pageRunTitle); err != nil {
 			return nil, err
 		}
 		in.ConversationName = convName.String
@@ -687,6 +693,10 @@ func pendingInputs(ctx context.Context, database *db.Database, limit int64) ([]P
 			in.Task = &TaskInput{RunID: taskRunID.String, TaskID: taskRunTask.String,
 				Identifier: fmt.Sprintf("%s-%d", taskProjectKey.String, taskNumber.Int64), Title: taskTitle.String,
 				Cause: taskRunCause.String, CommentID: nullString(taskRunComment)}
+		}
+		if pageRunID.Valid {
+			in.PageComment = &PageCommentInput{RunID: pageRunID.String, PageID: pageRunPage.String,
+				ThreadID: pageRunThread.String, Title: pageRunTitle.String}
 		}
 		if agentUserID.Valid {
 			tools := decodeTools(agentTools)
@@ -938,6 +948,9 @@ type ThreadUpdate struct {
 func updateThread(ctx context.Context, database *db.Database, threadKey id.ID, update ThreadUpdate) error {
 	status, err := threadReported(ctx, database, threadKey, update.Status)
 	if err != nil {
+		return err
+	}
+	if err := pageRunsReported(ctx, database, threadKey, status); err != nil {
 		return err
 	}
 	var waiting *id.ID

@@ -44,6 +44,10 @@ export type EditorCommand =
   | { type: 'image'; url: string; name: string }
   | { type: 'divider' }
   | { type: 'blur' }
+  /** Anchors a new comment thread on the text that was selected (`FormatState.selection`), if it is still there. */
+  | { type: 'comment'; threadId: string; from: number; to: number; quote: string }
+  /** Makes an accepted suggested edit: the thread's anchored text `oldText` becomes `newText` (one undoable edit). */
+  | { type: 'apply-suggestion'; threadId: string; oldText: string; newText: string }
 
 /** A command from the native side (it crosses the bridge as JSON); `null` when it is not one. */
 export function parseCommand(value: unknown): EditorCommand | null {
@@ -56,6 +60,14 @@ export function parseCommand(value: unknown): EditorCommand | null {
       return typeof command.kind === 'string' && Object.hasOwn(BLOCK_KINDS, command.kind) ? { type: 'block', kind: command.kind as BlockKind } : null
     case 'image':
       return typeof command.url === 'string' && typeof command.name === 'string' ? { type: 'image', url: command.url, name: command.name } : null
+    case 'comment':
+      return typeof command.threadId === 'string' && Number.isInteger(command.from) && Number.isInteger(command.to) && typeof command.quote === 'string'
+        ? { type: 'comment', threadId: command.threadId, from: command.from as number, to: command.to as number, quote: command.quote }
+        : null
+    case 'apply-suggestion':
+      return typeof command.threadId === 'string' && typeof command.oldText === 'string' && typeof command.newText === 'string'
+        ? { type: 'apply-suggestion', threadId: command.threadId, oldText: command.oldText, newText: command.newText }
+        : null
     case 'indent':
     case 'outdent':
     case 'undo':
@@ -77,6 +89,8 @@ export interface FormatState {
   canOutdent: boolean
   /** The caret's line in px from the top of the editor; `null` without a text selection. */
   caret: { top: number; bottom: number } | null
+  /** Selected text (a comment can start on it); `null` when nothing is selected. */
+  selection: { from: number; to: number; text: string } | null
 }
 
 export const IDLE_FORMAT: FormatState = {
@@ -86,6 +100,7 @@ export const IDLE_FORMAT: FormatState = {
   canIndent: false,
   canOutdent: false,
   caret: null,
+  selection: null,
 }
 
 /**

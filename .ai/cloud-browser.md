@@ -324,3 +324,39 @@ also the desktop's next release):
   label around an `opacity:0` field, a field made only on the click, a frame, a shadow root, a drop zone without a
   field, 5 files into a one-file field; the outline lines), `TestAgentUploadsIntoFileFields` (a one-file field now
   takes two files one by one).
+
+## Screenshots (2026-12-23)
+
+David (via Donna) on ETM → Images → Winter: `browser_screenshot` showed a white band above the page, then only white
+1280×800 pictures after End, while `browser_snapshot` and `browser_inspect` still read the page. Causes (host):
+
+- **Clip in document coordinates.** `capture` sent `Page.captureScreenshot` a clip at `x:0, y:0`; CDP reads a clip
+  in document coordinates (Playwright adds the scroll offset for the same reason), so a scrolled page gave the top
+  of the document, which Chromium had not painted: white. Now the clip starts at `Page.getLayoutMetrics`
+  `cssVisualViewport.pageX/pageY` (`scrolled`). An inner scroll box (the window does not scroll) had no problem.
+- **Captures leak into the screencast.** Each capture paints its clip once, and `Page.startScreencast` sends that
+  paint as a frame: the live view showed the half-size preview (640×400), element pictures, and, with the old clip,
+  white frames. Frames whose `metadata.deviceWidth/Height` is not the whole view now stay in the host.
+- **Lost last frame.** Chrome drops the frames it paints while two are not acked, and the acks are paced (≤ 12/s),
+  so the end of a scroll could be lost and the live view kept a picture from the middle of it. `trailFrame` sends a
+  fresh capture 300 ms after the last frame when none came after it; the next ≤ 2 frames (the capture's own paint)
+  get no trail, so a still page gets no frames.
+
+Added: `browser_screenshot` `ref` (cloud browser): `elementBoxJS` scrolls the element into view (`nearest`; also inner
+boxes and same-origin frames), the picture is its box + 8 px, cut to the viewport, masked like the full picture. The
+desktop app ignores `ref` (whole tab). `share: true` (sidecar): posts the masked JPEG as the agent's chat file
+(`uploadAgentFile` + `postMessage`) only in the driver's DM with the agent (`canReadPrivate`), never in a channel or
+group DM, and not in a routine's dry run; the model still gets the image. Before, an agent could not attach a browser
+picture at all (the image went only to the model; `send_chat_files` takes Drive or /work files).
+
+Tests: `TestScreenshotsShowTheView` (real Chromium, a viewer watching the whole time: long page + End, hover, an
+element, an inner scroll box under a fixed header, a sticky header, a lazy picture; colors at known points, the
+picture equals the newest live frame, every live frame is the whole view, a still page gets ≤ 1 frame in 2 s);
+`browser.test.ts` (share in a DM, not in a channel / group DM / dry run; `ref` reaches Orbit). Open: the owner's
+wheel over an inner scroll box sometimes does not scroll it in headless Chromium (wheel events reach the page; seen
+in ~1 of 6 test runs), not yet looked into.
+
+Live since 75f4e1e (2026-12-23 15:20 UTC, setup.sh rerun). Production check as David (temp session, his DM with
+Donna, public site only, `/root/ops/cloud-browser-screenshot/prod`): Donna opened the-internet.herokuapp.com/large,
+pressed End and shared the bottom of the page (1280×800, the table's last rows and the footer), then shared the
+checkboxes of /checkboxes by ref (984×74). Pictures: `/root/ops/demos/cloud-screenshot/`.

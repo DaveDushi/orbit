@@ -18,6 +18,7 @@ import { ticketWebSocket, type TicketResult } from '@orbit/editor/collab/ticketS
 import { watchDeletedFiles } from '@orbit/editor/deletedFiles'
 import { isSafeLinkHref } from '@orbit/editor/links'
 import { selectBlockExtension } from '@orbit/editor/selectBlock'
+import { applySuggestion, refreshSuggestions, sameText, suggestionsExtension } from '@orbit/editor/suggestions'
 import { textDirectionExtension } from '@orbit/editor/textDirection'
 import { CALLOUT_DEFAULT_EMOJI, createEditorSchemas, type PageEditorInstance } from '@orbit/editor/schema'
 import { type DOMImperativeFactory, useDOMImperativeHandle } from 'expo/dom'
@@ -75,6 +76,8 @@ export interface PageEditorProps {
   pages: Record<string, PageCardInfo>
   /** Member names for @mention chips, by user id. */
   members: Record<string, string>
+  /** Agents' pending suggested edits, by thread id: shown inline (old text struck, new text green). */
+  suggestions: Record<string, { oldText: string; newText: string }>
   getTicket: () => Promise<TicketResult>
   /** The data URL of an Orbit file (`/api/…`, which needs the session); `null` when it cannot be loaded. */
   loadFile: (url: string) => Promise<string | null>
@@ -93,6 +96,8 @@ export interface PageEditorProps {
   /** Handshakes keep failing: the screen checks the page over REST. */
   onProbe: () => Promise<void>
   onFormat: (state: FormatState) => Promise<void>
+  /** An accepted suggested edit could not be made: the anchored text changed meanwhile. */
+  onSuggestionStale: () => Promise<void>
   /** The editor's height in px, for the native view that holds it (the page scrolls natively). */
   onHeight: (height: number) => Promise<void>
   ref?: Ref<PageEditorRef>
@@ -275,7 +280,13 @@ export default function PageEditor(props: PageEditorProps) {
     () => ({
       run: (value: BridgeValue) => {
         const command = parseCommand(value)
-        if (command && editorRef.current) runCommand(editorRef.current, command)
+        const editor = editorRef.current
+        if (!command || !editor) return
+        if (command.type === 'apply-suggestion') {
+          const view = editor.prosemirrorView
+          if (!view || !applySuggestion(view, command.threadId, command.oldText, command.newText)) void actions.current.onSuggestionStale()
+        } else if (command.type === 'comment') markComment(editor, command)
+        else runCommand(editor, command)
       },
     }),
     [],
@@ -355,6 +366,7 @@ export default function PageEditor(props: PageEditorProps) {
             server={server}
             actions={actions}
             editorRef={editorRef}
+            suggestions={props.suggestions}
           />
         </LookupsContext>
       ) : (
@@ -375,10 +387,11 @@ interface EditorProps {
   theme: 'light' | 'dark'
   server: string
   actions: { current: PageEditorProps }
+  suggestions: PageEditorProps['suggestions']
   editorRef: { current: PageEditorInstance | null }
 }
 
-function Editor({ kind, connection, editable, theme, server, actions, editorRef }: EditorProps) {
+function Editor({ kind, connection, editable, theme, server, actions, editorRef, suggestions }: EditorProps) {
   const [files] = useState(() => new Map<string, Promise<string>>())
   const rootRef = useRef<HTMLDivElement>(null)
   const editor: PageEditorInstance = useCreateBlockNote(
@@ -387,7 +400,13 @@ function Editor({ kind, connection, editable, theme, server, actions, editorRef 
       // a task's description has the task schema: the page schema would keep blocks the server's sanitizer drops
       schema: (kind === 'tasks' ? taskEditorSchema : pageEditorSchema) as typeof pageEditorSchema,
       // Without the comment mark, y-prosemirror would drop the text of anchored comments for everyone.
-      extensions: [commentMarks(), selectBlockExtension(), textDirectionExtension()],
+      extensions: [
+        commentMarks(),
+        selectBlockExtension(),
+        textDirectionExtension(),
+        // agents' pending suggested edits, read through the ref: the props change, the editor does not
+        suggestionsExtension(() => new Map(Object.entries(actions.current.suggestions ?? {}))),
+      ],
       collaboration: {
         provider: connection.provider,
         fragment: connection.fragment,
@@ -421,6 +440,9 @@ function Editor({ kind, connection, editable, theme, server, actions, editorRef 
   )
 
   useEffect(() => watchDeletedFiles(editor, (url) => actions.current.fileDeleted(url)), [editor])
+
+  // a new, decided or replaced suggestion: draw the inline marks again
+  useEffect(() => refreshSuggestions(editor.prosemirrorView), [editor, suggestions])
 
   // The view mounts once, with the first value; later changes switch the mounted editor (see `setEditableInPlace`).
   const [mountEditable] = useState(editable)
@@ -502,7 +524,24 @@ function formatState(editor: PageEditorInstance, root: HTMLElement | null): Form
   } catch {
     // no text selection (a whole block is selected)
   }
-  return { focused, styles, block, canIndent: editor.canNestBlock(), canOutdent: editor.canUnnestBlock(), caret }
+  let selection: FormatState['selection'] = null
+  const view = editor.prosemirrorView
+  if (view && !view.state.selection.empty) {
+    const { from, to } = view.state.selection
+    const text = view.state.doc.textBetween(from, to, '\n').trim()
+    if (text) selection = { from, to, text }
+  }
+  return { focused, styles, block, canIndent: editor.canNestBlock(), canOutdent: editor.canUnnestBlock(), caret, selection }
+}
+
+/** Puts a new thread's comment mark on the text that was selected, as the web's comment button does. */
+function markComment(editor: PageEditorInstance, command: Extract<EditorCommand, { type: 'comment' }>) {
+  const view = editor.prosemirrorView
+  const type = view?.state.schema.marks.comment
+  if (!view || !type || command.to > view.state.doc.content.size || command.from >= command.to) return
+  // the text moved meanwhile (another person typed): the thread stays on the whole page
+  if (!sameText(view.state.doc.textBetween(command.from, command.to, '\n'), command.quote)) return
+  view.dispatch(view.state.tr.addMark(command.from, command.to, type.create({ threadId: command.threadId, orphan: false })))
 }
 
 function runCommand(editor: PageEditorInstance, command: EditorCommand) {
