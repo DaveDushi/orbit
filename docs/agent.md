@@ -920,24 +920,68 @@ integration that the driver's role may use **and** that the run's agent may use 
 
 ### Sign-in card in the thread
 
-An MCP server's sign-in is one shared sign-in per integration (Connect in Agentic → Workspace). When a call finds it
-missing or ended, Orbit first renews the token with the refresh token; only when that is refused (or a server without a
-credential answers 401) the call answers `sign_in_required` (`server/internal/agent/signin.go`). The agent then posts a
+An MCP server's sign-in is the team's shared one (Connect in Agentic → Workspace) or each person's own, by the
+integration's **connect mode** (`connect_mode`, see Connectors below). When a call finds the sign-in it needs missing
+or ended, Orbit first renews the token with the refresh token; only when that is refused (or a server without a
+credential answers 401, or a person has no sign-in of their own yet) the call answers `sign_in_required` with `scope`
+(`personal` or `team`) and `reconnect` (a sign-in ended) (`server/internal/agent/signin.go`). The agent then posts a
 card for the driver (nonce `signin:<integration_id>:…`) and stops; it does not retry.
 
 To try the whole Connect and sign-in flow locally, `node scripts/mcp-oauth-demo/server.mjs` is a mock remote MCP server with
 its own OAuth server (port 4310; Orbit needs `ORBIT_AGENT_INTEGRATION_TEST_HOSTS=127.0.0.1`), and
 `scripts/mcp-oauth-demo/e2e.mjs` drives it in a browser.
 
-- Owners and admins get a **Sign in to <service>** button (web: a popup; iPhone: the in-app browser). It opens
-  `/agent-sign-in`, which starts the same Connect with `POST …/agent-integrations/{id}/oauth {"message_id"}`. Orbit
-  checks that the card is an agent's message the caller can read, names this integration, and mentions the caller;
-  the card's thread is sealed into the single-use state (bound to the session and user, 10 minutes).
+- The card shows the service's logo, what agents do with it without asking and what they ask first (for catalog
+  services), and whose account it is: **Your own account: only for your requests** or **The team's account**. Its
+  driver gets **Connect** (or **Reconnect** when a sign-in ended; web: a popup; iPhone: the in-app browser). It opens
+  `/agent-sign-in`, which starts the Connect with `POST …/agent-integrations/{id}/oauth {"message_id"}`: the driver's
+  own sign-in when the connect mode has one per person, else the team's (owners and admins only). Orbit checks that the
+  card is an agent's message the caller can read, names this integration (or the catalog entry it was added from), and
+  mentions the caller; the card's thread is sealed into the single-use state (bound to the session and user, 10 minutes).
 - After the sign-in, the callback sends the browser to `/agent-sign-in?outcome=…` (the page closes itself) and
   queues the driver's run in the card's thread (an `action` input of type `sign_in`): the agent calls the tool again.
-  The card shows "Signed in" (its action in `GET …/messages/{id}/actions`). Audit: `agent_integration.connect` with
-  `from: chat`.
-- Members cannot connect the shared sign-in: the card tells them to ask an owner or admin, without a button.
+  The card shows "connected" (its action in `GET …/messages/{id}/actions`). Audit: `agent_integration.connect` with
+  `from: chat` and `personal`.
+- A driver who cannot connect it (the team's account, and they are not an owner or admin) gets **Ask an admin**: it
+  posts a reply in the card's thread that mentions the workspace's owners and admins (so they get the inbox item and
+  push), as the driver.
+
+**Ask to connect (`connect_card`).** When the driver asks the agent to connect a service (or the task needs one that
+`find_tools` does not list), the agent calls `connect_card` with its name; `POST …/agent-tools/connect-card` says what
+to post: `connected` (nothing to do), `sign_in_required` (the sign-in card above), `catalog` (a service of the
+Connectors catalog that the workspace has not added: a card with nonce `connect:<catalog_id>:…`; its Connect adds it,
+owners and admins only, and opens its sign-in) or `not_found`. The agent never connects anything itself.
+
+### Connectors: the team's sign-in or each person's own
+
+Each MCP integration has a connect mode (`PATCH …/agent-integrations/{id} {"connect_mode"}`, owners and admins):
+
+| Mode | Who signs in | Which sign-in a call uses |
+|---|---|---|
+| `team` (default, as before) | an owner or admin, once | the shared one, for every driver whose role may use it |
+| `personal` | each person, with their own account | only the driver's own; without one the call asks the driver to connect |
+| `either` | each person, and an owner or admin for the team | the driver's own when they have one, else the team's |
+
+A person's own sign-in (`agent_integration_user_connections`, sealed with `ORBIT_APP_KEY` like the team's) serves
+only the runs that person drives, their MCP App calls and their routines; Orbit never uses it for another person. An
+ended one asks only its owner to reconnect. A new server URL removes every sign-in; changing the mode to `team` removes
+the people's own, to `personal` the team's.
+
+People's routes (`/api/v1/workspaces/{id}/connectors`, normal sessions only; agent sessions are refused):
+
+| Route | Who | What |
+|---|---|---|
+| `GET /connectors` | members | the integrations their role may use (owners and admins: all), with the team's sign-in, their own, and for owners and admins the agents that may use each |
+| `GET /connectors/catalog` | members | the catalog (`server/internal/agent/connectors_catalog.go`): services Orbit adds in one step |
+| `POST /connectors/catalog/{catalog_id}` | owners and admins | adds the entry (one integration per server: a bundle like Cloudflare has two); added before: its integrations |
+| `POST /connectors/{id}/connect {"scope"}` | `personal`: members whose role may use it; `team`: owners and admins | starts a sign-in; the callback goes back to Settings → Connectors |
+| `DELETE /connectors/{id}/connection?scope=` | `personal`: the caller's own; `team`: owners and admins | removes a sign-in |
+| `PUT /connectors/{id}/agents {"agent_ids"}` | owners and admins | which agents may use it: `default` and custom agents' user ids |
+
+The catalog lists only servers whose sign-in works with Orbit's Connect as it is (dynamic client registration or a
+client ID metadata document): Klaviyo, TikTok Social, Stripe, Notion, Linear, Sentry, Cloudflare (API and
+Observability) and Intercom, and Shopify as the HTTP API form. Google Workspace and HubSpot need an OAuth app
+registered first, so they are not in it yet.
 
 ## Name, model and instructions
 

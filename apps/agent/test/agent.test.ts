@@ -821,7 +821,7 @@ test("integrations: a missing sign-in posts the card for the driver, waits, and 
 		const ask = orbit.add({ thread_key: thread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> use crm__whoami with {"who": "me"}` });
 		const card = () => [...orbit.messages.entries()].find(([nonce]) => nonce.startsWith("signin:int-1:"));
 		await until("the sign-in card", () => card() !== undefined);
-		assert.equal(card()![1].body, `<@${ANN}> To go on, sign in to **CRM**. Use **Sign in** below; I go on by myself after that.`);
+		assert.equal(card()![1].body, `<@${ANN}> To go on, sign in to **CRM**. Use **Connect** below; I go on by myself after that.`);
 		await until("waiting for Ann", () => orbit.threads.get(thread)?.status === "waiting" && orbit.threads.get(thread)?.waiting_for_user_id === ANN);
 		// The model stopped: one call, no retry loop.
 		assert.equal(orbit.toolCalls.length, 1);

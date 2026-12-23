@@ -25,7 +25,7 @@ import (
 // denied is the workspace route segments an agent session never reaches. mcp-apps: only people use an app in chat
 // (mcp_apps.go).
 var denied = []string{"agent", "agent-integrations", "agent-skills", "agents", "api-tokens", "apps", "audit", "bots",
-	"drive", "exports", "github", "imports", "invitations", "live", "mail", "mcp-apps", "project-grants", "restore", "roles", "storage",
+	"connectors", "drive", "exports", "github", "imports", "invitations", "live", "mail", "mcp-apps", "project-grants", "restore", "roles", "storage",
 	"transfer-ownership", "workspace-apps"}
 
 // The mail routes are denied too: the agent reads the driver's mail only through /agent-tools/mail, in a DM of two.
@@ -134,7 +134,7 @@ func DryAllows(method, path string) bool {
 		return true
 	}
 	for _, tool := range []string{"/agent-tools/call", "/agent-tools/drive", "/agent-tools/scheduled",
-		"/agent-tools/shopify-image", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post", "/agent-tools/pin", "/agent-tools/mail", "/agent-tools/api", "/agent-tools/browser"} {
+		"/agent-tools/shopify-image", "/agent-tools/connect-card", "/agent-tools/trash", "/agent-tools/message", "/agent-tools/post", "/agent-tools/pin", "/agent-tools/mail", "/agent-tools/api", "/agent-tools/browser"} {
 		if strings.HasSuffix(path, tool) {
 			return true
 		}

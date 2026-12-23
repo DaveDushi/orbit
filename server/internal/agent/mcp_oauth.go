@@ -141,6 +141,10 @@ type pending struct {
 	RedirectURI string           `json:"redirect_uri"`
 	// Thread is the agent's sign-in card it started from (signin.go); nil from Settings.
 	Thread *signInThread `json:"thread,omitempty"`
+	// Personal: the person's own sign-in (connectors.go); else the team's.
+	Personal bool `json:"personal,omitempty"`
+	// From: "connectors" when it started on the Connectors page; else the old Agentic page.
+	From string `json:"from,omitempty"`
 }
 
 // connection is the sealed connection of an integration.
@@ -668,7 +672,7 @@ func (s *Service) register(ctx context.Context, d *discovery, redirectURI string
 // startConnect starts a Connect for the session: discovery, registration, and a single-use state. Returns the
 // authorization URL for the admin's browser, or what went wrong (no secrets in it).
 func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string, sessionID, userID id.ID,
-	thread *signInThread) (string, error) {
+	thread *signInThread, personal bool, from string) (string, error) {
 	if s.appKey == nil {
 		return "", errors.New("The server has no ORBIT_APP_KEY, so it cannot keep a sign-in.")
 	}
@@ -689,7 +693,7 @@ func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string
 		return "", err
 	}
 	p := &pending{Verifier: randomToken(), Discovery: *found, Client: *client, MCPURL: mcpURL, RedirectURI: redirectURI,
-		Thread: thread}
+		Thread: thread, Personal: personal, From: from}
 	stateValue := randomToken()
 	authorize, err := authorizeURL(p, stateValue)
 	if err != nil {
@@ -703,8 +707,8 @@ func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string
 	pool := s.db.Pool()
 	if _, err := pool.ExecContext(ctx, "DELETE FROM agent_integration_oauth_states WHERE expires_at <= $1", now); err == nil {
 		_, err = pool.ExecContext(ctx, "INSERT INTO agent_integration_oauth_states (state_hash, integration_id, session_id, "+
-			"user_id, sealed, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)", Hash(stateValue), integrationID,
-			sessionID, userID, sealed, now, now+stateLifetimeMs)
+			"user_id, sealed, created_at, expires_at, personal) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", Hash(stateValue),
+			integrationID, sessionID, userID, sealed, now, now+stateLifetimeMs, boolFlag(personal))
 		if err != nil {
 			slog.Warn("agent integration connect", "error", err.Error())
 			return "", errors.New("Try again in a moment.")
@@ -777,21 +781,39 @@ func (s *Service) finishConnect(ctx context.Context, started *startedConnect, co
 		AccessToken: tokens.accessToken, AccessExpiresAt: tokens.accessExpiresAt, RefreshToken: tokens.refreshToken}, tokens, nil
 }
 
-// saveConnection saves a new connection, unless the integration's URL changed since the start. The header
-// credential goes: the token is the credential now.
+// saveConnection saves a new connection, unless the integration's URL (or, for a person's own, its connect mode)
+// changed since the start. The team's replaces the header credential: the token is the credential now.
 func (s *Service) saveConnection(ctx context.Context, started *startedConnect, conn *connection, tokens *oauthTokens) (bool, error) {
 	sealed, err := sealJSON(s.appKey, conn)
 	if err != nil {
 		return false, nil
 	}
 	now := int64(timestamp.Now())
-	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_sealed_connection = $1, "+
+	pool := s.db.Pool()
+	if started.pending.Personal {
+		result, err := pool.ExecContext(ctx, "INSERT INTO agent_integration_user_connections (integration_id, user_id, "+
+			"oauth_sealed_connection, oauth_account, oauth_connected_at, oauth_grant_expires_at) "+
+			"SELECT id, $1, $2, $3, $4, $5 FROM agent_integrations WHERE id = $6 AND url = $7 AND kind = 'mcp' "+
+			"AND connect_mode <> 'team' "+
+			"ON CONFLICT (integration_id, user_id) DO UPDATE SET oauth_sealed_connection = excluded.oauth_sealed_connection, "+
+			"oauth_account = excluded.oauth_account, oauth_connected_at = excluded.oauth_connected_at, "+
+			"oauth_grant_expires_at = excluded.oauth_grant_expires_at, oauth_invalid_at = NULL, "+
+			"oauth_invalid_reason = NULL, oauth_refresh_until = NULL, oauth_expiry_notice_at = NULL",
+			started.userID, sealed, tokens.account, now, tokens.grantExpiresAt(), started.integrationID,
+			started.pending.MCPURL)
+		if err != nil {
+			return false, err
+		}
+		n, _ := result.RowsAffected()
+		return n == 1, nil
+	}
+	result, err := pool.ExecContext(ctx, "UPDATE agent_integrations SET oauth_sealed_connection = $1, "+
 		"oauth_account = $2, oauth_connected_at = $3, oauth_grant_expires_at = $4, oauth_invalid_at = NULL, "+
 		"oauth_invalid_reason = NULL, oauth_refresh_until = NULL, "+
 		"oauth_expiry_notice_at = NULL, sealed_secret = NULL, auth_header = NULL, "+
 		"updated_at = CASE WHEN updated_at >= $3 THEN updated_at + 1 ELSE $3 END "+
-		"WHERE id = $5 AND url = $6 AND kind = 'mcp'", sealed, tokens.account, now, tokens.grantExpiresAt(),
-		started.integrationID, started.pending.MCPURL)
+		"WHERE id = $5 AND url = $6 AND kind = 'mcp' AND connect_mode <> 'personal'", sealed, tokens.account, now,
+		tokens.grantExpiresAt(), started.integrationID, started.pending.MCPURL)
 	if err != nil {
 		return false, err
 	}
@@ -799,13 +821,14 @@ func (s *Service) saveConnection(ctx context.Context, started *startedConnect, c
 	return n == 1, nil
 }
 
-func loadConnection(ctx context.Context, q db.Querier, integrationID string) ([]byte, bool, bool, error) {
+func loadConnection(ctx context.Context, q db.Querier, ref connRef) ([]byte, bool, bool, error) {
 	var (
 		sealed    []byte
 		invalidAt sql.NullInt64
 	)
-	err := q.QueryRowContext(ctx, "SELECT oauth_sealed_connection, oauth_invalid_at FROM agent_integrations WHERE id = $1",
-		integrationID).Scan(&sealed, &invalidAt)
+	where, args := ref.where(1)
+	err := q.QueryRowContext(ctx, "SELECT oauth_sealed_connection, oauth_invalid_at FROM "+ref.table()+" WHERE "+where,
+		args...).Scan(&sealed, &invalidAt)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && sealed == nil) {
 		return nil, false, false, nil
 	}
@@ -831,7 +854,7 @@ func (s *Service) openedConnection(sealed []byte) (*connection, error) {
 // connectionAccess is the access token of an integration's connection: the saved one while it is fresh and not
 // failed (a token the server refused), else a renewed one. One server at a time renews a connection (a rotating
 // refresh token works only once): the others wait for its token.
-func (s *Service) connectionAccess(ctx context.Context, integrationID string, failed *string) (string, error) {
+func (s *Service) connectionAccess(ctx context.Context, ref connRef, failed *string) (string, error) {
 	if s.appKey == nil {
 		return "", refusedOut("The server has no ORBIT_APP_KEY to open the credential.")
 	}
@@ -844,7 +867,7 @@ func (s *Service) connectionAccess(ctx context.Context, integrationID string, fa
 		return conn.AccessToken, ok, nil
 	}
 	check := func() ([]byte, string, bool, error) {
-		sealed, invalid, found, err := loadConnection(ctx, s.db.Pool(), integrationID)
+		sealed, invalid, found, err := loadConnection(ctx, s.db.Pool(), ref)
 		if err != nil {
 			return nil, "", false, connectionUnavailable(err)
 		}
@@ -857,7 +880,7 @@ func (s *Service) connectionAccess(ctx context.Context, integrationID string, fa
 	if _, token, ok, err := check(); err != nil || ok {
 		return token, err
 	}
-	lock := s.connectLocks.of(integrationID)
+	lock := s.connectLocks.of(ref.key())
 	lock.Lock()
 	defer lock.Unlock()
 	// Another call may have renewed it while this one waited.
@@ -867,12 +890,12 @@ func (s *Service) connectionAccess(ctx context.Context, integrationID string, fa
 	}
 	deadline := time.Now().Add(refreshLeaseMs * time.Millisecond)
 	for {
-		claimed, err := s.claimRefresh(ctx, integrationID, sealed)
+		claimed, err := s.claimRefresh(ctx, ref, sealed)
 		if err != nil {
 			return "", connectionUnavailable(err)
 		}
 		if claimed {
-			return s.refreshConnection(ctx, integrationID, sealed)
+			return s.refreshConnection(ctx, ref, sealed)
 		}
 		if time.Now().After(deadline) {
 			return "", refusedOut("Another server is renewing the sign-in. Try again in a moment.")
@@ -890,11 +913,13 @@ func (s *Service) connectionAccess(ctx context.Context, integrationID string, fa
 
 // claimRefresh takes the refresh lease of the sealed connection; false while another server holds it, or when the
 // connection changed or was marked.
-func (s *Service) claimRefresh(ctx context.Context, integrationID string, sealed []byte) (bool, error) {
+func (s *Service) claimRefresh(ctx context.Context, ref connRef, sealed []byte) (bool, error) {
 	now := int64(timestamp.Now())
-	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_refresh_until = $1 "+
-		"WHERE id = $2 AND oauth_sealed_connection = $3 AND oauth_invalid_at IS NULL "+
-		"AND (oauth_refresh_until IS NULL OR oauth_refresh_until < $4)", now+refreshLeaseMs, integrationID, sealed, now)
+	where, args := ref.where(4)
+	result, err := s.db.Pool().ExecContext(ctx, "UPDATE "+ref.table()+" SET oauth_refresh_until = $1 "+
+		"WHERE "+where+" AND oauth_sealed_connection = $2 AND oauth_invalid_at IS NULL "+
+		"AND (oauth_refresh_until IS NULL OR oauth_refresh_until < $3)", append([]any{now + refreshLeaseMs, sealed, now},
+		args...)...)
 	if err != nil {
 		return false, err
 	}
@@ -906,18 +931,20 @@ func (s *Service) claimRefresh(ctx context.Context, integrationID string, sealed
 // refresh lease. A network error, HTTP 429 or 5xx is tried again after a pause. Only a definite refusal
 // (invalid_grant, invalid_client, unauthorized_client, or 401) marks the connection "needs reconnect", with the
 // server's reason, unless another server saved a new one meanwhile.
-func (s *Service) refreshConnection(ctx context.Context, integrationID string, sealed []byte) (string, error) {
+func (s *Service) refreshConnection(ctx context.Context, ref connRef, sealed []byte) (string, error) {
+	integrationID := ref.integrationID
+	where, args := ref.where(2)
 	defer func() {
 		// Ends the lease when nothing was saved (a save ends it too).
-		_, _ = s.db.Pool().ExecContext(context.WithoutCancel(ctx), "UPDATE agent_integrations SET "+
-			"oauth_refresh_until = NULL WHERE id = $1 AND oauth_sealed_connection = $2", integrationID, sealed)
+		_, _ = s.db.Pool().ExecContext(context.WithoutCancel(ctx), "UPDATE "+ref.table()+" SET "+
+			"oauth_refresh_until = NULL WHERE "+where+" AND oauth_sealed_connection = $1", append([]any{sealed}, args...)...)
 	}()
 	conn, err := s.openedConnection(sealed)
 	if err != nil {
 		return "", err
 	}
 	if conn.RefreshToken == nil {
-		return s.markInvalid(ctx, integrationID, sealed, "the service gave no refresh token, so the sign-in ended with its access token")
+		return s.markInvalid(ctx, ref, sealed, "the service gave no refresh token, so the sign-in ended with its access token")
 	}
 	tokenURL, err := parseURL(conn.TokenEndpoint)
 	if err != nil {
@@ -951,7 +978,7 @@ func (s *Service) refreshConnection(ctx context.Context, integrationID string, s
 		return "", err
 	}
 	if refusedRefresh(status, answer) {
-		return s.markInvalid(ctx, integrationID, sealed, oauthReason(status, answer))
+		return s.markInvalid(ctx, ref, sealed, oauthReason(status, answer))
 	}
 	if status < 200 || status > 299 {
 		slog.Warn("agent integration token refresh failed", "integration_id", integrationID,
@@ -973,10 +1000,11 @@ func (s *Service) refreshConnection(ctx context.Context, integrationID string, s
 		return "", refusedOut("The sign-in cannot be sealed.")
 	}
 	// The renewed grant is good, also when a server of an older version marked it meanwhile.
-	if _, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_sealed_connection = $1, "+
+	saveWhere, saveArgs := ref.where(4)
+	if _, err := s.db.Pool().ExecContext(ctx, "UPDATE "+ref.table()+" SET oauth_sealed_connection = $1, "+
 		"oauth_grant_expires_at = COALESCE($2, oauth_grant_expires_at), oauth_refresh_until = NULL, "+
-		"oauth_invalid_at = NULL, oauth_invalid_reason = NULL WHERE id = $3 AND oauth_sealed_connection = $4",
-		sealedNew, tokens.refreshExpiresAt, integrationID, sealed); err != nil {
+		"oauth_invalid_at = NULL, oauth_invalid_reason = NULL WHERE "+saveWhere+" AND oauth_sealed_connection = $3",
+		append([]any{sealedNew, tokens.refreshExpiresAt, sealed}, saveArgs...)...); err != nil {
 		return "", connectionUnavailable(err)
 	}
 	return renewed.AccessToken, nil
@@ -1035,16 +1063,18 @@ func oauthReason(status int, answer any) string {
 
 // markInvalid marks the connection "needs reconnect" with the server's reason when it is still sealed. When
 // another server saved a new one meanwhile, its token is used instead.
-func (s *Service) markInvalid(ctx context.Context, integrationID string, sealed []byte, reason string) (string, error) {
-	result, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_integrations SET oauth_invalid_at = $1, "+
+func (s *Service) markInvalid(ctx context.Context, ref connRef, sealed []byte, reason string) (string, error) {
+	integrationID := ref.integrationID
+	where, args := ref.where(4)
+	result, err := s.db.Pool().ExecContext(ctx, "UPDATE "+ref.table()+" SET oauth_invalid_at = $1, "+
 		"oauth_invalid_reason = $2, oauth_refresh_until = NULL "+
-		"WHERE id = $3 AND oauth_sealed_connection = $4 AND oauth_invalid_at IS NULL", timestamp.Now(), reason,
-		integrationID, sealed)
+		"WHERE "+where+" AND oauth_sealed_connection = $3 AND oauth_invalid_at IS NULL",
+		append([]any{timestamp.Now(), reason, sealed}, args...)...)
 	if err != nil {
 		return "", connectionUnavailable(err)
 	}
 	if n, _ := result.RowsAffected(); n == 0 {
-		current, invalid, found, err := loadConnection(ctx, s.db.Pool(), integrationID)
+		current, invalid, found, err := loadConnection(ctx, s.db.Pool(), ref)
 		if err != nil {
 			return "", connectionUnavailable(err)
 		}
