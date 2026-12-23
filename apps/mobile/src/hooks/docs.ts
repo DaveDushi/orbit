@@ -158,16 +158,23 @@ export function useThreadAction(pageId: string) {
   })
 }
 
-/** A new comment on the page (`threadId` unset) or a reply in a thread, as plain paragraphs; a typed `@Name` is a mention. */
+/**
+ * A new comment on the page (`threadId` unset; on selected text with `quote`) or a reply in a thread, as plain
+ * paragraphs; a typed `@Name` is a mention (an agent's name asks the agent).
+ */
 export function useAddComment(pageId: string) {
   const { client, workspaceId } = useOrbit()
   const queryClient = useQueryClient()
   const people = usePeople()
   return useMutation({
-    mutationFn: async ({ text, threadId }: { text: string; threadId?: string }) => {
+    // A new thread on selected text (`quote`) answers the thread: the editor then anchors it on that text.
+    mutationFn: async ({ text, threadId, quote }: { text: string; threadId?: string; quote?: string }) => {
       const body = paragraphBlocks(text, undefined, people)
-      if (threadId) await docs.replyToThread(client, workspaceId, pageId, threadId, body)
-      else await docs.commentOnPage(client, workspaceId, pageId, body)
+      if (threadId) {
+        await docs.replyToThread(client, workspaceId, pageId, threadId, body)
+        return null
+      }
+      return docs.commentOnPage(client, workspaceId, pageId, body, quote)
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: docs.docsKeys.threads(workspaceId, pageId) }),
   })

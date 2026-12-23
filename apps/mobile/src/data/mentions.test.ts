@@ -50,6 +50,12 @@ describe('mentionSuggestions and insertMention', () => {
     expect(mentionSuggestions(mentionQueryAt('#g', 2)!, people, channels, { everyone: true }).map((item) => item.name)).toEqual(['general'])
   })
 
+  test('marks agents (a doc comment that mentions one asks it)', () => {
+    const withAgent = [...people, { id: 'donna', name: 'Donna', agent: true }]
+    const found = mentionSuggestions(mentionQueryAt('@don', 4)!, withAgent, channels, { everyone: false })
+    expect(found).toEqual([{ id: 'donna', name: 'Donna', note: 'Agent', agent: true }])
+  })
+
   test('replaces the query and puts the cursor after the space', () => {
     expect(insertMention('hi @ad there', { trigger: '@', start: 3, end: 6, query: 'ad' }, 'Ada Lovelace')).toEqual({ text: 'hi @Ada Lovelace  there', cursor: 17 })
   })

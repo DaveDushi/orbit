@@ -27,6 +27,13 @@ var AgentTaskCommented = func(ctx context.Context, tx *sql.Tx, workspaceID, task
 	return nil
 }
 
+// AgentPageCommented runs in the transaction that writes a doc comment (a new thread or a reply): the agents it
+// mentions, or the thread's agent, get a run driven by its author. mentioned is every user id the body mentions.
+var AgentPageCommented = func(ctx context.Context, tx *sql.Tx, workspaceID, pageID, threadID, authorID, commentID id.ID,
+	mentioned []id.ID, automated bool, now timestamp.Millis) error {
+	return nil
+}
+
 // AgentTaskDeleted cancels the agent runs on a task that is deleted.
 var AgentTaskDeleted = func(ctx context.Context, tx *sql.Tx, taskID id.ID, now timestamp.Millis) error { return nil }
 

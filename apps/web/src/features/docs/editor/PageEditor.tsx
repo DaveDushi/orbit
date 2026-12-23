@@ -5,7 +5,7 @@ import { use, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useS
 import { createPortal } from 'react-dom'
 import { QueryClientContext, type QueryClient } from '@tanstack/react-query'
 import { SuggestionMenu } from '@blocknote/core'
-import { CommentsExtension } from '@blocknote/core/comments'
+import { CommentsExtension, type ThreadData } from '@blocknote/core/comments'
 import { en } from '@blocknote/core/locales'
 import { blocksToYDoc, withCollaboration } from '@blocknote/core/yjs'
 import {
@@ -45,6 +45,7 @@ import { marginSelectExtension, selectMarginBlock } from '@orbit/editor/marginSe
 import { textDirectionExtension } from '@orbit/editor/textDirection'
 import { IMPORT_SYNC_LIMIT, ImportError, type ImportedDocument } from '@orbit/editor/importFile'
 import { collabUndoExtension } from '@orbit/editor/collab/undo'
+import { refreshSuggestions, suggestionsExtension } from '@orbit/editor/suggestions'
 import { EDITOR_BLOCK_TYPES, markdownToTaskBlocks, pageEditorSchema, TASK_EDITOR_BLOCK_TYPES, taskEditorSchema } from './schema'
 import { getPageSlashMenuItems, getTaskSlashMenuItems } from './slashMenu'
 import { PageMentionMenu, TaskMenu } from './MentionMenu'
@@ -60,7 +61,7 @@ import { CommentMembersContext } from '../comments/mentionContext'
 import { COMMENT_PLACEHOLDERS } from '../comments/dictionary'
 import { COMMENT_POPUP_ATTR, FloatingThreadCard, NewCommentCard } from '../comments/ThreadCard'
 import { ThreadList } from '../comments/ThreadList'
-import { NoCommentsThreadStore, OrbitThreadStore, type OrbitThreadStoreOptions } from '../comments/threadStore'
+import { NoCommentsThreadStore, OrbitThreadStore, pendingSuggestion, type OrbitThreadStoreOptions } from '../comments/threadStore'
 
 export type { DatabaseBlockHost, PageRef } from './pageEditorContext'
 
@@ -336,7 +337,8 @@ function PageEditorInner({
             ...options.extensions,
             collabUndoExtension(),
             // Task documents carry no comment marks, so they need no comments extension.
-            ...(task ? [] : [commentsExtension]),
+            // Agents' pending suggested edits show inline (old text struck, new text green) until someone decides.
+            ...(task ? [] : [commentsExtension, suggestionsExtension(() => pendingEdits(threadStore))]),
             ...(collab.provider.awareness ? [collabBlockPresence({ awareness: collab.provider.awareness, selfId: collab.user.id })] : []),
           ],
           collaboration: {
@@ -381,6 +383,12 @@ function PageEditorInner({
 
   // a comment needs selected text to attach to; the key works from inside the editor
   useCommand('docs.comment', collab && comments ? () => editor.getExtension(CommentsExtension)?.startPendingComment() : null, { available: () => editor.getSelectedText().trim() !== '' })
+
+  // Redraw the inline suggestions when the threads change (a new suggestion, Accept or Reject elsewhere).
+  useEffect(() => {
+    if (!collab || task) return
+    return threadStore.subscribe(() => refreshSuggestions(editor.prosemirrorView))
+  }, [collab, task, editor, threadStore])
 
   // Deep link to a thread (inbox): select it once the threads are loaded.
   const showThreadId = comments?.showThreadId ?? null
@@ -735,6 +743,16 @@ class Latest {
   currentEditor() {
     return this.editor
   }
+}
+
+/** The open threads' pending suggested edits, as the inline view needs them. */
+function pendingEdits(store: { getThreads: () => Map<string, ThreadData> }) {
+  const pending = new Map<string, { oldText: string; newText: string }>()
+  for (const thread of store.getThreads().values()) {
+    const suggestion = thread.resolved ? undefined : pendingSuggestion(thread)
+    if (suggestion) pending.set(thread.id, { oldText: suggestion.old_text, newText: suggestion.new_text })
+  }
+  return pending
 }
 
 function createThreadStore(

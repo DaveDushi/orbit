@@ -76,6 +76,11 @@ test('commands from the native side are checked before they run', () => {
   expect(parseCommand({ type: 'undo', style: 'bold' })).toEqual({ type: 'undo' })
   expect(parseCommand({ type: 'style', style: 'shout' })).toBeNull()
   expect(parseCommand({ type: 'block', kind: 'toString' })).toBeNull()
+  // comments on a selection and accepted suggested edits
+  expect(parseCommand({ type: 'comment', threadId: 't1', from: 3, to: 9, quote: 'the box' })).toEqual({ type: 'comment', threadId: 't1', from: 3, to: 9, quote: 'the box' })
+  expect(parseCommand({ type: 'comment', threadId: 't1', from: 3.5, to: 9, quote: 'x' })).toBeNull()
+  expect(parseCommand({ type: 'apply-suggestion', threadId: 't1', oldText: 'a', newText: 'b' })).toEqual({ type: 'apply-suggestion', threadId: 't1', oldText: 'a', newText: 'b' })
+  expect(parseCommand({ type: 'apply-suggestion', threadId: 't1', oldText: 'a' })).toBeNull()
   expect(parseCommand({ type: 'image', url: 3 })).toBeNull()
   expect(parseCommand('bold')).toBeNull()
   expect(parseCommand(null)).toBeNull()

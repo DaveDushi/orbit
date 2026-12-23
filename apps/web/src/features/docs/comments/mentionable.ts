@@ -7,17 +7,24 @@ export interface MentionCandidate {
   /** Avatar color (workspace members carry one). */
   color?: string
   avatarUrl?: string | null
+  /** An agent: mentioning it in a comment asks it (an agent run for the commenter, in the thread). */
+  agent?: boolean
+  /** Not offered in pickers (suspended, or an agent the current user may not use). */
+  suspended?: boolean
+  unavailable?: boolean
 }
 
 /**
- * Who a comment on this page may mention: every other member for a teamspace page, nobody for a private page (only
- * its owner can see it, and mentioning yourself notifies no one). The server applies the same rule.
+ * Who a comment on this page may mention: every other person for a teamspace page, nobody for a private page (only
+ * its owner can see it, and mentioning yourself notifies no one), and on every page the agents the user may use (the
+ * Ask bar's list: `agents`), marked as agents. The server applies the same rules.
  */
 export function mentionableMembers<T extends MentionCandidate>(
   members: readonly T[],
   page: { teamspace_id: string | null },
   selfId: string | null,
-): T[] {
-  if (page.teamspace_id === null) return []
-  return members.filter((member) => member.id !== selfId)
+  agents: readonly MentionCandidate[] = [],
+): MentionCandidate[] {
+  const people = page.teamspace_id === null ? [] : members.filter((member) => member.id !== selfId && !member.agent && !member.suspended && !member.unavailable)
+  return [...people, ...agents.map((agent) => ({ ...agent, agent: true }))]
 }

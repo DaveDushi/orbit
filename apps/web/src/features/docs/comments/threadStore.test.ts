@@ -3,7 +3,7 @@ import { QueryClient } from '@tanstack/react-query'
 import type { PageComment, PageThread } from '@orbit/api/generated/types.gen'
 import type { CommentsApi } from './api'
 import { threadCounts } from './api'
-import { OrbitThreadStore, OrbitThreadStoreAuth, toThreadData } from './threadStore'
+import { OrbitThreadStore, OrbitThreadStoreAuth, pendingSuggestion, toThreadData } from './threadStore'
 
 const KEY = ['workspace', 'w1', 'pages', 'threads', 'p1'] as const
 
@@ -19,6 +19,7 @@ function comment(overrides: Partial<PageComment> = {}): PageComment {
     updated_at: '2026-09-25T10:00:00Z',
     edited_at: null,
     deleted_at: null,
+    markdown: null,
     ...overrides,
   }
 }
@@ -36,6 +37,9 @@ function thread(overrides: Partial<PageThread> = {}): PageThread {
     created_at: '2026-09-25T10:00:00Z',
     updated_at: '2026-09-25T10:00:00Z',
     comments: [comment()],
+    agent_user_id: null,
+    agent_working: false,
+    suggestions: [],
     ...overrides,
   }
 }
@@ -49,6 +53,7 @@ function fakeApi(overrides: Partial<CommentsApi> = {}): CommentsApi {
     deleteThread: mock(async () => {}),
     resolveThread: mock(async (threadId: string) => thread({ id: threadId, resolved: true, resolved_by: 'bob', resolved_at: '2026-09-25T12:00:00Z' })),
     reopenThread: mock(async (threadId: string) => thread({ id: threadId })),
+    decideSuggestion: mock(async (threadId: string) => thread({ id: threadId, resolved: true, resolved_by: 'ann', resolved_at: '2026-09-25T12:00:00Z' })),
     ...overrides,
   }
 }
@@ -88,12 +93,39 @@ describe('thread data', () => {
     expect(data.type).toBe('thread')
     expect(data.resolved).toBe(true)
     expect(data.resolvedBy).toBe('bob')
-    expect(data.metadata).toEqual({ createdBy: 'ann', quote: 'selected' })
+    expect(data.metadata).toEqual({ createdBy: 'ann', quote: 'selected', agentUserId: null, agentWorking: false, suggestions: [] })
     expect(data.comments[0].body).toEqual(comment().body)
     expect(data.comments[1].body).toBeUndefined()
     expect(data.comments[1].deletedAt).toBeInstanceOf(Date)
     // "(edited)" only after a real edit.
     expect(data.comments[0].updatedAt.getTime()).toBe(data.comments[0].createdAt.getTime())
+  })
+
+  test("keeps the thread's agent, its suggested edits and an agent reply's Markdown", () => {
+    const suggestion = (id: string, status: 'pending' | 'replaced') => ({
+      id,
+      thread_id: 't1',
+      agent_user_id: 'donna',
+      old_text: 'old',
+      new_text: 'new',
+      rationale: null,
+      status,
+      decided_by: null,
+      decided_at: null,
+      created_at: '2026-09-25T10:01:00Z',
+    })
+    const data = toThreadData(
+      thread({
+        agent_user_id: 'donna',
+        agent_working: true,
+        suggestions: [suggestion('s1', 'replaced'), suggestion('s2', 'pending')],
+        comments: [comment(), comment({ id: 'c2', author_id: 'donna', markdown: '| a |\n|---|\n| 1 |' })],
+      }),
+    )
+    expect(data.metadata).toMatchObject({ agentUserId: 'donna', agentWorking: true })
+    expect(pendingSuggestion(data)?.id).toBe('s2')
+    expect(data.comments[1].metadata).toEqual({ mentionedUserIds: [], markdown: '| a |\n|---|\n| 1 |' })
+    expect(pendingSuggestion(toThreadData(thread()))).toBeUndefined()
   })
 
   test('counts open and resolved threads, ignoring threads without live comments', () => {
@@ -149,6 +181,23 @@ describe('OrbitThreadStore', () => {
     expect(store.getThread('t1').resolved).toBe(true)
     await store.unresolveThread({ threadId: 't1' })
     expect(store.getThread('t1').resolved).toBe(false)
+    stop()
+  })
+
+  test("a suggestion's decision takes the server's thread; a refusal is reported as a suggestion error", async () => {
+    const stale = new Error('stale')
+    const api = fakeApi()
+    const { store, onError } = setup({ api })
+    const { stop } = await loaded(store)
+    await store.decideSuggestion('t1', 's1', true)
+    expect(api.decideSuggestion).toHaveBeenCalledWith('t1', 's1', true)
+    expect(store.getThread('t1').resolved).toBe(true)
+    const refusing = setup({ api: fakeApi({ decideSuggestion: mock(async () => Promise.reject(stale)) }) })
+    const second = await loaded(refusing.store)
+    await expect(refusing.store.decideSuggestion('t1', 's1', true)).rejects.toBe(stale)
+    expect(refusing.onError).toHaveBeenCalledWith('suggestion', stale)
+    expect(onError).not.toHaveBeenCalled()
+    second.stop()
     stop()
   })
 

@@ -265,3 +265,24 @@ body {
 .orbit-page-editor-loading span:nth-child(3) {
   width: 60%;
 }
+
+/* An agent's pending suggested edit of a comment's text (@orbit/editor/suggestions): the old text struck red, the new
+   text green. Accept or Reject on the Comments sheet. */
+.orbit-page-editor .orbit-suggestion-old {
+  color: #dc2626;
+  text-decoration: line-through;
+  text-decoration-color: #ef4444;
+  background: rgb(239 68 68 / 0.1);
+}
+.orbit-page-editor .orbit-suggestion-new {
+  color: #15803d;
+  text-decoration: underline;
+  text-decoration-color: rgb(34 197 94 / 0.6);
+  background: rgb(34 197 94 / 0.12);
+}
+.orbit-page-editor[data-theme='dark'] .orbit-suggestion-old {
+  color: #f87171;
+}
+.orbit-page-editor[data-theme='dark'] .orbit-suggestion-new {
+  color: #4ade80;
+}

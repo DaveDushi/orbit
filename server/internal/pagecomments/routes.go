@@ -33,6 +33,10 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	r.Handle("DELETE "+base+"/{thread_id}/comments/{comment_id}", h.deleteComment)
 	r.Handle("POST "+base+"/{thread_id}/resolve", func(c *httpx.Ctx) error { return h.setResolved(c, true) })
 	r.Handle("POST "+base+"/{thread_id}/reopen", func(c *httpx.Ctx) error { return h.setResolved(c, false) })
+	r.Handle("POST "+base+"/{thread_id}/suggestions/{suggestion_id}/accept",
+		func(c *httpx.Ctx) error { return h.decideSuggestion(c, true) })
+	r.Handle("POST "+base+"/{thread_id}/suggestions/{suggestion_id}/reject",
+		func(c *httpx.Ctx) error { return h.decideSuggestion(c, false) })
 }
 
 type createThreadBody struct {
@@ -191,6 +195,29 @@ func (h *routes) setResolved(c *httpx.Ctx, resolved bool) error {
 	return c.OK(thread)
 }
 
+// decideSuggestion accepts or rejects an agent's suggested edit (only people who may edit the page). Accept answers
+// 409 page_suggestion_stale when the anchored text changed; the client's editor makes the accepted edit.
+func (h *routes) decideSuggestion(c *httpx.Ctx, accept bool) error {
+	workspaceID, pageID, actorID, err := h.scope(c)
+	if err != nil {
+		return err
+	}
+	threadID, err := child(c, "thread_id")
+	if err != nil {
+		return err
+	}
+	suggestionID, err := child(c, "suggestion_id")
+	if err != nil {
+		return err
+	}
+	thread, err := h.store.DecideSuggestion(c.Context(), workspaceID, pageID, threadID, suggestionID, actorID, accept,
+		c.RequestID(), timestamp.Now())
+	if err != nil {
+		return problem(err)
+	}
+	return c.OK(thread)
+}
+
 // scope authenticates and parses the workspace and page ids (unparseable ids name no page).
 func (h *routes) scope(c *httpx.Ctx) (workspaceID, pageID, actorID id.ID, err error) {
 	s, err := h.auth.Require(c)
@@ -224,6 +251,15 @@ func problem(err error) error {
 	case errors.Is(err, ErrThreadHasReplies):
 		return httpx.NewError(http.StatusConflict, "page_thread_has_replies", "Thread has replies",
 			"Others have replied in this thread. Delete your own comments instead, or ask an admin to delete the thread.")
+	case errors.Is(err, ErrSuggestionDecided):
+		return httpx.NewError(http.StatusConflict, "page_suggestion_decided", "Suggestion already decided",
+			"Someone already accepted or rejected this suggestion, or a newer one replaced it.")
+	case errors.Is(err, ErrSuggestionStale):
+		return httpx.NewError(http.StatusConflict, "page_suggestion_stale", "The text changed",
+			"The commented text changed since the agent suggested this edit. Ask the agent again.")
+	case errors.Is(err, ErrPageLocked):
+		return httpx.NewError(http.StatusLocked, "page_locked", "Page locked",
+			"The page is locked. Unlock it to change its content.")
 	case errors.As(err, &invalid):
 		return httpx.Validation(invalid.Field)
 	}

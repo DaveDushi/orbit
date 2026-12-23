@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiClient, type createApiClient } from '@/api/client'
 import {
+  acceptPageThreadSuggestion,
   createPageComment,
   createPageThread,
   deletePageComment,
   deletePageThread,
   listPageThreads,
+  rejectPageThreadSuggestion,
   reopenPageThread,
   resolvePageThread,
   updatePageComment,
@@ -62,6 +64,8 @@ export interface CommentsApi {
   deleteThread: (threadId: string) => Promise<void>
   resolveThread: (threadId: string) => Promise<PageThread>
   reopenThread: (threadId: string) => Promise<PageThread>
+  /** An agent's suggested edit: Accept answers the thread (resolved); a 409 `page_suggestion_stale` when the text changed. */
+  decideSuggestion: (threadId: string, suggestionId: string, accept: boolean) => Promise<PageThread>
 }
 
 /** REST calls for one page's comments. */
@@ -97,6 +101,11 @@ export function commentsApi(workspaceId: string, pageId: string, client: ApiClie
     },
     reopenThread: async (threadId) => {
       const { data } = await reopenPageThread({ client, path: { ...page, thread_id: threadId }, throwOnError: true })
+      return required(data, 'Thread response was empty.')
+    },
+    decideSuggestion: async (threadId, suggestionId, accept) => {
+      const decide = accept ? acceptPageThreadSuggestion : rejectPageThreadSuggestion
+      const { data } = await decide({ client, path: { ...page, thread_id: threadId, suggestion_id: suggestionId }, throwOnError: true })
       return required(data, 'Thread response was empty.')
     },
   }

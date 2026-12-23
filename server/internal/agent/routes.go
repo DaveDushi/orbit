@@ -167,6 +167,9 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 		if _, err := s.startQueuedRuns(ctx, nil); err != nil {
 			slog.Warn("agent task runs", "error", err.Error())
 		}
+		if _, err := s.startQueuedPageRuns(ctx); err != nil {
+			slog.Warn("agent doc comment runs", "error", err.Error())
+		}
 		stops, err := stoppingRuns(ctx, s.db)
 		if err != nil {
 			return unavailable(err)

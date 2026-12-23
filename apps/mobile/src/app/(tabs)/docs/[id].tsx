@@ -2,11 +2,11 @@ import { collabStatusLabel, type CollabProblem, type CollabState } from '@orbit/
 import { proxiedImageUrl } from '@orbit/editor/outsideUrl'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Image, RefreshControl, ScrollView, View } from 'react-native'
 import { TextInput } from '../../../ui/scaled'
 
-import { CommentsSheet } from '../../../components/docs/Comments'
+import { type CommentQuote, CommentsSheet } from '../../../components/docs/Comments'
 import { DatabaseRows, RowProperties } from '../../../components/database/DatabaseRows'
 import { HistorySheet } from '../../../components/docs/HistorySheet'
 import { openFile } from '../../../components/tasks/files'
@@ -64,6 +64,8 @@ export default function DocScreen() {
   const [prompt, setPrompt] = useState<PromptRequest | null>(null)
   const [choosingIcon, setChoosingIcon] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
+  // the selected text a new comment is about (the toolbar's Comment); null: a comment on the whole page
+  const [commentQuote, setCommentQuote] = useState<CommentQuote | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const muted = alpha(colors.mutedForeground, 0.7)
   const favorite = (favorites.data ?? []).includes(id)
@@ -81,6 +83,15 @@ export default function DocScreen() {
   const [generation, setGeneration] = useState(0)
   const caret = useCaretFollow(format)
   const editable = !locked && !problem?.readOnly
+  // agents' pending suggested edits, shown inline; a new object only when they change (every prop crosses the bridge)
+  const pendingKey = JSON.stringify(
+    (threads.data ?? []).flatMap((thread) => (thread.resolved ? [] : (thread.suggestions ?? []).filter((item) => item.status === 'pending').map((item) => [thread.id, item.old_text, item.new_text]))),
+  )
+  const suggestions = useMemo(
+    () => Object.fromEntries((JSON.parse(pendingKey) as [string, string, string][]).map(([threadId, oldText, newText]) => [threadId, { oldText, newText }])),
+    [pendingKey],
+  )
+  const editorReady = editable && Boolean(sync?.ready) && !isDatabase
 
   const run = (command: EditorCommand) => editor.current?.run(command)
   const addImage = () =>
@@ -334,11 +345,25 @@ export default function DocScreen() {
                   onProblem={onProblem}
                   onProbe={onProbe}
                   onFormat={setFormat}
+                  suggestions={suggestions}
+                  onSuggestionStale={() => setNotice('The text changed since the suggestion, so the page did not change. Ask the agent again.')}
                 />
               )}
             </View>
           </ScrollView>
-          {format.focused && editable ? <EditorToolbar format={format} onCommand={run} onBlockMenu={() => setChoosingBlock(true)} onImage={() => void addImage()} /> : null}
+          {format.focused && editable ? (
+            <EditorToolbar
+              format={format}
+              onCommand={run}
+              onBlockMenu={() => setChoosingBlock(true)}
+              onImage={() => void addImage()}
+              onComment={() => {
+                if (!format.selection) return
+                setCommentQuote(format.selection)
+                setCommentsOpen(true)
+              }}
+            />
+          ) : null}
         </KeyboardView>
       )}
       <ActionSheet visible={menu !== null} actions={menu ?? []} onClose={() => setMenu(null)} />
@@ -357,7 +382,21 @@ export default function DocScreen() {
         onClose={() => setChoosingBlock(false)}
       />
       <IconDialog visible={choosingIcon} title="Page icon" current={page.data?.icon ?? null} onPick={saveIcon} onClose={() => setChoosingIcon(false)} />
-      <CommentsSheet pageId={id} visible={commentsOpen} onClose={() => setCommentsOpen(false)} />
+      <CommentsSheet
+        pageId={id}
+        visible={commentsOpen}
+        privatePage={page.data ? page.data.teamspace_id === null : false}
+        quote={commentQuote}
+        onClose={() => {
+          setCommentsOpen(false)
+          setCommentQuote(null)
+        }}
+        onThreadCreated={(thread, quote) => {
+          run({ type: 'comment', threadId: thread.id, from: quote.from, to: quote.to, quote: quote.text })
+          setCommentQuote(null)
+        }}
+        onApplySuggestion={editorReady ? (threadId, oldText, newText) => run({ type: 'apply-suggestion', threadId, oldText, newText }) : undefined}
+      />
     </SafeAreaView>
   )
 }

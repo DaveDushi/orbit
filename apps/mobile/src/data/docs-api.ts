@@ -6,6 +6,7 @@ import {
   addPageFavorite,
   createPage,
   createPageComment,
+  acceptPageThreadSuggestion,
   createPageThread,
   createTeamspace,
   deletePage,
@@ -24,6 +25,7 @@ import {
   moveTeamspace,
   purgePage,
   resolvePageDriveFiles,
+  rejectPageThreadSuggestion,
   reopenPageThread,
   resolvePageThread,
   removePageFavorite,
@@ -194,8 +196,8 @@ export async function threads(client: OrbitClient, workspaceId: string, pageId: 
 }
 
 /** A comment on the whole page: a thread without a quoted passage (the web lists it with the page's other threads). */
-export async function commentOnPage(client: OrbitClient, workspaceId: string, pageId: string, body: Record<string, unknown>[]): Promise<PageThread> {
-  return (await createPageThread({ client, path: pagePath(workspaceId, pageId), body: { body, quote: '' }, throwOnError: true })).data
+export async function commentOnPage(client: OrbitClient, workspaceId: string, pageId: string, body: Record<string, unknown>[], quote = ''): Promise<PageThread> {
+  return (await createPageThread({ client, path: pagePath(workspaceId, pageId), body: { body, quote }, throwOnError: true })).data
 }
 
 /** A plain-text reply: one comment paragraph per line, as the web's comment editor writes them. */
@@ -206,6 +208,8 @@ export async function replyToThread(client: OrbitClient, workspaceId: string, pa
 /** What a reader does to a comment thread (the web's thread buttons; `docs.ts` has who may). */
 export type ThreadAction =
   | { kind: 'resolve' | 'reopen' | 'delete-thread'; threadId: string }
+  /** An agent's suggested edit; Accept answers 409 `page_suggestion_stale` when the text changed (the editor then makes the edit). */
+  | { kind: 'accept' | 'reject'; threadId: string; suggestionId: string }
   | { kind: 'edit'; threadId: string; commentId: string; body: Record<string, unknown>[] }
   | { kind: 'delete-comment'; threadId: string; commentId: string }
 
@@ -220,6 +224,12 @@ export async function threadAction(client: OrbitClient, workspaceId: string, pag
       return
     case 'delete-thread':
       await deletePageThread({ client, path: thread, throwOnError: true })
+      return
+    case 'accept':
+      await acceptPageThreadSuggestion({ client, path: { ...thread, suggestion_id: action.suggestionId }, throwOnError: true })
+      return
+    case 'reject':
+      await rejectPageThreadSuggestion({ client, path: { ...thread, suggestion_id: action.suggestionId }, throwOnError: true })
       return
     case 'edit':
       await updatePageComment({ client, path: { ...thread, comment_id: action.commentId }, body: { body: action.body }, throwOnError: true })
