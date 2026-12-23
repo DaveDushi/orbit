@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/coollabsio/orbit/server/internal/httpx"
@@ -453,9 +454,17 @@ const Usage = `Change requests from "Suggest a change", for the agent that build
 Usage: orbit improvements <COMMAND>
 
 Commands:
-  list        Prints the requests, newest first (not those that wait for an admin's approval)
-  update      Sets a request's status, and its note and link when given (an empty value clears them)
-  screenshot  Saves a request's screenshot: orbit improvements screenshot <ID> --output <FILE>`
+  list        Prints the requests, newest first; --pending adds those that wait for an admin's approval
+  update      Sets a request's status, and its note and link when given (an empty value clears them); a request
+              that waits for approval needs --approve
+  approve     Approves a request that waits: it becomes new (--by <USER ID or EMAIL> of the admin, --note)
+  decline     Declines a request that waits (--by <USER ID or EMAIL> of the admin, --note for the author)
+  screenshot  Saves a request's screenshot: orbit improvements screenshot <ID> --output <FILE>
+
+  orbit improvements list [--status <STATUS>] [--pending] [--json]
+  orbit improvements update <ID> --status <STATUS> [--note <TEXT>] [--link <TEXT>] [--approve] [--by <ADMIN>] [--json]
+  orbit improvements approve <ID> [--by <ADMIN>] [--note <TEXT>] [--json]
+  orbit improvements decline <ID> [--by <ADMIN>] [--note <TEXT>] [--json]`
 
 // prettyJSON is serde_json::to_string_pretty: two spaces, no HTML escaping.
 func prettyJSON(value any) string {
@@ -483,8 +492,8 @@ type BlobOpener interface {
 func RunCommand(ctx context.Context, database *db.Database, args []string,
 	blobs func(context.Context) (BlobOpener, error)) (string, error) {
 	if len(args) == 0 {
-		return "", &UsageError{"error: 'orbit improvements' requires a subcommand: list, update, screenshot\n\n" +
-			Usage}
+		return "", &UsageError{"error: 'orbit improvements' requires a subcommand: list, update, approve, decline, " +
+			"screenshot\n\n" + Usage}
 	}
 	flags := flag.NewFlagSet("orbit improvements "+args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -494,15 +503,25 @@ func RunCommand(ctx context.Context, database *db.Database, args []string,
 	flags.Func("note", "", func(value string) error { note = &value; return nil })
 	flags.Func("link", "", func(value string) error { link = &value; return nil })
 	output := flags.String("output", "", "")
+	pending := flags.Bool("pending", false, "")
+	approve := flags.Bool("approve", false, "")
+	by := flags.String("by", "", "")
+	// The options each command takes; screenshot checks its own.
+	allowed := map[string][]string{
+		"list":    {"status", "pending", "json"},
+		"update":  {"status", "note", "link", "approve", "by", "json"},
+		"approve": {"note", "by", "json"},
+		"decline": {"note", "by", "json"},
+	}
 	switch args[0] {
-	case "list", "update", "screenshot":
+	case "list", "update", "approve", "decline", "screenshot":
 	default:
 		return "", &UsageError{fmt.Sprintf("error: unrecognized subcommand '%s'\n\n%s", args[0], Usage)}
 	}
-	// Go's flag package stops at the first positional argument: take the id of update first.
+	// Go's flag package stops at the first positional argument: take the id first.
 	rest := args[1:]
 	var requestID string
-	if args[0] == "update" || args[0] == "screenshot" {
+	if args[0] != "list" {
 		for i, arg := range rest {
 			if !strings.HasPrefix(arg, "-") && (i == 0 || !takesValue(rest[i-1])) {
 				requestID = arg
@@ -516,6 +535,17 @@ func RunCommand(ctx context.Context, database *db.Database, args []string,
 	}
 	if flags.NArg() > 0 {
 		return "", &UsageError{fmt.Sprintf("error: unexpected argument '%s' found", flags.Arg(0))}
+	}
+	if names, ok := allowed[args[0]]; ok {
+		var unexpected string
+		flags.Visit(func(f *flag.Flag) {
+			if unexpected == "" && !slices.Contains(names, f.Name) {
+				unexpected = f.Name
+			}
+		})
+		if unexpected != "" {
+			return "", &UsageError{fmt.Sprintf("error: unexpected argument '--%s' found", unexpected)}
+		}
 	}
 	var status *Status
 	if *statusText != "" {
@@ -532,14 +562,8 @@ func RunCommand(ctx context.Context, database *db.Database, args []string,
 		}
 		return saveScreenshot(ctx, database, blobs, requestID, *output)
 	}
-	if *output != "" {
-		return "", &UsageError{"error: unexpected argument '--output' found"}
-	}
 	if args[0] == "list" {
-		if note != nil || link != nil {
-			return "", &UsageError{"error: unexpected argument found"}
-		}
-		items, err := List(ctx, database, Filter{Status: status, ForAgent: true})
+		items, err := List(ctx, database, Filter{Status: status, ForAgent: true, Pending: *pending})
 		if err != nil {
 			return "", err
 		}
@@ -555,8 +579,20 @@ func RunCommand(ctx context.Context, database *db.Database, args []string,
 		}
 		return strings.Join(lines, "\n"), nil
 	}
-	if requestID == "" || status == nil {
+	if requestID == "" {
+		return "", &UsageError{"error: the following required arguments were not provided:\n  <ID>"}
+	}
+	if args[0] == "update" && status == nil {
 		return "", &UsageError{"error: the following required arguments were not provided:\n  <ID>\n  --status <STATUS>"}
+	}
+	// The admin the CLI acts for: the audit log's actor and the author's inbox item name them.
+	var actorID *id.ID
+	if *by != "" {
+		admin, err := findAdmin(ctx, database, *by)
+		if err != nil {
+			return "", err
+		}
+		actorID = &admin
 	}
 	var checkedNote, checkedLink **string
 	if note != nil {
@@ -573,7 +609,21 @@ func RunCommand(ctx context.Context, database *db.Database, args []string,
 		}
 		checkedLink = &value
 	}
-	updated, err := Update(ctx, database, nil, requestID, *status, checkedNote, checkedLink, cliRequestID)
+	var updated Request
+	var err error
+	switch args[0] {
+	case "approve":
+		updated, err = approval(actorID, checkedNote, viaFor(actorID)).run(ctx, database, requestID, cliRequestID)
+	case "decline":
+		var declineNote *string
+		if checkedNote != nil {
+			declineNote = *checkedNote
+		}
+		updated, err = refusal(actorID, declineNote, viaFor(actorID)).run(ctx, database, requestID, cliRequestID)
+	default:
+		updated, err = Update(ctx, database, actorID, requestID, *status, checkedNote, checkedLink, *approve,
+			cliRequestID)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -585,7 +635,7 @@ func RunCommand(ctx context.Context, database *db.Database, args []string,
 
 func takesValue(arg string) bool {
 	switch arg {
-	case "--status", "--note", "--link", "--output", "-status", "-note", "-link", "-output":
+	case "--status", "--note", "--link", "--output", "--by", "-status", "-note", "-link", "-output", "-by":
 		return true
 	}
 	return false

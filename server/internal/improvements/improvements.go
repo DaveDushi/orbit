@@ -37,6 +37,8 @@ const (
 	WithdrawnNote = "Withdrawn"
 	// cliRequestID is the audit log's request id for changes made with the CLI.
 	cliRequestID = "operator-cli"
+	// viaCLI is the audit metadata "via" of an approval or decline made with the CLI for an admin (--by).
+	viaCLI = "server CLI"
 	// MaxScreenshotBytes is the largest screenshot: a PNG, JPEG or WebP (never SVG).
 	MaxScreenshotBytes = 5 * 1024 * 1024
 	// MaxMemberRequestsPerDay is how many requests a member (not an installation admin) may send in 24 hours, also
@@ -338,6 +340,8 @@ type Filter struct {
 	ForAgent bool
 	// Only this author's requests (My suggestions).
 	Author *id.ID
+	// With ForAgent: also the requests that wait for approval (`list --pending`).
+	Pending bool
 }
 
 // List is the requests of the filter, newest first.
@@ -346,7 +350,9 @@ func List(ctx context.Context, database *db.Database, filter Filter) ([]Request,
 	if filter.Status != nil {
 		query.Push(" AND improvement_requests.status = ").PushBind(string(*filter.Status))
 	}
-	if filter.ForAgent {
+	if filter.ForAgent && filter.Pending {
+		query.Push(" AND (" + forAgentSQL + " OR improvement_requests.status = 'pending_approval')")
+	} else if filter.ForAgent {
 		query.Push(" AND " + forAgentSQL)
 	}
 	if filter.Author != nil {
@@ -588,8 +594,10 @@ type change struct {
 	action  string
 	actorID *id.ID
 	apply   func(current Request) (Status, *string, *string, error)
-	// approve sets approved_at.
+	// approve sets approved_at on a member's request that has none.
 	approve bool
+	// via is the audit metadata "via" (the CLI acting for an admin); empty in the app.
+	via string
 }
 
 func (c change) run(ctx context.Context, database *db.Database, requestID, auditRequestID string) (Request, error) {
@@ -612,17 +620,28 @@ func (c change) run(ctx context.Context, database *db.Database, requestID, audit
 	}
 	update := "UPDATE improvement_requests SET status = $1, status_note = $2, link = $3, updated_at = $4"
 	if c.approve {
-		update += ", approved_at = $4"
+		update += ", approved_at = CASE WHEN needs_approval = 1 AND approved_at IS NULL THEN $4 ELSE approved_at END"
 	}
 	// The status it was read with: a parallel change makes this one a no-op (checked below).
 	if _, err := tx.ExecContext(ctx, update+" WHERE id = $5 AND status = $6", string(status), note, link, now,
 		requestID, string(current.Status)); err != nil {
 		return Request{}, err
 	}
-	if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: c.actorID, Action: c.action,
-		Outcome: audit.Success, ResourceType: "improvement_request", ResourceID: optionalID(requestID),
-		RequestID: auditRequestID, Metadata: map[string]any{"from": current.Status, "to": status}, Now: now}); err != nil {
-		return Request{}, err
+	metadata := map[string]any{"from": current.Status, "to": status}
+	if c.via != "" {
+		metadata["via"] = c.via
+	}
+	actions := []string{c.action}
+	// `update --approve` of a pending request is an approval too.
+	if c.approve && current.Status == StatusPendingApproval && c.action != "improvement.approved" {
+		actions = []string{"improvement.approved", c.action}
+	}
+	for _, action := range actions {
+		if err := audit.RecordGlobal(ctx, tx, audit.Entry{ActorID: c.actorID, Action: action,
+			Outcome: audit.Success, ResourceType: "improvement_request", ResourceID: optionalID(requestID),
+			RequestID: auditRequestID, Metadata: metadata, Now: now}); err != nil {
+			return Request{}, err
+		}
 	}
 	// Once a request no longer waits, the admins' items about it are done: they show as read.
 	if current.Status == StatusPendingApproval && status != StatusPendingApproval {
@@ -704,12 +723,13 @@ func notifyAuthor(ctx context.Context, tx *sql.Tx, request Request, actorID *id.
 
 // Update sets the status (the agent, through the CLI). note and link, when given, replace the stored ones (an empty
 // value clears them); when not given they stay. A request that waits for approval, or that an admin declined
-// before approval, is not the agent's: it answers like an unknown one.
+// before approval, is not the agent's: it answers like an unknown one, unless approve is set (`update --approve`)
+// and it waits: then it is approved in the same change. actorID is the admin the CLI acts for (--by), else nil.
 func Update(ctx context.Context, database *db.Database, actorID *id.ID, requestID string, status Status,
-	note, link **string, auditRequestID string) (Request, error) {
-	return change{action: "improvement.status_changed", actorID: actorID,
+	note, link **string, approve bool, auditRequestID string) (Request, error) {
+	return change{action: "improvement.status_changed", actorID: actorID, approve: approve, via: viaFor(actorID),
 		apply: func(current Request) (Status, *string, *string, error) {
-			if !current.forAgent {
+			if !current.forAgent && !(approve && current.Status == StatusPendingApproval) {
 				return "", nil, nil, ErrNotFound
 			}
 			// An agent working from an older list must not bring back what an admin took back.
@@ -730,26 +750,65 @@ func Update(ctx context.Context, database *db.Database, actorID *id.ID, requestI
 // Approve: an installation admin lets a member's request through to the agent (pending_approval → new).
 func Approve(ctx context.Context, database *db.Database, actorID id.ID, requestID, auditRequestID string) (Request,
 	error) {
-	return change{action: "improvement.approved", actorID: &actorID, approve: true,
+	return approval(&actorID, nil, "").run(ctx, database, requestID, auditRequestID)
+}
+
+// approval approves a pending request; note, when given, replaces the stored one. via is set for the CLI.
+func approval(actorID *id.ID, note **string, via string) change {
+	return change{action: "improvement.approved", actorID: actorID, approve: true, via: via,
 		apply: func(current Request) (Status, *string, *string, error) {
 			if current.Status != StatusPendingApproval {
 				return "", nil, nil, ErrNotPending
 			}
-			return StatusNew, current.Note, current.Link, nil
-		}}.run(ctx, database, requestID, auditRequestID)
+			newNote := current.Note
+			if note != nil {
+				newNote = *note
+			}
+			return StatusNew, newNote, current.Link, nil
+		}}
 }
 
 // Decline: an installation admin refuses a member's request (pending_approval → declined), with an optional note
 // for the author. The agent never sees it.
 func Decline(ctx context.Context, database *db.Database, actorID id.ID, requestID string, note *string,
 	auditRequestID string) (Request, error) {
-	return change{action: "improvement.declined", actorID: &actorID,
+	return refusal(&actorID, note, "").run(ctx, database, requestID, auditRequestID)
+}
+
+func refusal(actorID *id.ID, note *string, via string) change {
+	return change{action: "improvement.declined", actorID: actorID, via: via,
 		apply: func(current Request) (Status, *string, *string, error) {
 			if current.Status != StatusPendingApproval {
 				return "", nil, nil, ErrNotPending
 			}
 			return StatusDeclined, note, current.Link, nil
-		}}.run(ctx, database, requestID, auditRequestID)
+		}}
+}
+
+// viaFor is the audit "via" of a CLI change: "server CLI" when it acts for an admin (--by).
+func viaFor(actorID *id.ID) string {
+	if actorID == nil {
+		return ""
+	}
+	return viaCLI
+}
+
+// ErrNoAdmin: the --by of the CLI is no installation admin (or is suspended).
+var ErrNoAdmin = errors.New("--by is no installation admin: give the user id or email of an installation admin")
+
+// findAdmin is the installation admin with this user id or email (case-insensitive), not suspended.
+func findAdmin(ctx context.Context, database *db.Database, idOrEmail string) (id.ID, error) {
+	var text string
+	err := database.Pool().QueryRowContext(ctx, "SELECT id FROM users WHERE (id = $1 OR lower(email) = lower($1)) "+
+		"AND installation_admin = 1 AND suspended_at IS NULL ORDER BY id LIMIT 1", strings.TrimSpace(idOrEmail)).
+		Scan(&text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return id.ID{}, ErrNoAdmin
+	}
+	if err != nil {
+		return id.ID{}, err
+	}
+	return id.Parse(text)
 }
 
 // Withdraw takes back a request the agent has not picked up: it becomes declined, "Withdrawn". The author may
