@@ -67,17 +67,30 @@ take the server's `<database>.lock` (the server holds it; SQLite's WAL and busy 
 creates a missing database file; on Postgres it takes the shared lock that serving Orbits take (see
 [operations](operations.md)). Other commands such as `orbit root` and `recovery-link` still need Orbit stopped.
 
-The CLI sees only requests the agent may build: an installation admin's own, and a member's once an admin approved
-it. A request that waits for approval, or that an admin declined before approval, does not exist for the CLI.
+The CLI works on the requests the agent may build: an installation admin's own, and a member's once an admin
+approved it. A request that waits for approval shows only with `list --pending`, and changes only with `approve`,
+`decline` or `update --approve`. A request that an admin declined before approval does not exist for the CLI.
 
 ```bash
-orbit improvements list [--status new|building|review|live|declined] [--json]
-orbit improvements update <id> --status <status> [--note <text>] [--link <text>] [--json]
+orbit improvements list [--status new|building|review|live|declined] [--pending] [--json]
+orbit improvements update <id> --status <status> [--note <text>] [--link <text>] [--approve] [--by <admin>] [--json]
+orbit improvements approve <id> [--by <admin>] [--note <text>] [--json]
+orbit improvements decline <id> [--by <admin>] [--note <text>] [--json]
 orbit improvements screenshot <id> --output <file>
 ```
 
-- `list` prints one line per request; `--json` prints a JSON array, newest first. Logs go to stderr, so stdout is
-  only the output.
+- `list` prints one line per request; `--json` prints a JSON array, newest first. `--pending` adds the requests
+  that wait for approval (status `pending_approval`). Logs go to stderr, so stdout is only the output.
+- `approve` and `decline` do what **Approve** and **Decline** in Admin → Feedback & fixes do, for a request that
+  waits for approval (else exit status 1): `approve` makes it `new` (sets `approved_at`), `decline` makes it
+  `declined` (the agent never sees it). `--note` sets the note for the author. `--by` is the user id or email of the
+  installation admin (not suspended) the CLI acts for: the audit entry (`improvement.approved` /
+  `improvement.declined`, request id `operator-cli`, `"via": "server CLI"`) and the author's inbox item name that
+  admin. Without `--by` there is no actor, as for `update` ("Orbit" in the inbox). The admins' items about the
+  request show as read, as after an approval in the app.
+- `update` of a request that waits for approval fails as an unknown id, unless `--approve` is given: then the
+  request is approved and gets the new status in one change (audit `improvement.approved` and
+  `improvement.status_changed`). Nothing is approved without `approve` or `--approve`. `--by` works as above.
 - `update` sets the status. `--note` (at most 2,000 characters) and `--link` (one line, at most 500 characters)
   replace the stored values; an empty value clears them; without the option the value stays. Every update is in
   the audit log (`improvement.status_changed`, request id `operator-cli`, with the old and new status).
@@ -117,7 +130,7 @@ RFC 3339 in UTC.
 | Status | Meaning | Set by |
 | --- | --- | --- |
 | `pending_approval` | A member's request; waits for an installation admin. The agent does not see it. | Orbit, when a member sends |
-| `new` | Sent by an admin, or approved; the agent has not picked it up. | Orbit, or an admin's Approve |
+| `new` | Sent by an admin, or approved; the agent has not picked it up. | Orbit, or an admin's Approve (app or CLI) |
 | `building` | The agent works on it. | Agent |
 | `review` | Built; the owner reviews the screenshots. | Agent |
 | `live` | Deployed. | Agent |

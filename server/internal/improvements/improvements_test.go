@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -516,4 +517,166 @@ func TestAdminsAreToldWhatWaitsForApproval(t *testing.T) {
 			t.Fatalf("pending count after approval: %v", settings)
 		}
 	})
+}
+
+// auditOf is the request's audit entries, oldest first: "action actor via", actor "-" when none.
+func (f *fixture) auditOf(requestID string) []string {
+	f.t.Helper()
+	rows, err := f.database.Pool().Query("SELECT action, actor_id, CAST(metadata_json AS TEXT) FROM audit_events "+
+		"WHERE resource_id = $1 ORDER BY occurred_at, action", requestID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer rows.Close()
+	entries := []string{}
+	for rows.Next() {
+		var action, metadata string
+		var actor *string
+		if err := rows.Scan(&action, &actor, &metadata); err != nil {
+			f.t.Fatal(err)
+		}
+		who := "-"
+		if actor != nil {
+			who = *actor
+		}
+		var decoded map[string]any
+		_ = json.Unmarshal([]byte(metadata), &decoded)
+		via, _ := decoded["via"].(string)
+		entries = append(entries, strings.TrimSpace(action+" "+who+" "+via))
+	}
+	return entries
+}
+
+// The server's CLI approves and declines for an admin (--by), with the app's side effects, and `update` takes a
+// pending request only with --approve.
+func TestCLIApprovesForAnAdmin(t *testing.T) {
+	testdb.EachBackend(t, func(t *testing.T, database *db.Database) {
+		f := newFixture(t, database)
+		ids := []string{}
+		for _, text := range []string{"Approve me", "Decline me", "Build me", "Approve me without an admin"} {
+			_, created := f.send(f.adaToken, text, nil)
+			ids = append(ids, created["id"].(string))
+		}
+		approveID, declineID, buildID, plainID := ids[0], ids[1], ids[2], ids[3]
+
+		if output, err := f.cli("list"); err != nil || output != "no requests" {
+			t.Fatalf("list: %q %v", output, err)
+		}
+		output, err := f.cli("list", "--pending")
+		if err != nil || strings.Count(output, "pending_approval") != 4 {
+			t.Fatalf("list --pending: %q %v", output, err)
+		}
+		if _, err := f.cli("update", buildID, "--status", "building"); err != ErrNotFound {
+			t.Fatalf("update of a pending request without --approve: %v", err)
+		}
+		if _, err := f.cli("approve", approveID, "--by", "ada@example.com"); err != ErrNoAdmin {
+			t.Fatalf("approve for a member: %v", err)
+		}
+
+		output, err = f.cli("approve", approveID, "--by", "ADMIN@example.com", "--note", "Looks good", "--json")
+		var approved Request
+		if err != nil || json.Unmarshal([]byte(output), &approved) != nil || approved.Status != StatusNew ||
+			approved.Note == nil || *approved.Note != "Looks good" {
+			t.Fatalf("approve: %q %v", output, err)
+		}
+		if _, err := f.cli("approve", approveID, "--by", f.admin.String()); err != ErrNotPending {
+			t.Fatalf("approve twice: %v", err)
+		}
+		if item := f.inbox(approveID); item == nil || item.read || item.actor == nil || *item.actor != f.admin.String() {
+			t.Fatalf("the author after the CLI approval: %+v", item)
+		}
+		if item := f.inboxOf(approveID, f.admin.String()); item == nil || !item.read {
+			t.Fatalf("the admin's item after the CLI approval: %+v", item)
+		}
+		if got := f.auditOf(approveID); !contains(got, "improvement.approved "+f.admin.String()+" server CLI") {
+			t.Fatalf("audit of the approval: %v", got)
+		}
+
+		output, err = f.cli("decline", declineID, "--by", f.admin.String(), "--note", "Not now")
+		if err != nil || !strings.Contains(output, "declined") {
+			t.Fatalf("decline: %q %v", output, err)
+		}
+		if item := f.inbox(declineID); item == nil || item.actor == nil || *item.actor != f.admin.String() {
+			t.Fatalf("the author after the CLI decline: %+v", item)
+		}
+		if got := f.auditOf(declineID); !contains(got, "improvement.declined "+f.admin.String()+" server CLI") {
+			t.Fatalf("audit of the decline: %v", got)
+		}
+		// Declined before approval: still not the agent's, also with --approve.
+		if _, err := f.cli("update", declineID, "--status", "building", "--approve"); err != ErrNotFound {
+			t.Fatalf("update --approve of a declined request: %v", err)
+		}
+
+		output, err = f.cli("update", buildID, "--status", "building", "--note", "On it", "--approve", "--by",
+			"admin@example.com")
+		if err != nil || !strings.Contains(output, "building") {
+			t.Fatalf("update --approve: %q %v", output, err)
+		}
+		got := f.auditOf(buildID)
+		if !contains(got, "improvement.approved "+f.admin.String()+" server CLI") ||
+			!contains(got, "improvement.status_changed "+f.admin.String()+" server CLI") {
+			t.Fatalf("audit of update --approve: %v", got)
+		}
+
+		// Without --by the agent approves: no actor.
+		if _, err := f.cli("approve", plainID); err != nil {
+			t.Fatal(err)
+		}
+		if item := f.inbox(plainID); item == nil || item.actor != nil {
+			t.Fatalf("the author after an approval without --by: %+v", item)
+		}
+		if got := f.auditOf(plainID); !contains(got, "improvement.approved -") {
+			t.Fatalf("audit without --by: %v", got)
+		}
+
+		for _, requestID := range []string{approveID, buildID, plainID} {
+			var approvedAt *int64
+			if err := database.Pool().QueryRow("SELECT approved_at FROM improvement_requests WHERE id = $1", requestID).
+				Scan(&approvedAt); err != nil || approvedAt == nil {
+				t.Fatalf("approved_at of %s: %v %v", requestID, approvedAt, err)
+			}
+		}
+		if agent := f.agentIDs(); !contains(agent, approveID) || !contains(agent, buildID) || !contains(agent, plainID) ||
+			contains(agent, declineID) {
+			t.Fatalf("the agent sees %v", agent)
+		}
+		// An admin's own request has no approval to set.
+		_, own := f.send(f.adminToken, "An admin's idea", nil)
+		if _, err := f.cli("update", own["id"].(string), "--status", "review", "--approve"); err != nil {
+			t.Fatal(err)
+		}
+		var ownApproved *int64
+		if err := database.Pool().QueryRow("SELECT approved_at FROM improvement_requests WHERE id = $1", own["id"]).
+			Scan(&ownApproved); err != nil || ownApproved != nil {
+			t.Fatalf("approved_at of an admin's request: %v %v", ownApproved, err)
+		}
+	})
+}
+
+func TestCLIArguments(t *testing.T) {
+	f := newFixture(t, testdb.Sqlite(t))
+	for _, args := range [][]string{
+		{"list", "--note", "x"},
+		{"list", "--by", "admin@example.com"},
+		{"list", "--approve"},
+		{"approve"},
+		{"approve", "--by", "admin@example.com"},
+		{"approve", "some-id", "--status", "new"},
+		{"approve", "some-id", "--link", "x"},
+		{"decline", "some-id", "--approve"},
+		{"decline", "some-id", "--pending"},
+		{"update", "some-id", "--note", "x"},
+		{"update", "some-id", "--status", "building", "--pending"},
+		{"update", "some-id", "--status", "pending_approval"},
+		{"remove", "some-id"},
+	} {
+		var usage *UsageError
+		if _, err := f.cli(args...); !errors.As(err, &usage) {
+			t.Errorf("%v: %v, want a usage error", args, err)
+		}
+	}
+	// The id may come after the options, also after --by's value.
+	if _, err := f.cli("approve", "--by", "admin@example.com", "0199f0c4-6c1e-7b52-9a55-0d2c1f0b3a77"); err != ErrNotFound {
+		t.Errorf("approve of an unknown id: %v", err)
+	}
 }
