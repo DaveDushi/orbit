@@ -290,3 +290,37 @@ keeps its name; on the cloud browser it takes a batch:
   row, another workspace's file, a program, 101 files, `pc`, staged /work files once and only by agent sessions).
   E2E on a test instance: `/root/ops/cloud-browser-upload` (`env.sh`, `page.ts`, `e2e.ts`: the sidecar's real
   `browser_upload`, Drive on a local versitygw S3, 45 JPEGs byte for byte, Deny, Always allow, a /work file).
+
+## Hidden file fields (2026-12-23)
+
+David (via Donna): on https://etm.nextstepgroup.com/MasterStyleDetails/221 → Images → Fall, `browser_extract` showed
+"Upload New Images", but `browser_snapshot({all:true})` had no file field and no ref for the button (Tab skipped it):
+the site hides its `<input type=file>` and shows a clickable text without a role. The outline listed only visible
+elements of `INTERACTIVE` (no `cursor:pointer` or `onclick` elements), and only the top document. Now (`agent.js`, so
+also the desktop's next release):
+
+- **Outline:** clickable elements without a role (`[onclick]`, the outermost `cursor:pointer` element, a label of a
+  file field; ≤ 80 characters of text, no real control inside) are `clickable "…" [ref]`; elements whose class or id
+  names a drop zone (Dropzone.js `dropzone`/`dz-clickable`, FilePond, Uppy, Fine Uploader, `drop-area`,
+  `drag-and-drop` …) are `drop-zone "…" [ref]`. After the outline (never cut), every file field it did not show (hidden,
+  in a same-origin frame, in an open shadow root; at most 10) is one line: `file-field "…" [ref] hidden (display:none |
+  visibility:hidden | opacity:0 | hidden attribute | 0×0 | inside a hidden part | tiny | off-screen) [in a frame | in a
+  shadow root] accepts "image/*" multiple|one file near "<its button's text>" (ref=…)`. This is the diagnostic Donna
+  asked for (no separate tool: she already calls `browser_snapshot`, and a new tool would need the desktop too).
+- **`browser_upload` (host `putFiles`):** a file-field ref (also hidden, in a frame or a shadow root: the element goes
+  to the host as a remote object, `DOM.setFileInputFiles` by `objectId`; Chromium fires `input` and `change`); any
+  other ref: a trusted click with `Page.setInterceptFileChooserDialog` (3 s), the files on the chooser's
+  `backendNodeId` (also a field the click only made); no chooser: the field behind the ref (`uploadField`: itself,
+  its label's, inside it, an ancestor ≤ 3 up with exactly one field, or the page's only field); no field: a drop
+  (`agent.js drop`: the host fills a detached holder field, the page gets `dragenter`/`dragover`/`drop` with a
+  `DataTransfer` of those files; it counts as a drop zone only when a handler cancels `dragover`).
+- **One-file fields:** the batch goes in one file at a time (the chooser is clicked again, or the field set again),
+  with a settle and up to 5 s of network quiet after each; the result says so, and that a site that uploads only on
+  send keeps only the last file. If the step's time runs out (15 s before the 100 s step deadline) or a later file
+  fails, the result names how many did not go in.
+- Limits: the drop is a page event (`isTrusted` false); a site that checks it, or a zone inside a closed shadow root or
+  a cross-origin frame, is not reached. Clickables inside shadow roots get no ref (only their file fields do).
+- Tests: `TestAgentUploadsIntoHiddenFields` (real Chromium: hidden field + `<span>` trigger, the hidden field itself,
+  label around an `opacity:0` field, a field made only on the click, a frame, a shadow root, a drop zone without a
+  field, 5 files into a one-file field; the outline lines), `TestAgentUploadsIntoFileFields` (a one-file field now
+  takes two files one by one).

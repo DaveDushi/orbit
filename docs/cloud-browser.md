@@ -48,6 +48,11 @@ closed, and the person uses or watches it from the web, the desktop app or the i
   shop.example"): **Allow** / **Always allow** (uploads to that site for this agent, rule "Browser: <agent> uploads
   files to <site>") / **Deny** (nothing moves). Only after the yes Orbit copies the files to your browser (the live
   view shows "Copying file 12 of 45") and sets them on the field, or on the field behind the page's own upload button.
+  Sites often hide the real file field: the agent's page outline lists hidden fields too (`file-field … hidden
+  (display:none) … near "Upload New Images"`), clickable texts without a role (`clickable "Upload New Images"`) and
+  drop zones (`drop-zone`). The agent can give any of these: Orbit clicks the button and fills the file chooser it
+  opens, or fills the field near it, or drops the files on a drop zone. A field that takes one file gets the files of
+  one call one after the other (still one card).
   Each file at most 50 MB, at most 500 MB per call; programs and scripts are refused; files you cannot read in Drive
   and other people's files are refused. The copies stay in your browser's run folder (never in the saved profile)
   for an hour or until it stops. Each call is an audit row `agent_browser.upload` with the file names and the site.

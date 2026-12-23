@@ -5,15 +5,16 @@ package host
 // <run>/uploads/<batch>/<index>/<name>, which the sandbox sees read-only as /uploads. The page reads a chosen file
 // when it sends the form, maybe minutes later, so a batch stays for uploadLife or until the browser stops (the run
 // folder goes, and it is never in the sealed profile). The step sets the files with DevTools
-// (DOM.setFileInputFiles): on the marked <input type=file>, or on the input of the file chooser that a click on the
-// page's own upload button opens (Page.setInterceptFileChooserDialog, so no dialog shows).
+// (DOM.setFileInputFiles): on the marked <input type=file> (also a hidden one), on the input of the file chooser that
+// a click on the page's own upload button opens (Page.setInterceptFileChooserDialog, so no dialog shows), on the
+// field near that button, or as a drop on a drag and drop zone (putFiles).
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,7 +32,7 @@ const (
 	// maxUploadsBytes: all batches of a browser; older ones go first
 	maxUploadsBytes = 1 << 30
 	uploadLife      = time.Hour
-	chooserWait     = 5 * time.Second
+	chooserWait     = 3 * time.Second
 )
 
 var batchPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -162,58 +163,161 @@ func (b *Browser) batchFiles(batch string) ([]string, []string) {
 	return paths, names
 }
 
-// uploadStep puts the batch's files into the file field ref: an <input type=file>, or a page control that opens
-// the file chooser.
+// uploadStep puts the batch's files into the file field ref. A field that takes one file gets them one after the
+// other (the page settles after each: most such sites upload a file as soon as it is chosen); the driver's one yes
+// covers the batch.
 func (b *Browser) uploadStep(ctx context.Context, t *tab, step Step) StepResult {
 	paths, names := b.batchFiles(str(step.Args, "batch"))
 	if len(paths) == 0 {
 		return failed("The files did not reach the cloud browser. Try again.")
 	}
 	ref := str(step.Args, "ref")
-	single := func() StepResult {
-		return refused(fmt.Sprintf("That file field takes one file, and you gave %d: upload them one call at a time "+
-			"(the driver's yes for this site may cover the next ones), or find a field that takes several.", len(paths)))
+	done, rounds := 0, 0
+	var answer map[string]any
+	site := b.pageSite(ctx, t)
+	partial := func(reason string) StepResult {
+		result := b.uploaded(ctx, t, step, answer, names[:done], rounds > 1)
+		result.Text += fmt.Sprintf(" The other %d file(s) did not go in (%s): call browser_upload again with them.",
+			len(paths)-done, reason)
+		return result
 	}
+	for done < len(paths) {
+		if done > 0 {
+			if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < 15*time.Second {
+				return partial("the step ran out of time")
+			}
+			b.settle(ctx, t)
+			b.quiet(ctx, t, 5*time.Second)
+			// the driver said yes for the files on this site only
+			if b.pageSite(ctx, t) != site {
+				return partial("the page left " + site)
+			}
+		}
+		n, at, problem := b.putFiles(ctx, t, ref, paths[done:])
+		if problem != nil {
+			if done == 0 {
+				return *problem
+			}
+			return partial(problem.Detail)
+		}
+		done += n
+		rounds++
+		if at != nil {
+			answer = at
+		}
+	}
+	return b.uploaded(ctx, t, step, answer, names, rounds > 1)
+}
+
+// pageSite is the host of the tab's page.
+func (b *Browser) pageSite(ctx context.Context, t *tab) string {
+	info, err := b.op(ctx, t, "info", nil)
+	if err != nil {
+		return ""
+	}
+	parsed, err := url.Parse(str(info, "url"))
+	if err != nil {
+		return ""
+	}
+	return parsed.Host
+}
+
+// putFiles puts the first of paths (all of them, or one for a field that takes one) into the file field behind
+// ref, and says how many went in:
+//   - ref is an <input type=file> (also a hidden one, or one in a frame or a shadow root): DevTools sets its files,
+//     and the page gets input and change events;
+//   - ref is another element (the page's upload button, a label, a clickable text): a trusted click with the file
+//     chooser caught, the files on the chooser's field (also a field the click only made);
+//   - no chooser opened: the file field near ref (agent.js uploadField; the click may have added it);
+//   - no field at all: a drop of the files on ref, for a drag and drop zone.
+func (b *Browser) putFiles(ctx context.Context, t *tab, ref string, paths []string) (int, map[string]any, *StepResult) {
+	marked, problem := b.markUpload(ctx, t, ref)
+	if problem != nil {
+		return 0, nil, problem
+	}
+	if marked != nil && marked["trigger"] != true {
+		n, problem := b.setFiles(ctx, t, marked, paths)
+		return n, nil, problem
+	}
+	n, located, problem := b.chooserFiles(ctx, t, ref, paths)
+	if problem != nil || n > 0 {
+		return n, located, problem
+	}
+	if marked, problem = b.markUpload(ctx, t, ref); problem != nil {
+		return 0, nil, problem
+	}
+	if marked != nil {
+		n, problem := b.setFiles(ctx, t, marked, paths)
+		return n, located, problem
+	}
+	return b.dropFiles(ctx, t, ref, paths)
+}
+
+// markUpload is agent.js mark_upload: the file field behind ref, or nil when there is none.
+func (b *Browser) markUpload(ctx context.Context, t *tab, ref string) (map[string]any, *StepResult) {
 	marked, err := b.op(ctx, t, "mark_upload", map[string]any{"ref": ref})
 	if err != nil {
-		return failed(err.Error() + b.diagnosis(t))
+		result := failed(err.Error() + b.diagnosis(t))
+		return nil, &result
 	}
 	if problem := str(marked, "error"); problem != "" {
-		if !strings.Contains(problem, "not a file field") {
-			return failed(problem)
+		if strings.Contains(problem, "not a file field") {
+			return nil, nil
 		}
-		return b.uploadByChooser(ctx, t, step, ref, paths, names, single)
+		result := failed(problem)
+		return nil, &result
 	}
-	if marked["multiple"] != true && len(paths) > 1 {
-		return single()
+	return marked, nil
+}
+
+// setFiles puts paths into the field mark_upload kept (one file when it takes one).
+func (b *Browser) setFiles(ctx context.Context, t *tab, marked map[string]any, paths []string) (int, *StepResult) {
+	n := len(paths)
+	if marked["multiple"] != true {
+		n = 1
 	}
-	selector, _ := json.Marshal(`[data-orbit-upload="` + str(marked, "token") + `"]`)
+	field, problem := b.pageObject(ctx, t, "(() => { const f = window[Symbol.for('orbit.agent.upload')]; delete "+
+		"window[Symbol.for('orbit.agent.upload')]; return f && f.isConnected ? f : null })()")
+	if problem != nil {
+		return 0, problem
+	}
+	if err := b.cdp.call(ctx, t.session, "DOM.setFileInputFiles", map[string]any{"files": paths[:n],
+		"objectId": field}, nil); err != nil {
+		result := failed("The files could not be put into the field: " + err.Error())
+		return 0, &result
+	}
+	return n, nil
+}
+
+// pageObject evaluates expression in the page: the remote object id of the element it returns.
+func (b *Browser) pageObject(ctx context.Context, t *tab, expression string) (string, *StepResult) {
 	var found struct {
 		Result struct {
 			ObjectID string `json:"objectId"`
 		} `json:"result"`
 	}
-	if err := b.cdp.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": "document.querySelector(" +
-		string(selector) + ")"}, &found); err != nil || found.Result.ObjectID == "" {
-		return failed("The file field is gone (the page changed): take a new snapshot.")
+	if err := b.cdp.call(ctx, t.session, "Runtime.evaluate", map[string]any{"expression": expression}, &found); err != nil ||
+		found.Result.ObjectID == "" {
+		result := failed("The file field is gone (the page changed): take a new snapshot.")
+		return "", &result
 	}
-	if err := b.cdp.call(ctx, t.session, "DOM.setFileInputFiles", map[string]any{"files": paths,
-		"objectId": found.Result.ObjectID}, nil); err != nil {
-		return failed("The files could not be put into the field: " + err.Error())
-	}
-	return b.uploaded(ctx, t, step, nil, names)
+	return found.Result.ObjectID, nil
 }
 
-// uploadByChooser clicks a page control (an upload button) with the file chooser caught, and sets the files on the
-// chooser's input.
-func (b *Browser) uploadByChooser(ctx context.Context, t *tab, step Step, ref string, paths, names []string,
-	single func() StepResult) StepResult {
+// chooserFiles clicks a page control (an upload button) with the file chooser caught, and sets the files on the
+// chooser's field. No chooser: 0 files and no problem.
+func (b *Browser) chooserFiles(ctx context.Context, t *tab, ref string, paths []string) (int, map[string]any,
+	*StepResult) {
+	fail := func(text string) (int, map[string]any, *StepResult) {
+		result := failed(text)
+		return 0, nil, &result
+	}
 	located, err := b.op(ctx, t, "locate", map[string]any{"ref": ref})
 	if err != nil {
-		return failed(err.Error() + b.diagnosis(t))
+		return fail(err.Error() + b.diagnosis(t))
 	}
 	if problem := str(located, "error"); problem != "" {
-		return failed(problem)
+		return fail(problem)
 	}
 	chooser := make(chan chooserEvent, 1)
 	b.mu.Lock()
@@ -229,36 +333,85 @@ func (b *Browser) uploadByChooser(ctx context.Context, t *tab, step Step, ref st
 	}()
 	if err := b.cdp.call(ctx, t.session, "Page.setInterceptFileChooserDialog", map[string]any{"enabled": true},
 		nil); err != nil {
-		return failed(err.Error())
+		return fail(err.Error())
 	}
 	x, _ := num(located, "x")
 	y, _ := num(located, "y")
 	if err := b.click(ctx, t, x, y, 1); err != nil {
-		return failed(err.Error())
+		return fail(err.Error())
 	}
 	var opened chooserEvent
 	select {
 	case opened = <-chooser:
 	case <-time.After(chooserWait):
-		return refused("That ref is not a file field, and a click on it opened no file chooser: give the ref of " +
-			"the page's file field (<input type=file>) or of its upload button.")
+		return 0, located, nil
 	case <-ctx.Done():
-		return failed("The call ended.")
-	}
-	if opened.Mode != "selectMultiple" && len(paths) > 1 {
-		return single()
+		return fail("The call ended.")
 	}
 	if opened.BackendNodeID == 0 {
-		return failed("The page's file chooser has no file field the browser can fill.")
+		return fail("The page's file chooser has no file field the browser can fill.")
 	}
-	if err := b.cdp.call(ctx, t.session, "DOM.setFileInputFiles", map[string]any{"files": paths,
+	n := len(paths)
+	if opened.Mode != "selectMultiple" {
+		n = 1
+	}
+	if err := b.cdp.call(ctx, t.session, "DOM.setFileInputFiles", map[string]any{"files": paths[:n],
 		"backendNodeId": opened.BackendNodeID}, nil); err != nil {
-		return failed("The files could not be put into the field: " + err.Error())
+		return fail("The files could not be put into the field: " + err.Error())
 	}
-	return b.uploaded(ctx, t, step, located, names)
+	return n, located, nil
 }
 
-func (b *Browser) uploaded(ctx context.Context, t *tab, step Step, answer map[string]any, names []string) StepResult {
+// dropFiles drops the files on ref (agent.js drop): a holder field of the host's gets them first, so the page's
+// drop event carries real files.
+func (b *Browser) dropFiles(ctx context.Context, t *tab, ref string, paths []string) (int, map[string]any,
+	*StepResult) {
+	holder, problem := b.pageObject(ctx, t, "(() => { const i = document.createElement('input'); i.type = 'file'; "+
+		"i.multiple = true; window[Symbol.for('orbit.agent.drop')] = i; return i })()")
+	if problem != nil {
+		return 0, nil, problem
+	}
+	if err := b.cdp.call(ctx, t.session, "DOM.setFileInputFiles", map[string]any{"files": paths, "objectId": holder},
+		nil); err != nil {
+		result := failed("The files could not be prepared for the drop: " + err.Error())
+		return 0, nil, &result
+	}
+	dropped, err := b.op(ctx, t, "drop", map[string]any{"ref": ref})
+	if err != nil {
+		result := failed(err.Error() + b.diagnosis(t))
+		return 0, nil, &result
+	}
+	if problem := str(dropped, "error"); problem != "" {
+		if problem != "not a drop zone" {
+			result := failed(problem)
+			return 0, nil, &result
+		}
+		result := refused("That ref is not a file field, a click on it opened no file chooser, no file field is " +
+			"near it, and it takes no dropped files. Take a new snapshot: give the ref of a file-field (hidden " +
+			"ones are listed too) or of the page's upload button.")
+		return 0, nil, &result
+	}
+	return len(paths), dropped, nil
+}
+
+// quiet waits until the page loaded nothing new for 500 ms (agent.js wait, state idle), at most max.
+func (b *Browser) quiet(ctx context.Context, t *tab, max time.Duration) {
+	end := time.Now().Add(max)
+	for time.Now().Before(end) {
+		answer, err := b.op(ctx, t, "wait", map[string]any{"state": "idle"})
+		if err != nil || answer["met"] == true {
+			return
+		}
+		select {
+		case <-time.After(250 * time.Millisecond):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (b *Browser) uploaded(ctx context.Context, t *tab, step Step, answer map[string]any, names []string,
+	oneByOne bool) StepResult {
 	result := b.after(ctx, t, step, answer)
 	shown := names
 	if len(shown) > 10 {
@@ -267,5 +420,10 @@ func (b *Browser) uploaded(ctx context.Context, t *tab, step Step, answer map[st
 	result.Text = fmt.Sprintf("The file field now has %d file(s): %s. Most sites upload them now or when the form "+
 		"is sent: watch the page (browser_wait_for, browser_snapshot), then send the form if the task needs it.",
 		len(names), strings.Join(shown, ", "))
+	if oneByOne {
+		result.Text += " The field takes one file, so they went in one after the other (the page settled after " +
+			"each). If the page shows only the last one, it uploads only when the form is sent: then send the form " +
+			"after each file instead."
+	}
 	return result
 }

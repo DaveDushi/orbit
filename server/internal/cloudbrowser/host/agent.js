@@ -22,6 +22,73 @@
     const style = getComputedStyle(el)
     return style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0'
   }
+  // File fields: sites often hide the real <input type=file> (display:none, opacity:0, 0×0, off-screen …) and show
+  // their own button, a label or a plain clickable text ("Upload New Images"). The outline lists the hidden fields
+  // too, and browser_upload finds the field behind such a button.
+  const isFile = (el) => Boolean(el && el.tagName === 'INPUT' && String(el.type).toLowerCase() === 'file')
+  const hiddenWhy = (el) => {
+    const view = el.ownerDocument.defaultView || window
+    if (el.hidden) return 'hidden attribute'
+    const style = view.getComputedStyle(el)
+    if (style.display === 'none') return 'display:none'
+    if (style.visibility === 'hidden') return 'visibility:hidden'
+    if (Number(style.opacity) === 0) return 'opacity:0'
+    const r = el.getBoundingClientRect()
+    if (r.width < 1 || r.height < 1) return el.getClientRects().length ? '0×0' : 'inside a hidden part'
+    if (r.width <= 2 && r.height <= 2) return 'tiny'
+    if (r.right + view.scrollX <= 0 || r.bottom + view.scrollY <= 0 || r.left + view.scrollX >= Math.max(view.document.documentElement.scrollWidth, view.innerWidth)) return 'off-screen'
+    return ''
+  }
+  // every file field of the page: also in open shadow roots and same-origin frames
+  const fileInputs = () => {
+    const found = []
+    const walk = (root, depth) => {
+      if (depth > 4 || found.length >= 30) return
+      for (const el of root.querySelectorAll('input[type=file]')) found.push(el)
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) walk(el.shadowRoot, depth + 1)
+        if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+          let doc = null
+          try {
+            doc = el.contentDocument
+          } catch {}
+          if (doc) walk(doc, depth + 1)
+        }
+      }
+    }
+    walk(document, 0)
+    return found.slice(0, 30)
+  }
+  const parentOf = (el) => el.parentElement || (el.getRootNode && el.getRootNode().host) || null
+  // the file field behind an element: itself, its label's field, a field inside it or near it (an ancestor with one
+  // field), or the page's only field
+  const uploadField = (el) => {
+    if (isFile(el)) return el
+    if (el.tagName === 'LABEL' && isFile(el.control)) return el.control
+    const label = el.closest('label')
+    if (label && isFile(label.control)) return label.control
+    const inside = el.querySelector('input[type=file]') || (el.shadowRoot && el.shadowRoot.querySelector('input[type=file]'))
+    if (inside) return inside
+    for (let up = parentOf(el), i = 0; up && up.querySelectorAll && i < 3; up = parentOf(up), i++) {
+      const near = up.querySelectorAll('input[type=file]')
+      if (near.length === 1) return near[0]
+      if (near.length > 1) break
+    }
+    const all = fileInputs()
+    return all.length === 1 ? all[0] : null
+  }
+  // the text a person sees for a file field: its label, else the nearest short text around it (the site's button)
+  const fieldTrigger = (input) => {
+    const label = input.labels && input.labels[0]
+    if (label && clip(label.innerText, MAX_NAME)) return label
+    for (let up = parentOf(input), i = 0; up && i < 4 && up !== up.ownerDocument.body; up = parentOf(up), i++) {
+      // not a box of several file fields: its text is not this field's button
+      if (up.querySelectorAll('input[type=file]').length > 1) return null
+      const text = clip(up.innerText, 81)
+      if (text) return text.length <= 80 ? up : null
+    }
+    return null
+  }
   const role = (el) => {
     const explicit = el.getAttribute('role')
     if (explicit) return explicit.split(' ')[0]
@@ -480,13 +547,44 @@
     const LANDMARKS = 'main,article,form,nav,[role=main],[role=search],[role=form],[role=navigation],[role=region][aria-label]'
     const width = Math.max(document.documentElement.scrollWidth, innerWidth)
     const focused = document.activeElement
-    for (const el of document.querySelectorAll(INTERACTIVE + ',h1,h2,h3,h4,h5,h6,img[alt]:not([alt=""]),[role=heading],[role=alert],[role=dialog],' + TABLES + ',' + TEXT + ',' + LANDMARKS)) {
+    const OUTLINE = INTERACTIVE + ',h1,h2,h3,h4,h5,h6,img[alt]:not([alt=""]),[role=heading],[role=alert],[role=dialog],' + TABLES + ',' + TEXT + ',' + LANDMARKS
+    // Clickable elements without a role (a <div>, <span> or <a> without href with an onclick or a pointer cursor, a
+    // label of a file field): sites build buttons such as "Upload New Images" this way. Only the outermost one, with
+    // a short text and no real control inside it (a hidden file field may be inside).
+    const CLICKY = '[onclick],label,div,span,li,p,i,em,b,strong,img,td,dt,dd,a:not([href])'
+    const INSIDE_CONTROL = 'a[href],button,summary,label,[onclick],[role=button],[role=link],[role=tab],[role=menuitem],[role=option]'
+    // drag and drop zones of the common upload libraries (Dropzone.js, FilePond, Uppy, Fine Uploader) and of most sites
+    const DROP_ZONE = /(^|[\s_-])(dropzone|drop-?zone|drop-?area|file-?drop|drag-?(and-?)?drop|dz-clickable|filepond--drop-label|uppy-DragDrop|qq-upload-drop-area)/i
+    const dropZone = (el) => DROP_ZONE.test(typeof el.className === 'string' ? el.className : '') || DROP_ZONE.test(el.id || '')
+    let probes = 0
+    const clickable = (el) => {
+      if (el.matches(INTERACTIVE) || probes++ > 6000) return false
+      if (el.parentElement && el.parentElement.closest(INSIDE_CONTROL)) return false
+      // a drop zone may have a long hint text and controls inside
+      if (dropZone(el)) return true
+      if (!el.hasAttribute('onclick') && !(el.tagName === 'LABEL' && isFile(el.control))) {
+        if (el.tagName === 'LABEL' || getComputedStyle(el).cursor !== 'pointer') return false
+        if (el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer') return false
+      }
+      const text = clip(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || '', 81)
+      if (!text || text.length > 80) return false
+      for (const inner of el.querySelectorAll(INTERACTIVE)) if (!isFile(inner)) return false
+      return true
+    }
+    for (const el of document.querySelectorAll(OUTLINE + ',' + CLICKY)) {
+      const outlined = el.matches(OUTLINE)
+      const click = (!outlined || el.matches(TEXT)) && !seen.has(el) && clickable(el)
+      if (!outlined && !click) continue
       if (seen.has(el) || el.closest('[aria-hidden=true],[inert]') || !visible(el)) continue
       // a carousel's slides beside the page are not on it
       const box = el.getBoundingClientRect()
       if (box.right + scrollX < 0 || box.left + scrollX > width) continue
       seen.add(el)
       if (!listed(el)) continue
+      if (click) {
+        push(`- ${dropZone(el) ? 'drop-zone' : 'clickable'} ${JSON.stringify(clip(scrub(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || ''), MAX_NAME))} [ref=${refOf(el)}]`)
+        continue
+      }
       // a table: browser_extract_table reads it (its rows are not listed here)
       if (el.matches(TABLES)) {
         if (outerTable(el) !== el) continue
@@ -536,9 +634,30 @@
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') line += ' disabled'
       if (el === focused) line += ' focused'
       if (secret(el)) line += ` (${secret(el)} field: the driver types it)`
+      if (isFile(el)) line += (el.accept ? ` accepts ${JSON.stringify(clip(el.accept, 60))}` : '') + (el.multiple ? ' multiple' : ' one file')
       push(line)
     }
     if (cut) lines.push(`- … ${cut} more not shown (scroll, then take a new snapshot; or browser_extract for text)`)
+    // file fields the outline above does not show (hidden, in a frame or a shadow root): always listed, with the
+    // page's button for them
+    let fields = 0
+    const shown = new Set(map.values())
+    for (const input of fileInputs()) {
+      if (shown.has(input)) continue
+      if (input.disabled || fields++ >= 10) continue
+      const trigger = fieldTrigger(input)
+      let near = ''
+      if (trigger) {
+        for (const [ref, el] of map) if (!near && (el === trigger || (trigger.contains(el) && el !== input))) near = ref
+        near = ` near ${JSON.stringify(clip(scrub(trigger.innerText), 60))}${near ? ` (ref=${near})` : ''}`
+      }
+      const where = input.ownerDocument !== document ? ' in a frame' : input.getRootNode() !== document ? ' in a shadow root' : ''
+      const why = hiddenWhy(input)
+      const name = clip(labelOf(input), MAX_NAME)
+      lines.push(`- file-field${name ? ' ' + JSON.stringify(name) : ''} [ref=${refOf(input)}]${why ? ` hidden (${why})` : ''}${where}` +
+        (input.accept ? ` accepts ${JSON.stringify(clip(input.accept, 60))}` : '') + (input.multiple ? ' multiple' : ' one file') + near)
+    }
+    if (fields) lines.push('- (browser_upload takes a file-field ref, also a hidden one, or the ref of the page\'s upload button)')
     window[REFS] = map
     return answer({ text: lines.join('\n') || '(nothing to use on this page)' })
   }
@@ -688,12 +807,43 @@
       html: scrub(html.length > 4000 ? html.slice(0, 4000) + '…' : html),
     }, null, 1) })
   }
+  // the file field of ref (itself, or the field behind the page's upload button): marked for the app, and kept for the
+  // cloud browser's host (also a field in a frame or a shadow root)
   if (op === 'mark_upload') {
-    if (el.tagName !== 'INPUT' || el.type !== 'file') return answer({ error: 'That ref is not a file field (<input type=file>).' })
+    const field = uploadField(el)
+    if (!field) return answer({ error: 'That ref is not a file field (<input type=file>), and no file field is near it.' })
     const token = Math.random().toString(36).slice(2)
-    el.setAttribute('data-orbit-upload', token)
+    field.setAttribute('data-orbit-upload', token)
+    window[Symbol.for('orbit.agent.upload')] = field
+    const hidden = hiddenWhy(field)
+    if (!hidden && field.ownerDocument === document) mark(field)
+    return answer({ token, site: location.hostname.replace(/^www\./, ''), accept: field.accept || '', multiple: field.multiple, trigger: field !== el, hidden })
+  }
+  // a drop zone without a file field (Dropzone.js, FilePond, Uppy …): the files the host put into a holder field drop
+  // on ref as a page drag and drop would (dragenter, dragover, drop with the files). Not a drop zone when no handler
+  // takes the dragover.
+  if (op === 'drop') {
+    const holder = window[Symbol.for('orbit.agent.drop')]
+    delete window[Symbol.for('orbit.agent.drop')]
+    if (!holder || !holder.files || !holder.files.length) return answer({ error: 'The files did not reach the page.' })
+    const data = new DataTransfer()
+    for (const file of holder.files) data.items.add(file)
+    const at = center(el)
+    const hit = document.elementFromPoint(at.x, at.y)
+    const target = hit && el.contains(hit) ? hit : el
+    const drag = (type) => {
+      const event = new DragEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: at.x, clientY: at.y, dataTransfer: data })
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    drag('dragenter')
+    if (!drag('dragover')) {
+      drag('dragleave')
+      return answer({ error: 'not a drop zone' })
+    }
     mark(el)
-    return answer({ token, site: location.hostname.replace(/^www\./, ''), accept: el.accept || '', multiple: el.multiple })
+    drag('drop')
+    return answer({ x: at.x, y: at.y, dropped: data.files.length })
   }
   if (op === 'locate') {
     const at = center(el)
