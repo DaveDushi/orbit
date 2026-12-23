@@ -33,8 +33,6 @@ export { ReportsPage } from '@/features/settings/pages/ReportsPage'
 export { StoragePage } from '@/features/settings/pages/StoragePage'
 export { NotificationsPage } from '@/features/settings/pages/NotificationsPage'
 export { ApiMcpPage } from '@/features/settings/pages/ApiMcpPage'
-// PROTOTYPE behind the `orbit.connectorsPreview` flag (.ai/connectors-ux.md)
-export { ConnectorsPage } from '@/features/connectors/ConnectorsPage'
 export { FileStoragePage } from '@/features/settings/pages/FileStoragePage'
 export { ProfilePage } from '@/features/profile/pages/ProfilePage'
 export { AppearancePage } from '@/features/profile/pages/AppearancePage'

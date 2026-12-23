@@ -127,6 +127,7 @@ var ToolCatalog = []ToolEntry{
 	{"handover", "Routines and reminders", true},
 	{"use_integration", "Connected services", true},
 	{"drive_image_to_shopify", "Connected services", true},
+	{"connect_card", "Connected services", false},
 	{"media_shell", "Media", true},
 	{"work_from_drive", "Media", false},
 	{"work_from_mail", "Media", false},
@@ -287,6 +288,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"pin_message", "unpin_message"}, true
 	case n >= 2 && is(0, "agent-tools") && is(1, "jobs") && method == http.MethodPost:
 		return nil, true
+	case n == 2 && is(0, "agent-tools") && is(1, "connect-card") && method == http.MethodPost:
+		return []string{"connect_card"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "shopify-image") && method == http.MethodPost:
 		return []string{"drive_image_to_shopify"}, true
 	case n >= 2 && is(0, "agent-tools") && is(1, "skills") && get, n == 2 && is(0, "agent-tools") && is(1, "agents") && get:

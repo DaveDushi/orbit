@@ -354,6 +354,7 @@ export const TOOL_LABELS: Record<string, (args: Record<string, unknown>) => stri
 	// The steps are shown in italics, where `_` would start or end the emphasis.
 	use_integration: (args) => `Using ${String(args.tool).replace("__", " → ").replaceAll("_", " ")}`,
 	drive_image_to_shopify: () => "Sending a Drive image to Shopify",
+	connect_card: (args) => `Asking to connect ${String(args.connector)}`,
 	// Code mode shows each call of a script, so every tool has a label.
 	link_doc_to_task: () => "Linking a page to a task",
 	unlink_doc_from_task: () => "Unlinking a page from a task",

@@ -143,7 +143,7 @@ func (c *appLinkChecks) due(integrationID string, now int64) bool {
 // visibility) into the snapshot, for the tools it already has. A snapshot from before MCP Apps, or a server that
 // added, moved or removed an app, then shows apps without a new Test. Names, descriptions, schemas, annotations
 // (they decide approvals) and the list of tools change only at an admin's Test. A failure keeps the snapshot.
-func (s *Service) refreshAppLinks(ctx context.Context, integration *Integration) {
+func (s *Service) refreshAppLinks(ctx context.Context, integration *Integration, user *id.ID) {
 	if integration.Kind != "mcp" || integration.tools == nil ||
 		!s.appLinks.due(integration.ID, int64(timestamp.Now())) {
 		return
@@ -161,7 +161,15 @@ func (s *Service) refreshAppLinks(ctx context.Context, integration *Integration)
 		warn(err)
 		return
 	}
-	listed, err := s.mcp(ctx, integration, target, credential, func(credential *Credential) (any, error) {
+	ref, err := s.connectionFor(ctx, integration, user)
+	if err != nil {
+		warn(err)
+		return
+	}
+	if needsOwnSignIn(integration, ref) {
+		return
+	}
+	listed, err := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
 		return s.outbound.MCPTools(ctx, target, credential)
 	})
 	if err != nil {
@@ -468,7 +476,7 @@ func appPlainText(text string, max int) string {
 // showApp: when the agent's tool links to an app, it reads, checks and keeps the app, and posts it in the run's
 // thread as the agent. A failure is logged and only costs the app.
 func (s *Service) showApp(ctx context.Context, integration *Integration, call shownCall) {
-	s.refreshAppLinks(ctx, integration)
+	s.refreshAppLinks(ctx, integration, &call.driver)
 	definition := integration.mcpTool(call.tool)
 	if definition == nil {
 		return
@@ -517,7 +525,11 @@ func (s *Service) showAppOf(ctx context.Context, integration *Integration, defin
 	if err != nil {
 		return err
 	}
-	read, err := s.mcp(ctx, integration, target, credential, func(credential *Credential) (any, error) {
+	ref, err := s.connectionFor(ctx, integration, &call.driver)
+	if err != nil {
+		return err
+	}
+	read, err := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
 		return s.outbound.MCPReadResource(ctx, target, credential, uri)
 	})
 	if err != nil {
@@ -863,7 +875,15 @@ func (s *Service) mcpAppCall(c *httpx.Ctx) error {
 	if err != nil {
 		return notFound()
 	}
-	result, failure := s.mcp(ctx, integration, target, credential, func(credential *Credential) (any, error) {
+	// The caller's own sign-in or the team's: never the driver's own, which serves only the driver's runs.
+	ref, err := s.connectionFor(ctx, integration, &user)
+	if err != nil {
+		return unavailable(err)
+	}
+	if needsOwnSignIn(integration, ref) {
+		return refused("Connect your own " + integration.Name + " account first (its card in the chat).")
+	}
+	result, failure := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
 		return s.outbound.MCPCall(ctx, target, credential, action.tool, action.arguments,
 			integration.mcpTool(action.tool)["inputSchema"])
 	})

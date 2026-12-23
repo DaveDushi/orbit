@@ -103,13 +103,18 @@ type Integration struct {
 	UpdatedAt      int64
 	connection     *connectionView
 	dropConnection bool
+	// ConnectMode is who signs in: team, personal or either (connectors.go). CatalogID: the catalog entry it came from.
+	ConnectMode string
+	CatalogID   *string
+	// dropPersonal: the save removes every person's own sign-in (another server, or the team's only now).
+	dropPersonal bool
 }
 
 const integrationColumns = "id, slug, name, kind, url, auth_header, sealed_secret, oauth_token_url, " +
 	"oauth_sealed_client, test_path, graphql_read_path, graphql_reads_enabled, allowed_roles, enabled_tools, " +
 	"allowed_methods, tools, tools_checked_at, created_at, updated_at, " +
 	"CASE WHEN oauth_sealed_connection IS NOT NULL THEN 1 ELSE 0 END AS oauth_connected, " +
-	"oauth_account, oauth_connected_at, oauth_grant_expires_at, oauth_invalid_at, oauth_invalid_reason"
+	"oauth_account, oauth_connected_at, oauth_grant_expires_at, oauth_invalid_at, oauth_invalid_reason, connect_mode, catalog_id"
 
 func stringList(text string) []string {
 	var list []string
@@ -124,14 +129,14 @@ func scanIntegration(row interface{ Scan(...any) error }) (*Integration, error) 
 		i                                        Integration
 		authHeader, tokenURL, testPath, gqlPath  sql.NullString
 		roles, enabled, methods                  string
-		tools, account, invalidReason            sql.NullString
+		tools, account, invalidReason, catalogID sql.NullString
 		checked, connectedAt, grantAt, invalidAt sql.NullInt64
 		gqlEnabled, connected                    db.Flag
 	)
 	if err := row.Scan(&i.ID, &i.Slug, &i.Name, &i.Kind, &i.URL, &authHeader, &i.sealedSecret, &tokenURL,
 		&i.oauthSealedClient, &testPath, &gqlPath, &gqlEnabled, &roles, &enabled, &methods, &tools, &checked,
 		&i.createdAt, &i.UpdatedAt, &connected, &account, &connectedAt, &grantAt, &invalidAt,
-		&invalidReason); err != nil {
+		&invalidReason, &i.ConnectMode, &catalogID); err != nil {
 		return nil, err
 	}
 	i.authHeader, i.oauthTokenURL, i.testPath, i.graphqlReadPath = nullString(authHeader), nullString(tokenURL),
@@ -148,6 +153,7 @@ func scanIntegration(row interface{ Scan(...any) error }) (*Integration, error) 
 		}
 	}
 	i.toolsChecked = nullInt(checked)
+	i.CatalogID = nullString(catalogID)
 	if connected {
 		i.connection = &connectionView{Account: nullString(account), ConnectedAt: nullInt(connectedAt),
 			GrantExpiresAt: nullInt(grantAt), NeedsReconnect: invalidAt.Valid}
@@ -368,6 +374,8 @@ type integrationView struct {
 	AllowedMethods      []string              `json:"allowed_methods"`
 	Tools               []integrationToolView `json:"tools"`
 	ToolsCheckedAt      *int64                `json:"tools_checked_at"`
+	ConnectMode         string                `json:"connect_mode"`
+	CatalogID           *string               `json:"catalog_id"`
 	CreatedAt           int64                 `json:"created_at"`
 	UpdatedAt           int64                 `json:"updated_at"`
 }
@@ -377,7 +385,8 @@ func viewOf(i *Integration) integrationView {
 		Connection: i.connection, OAuthTokenURL: i.oauthTokenURL, TestPath: i.testPath,
 		GraphqlReadPath: i.graphqlReadPath, GraphqlReadsEnabled: i.graphqlReadsEnabled,
 		SecretSet: i.sealedSecret != nil || i.usesOAuth(), AllowedRoles: i.allowedRoles,
-		AllowedMethods: i.AllowedMethods, ToolsCheckedAt: i.toolsChecked, CreatedAt: i.createdAt, UpdatedAt: i.UpdatedAt}
+		AllowedMethods: i.AllowedMethods, ToolsCheckedAt: i.toolsChecked, ConnectMode: i.ConnectMode,
+		CatalogID: i.CatalogID, CreatedAt: i.createdAt, UpdatedAt: i.UpdatedAt}
 	switch {
 	case i.connection != nil:
 		view.AuthType = "connect"
@@ -474,6 +483,8 @@ type integrationInput struct {
 	AllowedRoles        *[]string `json:"allowed_roles"`
 	EnabledTools        *[]string `json:"enabled_tools"`
 	AllowedMethods      *[]string `json:"allowed_methods"`
+	// ConnectMode: team, personal or either (MCP servers only; connectors.go).
+	ConnectMode *string `json:"connect_mode"`
 }
 
 // SlugFrom is the tool prefix that name gives: lowercase ASCII letters and digits, other characters as one `_`.
@@ -639,7 +650,7 @@ func (s *Service) applyInput(current *Integration, input *integrationInput) (*In
 		next.UpdatedAt = max(now, current.UpdatedAt+1)
 	} else {
 		next = Integration{ID: id.New().String(), allowedRoles: slices.Clone(integrationRoles), enabledTools: []string{},
-			AllowedMethods: []string{"GET"}, createdAt: now, UpdatedAt: now}
+			AllowedMethods: []string{"GET"}, createdAt: now, UpdatedAt: now, ConnectMode: "team"}
 	}
 	if current == nil {
 		kind := deref(input.Kind)
@@ -677,6 +688,7 @@ func (s *Service) applyInput(current *Integration, input *integrationInput) (*In
 		if current != nil && current.URL != checked && next.Kind == "mcp" {
 			// Another server: its tools are unknown until the next test, and the sign-in was for the old one.
 			next.tools, next.toolsChecked, next.enabledTools, next.connection = nil, nil, []string{}, nil
+			next.dropPersonal = true
 		}
 		next.URL = checked
 	}
@@ -814,6 +826,24 @@ func (s *Service) applyInput(current *Integration, input *integrationInput) (*In
 		// Only consecutive repeats go; the order stays.
 		next.enabledTools = slices.Compact(slices.Clone(*input.EnabledTools))
 	}
+	if input.ConnectMode != nil && *input.ConnectMode != next.ConnectMode {
+		mode := *input.ConnectMode
+		if !slices.Contains(connectModes, mode) {
+			return nil, invalid("The connect mode is team, personal or either.")
+		}
+		if mode != "team" && next.Kind != "mcp" {
+			return nil, invalid("Only MCP servers can have a sign-in per person.")
+		}
+		switch mode {
+		case "team":
+			// The people's own sign-ins are no longer used: they go.
+			next.dropPersonal = true
+		case "personal":
+			// The team's sign-in is no longer used: it goes.
+			next.connection = nil
+		}
+		next.ConnectMode = mode
+	}
 	next.dropConnection = current != nil && current.connection != nil && next.connection == nil
 	return &next, nil
 }
@@ -862,23 +892,32 @@ func (s *Service) saveIntegration(ctx context.Context, workspaceID, user id.ID, 
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_integrations (id, workspace_id, slug, name, kind, url, auth_header, "+
 		"sealed_secret, allowed_roles, enabled_tools, allowed_methods, tools, tools_checked_at, created_by, created_at, "+
-		"updated_at, oauth_token_url, oauth_sealed_client, test_path, graphql_read_path, graphql_reads_enabled) "+
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) "+
+		"updated_at, oauth_token_url, oauth_sealed_client, test_path, graphql_read_path, graphql_reads_enabled, connect_mode, "+
+		"catalog_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, "+
+		"$22, $23) "+
 		"ON CONFLICT (id) DO UPDATE SET slug = excluded.slug, name = excluded.name, url = excluded.url, "+
 		"auth_header = excluded.auth_header, sealed_secret = excluded.sealed_secret, "+
 		"allowed_roles = excluded.allowed_roles, enabled_tools = excluded.enabled_tools, "+
 		"allowed_methods = excluded.allowed_methods, tools = excluded.tools, tools_checked_at = excluded.tools_checked_at, "+
 		"updated_at = excluded.updated_at, oauth_token_url = excluded.oauth_token_url, "+
 		"oauth_sealed_client = excluded.oauth_sealed_client, test_path = excluded.test_path, "+
-		"graphql_read_path = excluded.graphql_read_path, graphql_reads_enabled = excluded.graphql_reads_enabled",
+		"graphql_read_path = excluded.graphql_read_path, graphql_reads_enabled = excluded.graphql_reads_enabled, "+
+		"connect_mode = excluded.connect_mode",
 		i.ID, workspaceID, i.Slug, i.Name, i.Kind, i.URL, i.authHeader, i.sealedSecret, list(i.allowedRoles),
 		list(i.enabledTools), list(i.AllowedMethods), tools, i.toolsChecked, user, i.createdAt, i.UpdatedAt,
-		i.oauthTokenURL, i.oauthSealedClient, i.testPath, i.graphqlReadPath, boolFlag(i.graphqlReadsEnabled)); err != nil {
+		i.oauthTokenURL, i.oauthSealedClient, i.testPath, i.graphqlReadPath, boolFlag(i.graphqlReadsEnabled),
+		i.ConnectMode, i.CatalogID); err != nil {
 		return false, err
 	}
 	// Only a removal: a new connection is saved by the sign-in, so this save cannot undo it.
 	if i.dropConnection {
 		if _, err := tx.ExecContext(ctx, dropConnectionSQL, i.ID); err != nil {
+			return false, err
+		}
+	}
+	if i.dropPersonal {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_integration_user_connections WHERE integration_id = $1",
+			i.ID); err != nil {
 			return false, err
 		}
 	}
@@ -1095,9 +1134,15 @@ func (s *Service) testIntegration(c *httpx.Ctx) error {
 	}
 	var detail string
 	var outcome error
+	ref, err := s.connectionFor(ctx, integration, &user)
+	if err != nil {
+		return unavailable(err)
+	}
 	switch {
+	case integration.Kind == "mcp" && needsOwnSignIn(integration, ref):
+		outcome = refusedOut("Each person signs in to this server: connect your own account first")
 	case integration.Kind == "mcp":
-		detail, outcome = s.readTools(ctx, workspaceID, user, integration, base, credential)
+		detail, outcome = s.readTools(ctx, workspaceID, user, integration, ref, base, credential)
 	case oauth != nil:
 		detail, outcome = s.testOAuth(ctx, integration, oauth)
 	default:
@@ -1125,7 +1170,7 @@ func (s *Service) testIntegration(c *httpx.Ctx) error {
 	s.recordIntegration(ctx, workspaceID, user, "agent_integration.test", result, integration.ID, c.RequestID(),
 		map[string]any{"slug": integration.Slug})
 	if outcome != nil {
-		if isStatus(outcome, 401) && integration.Kind == "mcp" && integration.connection == nil {
+		if isStatus(outcome, 401) && integration.Kind == "mcp" && ref == nil {
 			detail = "The server needs a sign-in: click Connect."
 		} else {
 			detail = Capitalized(outcome.Error())
@@ -1159,9 +1204,9 @@ func (s *Service) testOAuth(ctx context.Context, i *Integration, oauth *oauthTar
 
 // readTools reads an MCP server's tools and keeps them (the first time, read-only tools are turned on). With a
 // sign-in, it uses the connection's token.
-func (s *Service) readTools(ctx context.Context, workspaceID, user id.ID, i *Integration, target *url.URL,
+func (s *Service) readTools(ctx context.Context, workspaceID, user id.ID, i *Integration, ref *connRef, target *url.URL,
 	credential *Credential) (string, error) {
-	listed, err := s.mcp(ctx, i, target, credential, func(credential *Credential) (any, error) {
+	listed, err := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
 		return s.outbound.MCPTools(ctx, target, credential)
 	})
 	if err != nil {
@@ -1197,14 +1242,14 @@ func (s *Service) readTools(ctx context.Context, workspaceID, user id.ID, i *Int
 	return "Connected. The server has " + itoa(len(tools)) + " tools.", nil
 }
 
-// mcp is an MCP operation with the integration's credential. With a sign-in, its token: renewed when it is due,
-// and once more after a 401.
-func (s *Service) mcp(ctx context.Context, i *Integration, target *url.URL, credential *Credential,
+// mcp is an MCP operation with the integration's credential. With a sign-in (ref: the team's or the caller's own,
+// connectionFor), its token: renewed when it is due, and once more after a 401.
+func (s *Service) mcp(ctx context.Context, ref *connRef, target *url.URL, credential *Credential,
 	run func(*Credential) (any, error)) (any, error) {
-	if i.connection == nil {
+	if ref == nil {
 		return run(credential)
 	}
-	token, err := s.connectionAccess(ctx, i.ID, nil)
+	token, err := s.connectionAccess(ctx, *ref, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1212,7 +1257,7 @@ func (s *Service) mcp(ctx context.Context, i *Integration, target *url.URL, cred
 	if !isStatus(err, 401) {
 		return answer, err
 	}
-	token, err = s.connectionAccess(ctx, i.ID, &token)
+	token, err = s.connectionAccess(ctx, *ref, &token)
 	if err != nil {
 		return nil, err
 	}
@@ -1231,37 +1276,40 @@ func (s *Service) connectStart(c *httpx.Ctx) error {
 	if c.R.ContentLength > 0 && !axumJSON(c, &body) {
 		return nil
 	}
+	// From the agent's card (also the iPhone builds before Connectors): the card's driver, for their own sign-in when
+	// the connector has one per person, else the team's (owners and admins).
+	if body.MessageID != nil {
+		current, workspaceID, actor, err := s.connectorMember(c)
+		if err != nil {
+			return err
+		}
+		integration, err := LoadIntegration(c.Context(), s.db.Pool(), workspaceID, "id", c.Path("integration_id"))
+		if err != nil {
+			return unavailable(err)
+		}
+		if integration == nil || (!integration.Allows(string(actor.Role)) && !actor.Can(policy.AgentsManage)) {
+			return notFound()
+		}
+		return s.beginConnect(c, workspaceID, current, actor, integration, integration.ConnectMode != "team",
+			body.MessageID, "")
+	}
 	current, workspaceID, err := s.integrationManager(c)
 	if err != nil {
 		return err
 	}
-	ctx := c.Context()
-	integration, err := LoadIntegration(ctx, s.db.Pool(), workspaceID, "id", c.Path("integration_id"))
+	integration, err := LoadIntegration(c.Context(), s.db.Pool(), workspaceID, "id", c.Path("integration_id"))
 	if err != nil {
 		return unavailable(err)
 	}
 	if integration == nil {
 		return notFound()
 	}
-	if integration.Kind != "mcp" {
-		return invalid("Only MCP servers have a sign-in.")
+	actor, err := access.Actor(c.Context(), s.db.Pool(), workspaceID, current.User.ID)
+	if err != nil || actor == nil {
+		return unavailable(errors.New("no actor"))
 	}
-	var thread *signInThread
-	if body.MessageID != nil {
-		if thread, err = s.signInCard(ctx, workspaceID, current.User.ID, integration.ID, *body.MessageID); err != nil {
-			return unavailable(err)
-		}
-		if thread == nil {
-			return notFound()
-		}
-	}
-	authorize, err := s.startConnect(ctx, integration.ID, integration.URL, current.ID, current.User.ID, thread)
-	if err != nil {
-		s.recordIntegration(ctx, workspaceID, current.User.ID, "agent_integration.connect", audit.Failure, integration.ID,
-			c.RequestID(), map[string]any{"slug": integration.Slug, "step": "start"})
-		return c.OK(map[string]any{"ok": false, "detail": err.Error()})
-	}
-	return c.OK(map[string]any{"ok": true, "authorize_url": authorize})
+	// Settings' Connect of a server with a sign-in per person is the admin's own.
+	return s.beginConnect(c, workspaceID, current, actor, integration, integration.ConnectMode == "personal", nil, "")
 }
 
 // connectCallback is where the authorization server sends the admin's browser back. The state is used up first,
@@ -1290,8 +1338,12 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 	}
 	// Fork: a sign-in from the agent's card ends on a page that closes itself (signin.go).
 	thread := started.pending.Thread
-	if thread != nil {
+	personal := started.pending.Personal
+	switch {
+	case thread != nil:
 		page = signInPage + "?outcome="
+	case started.pending.From == "connectors":
+		page = "/settings/connectors?integration=" + url.QueryEscape(started.integrationID) + "&connect="
 	}
 	current, err := s.auth.Require(c)
 	if err != nil || current.ID.String() != started.sessionID || current.User.ID.String() != started.userID {
@@ -1310,12 +1362,16 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 		return back("session")
 	}
 	actor, err := access.Actor(ctx, s.db.Pool(), workspaceID, current.User.ID)
-	if err != nil || actor == nil || !actor.Can(policy.AgentsManage) {
+	if err != nil || actor == nil || (!personal && !actor.Can(policy.AgentsManage)) {
 		return back("session")
 	}
 	user := current.User.ID
 	integration, err := LoadIntegration(ctx, s.db.Pool(), workspaceID, "id", started.integrationID)
 	if err != nil || integration == nil {
+		return back("changed")
+	}
+	// A person's own sign-in: their role must still use it, and it must still have one per person.
+	if personal && (!integration.Allows(string(actor.Role)) || integration.ConnectMode == "team") {
 		return back("changed")
 	}
 	failure := func(step string) {
@@ -1355,17 +1411,23 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 		failure("url_changed")
 		return back("changed")
 	}
-	connected := map[string]any{"slug": integration.Slug, "issuer": conn.Issuer}
+	connected := map[string]any{"slug": integration.Slug, "issuer": conn.Issuer, "personal": personal}
 	if thread != nil {
 		connected["from"] = "chat"
 		connected["message_id"] = thread.MessageID
 	}
 	s.recordIntegration(ctx, workspaceID, user, "agent_integration.connect", audit.Success, integration.ID,
 		c.RequestID(), connected)
-	// The tools, with the new token. A failure here leaves the connection; Test tries again.
-	if reloaded, err := LoadIntegration(ctx, s.db.Pool(), workspaceID, "id", integration.ID); err == nil && reloaded != nil {
+	// The tools, with the new token. A failure here leaves the connection; Test tries again. A person's own sign-in
+	// reads them only when nobody did yet: the tool list is the admins' (their Test).
+	if reloaded, err := LoadIntegration(ctx, s.db.Pool(), workspaceID, "id", integration.ID); err == nil && reloaded != nil &&
+		(!personal || reloaded.tools == nil) {
+		ref := &connRef{integrationID: reloaded.ID}
+		if personal {
+			ref.user = &user
+		}
 		if target, err := parseURL(reloaded.URL); err == nil {
-			if _, err := s.readTools(ctx, workspaceID, user, reloaded, target, nil); err != nil {
+			if _, err := s.readTools(ctx, workspaceID, user, reloaded, ref, target, nil); err != nil {
 				slog.Info("agent integration connect: the tools could not be read", "error", err.Error())
 			}
 		}
@@ -1819,10 +1881,18 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 	if scope := agentctx.Of(ctx); needsApproval && scope != nil && scope.DryRun {
 		return c.OK(map[string]any{"status": "dry_run", "action": describe})
 	}
-	// Fork: a sign-in that ended asks the driver to sign in (a refresh is tried first), before any approval.
-	if action.mcp && integration.connection != nil {
-		if _, err := s.connectionAccess(ctx, integration.ID, nil); needsSignIn(integration, err) {
-			return s.signInRequired(c, driver, integration)
+	// The sign-in of this call: the driver's own or the team's, by the connect mode. One that is missing (a sign-in per
+	// person) or ended asks the driver to sign in (a refresh is tried first), before any approval.
+	ref, err := s.connectionFor(ctx, integration, &driver.UserID)
+	if err != nil {
+		return unavailable(err)
+	}
+	if action.mcp && needsOwnSignIn(integration, ref) {
+		return s.signInRequired(c, driver, integration, nil)
+	}
+	if action.mcp && ref != nil {
+		if _, err := s.connectionAccess(ctx, *ref, nil); needsSignIn(integration, ref, err) {
+			return s.signInRequired(c, driver, integration, ref)
 		}
 	}
 	var jobID *string
@@ -1868,7 +1938,7 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 		if err != nil {
 			return notFound()
 		}
-		result, err := s.mcp(ctx, integration, target, credential, func(credential *Credential) (any, error) {
+		result, err := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
 			return s.outbound.MCPCall(ctx, target, credential, action.tool, action.arguments,
 				integration.mcpTool(action.tool)["inputSchema"])
 		})
@@ -1905,8 +1975,8 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 	s.recordIntegration(ctx, driver.WorkspaceID, driver.UserID, "agent_integration.call", result, integration.ID,
 		c.RequestID(), metadata)
 	if failure != nil {
-		if needsSignIn(integration, failure) {
-			return s.signInRequired(c, driver, integration)
+		if action.mcp && needsSignIn(integration, ref, failure) {
+			return s.signInRequired(c, driver, integration, ref)
 		}
 		return c.OK(map[string]any{"status": "failed", "detail": Capitalized(failure.Error())})
 	}

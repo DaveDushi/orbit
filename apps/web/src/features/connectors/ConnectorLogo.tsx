@@ -1,12 +1,12 @@
 import { cn } from 'cn'
 import { DocumentText, Driver, Sms } from 'reicon-react'
-import { BRAND_LOGOS } from './brandLogos'
+import { BRAND_LOGOS } from '@orbit/api/brandLogos'
 
 const ORBIT_ICONS = { mail: Sms, drive: Driver, tasks: DocumentText }
 /** Marks that are black in Simple Icons: white on the dark tile. */
 const DARK_MARKS = new Set(['#000000', '#181717'])
 
-/** PROTOTYPE. A connector's mark on a white rounded tile (brand logos), or the pink Orbit tile for built-in apps. */
+/** A connector's mark on a white rounded tile (brand logos), or the pink Orbit tile for built-in apps. */
 export function ConnectorLogo({ logo, size = 40, className }: { logo: string; size?: number; className?: string }) {
   const box = { width: size, height: size }
   if (logo.startsWith('orbit:')) {

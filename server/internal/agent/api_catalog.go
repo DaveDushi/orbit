@@ -122,7 +122,7 @@ var deniedOperations = map[string]string{
 // deniedSegments are first path segments (after the workspace) that no agent reaches.
 var deniedSegments = []string{"agent", "agents", "agent-integrations", "agent-skills", "agent-memory", "agent-tools",
 	"agent-followups", "agent-heartbeats", "agent-heartbeat-defaults", "agent-team-pa", "agent-work-days", "bots",
-	"api-tokens", "apps", "workspace-apps", "mcp-apps", "live"}
+	"api-tokens", "apps", "workspace-apps", "mcp-apps", "live", "connectors"}
 
 // privateSegments are first path segments of the driver's private areas.
 var privateSegments = []string{"mail", "notifications"}

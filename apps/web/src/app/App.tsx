@@ -105,7 +105,6 @@ const ReportsPage = lazy(() => loadSettings().then((module) => ({ default: modul
 const StoragePage = lazy(() => loadSettings().then((module) => ({ default: module.StoragePage })))
 const NotificationsPage = lazy(() => loadSettings().then((module) => ({ default: module.NotificationsPage })))
 const ApiMcpPage = lazy(() => loadSettings().then((module) => ({ default: module.ApiMcpPage })))
-const ConnectorsPage = lazy(() => loadSettings().then((module) => ({ default: module.ConnectorsPage })))
 const FileStoragePage = lazy(() => loadSettings().then((module) => ({ default: module.FileStoragePage })))
 const ProfilePage = lazy(() => loadSettings().then((module) => ({ default: module.ProfilePage })))
 const AppearancePage = lazy(() => loadSettings().then((module) => ({ default: module.AppearancePage })))
@@ -266,8 +265,6 @@ export default function App() {
                   <Route path="reports" element={<ReportsPage />} />
                   <Route path="github" element={<GithubPage />} />
                   <Route path="api" element={<ApiMcpPage />} />
-                  {/* PROTOTYPE: the nav shows it only with the `orbit.connectorsPreview` flag (.ai/connectors-ux.md) */}
-                  <Route path="connectors" element={<ConnectorsPage />} />
                   <Route path="agentic" element={<AgenticTabs />}>
                     <Route index element={<AgenticYou />} />
                     <Route path="workspace" element={<AgenticWorkspace />} />

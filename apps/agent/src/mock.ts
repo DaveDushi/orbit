@@ -337,7 +337,7 @@ export function plan(message: string, messages: readonly Message[]): { name: str
 		if (again) return again;
 	}
 	// A sign-in from the card: the same call of that service again.
-	const signedIn = /signed in to .*\. Call the ([\w-]+)__ tool/.exec(instruction)?.[1];
+	const signedIn = /connected .*\. If a call of a ([\w-]+)__ tool/.exec(instruction)?.[1];
 	if (signedIn) {
 		const again = lastCall(messages, ["use_integration"], (args) => String(args.tool).startsWith(`${signedIn}__`));
 		if (again) return again;

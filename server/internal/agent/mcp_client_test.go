@@ -270,7 +270,7 @@ func TestASignInIsAskedOnlyWhenTheServerAnswers401(t *testing.T) {
 	ctx := context.Background()
 	_, err := outbound.MCPTools(ctx, target, nil)
 	integration := &Integration{Kind: "mcp"}
-	if !isStatus(err, 401) || !needsSignIn(integration, err) {
+	if !isStatus(err, 401) || !needsSignIn(integration, nil, err) {
 		t.Fatal(err)
 	}
 	// No fallback to the handshake on a 401.

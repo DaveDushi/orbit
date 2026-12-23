@@ -120,7 +120,7 @@ export function actionText(input: PendingInput): string {
 
 /** The driver signed in from the sign-in card: the run goes on where it stopped. */
 function signedInText(action: SignedIn, driverName: string): string {
-	return `${driverName} (the driver of this run) signed in to ${action.integration}. Call the ${action.slug}__ tool that needed the sign-in again with exactly the same arguments, and go on with ${driverName}'s task.`;
+	return `${driverName} (the driver of this run) connected ${action.integration}. If a call of a ${action.slug}__ tool needed the sign-in, call it again with exactly the same arguments; then go on with ${driverName}'s task.`;
 }
 
 const EGRESS_ANSWERS = {
