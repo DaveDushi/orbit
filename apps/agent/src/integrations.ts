@@ -149,21 +149,39 @@ export async function askForApproval(
 }
 
 /** Orbit's answer when the service's sign-in is missing or ended (a refresh was tried first). */
-export type SignInRequired = { status: "sign_in_required"; integration_id: string; integration: string; can_sign_in: boolean; detail: string; reason?: string | null };
+export type SignInRequired = {
+	status: "sign_in_required";
+	integration_id: string;
+	integration: string;
+	can_sign_in: boolean;
+	detail: string;
+	reason?: string | null;
+	/** personal: the driver's own account (only for their requests); team: the shared one. Missing before Connectors. */
+	scope?: "personal" | "team";
+	/** A sign-in ended (else there was none). */
+	reconnect?: boolean;
+};
 
 /** The sign-in card's nonce: the apps show its Sign in button by it (`@orbit/api/agentSignIn`), for the run's input. */
 function signInNonce(integrationId: string, runId: string | null | undefined): string {
 	return `signin:${integrationId}:${(runId ?? "run").slice(-12)}`.slice(0, 64);
 }
 
-/** The card's text: it starts with the driver's mention, which the apps and Orbit read as the one who may sign in. */
-function signInQuestion(driverId: string, answer: SignInRequired): string {
+/**
+ * The card's text: it starts with the driver's mention, which the apps and Orbit read as the one who may sign in, and
+ * "To go on, sign in to **X**." (the iPhone builds before Connectors find their button by it). It must read well
+ * alone: those builds show only the text and that button.
+ */
+export function signInQuestion(driverId: string, answer: SignInRequired): string {
 	const name = answer.integration.replaceAll("*", "\\*");
 	// Why the last sign-in ended (Orbit keeps only letters, digits and plain punctuation of the service's error).
 	const why = answer.reason ? ` The last sign-in ended: ${answer.reason}.` : "";
-	return answer.can_sign_in
-		? `<@${driverId}> To go on, sign in to **${name}**.${why} Use **Sign in** below; I go on by myself after that.`
-		: `<@${driverId}> **${name}** needs a sign-in, and only a workspace owner or admin can connect it (Settings → Agentic → Workspace).${why} Ask one of them, then ask me again.`;
+	const ended = answer.reconnect ? " The sign-in has ended." : "";
+	if (!answer.can_sign_in) {
+		return `<@${driverId}> **${name}** needs a sign-in to the team's account, and only a workspace owner or admin can connect it (Settings → Connectors).${ended}${why} Ask one of them (use **Ask an admin** below), then ask me again.`;
+	}
+	const whose = answer.scope === "personal" ? " Use your own account: I use it only for your requests." : answer.scope === "team" ? " It is the team's shared account." : "";
+	return `<@${driverId}> To go on, sign in to **${name}**.${ended}${whose}${why} Use **Connect** below; I go on by myself after that.`;
 }
 
 /**
@@ -186,7 +204,7 @@ async function askForSignIn(api: ToolExecutionApi, context: Context, orbit: Orbi
 		}, context);
 	}
 	const text = answer.can_sign_in
-		? `${answer.detail} I posted a Sign in button for the driver. Stop now and wait: do not call this or any other ${answer.integration} tool again in this run, and do not retry. When they signed in, Orbit tells you, and you call it again.`
+		? `${answer.detail} I posted a Connect button for the driver. Stop now and wait: do not call this or any other ${answer.integration} tool again in this run, and do not retry. When they signed in, Orbit tells you, and you call it again.`
 		: `${answer.detail} Only a workspace owner or admin can sign in, and I told the driver. Stop now: do not call ${answer.integration} tools again in this run, and do not retry.`;
 	return {
 		output: [{ type: "text", text }],
@@ -238,6 +256,75 @@ export function integrationTool(asDriver: Driver, orbit: () => OrbitClient, untr
 						return askForSignIn(api, context, orbit(), state, answer);
 					default:
 						return { output: [{ type: "text", text: `${answer.status === "refused" ? "Refused" : "Failed"}: ${answer.detail}` }], isError: true };
+				}
+			}),
+	});
+}
+
+/** Orbit's answer to /agent-tools/connect-card (server/internal/agent/connectors.go). */
+type ConnectCardAnswer =
+	| SignInRequired
+	| { status: "connected"; integration: string; scope?: "personal" | "team"; account?: string; detail?: string }
+	| { status: "catalog"; catalog_id: string; name: string; can_add: boolean }
+	| { status: "not_found" | "dry_run"; detail?: string; action?: string };
+
+/** The Connect card's text for a catalog entry the workspace has not added; it starts with the driver's mention. */
+export function catalogQuestion(driverId: string, name: string, canAdd: boolean): string {
+	const shown = name.replaceAll("*", "\\*");
+	return canAdd
+		? `<@${driverId}> To go on, add and connect **${shown}**. It is not set up in this workspace yet: **Connect** below adds it and opens its sign-in; I go on by myself after that.`
+		: `<@${driverId}> **${shown}** is not set up in this workspace yet, and only a workspace owner or admin can add it (Settings → Connectors). Ask one of them (use **Ask an admin** below), then ask me again.`;
+}
+
+/**
+ * Ask to connect: when the driver asks to connect a service (or the task needs one that find_tools does not list),
+ * post the Connect card. Orbit says what to post; the agent never connects anything itself, the driver's tap and the
+ * service's sign-in do.
+ */
+export function connectCardTool(asDriver: Driver, orbit: () => OrbitClient) {
+	return defineTool({
+		name: "connect_card",
+		description:
+			"Post a Connect card for a service outside Orbit (a connector: Shopify, Klaviyo, Notion, Linear, Stripe, TikTok Social, …) when the driver asks you to connect it, or when their task needs a service whose tools find_tools does not list. The driver connects it with one tap; you go on by yourself after that. Never ask for passwords, tokens or API keys in the chat.",
+		parameters: Type.Object({
+			connector: Type.String({ minLength: 1, maxLength: 80, description: "The service's name, for example Klaviyo" }),
+		}),
+		execute: (args, api, context) =>
+			asDriver(api, context, async (as, state) => {
+				const answer = (await as("POST", "/agent-tools/connect-card", {
+					connector: args.connector,
+					conversation_id: state.conversationId,
+					root_message_id: state.rootMessageId,
+				})) as ConnectCardAnswer;
+				const driverId = state.driverId as string;
+				switch (answer.status) {
+					case "sign_in_required":
+						return askForSignIn(api, context, orbit(), state, answer);
+					case "connected": {
+						const as_ = answer.account ? ` as ${answer.account}` : "";
+						return { output: [{ type: "text", text: answer.detail ?? `${answer.integration} is connected${as_}${answer.scope === "personal" ? " (the driver's own account)" : ""}. Use its tools (find_tools) and go on.` }] };
+					}
+					case "catalog": {
+						await orbit().postMessage({
+							workspaceId: state.workspaceId,
+							conversationId: state.conversationId,
+							rootMessageId: state.rootMessageId,
+							body: catalogQuestion(driverId, answer.name, answer.can_add),
+							nonce: `connect:${answer.catalog_id}:${(state.run?.inputId ?? "run").slice(-12)}`.slice(0, 64),
+							agentUserId: state.agentUserId ?? null,
+						});
+						if (answer.can_add) {
+							await api.commit(async (tx) => {
+								(await tx.doc(ThreadDoc, api.conversationId)).waitingFor = driverId;
+							}, context);
+						}
+						const text = answer.can_add
+							? `I posted a Connect card that adds ${answer.name} and opens its sign-in. Stop now and wait; when the driver connected it, Orbit tells you and you go on.`
+							: `${answer.name} is not set up here, and only a workspace owner or admin can add it; I told the driver. Stop now.`;
+						return { output: [{ type: "text", text }], control: { terminate: true } };
+					}
+					default:
+						return { output: [{ type: "text", text: answer.detail ?? answer.action ?? "Refused." }], isError: answer.status === "not_found" };
 				}
 			}),
 	});

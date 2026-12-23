@@ -41,8 +41,8 @@ test("a custom agent has only its own tools, the skill tools, code mode and jobs
 
 test("the model is offered only find_tools, codemode, the jobs and the tools a script cannot stand in for", () => {
 	const always = ["load_skill", "read_skill_file", "codemode", "plan_job", "run_job", "suggest_doc_edit", "find_tools"];
-	assert.deepEqual(offeredTools(allRegistrations(false)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", "browser_screenshot", ...always]);
-	assert.deepEqual(offeredTools(allRegistrations(true)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", "browser_screenshot", "view_image", ...always]);
+	assert.deepEqual(offeredTools(allRegistrations(false)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", "connect_card", "browser_screenshot", ...always]);
+	assert.deepEqual(offeredTools(allRegistrations(true)).map((tool) => tool.name), ["ask_teammate", "send_direct_message", "connect_card", "browser_screenshot", "view_image", ...always]);
 	// A custom agent: only what it has.
 	assert.deepEqual(offeredTools(toolRegistrations(["search_tasks", "use_integration"], true)).map((tool) => tool.name), always);
 	// An allow list: any other tool, also one another extension adds (a shell like sandbox_shell), and the services'

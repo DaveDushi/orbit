@@ -20,8 +20,12 @@ import (
 	"github.com/coollabsio/orbit/server/internal/policy"
 )
 
-// SignInNoncePrefix starts the nonce of the agent's sign-in card.
-const SignInNoncePrefix = "signin:"
+// SignInNoncePrefix starts the nonce of the agent's sign-in card; ConnectNoncePrefix that of its Connect card for a
+// catalog entry the workspace has not added yet (connect:<catalog_id>:…, connectors.go).
+const (
+	SignInNoncePrefix  = "signin:"
+	ConnectNoncePrefix = "connect:"
+)
 
 // signInPage is where a sign-in that started from a card ends: a page that closes itself.
 const signInPage = "/agent-sign-in"
@@ -35,29 +39,39 @@ type signInThread struct {
 	Agent          *string `json:"agent_user_id"`
 }
 
-// needsSignIn is whether a failed call of i only needs a sign-in: the saved one ended (its refresh was refused), or
-// an MCP server without any credential answered 401.
-func needsSignIn(i *Integration, err error) bool {
+// needsSignIn is whether a failed call of i only needs a sign-in: the saved one (ref) ended (its refresh was
+// refused), or an MCP server called without any credential answered 401.
+func needsSignIn(i *Integration, ref *connRef, err error) bool {
 	var outbound *OutboundError
 	if errors.As(err, &outbound) && outbound.kind == outReconnect {
 		return true
 	}
-	return i.Kind == "mcp" && i.connection == nil && i.sealedSecret == nil && i.oauthSealedClient == nil &&
-		isStatus(err, 401)
+	return i.Kind == "mcp" && ref == nil && i.sealedSecret == nil && i.oauthSealedClient == nil && isStatus(err, 401)
 }
 
-// cardSignsIn is whether the card's nonce and body ask user to sign in to integrationID.
-func cardSignsIn(card *chat.AgentCard, integrationID string, user id.ID) bool {
-	rest, ok := strings.CutPrefix(card.Nonce, SignInNoncePrefix)
-	if !ok {
+// cardSignsIn is whether the card's nonce and body ask user to sign in to the integration: its own sign-in card, or a
+// Connect card for the catalog entry it was added from.
+func cardSignsIn(card *chat.AgentCard, integration *Integration, user id.ID) bool {
+	named := ""
+	if rest, ok := strings.CutPrefix(card.Nonce, SignInNoncePrefix); ok {
+		named, _, _ = strings.Cut(rest, ":")
+		named = strings.TrimSpace(named)
+		if named != integration.ID {
+			return false
+		}
+	} else if rest, ok := strings.CutPrefix(card.Nonce, ConnectNoncePrefix); ok {
+		named, _, _ = strings.Cut(rest, ":")
+		if integration.CatalogID == nil || named != *integration.CatalogID {
+			return false
+		}
+	} else {
 		return false
 	}
-	named, _, _ := strings.Cut(rest, ":")
-	return named == integrationID && strings.HasPrefix(strings.TrimSpace(card.Body), "<@"+user.String()+">")
+	return named != "" && strings.HasPrefix(strings.TrimSpace(card.Body), "<@"+user.String()+">")
 }
 
-// signInCard is the thread of the card messageID, when user may sign in from it to integrationID; nil when not.
-func (s *Service) signInCard(ctx context.Context, workspaceID, user id.ID, integrationID, messageID string) (*signInThread, error) {
+// signInCard is the thread of the card messageID, when user may sign in from it to the integration; nil when not.
+func (s *Service) signInCard(ctx context.Context, workspaceID, user id.ID, integration *Integration, messageID string) (*signInThread, error) {
 	parsed, err := id.Parse(messageID)
 	if err != nil {
 		return nil, nil
@@ -69,7 +83,7 @@ func (s *Service) signInCard(ctx context.Context, workspaceID, user id.ID, integ
 		}
 		return nil, err
 	}
-	if !cardSignsIn(card, integrationID, user) {
+	if !cardSignsIn(card, integration, user) {
 		return nil, nil
 	}
 	thread := &signInThread{MessageID: parsed.String(), ConversationID: card.ConversationID.String(),
@@ -98,24 +112,35 @@ func (s *Service) queueSignedIn(ctx context.Context, workspaceID, user id.ID, in
 	return err
 }
 
-// signInRequired is the call's answer when the driver must sign in first. can_sign_in: the driver may Connect
-// (owners and admins); else the sidecar tells them to ask one.
-func (s *Service) signInRequired(c *httpx.Ctx, driver *Driver, i *Integration) error {
+// signInRequired is the call's answer when the driver must sign in first. ref is the sign-in that ended (nil: there
+// is none). scope: "personal" (the driver's own account, which they may always connect) or "team" (the shared one:
+// can_sign_in only for owners and admins; else the sidecar tells the driver to ask one). reconnect: a sign-in ended.
+func (s *Service) signInRequired(c *httpx.Ctx, driver *Driver, i *Integration, ref *connRef) error {
 	actor, err := access.Actor(c.Context(), s.db.Pool(), driver.WorkspaceID, driver.UserID)
 	if err != nil {
 		return unavailable(err)
 	}
-	can := actor != nil && actor.Can(policy.AgentsManage)
+	personal := ref.personal() || (ref == nil && i.ConnectMode != "team")
+	can := personal || (actor != nil && actor.Can(policy.AgentsManage))
 	detail := "The sign-in to " + i.Name + " is missing or has ended."
 	// Read now: this call's refresh may have marked it after i was loaded.
 	var reason *string
-	if err := s.db.Pool().QueryRowContext(c.Context(), "SELECT oauth_invalid_reason FROM agent_integrations "+
-		"WHERE id = $1 AND oauth_invalid_at IS NOT NULL", i.ID).Scan(&reason); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return unavailable(err)
+	if ref != nil {
+		where, args := ref.where(1)
+		if err := s.db.Pool().QueryRowContext(c.Context(), "SELECT oauth_invalid_reason FROM "+ref.table()+
+			" WHERE "+where+" AND oauth_invalid_at IS NOT NULL", args...).Scan(&reason); err != nil &&
+			!errors.Is(err, sql.ErrNoRows) {
+			return unavailable(err)
+		}
 	}
 	if reason != nil {
 		detail = "The sign-in to " + i.Name + " has ended. The service said: " + *reason + "."
 	}
+	scope := "team"
+	if personal {
+		scope = "personal"
+	}
 	return c.OK(map[string]any{"status": "sign_in_required", "integration_id": i.ID, "integration": i.Name,
-		"can_sign_in": can, "detail": detail, "reason": reason})
+		"can_sign_in": can, "detail": detail, "reason": reason, "scope": scope, "reconnect": ref != nil,
+		"catalog_id": i.CatalogID})
 }

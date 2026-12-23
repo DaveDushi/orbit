@@ -116,7 +116,7 @@ func TestConcurrentRefreshesOnTwoServersRenewOnce(t *testing.T) {
 			wait.Add(1)
 			go func() {
 				defer wait.Done()
-				results[i], failures[i] = servers[i%2].connectionAccess(context.Background(), integrationID, nil)
+				results[i], failures[i] = servers[i%2].connectionAccess(context.Background(), connRef{integrationID: integrationID}, nil)
 			}()
 		}
 		wait.Wait()
@@ -139,15 +139,15 @@ func TestRefusalAfterAnotherServersRenewalUsesItsToken(t *testing.T) {
 		tokens := &rotatingTokens{}
 		integrationID, newService := refreshSetup(t, database, tokens)
 		ctx := context.Background()
-		stale, _, _, err := loadConnection(ctx, database.Pool(), integrationID)
+		stale, _, _, err := loadConnection(ctx, database.Pool(), connRef{integrationID: integrationID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		// Server A renews (r0 → r1); server B still holds the r0 connection and its refresh gets invalid_grant.
-		if token, err := newService().connectionAccess(ctx, integrationID, nil); err != nil || token != "a1" {
+		if token, err := newService().connectionAccess(ctx, connRef{integrationID: integrationID}, nil); err != nil || token != "a1" {
 			t.Fatalf("first: %q %v", token, err)
 		}
-		token, err := newService().refreshConnection(ctx, integrationID, stale)
+		token, err := newService().refreshConnection(ctx, connRef{integrationID: integrationID}, stale)
 		if err != nil || token != "a1" {
 			t.Fatalf("stale: %q %v", token, err)
 		}
@@ -167,7 +167,7 @@ func TestRealRefusalMarksTheConnectionWithTheServersReason(t *testing.T) {
 		integrationID, newService := refreshSetup(t, database, tokens)
 		ctx := context.Background()
 		service := newService()
-		_, err := service.connectionAccess(ctx, integrationID, nil)
+		_, err := service.connectionAccess(ctx, connRef{integrationID: integrationID}, nil)
 		var out *OutboundError
 		if !errors.As(err, &out) || out.kind != outReconnect {
 			t.Fatalf("refused: %v", err)
@@ -187,7 +187,7 @@ func TestRealRefusalMarksTheConnectionWithTheServersReason(t *testing.T) {
 			integration.connection.InvalidReason == nil || *integration.connection.InvalidReason != want {
 			t.Fatalf("view: %+v %v", integration, err)
 		}
-		if _, err := service.connectionAccess(ctx, integrationID, nil); !errors.As(err, &out) || out.kind != outReconnect ||
+		if _, err := service.connectionAccess(ctx, connRef{integrationID: integrationID}, nil); !errors.As(err, &out) || out.kind != outReconnect ||
 			tokens.requests != 1 {
 			t.Fatalf("again: %v %d", err, tokens.requests)
 		}
@@ -200,18 +200,18 @@ func TestBusyOrUnclearAnswersDoNotEndTheSignIn(t *testing.T) {
 		integrationID, newService := refreshSetup(t, database, tokens)
 		ctx := context.Background()
 		// Two 503 answers, then the renewal works.
-		if token, err := newService().connectionAccess(ctx, integrationID, nil); err != nil || token != "a1" ||
+		if token, err := newService().connectionAccess(ctx, connRef{integrationID: integrationID}, nil); err != nil || token != "a1" ||
 			tokens.requests != 3 {
 			t.Fatalf("retry: %q %v %d", token, err, tokens.requests)
 		}
 		// Still busy after every try: an error, but the sign-in stays.
 		tokens.busy = 10
-		if _, err := newService().connectionAccess(ctx, integrationID, &[]string{"a1"}[0]); err == nil {
+		if _, err := newService().connectionAccess(ctx, connRef{integrationID: integrationID}, &[]string{"a1"}[0]); err == nil {
 			t.Fatal("busy worked")
 		}
 		// A 400 that is not a refusal of the grant (invalid_request): an error, but the sign-in stays.
 		tokens.busy, tokens.refuse = 0, map[string]any{"error": "invalid_request"}
-		_, err := newService().connectionAccess(ctx, integrationID, &[]string{"a1"}[0])
+		_, err := newService().connectionAccess(ctx, connRef{integrationID: integrationID}, &[]string{"a1"}[0])
 		var out *OutboundError
 		if !errors.As(err, &out) || out.kind != outToken {
 			t.Fatalf("invalid_request: %v", err)

@@ -55,6 +55,7 @@ import { useUploads } from './useUploads'
 import { useVoiceRecorder } from './useVoiceRecorder'
 import { VoiceNoteBar, VoiceNoteButton } from './VoiceNoteBar'
 import type { PageContext } from '@/features/askDonna/pageContext'
+import { ConnectAppsButton } from '@/features/connectors/ConnectAppsButton'
 
 /** The counter shows when this few characters are left. */
 const COUNTER_FROM = 200
@@ -465,6 +466,7 @@ export function Composer({ ref, conversation, threadRootId = null, replyTo = nul
                 <Hashtag className="size-5" />
               </Button>
             </Tip>
+            <ConnectAppsButton />
             <span className="flex-1" />
             {remaining <= COUNTER_FROM ? (
               <span

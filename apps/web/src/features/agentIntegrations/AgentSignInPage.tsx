@@ -40,12 +40,12 @@ export function AgentSignInPage() {
     const workspace = params.get('workspace') ?? ''
     const integration = params.get('integration') ?? ''
     const message = params.get('message') ?? ''
-    startCardSignIn(apiClient, workspace, integration, message)
+    startCardSignIn(apiClient, workspace, integration, message, params.get('catalog'))
       .then((result) => (result.ok ? window.location.assign(result.authorize_url) : setFailure(result.detail)))
       .catch((error: unknown) =>
         setFailure(
           error instanceof ApiProblem && error.status === 403
-            ? 'Only workspace owners and admins can sign in to a connected service.'
+            ? 'Only workspace owners and admins can connect the team’s account or add a connector.'
             : 'This sign-in is not available. Start it again from the card in the thread.',
         ),
       )
@@ -56,7 +56,7 @@ export function AgentSignInPage() {
     <AuthCard>
       <div className="grid gap-4">
         <AuthBrand />
-        <h1 className="text-xl font-semibold">Sign in to a connected service</h1>
+        <h1 className="text-xl font-semibold">Connect a service</h1>
         {text ? (
           <p role={outcome === 'connected' ? 'status' : 'alert'} className="text-sm text-muted-foreground">
             {text}

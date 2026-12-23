@@ -1,0 +1,117 @@
+package agent
+
+import (
+	"slices"
+	"strings"
+)
+
+// The Connectors catalog: services Orbit can add in one step. Each MCP entry is a remote MCP server whose sign-in
+// works with Orbit's Connect as it is (OAuth with dynamic client registration or a client ID metadata document, no
+// app to register first); the sources are in .ai/connectors-ux.md. Google Workspace and HubSpot are not here: their
+// servers need an OAuth app registered first. A bundle has more than one server (one integration each).
+//
+// Reads and Asks are what agents do without a question and what needs the driver's yes, in plain words; Orbit's
+// approvals decide it per call (a tool that is not marked read-only always asks).
+
+// CatalogServer is one MCP server of an entry.
+type CatalogServer struct {
+	// Name is added to the entry's name when the entry has more than one server ("Cloudflare Observability").
+	Name string `json:"name,omitempty"`
+	URL  string `json:"url"`
+}
+
+// CatalogEntry is one service of the catalog.
+type CatalogEntry struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Publisher   string   `json:"publisher"`
+	Category    string   `json:"category"`
+	Description string   `json:"description"`
+	Reads       []string `json:"reads"`
+	Asks        []string `json:"asks"`
+	// Mode is the connect mode it is added with; Modes the ones an admin may choose.
+	Mode  string   `json:"connect_mode"`
+	Modes []string `json:"connect_modes"`
+	// Servers: the MCP servers. Empty for an entry with its own form (Setup).
+	Servers []CatalogServer `json:"servers"`
+	// Setup: "shopify" is an HTTP API with an OAuth client (the store's custom app), set up with a form.
+	Setup string `json:"setup,omitempty"`
+	Docs  string `json:"docs"`
+}
+
+func (e *CatalogEntry) allows(mode string) bool { return slices.Contains(e.Modes, mode) }
+
+var allModes = []string{"team", "personal", "either"}
+
+// Catalog is the catalog, in the order the gallery shows it.
+var Catalog = []CatalogEntry{
+	{ID: "shopify", Name: "Shopify", Publisher: "Shopify", Category: "Commerce",
+		Description: "Orders, products, stock and the blog of your store.",
+		Reads:       []string{"Look up orders and customers", "Read products, prices and stock"},
+		Asks:        []string{"Change products, prices or stock", "Refund or cancel orders", "Publish blog posts"},
+		Mode:        "team", Modes: []string{"team"}, Servers: []CatalogServer{}, Setup: "shopify",
+		Docs: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant"},
+	{ID: "klaviyo", Name: "Klaviyo", Publisher: "Klaviyo", Category: "Marketing",
+		Description: "Email and SMS campaigns, flows, lists and their results.",
+		Reads:       []string{"Read campaigns, flows, lists and metrics"},
+		Asks:        []string{"Change lists, profiles or campaigns"},
+		Mode:        "team", Modes: allModes, Servers: []CatalogServer{{URL: "https://mcp.klaviyo.com/mcp"}},
+		Docs: "https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server"},
+	{ID: "tiktok", Name: "TikTok Social", Publisher: "TikTok", Category: "Marketing",
+		Description: "Videos, comments and stats of the brand's TikTok account.",
+		Reads:       []string{"Read videos, comments and stats"},
+		Asks:        []string{"Reply to or hide comments"},
+		Mode:        "team", Modes: []string{"team"},
+		Servers: []CatalogServer{{URL: "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-organic-social"}},
+		Docs:    "https://business-api.tiktok.com/portal"},
+	{ID: "stripe", Name: "Stripe", Publisher: "Stripe", Category: "Finance",
+		Description: "Payments, customers, invoices and subscriptions.",
+		Reads:       []string{"Read payments, customers and invoices"},
+		Asks:        []string{"Refund payments, send invoices or change subscriptions"},
+		Mode:        "team", Modes: []string{"team"}, Servers: []CatalogServer{{URL: "https://mcp.stripe.com"}},
+		Docs: "https://docs.stripe.com/mcp"},
+	{ID: "notion", Name: "Notion", Publisher: "Notion", Category: "Productivity",
+		Description: "Search and read pages and databases; write when you say yes.",
+		Reads:       []string{"Search and read the pages you can see"},
+		Asks:        []string{"Create or edit pages and databases"},
+		Mode:        "personal", Modes: allModes, Servers: []CatalogServer{{URL: "https://mcp.notion.com/mcp"}},
+		Docs: "https://developers.notion.com/docs/mcp"},
+	{ID: "linear", Name: "Linear", Publisher: "Linear", Category: "Developer",
+		Description: "Issues, projects and cycles.",
+		Reads:       []string{"Read issues, projects and comments"},
+		Asks:        []string{"Create, change or comment on issues"},
+		Mode:        "personal", Modes: allModes, Servers: []CatalogServer{{URL: "https://mcp.linear.app/mcp"}},
+		Docs: "https://linear.app/docs/mcp"},
+	{ID: "sentry", Name: "Sentry", Publisher: "Sentry", Category: "Developer",
+		Description: "Errors, issues and releases of your apps.",
+		Reads:       []string{"Read issues, events and releases"},
+		Asks:        []string{"Resolve, assign or change issues"},
+		Mode:        "team", Modes: allModes, Servers: []CatalogServer{{URL: "https://mcp.sentry.dev/mcp"}},
+		Docs: "https://docs.sentry.io/product/sentry-mcp/"},
+	{ID: "cloudflare", Name: "Cloudflare", Publisher: "Cloudflare", Category: "Developer",
+		Description: "Your Cloudflare account (API) and the logs and analytics of your Workers: two servers, one tile.",
+		Reads:       []string{"Read zones, DNS, Workers, logs and analytics"},
+		Asks:        []string{"Change DNS, deploy or delete anything"},
+		Mode:        "team", Modes: []string{"team"},
+		Servers: []CatalogServer{{Name: "API", URL: "https://mcp.cloudflare.com/mcp"},
+			{Name: "Observability", URL: "https://observability.mcp.cloudflare.com/mcp"}},
+		Docs: "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/"},
+	{ID: "intercom", Name: "Intercom", Publisher: "Intercom", Category: "Support",
+		Description: "Customer conversations, contacts and help articles.",
+		Reads:       []string{"Read conversations, contacts and articles"},
+		Asks:        []string{"Reply to customers or change contacts"},
+		Mode:        "team", Modes: []string{"team"}, Servers: []CatalogServer{{URL: "https://mcp.intercom.com/mcp"}},
+		Docs: "https://developers.intercom.com/docs/guides/mcp"},
+}
+
+// CatalogEntryOf is the entry whose id or name (any case) is text; nil when none.
+func CatalogEntryOf(text string) *CatalogEntry {
+	wanted := strings.ToLower(strings.TrimSpace(text))
+	for index := range Catalog {
+		entry := &Catalog[index]
+		if entry.ID == wanted || strings.ToLower(entry.Name) == wanted {
+			return entry
+		}
+	}
+	return nil
+}
