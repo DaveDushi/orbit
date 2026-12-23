@@ -109,6 +109,17 @@ export type TaskRunStop = {
 	readonly reason: string;
 };
 
+/**
+ * A run a person stopped (Stop, Esc, a typed "stop", an admin's stop of all runs): abort the run of `thread_key`, only
+ * when it is the run of `input_id` if that is set. `by_name` is who stopped it.
+ */
+export type RunStop = {
+	readonly id: string;
+	readonly thread_key: string;
+	readonly input_id: string | null;
+	readonly by_name: string;
+};
+
 /** A custom agent: its own bot user, name, instructions, tools and model. Orbit also enforces its tools. */
 export type InputAgent = {
 	readonly user_id: string;
@@ -242,6 +253,8 @@ export type PendingInputs = {
 	readonly inputs: PendingInput[];
 	/** Task runs to stop; absent from an older Orbit. */
 	readonly stops?: readonly TaskRunStop[];
+	/** Runs people stopped; absent from an older Orbit. */
+	readonly run_stops?: readonly RunStop[];
 	/** Agents whose thread sandboxes must stop now (switched off, sandbox tool unticked, agent deleted). */
 	readonly sandbox_stops?: readonly SandboxStop[];
 	/** `false`: agent sandboxes are off on this server, so every thread sandbox stops; absent from an older Orbit. */
@@ -271,7 +284,8 @@ export class OrbitClient {
 		this.#config = config;
 	}
 
-	async #fetch(method: string, path: string, headers: Record<string, string>, body: unknown, what: string): Promise<unknown> {
+	/** `signal`: the run's abort, which also cuts the request (Orbit then ends its side: a cloud browser step). */
+	async #fetch(method: string, path: string, headers: Record<string, string>, body: unknown, what: string, signal?: AbortSignal): Promise<unknown> {
 		const response = await fetch(`${this.#config.orbitUrl}${path}`, {
 			method,
 			headers: {
@@ -280,7 +294,7 @@ export class OrbitClient {
 				...(body === undefined ? {} : { "content-type": "application/json" }),
 			},
 			body: body === undefined ? undefined : JSON.stringify(body),
-			signal: AbortSignal.timeout(requestTimeoutMs(path)),
+			signal: signal ? AbortSignal.any([AbortSignal.timeout(requestTimeoutMs(path)), signal]) : AbortSignal.timeout(requestTimeoutMs(path)),
 		});
 		const text = await response.text();
 		const parsed = text ? safeJson(text) : undefined;
@@ -431,6 +445,11 @@ export class OrbitClient {
 		return (await this.internal("POST", `/page-runs/${runId}/suggestion`, { replacement, rationale })) as { suggestion_id: string; old_text: string };
 	}
 
+	/** Tells Orbit that a stopped run is stopped (or was not running here). */
+	async runStopDone(stopId: string): Promise<void> {
+		await this.internal("POST", `/run-stops/${stopId}/done`);
+	}
+
 	/** Tells Orbit that a cancelled task run is stopped (or was not running here). */
 	async taskRunStopped(runId: string): Promise<void> {
 		await this.internal("POST", `/task-runs/${runId}/stopped`);
@@ -497,7 +516,7 @@ export class OrbitClient {
 	 * fails here, exactly as in their browser. `agentUserId`: a custom agent's session, which Orbit limits to the
 	 * routes of its tools. `threadKey`: the run's thread, which decides whether Orbit refuses its writes (a test run).
 	 */
-	async asUser(userId: string, workspaceId: string, method: string, path: string, body?: unknown, agentUserId: string | null = null, threadKey: string | null = null): Promise<unknown> {
+	async asUser(userId: string, workspaceId: string, method: string, path: string, body?: unknown, agentUserId: string | null = null, threadKey: string | null = null, signal?: AbortSignal): Promise<unknown> {
 		const call = async (fresh: boolean) =>
 			this.#fetch(
 				method,
@@ -505,6 +524,7 @@ export class OrbitClient {
 				{ authorization: `Bearer ${await this.#session(userId, workspaceId, agentUserId, threadKey, fresh)}` },
 				body,
 				`${method} ${path}`,
+				signal,
 			);
 		try {
 			return await call(false);

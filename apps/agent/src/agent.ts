@@ -32,7 +32,7 @@ import { replyCheck, replyCheckContext, type ReplyCheckResult } from "./reply-ch
 import { stripItemTags, triage, triageModel, type TriageResult } from "./triage.ts";
 import { codexModels, PROVIDER, PeopleModels, routedModels, WORKSPACE_PROVIDER, WorkspaceModels, type Payer } from "./models.ts";
 import { mockSuggest, suggestThread, type SuggestInput } from "./thread-suggest.ts";
-import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type TaskRunInput, type TaskRunStop, type WakeInput } from "./orbit.ts";
+import { OrbitError, type InputAgent, type OrbitClient, type WorkspaceModel, type PendingInput, type PendingInputs, type RoutineRun, type RunStop, type TaskRunInput, type TaskRunStop, type WakeInput } from "./orbit.ts";
 import { withPageContext } from "./page.ts";
 import { withReplyContext } from "./reply.ts";
 import { DEFAULT_AGENT_NAME, MEMORY_CHECK } from "./prompt.ts";
@@ -208,6 +208,11 @@ function taskText(task: TaskRunInput, author: string, comment: string): string {
 }
 
 /** The line in the driver's DM when a task run ends: where its result is. */
+/** A stopped run's answer: what it wrote so far, then who stopped it. */
+export function stoppedText(partial: string, by: string): string {
+	return [partial, `⏹ Stopped by ${by}.`].filter(Boolean).join("\n\n");
+}
+
 function taskDoneLine(task: Pick<TaskRunState, "taskId" | "identifier" | "title" | "stopped">, publicUrl: string): string {
 	const link = `[${task.identifier} ${task.title.replaceAll(/[[\]\n]/g, " ").trim()}](${publicUrl}/tasks/${task.taskId})`;
 	return task.stopped ? `⏹ Stopped on ${link}: ${task.stopped}.` : `✅ Done on ${link}: my result is in the task's comments.`;
@@ -455,11 +460,13 @@ class Progress {
 	readonly #edit: (body: string, blocks?: unknown[]) => Promise<void>;
 	readonly #startedAt: number;
 	readonly #textSteps: boolean;
+	readonly #driverId: string | undefined;
 
-	constructor(edit: (body: string, blocks?: unknown[]) => Promise<void>, startedAt: number, textSteps = false) {
+	constructor(edit: (body: string, blocks?: unknown[]) => Promise<void>, startedAt: number, textSteps = false, driverId?: string) {
 		this.#edit = edit;
 		this.#startedAt = startedAt;
 		this.#textSteps = textSteps;
+		this.#driverId = driverId;
 	}
 
 	/** Takes the conversation's newest view: the calls that started or ended since the last one, and the text being written. */
@@ -521,7 +528,12 @@ class Progress {
 	/** The steps so far, as the message's block; a finished run's with its end. */
 	activity(status: ActivityBlock["status"], endedAt?: number, budget?: number): ActivityBlock {
 		this.#settle();
-		return activityBlock(this.steps, status, this.#startedAt, endedAt, budget);
+		return activityBlock(this.steps, status, this.#startedAt, endedAt, budget, this.#driverId);
+	}
+
+	/** The answer written so far (without a card being written): what a stopped run keeps. */
+	partial(): string {
+		return splitAnswer(this.#text(), false).text.trim();
 	}
 
 	/** A task comment's steps: one italic line. */
@@ -745,8 +757,26 @@ export class Agent {
 			if (state?.driverId) await this.#rememberPayer(conversationId, state.payer ?? { userId: state.driverId });
 			if (state?.run) resumed.push([threadKey, conversationId]);
 		}
+		// Runs people stopped while this process was down end instead of resuming: Pi gets their abort before it
+		// schedules anything. The loop's poll then finishes them (`#stopRun`).
+		const aborts: Promise<void>[] = [];
+		const early = await this.#orbit.pendingInputs(0).then((response) => response.run_stops ?? [], () => []);
+		for (const [threadKey, conversationId] of resumed) {
+			const stop = early.find((candidate) => candidate.thread_key === threadKey);
+			const conversation = stop && (await this.#harness.conversation(conversationId, context));
+			if (!stop || !conversation) continue;
+			const stopped = await conversation.commit(async (tx) => {
+				const doc = await tx.doc(ThreadDoc, conversationId);
+				if (!doc.run || (stop.input_id && doc.run.inputId !== stop.input_id)) return false;
+				doc.run.stoppedBy = stop.by_name;
+				doc.waitingFor = null;
+				return true;
+			}, context);
+			if (stopped) aborts.push(conversation.abort(context).catch((error: unknown) => console.warn("agent: aborting a stopped run failed", String(error))));
+		}
 		// Payers are known before any resumed request is sent.
 		this.#harness.resume();
+		await Promise.race([Promise.all(aborts), sleep(20_000)]);
 		for (const [threadKey, conversationId] of resumed) this.#watch(threadKey, conversationId);
 		if (this.#sandbox) {
 			// Orbit threads have no end: a conversation's /work goes after a day (by default) without a run.
@@ -782,6 +812,9 @@ export class Agent {
 				// A rename: the cached names would still turn "@Old Name" into a mention of the agent.
 				this.botName = response.bot_name;
 				this.#names.clear();
+			}
+			for (const stop of response.run_stops ?? []) {
+				await this.#stopRun(stop).catch((error: unknown) => console.warn(`agent: stopping the run of ${stop.thread_key} failed`, String(error)));
 			}
 			for (const stop of response.stops ?? []) {
 				await this.#stop(stop).catch((error: unknown) => console.warn(`agent: stopping the task run ${stop.run_id} failed`, String(error)));
@@ -1064,6 +1097,7 @@ export class Agent {
 		// The same nonce gives the same message if this is tried again.
 		const agent = input.agent ?? null;
 		// A wake-up is quiet: its message is posted only with an answer worth sending (`#finishRun`).
+		const startedAt = Date.now();
 		const progressMessageId = input.wake
 			? null
 			: await this.#orbit.postMessage({
@@ -1075,6 +1109,8 @@ export class Agent {
 					agentUserId: state.agentUserId ?? null,
 					// The push goes with the answer (`#finishRun`), not when the run starts.
 					silent: true,
+					// The working line (with Stop for the driver) from the start.
+					blocks: [activityBlock([], "working", startedAt, undefined, undefined, driverId)],
 				});
 		// A workspace agent's requests go to Orbit's proxy as this driver, in this thread.
 		const workspace = (agent ?? input.default_agent)?.billing === "workspace" ? (input.workspace_model ?? null) : null;
@@ -1088,7 +1124,7 @@ export class Agent {
 			doc.waitingFor = null;
 			doc.toolCalls = 0;
 			doc.readBytes = 0;
-			doc.run = { inputId: input.message_id, submissionId: null, progressMessageId, startedAt: Date.now(), title: input.routine ? routineTitle(input.routine) : null, tokensAtStart: totalTokens(await tx.doc(UsageDoc, conversation.id)) - checkTokens };
+			doc.run = { inputId: input.message_id, submissionId: null, progressMessageId, startedAt, title: input.routine ? routineTitle(input.routine) : null, tokensAtStart: totalTokens(await tx.doc(UsageDoc, conversation.id)) - checkTokens };
 			doc.agentName = agent?.name || this.botName;
 			doc.defaultAgentName = this.botName;
 			doc.agentInstructions = agent?.instructions ?? input.default_agent?.instructions ?? "";
@@ -1212,7 +1248,7 @@ export class Agent {
 		const pageReply = async (body: string, final: boolean) => (page ? this.#pageComment(page.runId, tokensToNames(body, await this.peopleOf(state.workspaceId)), final) : undefined);
 		const edit = (body: string, blocks?: unknown[], notify = false) =>
 			onTask ? comment(body) : onPage ? pageReply(body, false) : messageId ? this.#orbit.editMessage(messageId, state.workspaceId, run.title ? `${run.title}\n\n${body}` : body, blocks, agentUserId, notify) : Promise.resolve();
-		const progress = new Progress(edit, run.startedAt, onTask || onPage);
+		const progress = new Progress(edit, run.startedAt, onTask || onPage, state.driverId);
 		const watch = await conversation.watch(context);
 		progress.apply(watch.value);
 		watch.start(async (call) => {
@@ -1231,17 +1267,19 @@ export class Agent {
 			const tokens = totalTokens(await this.#harness.snapshot(UsageDoc, conversationId, context)) - run.tokensAtStart;
 			await this.#orbit.runUsage(run.inputId, agentUserId, Math.max(0, tokens)).catch((error: unknown) => console.warn("agent: reporting the run's tokens failed", String(error)));
 		}
+		// A run a person stopped: the answer written so far, and who stopped it. It says nothing about the agent's health.
+		const stoppedBy = after.run?.stoppedBy;
 		// Orbit shows the agent as offline while its model's usage limit is reached, and online again after a run that succeeds.
-		const failed = settled.status !== "done" || settled.type !== "input";
-		await this.#orbit.runHealth(agentUserId, failed ? `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}` : null).catch((error: unknown) => console.warn("agent: reporting the run's health failed", String(error)));
+		const failed = !stoppedBy && (settled.status !== "done" || settled.type !== "input");
+		if (!stoppedBy) await this.#orbit.runHealth(agentUserId, failed ? `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}` : null).catch((error: unknown) => console.warn("agent: reporting the run's health failed", String(error)));
 		const people = await this.peopleOf(state.workspaceId);
-		const answer = await this.#answer(conversation, settled, after, people);
+		const answer = stoppedBy ? { body: stoppedText(progress.partial(), stoppedBy), card: null } : await this.#answer(conversation, settled, after, people);
 		const routine = after.routineRun?.reported === false ? after.routineRun : null;
 		// The context packs' item tags are for the check only: never posted.
 		answer.body = stripItemTags(answer.body);
 		// A routine run with nothing to report answers [quiet], as a wake-up does: its header (Orbit posted it, silent) says
 		// so, and nobody gets a push. A test run shows its answer as it is.
-		const nothing = routine !== null && !routine.test && !failed && !after.waitingFor && isQuiet(answer.body);
+		const nothing = routine !== null && !routine.test && !failed && !stoppedBy && !after.waitingFor && isQuiet(answer.body);
 		// A test run (and a script run that may not write) lists the writes it did not make.
 		const body = nothing ? NOTHING_TO_REPORT : routine && routine.writes === "dry" ? `${answer.body}\n\n${wouldDoSection(after.runCalls, routine.test)}` : answer.body;
 		const card = nothing ? null : answer.card;
@@ -1250,17 +1288,17 @@ export class Agent {
 		// A wake-up posts only an answer worth sending, once and with its push; a failed one says nothing (Orbit keeps
 		// the reason).
 		const wake = after.wakeRun ?? null;
-		const quiet = wake !== null && (failed || (isQuiet(answer.body) && !after.waitingFor));
+		const quiet = wake !== null && (failed || Boolean(stoppedBy) || (isQuiet(answer.body) && !after.waitingFor));
 		// The steps go with the answer as its activity, in the room the card leaves of the blocks' 48 KiB.
 		const activity = (budget?: number) => progress.activity(failed ? "failed" : "done", Date.now(), budget);
 		if (wake) {
 			// The message first, with its activity: "messaged" means it is there.
 			if (!quiet) messageId = await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: first, nonce: `agent:${run.inputId}`, agentUserId, blocks: [activity()] });
-			await this.#orbit.finishWakeRun(wake.runId, failed ? "failed" : quiet ? "quiet" : "messaged", failed ? answer.body.slice(0, 1_000) : undefined).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
+			await this.#orbit.finishWakeRun(wake.runId, failed || stoppedBy ? "failed" : quiet ? "quiet" : "messaged", failed || stoppedBy ? answer.body.slice(0, 1_000) : undefined).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
 		}
 		// The answer notifies (its "Working on it" message did not). A run that waits for an answer notified with its
 		// question already, and a wake-up's message with its post.
-		const notify = !after.waitingFor && !wake && !nothing;
+		const notify = !after.waitingFor && !wake && !nothing && !stoppedBy;
 		const text = (body: string) => edit(body, [activity()], notify).catch(async (error: unknown) => {
 			if (!(error instanceof OrbitError) || error.status !== 422) throw error;
 			console.warn("agent: Orbit refused the run's activity", error.problem?.detail ?? error.message);
@@ -1279,7 +1317,7 @@ export class Agent {
 			await comment(stopped ? `⏹ Stopped: ${stopped}.` : `${body}${progress.footer()}`);
 			// The DM header says where the result is, with the run's steps; while the run waits for an answer, it stays as it is.
 			if (run.progressMessageId && !after.waitingFor) {
-				await this.#orbit.editMessage(run.progressMessageId, state.workspaceId, taskDoneLine({ ...task, stopped }, this.#config.publicUrl), [activity()], agentUserId, true).catch((error: unknown) => console.warn("agent: editing the task run's message failed", String(error)));
+				await this.#orbit.editMessage(run.progressMessageId, state.workspaceId, taskDoneLine({ ...task, stopped: stopped ?? (stoppedBy ? `stopped by ${stoppedBy}` : null) }, this.#config.publicUrl), [activity()], agentUserId, !stoppedBy).catch((error: unknown) => console.warn("agent: editing the task run's message failed", String(error)));
 			}
 		} else if (card === "invalid") {
 			await text(`${first}\n\n${CARD_FAILED}`);
@@ -1306,7 +1344,7 @@ export class Agent {
 		// A repaired script: a note in the routine's thread, for its creator (the driver of the run).
 		const note = routine && after.driverId ? repairNote(routine, after.driverId, this.#config.publicUrl) : null;
 		if (note) await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: note, nonce: `agent:${run.inputId}:repair`, agentUserId });
-		if (routine) await this.#reportRun(conversationId, routine.runId, settled, answer.body, after);
+		if (routine) await this.#reportRun(conversationId, routine.runId, settled, answer.body, after, stoppedBy ? `Stopped by ${stoppedBy}` : undefined);
 		await this.#orbit.updateThread(threadKey, this.#threadUpdate(after, after.waitingFor ? "waiting" : "idle", after.driverId, after.waitingFor));
 		await conversation.commit(async (tx) => {
 			(await tx.doc(ThreadDoc, conversationId)).run = null;
@@ -1350,6 +1388,47 @@ export class Agent {
 	}
 
 	/**
+	 * Stops a run a person stopped: who stopped it goes into the run's state, then Pi aborts the run (its model stream
+	 * and its tool: the Orbit call, cloud browser step or sandbox command), durably, so a restart does not resume it.
+	 * The stop is done once the run's message says so (`#finishRun`), before the thread's next input. A thread that
+	 * waits for an answer stops waiting. A stop of another run than the one going (`input_id`) is only confirmed.
+	 */
+	async #stopRun(stop: RunStop): Promise<void> {
+		const known = this.#threads.get(stop.thread_key);
+		const conversation = known ? await this.#harness.conversation(known, context) : undefined;
+		const state = conversation ? ((await this.#harness.snapshot(ThreadDoc, conversation.id, context)) as ThreadState | undefined) : undefined;
+		const run = state?.run;
+		if (conversation && state && run && !run.submissionId && (!stop.input_id || run.inputId === stop.input_id)) {
+			// A crash cut the run's start before Pi had its input: nothing runs, so it only ends here.
+			await conversation.commit(async (tx) => {
+				const doc = await tx.doc(ThreadDoc, conversation.id);
+				doc.run = null;
+				doc.waitingFor = null;
+			}, context);
+			if (run.progressMessageId) await this.#orbit.editMessage(run.progressMessageId, state.workspaceId, stoppedText("", stop.by_name), undefined, state.agentUserId ?? null);
+			await this.#orbit.updateThread(stop.thread_key, this.#threadUpdate(state, "idle", state.driverId, null));
+			await this.#orbit.acknowledge(run.inputId);
+		} else if (conversation && state?.run && (!stop.input_id || state.run.inputId === stop.input_id)) {
+			await conversation.commit(async (tx) => {
+				const doc = await tx.doc(ThreadDoc, conversation.id);
+				if (doc.run) doc.run.stoppedBy = stop.by_name;
+				doc.waitingFor = null;
+			}, context);
+			// A tool that does not end on the abort must not hold the queue: the abort is kept and ends it later.
+			await Promise.race([conversation.abort(context), sleep(20_000)]);
+			this.#watch(stop.thread_key, conversation.id);
+			await Promise.race([this.#watching.get(stop.thread_key)?.catch(() => undefined), sleep(15_000)]);
+		} else if (conversation && state && !state.run && state.waitingFor) {
+			await conversation.commit(async (tx) => {
+				(await tx.doc(ThreadDoc, conversation.id)).waitingFor = null;
+			}, context);
+			await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: stoppedText("", stop.by_name), nonce: `agent:stop:${stop.id}`, agentUserId: state.agentUserId ?? null, silent: true });
+			await this.#orbit.updateThread(stop.thread_key, this.#threadUpdate(state, "idle", state.driverId, null));
+		}
+		await this.#orbit.runStopDone(stop.id);
+	}
+
+	/**
 	 * The agent sandboxes' kill path. Orbit queues a stop when an agent's sandbox is switched off (or its sandbox tool
 	 * or the agent goes): the broker kills that agent's thread sandboxes at once, with their calls, background processes
 	 * and proxy tunnels; a cut call ends with `reason`. While Orbit has agent sandboxes off, all of them stop, once.
@@ -1377,13 +1456,13 @@ export class Agent {
 	}
 
 	/** Reports the end of a routine run to Orbit, for its history; its script's `store()` values go with it. */
-	async #reportRun(conversationId: ConversationId, runId: string, settled: SettledSubmissionRecord, body: string, state: ThreadState): Promise<void> {
-		const failed = settled.status !== "done" || settled.type !== "input";
+	async #reportRun(conversationId: ConversationId, runId: string, settled: SettledSubmissionRecord, body: string, state: ThreadState, stopped?: string): Promise<void> {
+		const failed = Boolean(stopped) || settled.status !== "done" || settled.type !== "input";
 		const store = state.routineRun?.script ? await this.#harness.snapshot(CodemodeStoreDoc, conversationId, context) : undefined;
 		await this.#orbit.finishRoutineRun(runId, {
 			status: failed ? "failed" : "done",
 			output: body.slice(0, 4_000),
-			...(failed ? { error: `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`.slice(0, 1_000) } : {}),
+			...(failed ? { error: (stopped ?? `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`).slice(0, 1_000) } : {}),
 			tool_calls: state.runCalls ?? [],
 			...(store ? { state: store.values as Record<string, unknown> } : {}),
 		});

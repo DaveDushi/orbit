@@ -271,6 +271,13 @@ func recordInput(ctx context.Context, tx *sql.Tx, input chat.AgentInput) error {
 			thread.driver = &parsed
 		}
 	}
+	// "stop" from the driver (or an owner or admin) while a run goes or waits here stops it (run_stops.go).
+	if thread != nil && thread.status != threadIdle {
+		stopped, err := stopTyped(ctx, tx, workspaceID, threadKey, message.AuthorID, message.Body, message.CreatedAt)
+		if err != nil || stopped {
+			return err
+		}
+	}
 	kind := classify(addressed, thread, message.AuthorID)
 	if followed {
 		// A new run driven by the reply's author, once the agent's check (or the external agent) decides to answer.

@@ -38,9 +38,10 @@ func TestAnAgentAnswerKeepsItsActivityBesideItsCard(t *testing.T) {
 	if err := json.Unmarshal([]byte(stored), &again); err != nil || blocksToJSON(again) != stored {
 		t.Errorf("round trip: %v %s", err, blocksToJSON(again))
 	}
-	// A working run has no end yet.
-	if _, err := ParseAgentBlocks(decoded(t, `[{"type":"agent_activity","status":"working","started_at":1,"steps":[]}]`)); err != nil {
-		t.Errorf("working: %v", err)
+	// A working run has no end yet; it names its driver (the apps show Stop to them).
+	working, err := ParseAgentBlocks(decoded(t, `[{"type":"agent_activity","status":"working","started_at":1,"steps":[],"driver_id":"0199c3a0-0000-7000-8000-00000000000a"}]`))
+	if err != nil || !strings.Contains(blocksToJSON(working), `"driver_id":"0199c3a0-0000-7000-8000-00000000000a"`) {
+		t.Errorf("working: %v %s", err, blocksToJSON(working))
 	}
 }
 
@@ -54,6 +55,7 @@ func TestAnActivityKeepsItsLimits(t *testing.T) {
 		"long error":     `[{"type":"agent_activity","status":"done","started_at":1,"steps":[{"tool":"x","label":"y","error":"` + strings.Repeat("e", 301) + `"}]}]`,
 		"zero count":     `[{"type":"agent_activity","status":"done","started_at":1,"steps":[{"tool":"x","label":"y","count":0}]}]`,
 		"other block":    `[{"type":"divider"}]`,
+		"bad driver":     `[{"type":"agent_activity","status":"working","started_at":1,"steps":[],"driver_id":"ann"}]`,
 	} {
 		if _, err := ParseAgentBlocks(decoded(t, blocks)); err == nil {
 			t.Errorf("%s: accepted", name)

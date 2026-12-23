@@ -26,7 +26,18 @@ export interface AgentActivity {
   steps: ActivityStep[]
   /** Steps over the limit, left out. */
   omitted?: number
+  /** The run's driver while it works: they may stop it (and owners and admins). */
+  driver_id?: string
 }
+
+/** Stop shows on a working run for its driver and for owners and admins (`agents.manage`); Orbit checks it again. */
+export function canStopRun(activity: AgentActivity | null, userId: string | undefined, canManage: boolean): boolean {
+  if (activity?.status !== 'working') return false
+  return canManage || (userId !== undefined && activity.driver_id === userId)
+}
+
+/** A task or doc comment that an agent's run still writes: it starts with the working text. */
+export const isWorkingComment = (body: string) => body.trimStart().startsWith(WORKING_TEXT)
 
 /**
  * The text the sidecar posts while a run has written nothing yet (`WORKING` in `apps/agent/src/activity.ts`). The

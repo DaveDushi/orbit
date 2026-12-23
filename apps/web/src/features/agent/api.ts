@@ -17,6 +17,9 @@ import {
   createAgentToken,
   createExternalAgent,
   deleteAgentProfile,
+  stopAgentRun,
+  stopAllAgentRuns,
+  type AgentRunTarget,
   revokeAgentCredential,
   updateExternalAgent,
   readAgentProfiles,
@@ -268,4 +271,14 @@ export function useChooseAskAgent(workspaceId: string) {
     mutationFn: (agentUserId: string | null) => chooseAskAgent(apiClient, workspaceId, agentUserId),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: askKey(workspaceId) }),
   })
+}
+
+/** Stops a running agent run (Stop, Esc); answers how many runs stopped. */
+export function useStopAgentRun(workspaceId: string) {
+  return useMutation({ mutationFn: (target: AgentRunTarget) => stopAgentRun(apiClient, workspaceId, target) })
+}
+
+/** The emergency stop of every run of an agent in the workspace (owners and admins); `id` "default": the default agent. */
+export function useStopAllAgentRuns(workspaceId: string) {
+  return useMutation({ mutationFn: (id: string) => stopAllAgentRuns(apiClient, workspaceId, id) })
 }

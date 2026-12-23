@@ -186,7 +186,7 @@ export function MessageItem({ message, groupStart, highlighted = false, handlers
           {!message.deleted && message.attachments.length > 0 ? <Attachments files={message.attachments} hasText={body !== ''} /> : null}
           {!message.deleted && !card ? <LinkCards body={message.body} /> : null}
           {activity ? <AgentBrowserPreview conversationId={message.conversation_id} threadRootId={message.thread_root_id} activity={activity} /> : null}
-          {activity ? <AgentActivity activity={activity} /> : null}
+          {activity ? <AgentActivity activity={activity} messageId={message.id} /> : null}
           {!message.deleted && message.reactions.length > 0 ? (
             <View className="flex-row flex-wrap gap-1 mt-1">
               {message.reactions.map((reaction) => {

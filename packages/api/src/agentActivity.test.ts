@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { type AgentActivity, WORKING_TEXT, activityBody, activityOf, activitySummary, formatDuration, liveLine, stepView } from './agentActivity'
+import { type AgentActivity, WORKING_TEXT, activityBody, activityOf, activitySummary, canStopRun, formatDuration, isWorkingComment, liveLine, stepView } from './agentActivity'
 
 const activity = (change: Partial<AgentActivity>): AgentActivity => ({ type: 'agent_activity', status: 'done', started_at: 1_000, steps: [], ...change })
 
@@ -51,5 +51,25 @@ describe('agent activity', () => {
     // a finished run, and a message without an activity, keep their text
     expect(activityBody(WORKING_TEXT, activity({}))).toBe(WORKING_TEXT)
     expect(activityBody(WORKING_TEXT, null)).toBe(WORKING_TEXT)
+  })
+})
+
+describe('stopping a run', () => {
+  test('Stop shows on a working run for its driver and for owners and admins only', () => {
+    const working = activity({ status: 'working', driver_id: 'ann' })
+    expect(canStopRun(working, 'ann', false)).toBe(true)
+    expect(canStopRun(working, 'bob', false)).toBe(false)
+    expect(canStopRun(working, 'bob', true)).toBe(true)
+    expect(canStopRun(working, undefined, false)).toBe(false)
+    // a run that names no driver: admins only; a finished run: nobody
+    expect(canStopRun(activity({ status: 'working' }), 'ann', false)).toBe(false)
+    expect(canStopRun(activity({ status: 'done', driver_id: 'ann' }), 'ann', true)).toBe(false)
+    expect(canStopRun(null, 'ann', true)).toBe(false)
+  })
+
+  test('a task or doc comment is still being written while it starts with the working text', () => {
+    expect(isWorkingComment(`${WORKING_TEXT}\n\n• Reading a page`)).toBe(true)
+    expect(isWorkingComment('Done. ⏳ Working on it… was earlier')).toBe(false)
+    expect(isWorkingComment('⏹ Stopped by Ann.')).toBe(false)
   })
 })

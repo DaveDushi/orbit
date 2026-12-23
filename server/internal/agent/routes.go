@@ -137,7 +137,7 @@ type inputsQuery struct {
 }
 
 // listInputs is the queued inputs, oldest first, the bot's current name, the model and thinking level of new runs,
-// the task runs to stop and the sandbox stops. Waits up to `wait` seconds for an input or a stop. Also puts the bot
+// the task runs to stop, the sandbox stops and the runs people stopped. Waits up to `wait` seconds for an input or a stop. Also puts the bot
 // into workspaces made since the last call, and starts queued task runs.
 func (s *Service) listInputs(c *httpx.Ctx) error {
 	if err := s.sidecarOnly(c); err != nil {
@@ -178,6 +178,10 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 		if err != nil {
 			return unavailable(err)
 		}
+		runStops, err := pendingRunStops(ctx, s.db.Pool())
+		if err != nil {
+			return unavailable(err)
+		}
 		all, err := pendingInputs(ctx, s.db, 50)
 		if err != nil {
 			return unavailable(err)
@@ -193,7 +197,8 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 				pending = append(pending, input)
 			}
 		}
-		if len(pending) > 0 || len(stops) > 0 || len(sandboxStops) > 0 || !time.Now().Before(deadline) {
+		if len(pending) > 0 || len(stops) > 0 || len(sandboxStops) > 0 || len(runStops) > 0 ||
+			!time.Now().Before(deadline) {
 			name, err := botName(ctx, s.db.Pool())
 			if err != nil {
 				return unavailable(err)
@@ -216,8 +221,10 @@ func (s *Service) listInputs(c *httpx.Ctx) error {
 				Inputs         []PendingInput `json:"inputs"`
 				Stops          []TaskRunStop  `json:"stops"`
 				SandboxStops   []SandboxStop  `json:"sandbox_stops"`
-				AgentSandbox   bool           `json:"agent_sandbox"`
-			}{bot, name, model, thinking, checkModel, pending, stops, sandboxStops, s.sandbox})
+				// RunStops: runs a person stopped (run_stops.go).
+				RunStops     []RunStop `json:"run_stops"`
+				AgentSandbox bool      `json:"agent_sandbox"`
+			}{bot, name, model, thinking, checkModel, pending, stops, sandboxStops, runStops, s.sandbox})
 		}
 		select {
 		case <-ctx.Done():

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -182,9 +183,11 @@ func (s *Service) Start(ctx context.Context, user id.ID) (host.Info, error) {
 	return info, err
 }
 
-// Control is Take over, Give back, Stop (the run's steps end) and Done (a human check is solved).
+// Control is Take over, Give back, Stop (the run's steps end, and the driver's agent runs in that conversation stop)
+// and Done (a human check is solved).
 func (s *Service) Control(user id.ID, action string) error {
 	p := s.person(user)
+	var stopRuns *Working
 	s.mu.Lock()
 	switch action {
 	case "take":
@@ -194,6 +197,8 @@ func (s *Service) Control(user id.ID, action string) error {
 	case "stop":
 		p.taken = false
 		if p.working != nil {
+			working := *p.working
+			stopRuns = &working
 			for run, consent := range p.consent {
 				if strings.HasPrefix(run, p.working.ConversationID+"/") {
 					consent.allowed = false
@@ -217,7 +222,24 @@ func (s *Service) Control(user id.ID, action string) error {
 	}
 	s.mu.Unlock()
 	s.broadcast(user)
+	if stopRuns != nil {
+		s.stopAgentRuns(user, *stopRuns)
+	}
 	return nil
+}
+
+// stopAgentRuns stops the whole agent run behind the browser's Stop, not only its browser steps.
+func (s *Service) stopAgentRuns(user id.ID, working Working) {
+	workspaceID, err1 := id.Parse(working.WorkspaceID)
+	conversationID, err2 := id.Parse(working.ConversationID)
+	if s.db == nil || errors.Join(err1, err2) != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := agent.StopDriverRuns(ctx, s.db, workspaceID, conversationID, user); err != nil {
+		slog.Warn("cloud browser: stopping the agent runs failed", "error", err.Error())
+	}
 }
 
 // consentState is the run's consent: allowed, denied (or stopped), unknown.

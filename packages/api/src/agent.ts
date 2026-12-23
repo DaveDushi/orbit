@@ -527,6 +527,34 @@ export async function updateDefaultAgent(client: Client, workspaceId: string, in
   return data as DefaultAgent
 }
 
+/**
+ * Where a running agent run shows: its chat message (the "Working" message, also in the Ask bar), its comment on a
+ * task, its doc comment thread, or a conversation and thread (Esc there stops the runs the person may stop).
+ */
+export type AgentRunTarget =
+  | { message_id: string }
+  | { task_comment_id: string }
+  | { page_thread_id: string }
+  | { conversation_id: string; root_message_id?: string | null }
+
+/**
+ * Stops a running agent run (its driver, owners and admins): it ends within seconds, keeps its partial answer and says
+ * who stopped it. Answers how many runs stopped: 0 when none goes there any more.
+ */
+export async function stopAgentRun(client: Client, workspaceId: string, target: AgentRunTarget): Promise<number> {
+  const { data } = await client.post({ url: `/api/v1/workspaces/${workspaceId}/agent/runs/stop`, body: target, headers: { 'Content-Type': 'application/json' }, throwOnError: true })
+  return (data as { stopped: number }).stopped
+}
+
+/**
+ * The emergency stop of an agent (owners and admins): every run of it in the workspace stops, its queued messages are
+ * dropped, and the audit log has it. Routines and heartbeats stay on. `id` "default": the default agent.
+ */
+export async function stopAllAgentRuns(client: Client, workspaceId: string, id: string): Promise<number> {
+  const { data } = await client.post({ url: `${agentsUrl(workspaceId)}/${id}/stop-runs`, throwOnError: true })
+  return (data as { stopped: number }).stopped
+}
+
 /** Its routines pause; its messages and DMs stay readable. */
 export async function deleteAgentProfile(client: Client, workspaceId: string, id: string): Promise<void> {
   await client.delete({ url: `${agentsUrl(workspaceId)}/${id}`, throwOnError: true })

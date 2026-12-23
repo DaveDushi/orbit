@@ -16,6 +16,8 @@ export type ActivityBlock = {
 	ended_at?: number;
 	steps: ActivityStep[];
 	omitted?: number;
+	/** The run's driver while it works: the apps show Stop to them (and to owners and admins). */
+	driver_id?: string;
 };
 
 /** The run's message before it wrote anything; the apps show their live line instead (`WORKING_TEXT`). */
@@ -38,7 +40,7 @@ function cut(text: string | undefined, max: number): string | undefined {
  * step with its count; over the limit the oldest steps are left out (`omitted`). Within `budget` bytes of JSON (the
  * message's blocks have 48 KiB with the card): the details go first, then more of the oldest steps.
  */
-export function activityBlock(steps: readonly Step[], status: ActivityBlock["status"], startedAt: number, endedAt?: number, budget = 24_000): ActivityBlock {
+export function activityBlock(steps: readonly Step[], status: ActivityBlock["status"], startedAt: number, endedAt?: number, budget = 24_000, driverId?: string): ActivityBlock {
 	const grouped: ActivityStep[] = [];
 	for (const step of steps) {
 		const shown: ActivityStep = { tool: cut(step.tool, MAX_TOOL) ?? "tool", label: cut(step.label, MAX_TEXT) ?? cut(step.tool, MAX_TEXT) ?? "tool" };
@@ -50,7 +52,7 @@ export function activityBlock(steps: readonly Step[], status: ActivityBlock["sta
 		if (last && !last.error && !shown.error && last.tool === shown.tool && last.label === shown.label && last.detail === shown.detail) last.count = (last.count ?? 1) + 1;
 		else grouped.push(shown);
 	}
-	const block: ActivityBlock = { type: "agent_activity", status, started_at: startedAt, ...(endedAt === undefined ? {} : { ended_at: Math.max(startedAt, endedAt) }), steps: grouped };
+	const block: ActivityBlock = { type: "agent_activity", status, started_at: startedAt, ...(endedAt === undefined ? {} : { ended_at: Math.max(startedAt, endedAt) }), steps: grouped, ...(status === "working" && driverId ? { driver_id: driverId } : {}) };
 	const calls = (list: readonly ActivityStep[]) => list.reduce((sum, step) => sum + (step.count ?? 1), 0);
 	const total = calls(grouped);
 	const fits = () => JSON.stringify(block).length <= budget;

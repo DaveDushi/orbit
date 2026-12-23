@@ -484,10 +484,21 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 		if got := result(tool("browser_snapshot", map[string]any{})); got["status"] != "ok" {
 			t.Fatalf("given back: %v", got)
 		}
+		// Stop ends the whole agent run, not only its browser steps: the thread is idle, the sidecar gets the stop, and
+		// the run's session is gone.
 		must(c.call("POST", "/api/v1/cloud-browser/control", ownerToken, map[string]any{"action": "stop"}))(204, "stop")
-		got = result(tool("browser_snapshot", map[string]any{}))
-		if got["status"] != "refused" || got["detail"] != agent.BrowserStopped {
-			t.Fatalf("stopped: %v", got)
+		var threadStatus string
+		var stops int
+		if err := database.Pool().QueryRow("SELECT status FROM agent_threads WHERE thread_key = $1", key).
+			Scan(&threadStatus); err != nil || threadStatus != "idle" {
+			t.Fatalf("the run's thread after Stop: %q %v", threadStatus, err)
+		}
+		if err := database.Pool().QueryRow("SELECT COUNT(*) FROM agent_run_stops WHERE thread_key = $1 AND "+
+			"requested_by = $2", key, owner).Scan(&stops); err != nil || stops != 1 {
+			t.Fatalf("the run's stop: %d %v", stops, err)
+		}
+		if answer := <-tool("browser_snapshot", map[string]any{}); answer.status != 401 {
+			t.Fatalf("a step after Stop: %d %v", answer.status, answer.body)
 		}
 		// the owner's own routes act on the owner's browser
 		must(c.call("POST", "/api/v1/cloud-browser/start", bobToken, nil))(200, "bob starts his own")

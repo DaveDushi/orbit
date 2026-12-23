@@ -378,6 +378,30 @@ ChatGPT keeps the default agent. They choose in the bar's picker (web) or in Age
 iPhone); `PUT …/agent/ask` with `agent_user_id` (`null`: automatic). A choice that cannot run now stays stored and the
 bar falls back. Data: `agent_ask_choices`; migration `20261207122823_agent_ask_choice`.
 
+## Stopping a run
+
+Every running agent run has **Stop**, for the person who started it (its driver) and for owners and admins:
+
+- **Chat and the Ask bar:** Stop on the run's "Working · …" line (web, desktop, iPhone). **Esc** in the conversation
+  stops the newest run there that you may stop, when nothing else (a thread, a search, a reply) is open for Esc to
+  close.
+- **Typed "stop":** a message that is only `stop` (any case, an ending `.` or `!`, after a mention), sent by the
+  driver or an owner or admin while a run goes or waits in that thread, stops it. It is not sent to the agent.
+- **Task runs and doc comments:** Stop under the agent's comment while it still writes it, and in a doc comment
+  thread's "Working…" row.
+- **Cloud browser:** Stop in the live view stops the whole agent run, not only its browser steps.
+- **Settings → Agentic → Agents → Stop all runs** (owners and admins): the emergency stop of one agent in the
+  workspace. Every run of it stops, messages that wait for it are dropped, queued task and doc comment runs are
+  cancelled, and the audit log records `agent_profile.stop_runs`.
+
+What happens: Orbit sets the thread idle at once (no new agent session or model call), expires the driver's open
+approval questions in the thread, and ends the driver's agent sessions with that agent. The sidecar gets the stop with
+its next poll (within about 250 ms), aborts the model's answer and the tool that runs (its Orbit request, a cloud
+browser step, a sandbox command: the broker kills the command), and writes "⏹ Stopped by <name>." under what the run
+had written. Pi keeps the abort, so a restart does not resume a stopped run; a stop that arrives while the sidecar is
+down ends the run before Pi resumes it. The agent can be asked again at once. Stopping one run of a routine or a
+heartbeat does not pause the routine (pause it in Agentic → Routines).
+
 ## Tasks for agents
 
 An agent (the default agent or any other) works on tasks like a teammate:

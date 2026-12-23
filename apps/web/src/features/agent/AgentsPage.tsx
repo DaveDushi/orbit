@@ -29,7 +29,7 @@ import { useConversations } from '@/features/chat/api/queries'
 import { avatarImage } from '@/features/profile/avatarImage'
 import { FieldGrid } from '@/features/settings/components/SettingsParts'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
-import { useAgentProfiles, useDeleteAgentProfile, useSaveAgentProfile, useSaveDefaultAgent } from './api'
+import { useAgentProfiles, useDeleteAgentProfile, useSaveAgentProfile, useSaveDefaultAgent, useStopAllAgentRuns } from './api'
 import { sandboxDraft, sandboxInput, type SandboxDraft } from '@orbit/api/agentSandbox'
 import { AgentAccessFields } from './AgentAccessFields'
 import { ExternalAgentDialog } from './ExternalAgentDialog'
@@ -47,6 +47,8 @@ export function AgentsPage() {
   const remove = useDeleteAgentProfile(workspace.id)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [deleting, setDeleting] = useState<AgentProfile | null>(null)
+  // The emergency stop: `id` "default" for the default agent.
+  const [stopping, setStopping] = useState<{ id: string; name: string } | null>(null)
   const data = profiles.data
   const agents = data?.agents ?? []
   const main = data?.default_agent
@@ -92,7 +94,12 @@ export function AgentsPage() {
             </div>
             <div className="flex shrink-0 gap-1">
               <AgentActions userId={main.user_id} name={main.name} status={main.run_status} />
-              {data.can_manage ? <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: 'default', agent: main })}>Edit</Button> : null}
+              {data.can_manage ? (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: 'default', agent: main })}>Edit</Button>
+                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setStopping({ id: 'default', name: main.name })}>Stop all runs</Button>
+                </>
+              ) : null}
             </div>
           </li>
           {agents.map((agent) => (
@@ -137,6 +144,7 @@ export function AgentsPage() {
                   <>
                     {agent.kind !== 'external' && agent.tools.includes(SANDBOX_TOOL) ? <Button size="sm" variant="ghost" render={<Link to={`/settings/agentic/agents/${agent.id}/internet`} />} nativeButton={false}>Internet access</Button> : null}
                     <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: agent.kind === 'external' ? 'external' : 'custom', agent })}>Edit</Button>
+                    {agent.kind !== 'external' ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setStopping({ id: agent.id, name: agent.name })}>Stop all runs</Button> : null}
                     <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(agent)}>Delete</Button>
                   </>
                 ) : null}
@@ -149,6 +157,7 @@ export function AgentsPage() {
       {editing?.kind === 'external' ? (
         <ExternalAgentDialog key={editing.agent?.id ?? 'new'} agent={editing.agent} onSaved={(agent) => setEditing({ kind: 'external', agent })} onClose={() => setEditing(null)} />
       ) : editing && data ? <AgentDialog profiles={data} editing={editing} onClose={() => setEditing(null)} /> : null}
+      {stopping ? <StopAllRunsModal workspaceId={workspace.id} agent={stopping} onClose={() => setStopping(null)} /> : null}
       {deleting ? (
         <ConfirmDeleteModal
           title={`Delete ${deleting.name}?`}
@@ -163,6 +172,40 @@ export function AgentsPage() {
         />
       ) : null}
     </SettingsCard>
+  )
+}
+
+/**
+ * The emergency stop of an agent (owners and admins): every run of it in this workspace stops now, its queued messages
+ * are dropped, and the audit log has it. Its routines and heartbeats stay on.
+ */
+function StopAllRunsModal({ workspaceId, agent, onClose }: { workspaceId: string; agent: { id: string; name: string }; onClose: () => void }) {
+  const stop = useStopAllAgentRuns(workspaceId)
+  return (
+    <Modal title={`Stop all runs of ${agent.name}?`} onClose={onClose} className="sm:max-w-sm">
+      <p className="text-sm leading-5 text-muted-foreground">
+        Every run of {agent.name} in this workspace stops now, and messages that wait for it are dropped. Its routines and heartbeats stay on. People can ask it again at once.
+      </p>
+      <DialogFooter>
+        <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+        <Button
+          type="button"
+          variant="destructive"
+          disabled={stop.isPending}
+          onClick={() =>
+            stop.mutate(agent.id, {
+              onSuccess: (stopped) => {
+                toast.success(stopped === 0 ? `${agent.name} had no running runs.` : stopped === 1 ? `Stopped 1 run of ${agent.name}.` : `Stopped ${stopped} runs of ${agent.name}.`)
+                onClose()
+              },
+              onError: (error) => toast.error(error instanceof ApiProblem ? error.detail : 'The runs could not be stopped.'),
+            })
+          }
+        >
+          Stop all runs
+        </Button>
+      </DialogFooter>
+    </Modal>
   )
 }
 
