@@ -279,13 +279,13 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 		if all, ok := arguments["all"].(bool); ok && all {
 			command.Args["all"] = true
 		}
-	case "browser_extract":
+	case "browser_extract", "browser_screenshot":
 		if _, ok := arguments["ref"]; ok {
 			if problem := ref("ref"); problem != "" {
 				return command, problem
 			}
 		}
-	case "browser_screenshot", "browser_back", "browser_close", "browser_console", "browser_performance":
+	case "browser_back", "browser_close", "browser_console", "browser_performance":
 	case "browser_hover", "browser_double_click", "browser_inspect":
 		if problem := ref("ref"); problem != "" {
 			return command, problem

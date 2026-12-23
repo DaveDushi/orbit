@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -33,6 +34,8 @@ const (
 	frameEvery = 80 * time.Millisecond
 	// screencast JPEG quality: text stays readable at ~40–120 KB per full frame
 	castQuality = 55
+	// the viewers get a fresh picture this long after the last frame of a change (trailFrame)
+	trailAfter = 300 * time.Millisecond
 )
 
 type tab struct {
@@ -162,7 +165,12 @@ type Browser struct {
 	castMu   sync.Mutex
 	// nextAck: when the newest frame's ack goes out; the next one goes at least frameEvery later
 	nextAck time.Time
-	dialog  *dialogInfo
+	// frames counts the screencast's frames, so a trailing picture knows that no frame came after its own
+	frames uint64
+	// a capture makes Chrome paint a frame: the next echoes frames before trailQuiet get no trail of their own
+	echoes     int
+	trailQuiet time.Time
+	dialog     *dialogInfo
 	// focus: the kind of the page's focused field (focusJS), so a phone opens the right keyboard; never its value
 	focus     string
 	armed     *armedDialog
@@ -351,13 +359,20 @@ func (b *Browser) event(event cdpEvent) {
 		var params struct {
 			Data      string `json:"data"`
 			SessionID int64  `json:"sessionId"`
+			Metadata  struct {
+				DeviceWidth  float64 `json:"deviceWidth"`
+				DeviceHeight float64 `json:"deviceHeight"`
+			} `json:"metadata"`
 		}
 		if json.Unmarshal(event.Params, &params) != nil {
 			return
 		}
 		jpeg, err := base64.StdEncoding.DecodeString(params.Data)
+		// a capture (the agent's half-size preview, an element's picture) paints its clip once, and the screencast
+		// sends that too: the viewers showed it as the page. Only frames of the whole view go out (the trail follows).
+		whole := math.Round(params.Metadata.DeviceWidth) == viewWidth && math.Round(params.Metadata.DeviceHeight) == viewHeight
 		b.mu.Lock()
-		if err == nil && event.SessionID == b.casting {
+		if err == nil && whole && event.SessionID == b.casting {
 			for viewer := range b.viewers {
 				viewer.frame(jpeg)
 			}
@@ -368,6 +383,12 @@ func (b *Browser) event(event cdpEvent) {
 			b.nextAck = now
 		}
 		wait := time.Until(b.nextAck)
+		b.frames++
+		count := b.frames
+		trail := b.echoes == 0 || time.Now().After(b.trailQuiet)
+		if !trail {
+			b.echoes--
+		}
 		b.mu.Unlock()
 		session, frame := event.SessionID, params.SessionID
 		time.AfterFunc(wait, func() {
@@ -375,6 +396,9 @@ func (b *Browser) event(event cdpEvent) {
 			defer cancel()
 			_ = b.cdp.call(ctx, session, "Page.screencastFrameAck", map[string]any{"sessionId": frame}, nil)
 		})
+		if trail {
+			time.AfterFunc(wait+trailAfter, func() { b.trailFrame(session, count) })
+		}
 	case "Page.javascriptDialogOpening":
 		var dialog dialogInfo
 		if json.Unmarshal(event.Params, &dialog) != nil {
@@ -887,13 +911,68 @@ func (b *Browser) Watch() (*Viewer, func()) {
 	}
 }
 
-// capture is a JPEG of the tab's viewport, scaled.
+// trailFrame sends the viewers a fresh picture when no frame came after frame `count`. Chrome drops the frames it
+// paints while two are not acked yet, and the acks are paced: the last frames of a scroll or an animation were lost,
+// and the live view kept a picture from the middle of it until the page changed again.
+func (b *Browser) trailFrame(session string, count uint64) {
+	b.mu.Lock()
+	t := b.tabBySession(session)
+	current := b.casting == session && b.frames == count && t != nil
+	if current {
+		b.echoes, b.trailQuiet = 2, time.Now().Add(time.Minute)
+	}
+	b.mu.Unlock()
+	if !current {
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	jpeg, err := b.capture(ctx, t, castQuality, 1)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.trailQuiet = time.Now().Add(trailAfter)
+	if err != nil {
+		return
+	}
+	if b.casting != session || b.frames != count {
+		return
+	}
+	for viewer := range b.viewers {
+		viewer.frame(jpeg)
+	}
+}
+
+// capture is a JPEG of the tab's viewport (what the live view shows), scaled.
 func (b *Browser) capture(ctx context.Context, t *tab, quality int, scale float64) ([]byte, error) {
+	x, y, err := b.scrolled(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return b.captureClip(ctx, t, quality, x, y, viewWidth, viewHeight, scale)
+}
+
+// scrolled is where the visible part of the page starts, in CSS pixels of the document. A clip is in document
+// coordinates: a clip at 0,0 of a scrolled page is the top of the document, outside the painted view, so all white.
+func (b *Browser) scrolled(ctx context.Context, t *tab) (float64, float64, error) {
+	var metrics struct {
+		Viewport struct {
+			PageX float64 `json:"pageX"`
+			PageY float64 `json:"pageY"`
+		} `json:"cssVisualViewport"`
+	}
+	if err := b.cdp.call(ctx, t.session, "Page.getLayoutMetrics", nil, &metrics); err != nil {
+		return 0, 0, err
+	}
+	return metrics.Viewport.PageX, metrics.Viewport.PageY, nil
+}
+
+// captureClip is a JPEG of a part of the page (document coordinates, CSS pixels).
+func (b *Browser) captureClip(ctx context.Context, t *tab, quality int, x, y, width, height, scale float64) ([]byte, error) {
 	var shot struct {
 		Data string `json:"data"`
 	}
 	if err := b.cdp.call(ctx, t.session, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": quality,
-		"clip": map[string]any{"x": 0, "y": 0, "width": viewWidth, "height": viewHeight, "scale": scale}},
+		"clip": map[string]any{"x": x, "y": y, "width": width, "height": height, "scale": scale}},
 		&shot); err != nil {
 		return nil, err
 	}
