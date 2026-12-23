@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 23, 2026 fast deploy: 0063f5f, Merge branch 'cloud-upload-hidden-inputs': browser_upload finds hidden file fields, upload buttons and drop zones (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261223T091336Z-903091`, log `/root/ops/deploy/runs/20261223T091336Z-0063f5f/deploy.log`. `main` 425e5d6 → 0063f5f (10 files; areas: agent desktop docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 2 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:0063f5f` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 49 ms (expected 0), schema now 20261222075417|206
+Switch: snapshot `01a2a231-448d-7b41-b81b-414d7411723c` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-0063f5f.sqlite`; schema 20261222075417|206 → 20261222075417|206; sidecar code swapped (old: `/opt/orbit-agent.before-0063f5f`); down **36s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261222075417|206, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 127s; 3 image+smoke+sidecar dir 248s; 2+3 wall time (parallel) 248s; 4 online database copy 0s; 5 migration dry run 0s; 6 switch 39s; 7 smoke 6s; total 295s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 425e5d6
+# = stop orbit-agent orbit; install the 425e5d6 binary and its proxy copy; /opt/orbit-agent.before-0063f5f back; start; vm-health.conf.before-0063f5f back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-425e5d6 /usr/local/bin/orbit
+# Only for a data problem (work after 09:17 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-0063f5f.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 22, 2026 fast deploy: 425e5d6, Merge branch 'cloud-browser-upload': an allowed upload also allows the page's site for the run (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261222T182041Z-746000`, log `/root/ops/deploy/runs/20261222T182042Z-425e5d6/deploy.log`. `main` 64e9972 → 425e5d6 (4 files; areas: docs server).
