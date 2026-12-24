@@ -148,6 +148,11 @@ pub struct Command {
     pub runs_allowed: bool,
     /// Sites where the driver always allows this agent's JavaScript (0.1.24, "Always allow (risky)").
     pub eval_sites: Vec<String>,
+    /// The server asks the driver with an approval card in the chat (0.1.31): a question ends the step with status
+    /// "ask" instead of waiting in the agent bar.
+    pub chat: bool,
+    /// The key of the question (`Question::ask`) the driver allowed for this call; "" for none.
+    pub approved: String,
 }
 
 /// A routine the driver gave browser access: its name (for the bar) and the sites its read-only steps may use without
@@ -186,6 +191,10 @@ struct Wire {
     runs_allowed: bool,
     #[serde(default)]
     eval_sites: Vec<String>,
+    #[serde(default)]
+    chat: bool,
+    #[serde(default)]
+    approved: String,
 }
 
 /// A command from the bridge; `None` for anything else (the app checks again what the server checked).
@@ -310,6 +319,8 @@ pub fn parse(text: &str) -> Option<Command> {
         never_ask: wire.never_ask,
         runs_allowed: wire.runs_allowed,
         eval_sites: hosts(wire.eval_sites),
+        chat: wire.chat,
+        approved: clip(wire.approved, 600),
     })
 }
 
@@ -543,6 +554,35 @@ impl Question {
             Question::ReadDownload(name) => format!("{agent} wants to read the download {name}."),
             // the code itself shows in a box under the question (`code`)
             Question::Eval { site, .. } => format!("{agent} wants to run this JavaScript on {site}:"),
+        }
+    }
+
+    /// The question as an approval card in the chat (0.1.31; the server's `desktopAsk`): kind, site, name and the key
+    /// that the next call's `approved` names after the driver's yes. `host`: the step's site (the run's question);
+    /// `new_site`: the run's question is also a new site's (one card). None: only the person at the PC can answer
+    /// (choosing a file of the PC).
+    pub fn ask(&self, host: &str, new_site: bool) -> Option<Value> {
+        Some(match self {
+            Question::Run => json!({ "kind": if new_site { "site" } else { "run" }, "host": host, "key": format!("site:{host}") }),
+            Question::Site(site) => json!({ "kind": "site", "host": site, "key": format!("site:{site}") }),
+            Question::Upload { drive_file: None, .. } => return None,
+            Question::Upload { site, drive_file: Some(name) } => json!({ "kind": "upload", "host": site, "name": name, "key": format!("upload:{site}:{name}") }),
+            Question::ReadDownload(name) => json!({ "kind": "read", "name": name, "key": format!("read:{name}") }),
+            Question::Eval { site, code } => {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                code.hash(&mut hasher);
+                let shown: String = code.chars().take(2_000).collect();
+                json!({ "kind": "eval", "host": site, "name": shown, "key": format!("eval:{site}:{:016x}", hasher.finish()) })
+            }
+        })
+    }
+
+    /// The bar's answer that the driver's yes on the card stands for.
+    pub fn yes(&self) -> &'static str {
+        match self {
+            Question::Site(_) => "once",
+            _ => "allow",
         }
     }
 
@@ -815,6 +855,29 @@ mod tests {
         let c = parse(&wire.to_string()).unwrap();
         assert!(c.never_ask && c.runs_allowed);
         assert_eq!(c.eval_sites, vec!["shop.test".to_owned()]);
+    }
+
+    #[test]
+    fn questions_go_to_the_chat_with_keys_the_next_call_names() {
+        let c = parse(&json!({ "id": "c1", "tool": "browser_snapshot", "chat": true, "approved": "upload:shop.test:a.jpg" }).to_string()).unwrap();
+        assert!(c.chat);
+        assert_eq!(c.approved, "upload:shop.test:a.jpg");
+        let old = parse(&json!({ "id": "c1", "tool": "browser_snapshot" }).to_string()).unwrap();
+        assert!(!old.chat && old.approved.is_empty(), "an older server asks in the bar");
+        let upload = Question::Upload { site: "shop.test".into(), drive_file: Some("a.jpg".into()) };
+        assert_eq!(upload.ask("", false).unwrap()["key"], "upload:shop.test:a.jpg");
+        assert_eq!(upload.ask("", false).unwrap()["kind"], "upload");
+        assert!(Question::Upload { site: "shop.test".into(), drive_file: None }.ask("", false).is_none(), "the PC's file chooser stays in the bar");
+        // the run's question on a new site is the site's card; both pass with its key
+        assert_eq!(Question::Run.ask("news.test", true).unwrap(), json!({ "kind": "site", "host": "news.test", "key": "site:news.test" }));
+        assert_eq!(Question::Run.ask("news.test", false).unwrap()["kind"], "run");
+        assert_eq!(Question::Site("news.test".into()).ask("", false).unwrap()["key"], "site:news.test");
+        assert_eq!(Question::ReadDownload("r.pdf".into()).ask("", false).unwrap()["key"], "read:r.pdf");
+        let eval = |code: &str| Question::Eval { site: "a.test".into(), code: code.into() }.ask("", false).unwrap()["key"].as_str().unwrap().to_owned();
+        assert_eq!(eval("1"), eval("1"));
+        assert_ne!(eval("1"), eval("2"), "a yes is for that code only");
+        assert_eq!(Question::Site("a".into()).yes(), "once");
+        assert_eq!(Question::Run.yes(), "allow");
     }
 
     #[test]

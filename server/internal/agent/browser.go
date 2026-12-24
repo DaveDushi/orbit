@@ -193,8 +193,10 @@ type BrowserResult struct {
 	// uploads: the files of a cloud upload, for the audit row (UploadSummary and every name)
 	uploads     string
 	uploadNames []string
-	// Ask: the cloud step needs the driver's yes first (it did not run).
-	Ask *CloudAsk `json:"-"`
+	// Ask: the step needs the driver's yes first (it did not run). The desktop (0.1.31) sends it as "ask" with
+	// status "ask" (checked in browserResult).
+	Ask   *CloudAsk `json:"-"`
+	Asked *CloudAsk `json:"ask"`
 }
 
 // BrowserDocument is a downloaded file the desktop sends for reading (base64, at most 1.4 MB).
@@ -641,9 +643,9 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	run := body.ConversationID + "/" + root + "/" + clipText(body.RunID, 64)
 	// read-only steps of a routine with browser access: no question on its sites (the desktop checks again)
 	unattended := granted && slices.Contains(routineBrowserTools, command.Tool)
-	var result BrowserResult
+	var step CloudStep
 	if cloud {
-		step := CloudStep{User: driver.UserID, WorkspaceID: driver.WorkspaceID, ConversationID: body.ConversationID,
+		step = CloudStep{User: driver.UserID, WorkspaceID: driver.WorkspaceID, ConversationID: body.ConversationID,
 			RootMessageID: root, Run: run, Agent: agentName, AgentID: browserAgentID(driver),
 			Label: clipText(body.Label, 200), Command: command,
 			Allow: allow, Deny: deny, NeverAsk: approvals.neverAsk, RunsAllowed: approvals.runs,
@@ -651,36 +653,49 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		if granted {
 			step.Routine = &CloudRoutine{Name: routine.Name, Sites: routine.Sites}
 		}
-		// A question is a normal approval card in the chat (Approve): the same call after the driver's yes passes it.
-		// One step asks at most twice (the run or a site, then a download).
-		for range 3 {
+	}
+	// A question of either browser is a normal approval card in the chat (Approve): the same call after the driver's
+	// yes passes it (approved). One step asks at most twice (the run or a site, then a download or an upload).
+	var result BrowserResult
+	approved := ""
+	for range 3 {
+		if cloud {
+			step.Approved = approved
 			result = s.cloud.Step(ctx, step)
 			if ctx.Err() != nil {
 				return nil
 			}
-			if result.Ask == nil {
-				break
+		} else {
+			var done bool
+			if result, done = s.desktopStep(c, driver, body.ConversationID, root, run, agentName, body.Label, command,
+				allow, deny, data, approvals, unattended, routine, approved); done {
+				return nil
 			}
-			policy := cloudAskPolicy(driver, agentName, result.Ask)
-			approval, err := Approve(ctx, s.db, ApprovesDrive(driver.WorkspaceID.String()), driver.UserID,
-				body.ConversationID, body.RootMessageID, cloudAskTool, Hash("cloud-browser:"+result.Ask.Key), policy)
-			if err != nil {
-				return unavailable(err)
-			}
-			if !approval.Granted {
-				answer := map[string]any{"status": "approval_required", "approval_id": approval.ID,
-					"action": cloudAskAction(result.Ask, step.Routine), "expires_at": approval.ExpiresAt}
-				if policy == nil {
-					answer["always_allow"], answer["risky"] = nil, nil
-					return c.OK(answer)
-				}
-				return c.OK(policy.Question(answer))
-			}
-			step.Approved = result.Ask.Key
 		}
-		if result.Ask != nil {
-			return refusedJSON(c, "The cloud browser kept asking; ask the driver before you try again.")
+		if result.Ask == nil {
+			break
 		}
+		policy := cloudAskPolicy(driver, agentName, result.Ask)
+		approval, err := Approve(ctx, s.db, ApprovesDrive(driver.WorkspaceID.String()), driver.UserID,
+			body.ConversationID, body.RootMessageID, cloudAskTool, Hash("cloud-browser:"+result.Ask.Key), policy)
+		if err != nil {
+			return unavailable(err)
+		}
+		if !approval.Granted {
+			answer := map[string]any{"status": "approval_required", "approval_id": approval.ID,
+				"action": cloudAskAction(result.Ask, step.Routine), "expires_at": approval.ExpiresAt}
+			if policy == nil {
+				answer["always_allow"], answer["risky"] = nil, nil
+				return c.OK(answer)
+			}
+			return c.OK(policy.Question(answer))
+		}
+		approved = result.Ask.Key
+	}
+	if result.Ask != nil {
+		return refusedJSON(c, "The browser kept asking; ask the driver before you try again.")
+	}
+	if cloud {
 		result.cloud = true
 		if len(uploads) > 0 {
 			result.uploads = UploadSummary(uploads)
@@ -688,20 +703,15 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 				result.uploadNames = append(result.uploadNames, clipText(upload.Name, 120))
 			}
 		}
-	} else {
-		var done bool
-		if result, done = s.desktopStep(c, driver, body.ConversationID, root, run, agentName, body.Label, command,
-			allow, deny, data, approvals, unattended, routine); done {
-			return nil
-		}
 	}
 	return s.browserAnswer(c, driver, body.ConversationID, root, command, body.Label, routine, unattended, result)
 }
 
 // desktopStep sends the step to the driver's desktop app and waits for its answer; done: the call ended first.
+// approved: the key of the question the driver allowed for this call ("" for none).
 func (s *Service) desktopStep(c *httpx.Ctx, driver *Driver, conversation, root, run, agentName, label string,
 	command BrowserCommand, allow, deny, data []string, approvals browserApprovalState, unattended bool,
-	routine *routineGrant) (BrowserResult, bool) {
+	routine *routineGrant, approved string) (BrowserResult, bool) {
 	ctx := c.Context()
 	commandID := randomBrowserID()
 	pending := &browserPending{user: driver.UserID, done: make(chan BrowserResult, 1)}
@@ -723,6 +733,9 @@ func (s *Service) desktopStep(c *httpx.Ctx, driver *Driver, conversation, root, 
 		"agent_id": browserAgentID(driver),
 		// The driver's Never ask and Always allow rules for this agent (desktop 0.1.24; older apps ignore them).
 		"never_ask": approvals.neverAsk, "runs_allowed": approvals.runs, "eval_sites": approvals.evalSites,
+		// desktop 0.1.31: a question comes back as an approval card in the chat (status "ask"), not in the panel's
+		// bar; approved: the question's key the driver allowed for this call (2026-12-24)
+		"chat": true, "approved": approved,
 	}
 	if unattended {
 		signal["routine"] = map[string]any{"name": routine.Name, "sites": routine.Sites}
@@ -872,7 +885,8 @@ func (s *Service) browserApprovals(ctx context.Context, driver *Driver) (browser
 		if key == browserRunsRuleKey(agent) {
 			state.runs = true
 		} else if site, ok := strings.CutPrefix(key, browserEvalRuleKey(agent, "")); ok {
-			state.evalSites = append(state.evalSites, site)
+			// a card's "Always allow (risky)" saves the risky rule's key (Policy.ruleKey)
+			state.evalSites = append(state.evalSites, strings.TrimSuffix(site, ":risky"))
 		}
 	}
 	return state, nil
@@ -1105,7 +1119,8 @@ func (s *Service) browserResult(c *httpx.Ctx) error {
 	if !ok {
 		return notFound()
 	}
-	if result.Status != "ok" && result.Status != "refused" {
+	result.Ask, result.Asked = desktopAsk(result.Status, result.Asked), nil
+	if result.Ask == nil && result.Status != "ok" && result.Status != "refused" {
 		result.Status = "failed"
 	}
 	result.Detail = clipText(result.Detail, 1_000)
@@ -1126,6 +1141,28 @@ func (s *Service) browserResult(c *httpx.Ctx) error {
 	}
 	pending.done <- result
 	return c.NoContent()
+}
+
+// desktopAsks are the questions the desktop app asks as approval cards (Question in its agent.rs).
+var desktopAsks = []string{"run", "site", "upload", "read", "eval"}
+
+// desktopAsk is the desktop's question, checked: a known kind, its site as Orbit names it, short texts; nil for
+// anything else (the step then failed).
+func desktopAsk(status string, asked *CloudAsk) *CloudAsk {
+	if status != "ask" || asked == nil || !slices.Contains(desktopAsks, asked.Kind) || asked.Key == "" ||
+		len(asked.Key) > 600 {
+		return nil
+	}
+	host := ""
+	if asked.Host != "" {
+		if host = BrowserSite("https://" + asked.Host); host == "" {
+			return nil
+		}
+	}
+	if host == "" && asked.Kind != "run" && asked.Kind != "read" {
+		return nil
+	}
+	return &CloudAsk{Kind: asked.Kind, Host: host, Name: clipText(asked.Name, 2_000), Key: asked.Key}
 }
 
 func (s *Service) browserPreview(c *httpx.Ctx) error {

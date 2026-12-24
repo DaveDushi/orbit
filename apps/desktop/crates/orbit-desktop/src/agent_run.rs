@@ -320,6 +320,27 @@ impl Runner {
 
     fn ask(&mut self, env: &mut Env, question: Question) {
         let Some(job) = &mut self.job else { return };
+        // 0.1.31: the question is an approval card in the chat (with Always allow), answered from any device and with
+        // no deadline here: the step ends with status "ask", and the call after the driver's yes names it in
+        // `approved`. Never ask also lets a Drive upload go. Only choosing a file of the PC stays in the bar.
+        if job.command.chat || job.command.never_ask {
+            let host = job.command.tool.url().map(str::to_owned).or_else(|| env.panel.agent_url()).and_then(|u| agent::site(&u)).unwrap_or_default();
+            let orbit = self.guard.borrow().orbit.clone();
+            let new_site = job.command.tool.url().is_some() && agent::gate(&host, &job.command, &self.consent.sites(&job.command.run), &orbit) == Gate::Ask;
+            if let Some(card) = question.ask(&host, new_site) {
+                if job.command.never_ask || card["key"].as_str() == Some(job.command.approved.as_str()) {
+                    diagnostics::log("agent browser: allowed in the chat");
+                    job.phase = Phase::Asking;
+                    job.question = Some(question.clone());
+                    return self.answer(question.yes(), env);
+                }
+                if job.command.chat {
+                    diagnostics::log("agent browser: asking in the chat");
+                    return self.finish(env, json!({ "status": "ask", "ask": card }));
+                }
+            }
+        }
+        let Some(job) = &mut self.job else { return };
         job.phase = Phase::Asking;
         job.question = Some(question);
         job.since = Instant::now();

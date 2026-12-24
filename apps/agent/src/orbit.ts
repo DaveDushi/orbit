@@ -8,9 +8,8 @@ import type { RelayContext, ReplyContext } from "./reply.ts";
  * How long a request to Orbit may take. A tool call may wait for a token, the API, a new token and one retry, each up
  * to 30 seconds on Orbit's side, and Orbit does not time it out; the rest answer well within 40 seconds.
  */
-// A browser call waits for the driver's desktop app and their answer there (the server gives up after 110 s).
-// A browser step may wait for the driver: on the desktop 110 s at most; on the cloud browser the run's and the site's
-// questions (100 s each) and a captcha or one-time code (90 s) before the step itself (server/internal/cloudbrowser).
+// A browser step may wait for the desktop 110 s at most (the driver choosing a file on their PC); the driver's
+// questions are approval cards in the chat (both browsers), and a captcha or one-time code on the cloud waits 90 s.
 export const requestTimeoutMs = (path: string) =>
 	path.endsWith("/agent-tools/browser") ? 330_000 : path.endsWith("/agent-tools/call") ? 130_000 : 40_000;
 

@@ -68,7 +68,7 @@ test("a cloud browser question is a normal approval card: posted once, the run e
 	assert.equal(calls.length, 1, "no outline after the question");
 	assert.equal(posted.length, 1);
 	assert.equal(posted[0].nonce, "approve:a1:always");
-	assert.ok(posted[0].body.startsWith("<@ann> I need your approval to use your cloud browser:"));
+	assert.ok(posted[0].body.startsWith("<@ann> I need your approval to use your Orbit browser:"));
 	assert.ok(posted[0].body.includes("Open wellrox.com"));
 	assert.equal(result.control?.terminate, true);
 	assert.ok(result.output[0].type === "text" && result.output[0].text.includes("call the same browser tool again"));
