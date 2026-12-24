@@ -7,6 +7,7 @@ import { ConfirmDialog, type ConfirmRequest, Dialog } from '../../../components/
 import { ConnectedApps, McpCards } from '../../../components/settings/Mcp'
 import { Badge, FieldLabel, Note, OptionHint, OptionText, RowIcon, RowText, SettingsCard, SettingsRow, SettingsShell, WORKSPACE_NAV } from '../../../components/settings/Shell'
 import * as tokens from '../../../data/api-tokens'
+import { copyText } from '../../../data/copy'
 import { relativeTime, shortDate } from '../../../data/format'
 import { useOAuthConnections } from '../../../hooks/account'
 import { useOrbit } from '../../../orbit-context'
@@ -80,7 +81,8 @@ function ApiTokens() {
         <View accessibilityRole="alert" className="m-4 gap-2.5 rounded-lg border border-primary bg-primary/10 p-3">
           <Text className="font-noto-semibold text-[12px]">Copy this token now. You cannot see it again.</Text>
           <Text selectable className="font-mono text-[12px]">{issued}</Text>
-          <View className="flex-row">
+          <View className="flex-row gap-2">
+            <Button label="Copy" icon="copy" variant="outline" size="sm" onPress={() => void copyText(issued, 'Token copied')} />
             <Button label="Share" icon="send" variant="outline" size="sm" onPress={() => void Share.share({ message: issued })} />
           </View>
         </View>
