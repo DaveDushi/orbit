@@ -621,6 +621,8 @@ interface WorkspaceModelPrice {
   output_usd_per_mtok: number
   cache_read_usd_per_mtok: number
   cache_write_usd_per_mtok: number
+  /** The model the picker suggests. */
+  recommended?: boolean
 }
 
 /** One person's use of one agent this month, on the workspace key. */
