@@ -2,8 +2,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type AppRole, createManagedApp, deleteManagedApp, type ManagedApp, type ManagedAppInput, readManagedApps, rotateManagedAppSecret, updateManagedApp } from '@orbit/api/apps'
 import { useSyncExternalStore } from 'react'
-import { Share, View } from 'react-native'
+import { View } from 'react-native'
 
+import { copyText } from '../../data/copy'
 import { APP_ROLES } from '../../data/apps'
 import { workspaceAppsKey } from '../../hooks/apps'
 import { useOrbit } from '../../orbit-context'
@@ -85,7 +86,7 @@ export function SignInSwitch({ checked, disabled, onChange }: { checked: boolean
   )
 }
 
-/** A value to copy: selectable, with Share (the app has no clipboard module). */
+/** A value to copy: selectable, with Copy. */
 export function Copyable({ label, value }: { label: string; value: string }) {
   return (
     <View className="flex-row items-center gap-3 border-t border-border px-4 py-3">
@@ -93,7 +94,7 @@ export function Copyable({ label, value }: { label: string; value: string }) {
         <Text className="text-[12px] text-muted-foreground/85">{label}</Text>
         <Text selectable className="font-mono text-[13px]">{value}</Text>
       </View>
-      <Button label="Share" icon="send" variant="ghost" size="sm" onPress={() => void Share.share({ message: value })} />
+      <Button label="Copy" icon="copy" variant="ghost" size="sm" onPress={() => void copyText(value, `${label} copied`)} />
     </View>
   )
 }

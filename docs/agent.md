@@ -345,8 +345,9 @@ Every internal agent card (the default agent's too) has **Who pays**:
 - **Workspace**: the workspace's model key pays, so everyone who may use the agent (its access list) can use it
   without their own account. Owners and admins set the key in **Settings → Agents → Models & billing → Workspace model
   key**: an Anthropic API key (stored sealed with the app key; only its last 4 characters are shown; never in a log
-  or an audit row), the model (Claude Opus 5.5 by default; Sonnet 5.5, Haiku 5.5, Fable 5.2, Fable 5.1), and an optional monthly
-  budget in US dollars. **Test key** lists Anthropic's models with the key, which costs nothing.
+  or an audit row), the model (Claude Opus 5.6 by default and recommended; Sonnet 5.6, Haiku 5.5, Fable 5.2, and
+  the older Opus 5.5, Sonnet 5.5, Fable 5.1; a saved key keeps its model), and an optional monthly budget in US
+  dollars. **Test key** lists Anthropic's models with the key, which costs nothing.
 
 Either way the agent acts as the person who asked (the run's driver): their projects, docs, Drive and chats, and they
 approve its changes. Who pays changes only the model credential.
@@ -810,7 +811,7 @@ onboard you" in a DM with Nora makes Nora hand the job to Donna.
 ## Code mode, saved scripts and test runs
 
 - **Code mode** (every agent, the default agent and custom ones). The `codemode` tool of Pi Durable
-  (`@earendil-works/pi-durable/codemode` 1.10.0 with `@earendil-works/pi-codemode` 1.10.0, `apps/agent/src/codemode.ts`)
+  (`@earendil-works/pi-durable/codemode` 1.11.0 with `@earendil-works/pi-codemode` 1.11.0, `apps/agent/src/codemode.ts`)
   runs a short JavaScript the model writes, in a QuickJS sandbox: no network, no files, no timers, no modules, 256 MiB
   heap, 5 minutes. The script's only power is `await tools.<name>(args)`: a nested call of one of **this agent's own
   tools**. Each nested call goes through the same hook as a call of the model (a custom agent's tool list, the run's

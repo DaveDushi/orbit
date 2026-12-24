@@ -346,13 +346,15 @@ export function conversationActions(
 }
 
 /** What the long-press sheet of a message offers, in the web's order. */
-export type MessageAction = 'reply' | 'thread' | 'forward' | 'link' | 'copy' | 'task' | 'pin' | 'unpin' | 'unread' | 'move' | 'report' | 'block' | 'unblock' | 'edit' | 'delete'
+export type MessageAction = 'reply' | 'thread' | 'forward' | 'link' | 'copy' | 'select' | 'task' | 'pin' | 'unpin' | 'unread' | 'move' | 'report' | 'block' | 'unblock' | 'edit' | 'delete'
 
 /**
  * The web's `actionsFor`: system rows have none; a deleted message keeps "Reply in thread" and "Copy link"; forward for
  * any message that is not deleted; "Create task" where the reader may make tasks (`canCreateTask`); edit is for your own text
  * (not a forward, not a sticker alone, not an integration's); delete for your own message or a moderator, and an
  * integration's message for a moderator or the channel's creator (`channelCreator`). Reactions sit above the list.
+ * "Select text" (the row takes the long press, so its text cannot be selected in place) follows "Copy text" when the
+ * message has text.
  */
 export function messageActions(
   message: MessageRecord,
@@ -369,6 +371,7 @@ export function messageActions(
   actions.push('link')
   if (message.deleted) return actions
   actions.push('copy')
+  if (message.body.trim() !== '') actions.push('select')
   if (options.canCreateTask) actions.push('task')
   actions.push(message.pinned ? 'unpin' : 'pin', 'unread')
   if (options.canMove && !options.inThread) actions.push('move')

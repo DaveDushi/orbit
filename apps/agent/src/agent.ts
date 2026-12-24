@@ -760,7 +760,7 @@ export class Agent {
 		}
 		// Runs people stopped while this process was down end instead of resuming: Pi gets their abort before it
 		// schedules anything. The loop's poll then finishes them (`#stopRun`).
-		const aborts: Promise<void>[] = [];
+		const aborts: Promise<unknown>[] = [];
 		const early = await this.#orbit.pendingInputs(0).then((response) => response.run_stops ?? [], () => []);
 		for (const [threadKey, conversationId] of resumed) {
 			const stop = early.find((candidate) => candidate.thread_key === threadKey);

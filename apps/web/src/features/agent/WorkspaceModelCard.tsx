@@ -44,7 +44,7 @@ function ModelKeyCard({ workspaceId, access }: { workspaceId: string; access: Wo
   const budgetValue = budget.trim() === '' ? null : Number(budget)
   const budgetInvalid = budgetValue !== null && (!Number.isFinite(budgetValue) || budgetValue < 0 || budgetValue > 1_000_000)
   const changed = apiKey.trim() !== '' || model !== access.model || budgetValue !== access.budget_usd
-  const models = access.models.map((option) => ({ value: option.id, label: `${option.name} · ${money(option.input_usd_per_mtok)} in / ${money(option.output_usd_per_mtok)} out per million tokens` }))
+  const models = access.models.map((option) => ({ value: option.id, label: `${option.name}${option.recommended ? ' (recommended)' : ''} · ${money(option.input_usd_per_mtok)} in / ${money(option.output_usd_per_mtok)} out per million tokens` }))
   const used = access.budget_usd ? Math.min(100, Math.round((access.spent_usd / access.budget_usd) * 100)) : null
 
   function submit(event: React.FormEvent) {
