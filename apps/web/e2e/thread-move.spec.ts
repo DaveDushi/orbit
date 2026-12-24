@@ -1,16 +1,18 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
 // Move into thread (.ai/move-to-thread.md) on a real server with the development seed (test@ and member@example.com,
 // password "password"): ORBIT_THREAD_MOVE_E2E=1 ORBIT_E2E_URL=… bunx playwright test -c e2e/real-server.config.ts thread-move
-// The related-messages check needs the agent sidecar and a ChatGPT sign-in: its answer is stubbed here.
+// The related-messages check needs a model: its answer is stubbed here. With ORBIT_E2E_SQLITE (the server's SQLite
+// file), one message gets a finished agent run's activity, as an agent's answer has (the API cannot post one).
 const shots = process.env.ORBIT_E2E_SHOTS ?? '/tmp/thread-move-shots'
 
 async function signIn(page: Page, email: string) {
   await page.goto('/login')
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill('password')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).not.toHaveURL(/\/login/)
 }
 
@@ -41,67 +43,79 @@ test.describe('Move into thread', () => {
   test.skip(!process.env.ORBIT_THREAD_MOVE_E2E, 'needs its own server: see the top of this file')
   test.beforeAll(() => mkdirSync(shots, { recursive: true }))
 
-  test('drag a message onto another one, review the related ones, undo a move', async ({ page, browser }) => {
-    await signIn(page, 'test@example.com')
-    const me = await api(page)
-    const conversations = (await (await page.request.get(`/api/v1/workspaces/${me.workspace}/chat/conversations`)).json()) as { id: string; name: string }[]
+  test('a member moves other people’s messages and an agent’s answer, reviews the related ones, undoes a move', async ({ page, browser }) => {
+    // test@ (an owner) writes every message; member@ moves them: the author of neither message and no manager.
+    const authorContext = await browser.newContext()
+    const authorPage = await authorContext.newPage()
+    await signIn(authorPage, 'test@example.com')
+    const author = await api(authorPage)
+    const conversations = (await (await authorPage.request.get(`/api/v1/workspaces/${author.workspace}/chat/conversations`)).json()) as { id: string; name: string }[]
     const general = conversations.find((conversation) => conversation.name === 'general')!.id
-
-    const memberContext = await browser.newContext()
-    const memberPage = await memberContext.newPage()
-    await signIn(memberPage, 'member@example.com')
-    const member = await api(memberPage)
-    await memberPage.request.post(`/api/v1/workspaces/${member.workspace}/chat/conversations/${general}/join`, { headers: { Origin: member.origin } })
-
     const run = Date.now().toString(36)
-    const mine = await send(me, general, `Should we ship the release on Friday? (${run})`)
-    const scott = await send(member, general, `Friday works for me, the release notes are almost done (${run})`)
-    await send(me, general, `Anyone up for lunch? (${run})`)
-    const related = await send(member, general, `I will finish the release notes tonight (${run})`)
-    await memberContext.close()
+    const root = await send(author, general, `Should we ship the release on Friday? (${run})`)
+    const reply = await send(author, general, `Friday works for me, the release notes are almost done (${run})`)
+    await send(author, general, `Anyone up for lunch? (${run})`)
+    const agent = await send(author, general, `I checked the board: 3 of the 4 release blockers are closed (${run})`)
+    const related = await send(author, general, `I will finish the release notes tonight (${run})`)
+    if (process.env.ORBIT_E2E_SQLITE) {
+      const activity = JSON.stringify([{ type: 'agent_activity', status: 'done', started_at: Date.now() - 5000, ended_at: Date.now(), steps: [{ tool: 'search_tasks', label: 'Searching tasks for “release”' }] }])
+      execFileSync('sqlite3', [process.env.ORBIT_E2E_SQLITE, `UPDATE chat_messages SET blocks = '${activity}' WHERE id = '${agent.id}'`])
+    }
+    const records = (await (await authorPage.request.get(`/api/v1/workspaces/${author.workspace}/chat/conversations/${general}/messages`)).json()).items as { id: string }[]
+    await authorContext.close()
 
-    // The check's answer: the last message belongs to the thread.
-    const relatedRecord = (await (await page.request.get(`/api/v1/workspaces/${me.workspace}/chat/conversations/${general}/messages`)).json()).items.find(
-      (item: { id: string }) => item.id === related.id,
-    )
-    await page.route('**/chat/threads/*/suggestions', (route) => route.fulfill({ json: { items: [relatedRecord], available: true } }))
+    await signIn(page, 'member@example.com')
+    const me = await api(page)
+    await page.request.post(`/api/v1/workspaces/${me.workspace}/chat/conversations/${general}/join`, { headers: { Origin: me.origin } })
+    // The check's answer: the agent's answer and the last message belong to the thread.
+    const suggested = records.filter((item) => item.id === agent.id || item.id === related.id)
+    await page.route('**/chat/threads/*/suggestions', (route) => route.fulfill({ json: { items: suggested, available: true } }))
 
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.goto(`/chat/${general}`)
     const row = (id: string) => page.locator(`[data-message-row][data-message-id="${id}"]`)
-    await expect(row(scott.id)).toBeVisible({ timeout: 60_000 })
+    await expect(row(reply.id)).toBeVisible({ timeout: 60_000 })
 
-    // Drag Scott's message onto mine: it leaves the main list, mine gets a thread.
-    await row(scott.id).hover()
-    await shot(page, '01-drag-handle')
+    // Drag test@'s message onto test@'s other one: it leaves the main list, the root gets a thread.
+    await row(agent.id).hover()
+    await expect(row(agent.id).locator('[data-slot="thread-drag-handle"]')).toBeVisible()
+    await shot(page, '01-drag-handle-agent')
+    await row(reply.id).hover()
     // Real mouse steps: a native drag starts only after the pointer moves a little from the handle.
-    const from = (await row(scott.id).locator('[data-slot="thread-drag-handle"]').boundingBox())!
-    const to = (await row(mine.id).boundingBox())!
+    const from = (await row(reply.id).locator('[data-slot="thread-drag-handle"]').boundingBox())!
+    const to = (await row(root.id).boundingBox())!
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
     await page.mouse.down()
     await page.mouse.move(from.x - 20, from.y - 10, { steps: 5 })
     await page.mouse.move(to.x + 300, to.y + to.height / 2, { steps: 10 })
     await shot(page, '02-drop-target')
+    // One more step after the screenshot: the drop goes where the last dragover was.
+    await page.mouse.move(to.x + 310, to.y + to.height / 2, { steps: 2 })
     await page.mouse.up()
     await expect(page.getByText('Moved 1 message to thread')).toBeVisible()
-    await expect(row(scott.id)).toHaveCount(0)
-    await expect(row(mine.id).getByText('1 reply')).toBeVisible()
+    await expect(row(reply.id)).toHaveCount(0)
+    await expect(row(root.id).getByText('1 reply')).toBeVisible()
     await shot(page, '03-moved-toast')
 
-    // The check found one more: Review shows it ticked, one click moves it.
+    // The check found two more: Review shows them ticked, with Select all; one click moves them.
     await page.getByRole('button', { name: 'Review' }).click()
     const dialog = page.getByRole('dialog', { name: 'Related messages' })
-    await expect(dialog.getByRole('checkbox')).toBeChecked()
+    const all = dialog.getByRole('checkbox', { name: 'Select all' })
+    await expect(all).toBeChecked()
     await shot(page, '04-review')
-    await dialog.getByRole('button', { name: 'Move 1 message' }).click()
+    await all.click()
+    await expect(dialog.getByRole('button', { name: 'Move 0 messages' })).toBeDisabled()
+    await all.click()
+    await dialog.getByRole('button', { name: 'Move 2 messages' }).click()
     await expect(row(related.id)).toHaveCount(0)
-    await expect(row(mine.id).getByText('2 replies')).toBeVisible()
+    await expect(row(agent.id)).toHaveCount(0)
+    await expect(row(root.id).getByText('3 replies')).toBeVisible()
 
-    // The thread has both, in their original order, with the mark.
-    await row(mine.id).getByText('2 replies').click()
+    // The thread has them, in their original order, with the mark of who moved them.
+    await row(root.id).getByText('3 replies').click()
     const thread = page.locator('[data-slot="message-moved"]')
-    await expect(thread).toHaveCount(2)
-    await expect(thread.first()).toHaveText('Moved here by Orbit Developer')
+    await expect(thread).toHaveCount(3)
+    await expect(thread.first()).toHaveText('Moved here by Orbit Member')
     await shot(page, '05-thread')
 
     // The menu's "Move to thread…" and Undo put a message back in the main list.

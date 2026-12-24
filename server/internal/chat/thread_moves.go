@@ -6,9 +6,10 @@ package chat
 // replies by their original time. The move notifies nobody and leaves every unread count as it was; the moved
 // messages' authors follow the thread. Undo moves such messages back to the main list.
 //
-// Rules: both messages are normal messages of the conversation (no system rows, cards or huddle notes), the moved
-// one is in the main list and has no replies of its own (move those first), and the caller is a member of the open
-// conversation and the author of the moved message, the author of the root, or a manager of the channel.
+// Rules: both messages are normal messages of the conversation (people's and finished agent answers; no system rows,
+// cards or huddle notes), the moved one is in the main list and has no replies of its own (move those first), and the
+// caller is a member who can post in the conversation (David, 2026-12-24: any member may tidy any message into a
+// thread; the "Moved here by" mark, Undo and the audit entry show who did it).
 
 import (
 	"context"
@@ -28,8 +29,10 @@ import (
 const (
 	// maxMovedMessages is the most messages one move takes.
 	maxMovedMessages = 50
-	// suggestionWindow is how many main-list messages after the root the related-messages check reads.
-	suggestionWindow = 20
+	// suggestionWindow is the most main-list messages after the root that the related-messages check reads.
+	suggestionWindow = 50
+	// suggestionSpan is how long after the thread's newest message a later message can still be a candidate (24 h).
+	suggestionSpan = 24 * 60 * 60 * 1000
 	// suggestionContext is how many of the thread's replies the check reads (the newest ones).
 	suggestionContext = 30
 	// huddleNotesPrefix starts a huddle's "Huddle notes" message, which shows as a card (packages/api huddleNotes.ts).
@@ -53,18 +56,49 @@ type ThreadUndoInput struct {
 }
 
 // movable is whether a message can be moved, or be a thread root: a normal message that is not deleted, not a card
-// (agent questions, handovers, integrations' blocks) and not a huddle's notes.
+// (agent questions, handovers, integrations' blocks) and not a huddle's notes. An agent's answer counts as normal
+// once its run ended: its only block is the finished run's activity.
 func movable(m *MessageRecord) bool {
-	return m.Kind == KindMessage && !m.Deleted && m.Blocks == nil && !strings.HasPrefix(m.Body, huddleNotesPrefix)
-}
-
-// mayMove: the author of the moved message, the author of the root, or a manager of the channel (never in a DM).
-// An integration's message belongs to the channel, not to the member who set it up.
-func mayMove(a *accessInfo, actorID id.ID, message, root *MessageRecord) bool {
-	if message.Bot == nil && message.AuthorID == actorID || root.Bot == nil && root.AuthorID == actorID {
+	if m.Kind != KindMessage || m.Deleted || strings.HasPrefix(m.Body, huddleNotesPrefix) {
+		return false
+	}
+	if m.Blocks == nil {
 		return true
 	}
-	return a.requireManage() == nil
+	if len(*m.Blocks) == 0 {
+		return false
+	}
+	for _, block := range *m.Blocks {
+		if activity, ok := block.Value.(ActivityBlock); !ok || activity.Status == "working" {
+			return false
+		}
+	}
+	return true
+}
+
+// agentAnswer is whether a message is an agent's answer (it has the run's activity).
+func agentAnswer(m *MessageRecord) bool {
+	if m.Blocks == nil {
+		return false
+	}
+	return slices.ContainsFunc(*m.Blocks, func(block MessageBlock) bool {
+		_, ok := block.Value.(ActivityBlock)
+		return ok
+	})
+}
+
+// requirePoster: a member who can post in the conversation (open, and in a DM not blocked) may move its messages.
+func requirePoster(ctx context.Context, q db.Querier, a *accessInfo, actorID id.ID) error {
+	if _, err := a.requireMember(); err != nil {
+		return err
+	}
+	if err := a.requireOpen(); err != nil {
+		return err
+	}
+	if a.conversation.Kind == KindDm {
+		return requireDmNotBlocked(ctx, q, a.conversation.ID, actorID)
+	}
+	return nil
 }
 
 // checkIDs: 1 to maxMovedMessages ids, each once.
@@ -96,10 +130,7 @@ func (s *Store) MoveToThread(ctx context.Context, workspaceID, actorID id.ID, in
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.requireMember(); err != nil {
-		return nil, err
-	}
-	if err := a.requireOpen(); err != nil {
+	if err := requirePoster(ctx, tx, a, actorID); err != nil {
 		return nil, err
 	}
 	conversationID := a.conversation.ID
@@ -138,8 +169,6 @@ func (s *Store) MoveToThread(ctx context.Context, workspaceID, actorID id.ID, in
 			return nil, conflict("This message is in a thread already.")
 		case message.ReplyCount > 0:
 			return nil, conflict("This message has its own thread. Move its replies first.")
-		case !mayMove(a, actorID, message, root):
-			return nil, forbidden("Only the authors of the two messages and the channel's managers can move a message into a thread.")
 		}
 		moved = append(moved, message)
 	}
@@ -250,10 +279,7 @@ func (s *Store) UndoThreadMove(ctx context.Context, workspaceID, actorID id.ID, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.requireMember(); err != nil {
-		return nil, err
-	}
-	if err := a.requireOpen(); err != nil {
+	if err := requirePoster(ctx, tx, a, actorID); err != nil {
 		return nil, err
 	}
 	conversationID := a.conversation.ID
@@ -279,9 +305,6 @@ func (s *Store) UndoThreadMove(ctx context.Context, workspaceID, actorID id.ID, 
 			}
 		} else if *message.ThreadRootID != root.ID {
 			return nil, invalid("message_ids")
-		}
-		if !mayMove(a, actorID, message, root) {
-			return nil, forbidden("Only the authors of the two messages and the channel's managers can move a message out of a thread.")
 		}
 		messages = append(messages, message)
 	}
@@ -456,10 +479,15 @@ func idStrings(ids []id.ID) []string {
 }
 
 // SuggestionLine is one message for the related-messages check: who wrote it and its text, with mentions as names.
+// Minutes is its time after the thread's first message; Quotes is the message it answers with a quote ("Ana: …"),
+// and InThread whether that message is in the thread.
 type SuggestionLine struct {
-	ID     id.ID
-	Author string
-	Body   string
+	ID       id.ID
+	Author   string
+	Body     string
+	Minutes  int64
+	Quotes   string
+	InThread bool
 }
 
 // ThreadSuggestInput is what the related-messages check reads: the thread (root first) and the main-list messages
@@ -485,8 +513,8 @@ type ThreadSuggestions struct {
 	Available bool            `json:"available"`
 }
 
-// SuggestForThread reads the thread of rootID and the next suggestionWindow messages of the main list after the
-// root, and asks the model which of the ones the caller may move belong to the thread. It moves nothing.
+// SuggestForThread reads the thread of rootID and up to suggestionWindow messages of the main list after the root
+// (people's and agents', until suggestionSpan after the thread's newest message), and asks the model which of the ones the caller may move belong to the thread. It moves nothing.
 func (s *Store) SuggestForThread(ctx context.Context, workspaceID, actorID, rootID id.ID) (ThreadSuggestions, error) {
 	input, candidates, err := s.suggestionInput(ctx, workspaceID, actorID, rootID)
 	if err != nil {
@@ -528,10 +556,7 @@ func (s *Store) suggestionInput(ctx context.Context, workspaceID, actorID, rootI
 		return input, nil, ErrNotFound
 	}
 	// Only a member who could move them gets suggestions.
-	if _, err := a.requireMember(); err != nil {
-		return input, nil, err
-	}
-	if err := a.requireOpen(); err != nil {
+	if err := requirePoster(ctx, tx, a, actorID); err != nil {
 		return input, nil, err
 	}
 	replies, err := s.queryMessages(ctx, tx, messageSelect+" WHERE m.thread_root_id = $1 ORDER BY m.id DESC LIMIT $2",
@@ -540,34 +565,66 @@ func (s *Store) suggestionInput(ctx context.Context, workspaceID, actorID, rootI
 		return input, nil, err
 	}
 	slices.Reverse(replies)
+	// Candidates: the main list after the root, up to a day after the thread's newest message (a moved message can be
+	// much later than the root).
+	newest := root.CreatedAt
+	if len(replies) > 0 {
+		newest = max(newest, replies[len(replies)-1].CreatedAt)
+	}
 	after, err := s.queryMessages(ctx, tx, messageSelect+" WHERE m.conversation_id = $1 AND m.thread_root_id IS NULL "+
-		"AND m.id > $2 ORDER BY m.id LIMIT $3", root.ConversationID, root.ID, int64(suggestionWindow))
+		"AND m.id > $2 AND m.created_at <= $3 ORDER BY m.id LIMIT $4", root.ConversationID, root.ID,
+		int64(newest)+suggestionSpan, int64(suggestionWindow))
 	if err != nil {
 		return input, nil, err
 	}
 	candidates := []MessageRecord{}
 	for i := range after {
-		message := &after[i]
-		if movable(message) && message.ReplyCount == 0 && mayMove(a, actorID, message, root) {
-			candidates = append(candidates, *message)
+		if movable(&after[i]) && after[i].ReplyCount == 0 {
+			candidates = append(candidates, after[i])
 		}
 	}
-	names, err := s.suggestionNames(ctx, tx, append(append([]MessageRecord{*root}, replies...), candidates...))
+	all := append(append([]MessageRecord{*root}, replies...), candidates...)
+	quoted := []MessageRecord{}
+	for _, m := range all {
+		if m.ReplyTo != nil {
+			quoted = append(quoted, MessageRecord{AuthorID: m.ReplyTo.AuthorID})
+		}
+	}
+	names, err := s.suggestionNames(ctx, tx, append(all, quoted...))
 	if err != nil {
 		return input, nil, err
 	}
-	line := func(m *MessageRecord) SuggestionLine {
-		author := names[m.AuthorID]
-		if m.Bot != nil {
-			author = m.Bot.Name + " (integration)"
-		}
-		body := userToken.ReplaceAllStringFunc(m.Body, func(token string) string {
+	inThread := map[id.ID]bool{root.ID: true}
+	for _, reply := range replies {
+		inThread[reply.ID] = true
+	}
+	mentionsAsNames := func(body string) string {
+		return userToken.ReplaceAllStringFunc(body, func(token string) string {
 			if userID, err := id.Parse(token[2 : len(token)-1]); err == nil && names[userID] != "" {
 				return "@" + names[userID]
 			}
 			return token
 		})
-		return SuggestionLine{ID: m.ID, Author: author, Body: body}
+	}
+	line := func(m *MessageRecord) SuggestionLine {
+		author := names[m.AuthorID]
+		switch {
+		case m.Bot != nil:
+			author = m.Bot.Name + " (integration)"
+		case agentAnswer(m):
+			author += " (agent)"
+		}
+		l := SuggestionLine{ID: m.ID, Author: author, Body: mentionsAsNames(m.Body),
+			Minutes: (int64(m.CreatedAt) - int64(root.CreatedAt)) / 60000}
+		if m.ReplyTo != nil {
+			quotedAuthor := names[m.ReplyTo.AuthorID]
+			if m.ReplyTo.BotName != nil {
+				quotedAuthor = *m.ReplyTo.BotName
+			}
+			l.Quotes = quotedAuthor + ": " + mentionsAsNames(m.ReplyTo.Body)
+			l.InThread = inThread[m.ReplyTo.ID]
+		}
+		return l
 	}
 	input.Thread = append(input.Thread, line(root))
 	for i := range replies {

@@ -1324,7 +1324,7 @@ const listPins = defineTool({
 const moveToThread = defineTool({
 	name: "move_to_thread",
 	description:
-		"Move chat messages of a conversation's main list into the thread of another message there, for the driver (Move into thread): when they ask to put a talk that started in the channel into a thread. The target becomes a thread root if it has none; the moved messages keep their author, time, reactions and files, and nobody gets a notification. Give message ids (read_messages shows them). Orbit refuses system rows, cards, messages already in a thread or with their own replies, and messages the driver may not move (only the authors of the two messages and the channel's managers). The driver can undo it in the app.",
+		"Move chat messages of a conversation's main list into the thread of another message there, for the driver (Move into thread): when they ask to put a talk that started in the channel into a thread. The target becomes a thread root if it has none; the moved messages keep their author, time, reactions and files, and nobody gets a notification. Give message ids (read_messages shows them). Orbit refuses system rows, cards, messages already in a thread or with their own replies, agents' answers that are still running, and conversations where the driver cannot post. The driver can undo it in the app.",
 	parameters: Type.Object({
 		root_message_id: Type.String({ description: "Id of the message whose thread gets the messages" }),
 		message_ids: Type.Array(Type.String(), { minItems: 1, maxItems: 50, description: "Ids of the messages to move, of the same conversation" }),

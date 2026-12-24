@@ -137,7 +137,7 @@ export interface ChatClient {
   setPinned(messageId: string, pinned: boolean): Promise<Message>
   /**
    * Moves messages of the main list into the thread of `rootId` (a reply there means its root); returns the root.
-   * Only the authors of the messages and the channel's managers can do it (.ai/move-to-thread.md).
+   * Any member who can post in the conversation can do it (.ai/move-to-thread.md).
    */
   moveToThread(conversationId: string, rootId: string, messageIds: string[]): Promise<Message>
   /** Moves messages that were moved into one thread back to the main list. */

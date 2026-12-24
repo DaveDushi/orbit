@@ -18,15 +18,21 @@ describe('move into thread rules', () => {
     expect(canMoveMessage(message('1', 'a', { sendState: 'sending' }))).toBe(false)
   })
 
-  test('the moved messages’ author, the target’s author or a manager may move', () => {
+  test('an agent’s answer moves once its run ended', () => {
+    const activity = (status: string) => [{ type: 'agent_activity', status, started_at: 1, steps: [] }] as unknown as Message['blocks']
+    expect(canMoveMessage(message('1', 'agent', { blocks: activity('done') }))).toBe(true)
+    expect(canMoveMessage(message('1', 'agent', { blocks: activity('failed') }))).toBe(true)
+    expect(canMoveMessage(message('1', 'agent', { blocks: activity('working') }))).toBe(false)
+    expect(mayMoveTo([message('2', 'eve')], message('1', 'agent', { blocks: activity('working') }))).toBe(false)
+  })
+
+  test('anyone’s message moves under anyone’s, never into its own thread', () => {
     const scott = message('2', 'scott')
-    const mine = message('1', 'me')
-    expect(mayMoveTo([scott], mine, 'me', false)).toBe(true)
-    expect(mayMoveTo([mine], scott, 'me', false)).toBe(true)
-    expect(mayMoveTo([scott], message('3', 'eve'), 'me', false)).toBe(false)
-    expect(mayMoveTo([scott], message('3', 'eve'), 'me', true)).toBe(true)
-    // never into its own thread
-    expect(mayMoveTo([mine], mine, 'me', true)).toBe(false)
+    const eve = message('1', 'eve')
+    expect(mayMoveTo([scott], eve)).toBe(true)
+    expect(mayMoveTo([eve], scott)).toBe(true)
+    expect(mayMoveTo([eve], eve)).toBe(false)
+    expect(mayMoveTo([eve], message('3', 'scott', { threadRootId: '1', alsoInChannel: true }))).toBe(false)
   })
 
   test('a selected message moves the selection, oldest first', () => {
@@ -37,9 +43,9 @@ describe('move into thread rules', () => {
     expect(movingMessages(other, [a, b]).map((m) => m.id)).toEqual(['c'])
   })
 
-  test('targets are the newest allowed messages, without the moved ones', () => {
-    const list = [message('1', 'me'), message('2', 'eve'), message('3', 'me'), message('4', 'scott', { kind: 'join' })]
-    expect(threadTargets(list, [list[2]], 'me', false).map((m) => m.id)).toEqual(['2', '1'])
-    expect(threadTargets(list, [list[1]], 'me', false).map((m) => m.id)).toEqual(['3', '1'])
+  test('targets are the newest normal messages, without the moved ones', () => {
+    const list = [message('1', 'me'), message('2', 'eve'), message('3', 'scott'), message('4', 'scott', { kind: 'join' })]
+    expect(threadTargets(list, [list[2]]).map((m) => m.id)).toEqual(['2', '1'])
+    expect(threadTargets(list, [list[1]]).map((m) => m.id)).toEqual(['3', '1'])
   })
 })

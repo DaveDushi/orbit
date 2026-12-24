@@ -76,8 +76,9 @@ func TestThreadSuggestionsDecideWithTheWorkspaceKey(t *testing.T) {
 		a, b, lunch := id.New(), id.New(), id.New()
 		input := chat.ThreadSuggestInput{WorkspaceID: workspace, UserID: owner,
 			Thread: []chat.SuggestionLine{{ID: id.New(), Author: "Ana", Body: "Ship on Friday?"}},
-			Candidates: []chat.SuggestionLine{{ID: a, Author: "Ben", Body: "Friday works"},
-				{ID: lunch, Author: "Cleo", Body: "Lunch?"}, {ID: b, Author: "Ben", Body: "Notes tonight"}}}
+			Candidates: []chat.SuggestionLine{{ID: a, Author: "Ben", Body: "Friday works", Minutes: 3,
+				Quotes: "Ana: Ship on Friday?", InThread: true},
+				{ID: lunch, Author: "Cleo", Body: "Lunch?", Minutes: 4}, {ID: b, Author: "Orbit (agent)", Body: "Notes tonight", Minutes: 90}}}
 
 		// No key: the fallback (the sidecar, unreachable here) suggests nothing, and Anthropic gets no call.
 		if _, err := service.SuggestThreadMessages(ctx, input); err != chat.ErrSuggestionsOff || len(fake.bodies) != 0 {
@@ -90,20 +91,20 @@ func TestThreadSuggestionsDecideWithTheWorkspaceKey(t *testing.T) {
 			t.Fatalf("set the key: %d %v", status, body)
 		}
 
-		// m1 related and sure, m2 not related, m3 related but below the default threshold (0.6).
+		// m1 related and sure, m2 not related, m3 related but below the default threshold (0.5).
 		fake.answer = `{"decisions":[{"id":"m1","related":true,"confidence":0.92},` +
-			`{"id":"m2","related":false,"confidence":0.9},{"id":"m3","related":true,"confidence":0.55}]}`
+			`{"id":"m2","related":false,"confidence":0.9},{"id":"m3","related":true,"confidence":0.45}]}`
 		ids, err := service.SuggestThreadMessages(ctx, input)
 		if err != nil || !slices.Equal(ids, []id.ID{a}) {
 			t.Fatalf("suggestions: %v %v", ids, err)
 		}
 		// The threshold is a setting.
 		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO agent_model_settings (id, thread_suggest_threshold, "+
-			"updated_at) VALUES (1, 50, 0) ON CONFLICT (id) DO UPDATE SET thread_suggest_threshold = 50"); err != nil {
+			"updated_at) VALUES (1, 40, 0) ON CONFLICT (id) DO UPDATE SET thread_suggest_threshold = 40"); err != nil {
 			t.Fatal(err)
 		}
 		if ids, err := service.SuggestThreadMessages(ctx, input); err != nil || !slices.Equal(ids, []id.ID{a, b}) {
-			t.Fatalf("suggestions at 0.5: %v %v", ids, err)
+			t.Fatalf("suggestions at 0.4: %v %v", ids, err)
 		}
 
 		// The request: Haiku, thinking off, no temperature, one strict tool forced, the question cached, the state last.
@@ -120,9 +121,14 @@ func TestThreadSuggestionsDecideWithTheWorkspaceKey(t *testing.T) {
 			last["role"] != "user" {
 			t.Fatalf("request: %v", body)
 		}
-		// The candidates' ids are a fixed enum (m1…m20): the model cannot invent one, and the schema stays cached.
+		// The state: each candidate with its short id, its time after the root, its author and what it quotes.
+		if state, _ := last["content"].(string); !strings.Contains(state, "- [m1] (+3 min) Ben: Friday works\n"+
+			"  (quotes a thread message: Ana: Ship on Friday?)\n") || !strings.Contains(state, "- [m3] (+90 min) Orbit (agent): Notes tonight") {
+			t.Fatalf("state: %s", state)
+		}
+		// The candidates' ids are a fixed enum (m1…m50): the model cannot invent one, and the schema stays cached.
 		schema, _ := json.Marshal(tool["input_schema"])
-		if !strings.Contains(string(schema), `"enum":["m1","m2","m3"`) || !strings.Contains(string(schema), `"m20"]`) {
+		if !strings.Contains(string(schema), `"enum":["m1","m2","m3"`) || !strings.Contains(string(schema), `"m50"]`) {
 			t.Fatalf("schema: %s", schema)
 		}
 

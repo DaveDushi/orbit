@@ -3,6 +3,7 @@
  * and the calls. The long-press sheet's "Move to thread…" opens a list of messages to move into; after a move a cheap
  * model's suggestions open a sheet with checkboxes. Drag and drop is web and desktop only. The server checks the rules.
  */
+import { movableBlocks } from '@orbit/api/agentActivity'
 import { moveChatMessagesToThread, suggestChatThreadMessages, undoChatThreadMove } from '@orbit/api/generated/sdk.gen'
 
 import type { ChatWrite } from './chat-api'
@@ -11,9 +12,12 @@ import type { MessageRecord, OrbitClient } from './orbit'
 /** Starts a huddle's "Huddle notes" message, which shows as a card. */
 const HUDDLE_NOTES = '📝 **Huddle notes**'
 
-/** A message that can be a thread's root for a move: a normal message, not deleted, not a card or huddle notes. */
+/**
+ * A message that can be a thread's root for a move: a normal message (a person's, or an agent's answer once its run
+ * ended), not deleted, not a card or huddle notes.
+ */
 export function canBeThreadTarget(message: MessageRecord): boolean {
-  return message.kind === 'message' && !message.deleted && !message.blocks && !message.body.startsWith(HUDDLE_NOTES)
+  return message.kind === 'message' && !message.deleted && movableBlocks(message.blocks) && !message.body.startsWith(HUDDLE_NOTES)
 }
 
 /** A message that can move into a thread: a target in the main list without replies of its own. */
@@ -21,18 +25,15 @@ export function canMoveMessage(message: MessageRecord): boolean {
   return canBeThreadTarget(message) && message.thread_root_id === null && message.reply_count === 0
 }
 
-const authoredBy = (message: MessageRecord, userId: string) => !message.bot && message.author_id === userId
-
-/** The author of each moved message, the author of the target, or a manager of the channel (`manager`). */
-export function mayMoveTo(moving: readonly MessageRecord[], target: MessageRecord, userId: string, manager: boolean): boolean {
-  if (moving.some((message) => message.id === target.id || (target.thread_root_id ?? target.id) === message.id)) return false
-  return manager || authoredBy(target, userId) || moving.every((message) => authoredBy(message, userId))
+/** Any member who can post may move any message under another one (the server checks it), never into its own thread. */
+export function mayMoveTo(moving: readonly MessageRecord[], target: MessageRecord): boolean {
+  return canBeThreadTarget(target) && !moving.some((message) => message.id === target.id || (target.thread_root_id ?? target.id) === message.id)
 }
 
 /** The messages a picker offers to move into: newest first, at most `limit`. */
-export function threadTargets(loaded: readonly MessageRecord[], moving: readonly MessageRecord[], userId: string, manager: boolean, limit = 50): MessageRecord[] {
+export function threadTargets(loaded: readonly MessageRecord[], moving: readonly MessageRecord[], limit = 50): MessageRecord[] {
   return loaded
-    .filter((message) => canBeThreadTarget(message) && (message.thread_root_id === null || message.also_in_channel) && mayMoveTo(moving, message, userId, manager))
+    .filter((message) => (message.thread_root_id === null || message.also_in_channel) && mayMoveTo(moving, message))
     .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
     .slice(0, limit)
 }

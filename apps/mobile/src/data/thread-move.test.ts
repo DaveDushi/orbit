@@ -15,15 +15,20 @@ describe('move into thread', () => {
     expect(canMoveMessage(message('1', 'a', { body: '📝 **Huddle notes** link' }))).toBe(false)
   })
 
-  test('the authors of the two messages or a manager may move', () => {
-    expect(mayMoveTo([message('2', 'scott')], message('1', 'me'), 'me', false)).toBe(true)
-    expect(mayMoveTo([message('2', 'me')], message('1', 'scott'), 'me', false)).toBe(true)
-    expect(mayMoveTo([message('2', 'scott')], message('1', 'eve'), 'me', false)).toBe(false)
-    expect(mayMoveTo([message('2', 'scott')], message('1', 'eve'), 'me', true)).toBe(true)
+  test('an agent’s answer moves once its run ended', () => {
+    const activity = (status: string) => [{ type: 'agent_activity', status, started_at: 1, steps: [] }] as unknown as MessageRecord['blocks']
+    expect(canMoveMessage(message('1', 'agent', { blocks: activity('done') }))).toBe(true)
+    expect(canMoveMessage(message('1', 'agent', { blocks: activity('working') }))).toBe(false)
+    expect(mayMoveTo([message('2', 'eve')], message('1', 'agent', { blocks: activity('working') }))).toBe(false)
+  })
+
+  test('anyone’s message moves under anyone’s, never into its own thread', () => {
+    expect(mayMoveTo([message('2', 'scott')], message('1', 'eve'))).toBe(true)
+    expect(mayMoveTo([message('1', 'eve')], message('1', 'eve'))).toBe(false)
   })
 
   test('targets: newest first, never the moved message', () => {
-    const loaded = [message('1', 'me'), message('2', 'eve'), message('3', 'me')]
-    expect(threadTargets(loaded, [loaded[2]], 'me', false).map((item) => item.id)).toEqual(['2', '1'])
+    const loaded = [message('1', 'me'), message('2', 'eve'), message('3', 'scott')]
+    expect(threadTargets(loaded, [loaded[2]]).map((item) => item.id)).toEqual(['2', '1'])
   })
 })

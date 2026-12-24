@@ -4,7 +4,6 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { extractPreview, wordlessPreview } from '@/lib/messagePreview'
-import { useChatContext } from '../../api/chatContext'
 import type { Message } from '../../api/types'
 import { decodeMentions } from '../../lib/mentionTokens'
 import { threadTargets } from '../../lib/threadMove'
@@ -36,14 +35,13 @@ function useKept<T>(value: T | null): T | null {
 
 /** "Move to thread…": the message whose thread gets the moved ones, among the newest of the loaded main list. */
 export function MoveToThreadDialog({ mover, messages }: { mover: ThreadMover; messages: readonly Message[] }) {
-  const { currentUserId } = useChatContext()
   const people = useChatPeople()
   const [search, setSearch] = useState('')
   const [pending, setPending] = useState(false)
   // The last messages stay while the dialog closes, so it does not go blank in its fade-out.
   const moving = useKept(mover.picking) ?? []
   const wanted = search.trim().toLowerCase()
-  const targets = threadTargets(messages, moving, currentUserId, mover.manager).filter(
+  const targets = threadTargets(messages, moving).filter(
     (message) =>
       !wanted ||
       decodeMentions(message.body, people.members, people.channels).toLowerCase().includes(wanted) ||
@@ -90,7 +88,7 @@ export function MoveToThreadDialog({ mover, messages }: { mover: ThreadMover; me
   )
 }
 
-/** "Review": the messages the check found related, all ticked; one click moves the ticked ones. */
+/** "Review": the messages the check found related, all ticked, with "Select all"; one click moves the ticked ones. */
 export function RelatedMessagesDialog({ mover }: { mover: ThreadMover }) {
   const people = useChatPeople()
   const review = mover.review
@@ -110,6 +108,16 @@ export function RelatedMessagesDialog({ mover }: { mover: ThreadMover }) {
           <DialogTitle>Related messages</DialogTitle>
           <DialogDescription>These messages look like part of the thread. Choose the ones to move into it.</DialogDescription>
         </DialogHeader>
+        {items.length > 1 ? (
+          <label className="flex cursor-pointer items-center gap-3 border-b px-2 pb-2 text-sm font-medium">
+            <Checkbox
+              checked={chosen.length === items.length}
+              indeterminate={chosen.length > 0 && chosen.length < items.length}
+              onCheckedChange={(checked) => setUnticked(checked ? new Set() : new Set(items.map((message) => message.id)))}
+            />
+            Select all
+          </label>
+        ) : null}
         <ul className="grid max-h-[50dvh] gap-1 overflow-y-auto">
           {items.map((message) => (
             <li key={message.id}>
