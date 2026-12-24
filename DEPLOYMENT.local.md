@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 24, 2026 fast deploy: c4f6959, Merge branch 'agentic-settings-cleanup': Settings → Agents tabs (Agents, Routines, Skills, Models & billing, Safety, Memory); Connectors owns agent access and the Advanced editor (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261224T091117Z-1299204`, log `/root/ops/deploy/runs/20261224T091117Z-c4f6959/deploy.log`. `main` 0fa7dc5 → c4f6959 (111 files; areas: agent docs mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 4 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:c4f6959` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 56 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2a757-a5f4-7eea-b87b-a1de00bf543e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-c4f6959.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-c4f6959`); down **32s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 6s; 2 checks 247s; 3 image+smoke+sidecar dir 384s; 2+3 wall time (parallel) 384s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 34s; 7 smoke 6s; total 431s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 0fa7dc5
+# = stop orbit-agent orbit; install the 0fa7dc5 binary and its proxy copy; /opt/orbit-agent.before-c4f6959 back; start; vm-health.conf.before-c4f6959 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-0fa7dc5 /usr/local/bin/orbit
+# Only for a data problem (work after 09:17 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-c4f6959.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 24, 2026 fast deploy: 0fa7dc5, Merge branch 'upstream-1224-ygo': official ygo v1.71.1 (upstream dd71fe75), depth check counts integrated ancestors of pending structs (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261224T090151Z-1281517`, log `/root/ops/deploy/runs/20261224T090151Z-0fa7dc5/deploy.log`. `main` 30542e6 → 0fa7dc5 (88 files; areas: docs image server).
