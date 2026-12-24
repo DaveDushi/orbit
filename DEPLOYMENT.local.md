@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 24, 2026 fast deploy: 8e9f3c8, Merge branch 'browser-approvals-always-allow': every browser question is a chat card with Always allow (desktop 0.1.31) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261224T122645Z-1368880`, log `/root/ops/deploy/runs/20261224T122646Z-8e9f3c8/deploy.log`. `main` 32266c8 → 8e9f3c8 (14 files; areas: agent desktop docs server).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 4 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:8e9f3c8` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 72 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2a808-3820-7453-bcb0-3ad108c2d3c7` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8e9f3c8.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-8e9f3c8`); down **30s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 195s; 3 image+smoke+sidecar dir 230s; 2+3 wall time (parallel) 230s; 4 online database copy 1s; 5 migration dry run 1s; 6 switch 32s; 7 smoke 6s; total 273s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 32266c8
+# = stop orbit-agent orbit; install the 32266c8 binary and its proxy copy; /opt/orbit-agent.before-8e9f3c8 back; start; vm-health.conf.before-8e9f3c8 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-32266c8 /usr/local/bin/orbit
+# Only for a data problem (work after 12:30 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8e9f3c8.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 24, 2026 fast deploy: 32266c8, Merge branch 'agent-browser-background-tab': the agent works in its own tab, in the background (desktop 0.1.30, cloud browser) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261224T093658Z-1327264`, log `/root/ops/deploy/runs/20261224T093658Z-32266c8/deploy.log`. `main` f6a7884 → 32266c8 (36 files; areas: agent desktop docs mobile packages server web).
