@@ -6,6 +6,7 @@ import { TextInput } from '../../../../ui/scaled'
 import { ActionSheet, ConfirmDialog, type ConfirmRequest, Dialog, type SheetAction } from '../../../../components/settings/Dialog'
 import { AdminShell, Badge, type BadgeTone, Note, RowText, SettingsCard, SettingsRow } from '../../../../components/settings/Shell'
 import { type AdminAction, adminActionBlocked, adminActions, adminBadges, type AdminUser } from '../../../../data/admin-api'
+import { copyText } from '../../../../data/copy'
 import { shortDate } from '../../../../data/format'
 import { useAuthOptions } from '../../../../hooks/account'
 import { useAdminUserSummary, useAdminUserWrites, useAdminUsers } from '../../../../hooks/admin'
@@ -199,6 +200,7 @@ export default function AdminUsersScreen() {
         onClose={() => setLink(null)}
         footer={
           <>
+            <Button label="Copy link" icon="copy" variant="outline" onPress={() => link && void copyText(link.url, 'Link copied')} />
             <Button label="Share link" icon="send" variant="outline" onPress={() => link && void Share.share({ message: link.url })} />
             <Button label="Done" onPress={() => setLink(null)} />
           </>

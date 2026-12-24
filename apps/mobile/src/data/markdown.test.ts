@@ -45,6 +45,12 @@ test('plain text passes through', () => {
   expect(markdownToText('A safe, idempotent development seed record.')).toBe('A safe, idempotent development seed record.')
 })
 
+test('copied text keeps link addresses; a bare or in-app link stays its label', () => {
+  const markdown = 'See [the docs](https://example.com/a "Title"), [https://x.dev](https://x.dev), [mail](/mail/t/1) and <https://y.dev>.'
+  expect(markdownToText(markdown, { urls: true })).toBe('See the docs (https://example.com/a), https://x.dev, mail and https://y.dev.')
+  expect(markdownToText(markdown)).toBe('See the docs, https://x.dev, mail and https://y.dev.')
+})
+
 test('tables come apart from the text around them, with their cells and right-aligned columns', () => {
   const text = ['Open orders:', '', '| Order | Total |', '| --- | ---: |', '| **#SO-1** | 89.00 € |', '| #SO-2 |', 'Done.'].join('\n')
   expect(markdownBlocks(text)).toEqual([

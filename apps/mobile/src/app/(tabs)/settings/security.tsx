@@ -3,6 +3,7 @@ import { Image, Linking, Share, View } from 'react-native'
 
 import { ConfirmDialog, type ConfirmRequest, Dialog, PromptDialog, type PromptRequest } from '../../../components/settings/Dialog'
 import { ACCOUNT_NAV, Badge, Note, RowIcon, RowText, SettingsCard, SettingsRow, SettingsShell } from '../../../components/settings/Shell'
+import { copyText } from '../../../data/copy'
 import { type TotpSetup, twoFactorSummary } from '../../../data/account-api'
 import { usePasskeys, useRemovePasskey, useTwoFactor, useTwoFactorWrites } from '../../../hooks/account'
 import { errorMessage } from '../../../session-context'
@@ -136,6 +137,7 @@ function RecoveryCodesDialog({ codes, onClose }: { codes: { title: string; codes
       onClose={onClose}
       footer={
         <>
+          <Button label="Copy" icon="copy" variant="outline" onPress={() => void copyText(text, 'Codes copied')} />
           <Button label="Share" icon="send" variant="outline" onPress={() => void Share.share({ message: text })} />
           <Button label="Done" onPress={onClose} />
         </>
@@ -152,7 +154,7 @@ function RecoveryCodesDialog({ codes, onClose }: { codes: { title: string; codes
   )
 }
 
-/** A read-only value to select or share (the app has no clipboard module). */
+/** A read-only value to select, copy or share. */
 function CopyValue({ label, value }: { label: string; value: string }) {
   return (
     <View className="gap-2">
@@ -161,6 +163,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
         <Text selectable className="flex-1 font-mono text-[13px] text-foreground p-2 rounded-md border border-input leading-[21px]">
           {value}
         </Text>
+        <Button label="Copy" variant="outline" size="sm" onPress={() => void copyText(value, `${label} copied`)} />
         <Button label="Share" variant="outline" size="sm" onPress={() => void Share.share({ message: value })} />
       </View>
     </View>
