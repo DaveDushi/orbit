@@ -2,11 +2,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { applyChatActions, applyChatEvents, chatQueryKeys } from '../../chat-cache'
 import { router } from 'expo-router'
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Platform, Pressable, Share, View } from 'react-native'
+import { FlatList, Pressable, View } from 'react-native'
 
 import { authorName, decodeMentions, hasReaction, isImage, type MessageAction, messageActions, type MessageRow, type Person, quickReactions, type ThreadPages, quoteJump, toggleReaction, upsertThreadMessage } from '../../data/chat'
 import * as chat from '../../data/chat-api'
 import { dayLabel } from '../../data/format'
+import { copyText } from '../../data/copy'
 import { markdownToText } from '../../data/markdown'
 import { sheetAction } from '../../data/sheet-action'
 import { markTaskIds } from '../../data/task-links'
@@ -24,6 +25,7 @@ import { ForwardSheet } from './ForwardSheet'
 import { ReceiptMark } from './ReceiptMark'
 import { ImageGallery, type MessageHandlers, MessageItem } from './Message'
 import { ReportSheet } from './Safety'
+import { SelectTextSheet } from './SelectTextSheet'
 import { ActionSheet, type SheetItem } from './Sheet'
 import { useThreadMove } from './ThreadMoveSheets'
 
@@ -48,6 +50,8 @@ export function useMessageText() {
     authorOf: (message: Parameters<typeof authorName>[0]) => authorName(message, nameOf),
     pictureOf: (userId: string) => members?.find((member) => member.user_id === userId)?.avatar_url ?? null,
     text: (body: string) => markdownToText(decodeMentions(body, people, channels)),
+    /** The text Copy text and Select text give: mentions as names, links with their address. */
+    copyable: (body: string) => markdownToText(decodeMentions(body, people, channels), { urls: true }),
     linked: (body: string) => decodeMentions(markTaskIds(body, taskKeys), people, channels, true),
   }
 }
@@ -56,9 +60,10 @@ const ACTION_LOOK: Record<MessageAction, { label: string; icon: IconName; destru
   reply: { label: 'Reply', icon: 'reply' },
   thread: { label: 'Reply in thread', icon: 'messages2' },
   forward: { label: 'Forward', icon: 'forward' },
-  link: { label: Platform.OS === 'web' ? 'Copy link' : 'Share link', icon: 'link2' },
+  link: { label: 'Copy link', icon: 'link2' },
   task: { label: 'Create task', icon: 'tasks' },
-  copy: { label: Platform.OS === 'web' ? 'Copy text' : 'Copy or share text', icon: 'copy' },
+  copy: { label: 'Copy text', icon: 'copy' },
+  select: { label: 'Select text', icon: 'text' },
   pin: { label: 'Pin', icon: 'pin' },
   unpin: { label: 'Unpin', icon: 'pinOff' },
   unread: { label: 'Mark as unread', icon: 'unread' },
@@ -97,6 +102,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
   const [forwarding, setForwarding] = useState<MessageRecord | null>(null)
   const [newTask, setNewTask] = useState<NewTaskDefaults | null>(null)
   const [reporting, setReporting] = useState<MessageRecord | null>(null)
+  const [selecting, setSelecting] = useState<string | null>(null)
   const isBlocked = useIsBlocked()
   const setBlocked = useSetBlocked()
   const threadMove = useThreadMove(loaded, words)
@@ -127,12 +133,6 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
     if (confirmed) await run('Could not delete the message', (client, workspaceId) => chat.deleteMessage(client, workspaceId, message.id))
   }
 
-  const copy = (message: MessageRecord) => share(words.text(message.body))
-  const share = (text: string) => {
-    if (Platform.OS === 'web') void navigator.clipboard.writeText(text)
-    else void Share.share({ message: text })
-  }
-
   /** The web's "Create task": the first line as the title, a link back to the message in the description. */
   const createTask = (message: MessageRecord) => {
     const source = conversations?.find((item) => item.id === message.conversation_id)
@@ -149,11 +149,13 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
       case 'forward':
         return setForwarding(message)
       case 'link':
-        return share(messageLink(session.server, message))
+        return void copyText(messageLink(session.server, message), 'Link copied')
       case 'task':
         return createTask(message)
       case 'copy':
-        return copy(message)
+        return void copyText(words.copyable(message.body), 'Text copied')
+      case 'select':
+        return setSelecting(words.copyable(message.body))
       case 'pin':
       case 'unpin':
         return void run(action === 'pin' ? 'Could not pin the message' : 'Could not unpin the message', (client, workspaceId) => chat.setPinned(client, workspaceId, message.id, action === 'pin'))
@@ -209,6 +211,7 @@ export function useMessageSheet({ inThread, composer, loaded, onMarkedUnread }: 
       {forwarding ? <ForwardSheet message={forwarding} preview={words.text(forwarding.body)} onClose={() => setForwarding(null)} /> : null}
       {newTask ? <NewTaskDialog defaults={newTask} onClose={() => setNewTask(null)} /> : null}
       <ReportSheet message={reporting} onClose={() => setReporting(null)} />
+      <SelectTextSheet text={selecting} onClose={() => setSelecting(null)} />
       {threadMove.sheets}
     </>
   )

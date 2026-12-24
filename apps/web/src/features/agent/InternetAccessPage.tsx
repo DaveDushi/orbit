@@ -25,7 +25,7 @@ const ago = (millis: number) => relativeTime(new Date(millis).toISOString())
 const problemText = (error: unknown, fallback: string) => (error instanceof ApiProblem ? error.detail : fallback)
 
 /**
- * Settings → Agentic → Agents → an agent → Internet access (owners and admins): the hosts its sandbox may reach (rules),
+ * Settings → Agents → an agent → Internet access (owners and admins): the hosts its sandbox may reach (rules),
  * the requests that wait for an answer, and the latest connections. Opened from the agent's row and its card.
  */
 export function InternetAccessPage() {

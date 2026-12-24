@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Platform, Pressable, Share, useColorScheme, View } from 'react-native'
+import { Pressable, useColorScheme, View } from 'react-native'
 
+import { copyText } from '../../data/copy'
 import { CUSTOM_THEME_PRESETS, type CustomTheme, normalizeHex, parseCustomTheme, readableOn, serializeCustomTheme } from '../../data/custom-theme'
 import { palettes, type Scheme, useSchemePreference, useTheme } from '../../theme'
 import { Button, Text } from '../../ui'
@@ -115,16 +116,7 @@ function CustomThemeForm({ saved, onSave, onDone }: { saved: CustomTheme | null;
             }}
             className={`flex-1 min-h-8 rounded-lg border px-2.5 py-[3px] font-mono text-[13px] text-foreground dark:bg-input/30 ${codeError ? 'border-destructive' : 'border-input focus:border-ring'}`}
           />
-          <Button
-            label={Platform.OS === 'web' ? 'Copy' : 'Share'}
-            icon={Platform.OS === 'web' ? 'copy' : 'send'}
-            variant="outline"
-            size="sm"
-            onPress={() => {
-              if (Platform.OS === 'web') void navigator.clipboard.writeText(code)
-              else void Share.share({ message: code })
-            }}
-          />
+          <Button label="Copy" icon="copy" variant="outline" size="sm" onPress={() => void copyText(code, 'Code copied')} />
         </View>
         <Text className={`text-[12px] leading-[16px] ${codeError ? 'text-destructive' : 'text-muted-foreground'}`}>
           {codeError ? 'A code is four hex colours, for example #3f0e40,#1164a3,#ecb22e,#ffffff.' : 'Paste a code that someone shared, or share yours.'}

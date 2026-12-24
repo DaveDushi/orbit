@@ -17,7 +17,7 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const OUTCOME: Record<string, string> = { started: 'running', quiet: 'nothing to say', messaged: 'wrote to you', failed: 'failed' }
 
 /**
- * Agentic → You → Heartbeat: per agent, the switch of its check-ins in the person's working hours. On by default while
+ * Agents → Routines → Heartbeat: per agent, the switch of its check-ins in the person's working hours. On by default while
  * the person uses the agent (the server's rule); their own choice wins. Owners and admins also see the agent's
  * workspace default.
  */

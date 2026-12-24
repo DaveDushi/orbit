@@ -26,7 +26,7 @@ import { RoutineBrowserAccess } from './RoutineBrowserAccess'
 import { RoutineTriggers } from './RoutineTriggers'
 
 /**
- * Settings → Agentic → Routines: the person's routines (every routine for owners and admins), to pause, edit, test or
+ * Settings → Agents → Routines: the person's routines (every routine for owners and admins), to pause, edit, test or
  * delete, with each routine's run history; and the saved scripts that routines can run.
  */
 export function RoutinesPage() {

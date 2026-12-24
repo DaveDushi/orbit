@@ -7,6 +7,7 @@ import { ActionSheet, ConfirmDialog, type ConfirmRequest, type SheetAction } fro
 import { ProfilePicture } from '../../../components/settings/ProfilePicture'
 import { Badge, FieldLabel, Note, RowText, Segmented, SettingsCard, SettingsRow, SettingsShell, WORKSPACE_NAV } from '../../../components/settings/Shell'
 import { filterMembers, type InviteRole, invitationProblem, type MemberAction, memberActions, roleLabel } from '../../../data/account-api'
+import { copyText } from '../../../data/copy'
 import { shortDate } from '../../../data/format'
 import type { MemberRecord } from '../../../data/orbit'
 import { useAuthOptions, useInvitations, useMemberWrites, useWorkspaceRoles } from '../../../hooks/account'
@@ -200,7 +201,8 @@ function Invite() {
         {link ? (
           <View className="gap-2">
             <Input label={`Invitation link (${roleLabel(link.role)})`} value={link.url} editable={false} selectTextOnFocus />
-            <View className="flex-row">
+            <View className="flex-row gap-2">
+              <Button label="Copy link" icon="copy" variant="outline" onPress={() => void copyText(link.url, 'Link copied')} />
               <Button label="Share link" icon="send" variant="outline" onPress={() => void Share.share({ message: link.url })} />
             </View>
           </View>

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/coollabsio/orbit/server/internal/agent"
@@ -220,6 +222,19 @@ func TestConnectorsPersonalSignInsStayEachPersons(t *testing.T) {
 			t.Fatalf("agent not allowed: %d %v", status, body)
 		}
 		must(c.call("PUT", ws+"/connectors/"+integration+"/agents", ownerToken, map[string]any{"agent_ids": []string{"default"}}))(204, "agents on")
+		// A custom agent with no connector yet lacks use_integration; turning it on here gives it the tool (the agent
+		// dialog's tick boxes did, and they are gone).
+		writer := must(c.call("POST", ws+"/agents", ownerToken, map[string]any{"name": "Writer", "tools": []string{"memory_recall"}}))(200, "custom agent")
+		if tools := writer["tools"].([]any); slices.Contains(tools, any("use_integration")) {
+			t.Fatalf("a new agent has the tool: %v", tools)
+		}
+		must(c.call("PUT", ws+"/connectors/"+integration+"/agents", ownerToken,
+			map[string]any{"agent_ids": []string{"default", writer["user_id"].(string)}}))(204, "custom agent on")
+		var tools string
+		if err := database.Pool().QueryRowContext(ctx, "SELECT tools FROM agent_profiles WHERE id = $1", writer["id"]).Scan(&tools); err != nil ||
+			!strings.Contains(tools, `"use_integration"`) || !strings.Contains(tools, `"memory_recall"`) {
+			t.Fatalf("tools after the switch: %q %v", tools, err)
+		}
 		if status, body := c.call("PUT", ws+"/connectors/"+integration+"/agents", ownerToken,
 			map[string]any{"agent_ids": []string{"01990000-0000-7000-8000-000000000000"}}); status != 422 {
 			t.Fatalf("an unknown agent: %d %v", status, body)

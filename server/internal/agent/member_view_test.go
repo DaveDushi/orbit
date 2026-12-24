@@ -1,6 +1,6 @@
 package agent_test
 
-// Settings → Agentic → Agents for a member: only the agents they may use, with a short description and whether each
+// Settings → Agents for a member: only the agents they may use, with a short description and whether each
 // can run for them now (run_status), and nothing that is only for owners and admins or for other people.
 
 import (

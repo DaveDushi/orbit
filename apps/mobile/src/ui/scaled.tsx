@@ -44,3 +44,11 @@ export function NativeText({ style, ...props }: TextProps) {
 export function TextInput({ style, ...props }: TextInputProps & { ref?: Ref<TextInputInstance> }) {
   return <RNTextInput {...useFontScaling()} {...props} style={useAppearanceStyle(props.className, [style, { fontSize: 16 }])} />
 }
+
+/**
+ * Read-only text with iOS's own selection handles and Copy / Look Up / Share for any part of it (a `Text` with
+ * `selectable` copies only the whole text on iOS): a field that cannot be edited, at the size its class gives.
+ */
+export function SelectableText({ style, ...props }: Omit<TextInputProps, 'editable' | 'multiline'>) {
+  return <RNTextInput {...useFontScaling()} scrollEnabled={false} {...props} editable={false} multiline style={useAppearanceStyle(props.className, style)} />
+}

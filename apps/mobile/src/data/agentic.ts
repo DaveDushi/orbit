@@ -1,5 +1,5 @@
 /**
- * The Agentic settings' rules without React, so Bun tests check them: which tabs and web links a person sees, and how
+ * The Agents settings' rules without React, so Bun tests check them: which tabs and web links a person sees, and how
  * the agent and routine forms become the API's bodies (the web's `AgentsPage` and `RoutinesPage`).
  */
 import { AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, FULL_ACCESS_TOOLS, agentAccessDraft, agentAccessInput, type AgentBilling, type AgentProfile, type AgentProfileInput, type AgentProfiles, type AnswerLevel, type DefaultAgentInput, type ExternalAgentInput } from '@orbit/api/agent'
@@ -11,31 +11,36 @@ import type { ConversationRecord } from '@orbit/api/generated/types.gen'
 import { multipart, type UploadFile } from './account-api'
 import type { OrbitClient } from './orbit'
 
-export type AgenticTab = 'you' | 'workspace' | 'agents' | 'routines' | 'skills'
+export type AgenticTab = 'agents' | 'routines' | 'skills' | 'models' | 'safety' | 'memory'
 
 /**
- * The web's `AGENTIC_TABS`: Workspace, Agents, Routines and Skills need the team agent. `agent` is the server's
- * `enabled`, `null` while it loads or after an error: only a known "off" hides the tabs, so a slow or failed answer
- * never hides them silently. Each tab keeps its own access check (Skills shows members a note, as on the web). (The
- * web's webhook bots became chat's two-way webhooks, so there is no Bots tab.)
+ * The web's `AGENTIC_TABS` (Settings → Agents): every tab needs the team agent. `agent` is the server's `enabled`,
+ * `null` while it loads or after an error: only a known "off" hides the tabs (the screen then opens API & MCP), so a
+ * slow or failed answer never hides them silently. Each tab keeps its own access check (Skills shows members a note,
+ * as on the web).
  */
 export function agenticTabs(agent: boolean | null): { value: AgenticTab; label: string }[] {
-  if (agent === false) return [{ value: 'you', label: 'You' }]
+  if (agent === false) return []
   return [
-    { value: 'you', label: 'You' },
-    { value: 'workspace', label: 'Workspace' },
     { value: 'agents', label: 'Agents' },
     { value: 'routines', label: 'Routines' },
     { value: 'skills', label: 'Skills' },
+    { value: 'models', label: 'Models & billing' },
+    { value: 'safety', label: 'Safety' },
+    { value: 'memory', label: 'Memory' },
   ]
 }
 
-/** The tab a link asks for (`?tab=routines`), when this person has it; else You. */
+/** Old tabs (links from before 2026-12-24): You's first card was the ChatGPT sign-in, Workspace's the model key. */
+const MOVED_TABS: Readonly<Record<string, AgenticTab>> = { you: 'agents', workspace: 'models', admin: 'models' }
+
+/** The tab a link asks for (`?tab=routines`, or an old tab's new place), when this person has it; else Agents. */
 export function pickedTab(tabs: readonly { value: AgenticTab }[], wanted: string | undefined): AgenticTab {
-  return tabs.find((tab) => tab.value === wanted)?.value ?? 'you'
+  const tab = wanted ? (MOVED_TABS[wanted] ?? wanted) : undefined
+  return tabs.find((item) => item.value === tab)?.value ?? 'agents'
 }
 
-/** The tool that calls connected services: on exactly when a service is ticked, so it is not in the tool list. */
+/** The tool that calls connectors: on exactly when the agent may use one, so it is not in the tool list. */
 export const INTEGRATION_TOOL = 'use_integration'
 
 /** The tools by group, in the server's order, without the services tool and full app access (its own switch). */
@@ -55,12 +60,12 @@ export function channelsLabel(agent: Pick<AgentProfile, 'all_channels' | 'channe
   return `${agent.channels.map((channel) => `#${channel.name}`).join(', ')} and direct messages`
 }
 
-/** How many of the workspace's connected services the agent may use (owners and admins see them). */
+/** How many of the workspace's connectors the agent may use (owners and admins see them; Connectors → Agent access sets them). */
 export function servicesLabel(profiles: Pick<AgentProfiles, 'can_manage' | 'integrations'>, ids: readonly string[]): string {
-  if (!profiles.can_manage || profiles.integrations.length === 0) return 'No connected services'
+  if (!profiles.can_manage || profiles.integrations.length === 0) return 'No connectors'
   const on = profiles.integrations.filter((integration) => ids.includes(integration.id)).length
-  if (on === profiles.integrations.length) return 'All connected services'
-  return on === 0 ? 'No connected services' : `${on} of ${profiles.integrations.length} connected services`
+  if (on === profiles.integrations.length) return 'All connectors'
+  return on === 0 ? 'No connectors' : `${on} of ${profiles.integrations.length} connectors`
 }
 
 /** What the agent sheet edits. `model` and `thinking` hold `DEFAULT` for the installation's choice. */
@@ -70,6 +75,7 @@ export interface AgentForm {
   /** The short description (one line) that members see. */
   summary: string
   tools: string[]
+  /** The connectors it may use (read only here: Connectors → Agent access sets them). */
   services: string[]
   model: string
   thinking: string
@@ -112,10 +118,12 @@ const shared = (form: AgentForm) => ({
   thinking: form.thinking === DEFAULT ? null : form.thinking,
   answer_level: form.answerLevel,
   billing: form.billing,
-  integration_ids: form.services,
 })
 
-/** A custom agent's body: the services tool is on exactly when a service is ticked. */
+/**
+ * A custom agent's body: the services tool is on exactly when it may use a connector. Connectors → Agent access sets
+ * which ones, so the body leaves `integration_ids` out and the server keeps them.
+ */
 export function customAgentInput(form: AgentForm): AgentProfileInput {
   return {
     ...shared(form),

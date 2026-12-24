@@ -21,7 +21,7 @@ import { newQueryClient, SessionProvider, useSession } from '../session-context'
 import { fonts, loadAppearance, palettes, setOpenPage, type Theme, useFont, useOpenSection } from '../theme'
 import { AppColorScope, partScreenLayout, useAppPalette } from '../theme/ColorScope'
 import { type FontChoice, fontFace } from '../theme/typography'
-import { Button, EmptyState, LoadingView } from '../ui'
+import { Button, EmptyState, LoadingView, ToastHost } from '../ui'
 
 void SplashScreen.preventAutoHideAsync()
 
@@ -169,6 +169,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         ) : (
           stack
         )}
+        <ToastHost />
       </ThemeProvider>
     </AppColorScope>
   )

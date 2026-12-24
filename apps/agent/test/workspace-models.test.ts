@@ -47,7 +47,7 @@ test("a workspace agent runs without the driver's ChatGPT, and only with the wor
 test("without the driver's ChatGPT, a personal agent answers with a Connect link: send again in a DM, mention in a channel", () => {
 	const personal = { ...agent, billing: "personal" as const };
 	const dm = blockedRun(input({ agent: personal }), "ann", "instruction", false, "https://o")?.body ?? "";
-	assert.match(dm, /\[Connect ChatGPT\]\(https:\/\/o\/profile\/agentic\)/);
+	assert.match(dm, /\[Connect ChatGPT\]\(https:\/\/o\/settings\/agentic\/models\)/);
 	assert.match(dm, /send your message again/);
 	const channel = blockedRun(input({ agent: personal, conversation_kind: "public" }), "ann", "instruction", false, "https://o")?.body ?? "";
 	assert.match(channel, /mention me again/);

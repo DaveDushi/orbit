@@ -43,7 +43,8 @@ describe('drawerSections', () => {
   test('groups links under the web section labels', () => {
     expect(drawerSections('workspace', areas.workspace)).toEqual([
       { label: 'Workspace', items: [{ href: '/settings' }, { href: '/settings/members' }] },
-      { label: 'Integrations', items: [{ href: '/settings/file-storage' }, { href: '/settings/agentic' }] },
+      { label: 'AI', items: [{ href: '/settings/agentic' }] },
+      { label: 'Integrations', items: [{ href: '/settings/file-storage' }] },
     ])
     expect(drawerSections('workspace', [{ href: '/settings' }, { href: '/settings/danger-zone' }, { href: '/settings/api' }, { href: '/settings/export' }])).toEqual([
       { label: 'Workspace', items: [{ href: '/settings' }] },

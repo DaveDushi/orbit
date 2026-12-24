@@ -344,6 +344,57 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 24, 2026 fast deploy: c4f6959, Merge branch 'agentic-settings-cleanup': Settings → Agents tabs (Agents, Routines, Skills, Models & billing, Safety, Memory); Connectors owns agent access and the Advanced editor (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261224T091117Z-1299204`, log `/root/ops/deploy/runs/20261224T091117Z-c4f6959/deploy.log`. `main` 0fa7dc5 → c4f6959 (111 files; areas: agent docs mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 4 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:c4f6959` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 56 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2a757-a5f4-7eea-b87b-a1de00bf543e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-c4f6959.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-c4f6959`); down **32s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 6s; 2 checks 247s; 3 image+smoke+sidecar dir 384s; 2+3 wall time (parallel) 384s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 34s; 7 smoke 6s; total 431s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 0fa7dc5
+# = stop orbit-agent orbit; install the 0fa7dc5 binary and its proxy copy; /opt/orbit-agent.before-c4f6959 back; start; vm-health.conf.before-c4f6959 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-0fa7dc5 /usr/local/bin/orbit
+# Only for a data problem (work after 09:17 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-c4f6959.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
+### December 24, 2026 fast deploy: 0fa7dc5, Merge branch 'upstream-1224-ygo': official ygo v1.71.1 (upstream dd71fe75), depth check counts integrated ancestors of pending structs (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261224T090151Z-1281517`, log `/root/ops/deploy/runs/20261224T090151Z-0fa7dc5/deploy.log`. `main` 30542e6 → 0fa7dc5 (88 files; areas: docs image server).
+Checks: go build; go vet + go test (SQLite) on all (go.mod/go.sum changed); web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:0fa7dc5` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 97 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2a74e-a7d1-7e38-8816-e7df5b61d5a7` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-0fa7dc5.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 298s; 3 image+smoke+sidecar dir 365s; 2+3 wall time (parallel) 365s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 21s; 7 smoke 6s; total 394s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 30542e6
+# = stop orbit-agent orbit; install the 30542e6 binary and its proxy copy; start; vm-health.conf.before-0fa7dc5 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-30542e6 /usr/local/bin/orbit
+# Only for a data problem (work after 09:07 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-0fa7dc5.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
+### December 24, 2026 fast deploy: 30542e6, Merge branch 'models-claude-5-6': Claude Opus 5.6 and Sonnet 5.6 for workspace keys (Pi 1.11.0) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261224T080701Z-1232808`, log `/root/ops/deploy/runs/20261224T080701Z-30542e6/deploy.log`. `main` 4e90fd6 → 30542e6 (30 files; areas: agent docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 1 changed + 4 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:30542e6` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 65 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2a71b-fd77-7934-9759-849061a3eadc` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-30542e6.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-30542e6`); down **32s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 5s; 2 checks 233s; 3 image+smoke+sidecar dir 331s; 2+3 wall time (parallel) 331s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 34s; 7 smoke 6s; total 377s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 4e90fd6
+# = stop orbit-agent orbit; install the 4e90fd6 binary and its proxy copy; /opt/orbit-agent.before-30542e6 back; start; vm-health.conf.before-30542e6 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-4e90fd6 /usr/local/bin/orbit
+# Only for a data problem (work after 08:12 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-30542e6.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 23, 2026 fast deploy: 4e90fd6, Merge branch 'agent-stop-run': Stop for running agent runs (button, Esc, typed stop, stop all runs) (1 migration(s): 20261223193740_agent_run_stops)
 
 `deploy/fast-deploy.sh`, deploy id `20261223T205542Z-1110363`, log `/root/ops/deploy/runs/20261223T205542Z-4e90fd6/deploy.log`. `main` ae8e304 → 4e90fd6 (42 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).

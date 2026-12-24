@@ -320,7 +320,7 @@ func refusalText(conversationName string, channels []string, dms bool) string {
 		ask = "Ask me here, or ask"
 	}
 	return "I can't help in #" + conversationName + ": " + works + ". " + ask +
-		" an owner or admin to add that channel in Settings → Agentic → Agents."
+		" an owner or admin to add that channel in Settings → Agents."
 }
 
 // poster is the bot user that posts for the sidecar: a live custom agent of the workspace, or the default agent.

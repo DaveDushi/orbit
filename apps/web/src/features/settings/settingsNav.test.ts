@@ -2,11 +2,12 @@ import { expect, test } from 'bun:test'
 import { AGENTIC_TABS, agenticTabsView } from './settingsNav'
 
 const labels = (view: ReturnType<typeof agenticTabsView>) => view.tabs.map((tab) => tab.label)
+const ALL = ['Agents', 'Routines', 'Skills', 'Models & billing', 'Safety', 'Memory']
 
 test('every section shows and stays on its address', () => {
-  for (const [path, label] of [['/settings/agentic', 'You'], ['/settings/agentic/', 'You'], ['/settings/agentic/workspace', 'Workspace'], ['/settings/agentic/agents', 'Agents'], ['/settings/agentic/routines', 'Routines'], ['/settings/agentic/skills', 'Skills']]) {
+  for (const [path, label] of [['/settings/agentic/agents', 'Agents'], ['/settings/agentic/agents/', 'Agents'], ['/settings/agentic/routines', 'Routines'], ['/settings/agentic/skills', 'Skills'], ['/settings/agentic/models', 'Models & billing'], ['/settings/agentic/safety', 'Safety'], ['/settings/agentic/memory', 'Memory']]) {
     const view = agenticTabsView(AGENTIC_TABS, true, path)
-    expect(labels(view)).toEqual(['You', 'Workspace', 'Agents', 'Routines', 'Skills'])
+    expect(labels(view)).toEqual(ALL)
     expect(view.current?.label).toBe(label)
     expect(view.redirect).toBeNull()
   }
@@ -18,31 +19,28 @@ test("an agent's Internet access page is on the Agents tab", () => {
   expect(view.redirect).toBeNull()
 })
 
-test('the old Admin tab goes to Agents and the old Bots tab to You; another unknown address to the first section', () => {
-  for (const agent of [true, false, null]) {
-    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/admin').redirect).toBe('/settings/agentic/agents')
-    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/admin/').redirect).toBe('/settings/agentic/agents')
-  }
+test('the old tabs go to their new sections: You to Agents, Workspace and Admin to Models & billing', () => {
   for (const agent of [true, null]) {
-    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/bots').redirect).toBe('/settings/agentic')
-    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/nothing').redirect).toBe('/settings/agentic')
+    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic').redirect).toBe('/settings/agentic/agents')
+    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/').redirect).toBe('/settings/agentic/agents')
+    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/bots').redirect).toBe('/settings/agentic/agents')
+  }
+  for (const agent of [true, false, null]) {
+    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/workspace').redirect).toBe('/settings/agentic/models')
+    expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/admin/').redirect).toBe('/settings/agentic/models')
   }
 })
 
-test('with the agent off only You shows, and direct links keep their access rule', () => {
-  expect(labels(agenticTabsView(AGENTIC_TABS, false, '/settings/agentic'))).toEqual(['You'])
-  expect(labels(agenticTabsView(AGENTIC_TABS, null, '/settings/agentic'))).toEqual(['You'])
-  const tools = agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/workspace')
-  expect(labels(tools)).toEqual(['You'])
-  expect(tools.redirect).toBeNull()
-  expect(tools.current?.label).toBe('Workspace')
+test("the old Connected services sign-in comes back to Connectors, where that card is now", () => {
+  expect(agenticTabsView(AGENTIC_TABS, true, '/settings/agentic/workspace', '?agent_tool_connect=connected').redirect).toBe('/settings/connectors')
 })
 
-test('with the agent off, You and unknown addresses go to API & MCP; while the answer failed, You stays', () => {
-  for (const path of ['/settings/agentic', '/settings/agentic/', '/settings/agentic/bots']) {
-    expect(agenticTabsView(AGENTIC_TABS, false, path).redirect).toBe('/settings/api')
-    expect(agenticTabsView(AGENTIC_TABS, null, path).redirect).toBe(path === '/settings/agentic/bots' ? '/settings/agentic' : null)
-  }
-  expect(agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/workspace').redirect).toBeNull()
-  expect(agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/admin').redirect).toBe('/settings/agentic/agents')
+test('with the agent off no tab shows, the page and unknown addresses go to API & MCP, and a tab link still opens', () => {
+  expect(labels(agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/agents'))).toEqual([])
+  for (const path of ['/settings/agentic', '/settings/agentic/', '/settings/agentic/bots']) expect(agenticTabsView(AGENTIC_TABS, false, path).redirect).toBe('/settings/api')
+  const memory = agenticTabsView(AGENTIC_TABS, false, '/settings/agentic/memory')
+  expect(memory.redirect).toBeNull()
+  expect(memory.current?.label).toBe('Memory')
+  // while the answer failed, the tabs show (they load or say they failed)
+  expect(labels(agenticTabsView(AGENTIC_TABS, null, '/settings/agentic/agents'))).toEqual(ALL)
 })

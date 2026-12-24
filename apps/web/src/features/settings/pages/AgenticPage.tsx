@@ -1,4 +1,4 @@
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AgentPage } from '@/features/agent/AgentPage'
 import { AgentsPage } from '@/features/agent/AgentsPage'
@@ -16,9 +16,6 @@ import { TeamInstructionsPage } from '@/features/agent/TeamInstructionsPage'
 import { TeamPACard } from '@/features/agent/TeamPACard'
 import { WorkspaceModelCard } from '@/features/agent/WorkspaceModelCard'
 import { useAgentStatus } from '@/features/agent/api'
-import { AgentToolsPage } from '@/features/agentIntegrations/AgentToolsPage'
-import { OAuthConnections } from '@/features/auth/components/OAuthConnections'
-import { McpSetup } from '../components/McpSetup'
 import { AGENTIC_TABS, agenticTabsView } from '../settingsNav'
 
 /** The page's sections, as tabs. One tab needs no bar. Each section keeps the access check it always had. */
@@ -28,7 +25,7 @@ export function AgenticTabs() {
   const status = useAgentStatus()
   // The answer decides the tabs, so a redirect must wait for it.
   if (status.isPending) return null
-  const { tabs, current, redirect } = agenticTabsView(AGENTIC_TABS, status.data?.enabled ?? null, pathname)
+  const { tabs, current, redirect } = agenticTabsView(AGENTIC_TABS, status.data?.enabled ?? null, pathname, search)
   if (redirect) return <Navigate to={{ pathname: redirect, search, hash }} replace />
   if (tabs.length < 2 || !current || !tabs.includes(current)) return <Outlet />
   return (
@@ -42,70 +39,17 @@ export function AgenticTabs() {
 }
 
 /**
- * The You tab: the person's ChatGPT sign-in, how often the agent asks them (approvals), the Ask bar's agent, the
- * agents' heartbeat and memory. With the agent off it redirects to API & MCP (`agenticTabsView`).
- */
-export function AgenticYou() {
-  // AgentPage says when the status fails to load; ApprovalsPage and MemoryPage need the agent.
-  const agent = useAgentStatus().data?.enabled ?? null
-  if (agent === false) return null
-  return (
-    <>
-      <AgentPage />
-      {agent ? <ApprovalsPage /> : null}
-      {agent ? <AskAgentCard /> : null}
-      {agent ? <HeartbeatCard /> : null}
-      {agent ? <BrowserSitesCard /> : null}
-      {agent ? <CloudBrowserCard /> : null}
-      {agent ? <MemoryPage /> : null}
-    </>
-  )
-}
-
-/**
- * Account settings → Agentic: the agent's ChatGPT sign-in and memory (when the server runs it), and the person's MCP
- * clients. The workspace's API & MCP page shows the same MCP cards next to its API tokens.
- */
-export function AgenticAccount() {
-  const agent = useAgentStatus().data?.enabled === true
-  return (
-    <>
-      {agent ? <AgentPage /> : null}
-      <McpSetup tokens={<>
-        A client that cannot sign in with OAuth can send an API token with selected permissions instead. A workspace admin creates it in{' '}
-        <Link to="/settings/api" className="text-foreground underline underline-offset-2">Settings → API & MCP</Link>.
-      </>} />
-      <OAuthConnections />
-      {agent ? <MemoryPage /> : null}
-    </>
-  )
-}
-
-/**
- * The team's instructions, which every member reads, the workspace model key (owners and admins), the Team PA, and the tools,
- * which only `integrations.manage` sees.
- */
-export function AgenticWorkspace() {
-  return (
-    <>
-      <TeamInstructionsPage />
-      {useAgentStatus().data?.enabled === true ? <WorkspaceModelCard /> : null}
-      <TeamPACard />
-      <AgentToolsPage />
-    </>
-  )
-}
-
-/**
- * The workspace's agents, the default one first: every member reads them, owners and admins manage them. Below them,
- * installation admins set the default model of every agent that keeps Default.
+ * Agents → Agents: the workspace's agents, the default one first (every member reads them, owners and admins manage
+ * them), the Ask bar's agent, the Team PA and the team instructions that every agent follows.
  */
 export function AgenticAgents() {
   if (useAgentStatus().data?.enabled !== true) return null
   return (
     <>
       <AgentsPage />
-      <DefaultModelCard />
+      <AskAgentCard />
+      <TeamPACard />
+      <TeamInstructionsPage />
     </>
   )
 }
@@ -115,12 +59,52 @@ export function AgenticInternetAccess() {
   return useAgentStatus().data?.enabled === true ? <InternetAccessPage /> : null
 }
 
-/** Routines: the person's own, and every routine of the workspace for owners and admins. */
+/** Routines: the person's heartbeat (check-ins), their own routines, and every routine of the workspace for owners and admins. */
 export function AgenticRoutines() {
-  return useAgentStatus().data?.enabled === true ? <RoutinesPage /> : null
+  if (useAgentStatus().data?.enabled !== true) return null
+  return (
+    <>
+      <HeartbeatCard />
+      <RoutinesPage />
+    </>
+  )
 }
 
 /** Skills: owners and admins add them and turn each one on per agent; others see only a note. */
 export function AgenticSkills() {
   return useAgentStatus().data?.enabled === true ? <SkillsPage /> : null
+}
+
+/**
+ * Models & billing: who pays for runs and which model answers. The person's ChatGPT sign-in (it pays for the runs they
+ * start; it says when the status fails to load), the workspace's Anthropic key with its budget and use (owners and
+ * admins), and the installation's default and heartbeat check models (installation admins).
+ */
+export function AgenticModels() {
+  const agent = useAgentStatus().data?.enabled ?? null
+  if (agent === false) return null
+  return (
+    <>
+      <AgentPage />
+      {agent ? <WorkspaceModelCard /> : null}
+      {agent ? <DefaultModelCard /> : null}
+    </>
+  )
+}
+
+/** Safety: how often agents ask the person (approvals, Never ask, Always allow), and the sites and browser they may use. */
+export function AgenticSafety() {
+  if (useAgentStatus().data?.enabled !== true) return null
+  return (
+    <>
+      <ApprovalsPage />
+      <BrowserSitesCard />
+      <CloudBrowserCard />
+    </>
+  )
+}
+
+/** Memory: what one agent remembers in this workspace, for the team and for the person. */
+export function AgenticMemory() {
+  return useAgentStatus().data?.enabled === true ? <MemoryPage /> : null
 }

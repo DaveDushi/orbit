@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
 import { Alert, Image, View } from 'react-native'
 import { AGENT_BILLINGS, AGENT_DEFAULT_CHOICE as DEFAULT, ANSWER_LEVELS, DEFAULT_SANDBOX_HELP, FULL_ACCESS_HELP, MAX_AGENT_SUMMARY_CHARS, hasFullAccess, withFullAccess, agentAccessLabel, agentRunStatusView, agentSummaryLine, type AgentBilling, type AgentProfile, type AgentProfiles, type AgentRunStatus, type AnswerLevel } from '@orbit/api/agent'
@@ -26,7 +27,7 @@ import { Button, Input, LabelTip, Text } from '../../ui'
 /** What the sheet edits: the default agent, a custom agent, or a new one (`agent` null). */
 type Editing = { kind: 'default' } | { kind: 'custom'; agent: AgentProfile | null }
 
-/** The web's Agentic → Agents: the default agent first, then the others. Every member reads them; owners and admins manage them. */
+/** The web's Settings → Agents → Agents: the default agent first, then the others. Every member reads them; owners and admins manage them. */
 export function AgentsCard() {
   const profiles = useAgentProfiles()
   const remove = useDeleteAgentProfile()
@@ -55,7 +56,7 @@ export function AgentsCard() {
       title="Agents"
       description={data && !data.can_manage
         ? 'The agents you can use. Send one a direct message (Message), or @mention it in its channels. It works with your permissions only and asks for your yes before changes. An agent that runs on your own ChatGPT account needs your sign-in first (Connect).'
-        : `${defaultName} and the workspace's other agents, each with its own name, instructions, tools, connected services, model and channels. People @mention one in its channels or send it a direct message. It works with their permissions only and asks for their yes before changes.`}
+        : `${defaultName} and the workspace's other agents, each with its own name, instructions, tools, model and channels (Connectors sets the services each may use). People @mention one in its channels or send it a direct message. It works with their permissions only and asks for their yes before changes.`}
       actions={data?.can_manage ? <Button label="New agent" size="sm" disabled={agents.length >= data.max_agents} onPress={() => setEditing({ kind: 'custom', agent: null })} /> : null}
       flush
     >
@@ -154,7 +155,7 @@ function AgentActions({ userId, name, status }: { userId: string; name: string; 
   }
   return (
     <>
-      {agentRunStatusView(status)?.connect ? <Button label="Connect" variant="outline" size="sm" onPress={() => router.setParams({ tab: 'you' })} /> : null}
+      {agentRunStatusView(status)?.connect ? <Button label="Connect" variant="outline" size="sm" onPress={() => router.setParams({ tab: 'models' })} /> : null}
       <Button label="Message" variant="ghost" size="sm" onPress={() => void message()} />
     </>
   )
@@ -189,7 +190,7 @@ function SectionCheck({ label, name, selected, items, onChange }: { label: strin
 
 /** Create or edit one agent, or edit the default agent. The avatar is uploaded after the agent is saved. */
 function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; editing: Editing; onClose: () => void }) {
-  const { user } = useOrbit()
+  const { user, session, workspaceId } = useOrbit()
   const saveCustom = useSaveAgentProfile()
   const saveDefault = useSaveDefaultAgent()
   const save = editing.kind === 'default' ? saveDefault : saveCustom
@@ -226,7 +227,6 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
   const groups = toolGroups(profiles.tools)
   const toolNames = groups.flatMap(([, tools]) => tools.map((tool) => tool.name))
   const toolsOn = toolNames.filter((tool) => form.tools.includes(tool)).length
-  const serviceIds = profiles.integrations.map((integration) => integration.id)
   const channelIds = channels.map((channel) => channel.id)
 
   const chooseAvatar = () => {
@@ -272,7 +272,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
           maxLength={MAX_AGENT_SUMMARY_CHARS}
           placeholder="What this agent does, in one line"
           onChangeText={(summary) => set({ summary: summary.replace(/[\r\n\t]+/g, ' ') })}
-          help="One line that members see in Agentic → Agents: what this agent does, for example “Finds facts in Docs and Drive and cites the page.”"
+          help="One line that members see in Settings → Agents: what this agent does, for example “Finds facts in Docs and Drive and cites the page.”"
         />
         <Input
           label="Instructions"
@@ -281,7 +281,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
           value={form.instructions}
           maxLength={profiles.max_instructions_chars}
           onChangeText={(instructions) => set({ instructions })}
-          description={`Its role, tone and how it works${isDefault ? ' in this workspace, besides the team instructions (Agentic → Workspace) that every agent follows' : ''}. Orbit's own rules stay: it acts with the person's permissions and asks before changes.`}
+          description={`Its role, tone and how it works${isDefault ? ' in this workspace, besides the team instructions (below the agents) that every agent follows' : ''}. Orbit's own rules stay: it acts with the person's permissions and asks before changes.`}
         />
         {isDefault ? null : (
           <View className="flex-row items-center justify-between gap-3">
@@ -340,19 +340,9 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
         {sandboxValues === null ? <Note error>Check the sandbox limits: whole minutes, 5 to 120 to stop, no negative numbers.</Note> : null}
         {saveSandbox.isError ? <Note error>{problemDetail(saveSandbox.error, 'The sandbox settings could not be saved.')}</Note> : null}
         <View className="gap-2">
-          <FieldLabel>Connected services</FieldLabel>
-          {profiles.integrations.length === 0 ? (
-            <OptionHint>No connected services yet. Owners and admins add them in Agentic → Workspace on the web.</OptionHint>
-          ) : (
-            <>
-              <SectionCheck label="All connected services" selected={form.services} items={serviceIds} onChange={(services) => set({ services })} />
-              {profiles.integrations.map((integration) => <CheckRow key={integration.id} label={integration.name} hint={integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'} checked={form.services.includes(integration.id)} onChange={(on) => set({ services: toggled(form.services, integration.id, on) })} />)}
-              <OptionHint>
-                Orbit refuses every service that is not ticked, and each service's role rule still applies.{' '}
-                {isDefault ? `A service added later is on for ${main.name} until you untick it.` : 'A service added later is off for this agent until you tick it.'}
-              </OptionHint>
-            </>
-          )}
+          <FieldLabel>Connectors</FieldLabel>
+          <OptionHint>{servicesLabel(profiles, form.services)}. Change them in Settings → Connectors → Agent access (on the web).</OptionHint>
+          <Button label="Open Agent access" variant="outline" size="sm" onPress={() => void WebBrowser.openBrowserAsync(`${session.server}/settings/connectors?workspace=${encodeURIComponent(workspaceId)}`, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET })} />
         </View>
         <View className="gap-2">
           <LabelTip
@@ -360,7 +350,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
             text={`${AGENT_BILLINGS.map((option) => `${option.label}: ${option.help}`).join(' ')} Either way the agent acts only with the access of the person who asks, and that person approves its changes.`}
           />
           <Segmented<AgentBilling> label="Who pays" value={form.billing} options={AGENT_BILLINGS} onChange={(billing) => set({ billing })} />
-          {form.billing === 'workspace' ? <OptionHint>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agentic → Workspace first.'}</OptionHint> : null}
+          {form.billing === 'workspace' ? <OptionHint>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agents → Models & billing first.'}</OptionHint> : null}
         </View>
         {form.billing === 'workspace' ? null : <SelectField label="Model" value={form.model} options={models} onChange={(model) => set({ model })} description={profiles.models ? undefined : 'The agent service is offline, so only the default model can be chosen now.'} />}
         <SelectField label="Thinking level" value={form.thinking} options={levels} onChange={(thinking) => set({ thinking })} />

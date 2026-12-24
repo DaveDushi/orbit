@@ -23,7 +23,7 @@ const COLLAPSE = { id: 'agentic.workspace-model', defaultOpen: false }
 const money = (usd: number) => usd.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
 const tokens = (count: number) => count.toLocaleString()
 
-/** Agentic → Workspace, for owners and admins: the Anthropic key of workspace agents, its model, budget and use. */
+/** Agents → Models & billing, for owners and admins: the Anthropic key of workspace agents, its model, budget and use. */
 export function WorkspaceModelCard() {
   const { workspace } = useWorkspace()
   const canManage = useAgentProfiles(workspace.id).data?.can_manage === true
@@ -44,7 +44,7 @@ function ModelKeyCard({ workspaceId, access }: { workspaceId: string; access: Wo
   const budgetValue = budget.trim() === '' ? null : Number(budget)
   const budgetInvalid = budgetValue !== null && (!Number.isFinite(budgetValue) || budgetValue < 0 || budgetValue > 1_000_000)
   const changed = apiKey.trim() !== '' || model !== access.model || budgetValue !== access.budget_usd
-  const models = access.models.map((option) => ({ value: option.id, label: `${option.name} · ${money(option.input_usd_per_mtok)} in / ${money(option.output_usd_per_mtok)} out per million tokens` }))
+  const models = access.models.map((option) => ({ value: option.id, label: `${option.name}${option.recommended ? ' (recommended)' : ''} · ${money(option.input_usd_per_mtok)} in / ${money(option.output_usd_per_mtok)} out per million tokens` }))
   const used = access.budget_usd ? Math.min(100, Math.round((access.spent_usd / access.budget_usd) * 100)) : null
 
   function submit(event: React.FormEvent) {
@@ -107,7 +107,7 @@ function ModelKeyCard({ workspaceId, access }: { workspaceId: string; access: Wo
             <span className="text-sm text-muted-foreground">{money(access.spent_usd)}{access.budget_usd !== null ? ` of ${money(access.budget_usd)}` : ''}</span>
           </div>
           {used !== null ? <Progress value={used} aria-label="Budget used" /> : null}
-          <p className="text-xs text-muted-foreground">{access.agents.length ? `Paid by the workspace: ${access.agents.join(', ')}.` : 'No agent is paid by the workspace yet. Choose Workspace under Who pays on an agent’s card in Agentic → Agents.'}</p>
+          <p className="text-xs text-muted-foreground">{access.agents.length ? `Paid by the workspace: ${access.agents.join(', ')}.` : 'No agent is paid by the workspace yet. Choose Workspace under Who pays on an agent’s card in Settings → Agents.'}</p>
           {access.usage.length === 0 ? (
             <p className="text-sm text-muted-foreground">No use this month.</p>
           ) : (

@@ -91,13 +91,13 @@ const TaskFieldsPage = lazy(() => loadSettings().then((module) => ({ default: mo
 const SecurityPage = lazy(() => loadSettings().then((module) => ({ default: module.SecurityPage })))
 const SessionsPage = lazy(() => loadSettings().then((module) => ({ default: module.SessionsPage })))
 const AgenticTabs = lazy(() => loadSettings().then((module) => ({ default: module.AgenticTabs })))
-const AgenticWorkspace = lazy(() => loadSettings().then((module) => ({ default: module.AgenticWorkspace })))
 const AgenticRoutines = lazy(() => loadSettings().then((module) => ({ default: module.AgenticRoutines })))
 const AgenticSkills = lazy(() => loadSettings().then((module) => ({ default: module.AgenticSkills })))
 const AgenticAgents = lazy(() => loadSettings().then((module) => ({ default: module.AgenticAgents })))
 const AgenticInternetAccess = lazy(() => loadSettings().then((module) => ({ default: module.AgenticInternetAccess })))
-const AgenticYou = lazy(() => loadSettings().then((module) => ({ default: module.AgenticYou })))
-const AgenticAccount = lazy(() => loadSettings().then((module) => ({ default: module.AgenticAccount })))
+const AgenticModels = lazy(() => loadSettings().then((module) => ({ default: module.AgenticModels })))
+const AgenticSafety = lazy(() => loadSettings().then((module) => ({ default: module.AgenticSafety })))
+const AgenticMemory = lazy(() => loadSettings().then((module) => ({ default: module.AgenticMemory })))
 const ShortcutsPage = lazy(() => loadSettings().then((module) => ({ default: module.ShortcutsPage })))
 const StickersPage = lazy(() => loadSettings().then((module) => ({ default: module.StickersPage })))
 const BlockedPeoplePage = lazy(() => loadSettings().then((module) => ({ default: module.BlockedPeoplePage })))
@@ -215,10 +215,10 @@ export default function App() {
                 <Route path="dm/*" element={<Navigate to={chatEnabled ? '/chat' : '/tasks'} replace />} />
                 <Route path="activity" element={<InboxPage />} />
                 <Route path="inbox" element={<MovedTo path="/activity" />} />
-                {/* the Agentic page moved to the workspace settings; old links, bookmarks and agent messages still work */}
+                {/* the Agentic page moved to the workspace settings (Settings → Agents); old links, bookmarks and agent messages still work */}
                 <Route path="agentic/*" element={<MovedTo path="/settings/agentic" />} />
                 <Route path="agentic/workspace" element={<MovedTo path="/settings/agentic/workspace" />} />
-                <Route path="agentic/admin" element={<MovedTo path="/settings/agentic/agents" />} />
+                <Route path="agentic/admin" element={<MovedTo path="/settings/agentic/models" />} />
                 <Route path="profile" element={<AccountLayout />}>
                   <Route index element={<ProfilePage />} />
                   <Route path="general" element={<ProfilePage />} />
@@ -229,12 +229,13 @@ export default function App() {
                   <Route path="sessions" element={<SessionsPage />} />
                   <Route path="blocked" element={<BlockedPeoplePage />} />
                   <Route path="suggestions" element={<MySuggestionsPage />} />
-                  <Route path="agentic" element={<AgenticAccount />} />
                   <Route path="shortcuts" element={<ShortcutsPage />} />
                   <Route path="storage" element={<StoragePage />} />
-                  {/* the Agentic page has these now; old links, bookmarks and agent messages still work */}
-                  <Route path="agent/*" element={<MovedTo path="/profile/agentic" />} />
-                  <Route path="agent-memory" element={<MovedTo path="/profile/agentic" />} />
+                  {/* Account → Agentic is gone: the ChatGPT sign-in is on Settings → Agents → Models & billing, the memory on
+                      its Memory tab, the MCP cards on Settings → API & MCP; old links, bookmarks and agent messages still work */}
+                  <Route path="agentic" element={<MovedTo path="/settings/agentic/models" />} />
+                  <Route path="agent/*" element={<MovedTo path="/settings/agentic/models" />} />
+                  <Route path="agent-memory" element={<MovedTo path="/settings/agentic/memory" />} />
                 </Route>
                 <Route path="admin" element={<AdminLayout />}>
                   <Route index element={<AdminSettingsPage />} />
@@ -254,7 +255,7 @@ export default function App() {
                     <Route path="providers" element={<AdminMailProvidersPage />} />
                   </Route>
                   <Route path="feedback" element={<FeedbackPage />} />
-                  <Route path="agent" element={<MovedTo path="/settings/agentic/agents" />} />
+                  <Route path="agent" element={<MovedTo path="/settings/agentic/models" />} />
                 </Route>
                 <Route path="settings" element={<SettingsLayout />}>
                   <Route index element={<GeneralPage />} />
@@ -267,23 +268,26 @@ export default function App() {
                   <Route path="github" element={<GithubPage />} />
                   <Route path="api" element={<ApiMcpPage />} />
                   <Route path="connectors" element={<ConnectorsPage />} />
+                  {/* Settings → Agents (`.ai/agentic-settings.md`); AgenticTabs sends the old You, Workspace and Admin tabs on */}
                   <Route path="agentic" element={<AgenticTabs />}>
-                    <Route index element={<AgenticYou />} />
-                    <Route path="workspace" element={<AgenticWorkspace />} />
+                    <Route index element={null} />
+                    <Route path="workspace" element={null} />
+                    <Route path="admin" element={null} />
                     <Route path="agents" element={<AgenticAgents />} />
                     <Route path="agents/:agentId/internet" element={<AgenticInternetAccess />} />
                     <Route path="routines" element={<AgenticRoutines />} />
                     <Route path="skills" element={<AgenticSkills />} />
-                    {/* the Admin tab's default model is on the Agents tab now */}
-                    <Route path="admin" element={<MovedTo path="/settings/agentic/agents" />} />
+                    <Route path="models" element={<AgenticModels />} />
+                    <Route path="safety" element={<AgenticSafety />} />
+                    <Route path="memory" element={<AgenticMemory />} />
                   </Route>
                   <Route path="billing" element={<BillingPage />} />
                   <Route path="import" element={<ImportPage />} />
                   <Route path="export" element={<ExportPage />} />
                   <Route path="danger-zone" element={<DangerZonePage />} />
                   <Route path="members" element={<MembersPage />} />
-                  <Route path="agent/*" element={<MovedTo path="/settings/agentic/workspace" />} />
-                  <Route path="agent-tools" element={<MovedTo path="/settings/agentic/workspace" />} />
+                  <Route path="agent/*" element={<MovedTo path="/settings/connectors" />} />
+                  <Route path="agent-tools" element={<MovedTo path="/settings/connectors" />} />
                   <Route path="roles" element={<RolesPage />} />
                   <Route path="task-fields" element={<TaskFieldsPage />} />
                   <Route path="invitations" element={<Navigate to="/settings/members" replace />} />

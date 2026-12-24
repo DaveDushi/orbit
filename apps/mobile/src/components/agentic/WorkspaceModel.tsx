@@ -17,7 +17,7 @@ const COLLAPSE = { id: 'agentic.workspace-model', defaultOpen: false }
 
 const money = (usd: number) => `$${usd.toFixed(2)}`
 
-/** The web's Workspace model key card on Agentic → Workspace, for owners and admins. */
+/** The web's Workspace model key card on Agents → Models & billing, for owners and admins. */
 export function WorkspaceModelCard() {
   const { workspaceId } = useOrbit()
   const canManage = useAgentProfiles().data?.can_manage === true
@@ -47,7 +47,7 @@ function KeyCard({ access }: { access: WorkspaceModelAccess }) {
   const budgetValue = budget.trim() === '' ? null : Number(budget.replace(',', '.'))
   const budgetInvalid = budgetValue !== null && (!Number.isFinite(budgetValue) || budgetValue < 0 || budgetValue > 1_000_000)
   const changed = apiKey.trim() !== '' || model !== access.model || budgetValue !== access.budget_usd
-  const models = access.models.map((option) => ({ value: option.id, label: `${option.name} · ${money(option.input_usd_per_mtok)} in / ${money(option.output_usd_per_mtok)} out per million tokens` }))
+  const models = access.models.map((option) => ({ value: option.id, label: `${option.name}${option.recommended ? ' (recommended)' : ''} · ${money(option.input_usd_per_mtok)} in / ${money(option.output_usd_per_mtok)} out per million tokens` }))
   const reset = () => {
     save.reset()
     test.reset()

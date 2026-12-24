@@ -369,7 +369,7 @@ export async function deleteScheduled(client: Client, workspaceId: string, id: s
   await client.delete({ url: `${scheduledUrl(workspaceId)}/${id}`, throwOnError: true })
 }
 
-/** A follow-up that an agent set for itself in one of the person's runs (Settings → Agentic → Routines → Set by the agent). */
+/** A follow-up that an agent set for itself in one of the person's runs (Settings → Agents → Routines → Set by the agent). */
 interface AgentFollowup {
   id: string
   agent_user_id: string
@@ -461,7 +461,7 @@ export function heartbeatTimes(beat: Pick<AgentHeartbeat, 'every_hours' | 'start
   return `${days} at ${list}`
 }
 
-/** The person's work days for the heartbeat (Agentic → You → Heartbeat): their choice, else their time zone's. */
+/** The person's work days for the heartbeat (Agents → Routines → Heartbeat): their choice, else their time zone's. */
 interface WorkDays {
   days: number[]
   default_days: number[]
@@ -490,7 +490,7 @@ export function toggleDay(days: readonly number[], day: number): number[] {
   return next.length ? next.sort((a, b) => a - b) : [...days]
 }
 
-/** The workspace's Team PA (Settings → Agentic → Workspace): an internal agent for team items, posting in a team channel. */
+/** The workspace's Team PA (Settings → Agents → Team PA): an internal agent for team items, posting in a team channel. */
 export interface TeamPA {
   /** `null`: no Team PA (the default agent is everyone's personal PA). */
   agent_user_id: string | null
@@ -528,7 +528,7 @@ export async function saveTeamPA(client: Client, workspaceId: string, change: Te
   return data as TeamPA
 }
 
-/** Why an agent's heartbeat is on or off for the person, in words (Agentic → You → Heartbeat). */
+/** Why an agent's heartbeat is on or off for the person, in words (Agents → Routines → Heartbeat). */
 export function heartbeatWhy(beat: Pick<AgentHeartbeat, 'source' | 'enabled' | 'default_on' | 'personal' | 'team_pa'>): string {
   if (beat.source === 'user') return 'Your choice.'
   if (beat.enabled) return beat.team_pa ? 'On by default: the Team PA gives you your personal check-ins, because your personal PA cannot run for you.' : 'On by default: your personal PA.'
