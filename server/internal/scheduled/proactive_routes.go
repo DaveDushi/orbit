@@ -1,7 +1,7 @@
 package scheduled
 
 // Routes of follow-ups and heartbeats (proactive.go): the person lists and cancels their follow-ups and sets their
-// heartbeat per agent (Settings → Agentic); the agent sets, lists, changes and cancels its own follow-ups and the
+// heartbeat per agent (Settings → Agents → Routines); the agent sets, lists, changes and cancels its own follow-ups and the
 // driver's heartbeat with it through /agent-tools/scheduled, without an approval (they only wake the agent up; what
 // it does then asks as usual). The sidecar reports a wake-up run's end on /api/internal/agent/wake-runs/{run_id}.
 

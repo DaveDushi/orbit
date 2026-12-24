@@ -16,7 +16,7 @@ const DESCRIPTION =
 
 const failed = (error: unknown, fallback: string) => toast.error(error instanceof ApiProblem ? error.detail : fallback)
 
-/** Agentic → You: the person's approval mode and "Always allow" rules; owners and admins also see every member's rules. */
+/** Agents → Safety: the person's approval mode and "Always allow" rules; owners and admins also see every member's rules. */
 export function ApprovalsPage() {
   const { workspace } = useWorkspace()
   const settings = useApprovalSettings(workspace.id)

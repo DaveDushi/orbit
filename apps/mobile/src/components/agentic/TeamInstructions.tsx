@@ -13,7 +13,7 @@ import { BottomSheet, Button, Input, Text } from '../../ui'
 const TITLE = 'Team instructions'
 const COLLAPSE = { id: 'agentic.team-instructions', defaultOpen: true }
 
-/** The web's Agentic → Workspace → Team instructions: a short preview, the whole text on Show all, and an edit sheet. */
+/** The web's Agents → Agents → Team instructions: a short preview, the whole text on Show all, and an edit sheet. */
 export function TeamInstructions() {
   const { workspaceId } = useOrbit()
   const team = useTeamInstructions()

@@ -6,6 +6,9 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-24
+- Agent settings are tidier: Settings → Agents (it was Agentic) has the tabs Agents, Routines, Skills, Models & billing, Safety and Memory. Your ChatGPT sign-in is in Models & billing, approvals and browser sites in Safety, your heartbeat in Routines. Which connectors each agent may use is only in Settings → Connectors → Agent access, and the old Connected services form is Connectors → Advanced. Account settings → Agentic is gone; old links open the new place.
+
 ## 2026-12-17
 - Move into thread: when a talk started in the channel, drag a message onto another one (web and desktop: the dotted handle in the message's toolbar) and it becomes a reply in that message's thread, with its author and time. Shift-click selects several. Or use "Move to thread…" in the message menu (also on the iPhone with the next app update). Undo is in the notice; after a move Orbit suggests the next messages that look related (Review), and you choose. Ask Donna to "move these messages into that thread" too.
 
@@ -55,8 +58,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Ask bar: choose which agent answers you, in the bar's picker or in Settings → Agentic → You → Ask bar agent.
 - Donna can message people and agents for you ("ask Cody …"). Their reply comes back into your chat with Donna.
 - App panels from MCP servers now show up by themselves, also for servers that were added before apps in chat.
-
-## 2026-12-06
-- iPhone: "Sign in with Orbit" for workspace apps now works from the phone (sign in with password and 2FA; passkeys only on the computer).
-- Support email can send replies through Cloudflare Email Service: in a support project's settings, the Support email card has a "Cloudflare Email Service" button that fills in the reply server.
-- Settings → Agentic → Agents: choose who can use each agent (also external agents): Everyone in the workspace, or Only selected people. Others cannot message it, mention it, assign it tasks or start it. Every existing agent stays open to everyone. The iPhone app gets this with its next update.

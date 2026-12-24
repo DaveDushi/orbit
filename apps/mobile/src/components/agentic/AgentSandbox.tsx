@@ -46,7 +46,7 @@ const ago = (millis: number) => relativeAgo(new Date(millis).toISOString())
 const hostPort = (host: string, port: number) => (port === 443 ? host : `${host}:${port}`)
 
 /**
- * The web's Settings → Agentic → Agents → an agent → Internet access (owners and admins), on the Agents tab: the
+ * The web's Settings → Agents → an agent → Internet access (owners and admins), on the Agents tab: the
  * rules, the requests that wait, the latest connections.
  */
 export function InternetAccess({ agentId, onBack }: { agentId: string; onBack: () => void }) {

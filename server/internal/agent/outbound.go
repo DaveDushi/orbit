@@ -98,7 +98,7 @@ func (e *OutboundError) Error() string {
 	case outTokenWorkedAPIRefused:
 		return "the token request worked, but the API refused the test request with HTTP " + strconv.Itoa(e.status)
 	case outReconnect:
-		return "the sign-in to this service has ended: an owner or admin must click Reconnect in Agentic → Workspace"
+		return "the sign-in to this service has ended: an owner or admin must click Reconnect in Settings → Connectors"
 	}
 	return e.text
 }

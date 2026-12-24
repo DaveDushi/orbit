@@ -418,7 +418,7 @@ func (r *Runner) teamBeat(ctx context.Context, workspaceID id.ID, now int64, rou
 		return err
 	}
 	if channel == nil {
-		return skip("Skipped: the team beat's channel is gone. Pick another one in Settings → Agentic → Workspace.")
+		return skip("Skipped: the team beat's channel is gone. Pick another one in Settings → Agents → Team PA.")
 	}
 	if reason, err := routineProblem(ctx, pool, workspaceID, driver, agentID, channel); err != nil || reason != "" {
 		if err != nil {

@@ -9,7 +9,7 @@ import { useWorkspace } from '@/features/workspaces/workspaceContext'
 
 const AUTOMATIC = 'automatic'
 
-/** Agentic → You: which agent the person's Ask bar uses in this workspace (the bar has the same picker). */
+/** Agents → Agents: which agent the person's Ask bar uses in this workspace (the bar has the same picker). */
 export function AskAgentCard() {
   const { workspace } = useWorkspace()
   const guest = useIsGuest()

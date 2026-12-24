@@ -103,7 +103,7 @@ export function OAuthConsentPage() {
       <p><strong>{consent.data.client_name}</strong> wants to connect to the workspaces and projects you select.</p>
       <p className="text-sm text-muted-foreground">Signed in as {user.data?.display_name}.</p>
       {agents.length ? <div className="grid gap-2">
-        <Label htmlFor="consent-as" className="gap-1.5">Connect as <InfoTip text="As an agent, the client acts as that agent, never as you, and only within its card in Settings → Agentic → Agents." /></Label>
+        <Label htmlFor="consent-as" className="gap-1.5">Connect as <InfoTip text="As an agent, the client acts as that agent, never as you, and only within its card in Settings → Agents." /></Label>
         <Select items={[{ value: 'me', label: `Me (${user.data?.display_name ?? ''})` }, ...agents.map((item) => ({ value: item.id, label: `Agent ${item.name} · ${item.workspace_name}` }))]} value={agentId} onValueChange={(value) => setAgentId(value ?? 'me')}>
           <SelectTrigger id="consent-as"><SelectValue /></SelectTrigger>
           <SelectContent>

@@ -1316,7 +1316,7 @@ func (s *Service) connectStart(c *httpx.Ctx) error {
 // whatever happens next; it must belong to this browser's session, whose user must still manage the workspace.
 // The browser goes back to the admin page with one fixed outcome word, never a detail.
 func (s *Service) connectCallback(c *httpx.Ctx) error {
-	page := "/settings/agentic/workspace?agent_tool_connect="
+	page := "/settings/connectors?agent_tool_connect="
 	back := func(outcome string) error {
 		// A 303 without a body (http.Redirect would add an HTML link).
 		c.W.Header().Set("Location", page+outcome)

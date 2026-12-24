@@ -25,14 +25,14 @@ import {
 
 describe('agenticTabs', () => {
   const values = (agent: boolean | null) => agenticTabs(agent).map((tab) => tab.value)
-  const all = ['you', 'workspace', 'agents', 'routines', 'skills']
+  const all = ['agents', 'routines', 'skills', 'models', 'safety', 'memory']
 
-  test('the web tabs with the team agent, and no Admin or Bots tab', () => {
+  test('the web tabs of Settings → Agents with the team agent', () => {
     expect(values(true)).toEqual(all)
   })
 
-  test('without the team agent only You', () => {
-    expect(values(false)).toEqual(['you'])
+  test('without the team agent no tab (the screen opens API & MCP)', () => {
+    expect(values(false)).toEqual([])
   })
 
   // Regression: the tabs showed only after `/api/v1/agent` answered `enabled: true`, so a slow or failed answer hid
@@ -41,12 +41,15 @@ describe('agenticTabs', () => {
     expect(values(null)).toEqual(all)
   })
 
-  test('a link to a tab this person does not have opens You', () => {
-    expect(pickedTab(agenticTabs(false), 'routines')).toBe('you')
+  test('a link to a tab this person does not have opens Agents; the old tabs open their new place', () => {
+    expect(pickedTab(agenticTabs(false), 'routines')).toBe('agents')
     expect(pickedTab(agenticTabs(true), 'routines')).toBe('routines')
     expect(pickedTab(agenticTabs(null), 'routines')).toBe('routines')
-    expect(pickedTab(agenticTabs(true), 'admin')).toBe('you')
-    expect(pickedTab(agenticTabs(true), 'bots')).toBe('you')
+    expect(pickedTab(agenticTabs(true), 'bots')).toBe('agents')
+    expect(pickedTab(agenticTabs(true), undefined)).toBe('agents')
+    expect(pickedTab(agenticTabs(true), 'you')).toBe('agents')
+    expect(pickedTab(agenticTabs(true), 'workspace')).toBe('models')
+    expect(pickedTab(agenticTabs(true), 'admin')).toBe('models')
   })
 })
 
@@ -69,7 +72,7 @@ const agent = (over: Partial<AgentProfile> = {}): AgentProfile => ({
 })
 
 describe('agent form → body', () => {
-  test('a custom agent keeps the services tool out of the form and adds it back with a service', () => {
+  test('a custom agent keeps the services tool out of the form, adds it back with a connector, and leaves the connectors to Connectors', () => {
     const form = agentFormOf(agent())
     expect(form.tools).toEqual(['read_doc'])
     expect(form.model).toBe('default')
@@ -80,7 +83,6 @@ describe('agent form → body', () => {
       thinking: 'high',
       answer_level: 'normal',
       billing: 'personal',
-      integration_ids: ['i1'],
       name: 'Writer',
       tools: ['read_doc', INTEGRATION_TOOL],
       all_channels: false,
@@ -110,15 +112,15 @@ describe('agent form → body', () => {
   test('the default agent sends its name only when it changed', () => {
     const main = { user_id: 'bot', name: 'Donna', avatar_url: null, instructions: '', model: 'gpt-x', thinking: null, answer_level: 'short', integration_ids: [], can_rename: false } as AgentProfiles['default_agent']
     const form = agentFormOf(null, main)
-    expect(defaultAgentInput(form, 'Donna')).toEqual({ instructions: '', summary: '', model: 'gpt-x', thinking: null, answer_level: 'short', billing: 'personal', integration_ids: [] })
+    expect(defaultAgentInput(form, 'Donna')).toEqual({ instructions: '', summary: '', model: 'gpt-x', thinking: null, answer_level: 'short', billing: 'personal' })
     expect(defaultAgentInput({ ...form, name: ' Dana ' }, 'Donna').name).toBe('Dana')
   })
 
   test('services label counts only for managers', () => {
     const integrations = [{ id: 'i1', name: 'A', kind: 'mcp' as const }, { id: 'i2', name: 'B', kind: 'http' as const }]
-    expect(servicesLabel({ can_manage: false, integrations }, ['i1'])).toBe('No connected services')
-    expect(servicesLabel({ can_manage: true, integrations }, ['i1'])).toBe('1 of 2 connected services')
-    expect(servicesLabel({ can_manage: true, integrations }, ['i1', 'i2'])).toBe('All connected services')
+    expect(servicesLabel({ can_manage: false, integrations }, ['i1'])).toBe('No connectors')
+    expect(servicesLabel({ can_manage: true, integrations }, ['i1'])).toBe('1 of 2 connectors')
+    expect(servicesLabel({ can_manage: true, integrations }, ['i1', 'i2'])).toBe('All connectors')
   })
 })
 

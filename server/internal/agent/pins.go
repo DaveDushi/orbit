@@ -126,7 +126,7 @@ func (s *Service) pinCall(c *httpx.Ctx) error {
 		}
 		if !allowed {
 			return refusedJSON(c, fmt.Sprintf("You do not work in %s: an owner or admin adds channels on your card "+
-				"in Settings → Agentic → Agents. Nothing was changed.", place.label()))
+				"in Settings → Agents. Nothing was changed.", place.label()))
 		}
 	}
 	if !place.agentMember && place.kind != "public" {

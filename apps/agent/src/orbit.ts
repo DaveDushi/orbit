@@ -58,7 +58,7 @@ export type PendingInput = {
 	readonly wake?: WakeInput | null;
 	/** The workspace's Team PA (team items, a team channel); `null` or absent: none, or an older Orbit. */
 	readonly team_pa?: { readonly user_id: string; readonly name: string } | null;
-	/** A custom agent (Settings → Agentic → Agents); `null` or absent: the default agent. */
+	/** A custom agent (Settings → Agents); `null` or absent: the default agent. */
 	readonly agent?: InputAgent | null;
 	/** The default agent's card in this workspace, for its inputs once set; absent from an older Orbit. */
 	readonly default_agent?: DefaultAgent | null;
@@ -146,7 +146,7 @@ export type WorkspaceModel = {
 	readonly budget_spent: boolean;
 };
 
-/** The default agent's own instructions and model in one workspace (Settings → Agentic → Agents). */
+/** The default agent's own instructions and model in one workspace (Settings → Agents). */
 export type DefaultAgent = {
 	readonly instructions: string;
 	/** `null`: the installation's choice. */
@@ -169,7 +169,7 @@ export type WakeInput = {
 	readonly title: string | null;
 };
 
-/** The routine behind a scheduled run (Settings → Agentic → Routines). */
+/** The routine behind a scheduled run (Settings → Agents → Routines). */
 export type RoutineRun = {
 	readonly id: string;
 	readonly name: string;

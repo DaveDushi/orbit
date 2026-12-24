@@ -19,7 +19,7 @@ type Pending = { kind: 'memory'; position: number } | { kind: 'summary'; lo: num
 /** The picker's value for the default agent, whose memory the API names with no agent. */
 const DEFAULT_AGENT = 'default'
 
-/** Agentic → You: what one agent remembers in the current workspace, for the team and for you. Each agent has its own memory. */
+/** Agents → Memory: what one agent remembers in the current workspace, for the team and for you. Each agent has its own memory. */
 export function MemoryPage() {
   const { workspace } = useWorkspace()
   const status = useAgentStatus()

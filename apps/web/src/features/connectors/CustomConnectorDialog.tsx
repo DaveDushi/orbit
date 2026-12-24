@@ -78,7 +78,7 @@ export function CustomConnectorDialog({ workspaceId, onClose }: { workspaceId: s
             </SelectContent>
           </Select>
         </Field>
-        <p className="text-xs text-muted-foreground">An API key, an HTTP API or Shopify: use Add tool in Agentic → Workspace.</p>
+        <p className="text-xs text-muted-foreground">An API key, an HTTP API or Shopify: use Add connector in the Advanced card of Settings → Connectors.</p>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button disabled={!valid || create.isPending} onClick={add}>Add and connect</Button>

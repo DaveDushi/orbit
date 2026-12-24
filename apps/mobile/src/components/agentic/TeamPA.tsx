@@ -11,7 +11,7 @@ const NONE = 'none'
 const DEFAULT_CHANNEL = 'default'
 const OUTCOME: Record<string, string> = { started: 'running', quiet: 'nothing to post', messaged: 'posted', failed: 'failed' }
 
-/** The web's Agentic → Workspace → Team PA: owners and admins pick the agent for team items and its channel. */
+/** The web's Agents → Agents → Team PA: owners and admins pick the agent for team items and its channel. */
 export function TeamPACard() {
   const guest = useIsGuest()
   const status = useAgentStatus(!guest).data

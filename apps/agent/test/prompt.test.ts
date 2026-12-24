@@ -14,7 +14,7 @@ const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((
 /** The labels of the pages people open from the sidebar and the account menu. */
 function pageLabels(): Map<string, string[]> {
 	const sidebar = web("app/shell/SidebarNav.tsx");
-	// The settings areas only: the Agentic page's tabs below them are not sidebar pages.
+	// The settings areas only: the Agents page's tabs below them are not sidebar pages.
 	const settings = web("features/settings/settingsNav.ts").split("\nconst under")[0];
 	const menu = web("app/shell/UserMenu.tsx");
 	return new Map([

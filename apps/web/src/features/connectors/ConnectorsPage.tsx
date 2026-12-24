@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { readConnectors, startConnect } from '@orbit/api/connectors'
 import { apiClient } from '@/api/client'
 import { LoadingText } from '@/components/ui/spinner'
+import { AgentToolsPage } from '@/features/agentIntegrations/AgentToolsPage'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { CONNECT_CHANNEL, CONNECT_WINDOW, nextOfBundle, startPath } from './connect'
 import { ConnectorsView } from './ConnectorsView'
@@ -20,7 +21,7 @@ const OUTCOMES: Record<string, string> = {
 }
 
 /**
- * Settings → Connectors. Besides the list and the gallery, the page runs a sign-in in its window: `?start=` starts one
+ * Settings → Connectors. Besides the list, the gallery and the Advanced card, the page runs a sign-in in its window: `?start=` starts one
  * (in a popup from the chat or the iPhone's in-app browser) and opens the service; the service comes back with
  * `?connect=`, and the page tells the other tabs, signs in to the next server of a bundle, or closes the popup.
  */
@@ -63,7 +64,13 @@ function ConnectorsHome({ workspaceId, params, setParams }: { workspaceId: strin
     }, finish)
   }, [outcome, integration, workspaceId, setParams])
 
-  return <ConnectorsView workspaceId={workspaceId} />
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <ConnectorsView workspaceId={workspaceId} />
+      {/* owners and admins: every connector's address, credential, roles and tools (it was Agentic → Workspace → Connected services) */}
+      <AgentToolsPage />
+    </div>
+  )
 }
 
 function StartConnect({ workspaceId, integrationId, scope }: { workspaceId: string; integrationId: string; scope: 'personal' | 'team' }) {

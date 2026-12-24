@@ -16,7 +16,7 @@ import { Button, Input, Text } from '../../ui'
 import { RoutineTriggers } from './RoutineTriggers'
 
 /**
- * The web's Agentic → Routines: the person's routines (every routine for owners and admins), to pause, edit, test or
+ * The web's Agents → Routines: the person's routines (every routine for owners and admins), to pause, edit, test or
  * delete, with each routine's run history; and the saved scripts that routines can run. What each person may do comes
  * from the server (`can_edit`, `can_stop`, `can_delete`).
  */

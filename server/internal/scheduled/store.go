@@ -959,7 +959,7 @@ func scriptApprovalText(name, code, hash string) string {
 	}
 	more := ""
 	if len(shown) < len(code) {
-		more = "\n… (the rest is in Settings → Agentic → Routines)"
+		more = "\n… (the rest is in Settings → Agents → Routines)"
 	}
 	return fmt.Sprintf("\n\nEach run runs your saved script \"%s\" (version %s). Its writes then need no new yes; a changed "+
 		"script needs a new yes:\n%s%s", name, hash[:min(12, len(hash))], shown, more)

@@ -40,7 +40,7 @@ import { SANDBOX_TOOL, sandboxOff, useAgentSandbox, useSaveAgentSandbox } from '
 /** What the dialog edits: the default agent, a custom agent, an external agent, or a new one. */
 type Editing = { kind: 'default'; agent: DefaultAgent } | { kind: 'custom'; agent: AgentProfile | null } | { kind: 'external'; agent: AgentProfile | null }
 
-/** Settings → Agentic → Agents: the default agent first, then the workspace's other agents. Owners and admins manage them. */
+/** Settings → Agents → Agents: the default agent first, then the workspace's other agents. Owners and admins manage them. */
 export function AgentsPage() {
   const { workspace } = useWorkspace()
   const profiles = useAgentProfiles(workspace.id)
@@ -59,7 +59,7 @@ export function AgentsPage() {
       title="Agents"
       description={data && !data.can_manage
         ? `The agents you can use. Send one a direct message (Message), or @mention it in its channels. It works with your permissions only and asks for your yes before changes. An agent that runs on your own ChatGPT account needs your sign-in first (Connect).`
-        : `${defaultName} and the workspace's other agents, each with its own name, instructions, tools, connected services, model and channels. People @mention one in its channels or send it a direct message. It works with their permissions only and asks for their yes before changes.`}
+        : `${defaultName} and the workspace's other agents, each with its own name, instructions, tools, model and channels (Connectors sets the services each may use). People @mention one in its channels or send it a direct message. It works with their permissions only and asks for their yes before changes.`}
       actions={data?.can_manage ? (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button size="sm" disabled={agents.length >= data.max_agents} />}>New agent</DropdownMenuTrigger>
@@ -227,7 +227,7 @@ function AgentActions({ userId, name, status }: { userId: string; name: string; 
   const { openConversation } = useChatNavigation()
   return (
     <>
-      {agentRunStatusView(status)?.connect ? <Button size="sm" variant="outline" render={<Link to="/settings/agentic" />} nativeButton={false}>Connect</Button> : null}
+      {agentRunStatusView(status)?.connect ? <Button size="sm" variant="outline" render={<Link to="/settings/agentic/models" />} nativeButton={false}>Connect</Button> : null}
       {client ? (
         <Button
           size="sm"
@@ -269,15 +269,15 @@ function channelsLabel(agent: AgentProfile): string {
   return `${agent.channels.map((channel) => `#${channel.name}`).join(', ')} and direct messages`
 }
 
-/** How many of the workspace's connected services the agent may use (owners and admins see them). */
+/** How many of the workspace's connectors the agent may use (owners and admins see them; Connectors → Agent access sets them). */
 function servicesLabel(profiles: AgentProfiles, ids: string[]): string {
-  if (!profiles.can_manage || profiles.integrations.length === 0) return 'No connected services'
+  if (!profiles.can_manage || profiles.integrations.length === 0) return 'No connectors'
   const on = profiles.integrations.filter((integration) => ids.includes(integration.id)).length
-  if (on === profiles.integrations.length) return 'All connected services'
-  return on === 0 ? 'No connected services' : `${on} of ${profiles.integrations.length} connected services`
+  if (on === profiles.integrations.length) return 'All connectors'
+  return on === 0 ? 'No connectors' : `${on} of ${profiles.integrations.length} connectors`
 }
 
-/** The tool that calls connected services: on exactly when a service is ticked, so it is not in the tool list. */
+/** The tool that calls connectors: on exactly when the agent may use one, so it is not in the tool list. */
 const INTEGRATION_TOOL = 'use_integration'
 
 /** The tools by group, in the server's order; full app access is its own switch. */
@@ -319,7 +319,8 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   const [instructions, setInstructions] = useState(agent?.instructions ?? '')
   const [summary, setSummary] = useState(agent?.summary ?? '')
   const [tools, setTools] = useState<string[]>((custom?.tools ?? []).filter((tool) => tool !== INTEGRATION_TOOL))
-  const [services, setServices] = useState<string[]>(agent?.integration_ids ?? [])
+  // Connectors → Agent access sets which connectors it may use; the dialog only shows them.
+  const services = agent?.integration_ids ?? []
   const [model, setModel] = useState(agent?.model ?? DEFAULT)
   const [thinking, setThinking] = useState(agent?.thinking ?? DEFAULT)
   const [answerLevel, setAnswerLevel] = useState<AnswerLevel>(agent?.answer_level ?? 'normal')
@@ -336,7 +337,6 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
   const groups = toolGroups(profiles)
   const toolNames = groups.flatMap(([, items]) => items.map((tool) => tool.name))
   const toolsOn = toolNames.filter((tool) => tools.includes(tool)).length
-  const serviceIds = profiles.integrations.map((integration) => integration.id)
   const channelChoices = channels.map((channel) => channel.id)
   const avatarUrl = avatar === undefined ? agent?.avatar_url : (avatar?.url ?? null)
   // The sandbox settings of a saved custom agent; `sandboxEdit` is null until they change.
@@ -357,7 +357,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    const choice = { instructions, summary: summary.trim(), model: model === DEFAULT ? null : model, thinking: thinking === DEFAULT ? null : thinking, answer_level: answerLevel, billing, integration_ids: services }
+    const choice = { instructions, summary: summary.trim(), model: model === DEFAULT ? null : model, thinking: thinking === DEFAULT ? null : thinking, answer_level: answerLevel, billing }
     const done = { onSuccess: (saved: { name: string }) => { toast(`${saved.name} saved`); onClose() } }
     if (sandboxValues === null) return
     const newAvatar = avatar === undefined ? undefined : (avatar?.blob ?? null)
@@ -416,14 +416,14 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
           </FieldDescription>
         </Field>
         <Field>
-          <FieldLabel htmlFor="agent-profile-summary">Short description <InfoTip text="One line that members see in Agentic → Agents: what this agent does, for example “Finds facts in Docs and Drive and cites the page.”" /></FieldLabel>
+          <FieldLabel htmlFor="agent-profile-summary">Short description <InfoTip text="One line that members see in Settings → Agents: what this agent does, for example “Finds facts in Docs and Drive and cites the page.”" /></FieldLabel>
           <Input id="agent-profile-summary" maxLength={MAX_AGENT_SUMMARY_CHARS} placeholder="What this agent does, in one line" value={summary} onChange={(event) => setSummary(event.target.value.replace(/[\r\n\t]+/g, ' '))} />
         </Field>
         <Field>
           <FieldLabel htmlFor="agent-profile-instructions">Instructions</FieldLabel>
           <Textarea id="agent-profile-instructions" className="max-h-[50dvh] min-h-32" maxLength={profiles.max_instructions_chars} value={instructions} onChange={(event) => setInstructions(event.target.value)} />
           <FieldDescription>
-            Its role, tone and how it works{isDefault ? ' in this workspace, besides the team instructions (Agentic → Workspace) that every agent follows' : ''}. Orbit's own rules stay: it acts with the person's permissions and asks before changes.
+            Its role, tone and how it works{isDefault ? ' in this workspace, besides the team instructions (below the agents) that every agent follows' : ''}. Orbit's own rules stay: it acts with the person's permissions and asks before changes.
           </FieldDescription>
         </Field>
         {isDefault && profiles.agent_sandbox ? (
@@ -477,29 +477,10 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
           ) : null
         ) : null}
         {sandboxValues === null ? <p role="alert" className="text-sm text-destructive">Check the sandbox limits: whole minutes, 5 to 120 to stop, no negative numbers.</p> : null}
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-foreground">Connected services</legend>
-          {profiles.integrations.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No connected services yet. Owners and admins add them in Agentic → Workspace.</p>
-          ) : (
-            <>
-              <SectionCheck label="All connected services" selected={services} items={serviceIds} onToggle={() => setServices((list) => toggleSection(list, serviceIds))} />
-              <div className="grid grid-cols-1 gap-1.5 min-[700px]:grid-cols-2">
-                {profiles.integrations.map((integration) => (
-                  <label key={integration.id} className="flex items-center gap-2 text-sm text-foreground">
-                    <Checkbox checked={services.includes(integration.id)} onCheckedChange={(on) => setServices((list) => toggle(list, integration.id, on))} />
-                    {integration.name}
-                    <span className="text-[0.6875rem] text-muted-foreground">{integration.kind === 'mcp' ? 'MCP server' : 'HTTP API'}</span>
-                  </label>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Orbit refuses every service that is not ticked, and each service's role rule still applies.{' '}
-                {isDefault ? `A service added later is on for ${agent?.name ?? 'the default agent'} until you untick it.` : 'A service added later is off for this agent until you tick it.'}
-              </p>
-            </>
-          )}
-        </fieldset>
+        <p data-slot="agent-connectors" className="text-sm text-foreground">
+          May use: {servicesLabel(profiles, services).toLowerCase()}.{' '}
+          <Link to="/settings/connectors" className="text-primary underline-offset-4 hover:underline" onClick={onClose}>Change in Connectors → Agent access</Link>
+        </p>
         <Field>
           <FieldLabel id="agent-profile-billing">
             Who pays <InfoTip text={`${AGENT_BILLINGS.map((option) => `${option.label}: ${option.help}`).join(' ')} Either way the agent acts only with the access of the person who asks, and that person approves its changes.`} />
@@ -516,7 +497,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             {AGENT_BILLINGS.map((option) => <ToggleGroupItem key={option.value} value={option.value} className="px-3">{option.label}</ToggleGroupItem>)}
           </ToggleGroup>
           {billing === 'workspace' ? (
-            <FieldDescription>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agentic → Workspace first.'}</FieldDescription>
+            <FieldDescription>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agents → Models & billing first.'}</FieldDescription>
           ) : null}
         </Field>
         <FieldGrid>

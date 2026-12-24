@@ -233,7 +233,7 @@ export async function saveTeamInstructions(client: Client, workspaceId: string, 
   return data as TeamInstructions
 }
 
-/** Settings → Agentic → Agents: a workspace's agent besides the default one. Owners and admins manage them. */
+/** Settings → Agents: a workspace's agent besides the default one. Owners and admins manage them. */
 export interface AgentProfile {
   id: string
   /** Its bot user: people mention and DM it like a person. */
@@ -378,7 +378,7 @@ export interface DefaultAgent {
   name: string
   avatar_url: string | null
   instructions: string
-  /** `null`: the installation's model and thinking level (the Default model card in Agentic → Agents). */
+  /** `null`: the installation's model and thinking level (the Default model card in Agents → Models & billing). */
   model: string | null
   thinking: string | null
   answer_level: AnswerLevel
@@ -393,7 +393,7 @@ export interface DefaultAgent {
   run_status?: AgentRunStatus
 }
 
-/** A connected service of the workspace (Agentic → Workspace), for the ticks on agent cards. */
+/** A connector of the workspace, for the count on agent cards (Connectors → Agent access sets them). */
 interface AgentIntegrationOption {
   id: string
   name: string
@@ -603,14 +603,14 @@ export function agentAccessInput(selectedOnly: boolean, userIds: string[]): Agen
 
 /**
  * Who pays for an agent's model calls. `personal`: the person who asks, with their own ChatGPT sign-in. `workspace`:
- * the workspace's model key (Agentic → Workspace), so anyone who may use the agent can use it. Either way the agent
+ * the workspace's model key (Agents → Models & billing), so anyone who may use the agent can use it. Either way the agent
  * acts with the asking person's access, and that person approves its changes.
  */
 export type AgentBilling = 'personal' | 'workspace'
 
 export const AGENT_BILLINGS: { value: AgentBilling; label: string; help: string }[] = [
   { value: 'personal', label: 'Personal', help: 'Each person signs in with their own ChatGPT account and pays for their own use.' },
-  { value: 'workspace', label: 'Workspace', help: "The workspace's Anthropic API key pays (Agentic → Workspace), so everyone who may use the agent can use it without their own account. Use counts for each person." },
+  { value: 'workspace', label: 'Workspace', help: "The workspace's Anthropic API key pays (Agents → Models & billing), so everyone who may use the agent can use it without their own account. Use counts for each person." },
 ]
 
 /** A model a workspace key can use, with Anthropic's list prices in US dollars per million tokens. */
@@ -640,7 +640,7 @@ export interface WorkspaceModelUsage {
   cost_usd: number
 }
 
-/** Settings → Agentic → Workspace: the workspace's Anthropic key (owners and admins). The key itself is never sent back. */
+/** Settings → Agents → Models & billing: the workspace's Anthropic key (owners and admins). The key itself is never sent back. */
 export interface WorkspaceModelAccess {
   provider: 'anthropic'
   configured: boolean

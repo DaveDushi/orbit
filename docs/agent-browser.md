@@ -96,7 +96,7 @@ browser only; `share: true` posts it in the driver's DM with the agent),
 ### Since 0.1.20 (round 3: network data and JavaScript)
 
 Only on sites where the driver turned on **Read data** ("Let agents read this site's data responses": Settings →
-Agentic → You → Your Orbit browser, per allowed site; `agent_browser_sites.read_data`, migration
+Agents → Safety → Your Orbit browser, per allowed site; `agent_browser_sites.read_data`, migration
 `20261214155442`). Each command carries the driver's list (`data`); the app checks the agent tab's site (a rule covers
 its subdomains; a denied site never). Without it the tools refuse and point to `browser_extract_table`.
 
@@ -118,7 +118,7 @@ its subdomains; a denied site never). Without it the tools refuse and point to `
 
 ### Since 0.1.21 (round 4: unattended read-only routines)
 
-A routine's creator can give it **browser access** for a list of sites (Settings → Agentic → Routines → a routine's
+A routine's creator can give it **browser access** for a list of sites (Settings → Agents → Routines → a routine's
 **Browser** → **Give browser access…**: a card says what it may and may never do; 1–20 sites; only the creator sees,
 changes or removes it; `agent_routine_browser_grants`, migration `20261214162718`; audit rows
 `agent_browser.routine_grant` / `agent_browser.routine_revoke`).
@@ -184,16 +184,16 @@ limit of 40 (`AGENT_MAX_TOOL_CALLS`). Now (sidecar `apps/agent/src/browser.ts`; 
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
 - Each run asks once: "Allow for this task" / "Always allow" (0.1.24: approval rule `browser:run:<agent>`, Settings →
-  Agentic → You) / "Deny". A run is one instruction (its conversation, thread and input
+  Agents → Safety) / "Deny". A run is one instruction (its conversation, thread and input
   message); its consent ends 15 minutes after its last step.
 - Each new site asks: "Allow once" (this run) / "Always allow" (saved for the person: `agent_browser_sites`, Settings →
-  Agentic → You → Your Orbit browser) / "Deny". "Never allow" sites in that list are refused without a question.
+  Agents → Safety → Your Orbit browser) / "Deny". "Never allow" sites in that list are refused without a question.
   A rule covers the site's subdomains.
 - A click that leads to a site the run may not use is stopped; the step says which site, and the agent asks with
   `browser_navigate`.
 - This computer and local networks (localhost, 10/8, 192.168/16, `.local` …) ask with "Always allow (risky)" (0.1.24;
   before: refused until added in Settings).
-- "Never ask" for the agent (Settings → Agentic → You → Approvals; the command's `never_ask`): no run, site,
+- "Never ask" for the agent (Settings → Agents → Safety → Approvals; the command's `never_ask`): no run, site,
   JavaScript or download-read question. "Never allow" sites, Orbit itself and the password and payment rules below
   stay.
 - Password, one-time-code and payment fields (card number, CVC, IBAN …) are refused: the person types them under

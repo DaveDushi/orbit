@@ -48,7 +48,7 @@ test.describe('agent skills', () => {
     const workspaceId = (workspaces.body as { id: string }[])[0].id
 
     // The owner's ChatGPT (the mock model's sign-in) pays for the runs they start.
-    await page.goto('/settings/agentic')
+    await page.goto('/settings/agentic/models')
     await page.getByRole('button', { name: 'Connect ChatGPT' }).click()
     await expect(page.getByText(/ChatGPT is connected/)).toBeVisible({ timeout: 30_000 })
     const writer = await api(page, 'POST', `/api/v1/workspaces/${workspaceId}/agents`, { name: 'Writer', tools: ['read_page', 'create_page'], all_channels: true })

@@ -58,7 +58,7 @@ const server = createServer((request, response) => {
 	// Orbit (with the secret) also learns whether skill scripts can run: they need the media sandbox.
 	if (url.pathname === "/health") return send(response, 200, { ok: true, mock: config.mock, ...(authorized(request) ? { sandbox: Boolean(config.sandboxSocket) } : {}) });
 	if (!authorized(request)) return send(response, 401, { error: "unauthorized" });
-	// The Default model card (Agentic → Agents): what an installation admin can choose; Orbit refuses any other model.
+	// The Default model card (Agents → Models & billing): what an installation admin can choose; Orbit refuses any other model.
 	if (url.pathname === "/models" && request.method === "GET") return send(response, 200, { default_model: config.model, models: codexModels() });
 	// Move into thread's related-messages check: 409 when the person has no ChatGPT sign-in that works.
 	if (url.pathname === "/thread-suggest" && request.method === "POST") {

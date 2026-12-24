@@ -17,7 +17,7 @@ const COLLAPSE = { id: 'agentic.workspace-model', defaultOpen: false }
 
 const money = (usd: number) => `$${usd.toFixed(2)}`
 
-/** The web's Workspace model key card on Agentic → Workspace, for owners and admins. */
+/** The web's Workspace model key card on Agents → Models & billing, for owners and admins. */
 export function WorkspaceModelCard() {
   const { workspaceId } = useOrbit()
   const canManage = useAgentProfiles().data?.can_manage === true

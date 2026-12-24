@@ -18,7 +18,7 @@ export type { NavFlags, SettingsNavItem }
 
 /**
  * The server's switches the settings links follow: the team agent, Suggest a change and billing. The agent counts as on
- * until the server says it is off, so Agentic shows while that answer loads or after it failed.
+ * until the server says it is off, so Agents shows while that answer loads or after it failed.
  */
 export function useNavFlags(): NavFlags {
   return { agent: useAgentStatus().data?.enabled !== false, improvements: useImprovementsEnabled(), suggestions: useCanSuggest(), cloud: useAuthOptions().data?.billing_enabled ?? false }

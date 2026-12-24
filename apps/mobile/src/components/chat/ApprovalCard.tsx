@@ -97,8 +97,8 @@ export function ApprovalCard({ message, question }: { message: MessageRecord; qu
             label="About Always allow"
             text={
               recipients.length
-                ? 'Allow sends this email once. Always allow also saves a rule per recipient: a later email from this agent goes without asking only when every recipient (To, Cc and Bcc) has one. Remove rules in Settings → Agentic → You.'
-                : `Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic → You.`
+                ? 'Allow sends this email once. Always allow also saves a rule per recipient: a later email from this agent goes without asking only when every recipient (To, Cc and Bcc) has one. Remove rules in Settings → Agents → Safety.'
+                : `Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agents → Safety.`
             }
           >
             <Icon name="infoCircle" size={16} color={colors.mutedForeground} />

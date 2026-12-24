@@ -207,7 +207,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       go({ id: 'nav_settings', icon: Settings, title: 'Go to Settings', to: '/settings', command: 'nav.settings', keywords: 'settings preferences' }),
       go({ id: 'nav_members', icon: Users, title: 'Go to Members', to: '/settings/members', keywords: 'members invitations people' }),
       go({ id: 'nav_sessions', icon: ShieldCheck, title: 'Go to Sessions', to: '/profile/sessions', keywords: 'sessions devices' }),
-      go({ id: 'nav_agentic', icon: MagicStar, title: 'Go to Agentic', to: '/settings/agentic', keywords: 'agentic agent mcp ai claude codex grok chatgpt memory tools connected apps' }),
+      go({ id: 'nav_agentic', icon: MagicStar, title: 'Go to Agents', to: '/settings/agentic', keywords: 'agents agentic ai chatgpt models billing routines skills safety approvals memory heartbeat' }),
       go({ id: 'nav_notifications', icon: Settings, title: 'Go to Notification settings', to: '/profile/notifications', keywords: 'notifications push sounds alerts' }),
       go({ id: 'nav_trash', icon: Trash2, title: 'Go to Task trash', to: '/tasks-trash', command: 'nav.trash', keywords: 'trash deleted tasks', area: 'tasks' }),
       go({ id: 'nav_page_trash', icon: Trash2, title: 'Go to Page trash', to: '/docs/trash', keywords: 'trash deleted pages docs', area: 'docs' }),
