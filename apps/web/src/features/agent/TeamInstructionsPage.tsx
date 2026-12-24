@@ -15,7 +15,7 @@ import { useAgentStatus, useSaveTeamInstructions, useTeamInstructions } from './
 const TITLE = 'Team instructions'
 const COLLAPSE = { id: 'agentic.team-instructions', defaultOpen: true }
 
-/** Agentic → Workspace: the team's instructions for every agent run in this workspace. */
+/** Agents → Agents: the team's instructions for every agent run in this workspace. */
 export function TeamInstructionsPage() {
   const { workspace } = useWorkspace()
   const team = useTeamInstructions(workspace.id)

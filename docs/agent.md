@@ -130,7 +130,7 @@ reasons: `.ai/agent-design.md`.
 
 ## More agents (agent profiles)
 
-**Settings → Agentic → Agents** (`/settings/agentic/agents`, `…/workspaces/{id}/agents`) lists the **default agent
+**Settings → Agents** (`/settings/agentic/agents`, `…/workspaces/{id}/agents`) lists the **default agent
 first**, marked **Default**, then the workspace's other agents. The default agent's card (`PATCH …/agents/default`,
 avatar `PUT|DELETE …/agents/default/avatar`) has:
 
@@ -138,7 +138,7 @@ avatar `PUT|DELETE …/agents/default/avatar`) has:
 |---|---|---|
 | Name (`@handle`) and avatar | Owners and admins who are installation admins | The bot user's: the same in every workspace (one source, no copy), so a workspace admin who is not an installation admin sees them read-only (`403 installation_admin_required`). Same name rules as below; messages, mentions, DMs and earlier messages show the new name, and the sidecar reads it with the next poll (`bot_name`). |
 | Instructions | Owners and admins | This workspace only, at most 8,000 characters, stored in `agent_default_profiles`; in the prompt as an `<agent-instructions>` block after About Orbit and the team instructions (which every agent follows). |
-| Model and thinking level | Owners and admins | This workspace only; empty: the installation's **Default model** (its card at the bottom of Agentic → Agents). |
+| Model and thinking level | Owners and admins | This workspace only; empty: the installation's **Default model** (its card in Agents → Models & billing). |
 | Answer level | Owners and admins | This workspace only; see [Answer level](#answer-level). |
 | Connected services | Owners and admins | See [Connected services per agent](#connected-services-per-agent). |
 | Code sandbox (`sandbox`) | Owners and admins | This workspace only, **off** by default (`agent_default_profiles.sandbox_shell`); shown only when the server runs agent sandboxes (`agent_sandbox` in the list). On: the default agent gets `sandbox_shell` (the sidecar reads `default_agent.sandbox` with each input) and Orbit issues its calls with the same checks as a custom agent's (member driver, running thread driven by them, dry runs stay dry, egress proxy and cards). The bot serves every workspace, so: fixed default limits (30 min idle, 600 CPU minutes and 2 GiB traffic per month) counted from this workspace's calls; the call token is a default agent session; no Internet access page and no rules (`allow_always` / deny always answer `409 egress_default_no_rule`): each host needs **Allow once** in the thread. Off stops its running calls (`SwitchOffSandbox`; the broker's `stop_agent` stops the bot's thread sandboxes in every workspace, their `/work` stays). Audited in `agent_default.update` (`sandbox`). |
@@ -208,7 +208,7 @@ For a person who is not on the list, Orbit enforces it on the server (`agent::pr
 | Assign a task to it | `422 assignee_ids`, as for an unknown person. A comment that mentions it, or a comment on its task, starts no run for them. A queued run whose driver left the list is cancelled when it would start. |
 | Routine with it | Refused like an unknown agent; a routine whose creator left the list pauses. |
 | A button or form on its card in chat | `403`. |
-| Agents list (Settings → Agentic) | Members see only the agents they may use; owners and admins see all, with the list. |
+| Agents list (Settings → Agents) | Members see only the agents they may use; owners and admins see all, with the list. |
 | People lists | The members API marks the agent `agent_unavailable`; the apps leave it out of @mention lists, the new-message and add-people pickers, assignee pickers, channel member lists and Settings → Members. Its messages still show its name and avatar. |
 
 Data: `agent_profiles.selected_users_only` and `agent_profile_users`; migration `20261206073755_agent_access_list`.
@@ -302,7 +302,7 @@ email (`to`, `subject`, `body_html`); `cc`, `bcc` and `from` are optional.
 | Where | Only in a DM of the driver and the agent alone, like the other mail tools; refused in a channel, a group or a thread others read. |
 | From | An address the driver may send as in Mail (`mailstore.FromAddresses`): by default the driver's own (personal) mailbox for a new email, and the address that received the thread for a reply (a reply always leaves from the thread's mailbox). Any other `from` is refused with the addresses the driver can use. |
 | Approval | Risky ("Sending email"): no general rule and no `risky_only` mode skips the question; "Never ask" for the agent does. The question shows the whole email: From, To, Cc, Bcc, subject, attachments and the full text (never cut; an email that does not fit one chat message, the instance limit less 800 characters, is refused: save it with `mail_draft`; so is an email whose text has the question's own reply instructions, which the apps would cut it at). The card has Allow · Always allow for <recipient> (several: "Always allow for…" opens a list to tick, "Always allow these N") · Deny. The yes is for the email as shown: a changed draft or other arguments ask again. A job cannot send. |
-| Recipient rules | Always allow saves one `agent_approval_rules` row per chosen recipient: key `orbit:mail_send:to:<agent id or default>:<address>` (exact address, lower case; not the domain), label "Send email to x@y", for this driver and this agent only. The question stores the addresses it offers (`agent_drive_approvals.mail_recipients`); the answer (`POST …/agent/approvals/{id}/answer` with `answer: "always"` and optional `recipients`, or `POST …/rules` with `recipients`) may choose only among them (else 400). A later email skips the question only when **every** recipient (To, Cc and Bcc) has a rule; one new recipient brings the card back, offering rules for the new ones only. Audit `agent_approval.auto_allowed` (`by: recipient_rules`, "auto-allowed by recipient rule"). The driver sees and removes the rules in Settings → Agentic → You (owners and admins see everyone's). Migration `20261211095538_agent_mail_recipient_rules`. |
+| Recipient rules | Always allow saves one `agent_approval_rules` row per chosen recipient: key `orbit:mail_send:to:<agent id or default>:<address>` (exact address, lower case; not the domain), label "Send email to x@y", for this driver and this agent only. The question stores the addresses it offers (`agent_drive_approvals.mail_recipients`); the answer (`POST …/agent/approvals/{id}/answer` with `answer: "always"` and optional `recipients`, or `POST …/rules` with `recipients`) may choose only among them (else 400). A later email skips the question only when **every** recipient (To, Cc and Bcc) has a rule; one new recipient brings the card back, offering rules for the new ones only. Audit `agent_approval.auto_allowed` (`by: recipient_rules`, "auto-allowed by recipient rule"). The driver sees and removes the rules in Settings → Agents → Safety (owners and admins see everyone's). Migration `20261211095538_agent_mail_recipient_rules`. |
 | Send | Mail's own send (`mailstore.SendDraft`): the driver's undo time (Mail preferences, default 10 s), the workspace's send limits (over a limit it waits in the Outbox) and the suppression list (those addresses do not get it; the result names them). A new email or reply is first saved as the driver's draft; when the send fails it stays a draft. The result says when it goes out and that **Mail → Outbox → Cancel** stops it until then. |
 | Audit | `agent_mail.sent` per email: the driver, the agent, the outbound message, the draft, the approval (`approval`: "asked" or "auto-allowed by recipient rule"), the number of recipients; never the text or the addresses. |
 
@@ -340,10 +340,10 @@ The default agent has it.
 
 Every internal agent card (the default agent's too) has **Who pays**:
 
-- **Personal** (the default, as before): the person who asks pays with their own ChatGPT sign-in (Account settings →
-  Agentic). Without it the agent asks them to connect.
+- **Personal** (the default, as before): the person who asks pays with their own ChatGPT sign-in (Settings → Agents →
+  Models & billing). Without it the agent asks them to connect.
 - **Workspace**: the workspace's model key pays, so everyone who may use the agent (its access list) can use it
-  without their own account. Owners and admins set the key in **Settings → Agentic → Workspace → Workspace model
+  without their own account. Owners and admins set the key in **Settings → Agents → Models & billing → Workspace model
   key**: an Anthropic API key (stored sealed with the app key; only its last 4 characters are shown; never in a log
   or an audit row), the model (Claude Opus 5.5 by default; Sonnet 5.5, Haiku 5.5, Fable 5.2, Fable 5.1), and an optional monthly
   budget in US dollars. **Test key** lists Anthropic's models with the key, which costs nothing.
@@ -374,7 +374,7 @@ person and workspace (`GET /api/v1/workspaces/{id}/agent/ask`, `agent::PickAskAg
 use (access list; no external agents) that can run for them now (personal: their ChatGPT sign-in; workspace: the key
 is set and the budget is not used): their own choice, else the default agent, else the first agent the workspace pays
 for, else any that can run. So a person without ChatGPT gets a workspace agent with no setup, and a person with
-ChatGPT keeps the default agent. They choose in the bar's picker (web) or in Agentic → You → Ask bar agent (web and
+ChatGPT keeps the default agent. They choose in the bar's picker (web) or in Agents → Agents → Ask bar agent (web and
 iPhone); `PUT …/agent/ask` with `agent_user_id` (`null`: automatic). A choice that cannot run now stays stored and the
 bar falls back. Data: `agent_ask_choices`; migration `20261207122823_agent_ask_choice`.
 
@@ -390,7 +390,7 @@ Every running agent run has **Stop**, for the person who started it (its driver)
 - **Task runs and doc comments:** Stop under the agent's comment while it still writes it, and in a doc comment
   thread's "Working…" row.
 - **Cloud browser:** Stop in the live view stops the whole agent run, not only its browser steps.
-- **Settings → Agentic → Agents → Stop all runs** (owners and admins): the emergency stop of one agent in the
+- **Settings → Agents → Stop all runs** (owners and admins): the emergency stop of one agent in the
   workspace. Every run of it stops, messages that wait for it are dropped, queued task and doc comment runs are
   cancelled, and the audit log records `agent_profile.stop_runs`.
 
@@ -400,7 +400,7 @@ its next poll (within about 250 ms), aborts the model's answer and the tool that
 browser step, a sandbox command: the broker kills the command), and writes "⏹ Stopped by <name>." under what the run
 had written. Pi keeps the abort, so a restart does not resume a stopped run; a stop that arrives while the sidecar is
 down ends the run before Pi resumes it. The agent can be asked again at once. Stopping one run of a routine or a
-heartbeat does not pause the routine (pause it in Agentic → Routines).
+heartbeat does not pause the routine (pause it in Agents → Routines).
 
 ## Tasks for agents
 
@@ -468,7 +468,7 @@ bar's list, marked "Agent"); a comment on the whole page works too.
 
 ## Skills
 
-Owners and admins give the agents **skills** in **Settings → Agentic → Skills**, in the open Agent Skills format
+Owners and admins give the agents **skills** in **Settings → Agents → Skills**, in the open Agent Skills format
 ([agentskills.io/specification](https://agentskills.io/specification)): a folder with `SKILL.md` (YAML front matter
 with `name` and `description`, then Markdown instructions) and optional `scripts/`, `references/` and `assets/`.
 
@@ -500,7 +500,7 @@ with `name` and `description`, then Markdown instructions) and optional `scripts
 
 ## Answer level
 
-Each agent's card in **Settings → Agentic → Agents** has an answer level: **Short**, **Normal** or **Thorough**
+Each agent's card in **Settings → Agents** has an answer level: **Short**, **Normal** or **Thorough**
 (`answer_level` on `PATCH …/agents/default` and `POST|PATCH …/agents/{id}`; columns `agent_default_profiles.answer_level`
 and `agent_profiles.answer_level`). Owners and admins set it; it applies to every person who uses that agent, from the
 next run: Short runs at thinking level `low` and adds "Answer level: short…" to the run's message; Thorough runs at
@@ -522,10 +522,10 @@ dropped `agent_preferences`.
   posts the run's message as the agent in the chosen conversation; the answer replaces it, and questions and approval
   cards go to the thread under it, for the creator. The saved instruction is the creator's own words and gives no more
   than their permissions. A routine stores its agent (`agent_user_id`): the agent asked in chat makes it for itself, and in
-  Settings → Agentic → Routines the creator can pick another agent that works in the routine's channel. Reminders
+  Settings → Agents → Routines the creator can pick another agent that works in the routine's channel. Reminders
   always come from the default agent.
 - **Where it posts.** A channel the creator is in (the agent joins a private one), or a DM that has the agent (by
-  default the creator's DM with it). **Settings → Agentic → Routines** lists them with the schedule, the next run,
+  default the creator's DM with it). **Settings → Agents → Routines** lists them with the schedule, the next run,
   the last run and its status: pause, resume, edit (name, instruction, schedule, time zone, target) and delete. The
   creator does everything; owners and admins (`routines.manage`) see every routine of the workspace and may pause and
   delete, but not edit or resume someone else's. Agent sessions may only list, and create through
@@ -640,7 +640,7 @@ Agents (the default agent and internal custom agents) can start work without a n
   click, a task; not a routine run, a wake-up, a refusal or a relayed reply), who is an active member and not a guest
   and may still use the agent (default agent or a live internal custom agent), gets that agent's heartbeat on with the
   defaults (every 3 hours from 9:00 to 15:00 on their work days, their zone; `source = 'default'`). After 14 days without, the
-  default row goes off, and on again when they come back. The person's own choice (Agentic → You → Heartbeat,
+  default row goes off, and on again when they come back. The person's own choice (Agents → Routines → Heartbeat,
   `PUT …/agent-heartbeats/{agent_user_id}`, or the agent's `set_heartbeat` for "stop checking in") is
   `source = 'user'` and always wins. Owners and admins (`agents.manage`) switch an agent's default per workspace on the
   same card (`PUT …/agent-heartbeat-defaults/{agent_user_id}`, `agent_heartbeat_defaults`; no row = on): off switches
@@ -651,7 +651,7 @@ Agents (the default agent and internal custom agents) can start work without a n
   failed call: nothing more happens (no run, no message; the wake run ends `quiet`). `act: true`: a normal run on the
   agent's own model with the reason, the plan and the context pack, all tools, the person's approval mode. The check
   model: a workspace-paid agent uses Claude Haiku 5.5 through Orbit's proxy (counted in `agent_model_usage` like any
-  call); a ChatGPT agent uses the installation admin's **Heartbeat check model** (Agentic → Agents, below Default
+  call); a ChatGPT agent uses the installation admin's **Heartbeat check model** (Agents → Models & billing, below Default
   model; `PUT /api/v1/admin/agent/heartbeat-model`), else the cheapest ChatGPT model by catalog price (`gpt-6-luna`
   today) at minimal thinking. Each check is logged on its wake run (`triage_model`, `triage_act`, `triage_tokens`,
   `triage_invalid`; no content) through `PUT /api/internal/agent/wake-runs/{run_id}/triage`; a custom agent's check
@@ -676,7 +676,7 @@ Agents (the default agent and internal custom agents) can start work without a n
   reason); a wake-up with no result after an hour counts as failed. Without a ChatGPT connection (personal agents) a
   run is skipped. A person who leaves, becomes a guest or loses access to the agent or the conversation stops their
   follow-ups (cancelled with the reason) and heartbeat (switched off with the reason).
-- **Settings.** Agentic → Routines → **Set by the agent** lists the person's open follow-ups (title, note, next run,
+- **Settings.** Agents → Routines → **Set by the agent** lists the person's open follow-ups (title, note, next run,
   where) with **Cancel** (`GET|DELETE /api/v1/workspaces/{id}/agent-followups[/{id}]`). Agent sessions may only read
   these routes. Custom agents with `remind_me` got the four tools in the migration; others get them on their card
   (Routines and reminders).
@@ -691,7 +691,7 @@ Agents (the default agent and internal custom agents) can start work without a n
 
 ### Work days
 
-Each person has work days for the heartbeat (Settings → Agentic → You → Heartbeat → Work days, web and iPhone;
+Each person has work days for the heartbeat (Settings → Agents → Routines → Heartbeat → Work days, web and iPhone;
 `GET|PUT /api/v1/workspaces/{id}/agent-work-days` with `{"days": [0, 1, 2, 3, 4]}`, 0 = Sunday; `null` goes back to
 the default; or the agent's `set_heartbeat` with `work_days` when they say "I work Sunday to Thursday"). They are the
 person's, the same for every agent and workspace (`agent_work_days`; no row: the default).
@@ -714,7 +714,7 @@ person's, the same for every agent and workspace (`agent_work_days`; no row: the
 A workspace can have two PAs that do not step on each other (`server/internal/scheduled/team_pa.go`).
 
 - **Roles.** The default agent is each person's **personal PA**: their own tasks, DMs, follow-ups and check-ins.
-  Owners and admins pick a **Team PA** in Settings → Agentic → Workspace → Team PA (`GET|PUT …/agent-team-pa`): any
+  Owners and admins pick a **Team PA** in Settings → Agents → Agents → Team PA (`GET|PUT …/agent-team-pa`): any
   live internal custom agent (not by name, not the default agent), the team channel (default: the workspace's default
   channel; the agent must be allowed there), and 1 or 2 team check-ins per workday (9:00, or 9:00 and 14:00, on the setter's work days,
   in the setter's time zone). Every run of either agent gets a "Roles" section in its prompt.
@@ -757,7 +757,7 @@ the Team PA each shared mailbox. Packs carry only subject, sender, age, a 160-ch
   the Team PA as its fallback: then the Team PA gives that person's mail nudges, in their DM with it, never in the team
   channel). Another agent's heartbeat with the same person has no mail, so nobody gets two mail nudges.
 - **"Include my mail"** (`agent_heartbeats.include_mail`, on by default; the `include_mail` field of
-  `PUT …/agent-heartbeats/{agent_user_id}`; Agentic → You → Heartbeat under the personal PA, web and iPhone): off leaves
+  `PUT …/agent-heartbeats/{agent_user_id}`; Agents → Routines → Heartbeat under the personal PA, web and iPhone): off leaves
   all mail out of that beat.
 - **Shared mailboxes (Nora).** With the team beat (on the server that claimed it), the Team PA starts a **mail beat**
   for each active shared mailbox that has mail waiting for an answer (4 hours to 30 days, nobody answered, oldest
@@ -844,7 +844,7 @@ onboard you" in a DM with Nora makes Nora hand the job to Donna.
   `find_tools` show none. Measurements: `evals/donna-codemode/README.md`.
 - **Saved scripts** (`agent_scripts`). The agent saves a script for the driver with `save_script` (name, code up to
   20,000 characters, description); saving under the same name (any case) replaces the code. No approval: saving runs
-  nothing. At most 50 per person per workspace. Settings → Agentic → Routines has a **Scripts** card: the owner views,
+  nothing. At most 50 per person per workspace. Settings → Agents → Routines has a **Scripts** card: the owner views,
   edits (name, description, code) and deletes; owners and admins see every script and may delete. `list_scripts` lists
   them. Routes: `GET …/scripts`, `PATCH|DELETE …/scripts/{id}` (agent sessions may only list).
 - **A routine with a script.** `schedule_routine` takes `script` (name or id; only the creator's own). The approval
@@ -854,7 +854,7 @@ onboard you" in a DM with Nora makes Nora hand the job to Donna.
   takes no arguments, and Orbit grants the run's approval-gated writes (connected services, Drive trash and links)
   without a new yes, only while that run goes and only for the creator (`scheduled::runs::approved_script_run` in
   `agent::integrations::approve`). Routines, send later and script approvals always ask. **Any change of the code**
-  (by the agent, or in Settings) changes the hash: until the creator approves the new version (Settings → Agentic →
+  (by the agent, or in Settings) changes the hash: until the creator approves the new version (Settings → Agents →
   Routines → **Review and approve**, which sends the hash they looked at, or `approve_routine_script` with a yes in
   chat), its runs are dry runs (below) and say so. Picking another script in the routine's Edit dialog, with its code in
   view, approves that version. Deleting a script takes its routines back to their instruction.
@@ -891,7 +891,7 @@ onboard you" in a DM with Nora makes Nora hand the job to Donna.
   `script`, `dry`), the script's name and version, a summary of the answer (4,000 characters), the error, and the tool
   calls (name, arguments cut to 300 characters, `ok`/`error`/`dry_run`, and the would-do text; scripts' calls
   included). The sidecar reports the end once (`PUT /api/internal/agent/routine-runs/{run_id}`); a second report changes
-  nothing. Settings → Agentic → Routines shows it under **History**. A routine's `last_run_status` and `last_error` come
+  nothing. Settings → Agents → Routines shows it under **History**. A routine's `last_run_status` and `last_error` come
   from its newest scheduled run. A run still `started` an hour after it began failed (`runs::fail_stale`, each round of
   the scheduler): the sidecar lost it. A late report of such a run still counts.
 
@@ -922,15 +922,15 @@ NULL, as in every other `agent_user_id` column). A custom agent has memory only 
 corrections) with `memory_note` before the final answer, also in a DM, and search with `memory_recall` before saying
 it does not know. The check is in the message, not the system prompt, so the prompt cache stays warm.
 
-People see and search the memory in **Account settings → Agentic → Memories** (pick the agent first), and delete wrong
+People see and search the memory in **Settings → Agents → Memory** (pick the agent first), and delete wrong
 entries there (a deleted memory also drops the summaries built from it; the agent writes them again). The agent itself
 cannot delete memory. When a member leaves a workspace, their private memory there is deleted (every agent's).
 Design: `.ai/agent-design.md`, "Memory".
 
 ### Connected services per agent
 
-Each agent card, the default agent's too, has a tick box per integration of the workspace (Agentic → Workspace →
-Connected services). **Orbit enforces it**: `GET …/agent-tools` lists, and `POST …/agent-tools/call` accepts, only an
+Settings → Connectors → **Agent access** has a switch per connector and agent, the default agent's too (the agent's
+Edit dialog shows only how many it may use and links there; turning a custom agent on also gives it `use_integration`). **Orbit enforces it**: `GET …/agent-tools` lists, and `POST …/agent-tools/call` accepts, only an
 integration that the driver's role may use **and** that the run's agent may use (the session's `agent_user_id`,
 `profiles::IntegrationAccess`). A call of another one gets `403 agent_integration_agent` (the role rule stays
 `403 agent_integration_role`), and the sidecar offers the model only the listed tools.
@@ -944,7 +944,7 @@ integration that the driver's role may use **and** that the run's agent may use 
 
 ### Sign-in card in the thread
 
-An MCP server's sign-in is the team's shared one (Connect in Agentic → Workspace) or each person's own, by the
+An MCP server's sign-in is the team's shared one (Connect in Settings → Connectors) or each person's own, by the
 integration's **connect mode** (`connect_mode`, see Connectors below). When a call finds the sign-in it needs missing
 or ended, Orbit first renews the token with the refresh token; only when that is refused (or a server without a
 credential answers 401, or a person has no sign-in of their own yet) the call answers `sign_in_required` with `scope`
@@ -984,7 +984,8 @@ catalog as a gallery, a custom connector (any MCP URL, owners and admins), and *
 which connector, owners and admins). A connector's detail adds a catalog entry with **Who connects** (Just me, The
 whole team, Both), shows your sign-in and the team's, and what agents do without asking and what they ask first. Owners
 and admins get an email 14 days before the team's sign-in ends (or when it stops working); a person gets one for their
-own. The old editor (tools, roles, credentials, HTTP APIs) stays in Agentic → Workspace.
+own. The old editor (tools, roles, credentials, HTTP APIs) is the **Advanced** card at the bottom of Connectors
+(`/settings/connectors#advanced`; the old `/settings/agentic/workspace?agent_tool_connect=…` address opens Connectors).
 
 Each MCP integration has a connect mode (`PATCH …/agent-integrations/{id} {"connect_mode"}`, owners and admins):
 
@@ -1019,9 +1020,9 @@ registered first, so they are not in it yet.
 
 | Setting | Where | Who | Notes |
 |---|---|---|---|
-| Name | The default agent's card in Agentic → Agents (`PATCH /api/v1/workspaces/{id}/agents/default`) | Owners and admins who are installation admins | One name for the installation: it is the bot user's display name, so it is also the agent's `@handle`. 2–40 characters (letters, digits, single spaces, `- _ . '`). Orbit refuses a name that another account already has (trimmed, any case), because `@Name` would then reach that person. Messages and earlier mentions show the new name. |
-| Model and thinking level | The **Default model** card at the bottom of Agentic → Agents (`PUT /api/v1/admin/agent/model`; the old Agentic → Admin address opens Agents) | Installation admins | The installation's default, for every agent whose card keeps **Default** (the default agent's card can choose another per workspace), stored in `agent_model_settings`. The model list comes from the sidecar (its ChatGPT (Codex) models); Orbit refuses any other model, and a model can only be saved while the sidecar answers. Thinking: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. **Default** (`null`) is `AGENT_MODEL` and Pi's default thinking level. Compaction keeps `AGENT_COMPACT_MODEL`/`AGENT_COMPACT_THINKING`. |
-| Team instructions | Agentic → Workspace (`/settings/agentic/workspace`, `PUT /api/v1/workspaces/{id}/agent`) | Owners and admins write, every member reads | Plain text, at most 4,000 characters, stored in `agent_team_instructions`. |
+| Name | The default agent's card in Settings → Agents (`PATCH /api/v1/workspaces/{id}/agents/default`) | Owners and admins who are installation admins | One name for the installation: it is the bot user's display name, so it is also the agent's `@handle`. 2–40 characters (letters, digits, single spaces, `- _ . '`). Orbit refuses a name that another account already has (trimmed, any case), because `@Name` would then reach that person. Messages and earlier mentions show the new name. |
+| Model and thinking level | The **Default model** card in Agents → Models & billing (`PUT /api/v1/admin/agent/model`; the old Agentic → Admin address opens it) | Installation admins | The installation's default, for every agent whose card keeps **Default** (the default agent's card can choose another per workspace), stored in `agent_model_settings`. The model list comes from the sidecar (its ChatGPT (Codex) models); Orbit refuses any other model, and a model can only be saved while the sidecar answers. Thinking: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. **Default** (`null`) is `AGENT_MODEL` and Pi's default thinking level. Compaction keeps `AGENT_COMPACT_MODEL`/`AGENT_COMPACT_THINKING`. |
+| Team instructions | Settings → Agents, below the agents (`/settings/agentic/agents`, `PUT /api/v1/workspaces/{id}/agent`) | Owners and admins write, every member reads | Plain text, at most 4,000 characters, stored in `agent_team_instructions`. |
 
 The system prompt of a run has, in this order: the rules (with the current name), the built-in **About Orbit**
 section (`apps/agent/src/prompt.ts`: Orbit's features, short how-to answers, what the agent can and cannot do; not
@@ -1034,7 +1035,8 @@ sidecar logs a warning. Agent sessions cannot read or change these settings. Wit
 
 ## Agent tools (integrations)
 
-Owners and admins can give the agent tools outside Orbit in **Settings → Agentic → Workspace**:
+Owners and admins can give the agent tools outside Orbit in **Settings → Connectors** (the gallery, or **Advanced** for
+any MCP server or HTTP API):
 
 - **Remote MCP server**: the server's Streamable HTTP URL (for example Cloudflare's MCP server). Press
   **Test** to read its tools, then turn on the tools the agent may use. Tools the server marks read-only are on at
@@ -1179,7 +1181,7 @@ question: a later "yes" does not allow it, and the agent asks again.
 - Every question offers Always allow, a risky one too: the button reads **Always allow (risky)** and the card keeps the
   risk line ("Risky: …") as information. A risky call's rule is its own (`<rule key>:risky`), so Always allow on a
   harmless call of an operation (a channel's topic) never allows its risky calls (making the channel private). Rules
-  are per driver and workspace, as before (`agent_approval_rules`, `risky` marks them); Settings → Agentic → You lists
+  are per driver and workspace, as before (`agent_approval_rules`, `risky` marks them); Settings → Agents → Safety lists
   and removes them, with a "Risky" mark. A question asked before the change stored no rule: Always allow on it answers
   409 `agent_approval_no_rule` ("Allow it once"), and the next question offers it.
 - **Never ask** (`agent_approval_never_ask`, per person, workspace and agent: `default` or the custom agent's bot user
@@ -1353,7 +1355,7 @@ its inputs with `wait_for_messages` (pull) or gets them on its **Push URL** (pus
 (`upload_file`, `file_ids`, `get_message_file`, `/mcp/files`). Design: `.ai/external-agents-design.md` (phase 1: pull and identity; phase 2:
 push).
 
-**Settings → Agentic → Agents → New agent → External agent** (owners and admins; `POST …/agents/external`,
+**Settings → Agents → New agent → External agent** (owners and admins; `POST …/agents/external`,
 `PATCH …/agents/{id}/external`). The card has:
 
 | Field | Notes |

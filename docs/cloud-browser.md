@@ -6,7 +6,7 @@ closed, and the person uses or watches it from the web, the desktop app or the i
 
 ## For people
 
-- **Open it:** sidebar → **Cloud browser** (`/cloud-browser`), or Settings → Agentic → You → Cloud browser → **Open
+- **Open it:** sidebar → **Cloud browser** (`/cloud-browser`), or Settings → Agents → Safety → Cloud browser → **Open
   cloud browser**; iPhone: the same card, or **Open cloud browser** under an agent's message. Opening it starts it (about
   half a second; the first page a few seconds).
 - **Use it:** the address bar (words search DuckDuckGo; an address without `http://` gets `https://`), back, forward,
@@ -17,7 +17,7 @@ closed, and the person uses or watches it from the web, the desktop app or the i
   data**) signs out of every site and deletes it all.
 - **Stops by itself** after the idle time (Admin, default 10 minutes). The page says so; **Start cloud browser** opens
   it again.
-- **Browser for agents** (Settings → Agentic → You → Cloud browser): **Desktop app first, then cloud browser**
+- **Browser for agents** (Settings → Agents → Safety → Cloud browser): **Desktop app first, then cloud browser**
   (default) · **Cloud browser only** · **Desktop app only**.
 
 ## When an agent works in it

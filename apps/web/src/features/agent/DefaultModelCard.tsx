@@ -11,8 +11,8 @@ import { useCurrentUser } from '@/features/auth/api'
 import { useAgentModel, useSaveAgentModel, useSaveHeartbeatModel } from './api'
 
 /**
- * Agentic → Agents, below the agents: the installation's model, for every agent whose card keeps "Default". Only
- * installation admins see and change it (it was the Agentic → Admin tab).
+ * Agents → Models & billing: the installation's model, for every agent whose card keeps "Default". Only
+ * installation admins see and change it (it was the Agentic → Admin tab, then the Agents tab).
  */
 export function DefaultModelCard() {
   const admin = useCurrentUser().data?.installation_admin === true

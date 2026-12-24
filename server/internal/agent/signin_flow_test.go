@@ -182,7 +182,7 @@ func TestSignInCardAsksTheDriverAndTheRunGoesOn(t *testing.T) {
 		started := must(c.call("POST", ws+"/agent-integrations/"+integration+"/oauth", ownerToken, nil))(200, "connect")
 		fake.set("a1", "")
 		if where := callback(started["authorize_url"].(string), "code-1", ownerToken); where !=
-			"/settings/agentic/workspace?agent_tool_connect=connected" {
+			"/settings/connectors?agent_tool_connect=connected" {
 			t.Fatalf("settings connect: %s", where)
 		}
 		must(c.call("PATCH", ws+"/agent-integrations/"+integration, ownerToken, map[string]any{
@@ -267,7 +267,7 @@ func TestSignInCardAsksTheDriverAndTheRunGoesOn(t *testing.T) {
 		}
 		// That state is used up, even for its own session.
 		if where := callback(adminStart["authorize_url"].(string), "code-9", adminToken); where !=
-			"/settings/agentic/workspace?agent_tool_connect=expired" {
+			"/settings/connectors?agent_tool_connect=expired" {
 			t.Fatalf("used state: %s", where)
 		}
 		if n := count("SELECT COUNT(*) FROM agent_inputs WHERE kind = 'action'"); n != 0 {

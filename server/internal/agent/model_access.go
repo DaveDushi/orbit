@@ -1,8 +1,8 @@
 package agent
 
 // Fork: workspace agents. An agent card is paid by the person who asks ("personal": each person's ChatGPT sign-in,
-// credentials.go) or by the workspace ("workspace"): an owner or admin sets a model key in Settings → Agentic →
-// Workspace. Only Anthropic now; agent_model_keys has a provider column for more.
+// credentials.go) or by the workspace ("workspace"): an owner or admin sets a model key in Settings → Agents → Models &
+// billing. Only Anthropic now; agent_model_keys has a provider column for more.
 //
 // The key never leaves this server. The sidecar sends a workspace agent's model calls to Orbit's proxy
 // (POST /api/internal/agent/anthropic/v1/messages) with its shared secret and, as `x-api-key`, the agent session of
@@ -147,7 +147,7 @@ func init() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Settings → Agentic → Workspace: the key, the model, the budget and the month's use (owners and admins).
+// Settings → Agents → Models & billing: the key, the model, the budget and the month's use (owners and admins).
 
 type modelAccessView struct {
 	Provider      string       `json:"provider"`
@@ -647,7 +647,7 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 	}
 	if key == nil {
 		return anthropicError(c, http.StatusForbidden, "permission_error",
-			"The workspace has no Anthropic API key. Owners and admins set it in Settings → Agentic → Workspace.")
+			"The workspace has no Anthropic API key. Owners and admins set it in Settings → Agents → Models & billing.")
 	}
 	monthKey := month(now)
 	if key.budget != nil {
@@ -672,7 +672,7 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 	price := modelPrice(head.Model)
 	if price == nil {
 		return anthropicError(c, http.StatusBadRequest, "invalid_request_error",
-			"The workspace key may use only the models listed in Settings → Agentic → Workspace.")
+			"The workspace key may use only the models listed in Settings → Agents → Models & billing.")
 	}
 	// The SDK's beta calls add ?beta=true; the host and path stay Anthropic's.
 	target := anthropicURL() + "/v1/messages"
@@ -865,7 +865,7 @@ func RecordModelUsage(ctx context.Context, q db.Querier, workspaceID, agent, use
 
 func budgetSpentText(budget int64) string {
 	return fmt.Sprintf("The workspace's monthly model budget of $%.2f is used. Workspace agents start again on the "+
-		"1st of next month (UTC), or when an owner or admin raises the budget in Settings → Agentic → Workspace.",
+		"1st of next month (UTC), or when an owner or admin raises the budget in Settings → Agents → Models & billing.",
 		usd(budget))
 }
 
@@ -916,7 +916,7 @@ func (s *Service) modelBudgetNotices(ctx context.Context, workspaceID id.ID, bud
 	if level >= 100 {
 		body += " " + budgetSpentText(budget)
 	} else {
-		body += " At 100% they stop until the 1st of next month (UTC). Change the budget in Settings → Agentic → Workspace."
+		body += " At 100% they stop until the 1st of next month (UTC). Change the budget in Settings → Agents → Models & billing."
 	}
 	for _, admin := range admins {
 		adminID, err := id.Parse(admin)

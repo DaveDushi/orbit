@@ -33,10 +33,11 @@ function serve(items: AgentIntegration[]) {
   return { posts, patches }
 }
 
+/** The card on the Connectors page, opened by a link to it (`#advanced`): closed it shows only its title. */
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const workspace = testWorkspace('owner')
-  return render(<QueryClientProvider client={client}><WorkspaceContext.Provider value={{ workspace, workspaces: [workspace], selectWorkspace: () => {} }}><MemoryRouter><AgentToolsPage /></MemoryRouter></WorkspaceContext.Provider></QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><WorkspaceContext.Provider value={{ workspace, workspaces: [workspace], selectWorkspace: () => {} }}><MemoryRouter initialEntries={['/settings/connectors#advanced']}><AgentToolsPage /></MemoryRouter></WorkspaceContext.Provider></QueryClientProvider>)
 }
 
 const type = (element: Element, value: string) => fireEvent.change(element, { target: { value } })
@@ -44,9 +45,9 @@ const type = (element: Element, value: string) => fireEvent.change(element, { ta
 test('the form opens on demand and sends a value from the collapsed Advanced section', async () => {
   const { posts } = serve([])
   const view = show()
-  await view.findByText('No tools yet.')
+  await view.findByText('No connectors yet.')
   expect(view.queryAllByLabelText(/Server URL/)).toHaveLength(0)
-  fireEvent.click(view.getByRole('button', { name: 'Add tool' }))
+  fireEvent.click(view.getByRole('button', { name: 'Add connector' }))
   // A public MCP server needs no credential: that is the default, without a secret field.
   expect(view.queryByLabelText('Secret')).toBeNull()
   await userEvent.click(view.getByRole('combobox', { name: 'Credential' }))

@@ -24,7 +24,7 @@ export function isDisabledProductPath(pathname: string) {
 export const guestHomePath = '/chat'
 
 /**
- * What a guest may open: Home (its chat cards only, the server filters them), Chat, the account settings that matter for chat (not Agentic, Keyboard shortcuts or
+ * What a guest may open: Home (its chat cards only, the server filters them), Chat, the account settings that matter for chat (not Keyboard shortcuts or
  * Storage, which are for tasks, docs, AI clients and offline media), and Admin (the installation's, which checks the
  * user itself). Every other page sends it to `guestHomePath`.
  */

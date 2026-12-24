@@ -76,7 +76,7 @@ export type ApprovalOffer = { always_allow?: string | null; risky?: string | nul
 
 function offerText({ always_allow, risky }: ApprovalOffer): string {
 	const risk = risky ? `\nThis is a risky action (${risky.charAt(0).toLowerCase()}${risky.slice(1)}).` : "";
-	if (always_allow) return `${risk}\nTo stop asking for “${always_allow}”, use **Always allow${risky ? " (risky)" : ""}** on this question (you can remove it in Settings → Agentic → You).`;
+	if (always_allow) return `${risk}\nTo stop asking for “${always_allow}”, use **Always allow${risky ? " (risky)" : ""}** on this question (you can remove it in Settings → Agents → Safety).`;
 	return risk;
 }
 

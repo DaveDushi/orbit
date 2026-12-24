@@ -24,7 +24,7 @@ function sourceHref(source: AgentMemorySource | null): string | null {
 /** The picker's key for the default agent, whose memory the API names with no agent. */
 const DEFAULT_AGENT = 'default'
 
-/** The web's Agentic → You → Memories: what one agent remembers in this workspace, for the team and for you. Each agent has its own memory. */
+/** The web's Agents → Memory: what one agent remembers in this workspace, for the team and for you. Each agent has its own memory. */
 export function AgentMemory() {
   const { workspace } = useOrbit()
   const status = useAgentStatus()

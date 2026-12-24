@@ -3,7 +3,7 @@
 Orbit serves an MCP endpoint at `<public origin>/mcp`. It uses
 Streamable HTTP in the existing server. No separate process is needed.
 
-In Orbit, open **Settings → API & MCP** (or **Account settings → Agentic**) to copy the
+In Orbit, open **Settings → API & MCP**  to copy the
 endpoint and the setup command for each client below.
 
 To connect an agent from your own computer to an Orbit that is behind a login gateway, see
@@ -602,7 +602,7 @@ See the [MCP tools specification](https://modelcontextprotocol.io/specification/
 ## External agents
 
 An owner or admin can connect a client **as an Orbit agent** instead of as themselves: an external agent of
-Settings → Agentic → Agents ([Agent](agent.md#external-agents)). The client then acts as the agent's bot user, only
+Settings → Agents ([Agent](agent.md#external-agents)). The client then acts as the agent's bot user, only
 inside the agent's card (its channels, DMs, projects and permissions), and gets five more tools. A server agent can
 also get its inputs pushed to a **Push URL** instead of calling `wait_for_messages` ([Push](agent.md#push)):
 
@@ -662,7 +662,7 @@ comments, time entries, docs (also `search_docs`, `get_database` and `query_data
 teamspaces of its card. Related pages in other teamspaces count in `hidden_links`, the rollups of such a relation and the
 database's formulas show `null`, and a value that links rows of a database outside the card is refused. Every other tool (also each new one, until
 `agent_allowed` in `mcp.rs` names it) is unknown to it. A tool that needs a permission the card lacks answers "This
-agent's card does not allow drive:read …" (owners and admins tick it in Settings → Agentic → Agents).
+agent's card does not allow drive:read …" (owners and admins tick it in Settings → Agents).
 
 **Connect with OAuth (Claude Code, Codex).** Add the MCP address as usual (`claude mcp add … orbit-muse <MCP
 address>`), authenticate, and on Orbit's consent page choose **Connect as → Agent Muse**. The page shows the agent's

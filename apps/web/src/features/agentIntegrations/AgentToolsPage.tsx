@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import { cn } from 'cn'
-import { useEffect, useState, type ComponentProps, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react'
+import { useLocation, useSearchParams } from 'react-router'
 import { Category, Code, Search4 as Search, Trash } from 'reicon-react'
 import { servicesSummary, toolMatches, withToolsSet, type AgentIntegration, type AgentIntegrationKind, type AgentIntegrationMethod, type AgentIntegrationRole } from '@orbit/api/agentIntegrations'
 import { confirmAction } from '@/components/common/confirmAction'
@@ -69,10 +69,17 @@ async function startConnect(connect: (id: string) => Promise<{ ok: true; authori
   else toast.error(result.detail)
 }
 
+/** The address of the Advanced card on the Connectors page. */
+export const ADVANCED_HASH = '#advanced'
+
 const DOCS_URL = 'https://github.com/DaveDushi/orbit/blob/main/docs/agent.md#agent-tools-integrations'
 const toggled = <T,>(list: readonly T[], value: T, on: boolean) => (on ? [...list, value] : list.filter((item) => item !== value))
 
-/** Agentic → Workspace → Tools: MCP servers and HTTP APIs the team agent may call. Owners and admins only. */
+/**
+ * Settings → Connectors → Advanced (it was Agentic → Workspace → Connected services): every connector's address,
+ * credential, roles and tools, and HTTP APIs such as Shopify. Owners and admins only. Closed until opened, except when
+ * a link points at it (`#advanced`): then it is open and in view.
+ */
 export function AgentToolsPage() {
   const { workspace } = useWorkspace()
   const canManage = useCan('agents.manage')
@@ -81,6 +88,12 @@ export function AgentToolsPage() {
   const [now] = useState(Date.now)
   const [search, setSearch] = useSearchParams()
   const outcome = search.get('agent_tool_connect')
+  const linked = useLocation().hash === ADVANCED_HASH
+  const card = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (linked && integrations.data) card.current?.scrollIntoView({ block: 'start' })
+  }, [linked, integrations.data])
 
   useEffect(() => {
     if (!outcome) return
@@ -93,21 +106,23 @@ export function AgentToolsPage() {
   if (!canManage) return null
 
   const items = integrations.data?.items
-  return <SettingsCard
-    title="Connected services"
-    collapse={{ id: 'agentic.connected-services', defaultOpen: true, summary: items ? servicesSummary(items, needsSignIn(items, now)) : undefined }}
-    description={<>The agent calls these services as the person who asked. Orbit keeps the credential and makes every call; changes outside Orbit need that person's yes in the thread. <a className="text-primary underline-offset-4 hover:underline" href={DOCS_URL} target="_blank" rel="noreferrer">Docs</a></>}
-    actions={adding ? null : <Button variant="outline" type="button" onClick={() => setAdding(true)}>Add tool</Button>}
+  return <div id={ADVANCED_HASH.slice(1)} ref={card} className="scroll-mt-4"><SettingsCard
+    // a new mount when a link opens it: the card keeps its open state otherwise
+    key={linked ? 'linked' : 'card'}
+    title="Advanced"
+    collapse={linked ? undefined : { id: 'connectors.advanced', defaultOpen: false, summary: items ? servicesSummary(items, needsSignIn(items, now)) : undefined }}
+    description={<>Every connector's address, credential, roles and tools, and HTTP APIs such as Shopify. Agents call these services as the person who asked. Orbit keeps the credential and makes every call; changes outside Orbit need that person's yes in the thread. <a className="text-primary underline-offset-4 hover:underline" href={DOCS_URL} target="_blank" rel="noreferrer">Docs</a></>}
+    actions={adding ? null : <Button variant="outline" type="button" onClick={() => setAdding(true)}>Add connector</Button>}
     flush
   >
     <div className="flex flex-col divide-y">
       {adding ? <AddIntegration canKeepSecrets={integrations.data?.can_keep_secrets !== false} onClose={() => setAdding(false)} /> : null}
-      {integrations.isPending ? <SettingsRow className="text-muted-foreground">Loading agent tools…</SettingsRow> : null}
-      {integrations.isError ? <SettingsRow className="text-destructive" role="alert">Agent tools could not be loaded.</SettingsRow> : null}
-      {items?.length === 0 && !adding ? <SettingsRow className="text-muted-foreground">No tools yet.</SettingsRow> : null}
+      {integrations.isPending ? <SettingsRow className="text-muted-foreground">Loading connectors…</SettingsRow> : null}
+      {integrations.isError ? <SettingsRow className="text-destructive" role="alert">Connectors could not be loaded.</SettingsRow> : null}
+      {items?.length === 0 && !adding ? <SettingsRow className="text-muted-foreground">No connectors yet.</SettingsRow> : null}
       {items?.map((integration) => <IntegrationRow key={integration.id} integration={integration} />)}
     </div>
-  </SettingsCard>
+  </SettingsCard></div>
 }
 
 /** Fields that most tools do not need. Collapsed fields stay in the form, so they keep their values and are still sent. */

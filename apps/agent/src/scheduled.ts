@@ -1,7 +1,7 @@
 /**
  * Routines, reminders, send later, saved scripts and test runs (`server/internal/scheduled`). The tools list and create, as the driver,
  * change, pause, resume and delete a routine, attach or detach its saved script, and repair a routine's failed script in
- * its own run; people also do all that in Settings → Agentic → Routines and in the chat composer (`server/internal/agent/scope.go` refuses
+ * its own run; people also do all that in Settings → Agents → Routines and in the chat composer (`server/internal/agent/scope.go` refuses
  * the direct routes from an agent session). Every write goes to `/agent-tools/scheduled`: a routine, a change of one or
  * a message posted as the driver happens only after the driver's "yes" in the thread to exactly that action (Orbit
  * keeps and checks the approval); a reminder, a DM to the driver only, needs none. A routine runs later as its creator, with the creator's
@@ -80,7 +80,7 @@ export function triggerView(trigger: Json): Json {
 		enabled,
 		last_event_at: iso(last_event_at),
 		last_events: ((events as Json[]) ?? []).slice(0, 5).map((event) => ({ at: iso(event.received_at), topic: event.topic, status: event.status, detail: event.detail ?? undefined })),
-		manage: "Settings → Agentic → Routines → the routine → Triggers",
+		manage: "Settings → Agents → Routines → the routine → Triggers",
 	};
 }
 
@@ -99,12 +99,12 @@ function scriptView(script: Json, withCode = false): Json {
 
 function followupView(followup: Json): Json {
 	const { id, title, note, schedule, time_zone, next_run_at, last_run_at, last_error, place, agent_name } = followup;
-	return { id, title, note, when: schedule ? `cron ${schedule} (${time_zone})` : "once", next_run_at: iso(next_run_at), last_run_at: iso(last_run_at), last_error, where: place, agent: agent_name, manage: "Settings → Agentic → Routines → Set by the agent" };
+	return { id, title, note, when: schedule ? `cron ${schedule} (${time_zone})` : "once", next_run_at: iso(next_run_at), last_run_at: iso(last_run_at), last_error, where: place, agent: agent_name, manage: "Settings → Agents → Routines → Set by the agent" };
 }
 
 function heartbeatView(heartbeat: Json): Json {
 	const { enabled, every_hours, start_hour, end_hour, work_days_text, time_zone, beats_per_day, next_beat_at, last_outcome } = heartbeat;
-	return { enabled, every_hours, hours: `${start_hour}:00–${end_hour}:00`, days: work_days_text, time_zone, beats_per_day, next_beat_at: iso(next_beat_at), last_outcome, manage: "Settings → Agentic → You → Heartbeat" };
+	return { enabled, every_hours, hours: `${start_hour}:00–${end_hour}:00`, days: work_days_text, time_zone, beats_per_day, next_beat_at: iso(next_beat_at), last_outcome, manage: "Settings → Agents → Routines → Heartbeat" };
 }
 
 /** Your open follow-up for the driver by id or title. */
@@ -211,7 +211,7 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 					if (args.script && !script) return `I found no saved script named ${args.script}.`;
 					return { name: args.name, prompt: args.instruction, schedule: args.cron, time_zone: args.time_zone, script_id: script?.id };
 				},
-				(routine) => ({ ...routineView(routine), manage: "Settings → Agentic → Routines" }),
+				(routine) => ({ ...routineView(routine), manage: "Settings → Agents → Routines" }),
 				args.post_in ?? "",
 			)(api, context),
 	});
@@ -227,7 +227,7 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 			code: Type.String({ minLength: 1, maxLength: 20_000, description: "The script, as you would pass it to codemode" }),
 			description: Type.Optional(Type.String({ maxLength: 500, description: "What it does, in one or two sentences" })),
 		}),
-		execute: (args, api, context) => create("save_script", { name: args.name, code: args.code, description: args.description }, (script) => ({ ...scriptView(script), manage: "Settings → Agentic → Routines" }))(api, context),
+		execute: (args, api, context) => create("save_script", { name: args.name, code: args.code, description: args.description }, (script) => ({ ...scriptView(script), manage: "Settings → Agents → Routines" }))(api, context),
 	});
 
 	const listScripts = defineTool({
@@ -291,7 +291,7 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 					const script = await scriptFor(as, args.script);
 					return script ? { routine_id: routine.id, script_id: script.id } : `I found no saved script named ${args.script}.`;
 				},
-				(routine) => ({ ...routineView(routine), manage: "Settings → Agentic → Routines" }),
+				(routine) => ({ ...routineView(routine), manage: "Settings → Agents → Routines" }),
 			)(api, context),
 	});
 
@@ -317,7 +317,7 @@ export function scheduledTools(asDriver: Driver, orbit: () => OrbitClient) {
 					if (!routine) return `I found no routine named ${args.routine}.`;
 					return { routine_id: routine.id, name: args.name, prompt: args.instruction, schedule: args.cron, time_zone: args.time_zone, status: args.status, delete: args.delete || undefined };
 				},
-				(result) => (result.deleted ? { deleted: result.id } : { ...routineView(result), manage: "Settings → Agentic → Routines" }),
+				(result) => (result.deleted ? { deleted: result.id } : { ...routineView(result), manage: "Settings → Agents → Routines" }),
 				args.post_in,
 			)(api, context),
 	});

@@ -131,7 +131,7 @@ Undo: remove the three `protect-proc.conf` files, `daemon-reload`, restart.
 
 ## 7. Switch on for Arthur (the owner, in the app)
 
-Settings → Agentic → Agents → Arthur → Edit: tick **Sandbox** (`sandbox_shell`), Save; in the Sandbox section turn it
+Settings → Agents → Arthur → Edit: tick **Sandbox** (`sandbox_shell`), Save; in the Sandbox section turn it
 on and keep the pilot limits (600 CPU-minutes, 2 GiB traffic, 20 M model tokens a month; idle 30 min). Internet access
 page: start empty (every host asks). Then a first call in a DM with Arthur: "run `python3 -c 'print(2+2)'` in your
 sandbox". Expected: `4`, a call row in the Internet access page's log only when it used the internet.

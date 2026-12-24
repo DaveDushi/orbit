@@ -13,7 +13,7 @@ import { apiClient } from '@/api/client'
 
 const skillsKey = (workspaceId: string) => ['agent', 'skills', workspaceId] as const
 
-/** Agentic → Skills: owners and admins only (others get 403). */
+/** Agents → Skills: owners and admins only (others get 403). */
 export function useAgentSkills(workspaceId: string) {
   return useQuery({ queryKey: skillsKey(workspaceId), queryFn: () => readAgentSkills(apiClient, workspaceId) })
 }

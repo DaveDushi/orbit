@@ -14,7 +14,7 @@ const OPTIONS = (Object.keys(preferenceLabels) as CloudPreference[]).map((value)
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_000_000))} MB`
 
 /**
- * Agentic → You → Cloud browser: which browser agents use for the person, and "Clear cloud browser data". Shown when
+ * Agents → Safety → Cloud browser: which browser agents use for the person, and "Clear cloud browser data". Shown when
  * the server has a cloud browser (the person may not be allowed to use it: then only the desktop choices matter).
  */
 export function CloudBrowserCard() {

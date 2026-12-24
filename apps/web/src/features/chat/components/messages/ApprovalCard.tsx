@@ -107,10 +107,10 @@ export function ApprovalCard({ message, question }: { message: Message; question
         Deny
       </Button>
       {question.offersAlways && recipients.length ? (
-        <InfoTip text="Allow sends this email once. Always allow also saves a rule per recipient: a later email from this agent goes without asking only when every recipient (To, Cc and Bcc) has one. Remove rules in Settings → Agentic → You." />
+        <InfoTip text="Allow sends this email once. Always allow also saves a rule per recipient: a later email from this agent goes without asking only when every recipient (To, Cc and Bcc) has one. Remove rules in Settings → Agents → Safety." />
       ) : question.offersAlways ? (
         <InfoTip
-          text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agentic → You.`}
+          text={`Allow runs it once. Always allow stops asking you for ${alwaysLabel ? `“${alwaysLabel}”` : 'this kind of action'}; remove the rule in Settings → Agents → Safety.`}
         />
       ) : null}
       {risky ? (

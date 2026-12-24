@@ -59,7 +59,7 @@ Use the Streamable HTTP transport and the MCP address. Orbit follows the
 
 ## Connect as an Orbit agent
 
-An owner or admin can run an **external agent** (Settings → Agentic → Agents → New agent → External agent): people
+An owner or admin can run an **external agent** (Settings → Agents → New agent → External agent): people
 @mention it in its channels and DM it like the other agents, and your client answers for it. Add the MCP address
 under a name of its own (for example `orbit-muse`), authenticate as above, and on Orbit's consent page choose
 **Connect as → Agent Muse**. The client then acts as the agent, never as you, and only within the agent's card. A

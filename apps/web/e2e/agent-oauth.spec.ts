@@ -60,8 +60,8 @@ test.describe('agent tools: OAuth client credentials', () => {
   test('setup form, Shopify preset, save and Test', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1500 })
     await signIn(page)
-    await page.goto('/settings/agentic/workspace')
-    await page.getByRole('button', { name: 'Add tool' }).click()
+    await page.goto('/settings/connectors#advanced')
+    await page.getByRole('button', { name: 'Add connector' }).click()
 
     await page.getByRole('combobox', { name: 'Kind' }).click()
     await page.getByRole('option', { name: 'HTTP API' }).click()

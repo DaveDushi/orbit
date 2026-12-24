@@ -9,7 +9,7 @@ import { Button } from '../../ui'
 
 const OPTIONS = (Object.keys(preferenceLabels) as CloudPreference[]).map((value) => ({ value, label: preferenceLabels[value] }))
 
-/** The web's Agentic → You → Cloud browser: which browser agents use, Open, and "Clear cloud browser data". */
+/** The web's Agents → Safety → Cloud browser: which browser agents use, Open, and "Clear cloud browser data". */
 export function CloudBrowserCard() {
   const view = useCloudBrowser()
   const preference = useCloudPreference()

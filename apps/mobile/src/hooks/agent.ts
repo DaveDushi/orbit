@@ -286,7 +286,7 @@ export function useCancelFollowup() {
   return useMutation({ mutationFn: (id: string) => cancelFollowup(client, workspaceId, id), onSettled: () => void queryClient.invalidateQueries({ queryKey: followupsKey(workspaceId) }) })
 }
 
-/** The person's heartbeat with each agent that may wake up for them (the web's Agentic → You → Heartbeat). */
+/** The person's heartbeat with each agent that may wake up for them (the web's Agents → Routines → Heartbeat). */
 export function useHeartbeats(enabled: boolean) {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: heartbeatsKey(workspaceId), queryFn: () => listHeartbeats(client, workspaceId), enabled, refetchInterval: 60_000 })
@@ -295,7 +295,7 @@ export function useHeartbeats(enabled: boolean) {
 const teamPAKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-team-pa'] as const
 const workDaysKey = (workspaceId: string) => ['workspace', workspaceId, 'agent-work-days'] as const
 
-/** The person's work days for the heartbeat (the web's Agentic → You → Heartbeat → Work days). */
+/** The person's work days for the heartbeat (the web's Agents → Routines → Heartbeat → Work days). */
 export function useWorkDays(enabled: boolean) {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: workDaysKey(workspaceId), queryFn: () => readWorkDays(client, workspaceId), enabled })
@@ -314,7 +314,7 @@ export function useSaveWorkDays() {
   })
 }
 
-/** The web's Agentic → Workspace → Team PA. */
+/** The web's Agents → Agents → Team PA. */
 export function useTeamPA(enabled: boolean) {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: teamPAKey(workspaceId), queryFn: () => readTeamPA(client, workspaceId), enabled })
@@ -397,7 +397,7 @@ export function useDeleteScript() {
 
 const modelAccessKey = (workspaceId: string) => ['agent', 'model-access', workspaceId] as const
 
-/** Agentic → Workspace: the workspace's Anthropic key, budget and this month's use (owners and admins). */
+/** Agents → Models & billing: the workspace's Anthropic key, budget and this month's use (owners and admins). */
 export function useWorkspaceModelAccess(enabled = true) {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: modelAccessKey(workspaceId), queryFn: () => readWorkspaceModelAccess(client, workspaceId), enabled })

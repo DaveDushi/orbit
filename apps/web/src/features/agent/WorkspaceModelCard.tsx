@@ -23,7 +23,7 @@ const COLLAPSE = { id: 'agentic.workspace-model', defaultOpen: false }
 const money = (usd: number) => usd.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
 const tokens = (count: number) => count.toLocaleString()
 
-/** Agentic → Workspace, for owners and admins: the Anthropic key of workspace agents, its model, budget and use. */
+/** Agents → Models & billing, for owners and admins: the Anthropic key of workspace agents, its model, budget and use. */
 export function WorkspaceModelCard() {
   const { workspace } = useWorkspace()
   const canManage = useAgentProfiles(workspace.id).data?.can_manage === true
@@ -107,7 +107,7 @@ function ModelKeyCard({ workspaceId, access }: { workspaceId: string; access: Wo
             <span className="text-sm text-muted-foreground">{money(access.spent_usd)}{access.budget_usd !== null ? ` of ${money(access.budget_usd)}` : ''}</span>
           </div>
           {used !== null ? <Progress value={used} aria-label="Budget used" /> : null}
-          <p className="text-xs text-muted-foreground">{access.agents.length ? `Paid by the workspace: ${access.agents.join(', ')}.` : 'No agent is paid by the workspace yet. Choose Workspace under Who pays on an agent’s card in Agentic → Agents.'}</p>
+          <p className="text-xs text-muted-foreground">{access.agents.length ? `Paid by the workspace: ${access.agents.join(', ')}.` : 'No agent is paid by the workspace yet. Choose Workspace under Who pays on an agent’s card in Settings → Agents.'}</p>
           {access.usage.length === 0 ? (
             <p className="text-sm text-muted-foreground">No use this month.</p>
           ) : (

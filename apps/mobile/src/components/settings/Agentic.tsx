@@ -4,7 +4,6 @@ import { AgentConnection } from '../agentic/AgentConnection'
 import { Approvals } from '../agentic/Approvals'
 import { AskAgentCard } from '../agentic/AskAgent'
 import { HeartbeatCard } from '../agentic/Heartbeat'
-import { AgentToolsCard } from '../agentic/AgentTools'
 import { AgentMemory } from '../agentic/AgentMemory'
 import { CloudBrowserCard } from '../agentic/CloudBrowser'
 import { AgentsCard } from '../agentic/Agents'
@@ -21,11 +20,13 @@ import { agenticTabs, pickedTab } from '../../data/agentic'
 import { useAgentStatus } from '../../hooks/agent'
 
 /**
- * The one Agentic page, the web's with its tabs: You (the ChatGPT sign-in and memory), and with the team agent
- * Workspace, Agents, Routines and Skills (`agenticTabs`). The MCP setup and connected apps are on API & MCP
- * (`settings/api.tsx`): with the agent off this page has nothing else, so it opens that page. Each tab keeps its own
- * access check; the installation's default model is on Agents, as on the web (there is no Admin tab). `?tab=routines` opens a tab; `?tab=agents&agent=<id>` an agent's Internet access. Until the server says the agent is off, its tabs and cards show
- * (they load, or say they failed, with Retry).
+ * The web's Settings → Agents with its tabs (`agenticTabs`, `.ai/agentic-settings.md`): Agents (with the Ask bar
+ * agent, Team PA and team instructions), Routines (with the heartbeat), Skills, Models & billing (the ChatGPT
+ * sign-in, the workspace key, the default model), Safety (approvals, cloud browser) and Memory. The MCP setup and
+ * connected apps are on API & MCP (`settings/api.tsx`): with the agent off this page has nothing, so it opens that page.
+ * Each tab keeps its own access check. `?tab=routines` opens a tab (the old `you` and `workspace` open their new
+ * place); `?tab=agents&agent=<id>` an agent's Internet access. Until the server says the agent is off, its tabs and
+ * cards show (they load, or say they failed, with Retry).
  */
 export function AgenticScreen() {
   const status = useAgentStatus()
@@ -37,35 +38,38 @@ export function AgenticScreen() {
 
   if (agent === false) return <Redirect href="/settings/api" />
   return (
-    <SettingsShell title="Agentic" nav={WORKSPACE_NAV} refreshing={status.isRefetching} onRefresh={() => void status.refetch()}>
-      {tabs.length > 1 ? <LineTabs label="Agentic" value={section} tabs={tabs} onChange={(next) => router.setParams({ tab: next })} /> : null}
-      {section === 'you' ? (
-        <>
-          <AgentConnection />
-          {agent ? <Approvals /> : null}
-          {agent ? <AskAgentCard /> : null}
-          {agent ? <HeartbeatCard /> : null}
-          {agent ? <CloudBrowserCard /> : null}
-          <AgentMemory />
-        </>
-      ) : null}
-      {section === 'workspace' ? (
-        <>
-          <TeamInstructions />
-          <WorkspaceModelCard />
-          <TeamPACard />
-          <AgentToolsCard />
-        </>
-      ) : null}
+    <SettingsShell title="Agents" nav={WORKSPACE_NAV} refreshing={status.isRefetching} onRefresh={() => void status.refetch()}>
+      <LineTabs label="Agents" value={section} tabs={tabs} onChange={(next) => router.setParams({ tab: next })} />
       {section === 'agents' && internetOf ? <InternetAccess agentId={internetOf} onBack={() => router.setParams({ agent: undefined })} /> : null}
       {section === 'agents' && !internetOf ? (
         <>
           <AgentsCard />
+          {agent ? <AskAgentCard /> : null}
+          <TeamPACard />
+          <TeamInstructions />
+        </>
+      ) : null}
+      {section === 'routines' ? (
+        <>
+          {agent ? <HeartbeatCard /> : null}
+          <RoutinesSection />
+        </>
+      ) : null}
+      {section === 'skills' ? <SkillsCard /> : null}
+      {section === 'models' ? (
+        <>
+          <AgentConnection />
+          <WorkspaceModelCard />
           <DefaultModelCard />
         </>
       ) : null}
-      {section === 'routines' ? <RoutinesSection /> : null}
-      {section === 'skills' ? <SkillsCard /> : null}
+      {section === 'safety' ? (
+        <>
+          {agent ? <Approvals /> : null}
+          {agent ? <CloudBrowserCard /> : null}
+        </>
+      ) : null}
+      {section === 'memory' ? <AgentMemory /> : null}
     </SettingsShell>
   )
 }

@@ -160,7 +160,7 @@ func RecipientRuleKey(agent, address string) string {
 	return "orbit:mail_send:to:" + agent + ":" + address
 }
 
-// RecipientRuleLabel is the rule's name in Settings → Agentic → You.
+// RecipientRuleLabel is the rule's name in Settings → Agents → Safety.
 func RecipientRuleLabel(address string) string { return "Send email to " + address }
 
 // recipientsJSON is the offer as agent_drive_approvals.mail_recipients stores it; nil without one.

@@ -106,6 +106,9 @@ function SignInRow({ label, connection, canChange, onConnect, onDisconnect, empt
  * One connector: a catalog entry to add (owners and admins choose who connects), or one of the workspace's, with the
  * person's own sign-in and the team's, what agents do with it, and which agents may use it.
  */
+/** The Advanced card of the Connectors page (`AgentToolsPage`): address, credential, roles, tools, HTTP APIs. */
+const ADVANCED_PATH = '/settings/connectors#advanced'
+
 export function ConnectorDetail({ workspaceId, connector, entry, canManage, agents, onClose }: {
   workspaceId: string
   connector: Connector | null
@@ -177,7 +180,7 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
             <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-[0.8125rem]">
               Shopify connects with your store’s own app (its client ID and secret), for the whole team.{' '}
               {canManage ? (
-                <Link to="/settings/agentic/workspace" className="text-primary underline-offset-4 hover:underline">Set it up: Add tool → HTTP API</Link>
+                <Link to={ADVANCED_PATH} onClick={onClose} className="text-primary underline-offset-4 hover:underline">Set it up: Advanced → Add connector → HTTP API</Link>
               ) : 'Ask an owner or admin to set it up.'}{' '}
               The form fills in Shopify’s settings from the store’s address.
             </p>
@@ -256,7 +259,7 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
               </ul>
             </Section>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem]">
-              <Link to="/settings/agentic/workspace" className="text-muted-foreground underline-offset-4 hover:underline">Tools, roles and address</Link>
+              <Link to={ADVANCED_PATH} onClick={onClose} className="text-muted-foreground underline-offset-4 hover:underline">Tools, roles and address (Advanced)</Link>
               <Button variant="outline" size="sm" className="text-destructive" onClick={() => void removeIt()}>Remove</Button>
             </div>
           </>

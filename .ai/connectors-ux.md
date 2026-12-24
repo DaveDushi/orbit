@@ -11,7 +11,10 @@ Code: `server/internal/agent/connectors*.go`, `apps/web/src/features/connectors/
 iPhone `apps/mobile/src/app/(tabs)/settings/connectors.tsx`. Not built yet: health job (Failing, Tools changed), the
 ChatGPT sign-in card, `@connector` in the composer, Google Workspace and HubSpot (need a registered OAuth app).
 
-## 1. What Orbit has today
+## 1. What Orbit had before (2026-12-23)
+
+Since 2026-12-24 the Agentic settings are Settings → Agents, and Connected services is Connectors → Advanced
+(`.ai/agentic-settings.md`).
 
 | Piece | Where (UI) | Model / code | Who |
 |---|---|---|---|

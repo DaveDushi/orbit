@@ -15,7 +15,7 @@ const OUTCOME: Record<string, string> = { started: 'running', quiet: 'nothing to
 const DESCRIPTION =
   'An agent with its heartbeat on checks in on its own a few times a day in your working hours, on your work days (your time zone). A cheap model first looks at its follow-ups, your overdue and changed tasks, threads that wait for you, new mentions and (from your personal PA) your own mail, and decides whether there is something to do; only then does the agent work with your permissions or write in your DM with it. Most beats end without a message. It is on by default for your personal PA (the default agent, or the Team PA when the default agent cannot run for you) while you gave an agent work in the last 14 days; your own choice here always wins. Without your ChatGPT sign-in (or with the workspace budget used up) beats are skipped. Agents also set their own follow-ups: see them in Routines.'
 
-/** The web's Agentic → You → Heartbeat: per agent, the switch and its hours (on by default while the person uses it), and the workspace default for owners and admins. */
+/** The web's Agents → Routines → Heartbeat: per agent, the switch and its hours (on by default while the person uses it), and the workspace default for owners and admins. */
 export function HeartbeatCard() {
   const guest = useIsGuest()
   const agent = useAgentStatus(!guest).data?.enabled === true

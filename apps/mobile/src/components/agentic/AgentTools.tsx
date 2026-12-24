@@ -41,8 +41,8 @@ function useToolWrites() {
 }
 
 /**
- * Agentic → Workspace → Connected services (the web's `AgentToolsPage`): MCP servers and HTTP APIs the team agent may
- * call. Owners and admins only (`integrations.manage`). The OAuth sign-in (Connect) must run in the browser session
+ * Settings → Connectors → Advanced (the web's `AgentToolsPage`; it was Agentic → Workspace → Connected services): MCP
+ * servers and HTTP APIs the agents may call. Owners and admins only (`integrations.manage`). The OAuth sign-in (Connect) must run in the browser session
  * that started it, so Connect opens the web page in an in-app browser; everything else is native.
  */
 export function AgentToolsCard() {
@@ -56,27 +56,27 @@ export function AgentToolsCard() {
   const needsSignIn = items?.filter((item) => tools.canConnect(item) && (!item.connection || tools.connectionStatus(item.connection, now).warning)).length ?? 0
   return (
     <SettingsCard
-      title="Connected services"
-      collapse={{ id: 'agentic.connected-services', defaultOpen: true, summary: items ? servicesSummary(items, needsSignIn) : undefined }}
-      description="The agent calls these services as the person who asked. Orbit keeps the credential and makes every call; changes outside Orbit need that person's yes in the thread."
-      actions={adding ? null : <Button label="Add tool" variant="outline" size="sm" onPress={() => setAdding(true)} />}
+      title="Advanced"
+      collapse={{ id: 'connectors.advanced', defaultOpen: false, summary: items ? servicesSummary(items, needsSignIn) : undefined }}
+      description="Every connector's address, credential, roles and tools, and HTTP APIs such as Shopify. Agents call these services as the person who asked. Orbit keeps the credential and makes every call; changes outside Orbit need that person's yes in the thread."
+      actions={adding ? null : <Button label="Add connector" variant="outline" size="sm" onPress={() => setAdding(true)} />}
       flush
     >
       {adding ? <AddTool canKeepSecrets={list.data?.can_keep_secrets !== false} onClose={() => setAdding(false)} /> : null}
-      {list.isPending ? <View className="p-4"><Note loading>Loading agent tools…</Note></View> : null}
-      {list.isError ? <View className="p-4"><Note error>Agent tools could not be loaded.</Note></View> : null}
-      {items?.length === 0 && !adding ? <View className="p-4"><Note>No tools yet.</Note></View> : null}
+      {list.isPending ? <View className="p-4"><Note loading>Loading connectors…</Note></View> : null}
+      {list.isError ? <View className="p-4"><Note error>Connectors could not be loaded.</Note></View> : null}
+      {items?.length === 0 && !adding ? <View className="p-4"><Note>No connectors yet.</Note></View> : null}
       {items?.map((integration, index) => <ToolRow key={integration.id} integration={integration} first={index === 0 && !adding} />)}
     </SettingsCard>
   )
 }
 
-/** Opens the web's agent tools page, where Connect runs the OAuth sign-in; the list reloads when it closes. */
+/** Opens the web's Connectors page (its Advanced card), where Connect runs the OAuth sign-in; the list reloads when it closes. */
 function useOpenConnect() {
   const { session, workspaceId } = useOrbit()
   const queryClient = useQueryClient()
   return async () => {
-    await WebBrowser.openBrowserAsync(`${session.server}/settings/agentic/workspace?workspace=${encodeURIComponent(workspaceId)}`, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET })
+    await WebBrowser.openBrowserAsync(`${session.server}/settings/connectors?workspace=${encodeURIComponent(workspaceId)}#advanced`, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET })
     void queryClient.invalidateQueries({ queryKey: toolsKey(workspaceId) })
   }
 }
