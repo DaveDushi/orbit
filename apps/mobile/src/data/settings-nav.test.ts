@@ -10,22 +10,22 @@ const labels = (items: readonly { label: string }[]) => items.map((item) => item
 
 describe('workspace settings links', () => {
   test('an owner sees every page, Billing only in Orbit Cloud', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, OWNER, { cloud: true, agent: true }))).toEqual(['General', 'Members', 'Billing', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Webhooks', 'Import', 'Export', 'Danger zone'])
+    expect(labels(allowedNav(WORKSPACE_NAV, OWNER, { cloud: true, agent: true }))).toEqual(['General', 'Members', 'Billing', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Apps', 'Webhooks', 'Import', 'Export', 'Danger zone'])
     expect(labels(allowedNav(WORKSPACE_NAV, OWNER))).not.toContain('Billing')
   })
 
   test('an admin has no Danger zone', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, ADMIN, { agent: true }))).toEqual(['General', 'Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Webhooks', 'Import', 'Export'])
+    expect(labels(allowedNav(WORKSPACE_NAV, ADMIN, { agent: true }))).toEqual(['General', 'Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Apps', 'Webhooks', 'Import', 'Export'])
   })
 
   test('a member sees no admin pages', () => {
-    expect(labels(allowedNav(WORKSPACE_NAV, [], { cloud: true, agent: true }))).toEqual(['General', 'Members', 'Billing', 'Task fields', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Import'])
+    expect(labels(allowedNav(WORKSPACE_NAV, [], { cloud: true, agent: true }))).toEqual(['General', 'Members', 'Billing', 'Task fields', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Import'])
   })
 
-  test('API & MCP shows to every role but a guest; Agentic hides when the server says the agent is off', () => {
+  test('API & MCP shows to every role but a guest; Agents hides when the server says the agent is off', () => {
     for (const permissions of [OWNER, ADMIN, []]) {
       expect(labels(allowedNav(WORKSPACE_NAV, permissions, { agent: false }))).toContain('API & MCP')
-      expect(labels(allowedNav(WORKSPACE_NAV, permissions, { agent: false }))).not.toContain('Agentic')
+      expect(labels(allowedNav(WORKSPACE_NAV, permissions, { agent: false }))).not.toContain('Agents')
     }
     expect(labels(allowedNav(WORKSPACE_NAV, [], { agent: true }, true))).not.toContain('API & MCP')
   })
@@ -52,14 +52,14 @@ describe('the Settings page sections', () => {
 
   test('an instance admin who owns the workspace sees Workspace, Account and Admin, without General in Workspace', () => {
     expect(view(settingsSections(OWNER, { agent: true }, false, true))).toEqual({
-      Workspace: ['Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Apps', 'Webhooks', 'Import', 'Export', 'Danger zone'],
+      Workspace: ['Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Apps', 'Webhooks', 'Import', 'Export', 'Danger zone'],
       Account: ACCOUNT,
       Admin: ['General', 'Users', 'Email', 'Limits', 'Storage', 'Backups', 'Audit log', 'Background jobs'],
     })
   })
 
   test('a member sees Workspace without the admin pages, and no Admin section', () => {
-    expect(view(settingsSections([], { cloud: true, agent: true }, false, false))).toEqual({ Workspace: ['Members', 'Billing', 'Task fields', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Agentic', 'Import'], Account: ACCOUNT })
+    expect(view(settingsSections([], { cloud: true, agent: true }, false, false))).toEqual({ Workspace: ['Members', 'Billing', 'Task fields', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Import'], Account: ACCOUNT })
   })
 
   test('a guest sees only Account', () => {
@@ -70,7 +70,7 @@ describe('the Settings page sections', () => {
     expect(view(settingsSections([], {}, true, true)).Admin).toContain('Users')
   })
 
-  test('every page has one row only: Agentic is one page', () => {
+  test('every page has one row only: Agents is one page', () => {
     const hrefs = settingsSections(OWNER, { agent: true, cloud: true, improvements: true }, false, true).flatMap((section) => section.items.map((item) => item.href))
     expect(new Set(hrefs).size).toBe(hrefs.length)
     expect(hrefs.filter((href) => href.includes('agentic'))).toEqual(['/settings/agentic'])

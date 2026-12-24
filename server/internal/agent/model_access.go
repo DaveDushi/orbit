@@ -1,8 +1,8 @@
 package agent
 
 // Fork: workspace agents. An agent card is paid by the person who asks ("personal": each person's ChatGPT sign-in,
-// credentials.go) or by the workspace ("workspace"): an owner or admin sets a model key in Settings → Agentic →
-// Workspace. Only Anthropic now; agent_model_keys has a provider column for more.
+// credentials.go) or by the workspace ("workspace"): an owner or admin sets a model key in Settings → Agents → Models &
+// billing. Only Anthropic now; agent_model_keys has a provider column for more.
 //
 // The key never leaves this server. The sidecar sends a workspace agent's model calls to Orbit's proxy
 // (POST /api/internal/agent/anthropic/v1/messages) with its shared secret and, as `x-api-key`, the agent session of
@@ -64,27 +64,33 @@ type WorkspaceModel struct {
 }
 
 // ModelPrice is one model a workspace key may use, with Anthropic's list prices in US dollars per million tokens
-// (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-08; the same as pi-ai 1.10.0's catalog).
+// (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-24; the same as pi-ai 1.11.0's catalog).
 // CacheWrite is the 5-minute cache write. Above TierAbove prompt tokens (0: no tier) a call costs the Tier prices.
+// Recommended marks the model the picker suggests (the default of a new key).
 type ModelPrice struct {
-	ID         string      `json:"id"`
-	Name       string      `json:"name"`
-	Input      float64     `json:"input_usd_per_mtok"`
-	Output     float64     `json:"output_usd_per_mtok"`
-	CacheRead  float64     `json:"cache_read_usd_per_mtok"`
-	CacheWrite float64     `json:"cache_write_usd_per_mtok"`
-	TierAbove  int64       `json:"-"`
-	Tier       *[4]float64 `json:"-"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	Input       float64     `json:"input_usd_per_mtok"`
+	Output      float64     `json:"output_usd_per_mtok"`
+	CacheRead   float64     `json:"cache_read_usd_per_mtok"`
+	CacheWrite  float64     `json:"cache_write_usd_per_mtok"`
+	Recommended bool        `json:"recommended,omitempty"`
+	TierAbove   int64       `json:"-"`
+	Tier        *[4]float64 `json:"-"`
 }
 
 // AnthropicModels are the models an owner or admin can choose; the first is the default.
+// A saved key keeps its model when a newer one comes first.
 var AnthropicModels = []ModelPrice{
-	{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", Input: 4, Output: 20, CacheRead: 0.20, CacheWrite: 5},
-	{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", Input: 2, Output: 10, CacheRead: 0.10, CacheWrite: 2.5},
+	{ID: "claude-opus-5-6", Name: "Claude Opus 5.6", Input: 4, Output: 20, CacheRead: 0.20, CacheWrite: 5,
+		Recommended: true},
+	{ID: "claude-sonnet-5-6", Name: "Claude Sonnet 5.6", Input: 2, Output: 10, CacheRead: 0.10, CacheWrite: 2.5},
 	{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", Input: 0.10, Output: 0.50, CacheRead: 0.01, CacheWrite: 0.125,
 		TierAbove: 100_000, Tier: &[4]float64{0.50, 2.50, 0.05, 0.625}},
 	{ID: "claude-fable-5-2", Name: "Claude Fable 5.2", Input: 8, Output: 40, CacheRead: 0.20, CacheWrite: 10},
-	// Legacy since Fable 5.2; kept for keys that chose it.
+	// Legacy since Opus/Sonnet 5.6 and Fable 5.2; kept for keys that chose them.
+	{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", Input: 4, Output: 20, CacheRead: 0.20, CacheWrite: 5},
+	{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", Input: 2, Output: 10, CacheRead: 0.10, CacheWrite: 2.5},
 	{ID: "claude-fable-5-1", Name: "Claude Fable 5.1", Input: 10, Output: 50, CacheRead: 0.25, CacheWrite: 12.5},
 }
 
@@ -147,7 +153,7 @@ func init() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Settings → Agentic → Workspace: the key, the model, the budget and the month's use (owners and admins).
+// Settings → Agents → Models & billing: the key, the model, the budget and the month's use (owners and admins).
 
 type modelAccessView struct {
 	Provider      string       `json:"provider"`
@@ -647,7 +653,7 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 	}
 	if key == nil {
 		return anthropicError(c, http.StatusForbidden, "permission_error",
-			"The workspace has no Anthropic API key. Owners and admins set it in Settings → Agentic → Workspace.")
+			"The workspace has no Anthropic API key. Owners and admins set it in Settings → Agents → Models & billing.")
 	}
 	monthKey := month(now)
 	if key.budget != nil {
@@ -672,7 +678,7 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 	price := modelPrice(head.Model)
 	if price == nil {
 		return anthropicError(c, http.StatusBadRequest, "invalid_request_error",
-			"The workspace key may use only the models listed in Settings → Agentic → Workspace.")
+			"The workspace key may use only the models listed in Settings → Agents → Models & billing.")
 	}
 	// The SDK's beta calls add ?beta=true; the host and path stay Anthropic's.
 	target := anthropicURL() + "/v1/messages"
@@ -865,7 +871,7 @@ func RecordModelUsage(ctx context.Context, q db.Querier, workspaceID, agent, use
 
 func budgetSpentText(budget int64) string {
 	return fmt.Sprintf("The workspace's monthly model budget of $%.2f is used. Workspace agents start again on the "+
-		"1st of next month (UTC), or when an owner or admin raises the budget in Settings → Agentic → Workspace.",
+		"1st of next month (UTC), or when an owner or admin raises the budget in Settings → Agents → Models & billing.",
 		usd(budget))
 }
 
@@ -916,7 +922,7 @@ func (s *Service) modelBudgetNotices(ctx context.Context, workspaceID id.ID, bud
 	if level >= 100 {
 		body += " " + budgetSpentText(budget)
 	} else {
-		body += " At 100% they stop until the 1st of next month (UTC). Change the budget in Settings → Agentic → Workspace."
+		body += " At 100% they stop until the 1st of next month (UTC). Change the budget in Settings → Agents → Models & billing."
 	}
 	for _, admin := range admins {
 		adminID, err := id.Parse(admin)

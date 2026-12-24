@@ -9,7 +9,7 @@ import { FieldLabel, Note, OptionHint, OptionText, Select, SettingsCard, Setting
 const DESCRIPTION =
   'When the agent works for you in this workspace, it asks you before it writes. Choose how often. Risky actions ask in both modes, unless you choose Always allow (risky) on their question or Never ask for an agent. Orbit decides this on the server and records every action that runs without a question in the audit log.'
 
-/** The web's Agentic → You → Approvals: the person's mode and "Always allow" rules; owners and admins see everyone's. */
+/** The web's Agents → Safety → Approvals: the person's mode and "Always allow" rules; owners and admins see everyone's. */
 export function Approvals() {
   const settings = useApprovalSettings()
   const save = useSaveApprovalMode()

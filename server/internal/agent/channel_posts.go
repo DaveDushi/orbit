@@ -219,7 +219,7 @@ func (s *Service) channelPostCall(c *httpx.Ctx) error {
 				where = "#" + strings.Join(names, ", #")
 			}
 			return refusedJSON(c, fmt.Sprintf("You do not work in #%s: your card's channels are %s. An owner or admin "+
-				"adds channels on your card in Settings → Agentic → Agents. Nothing was posted.", channel.name, where))
+				"adds channels on your card in Settings → Agents. Nothing was posted.", channel.name, where))
 		}
 	}
 	if !channel.public && !channel.agentMember {

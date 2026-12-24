@@ -143,7 +143,7 @@ type pending struct {
 	Thread *signInThread `json:"thread,omitempty"`
 	// Personal: the person's own sign-in (connectors.go); else the team's.
 	Personal bool `json:"personal,omitempty"`
-	// From: "connectors" when it started on the Connectors page; else the old Agentic page.
+	// From: "connectors" when it started on the Connectors page; else the Advanced card of the Connectors page.
 	From string `json:"from,omitempty"`
 }
 

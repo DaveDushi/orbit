@@ -9,7 +9,7 @@ import { useIsGuest } from '../../orbit-context'
 
 const AUTOMATIC = 'automatic'
 
-/** The web's "Ask bar agent" card on Agentic → You: which agent Ask Donna uses in this workspace. */
+/** The web's "Ask bar agent" card on Agents → Agents: which agent Ask Donna uses in this workspace. */
 export function AskAgentCard() {
   const guest = useIsGuest()
   const status = useAgentStatus(!guest).data

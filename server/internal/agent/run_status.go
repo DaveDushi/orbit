@@ -1,6 +1,6 @@
 package agent
 
-// Fork: whether an agent can run for the person who looks at Settings → Agentic → Agents, as the sidecar decides it
+// Fork: whether an agent can run for the person who looks at Settings → Agents, as the sidecar decides it
 // before a run (apps/agent/src/agent.ts `blockedRun`): the agent's monthly token limit, then who pays.
 
 import (

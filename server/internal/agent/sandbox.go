@@ -304,7 +304,7 @@ func noticeText(agentName, counter string, level, used, limit, now int64) string
 	}
 	monthName := time.UnixMilli(now).UTC().Format("January 2006")
 	usage, next := UsageText(counter, used, limit), NextMonthText(now)
-	change := "Owners and admins can change the limit in Settings → Agentic → Agents → " + agentName + "."
+	change := "Owners and admins can change the limit in Settings → Agents → " + agentName + "."
 	if level >= 100 {
 		return fmt.Sprintf("I used all of my %s for %s (%s): %s until %s (UTC). %s", what, monthName, usage, effect, next, change)
 	}

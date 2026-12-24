@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 
+import { AgentToolsCard } from '../../../components/agentic/AgentTools'
 import { ConnectorLogo } from '../../../components/connectors/ConnectorLogo'
 import { Note, SettingsCard, SettingsRow, SettingsShell, WORKSPACE_NAV } from '../../../components/settings/Shell'
 import { useOrbit } from '../../../orbit-context'
@@ -27,8 +28,8 @@ const MODE_OPTIONS: { key: ConnectMode; label: string }[] = [
 /**
  * The web's Settings → Connectors at phone size: the workspace's connectors with their state for this person and a
  * Connect or Reconnect button, then the catalog. A sign-in runs in the web's Connectors page in the in-app browser
- * (the server binds it to a browser session); adding a catalog entry is an API call (owners and admins). The agent
- * access table and custom connectors stay on the web.
+ * (the server binds it to a browser session); adding a catalog entry is an API call (owners and admins). Advanced
+ * (owners and admins) edits every connector natively, as on the web. The agent access table stays on the web.
  */
 export default function ConnectorsScreen() {
   const { client, session, workspaceId } = useOrbit()
@@ -104,6 +105,9 @@ export default function ConnectorsScreen() {
           )
         })}
       </SettingsCard>
+
+      {/* owners and admins: every connector's address, credential, roles and tools (it was Agentic → Workspace) */}
+      <AgentToolsCard />
 
       <PickerSheet
         visible={choosing !== null}

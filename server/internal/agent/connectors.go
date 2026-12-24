@@ -448,6 +448,9 @@ func (s *Service) disconnectConnector(c *httpx.Ctx) error {
 
 // setConnectorAgents sets which agents may use the integration: "default" (the default agent) and custom agents'
 // user ids. Owners and admins.
+// IntegrationTool is the tool through which an agent calls its connectors (`use_integration`).
+const IntegrationTool = "use_integration"
+
 func (s *Service) setConnectorAgents(c *httpx.Ctx) error {
 	var body struct {
 		AgentIDs []string `json:"agent_ids"`
@@ -481,16 +484,19 @@ func (s *Service) setConnectorAgents(c *httpx.Ctx) error {
 	if err != nil {
 		return unavailable(err)
 	}
-	profiles, err := tx.QueryContext(ctx, "SELECT id, user_id FROM agent_profiles WHERE workspace_id = $1 "+
-		"AND deleted_at IS NULL", workspaceID)
+	profiles, err := tx.QueryContext(ctx, "SELECT id, user_id, tools, COALESCE(kind, '') FROM agent_profiles "+
+		"WHERE workspace_id = $1 AND deleted_at IS NULL", workspaceID)
 	if err != nil {
 		return unavailable(err)
 	}
-	type profile struct{ id, user string }
+	type profile struct {
+		id, user, kind string
+		tools          sql.NullString
+	}
 	var list []profile
 	for profiles.Next() {
 		var p profile
-		if err := profiles.Scan(&p.id, &p.user); err != nil {
+		if err := profiles.Scan(&p.id, &p.user, &p.tools, &p.kind); err != nil {
 			profiles.Close()
 			return unavailable(err)
 		}
@@ -506,6 +512,13 @@ func (s *Service) setConnectorAgents(c *httpx.Ctx) error {
 		if slices.Contains(body.AgentIDs, p.user) {
 			_, err = tx.ExecContext(ctx, "INSERT INTO agent_profile_integrations (agent_id, integration_id) VALUES ($1, $2) "+
 				"ON CONFLICT DO NOTHING", p.id, integration.ID)
+			// A custom agent calls connectors through use_integration, which its edit dialog used to add with its
+			// first ticked service; this switch is that tick now.
+			if tools := decodeTools(p.tools); err == nil && p.kind != "external" && tools != nil &&
+				!slices.Contains(tools, IntegrationTool) {
+				_, err = tx.ExecContext(ctx, "UPDATE agent_profiles SET tools = $1 WHERE id = $2",
+					toolsJSON(append(tools, IntegrationTool)), p.id)
+			}
 		} else {
 			_, err = tx.ExecContext(ctx, "DELETE FROM agent_profile_integrations WHERE agent_id = $1 AND integration_id = $2",
 				p.id, integration.ID)

@@ -2,9 +2,10 @@ import { mailtoHref, splitEmails } from '@orbit/editor/emailLinks'
 
 /**
  * Markdown (task descriptions, comments, chat) to readable plain text: paragraphs and list bullets stay, the markup
- * goes. Code keeps its text as written.
+ * goes. Code keeps its text as written. `urls` keeps a link's address after its label (`Docs (https://…)`), for text
+ * that leaves Orbit (Copy text).
  */
-export function markdownToText(markdown: string): string {
+export function markdownToText(markdown: string, { urls = false }: { urls?: boolean } = {}): string {
   const out: string[] = []
   let inFence = false
   for (const line of markdown.replace(/\r\n?/g, '\n').split('\n')) {
@@ -20,7 +21,7 @@ export function markdownToText(markdown: string): string {
       out.push('')
       continue
     }
-    out.push(inline(block(line)))
+    out.push(inline(block(line), urls))
   }
   return out
     .join('\n')
@@ -40,7 +41,7 @@ function block(line: string): string {
   return line
 }
 
-function inline(text: string): string {
+function inline(text: string, urls: boolean): string {
   // Code spans first, so nothing inside them is read as markup.
   return text
     .split(/(`[^`]+`)/)
@@ -49,7 +50,7 @@ function inline(text: string): string {
         ? part.slice(1, -1)
         : part
             .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt: string) => alt || 'Image')
-            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/\[([^\]]+)\]\(([^)\s]*)[^)]*\)/g, (_match, label: string, url: string) => (urls && url && url !== label && !url.startsWith('/') ? `${label} (${url})` : label))
             .replace(/<((?:https?|mailto):[^>\s]+)>/g, '$1')
             .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2')
             .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, '$1')

@@ -14,7 +14,7 @@ import { useAgentStatus } from './api'
 const key = ['agent', 'browser-sites'] as const
 
 /**
- * Agentic → You → Your Orbit browser: the sites agents may use in the person's Orbit desktop browser without asking
+ * Agents → Safety → Your Orbit browser: the sites agents may use in the person's Orbit desktop browser without asking
  * ("Always allow this site" there), and the ones they may never use. Every other site asks in the desktop app at the
  * agent's first visit in a run. The list is the person's own, in every workspace.
  */

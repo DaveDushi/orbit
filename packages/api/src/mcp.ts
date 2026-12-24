@@ -16,7 +16,7 @@ export function mcpClientCommands(url: string): { client: string; command: strin
 export const CONNECT_AGENT_GUIDE_URL = 'https://github.com/DaveDushi/orbit/blob/main/docs/connect-your-agent.md'
 
 /**
- * The address and commands that Settings → Agentic shows. With `mcpAddress` (`ORBIT_PUBLIC_MCP_URL`, for a public origin
+ * The address and commands that Settings → API & MCP shows. With `mcpAddress` (`ORBIT_PUBLIC_MCP_URL`, for a public origin
  * behind a login gateway) they use that address, for the two clients the guide covers. Without it, `origin`.
  */
 export function mcpSetup(origin: string, mcpAddress?: string | null): { url: string; commands: ReturnType<typeof mcpClientCommands>; guide: string | null } {

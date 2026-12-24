@@ -108,7 +108,7 @@ export function useForgetAgentMemorySummary(workspaceId: string, agent: string |
 
 const modelKey = ['agent', 'model'] as const
 
-/** Agentic → Agents, the Default model card: the installation's model and thinking level. Installation admins only. */
+/** Agents → Models & billing, the Default model card: the installation's model and thinking level. Installation admins only. */
 export function useAgentModel() {
   return useQuery({ queryKey: modelKey, queryFn: () => readAgentModel(apiClient) })
 }
@@ -131,7 +131,7 @@ export function useSaveAgentModel() {
 
 const teamKey = (workspaceId: string) => ['agent', 'team', workspaceId] as const
 
-/** Agentic → Workspace: the team instructions. Every member reads them. */
+/** Agents → Agents: the team instructions. Every member reads them. */
 export function useTeamInstructions(workspaceId: string) {
   return useQuery({ queryKey: teamKey(workspaceId), queryFn: () => readTeamInstructions(apiClient, workspaceId) })
 }
@@ -146,7 +146,7 @@ export function useSaveTeamInstructions(workspaceId: string) {
 
 const profilesKey = (workspaceId: string) => ['agent', 'profiles', workspaceId] as const
 
-/** Agentic → Agents: the workspace's agents besides the default one. Every member reads them; owners and admins change them. */
+/** Agents → Agents: the workspace's agents besides the default one. Every member reads them; owners and admins change them. */
 export function useAgentProfiles(workspaceId: string, enabled = true, refetchInterval?: number) {
   return useQuery({ queryKey: profilesKey(workspaceId), queryFn: () => readAgentProfiles(apiClient, workspaceId), enabled, refetchInterval })
 }

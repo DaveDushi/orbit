@@ -179,7 +179,7 @@ export function routineText(routine: RoutineRun, author: string, instruction: st
 	if (routine.script) {
 		lines.push(`This routine runs the saved script “${routine.script.name.replaceAll("\n", " ")}”: call run_saved_script, then answer with its result as the instruction below says.${routine.test ? "" : " If it fails, its result says how you may repair it."}`);
 		if (!routine.test && routine.writes === "dry") {
-			lines.push(`The script changed since ${author} approved it, so this run makes no writes. Start your answer with that, and say that they can approve the new version in Settings → Agentic → Routines, or ask you to.`);
+			lines.push(`The script changed since ${author} approved it, so this run makes no writes. Start your answer with that, and say that they can approve the new version in Settings → Agents → Routines, or ask you to.`);
 		}
 	}
 	lines.push(`Do the job now and answer with the result; nobody is waiting to confirm it. Their saved instruction:\n${instruction}`);
@@ -242,11 +242,11 @@ function repairNote(run: Pick<RoutineRunState, "routineName" | "script" | "repai
 	return [
 		`🔧 The saved script “${run.script.name.replaceAll("\n", " ")}” failed in this run, so I changed it:`,
 		...lines,
-		`<@${creatorId}> the new version makes no writes until you approve it: [Settings → Agentic → Routines](${publicUrl}/settings/agentic/routines) → “${run.routineName.replaceAll("\n", " ")}” → Review and approve, or ask me to approve the script of this routine.`,
+		`<@${creatorId}> the new version makes no writes until you approve it: [Settings → Agents → Routines](${publicUrl}/settings/agentic/routines) → “${run.routineName.replaceAll("\n", " ")}” → Review and approve, or ask me to approve the script of this routine.`,
 	].join("\n");
 }
 
-/** How long and how deep the driver wants answers (Account settings → Agentic → Answer level). */
+/** How long and how deep the driver wants answers (the agent card's Answer level in Settings → Agents). */
 export const ANSWER_LEVELS = {
 	short: { thinking: "low", line: "Answer level: short. Keep the answer to a few lines; no preamble." },
 	normal: { thinking: null, line: "" },
@@ -582,8 +582,8 @@ export function runModel(
 }
 
 /**
- * The model and thinking level of a workspace agent's run: the workspace key's model (Settings → Agentic →
- * Workspace), with the thinking level as for personal runs.
+ * The model and thinking level of a workspace agent's run: the workspace key's model (Settings → Agents →
+ * Models & billing), with the thinking level as for personal runs.
  */
 export function workspaceRunModel(workspace: WorkspaceModel, agent: Pick<InputAgent, "thinking"> | null, level: string | null | undefined): { model: { provider: string; modelId: string }; thinkingLevel: ThinkingLevel | null } {
 	const thinking = ANSWER_LEVELS[answerLevel(level)].thinking ?? agent?.thinking;
@@ -599,7 +599,7 @@ export function blockedRun(input: PendingInput, driverId: string, kind: string, 
 	const spent = input.agent?.model_tokens_spent ? input.agent.name : null;
 	if (spent) {
 		return {
-			body: `<@${driverId}> ${spent} used its model tokens for this month, so it cannot start new runs until the 1st of next month (UTC). Owners and admins can raise the limit in Settings → Agentic → Agents → ${spent}.`,
+			body: `<@${driverId}> ${spent} used its model tokens for this month, so it cannot start new runs until the 1st of next month (UTC). Owners and admins can raise the limit in Settings → Agents → ${spent}.`,
 			error: "Not run: the agent used its model tokens for this month.",
 		};
 	}
@@ -607,13 +607,13 @@ export function blockedRun(input: PendingInput, driverId: string, kind: string, 
 		const workspace = input.workspace_model;
 		if (!workspace) {
 			return {
-				body: `<@${driverId}> I run on this workspace's model key, and none is set. Owners and admins set it in [Agentic → Workspace](${publicUrl}/settings/agentic/workspace).`,
+				body: `<@${driverId}> I run on this workspace's model key, and none is set. Owners and admins set it in [Agents → Models & billing](${publicUrl}/settings/agentic/models).`,
 				error: "Not run: the workspace has no model key.",
 			};
 		}
 		if (workspace.budget_spent) {
 			return {
-				body: `<@${driverId}> This workspace used its model budget for this month, so I cannot start new runs until the 1st of next month (UTC). Owners and admins can raise it in [Agentic → Workspace](${publicUrl}/settings/agentic/workspace).`,
+				body: `<@${driverId}> This workspace used its model budget for this month, so I cannot start new runs until the 1st of next month (UTC). Owners and admins can raise it in [Agents → Models & billing](${publicUrl}/settings/agentic/models).`,
 				error: "Not run: the workspace used its model budget for this month.",
 			};
 		}
@@ -622,7 +622,7 @@ export function blockedRun(input: PendingInput, driverId: string, kind: string, 
 	if (hasCredential) return null;
 	// In a DM nobody mentions the agent: the driver sends the message again.
 	const again = input.conversation_kind === "dm" ? "send your message again" : "mention me again";
-	const connect = `[Connect ChatGPT](${publicUrl}/profile/agentic)`;
+	const connect = `[Connect ChatGPT](${publicUrl}/settings/agentic/models)`;
 	return {
 		body:
 			kind === "answer"
@@ -760,7 +760,7 @@ export class Agent {
 		}
 		// Runs people stopped while this process was down end instead of resuming: Pi gets their abort before it
 		// schedules anything. The loop's poll then finishes them (`#stopRun`).
-		const aborts: Promise<void>[] = [];
+		const aborts: Promise<unknown>[] = [];
 		const early = await this.#orbit.pendingInputs(0).then((response) => response.run_stops ?? [], () => []);
 		for (const [threadKey, conversationId] of resumed) {
 			const stop = early.find((candidate) => candidate.thread_key === threadKey);
@@ -1481,7 +1481,7 @@ export class Agent {
 			// A workspace agent's auth failure is the workspace key's (Orbit's proxy), not the driver's ChatGPT.
 			if (/oauth|auth|401|refresh|api key/i.test(detail) && state.driverId && !state.payer?.workspace) {
 				await this.#orbit.invalidateCredential(state.driverId).catch(() => undefined);
-				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agentic](${this.#config.publicUrl}/profile/agentic), then mention me again.`, card: null };
+				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agents → Models & billing](${this.#config.publicUrl}/settings/agentic/models), then mention me again.`, card: null };
 			}
 			return { body: `⚠️ I could not finish: ${detail.slice(0, 600)}. Mention me to try again.`, card: null };
 		}

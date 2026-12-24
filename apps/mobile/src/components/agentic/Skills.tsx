@@ -26,7 +26,7 @@ const DESCRIPTION =
 
 const skillsKey = (workspaceId: string) => ['agent', 'skills', workspaceId] as const
 
-/** The web's Settings → Agentic → Skills: owners and admins add skills and turn each one on per agent. */
+/** The web's Settings → Agents → Skills: owners and admins add skills and turn each one on per agent. */
 export function SkillsCard() {
   const { workspace } = useOrbit()
   if (!workspace.permissions.includes('agents.manage')) {

@@ -237,7 +237,7 @@ function AppsCard({ limit }: { limit: number }) {
 function AskDonnaCard() {
   const { ask, enabled } = useAskDonnaContext()
   const [text, setText] = useState('')
-  if (!enabled) return <CardEmpty>The agent is not on in this workspace, or you have not connected ChatGPT (Settings → Agentic).</CardEmpty>
+  if (!enabled) return <CardEmpty>The agent is not on in this workspace, or you have not connected ChatGPT (Settings → Agents → Models & billing).</CardEmpty>
   if (!ask) return <CardEmpty>Ask in Chat on a small screen: <Link to="/chat" className="underline">open Chat</Link>.</CardEmpty>
   return (
     <form

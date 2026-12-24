@@ -10,6 +10,8 @@ import { useMailEnabled } from '@/features/mail/enabled'
 
 /** The API & MCP page: MCP setup, API tokens and connected apps. `/settings/api-tokens` redirects here. */
 const API_MCP_PATH = '/settings/api'
+/** Settings → Connectors: the services agents use, and the advanced editor that was Agentic → Workspace → Connected services. */
+const CONNECTORS_PATH = '/settings/connectors'
 
 export interface SettingsNavItem {
   to: string
@@ -89,15 +91,21 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
         ],
       },
       {
-        label: 'Integrations',
+        label: 'AI',
         items: [
+          // the agents and everything about them, in tabs (AGENTIC_TABS)
+          { to: '/settings/agentic', label: 'Agents', icon: MagicStar, agent: true },
           // the services the agents use: each person's own sign-ins and the team's
           { to: '/settings/connectors', label: 'Connectors', icon: Category, agent: true },
+        ],
+      },
+      {
+        label: 'Integrations',
+        items: [
           { to: '/settings/file-storage', label: 'File storage', icon: CloudConnection },
           { to: '/settings/github', label: 'GitHub', icon: Link2 },
           // MCP setup and connected apps for everyone; API tokens for owners and admins
           { to: '/settings/api', label: 'API & MCP', icon: Key },
-          { to: '/settings/agentic', label: 'Agentic', icon: MagicStar, agent: true },
           { to: '/settings/webhooks', label: 'Webhooks', icon: Global, permission: 'integrations.manage' },
           { to: '/settings/apps', label: 'Apps', icon: Category, permission: 'apps.manage' },
         ],
@@ -139,7 +147,6 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
       {
         label: 'Advanced',
         items: [
-          { to: '/profile/agentic', label: 'Agentic', icon: MagicStar },
           { to: '/profile/storage', label: 'Storage', icon: Driver },
         ],
       },
@@ -199,7 +206,7 @@ export function settingsAreaOf(pathname: string): SettingsAreaName | null {
   return null
 }
 
-/** A section of the Agentic page. */
+/** A section (tab) of Settings → Agents. */
 export interface AgenticTab {
   to: string
   label: string
@@ -208,31 +215,40 @@ export interface AgenticTab {
 }
 
 export const AGENTIC_TABS: readonly AgenticTab[] = [
-  { to: '/settings/agentic', label: 'You' },
-  { to: '/settings/agentic/workspace', label: 'Workspace', agent: true },
   { to: '/settings/agentic/agents', label: 'Agents', agent: true },
   { to: '/settings/agentic/routines', label: 'Routines', agent: true },
   { to: '/settings/agentic/skills', label: 'Skills', agent: true },
+  { to: '/settings/agentic/models', label: 'Models & billing', agent: true },
+  { to: '/settings/agentic/safety', label: 'Safety', agent: true },
+  { to: '/settings/agentic/memory', label: 'Memory', agent: true },
 ]
 
-/** Sections that moved: the Admin tab's default model is on the Agents tab now. */
+/**
+ * Sections that moved (`.ai/agentic-settings.md`): the Workspace tab's model key is on Models & billing (its links were
+ * about the key and the budget), the Admin tab's default model too. The old You tab (the page's own address, its cards
+ * are on the tabs above) opens the first tab.
+ */
 const AGENTIC_MOVED: Readonly<Record<string, string>> = {
-  '/settings/agentic/admin': '/settings/agentic/agents',
+  '/settings/agentic/workspace': '/settings/agentic/models',
+  '/settings/agentic/admin': '/settings/agentic/models',
 }
 
 /**
- * The Agentic page's tabs (a page below a tab is that tab's), and where an address that is not a tab goes: its new section, else the first one. With the
- * agent off its tabs hide, but a direct link still opens: the section answers for itself, as these pages always did.
- * `agent`: the server's answer, `null` when it failed. Only an "off" answer sends You (the first tab) to API & MCP, which
- * has the MCP setup that You had: with the agent off You has nothing.
+ * The Agents page's tabs (a page below a tab is that tab's), and where an address that is not a tab goes: its new
+ * section, else the first one. With the agent off its tabs hide, but a direct link to a tab still opens: the section
+ * answers for itself, as these pages always did. `agent`: the server's answer, `null` when it failed. Only an "off"
+ * answer sends the page's own address (or an unknown one) to API & MCP, which has the MCP setup: nothing else is here then.
+ * `search`: the old Connected services sign-in came back to the Workspace tab with `agent_tool_connect`; that card is
+ * on Connectors now.
  */
-export function agenticTabsView(tabs: readonly AgenticTab[], agent: boolean | null, pathname: string) {
+export function agenticTabsView(tabs: readonly AgenticTab[], agent: boolean | null, pathname: string, search = '') {
   const path = pathname.replace(/\/+$/, '')
   // A page inside a section (an agent's Internet access) keeps its section's tab.
-  const current = tabs.find((tab) => tab.to === path) ?? tabs.slice(1).find((tab) => path.startsWith(`${tab.to}/`))
+  const current = tabs.find((tab) => tab.to === path) ?? tabs.find((tab) => path.startsWith(`${tab.to}/`))
+  const moved = path === '/settings/agentic/workspace' && new URLSearchParams(search).has('agent_tool_connect') ? CONNECTORS_PATH : AGENTIC_MOVED[path]
   const first = agent === false ? API_MCP_PATH : tabs[0].to
-  const redirect = current ? (agent === false && current === tabs[0] ? API_MCP_PATH : null) : (AGENTIC_MOVED[path] ?? first)
-  return { tabs: tabs.filter((tab) => !tab.agent || agent === true), current, redirect }
+  const redirect = current ? null : (moved ?? first)
+  return { tabs: tabs.filter((tab) => !tab.agent || agent !== false), current, redirect }
 }
 
 /** An area's title, icon and the links this person may open. */

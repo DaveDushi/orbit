@@ -62,7 +62,7 @@ func (c *calls) execute(ctx context.Context, principals []*apitokens.Principal, 
 		// Say which permission the card lacks, so an admin knows what to turn on.
 		if scope := requiredScope(name); scope != nil && !principal.Allows(*scope) {
 			return toolRefusal("This agent's card does not allow " + scope.String() +
-				". An owner or admin can turn it on in Settings → Agentic → Agents."), nil
+				". An owner or admin can turn it on in Settings → Agents."), nil
 		}
 	}
 	if name == "search" {

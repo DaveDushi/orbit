@@ -21,7 +21,7 @@ const SOURCE_LABELS: Record<AgentSkill['source'], string> = { manual: 'Written h
 
 const failure = (error: unknown, fallback: string) => (error instanceof ApiProblem ? error.detail : fallback)
 
-/** Settings → Agentic → Skills: owners and admins add skills (SKILL.md) and turn each one on per agent. */
+/** Settings → Agents → Skills: owners and admins add skills (SKILL.md) and turn each one on per agent. */
 export function SkillsPage() {
   const canManage = useCan('agents.manage')
   if (!canManage) {

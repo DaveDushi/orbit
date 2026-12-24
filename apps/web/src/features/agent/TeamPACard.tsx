@@ -15,7 +15,7 @@ const DEFAULT_CHANNEL = 'default'
 const OUTCOME: Record<string, string> = { started: 'running', quiet: 'nothing to post', messaged: 'posted', failed: 'failed' }
 
 /**
- * Agentic → Workspace → Team PA: owners and admins pick the agent for team items and its channel; members see who it is.
+ * Agents → Agents → Team PA: owners and admins pick the agent for team items and its channel; members see who it is.
  * The default agent stays each person's personal PA.
  */
 export function TeamPACard() {
