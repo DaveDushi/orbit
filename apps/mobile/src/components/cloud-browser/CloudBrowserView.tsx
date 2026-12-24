@@ -3,6 +3,7 @@ import { AppState, Image, type LayoutChangeEvent, PanResponder, Pressable, Scrol
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import {
+  agentHoldsFront,
   type CloudControl,
   type CloudState,
   type FieldKind,
@@ -14,6 +15,7 @@ import {
   pagePoint,
   parseLiveMessage,
   stoppedText,
+  takeOverInputs,
 } from '@orbit/api/cloudBrowser'
 
 import { sessionHeaders } from '../../data/accounts'
@@ -29,9 +31,9 @@ type Status = 'connecting' | 'live' | 'stopped' | 'error'
 
 /**
  * The web's `/cloud-browser` on the phone: the page fitted to the screen (pinch to zoom), a tap clicks, a drag scrolls
- * the page (when not zoomed in), the keyboard button types, the address bar, back, forward, reload and tabs. While an
- * agent works a bar says so with Take over and Stop; "Needs you" shows here too (its questions are approval cards in
- * the chat).
+ * the page (when not zoomed in), the keyboard button types, the address bar, back, forward, reload and tabs. An agent
+ * works in its own tab (the person's other tabs stay theirs); a bar says so with Watch, Take over and Stop. "Needs you"
+ * shows here too (its questions are approval cards in the chat).
  */
 export function CloudBrowserView() {
   const { session } = useOrbit()
@@ -107,13 +109,14 @@ export function CloudBrowserView() {
     setMessage('')
     setAttempt((n) => n + 1)
   }
-  const agentWorks = Boolean(control?.agent) && !control?.taken_over
+  // the agent's tab in front while it works: input there waits for Take over; the person's other tabs stay theirs
+  const agentWorks = agentHoldsFront(control, state)
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
-      <Toolbar state={state} disabled={agentWorks || status !== 'live'} send={send} />
+      <Toolbar state={state} control={control} disabled={agentWorks || status !== 'live'} tabsDisabled={status !== 'live'} send={send} />
       {notice ? <Text accessibilityRole="alert" className="border-b border-border bg-secondary px-3 py-1.5 text-[13px] text-destructive">{notice}</Text> : null}
-      <ControlBars control={control} send={send} />
+      <ControlBars control={control} state={state} send={send} />
       {state?.dialog && !agentWorks ? <DialogBar dialog={state.dialog} send={send} /> : null}
       <View className="flex-1 bg-muted">
         {status === 'live' && frame && state ? (
@@ -139,7 +142,7 @@ export function CloudBrowserView() {
   )
 }
 
-function Toolbar({ state, disabled, send }: { state: CloudState | null; disabled: boolean; send: (input: object) => void }) {
+function Toolbar({ state, control, disabled, tabsDisabled, send }: { state: CloudState | null; control: CloudControl | null; disabled: boolean; tabsDisabled: boolean; send: (input: object) => void }) {
   const [address, setAddress] = useState('')
   const [editing, setEditing] = useState(false)
   const [tabs, setTabs] = useState(false)
@@ -174,14 +177,15 @@ function Toolbar({ state, disabled, send }: { state: CloudState | null; disabled
         }}
         className="h-8 flex-1 rounded-md border border-border bg-card px-2 text-[14px] text-foreground"
       />
-      <Pressable accessibilityRole="button" accessibilityLabel="Tabs" disabled={disabled || !state} onPress={() => setTabs(true)} className="h-7 min-w-7 items-center justify-center rounded-md border border-border px-1.5">
+      <Pressable accessibilityRole="button" accessibilityLabel="Tabs" disabled={tabsDisabled || !state} onPress={() => setTabs(true)} className="h-7 min-w-7 items-center justify-center rounded-md border border-border px-1.5">
         <Text className="text-[12px] font-medium text-foreground">{state?.tabs.length ?? 0}</Text>
       </Pressable>
       <PickerSheet
         visible={tabs}
         title="Tabs"
         options={[
-          ...(state?.tabs ?? []).map((tab) => ({ key: tab.id, label: tab.title || tab.url || 'New tab', subtitle: tab.url, selected: tab.active })),
+          // the agent's tab says whose it is: the person switches to it to watch, or uses their own tabs meanwhile
+          ...(state?.tabs ?? []).map((tab) => ({ key: tab.id, label: tab.title || tab.url || 'New tab', subtitle: tab.agent ? `${control?.agent?.agent ?? 'Agent'}'s tab · ${tab.url}` : tab.url, selected: tab.active })),
           { key: 'new', label: 'New tab' },
         ]}
         onSelect={(key) => {
@@ -194,19 +198,24 @@ function Toolbar({ state, disabled, send }: { state: CloudState | null; disabled
   )
 }
 
-function ControlBars({ control, send }: { control: CloudControl | null; send: (input: object) => void }) {
+function ControlBars({ control, state, send }: { control: CloudControl | null; state: CloudState | null; send: (input: object) => void }) {
   if (!control) return null
+  const takeOver = () => takeOverInputs(state).forEach(send)
+  // the person is in another tab: the agent works on in its own
+  const agentTab = state?.tabs.find((tab) => tab.agent)
+  const elsewhere = Boolean(agentTab && !agentTab.active)
   return (
     <>
       {control.agent || control.taken_over ? (
         <View className="flex-row flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2">
           <Text numberOfLines={2} className="flex-1 text-[13px] text-foreground">
-            {control.taken_over ? 'You have control. The agent waits until you give it back.' : `${control.agent?.agent} is working${control.agent?.step ? ` · ${control.agent.step}` : ''}`}
+            {control.taken_over ? 'You have control. The agent waits until you give it back.' : `${control.agent?.agent} is working${elsewhere ? ' in its own tab' : ''}${control.agent?.step ? ` · ${control.agent.step}` : ''}`}
           </Text>
+          {!control.taken_over && elsewhere && agentTab ? <Button size="sm" variant="ghost" label="Watch" onPress={() => send(liveInput.tab('switch', agentTab.id))} /> : null}
           {control.taken_over ? (
             <Button size="sm" variant="outline" label="Give back" onPress={() => send(liveInput.control('give'))} />
           ) : (
-            <Button size="sm" variant="outline" label="Take over" onPress={() => send(liveInput.control('take'))} />
+            <Button size="sm" variant="outline" label="Take over" onPress={takeOver} />
           )}
           {control.agent ? <Button size="sm" variant="ghost" label="Stop" onPress={() => send(liveInput.control('stop'))} /> : null}
         </View>
@@ -214,7 +223,7 @@ function ControlBars({ control, send }: { control: CloudControl | null; send: (i
       {control.needs_you ? (
         <View accessibilityRole="alert" className="flex-row flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2">
           <Text className="flex-1 text-[13px] text-foreground">{needsYouText(control.needs_you)}</Text>
-          {!control.taken_over ? <Button size="sm" variant="outline" label="Take over" onPress={() => send(liveInput.control('take'))} /> : null}
+          {!control.taken_over ? <Button size="sm" variant="outline" label="Take over" onPress={takeOver} /> : null}
           <Button size="sm" label="Done" onPress={() => send(liveInput.control('done'))} />
         </View>
       ) : null}

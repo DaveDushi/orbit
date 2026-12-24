@@ -16,6 +16,8 @@ export interface CloudTab {
   url: string
   title: string
   active: boolean
+  /** The agent's tab: it works there while the owner uses their other tabs (2026-12-24). Older hosts: absent. */
+  agent?: boolean
 }
 
 export interface CloudDialog {
@@ -65,7 +67,7 @@ export function fieldKeyboard(focus: FieldKind | undefined) {
 /** Orbit's control state: who works in the browser, Take over, a human check. */
 export interface CloudControl {
   type: 'control'
-  agent: { agent: string; step: string; conversation_id: string; workspace_id: string } | null
+  agent: { agent: string; agent_id?: string; step: string; conversation_id: string; workspace_id: string } | null
   taken_over: boolean
   /** 'captcha' or 'code' while the agent waits for the person; '' otherwise. */
   needs_you: '' | 'captcha' | 'code'
@@ -152,6 +154,22 @@ export function needsYouText(check: CloudControl['needs_you']): string {
   if (check === 'code') return 'Needs you: type the one-time code in the cloud browser, then tap Done.'
   if (check === 'captcha') return 'Needs you: solve the check in the cloud browser, then tap Done.'
   return ''
+}
+
+/**
+ * An agent works in the tab in front of the live view: input there waits for Take over (Orbit drops it). The owner's
+ * other tabs stay theirs while the agent works. An older host (no `agent` mark on tabs) holds the whole browser.
+ */
+export function agentHoldsFront(control: CloudControl | null, state: CloudState | null): boolean {
+  if (!control?.agent || control.taken_over) return false
+  const front = state?.tabs.find((tab) => tab.active)
+  return front?.agent !== false
+}
+
+/** Take over: control, and the agent's tab in front (the owner may be in another tab). */
+export function takeOverInputs(state: CloudState | null): object[] {
+  const tab = state?.tabs.find((candidate) => candidate.agent && !candidate.active)
+  return tab ? [liveInput.control('take'), liveInput.tab('switch', tab.id)] : [liveInput.control('take')]
 }
 
 /** A text message of the live socket, or null for anything else. */

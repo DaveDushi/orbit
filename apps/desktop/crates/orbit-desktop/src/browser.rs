@@ -136,6 +136,22 @@ pub fn layout_in(window: (f64, f64), area: PageArea, scale: f64, toolbar: f64) -
 }
 
 /// A window size the pages can take: not the 0 × 0 of a minimized window.
+/// Where the agent's tab paints while it is not on screen (another tab in front, the panel hidden, the window
+/// minimized; 0.1.30): at the page's last size, left of the window, so no one sees it. A web view that is not
+/// visible paints nothing (WebView2 `IsVisible`): DevTools pictures never came and trusted input waited for a frame.
+pub fn parked(page: Option<Area>) -> Area {
+    let (width, height) = page.map_or((1280.0, 800.0), |a| (a.width.max(320.0), a.height.max(240.0)));
+    Area { x: -(width + 64.0), y: 0.0, width, height }
+}
+
+/// Whether the agent's tab comes to the front for its step, and whether the panel opens (0.1.30). It never takes the
+/// place of the person's page: the person watches by choosing the agent's tab. With no page of theirs in front, or the
+/// panel closed (not hidden by the person), the agent's tab is shown as before.
+pub fn agent_forward(open: bool, user_hidden: bool, person_in_front: bool) -> (bool, bool) {
+    let select = !person_in_front || (!open && !user_hidden);
+    (select, select && !user_hidden)
+}
+
 pub fn placeable(width: f64, height: f64) -> bool {
     width >= 1.0 && height >= 1.0
 }
@@ -208,8 +224,10 @@ pub struct Tab {
     pub title: String,
     pub url: String,
     pub loading: bool,
-    /// The tab an agent uses (0.1.13).
+    /// The tab an agent uses (0.1.13), and that agent's name and Orbit user id (0.1.30: its mark on the tab).
     pub agent: bool,
+    pub agent_name: String,
+    pub agent_id: String,
     /// The app or bookmark the tab shows (0.1.14): its name stays the tab's title.
     pub app: Option<String>,
 }
@@ -227,9 +245,22 @@ impl Tabs {
     pub fn add(&mut self, url: &str) -> u32 {
         self.next += 1;
         let id = self.next;
-        self.list.push(Tab { id, title: String::new(), url: url.to_owned(), loading: true, agent: false, app: None });
+        self.list.push(Tab { id, title: String::new(), url: url.to_owned(), loading: true, agent: false, agent_name: String::new(), agent_id: String::new(), app: None });
         self.active = Some(id);
         id
+    }
+
+    /// A new tab behind the one in front (an agent's tab, 0.1.30): in front only when no tab is.
+    pub fn add_behind(&mut self, url: &str) -> u32 {
+        let front = self.active;
+        let id = self.add(url);
+        self.active = front.or(Some(id));
+        id
+    }
+
+    /// The tab in front is the person's page: a tab of theirs that shows a page (not empty, not an agent's).
+    pub fn person_in_front(&self) -> bool {
+        self.active.and_then(|id| self.get(id)).is_some_and(|t| !t.agent && !t.url.is_empty() && t.url != "about:blank")
     }
 
     pub fn full(&self) -> bool {
@@ -272,6 +303,8 @@ impl Tabs {
                     "title": t.app.as_deref().unwrap_or(if t.title.trim().is_empty() { host(&t.url).unwrap_or(&t.url) } else { t.title.trim() }),
                     "url": t.url,
                     "agent": t.agent,
+                    "agentName": t.agent_name,
+                    "agentId": t.agent_id,
                     "active": Some(t.id) == self.active,
                 })
             })
@@ -279,7 +312,7 @@ impl Tabs {
     }
 
     /// What the toolbar shows (`render` in `assets/browser.html`).
-    pub fn state(&self, back: bool, forward: bool, agent_bar: Option<&serde_json::Value>, wide: bool) -> serde_json::Value {
+    pub fn state(&self, back: bool, forward: bool, agent_bar: Option<&serde_json::Value>, wide: bool, agent_tab: Option<u32>) -> serde_json::Value {
         serde_json::json!({
             "tabs": self.list.iter().map(|t| serde_json::json!({
                 "id": t.id,
@@ -288,8 +321,10 @@ impl Tabs {
                 "url": t.url,
                 "loading": t.loading,
                 "agent": t.agent,
+                "agentName": t.agent_name,
             })).collect::<Vec<_>>(),
             "agentBar": agent_bar,
+            "agentTab": agent_tab,
             "wide": wide,
             "active": self.active,
             "back": back,
@@ -417,6 +452,45 @@ mod tests {
     }
 
     #[test]
+    fn an_agents_tab_never_takes_the_place_of_the_persons_page() {
+        let mut tabs = Tabs::default();
+        let mine = tabs.add("https://mine.test");
+        let agent = tabs.add_behind("https://agent.test");
+        tabs.get_mut(agent).expect("added").agent = true;
+        assert_eq!(tabs.active, Some(mine), "the agent's new tab opens behind the person's");
+        assert!(tabs.person_in_front());
+        // the panel open with the person's page: the agent works behind it, nothing moves
+        assert_eq!(agent_forward(true, false, true), (false, false));
+        // hidden by the person (Ctrl+Shift+B): it stays hidden, the person's page stays in front
+        assert_eq!(agent_forward(false, true, true), (false, false));
+        // hidden, no page of the person in front: the agent's tab is in front for when they show it, still hidden
+        assert_eq!(agent_forward(false, true, false), (true, false));
+        // the panel closed (never hidden by the person): it opens on the agent's tab, as before
+        assert_eq!(agent_forward(false, false, true), (true, true));
+        // the person watches the agent's tab: its next tab comes to the front
+        assert!(tabs.select(agent));
+        assert!(!tabs.person_in_front());
+        assert_eq!(agent_forward(true, false, false), (true, true));
+        // an empty tab is no page of the person's
+        let empty = tabs.add("about:blank");
+        assert_eq!(tabs.active, Some(empty));
+        assert!(!tabs.person_in_front());
+        let mut alone = Tabs::default();
+        let first = alone.add_behind("https://agent.test");
+        assert_eq!(alone.active, Some(first), "no tab in front: the agent's comes to the front");
+    }
+
+    #[test]
+    fn the_agents_hidden_tab_paints_left_of_the_window_at_the_pages_size() {
+        let page = Area { x: 640.0, y: 76.0, width: 640.0, height: 724.0 };
+        let away = parked(Some(page));
+        assert_eq!((away.width, away.height), (640.0, 724.0));
+        assert!(away.x + away.width < 0.0, "off the window");
+        let first = parked(None);
+        assert_eq!((first.width, first.height), (1280.0, 800.0), "before the panel was ever shown");
+    }
+
+    #[test]
     fn closing_the_front_tab_brings_its_neighbour() {
         let mut tabs = Tabs::default();
         let a = tabs.add("https://a.test");
@@ -440,14 +514,14 @@ mod tests {
     fn the_toolbar_names_a_tab_by_its_title_or_host() {
         let mut tabs = Tabs::default();
         let id = tabs.add("https://user@example.com:8443/path");
-        let state = tabs.state(true, false, None, false);
+        let state = tabs.state(true, false, None, false, None);
         assert_eq!(state["tabs"][0]["title"], "example.com:8443");
         assert_eq!(state["back"], true);
         tabs.get_mut(id).unwrap().title = " Example ".into();
-        assert_eq!(tabs.state(false, false, None, false)["tabs"][0]["title"], "Example");
+        assert_eq!(tabs.state(false, false, None, false, None)["tabs"][0]["title"], "Example");
         assert_eq!(host("about:blank"), None);
         tabs.get_mut(id).unwrap().app = Some("Shop".into());
-        assert_eq!(tabs.state(false, false, None, true)["tabs"][0]["title"], "Shop", "an app's tab keeps its name");
+        assert_eq!(tabs.state(false, false, None, true, None)["tabs"][0]["title"], "Shop", "an app's tab keeps its name");
     }
 
     #[test]

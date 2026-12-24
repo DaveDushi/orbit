@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { fieldKeyboard, keyInput, liveSocketUrl, pagePoint, parseLiveMessage } from './cloudBrowser'
+import { agentHoldsFront, type CloudControl, type CloudState, fieldKeyboard, keyInput, liveSocketUrl, pagePoint, parseLiveMessage, takeOverInputs } from './cloudBrowser'
 
 describe('cloud browser live view', () => {
   test('a point of the shown picture maps to the page and stays inside it', () => {
@@ -36,5 +36,25 @@ describe('cloud browser live view', () => {
     expect(liveSocketUrl('https://orbit.example.com/chat')).toBe('wss://orbit.example.com/api/v1/cloud-browser/live')
     expect(liveSocketUrl('http://127.0.0.1:8888')).toBe('ws://127.0.0.1:8888/api/v1/cloud-browser/live')
     expect(liveSocketUrl('https://orbit.example.com', true)).toBe('wss://orbit.example.com/api/v1/cloud-browser/live?thumb=1')
+  })
+})
+
+describe('the agent works in its own tab', () => {
+  const tab = (id: string, active: boolean, agent?: boolean) => ({ id, url: `https://${id}.test/`, title: id, active, agent })
+  const state = (tabs: ReturnType<typeof tab>[]): CloudState => ({ type: 'state', url: '', title: '', loading: false, tabs, dialog: null, agent: true, viewport: { width: 1280, height: 800 } })
+  const working = (taken = false): CloudControl => ({ type: 'control', agent: { agent: 'Donna', step: 'Reading', conversation_id: 'c', workspace_id: 'w' }, taken_over: taken, needs_you: '' })
+
+  test('input waits only in the agent tab, and only until Take over', () => {
+    expect(agentHoldsFront(working(), state([tab('mine', true, false), tab('donna', false, true)]))).toBe(false)
+    expect(agentHoldsFront(working(), state([tab('mine', false, false), tab('donna', true, true)]))).toBe(true)
+    expect(agentHoldsFront(working(true), state([tab('donna', true, true)]))).toBe(false)
+    expect(agentHoldsFront({ ...working(), agent: null }, state([tab('donna', true, true)]))).toBe(false)
+    // an older host marks no tab: the agent holds the browser, as before
+    expect(agentHoldsFront(working(), state([tab('old', true)]))).toBe(true)
+  })
+
+  test('Take over brings the agent tab to the front', () => {
+    expect(takeOverInputs(state([tab('mine', true, false), tab('donna', false, true)]))).toEqual([{ t: 'control', action: 'take' }, { t: 'tab', action: 'switch', id: 'donna' }])
+    expect(takeOverInputs(state([tab('donna', true, true)]))).toEqual([{ t: 'control', action: 'take' }])
   })
 })

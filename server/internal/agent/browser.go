@@ -120,8 +120,11 @@ func init() {
 type browserRelay struct {
 	mu       sync.Mutex
 	desktops map[id.ID]time.Time
-	pending  map[string]*browserPending
-	frames   map[browserFrameKey]map[string]any
+	// silent: desktops that did not answer a step (asleep, the page not connected): until this time their presence
+	// does not count, so a person's "Desktop first" goes to the cloud browser; an answer ends it (2026-12-24)
+	silent  map[id.ID]time.Time
+	pending map[string]*browserPending
+	frames  map[browserFrameKey]map[string]any
 	// /work files staged for cloud uploads (browser_upload.go)
 	stage uploadStage
 }
@@ -137,7 +140,7 @@ type browserFrameKey struct {
 }
 
 func newBrowserRelay() *browserRelay {
-	return &browserRelay{desktops: map[id.ID]time.Time{}, pending: map[string]*browserPending{},
+	return &browserRelay{desktops: map[id.ID]time.Time{}, silent: map[id.ID]time.Time{}, pending: map[string]*browserPending{},
 		frames: map[browserFrameKey]map[string]any{}, stage: uploadStage{files: map[string]*stagedFile{}}}
 }
 
@@ -145,7 +148,19 @@ func (r *browserRelay) open(user id.ID, now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	seen, ok := r.desktops[user]
-	return ok && now.Sub(seen) <= browserPresence
+	return ok && now.Sub(seen) <= browserPresence && now.After(r.silent[user])
+}
+
+// browserSilence: how long a desktop that did not answer a step is passed over (its presence beats go on while the
+// PC sleeps with the page's timers frozen, or while the page lost its live socket).
+const browserSilence = 10 * time.Minute
+
+// unanswered: the desktop did not answer a step; the next steps go to the cloud browser (only called when the
+// person's setting allows the cloud browser: "Desktop only" keeps waiting for the desktop).
+func (r *browserRelay) unanswered(user id.ID, now time.Time) {
+	r.mu.Lock()
+	r.silent[user] = now.Add(browserSilence)
+	r.mu.Unlock()
 }
 
 // BrowserResult is what the desktop answers.
@@ -629,7 +644,8 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	var result BrowserResult
 	if cloud {
 		step := CloudStep{User: driver.UserID, WorkspaceID: driver.WorkspaceID, ConversationID: body.ConversationID,
-			RootMessageID: root, Run: run, Agent: agentName, Label: clipText(body.Label, 200), Command: command,
+			RootMessageID: root, Run: run, Agent: agentName, AgentID: browserAgentID(driver),
+			Label: clipText(body.Label, 200), Command: command,
 			Allow: allow, Deny: deny, NeverAsk: approvals.neverAsk, RunsAllowed: approvals.runs,
 			Unattended: unattended, Orbit: BrowserSite(s.publicOrigin), Uploads: uploads}
 		if granted {
@@ -703,6 +719,8 @@ func (s *Service) desktopStep(c *httpx.Ctx, driver *Driver, conversation, root, 
 		// Consent is per run of this thread.
 		"run":   run,
 		"agent": agentName, "label": clipText(label, 200), "allow": allow, "deny": deny, "data": data,
+		// desktop 0.1.30: the agent's avatar marks its tab on the Orbit page
+		"agent_id": browserAgentID(driver),
 		// The driver's Never ask and Always allow rules for this agent (desktop 0.1.24; older apps ignore them).
 		"never_ask": approvals.neverAsk, "runs_allowed": approvals.runs, "eval_sites": approvals.evalSites,
 	}
@@ -714,8 +732,16 @@ func (s *Service) desktopStep(c *httpx.Ctx, driver *Driver, conversation, root, 
 	case result := <-pending.done:
 		return result, false
 	case <-time.After(browserWait):
-		return BrowserResult{Status: "failed", Detail: "The Orbit desktop app did not answer: it was closed, or a " +
-			"question in the Orbit browser was not answered. Ask the driver before you try again."}, false
+		detail := "The Orbit desktop app did not answer: it was closed or asleep, or a question in the Orbit browser " +
+			"was not answered."
+		if s.cloud != nil {
+			if cloud, _, err := s.cloud.Choose(ctx, driver.UserID, false); err == nil && cloud {
+				s.browser.unanswered(driver.UserID, time.Now())
+				return BrowserResult{Status: "failed", Detail: detail + " The next browser step uses the driver's " +
+					"cloud browser instead (the driver's setting allows it): try again, and tell the driver."}, false
+			}
+		}
+		return BrowserResult{Status: "failed", Detail: detail + " Ask the driver before you try again."}, false
 	case <-ctx.Done():
 		return BrowserResult{}, true
 	}
@@ -735,7 +761,8 @@ func (s *Service) browserAnswer(c *httpx.Ctx, driver *Driver, conversation, root
 		if result.Document != nil {
 			result.Text = readBrowserDocument(ctx, result.Document)
 		}
-		out := map[string]any{"url": result.URL, "title": result.Title, "text": result.Text}
+		out := map[string]any{"url": result.URL, "title": result.Title, "text": result.Text,
+			"browser": browserName(result.cloud)}
 		if len(result.Notes) > 0 {
 			out["notes"] = result.Notes
 		}
@@ -749,6 +776,22 @@ func (s *Service) browserAnswer(c *httpx.Ctx, driver *Driver, conversation, root
 	default:
 		return c.OK(map[string]any{"status": "failed", "detail": nonEmpty(result.Detail, "The browser step failed.")})
 	}
+}
+
+// browserAgentID is the agent's user id ("" for the default agent, which has no user).
+func browserAgentID(driver *Driver) string {
+	if driver.Agent == nil {
+		return ""
+	}
+	return driver.Agent.String()
+}
+
+// browserName is the browser a step ran in, for the agent (it tells the driver) and the audit row.
+func browserName(cloud bool) string {
+	if cloud {
+		return "cloud"
+	}
+	return "desktop"
 }
 
 // browserApp is the address of a workspace app the driver's role may open, or of one of the driver's own bookmarks,
@@ -918,7 +961,7 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 	if result.Status != "ok" {
 		outcome = audit.Failure
 	}
-	metadata := map[string]any{"tool": command.Tool, "status": result.Status}
+	metadata := map[string]any{"tool": command.Tool, "status": result.Status, "browser": browserName(result.cloud)}
 	if site := BrowserSite(result.URL); site != "" {
 		metadata["host"] = site
 	} else if address, ok := command.Args["url"].(string); ok {
@@ -1057,6 +1100,7 @@ func (s *Service) browserResult(c *httpx.Ctx) error {
 	}
 	// An answer is also a sign of life.
 	s.browser.desktops[user] = time.Now()
+	delete(s.browser.silent, user)
 	s.browser.mu.Unlock()
 	if !ok {
 		return notFound()
@@ -1231,4 +1275,12 @@ func nonEmpty(text, fallback string) string {
 		return fallback
 	}
 	return text
+}
+
+// SetBrowserWait shortens how long a browser tool call waits for the desktop (tests of this and other packages); the
+// result puts it back.
+func SetBrowserWait(wait time.Duration) func() {
+	before := browserWait
+	browserWait = wait
+	return func() { browserWait = before }
 }

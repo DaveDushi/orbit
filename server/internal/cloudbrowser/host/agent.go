@@ -180,7 +180,7 @@ func (b *Browser) run(ctx context.Context, step Step) StepResult {
 		if step.Tool == "browser_open" {
 			t, err = b.openTab(ctx)
 		} else {
-			t, err = b.activeTab(ctx, true)
+			t, err = b.agentTabFor(ctx, true)
 		}
 		if err != nil {
 			return failed(err.Error())
@@ -205,7 +205,7 @@ func (b *Browser) run(ctx context.Context, step Step) StepResult {
 	case "browser_downloads":
 		return b.downloadsStep(args)
 	}
-	t, err := b.activeTab(ctx, false)
+	t, err := b.agentTabFor(ctx, false)
 	if err != nil {
 		return refused(err.Error())
 	}
@@ -406,16 +406,43 @@ func (b *Browser) gateBlocked() string {
 	return b.gate.blocked
 }
 
-// openTab is browser_open's tab: the active one when it is empty, else a new one.
+// openTab is browser_open's tab: the agent's tab when it is empty, else a new tab of the agent. An empty tab of the
+// owner becomes the agent's only while nobody watches (a browser that just started has one empty tab).
 func (b *Browser) openTab(ctx context.Context) (*tab, error) {
+	empty := func(t *tab) bool { return t != nil && t.session != "" && (t.url == "" || t.url == "about:blank") }
 	b.mu.Lock()
-	t := b.active
-	empty := t != nil && t.session != "" && (t.url == "" || t.url == "about:blank")
+	t := b.agentTab
+	adopt := t == nil && b.active != nil && !b.ownerWatchingLocked()
 	b.mu.Unlock()
-	if empty {
+	if adopt {
+		// the tab may still be attaching
+		owner, _ := b.activeTab(ctx, false)
+		b.mu.Lock()
+		if b.agentTab == nil && empty(owner) && owner == b.active {
+			owner.agent = true
+			b.agentTab = owner
+			t = owner
+		}
+		b.mu.Unlock()
+	}
+	b.mu.Lock()
+	ok := empty(t)
+	b.mu.Unlock()
+	if ok {
+		b.broadcastState()
 		return t, nil
 	}
-	return b.newTab(ctx)
+	return b.newTab(ctx, true)
+}
+
+// ownerWatchingLocked: the owner's live view is open (not only a thumbnail).
+func (b *Browser) ownerWatchingLocked() bool {
+	for viewer := range b.viewers {
+		if !viewer.agentView {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *Browser) mouse(ctx context.Context, t *tab, kind string, x, y float64, button string, clicks int) error {
@@ -479,10 +506,10 @@ func (b *Browser) after(ctx context.Context, t *tab, step Step, answer map[strin
 		b.settle(ctx, t)
 	}
 	b.mu.Lock()
-	current := b.active
+	current := b.agentTab
 	b.mu.Unlock()
 	if current != nil && current.session != "" {
-		// a popup became the active tab
+		// a popup became the agent's tab
 		t = current
 	}
 	info, err := b.op(ctx, t, "info", nil)
@@ -542,9 +569,10 @@ func (b *Browser) settle(ctx context.Context, t *tab) {
 	end := time.Now().Add(settleMax)
 	for time.Now().Before(end) {
 		b.mu.Lock()
-		loading := false
-		if b.active != nil {
-			loading = b.active.loading
+		loading := t.loading
+		// a popup of the step became the agent's tab
+		if b.agentTab != nil {
+			loading = b.agentTab.loading
 		}
 		b.mu.Unlock()
 		if !loading {
@@ -650,11 +678,11 @@ func (b *Browser) humanCheck(ctx context.Context, t *tab) string {
 	return evaluated.Result.Value
 }
 
-// HumanCheck is the active tab's human check now ("" when none): Orbit asks while the driver solves it.
+// HumanCheck is the agent's tab's human check now ("" when none): Orbit asks while the driver solves it.
 func (b *Browser) HumanCheck() string {
 	ctx, cancel := b.ctx()
 	defer cancel()
-	t, err := b.activeTab(ctx, false)
+	t, err := b.agentTabFor(ctx, false)
 	if err != nil {
 		return ""
 	}
@@ -778,7 +806,8 @@ func (b *Browser) tableStep(ctx context.Context, t *tab, args map[string]any) St
 	return b.readResult(final)
 }
 
-// tabsStep lists, switches or closes tabs (all tabs of the cloud browser: it is the driver's own).
+// tabsStep lists, switches or closes tabs (all tabs of the cloud browser: it is the driver's own). "current" is the
+// agent's tab; a switch makes that tab the agent's, but never the tab the driver looks at in the live view now.
 func (b *Browser) tabsStep(ctx context.Context, step Step) StepResult {
 	action, _ := step.Args["action"].(string)
 	index := -1
@@ -797,9 +826,18 @@ func (b *Browser) tabsStep(ctx context.Context, step Step) StepResult {
 			return refused("No such tab: browser_tabs with action \"list\" lists them.")
 		}
 		b.mu.Lock()
-		b.active = target
+		inUse := target == b.active && !target.agent && b.ownerWatchingLocked()
+		if !inUse {
+			target.agent = true
+			b.agentTab = target
+			b.followAgentLocked()
+		}
 		b.mu.Unlock()
+		if inUse {
+			return refused("The driver is using that tab now: open the page in your own tab with browser_open.")
+		}
 		go b.syncCast()
+		b.broadcastState()
 	case "close":
 		if target == nil {
 			return refused("No such tab: browser_tabs with action \"list\" lists them.")
@@ -811,8 +849,9 @@ func (b *Browser) tabsStep(ctx context.Context, step Step) StepResult {
 	list := []map[string]any{}
 	result := StepResult{Status: "ok"}
 	for i, t := range b.tabs {
-		list = append(list, map[string]any{"tab": i, "url": t.url, "title": t.title, "current": t == b.active})
-		if t == b.active {
+		list = append(list, map[string]any{"tab": i, "url": t.url, "title": t.title, "current": t == b.agentTab,
+			"yours": t.agent})
+		if t == b.agentTab {
 			result.URL, result.Title = t.url, t.title
 		}
 	}

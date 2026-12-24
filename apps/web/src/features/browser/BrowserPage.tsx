@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Global } from 'reicon-react'
 import { Pane, PaneHeader, PaneTitle } from '@/components/common/Pane'
+import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useApps, useBookmarks } from '@/features/apps/api'
 import { appIcon } from '@/features/apps/appIcons'
 import { type OpenItem, useOpenItem } from '@/features/apps/openItem'
+import { useMembers } from '@/features/workspaces/api'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { desktopAppState, desktopBrowser, useDesktopApp } from '@/lib/desktopApp'
 import { BrowserSlot } from './BrowserSlot'
@@ -92,7 +94,7 @@ function BrowserStart() {
             <button key={tab.id} type="button" className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => desktopBrowser({ op: 'select', id: tab.id })}>
               <Global className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="min-w-0 truncate font-medium">{tab.title}</span>
-              {tab.agent ? <span className="shrink-0 text-xs text-primary">agent</span> : null}
+              {tab.agent ? <AgentTabMark name={tab.agentName} agentId={tab.agentId} /> : null}
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{tab.url}</span>
             </button>
           ))}
@@ -108,6 +110,18 @@ function BrowserStart() {
         </section>
       ) : null}
     </div>
+  )
+}
+
+/** The agent's tab: its avatar and "<name>'s tab" (it works there while the person uses other tabs). */
+function AgentTabMark({ name, agentId }: { name?: string; agentId?: string }) {
+  const { workspace } = useWorkspace()
+  const member = (useMembers(workspace.id).data ?? []).find((candidate) => candidate.id === agentId)
+  return (
+    <span className="flex shrink-0 items-center gap-1 text-xs text-primary">
+      <UserAvatar user={member} name={name || 'Agent'} size={16} />
+      {name ? `${name}'s tab` : 'agent'}
+    </span>
   )
 }
 

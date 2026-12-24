@@ -22,9 +22,13 @@ closed, and the person uses or watches it from the web, the desktop app or the i
 
 ## When an agent works in it
 
-- The live view shows "<Agent> is working · step" with **Take over** and **Stop**. While an agent works, your clicks
-  and keys do nothing until you take over; agent steps wait (refused) until you **Give back**. Closing your last live
-  view gives control back.
+- **The agent works in its own tab** (2026-12-24), marked with its avatar in the tab strip; your tabs stay yours. Its
+  steps never change the tab you look at, unless you have no page of your own in front (then the live view follows
+  it). You browse, type and open sites in your other tabs while it works; open its tab (**Watch**) to see it.
+- In the agent's tab the live view shows "<Agent> is working · step" with **Take over** and **Stop**: there your clicks
+  and keys do nothing until you take over (Take over also brings its tab to the front); agent steps wait (refused)
+  until you **Give back**. Closing your last live view gives control back. The thumbnail under the agent's message
+  always shows the agent's tab.
 - **Questions** are normal approval cards in the chat, under the agent's message, on web, desktop and iPhone (with
   the mention's push and inbox entry): "I need your approval to use your cloud browser: Open example.com" with
   **Allow** / **Always allow** / **Deny**. A new site asks one card (it also allows the run); a new run on an allowed

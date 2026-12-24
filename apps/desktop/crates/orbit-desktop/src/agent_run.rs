@@ -335,6 +335,8 @@ impl Runner {
         match answer {
             "take" => {
                 self.taken = true;
+                // the person may be in another tab: the agent's comes to the front for them (0.1.30)
+                env.panel.show_agent();
                 self.touched.extend(env.panel.agent_tab());
                 agent_saves_passwords(env, true);
             }
@@ -447,7 +449,8 @@ impl Runner {
         }
         let id = job.id;
         let tool = job.command.tool.clone();
-        job.trusted = cfg!(windows) && !env.panel.user_hidden;
+        // the agent's tab paints also behind another tab or with the panel hidden (`Panel::park_agent`, 0.1.30)
+        job.trusted = cfg!(windows);
         let trusted = job.trusted;
         if let Tool::Open(url) | Tool::Navigate(url) = &tool {
             self.shown = shown;
@@ -460,6 +463,9 @@ impl Runner {
         let Some(view) = env.panel.agent_view() else {
             return self.finish(env, agent::refused("Open a page first with browser_open."));
         };
+        // a tab behind another is not the focused one: the page still behaves as focused (focus, typing, :focus)
+        #[cfg(windows)]
+        let _ = crate::control::call(view, "Emulation.setFocusEmulationEnabled", &json!({ "enabled": true }), |_| {});
         self.shown = shown;
         let sink = self.sink.clone();
         let page = |op: &str, args: Value| page_step(&sink, view, id, op, args);
@@ -1069,17 +1075,11 @@ impl Runner {
         }
     }
 
-    /// Takes the picture of the agent's tab: password and payment fields masked first. With the panel hidden there is
-    /// no picture (a hidden page paints none): a step goes on without one, a screenshot says so.
+    /// Takes the picture of the agent's tab: password and payment fields masked first. Also behind another tab or with
+    /// the panel hidden: the tab paints off the window (0.1.30; before, a screenshot was refused: "The driver hid the
+    /// Orbit browser", David 2026-12-24).
     fn picture(&mut self, env: &mut Env) {
         let Some(job) = &mut self.job else { return };
-        if env.panel.user_hidden {
-            if job.screenshot {
-                return self.finish(env, agent::refused("The driver hid the Orbit browser, so there is no picture now: use browser_snapshot or browser_extract, or ask the driver to show the browser (Ctrl+Shift+B)."));
-            }
-            job.phase = Phase::Picture;
-            return self.shot(None, env);
-        }
         job.phase = Phase::Masking;
         job.since = Instant::now();
         let id = job.id;

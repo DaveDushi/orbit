@@ -976,6 +976,10 @@ fn place(window: &Window, webview: &WebView, panel: Option<&Panel>) {
     // A minimized window reports 0 × 0 (Windows): the pages keep their size. Squeezing Orbit's page to 1 px made the
     // web app measure what it showed meanwhile at that width (a "New version available" toast 400 px tall, 0.1.17).
     if !browser::placeable(size.width, size.height) || window.is_minimized() {
+        // an agent's tab that is not on screen keeps painting meanwhile (its run started while minimized, 0.1.30)
+        if let Some(panel) = panel {
+            panel.park_agent(panel.open);
+        }
         return;
     }
     // 0.1.22: the Orbit page keeps room for the panel in its content area; Orbit keeps the whole window

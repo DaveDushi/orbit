@@ -56,6 +56,12 @@ test("a browser tool goes to Orbit with the thread and a step label for the prev
 	assert.equal(result.output[0].type === "text" && result.output[0].text, "Now at https://example.com/ (“Example”).");
 });
 
+test("the result says which browser ran the step, so the agent can tell the driver", async () => {
+	const { run } = harness({ status: "ok", label: "browser:browser_open", result: { url: "https://example.com/", title: "Example", browser: "cloud" } });
+	const result = await run("browser_open", { url: "example.com", snapshot: false });
+	assert.equal(result.output[0].type === "text" && result.output[0].text, "Now at https://example.com/ (“Example”) (cloud browser).");
+});
+
 test("a cloud browser question is a normal approval card: posted once, the run ends, no more browser calls", async () => {
 	const { calls, posted, run } = harness({ status: "approval_required", approval_id: "a1", action: "Open wellrox.com", expires_at: 1, always_allow: "Browser: agents open wellrox.com", risky: null });
 	const result = (await run("browser_open", { url: "https://wellrox.com/" })) as Result & { control?: { terminate?: boolean } };

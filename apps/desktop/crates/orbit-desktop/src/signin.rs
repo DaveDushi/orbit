@@ -153,6 +153,14 @@ fn finish(server: &ServerUrl, outcome: HandOff) -> ! {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msSpeechRecognitionServiceUseCetoService";
 
+/// The browser panel's profile (0.1.30): also without Chromium's native window occlusion, which marks the pages of a
+/// minimized or covered window hidden, so they stop painting and an agent's pictures and trusted input wait. The agent's
+/// tab keeps painting off the window instead (`Panel::park_agent`). Sources: the WebView2 `IsVisible` docs ("not
+/// rendered" while false), and Chromium's `CalculateNativeWinOcclusion` feature (used by embedders to keep a minimized
+/// or off-screen WebView2 painting).
+pub const PANEL_WEBVIEW2_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msSpeechRecognitionServiceUseCetoService,CalculateNativeWinOcclusion";
+
 /// `<data dir>/orbit-desktop/gateway/<host_port>`.
 pub fn data_dir(server: &ServerUrl) -> Option<PathBuf> {
     let name: String = server.origin().split_once("://").map_or("", |(_, rest)| rest)
@@ -163,6 +171,14 @@ pub fn data_dir(server: &ServerUrl) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_panel_starts_like_orbit_without_native_window_occlusion() {
+        let panel = super::PANEL_WEBVIEW2_ARGS;
+        assert!(panel.starts_with(super::WEBVIEW2_ARGS), "the same features off, one more");
+        assert!(panel.ends_with(",CalculateNativeWinOcclusion"));
+        assert!(!super::WEBVIEW2_ARGS.contains("Occlusion"), "Orbit's own page still sleeps when covered");
+    }
 
     #[test]
     fn only_the_servers_own_pages_end_the_sign_in() {

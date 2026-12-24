@@ -31,8 +31,10 @@ type CloudStep struct {
 	ConversationID string
 	RootMessageID  string
 	// Run is the run's key (its consent): conversation / root / run id.
-	Run     string
-	Agent   string
+	Run   string
+	Agent string
+	// AgentID: the agent's user (its avatar marks its tab in the live view); empty for the default agent
+	AgentID string
 	Label   string
 	Command BrowserCommand
 	// The driver's sites: allowed, never allowed; approvals: Never ask, Always allow runs.

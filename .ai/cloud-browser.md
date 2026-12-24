@@ -360,3 +360,23 @@ Live since 75f4e1e (2026-12-23 15:20 UTC, setup.sh rerun). Production check as D
 Donna, public site only, `/root/ops/cloud-browser-screenshot/prod`): Donna opened the-internet.herokuapp.com/large,
 pressed End and shared the bottom of the page (1280×800, the table's last rows and the footer), then shared the
 checkboxes of /checkboxes by ref (984×74). Pictures: `/root/ops/demos/cloud-screenshot/`.
+
+## The agent's own tab (2026-12-24)
+
+David: "When an agent is using the browser I want to also be able to use the browser on a different tab, or have it in
+the background." The host had one `active` tab for the owner's live view and the agent's steps, and Orbit dropped all
+owner input while an agent worked. Now (host `browser.go` / `agent.go`, Orbit `routes.go`):
+
+- `Browser.agentTab` is separate from `active` (the owner's tab). `tab.agent` marks the agent's tabs (its new tabs and
+  their popups; a `browser_tabs` switch adopts a tab, never the one the owner looks at while watching). Steps, settle,
+  the human-check probe, dialogs and the navigation gate (`Fetch`) act on agent tabs only: the owner browses any site
+  in their own tabs during a step. `followAgentLocked`: the live view moves to the agent's tab only when the owner has
+  no page in front (none, empty, or an agent tab). Saved sessions keep which tabs were the agent's.
+- State `tabs[].agent`: the agent's current tab. Orbit reads it from the host's state messages: owner input passes
+  unless the tab in front is the agent's (`OwnerInputPasses`; tab actions always pass). Web and iPhone block input only
+  there (`agentHoldsFront`), mark the tab (avatar on web, "<name>'s tab" on iPhone), add **Watch**, and Take over also
+  switches to the agent's tab (`takeOverInputs`). `control.agent.agent_id` gives the avatar.
+- The thumbnail socket (`?thumb=1` → host `?view=agent`) shows the agent's tab: the cast's frames when the cast is
+  that tab, else a capture of it every 2 s (`watchAgentTab`); with only thumbnails watching, the cast is the agent's tab.
+- Tests: `TestAgentWorksInItsOwnTab` (real Chromium), `TestOwnerInputWaitsOnlyOnTheAgentsTab`, the silent-desktop
+  fallback in `TestAgentStepsOnTheCloudBrowser`; e2e `/root/ops/agent-browser-background-tab` (e2e.ts).

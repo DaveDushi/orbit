@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -330,13 +331,14 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
-	upstream, err := s.client.Live(ctx, user.String())
+	thumb := r.URL.Query().Get("thumb") == "1"
+	upstream, err := s.client.Live(ctx, user.String(), thumb)
 	if err != nil {
 		fail("The cloud browser host does not answer.")
 		return
 	}
 	defer upstream.Close()
-	if r.URL.Query().Get("thumb") == "1" {
+	if thumb {
 		thumbnail(ctx, viewer, upstream)
 		return
 	}
@@ -364,6 +366,9 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 		frames = pace(ctx, viewer, appFrameEvery)
 	}
 	var upstreamMu sync.Mutex
+	// the owner's tab in front is the agent's (until the first state says otherwise: as before, blocked)
+	var onAgentTab atomic.Bool
+	onAgentTab.Store(true)
 	go func() {
 		defer socket.Close()
 		for {
@@ -374,6 +379,11 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 			if kind == websocket.BinaryMessage && frames != nil {
 				frames.frame(data)
 				continue
+			}
+			if kind == websocket.TextMessage {
+				if front, ok := frontIsAgentTab(data); ok {
+					onAgentTab.Store(front)
+				}
 			}
 			if viewer.write(kind, data) != nil {
 				return
@@ -404,9 +414,8 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 			_ = s.Control(user, message.Action)
 			continue
 		}
-		status := s.status(user)
-		if status.Agent != nil && !status.Taken {
-			// an agent works: the owner takes over first (the live view says so)
+		if status := s.status(user); !OwnerInputPasses(message.T, status.Agent != nil, status.Taken, onAgentTab.Load()) {
+			// an agent works in the tab in front: the owner takes over first (the live view says so)
 			continue
 		}
 		upstreamMu.Lock()
@@ -417,6 +426,30 @@ func (s *Service) live(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// OwnerInputPasses says whether the owner's live input goes to the browser: always while no agent works or after
+// Take over; while an agent works, tab actions (switch, new, close) and anything in the owner's own tabs, never input
+// to the agent's tab (2026-12-24: the owner uses another tab while the agent works in its own).
+func OwnerInputPasses(kind string, agentWorks, taken, onAgentTab bool) bool {
+	return !agentWorks || taken || kind == "tab" || !onAgentTab
+}
+
+// frontIsAgentTab reads a host state message: whether the tab in front of the owner's live view is the agent's.
+func frontIsAgentTab(data []byte) (bool, bool) {
+	var state struct {
+		Type string          `json:"type"`
+		Tabs []host.TabState `json:"tabs"`
+	}
+	if json.Unmarshal(data, &state) != nil || state.Type != "state" {
+		return false, false
+	}
+	for _, t := range state.Tabs {
+		if t.Active {
+			return t.Agent, true
+		}
+	}
+	return false, true
 }
 
 // thumbEvery: the thumbnail's frame rate (the newest frame, at most this often; less data on a phone).

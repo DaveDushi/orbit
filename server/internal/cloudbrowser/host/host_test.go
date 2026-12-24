@@ -508,7 +508,7 @@ func TestLiveViewPassword(t *testing.T) {
 	if opened := b.Run(ctx, Step{Tool: "browser_open", Args: map[string]any{"url": site.URL + "/"}, Allowed: allowed}); opened.Status != "ok" {
 		t.Fatalf("open: %+v", opened.Detail)
 	}
-	viewer, stop := b.Watch()
+	viewer, stop := b.Watch(false)
 	defer stop()
 	center := func(selector string) (float64, float64) {
 		t.Helper()
@@ -632,10 +632,15 @@ func TestLiveViewFollowsTheActiveTab(t *testing.T) {
 	if opened := b.Run(ctx, Step{Tool: "browser_open", Args: map[string]any{"url": site.URL + "/one"}, Allowed: allowed}); opened.Status != "ok" {
 		t.Fatalf("open: %+v", opened.Detail)
 	}
-	_ = b.HandleInput(Input{T: "nav", URL: site.URL + "/still"})
+	// the owner watches the agent's tab (2026-12-24: the live view follows the agent only from an agent's tab)
+	for _, tab := range b.Snapshot().Tabs {
+		if tab.Agent {
+			_ = b.HandleInput(Input{T: "tab", Action: "switch", ID: tab.ID})
+		}
+	}
 	time.Sleep(500 * time.Millisecond)
-	viewer, stop := b.Watch()
-	// the agent opens a page while the owner watches: a tab with a page stays, the new page gets a new tab
+	viewer, stop := b.Watch(false)
+	// the agent opens a page while the owner watches it: a tab with a page stays, the new page gets a new tab
 	if opened := b.Run(ctx, Step{Tool: "browser_open", Args: map[string]any{"url": site.URL + "/two"}, Allowed: allowed}); opened.Status != "ok" {
 		t.Fatalf("open in a new tab: %+v", opened.Detail)
 	}
@@ -653,7 +658,7 @@ func TestLiveViewFollowsTheActiveTab(t *testing.T) {
 	if b, err = manager.Start(ctx, user, request); err != nil {
 		t.Fatal(err)
 	}
-	viewer, stop = b.Watch()
+	viewer, stop = b.Watch(false)
 	defer stop()
 	if err := b.HandleInput(Input{T: "nav", URL: site.URL + "/three"}); err != nil {
 		t.Fatal(err)
