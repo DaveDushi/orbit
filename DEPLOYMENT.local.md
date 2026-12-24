@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 24, 2026 fast deploy: f6a7884, Merge branch 'thread-move-fixes': any member moves any message (also finished agent answers) to a thread; related-messages check finds the whole topic (recall 42% -> 97%), Select all (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261224T092945Z-1320533`, log `/root/ops/deploy/runs/20261224T092945Z-f6a7884/deploy.log`. `main` c4f6959 → f6a7884 (21 files; areas: agent docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 13 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:f6a7884` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 63 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2a767-6d41-7573-9ed4-9e49f1d180e5` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-f6a7884.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-f6a7884`); down **29s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 223s; 3 image+smoke+sidecar dir 312s; 2+3 wall time (parallel) 312s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 31s; 7 smoke 6s; total 354s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback c4f6959
+# = stop orbit-agent orbit; install the c4f6959 binary and its proxy copy; /opt/orbit-agent.before-f6a7884 back; start; vm-health.conf.before-f6a7884 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-c4f6959 /usr/local/bin/orbit
+# Only for a data problem (work after 09:35 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-f6a7884.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 24, 2026 fast deploy: c4f6959, Merge branch 'agentic-settings-cleanup': Settings → Agents tabs (Agents, Routines, Skills, Models & billing, Safety, Memory); Connectors owns agent access and the Advanced editor (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261224T091117Z-1299204`, log `/root/ops/deploy/runs/20261224T091117Z-c4f6959/deploy.log`. `main` 0fa7dc5 → c4f6959 (111 files; areas: agent docs mobile ops packages server web).

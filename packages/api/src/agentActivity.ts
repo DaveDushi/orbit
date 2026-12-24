@@ -51,6 +51,14 @@ export function activityOf(blocks: readonly unknown[] | null | undefined): Agent
   return found ? (found as AgentActivity) : null
 }
 
+/**
+ * Whether a message's blocks let it move into a thread (Orbit's chat/thread_moves.go `movable`): none, or only the
+ * activity of an agent's run that ended. Other cards and a working run's answer stay where they are.
+ */
+export function movableBlocks(blocks: readonly unknown[] | null | undefined): boolean {
+  return !blocks || (blocks.length > 0 && blocks.every((block) => isActivityBlock(block) && (block as AgentActivity).status !== 'working'))
+}
+
 /** Whether a block is the activity (the apps show it under the text, not as a layout block). */
 export const isActivityBlock = (block: unknown) => (block as { type?: unknown } | null)?.type === 'agent_activity'
 

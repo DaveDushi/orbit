@@ -144,8 +144,6 @@ func TestMoveIntoThreadRules(t *testing.T) {
 		elsewhere := owner.send(secret, "In another conversation")
 		path := "/chat/conversations/" + channel + "/thread-moves"
 
-		// Neither author and no manager: refused.
-		mallory.must(http.StatusForbidden, "POST", path, moveBody(root["id"].(string), byEve))
 		// A message of another conversation, also one the caller can read: not found here (IDOR).
 		scott.must(http.StatusNotFound, "POST", path, moveBody(root["id"].(string), elsewhere))
 		mallory.must(http.StatusNotFound, "POST", "/chat/conversations/"+secret+"/thread-moves",
@@ -172,13 +170,14 @@ func TestMoveIntoThreadRules(t *testing.T) {
 			t.Fatalf("a refused move moved something: %v", thread["items"])
 		}
 
-		// The root's author moves anyone's message; the moved message's author moves it under anyone's; the owner
-		// (a manager) moves any. Dropping on a reply means its root.
-		scott.must(http.StatusOK, "POST", path, moveBody(reply["id"].(string), byEve))
+		// Any member who can post moves anyone's message under anyone's (David, 2026-12-24): Mallory wrote neither
+		// and is no manager. Dropping on a reply means its root.
+		mallory.must(http.StatusOK, "POST", path, moveBody(reply["id"].(string), byEve))
 		byMallory := mallory.send(channel, "Mallory's")
 		mallory.must(http.StatusOK, "POST", path, moveBody(root["id"].(string), byMallory))
-		// Scott follows the thread (its root's author); Mallory's later message is unread for him, not for her.
-		if state := scott.must(http.StatusOK, "GET", "/chat/threads/"+root["id"].(string), nil)["state"].(map[string]any); num(state, "unread_replies") != 1 {
+		// Scott follows the thread (its root's author): Eve's reply and the two messages Mallory moved are unread for
+		// him, not for her (the mover).
+		if state := scott.must(http.StatusOK, "GET", "/chat/threads/"+root["id"].(string), nil)["state"].(map[string]any); num(state, "unread_replies") != 3 {
 			t.Fatalf("scott's thread state: %v", state)
 		}
 		if state := mallory.must(http.StatusOK, "GET", "/chat/threads/"+root["id"].(string), nil)["state"].(map[string]any); num(state, "unread_replies") != 0 {
@@ -187,11 +186,17 @@ func TestMoveIntoThreadRules(t *testing.T) {
 		owner.must(http.StatusOK, "POST", path, moveBody(withThread["id"].(string), byOwner))
 		assertCountersExact(t, database, "the moves")
 
-		// Undo: only moved messages, only by the same people.
-		mallory.must(http.StatusForbidden, "POST", path+"/undo", map[string]any{"message_ids": []string{byEve["id"].(string)}})
+		// Undo: only moved messages, by any member who can post.
 		scott.must(http.StatusConflict, "POST", path+"/undo", map[string]any{"message_ids": []string{reply["id"].(string)}})
 		eve.must(http.StatusOK, "POST", path+"/undo", map[string]any{"message_ids": []string{byEve["id"].(string)}})
 		assertCountersExact(t, database, "the undo")
+
+		// A member who left a private channel moves nothing there, and learns nothing (IDOR).
+		inSecret := owner.send(secret, "Secret root")
+		bySecret := scott.send(secret, "Secret reply")
+		scott.must(http.StatusOK, "POST", "/chat/conversations/"+secret+"/leave", nil)
+		scott.must(http.StatusNotFound, "POST", "/chat/conversations/"+secret+"/thread-moves",
+			moveBody(inSecret["id"].(string), bySecret))
 
 		// An archived channel moves nothing.
 		owner.must(http.StatusOK, "POST", "/chat/conversations/"+channel+"/archive", map[string]any{"archived": true})
@@ -230,7 +235,8 @@ func TestThreadSuggestionsReadOnlyWhatTheCallerMayMove(t *testing.T) {
 		w, owner := newWorld(t, database)
 		scott := w.join("scott", "member")
 		eve := w.join("eve", "member")
-		channel := owner.channel("ops", "public", scott, eve)
+		agent := w.join("agent", "member")
+		channel := owner.channel("ops", "public", scott, eve, agent)
 		secret := eve.channel("secret", "private")
 
 		eve.send(secret, "Secret build plan")
@@ -240,6 +246,9 @@ func TestThreadSuggestionsReadOnlyWhatTheCallerMayMove(t *testing.T) {
 		related := eve.send(channel, "I can fix the build after lunch")
 		unrelated := owner.send(channel, "Who wants pizza")
 		card := owner.send(channel, "📝 **Huddle notes** https://orbit.test/chat/huddle-notes/"+id.New().String())
+		byAgent := agentAnswer(t, database, w, agent, channel, "The build fails in step 3.", "done")
+		working := agentAnswer(t, database, w, agent, channel, "⏳ Working on it…", "working")
+		quoting := owner.send(channel, "Step 3 is the linker", map[string]any{"reply_to_id": byAgent["id"]})
 
 		var seen chat.ThreadSuggestInput
 		previous := chat.SuggestThreadMessages
@@ -252,8 +261,8 @@ func TestThreadSuggestionsReadOnlyWhatTheCallerMayMove(t *testing.T) {
 			return []id.ID{relatedID, rootID}, nil
 		}
 
-		// Scott is the root's author: he may move every message after it, but never a card, and never sees
-		// another conversation's messages.
+		// Every member may move every message after the root (people's and finished agent answers), but never a
+		// card or a working answer, and never sees another conversation's messages.
 		answer := scott.must(http.StatusOK, "POST", "/chat/threads/"+root["id"].(string)+"/suggestions", nil)
 		if answer["available"] != true || !slices.Equal(itemIDs(answer["items"].([]any)), []string{related["id"].(string)}) {
 			t.Fatalf("suggestions: %v", answer)
@@ -266,17 +275,35 @@ func TestThreadSuggestionsReadOnlyWhatTheCallerMayMove(t *testing.T) {
 			}
 		}
 		if slices.Contains(candidates, card["id"].(string)) || !slices.Contains(candidates, unrelated["id"].(string)) ||
-			slices.Contains(candidates, root["id"].(string)) {
+			slices.Contains(candidates, root["id"].(string)) || slices.Contains(candidates, working["id"].(string)) ||
+			!slices.Contains(candidates, byAgent["id"].(string)) {
 			t.Fatalf("candidates: %v", candidates)
+		}
+		// An agent's answer is marked, and a quote names what it quotes.
+		last := seen.Candidates[len(seen.Candidates)-1]
+		if seen.Candidates[len(seen.Candidates)-2].Author != "agent@example.com (agent)" ||
+			last.ID.String() != quoting["id"].(string) || last.Quotes != "agent@example.com: The build fails in step 3." || last.InThread {
+			t.Fatalf("candidate lines: %+v", seen.Candidates)
 		}
 		if len(seen.Thread) != 1 || seen.Thread[0].Author != "scott@example.com" {
 			t.Fatalf("thread lines: %+v", seen.Thread)
 		}
 
-		// Eve is neither the root's author nor a manager: only her own messages are candidates.
+		// Eve is neither the root's author nor a manager: she may move them all, so she gets the same candidates.
 		eve.must(http.StatusOK, "POST", "/chat/threads/"+root["id"].(string)+"/suggestions", nil)
-		if len(seen.Candidates) != 1 || seen.Candidates[0].ID.String() != related["id"].(string) {
+		if len(seen.Candidates) != len(candidates) {
 			t.Fatalf("eve's candidates: %+v", seen.Candidates)
+		}
+
+		// A message more than a day after the thread's newest message is no candidate.
+		late := owner.send(channel, "Much later")
+		if _, err := database.Pool().ExecContext(context.Background(), "UPDATE chat_messages SET created_at = created_at + $1 "+
+			"WHERE id = $2", int64(25*60*60*1000), late["id"]); err != nil {
+			t.Fatal(err)
+		}
+		scott.must(http.StatusOK, "POST", "/chat/threads/"+root["id"].(string)+"/suggestions", nil)
+		if len(seen.Candidates) != len(candidates) {
+			t.Fatalf("candidates with a late message: %d", len(seen.Candidates))
 		}
 
 		// A member of another workspace, or of no access to a private channel, learns nothing.
@@ -297,5 +324,63 @@ func TestThreadSuggestionsReadOnlyWhatTheCallerMayMove(t *testing.T) {
 		if answer["available"] != false {
 			t.Fatalf("suggestions after a failed check: %v", answer)
 		}
+	})
+}
+
+// agentAnswer posts a message of `agent` with the run's activity (done or working), as the sidecar does.
+func agentAnswer(t *testing.T, database *db.Database, w *world, agent user, conversation, body, status string) map[string]any {
+	t.Helper()
+	conversationID, _ := id.Parse(conversation)
+	blocks := []chat.MessageBlock{{Value: chat.ActivityBlock{Status: status, StartedAt: 1, Steps: []chat.ActivityStep{}}}}
+	written, err := chat.NewStore(database).SendMessage(context.Background(), w.workspace, agent.id,
+		chat.SendInput{ConversationID: conversationID, Body: body, Nonce: id.New().String(), Blocks: &blocks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{"id": written.Value.ID.String()}
+}
+
+func TestAnyMemberMovesPeoplesAndFinishedAgentMessages(t *testing.T) {
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		w, owner := newWorld(t, database)
+		scott := w.join("scott", "member")
+		eve := w.join("eve", "member")
+		mallory := w.join("mallory", "member")
+		agent := w.join("agent", "member")
+		channel := owner.channel("ops", "public", scott, eve, mallory, agent)
+		path := "/chat/conversations/" + channel + "/thread-moves"
+
+		root := scott.send(channel, "Which hotel for the offsite?")
+		done := agentAnswer(t, database, w, agent, channel, "Three hotels: A, B, C.", "done")
+		working := agentAnswer(t, database, w, agent, channel, "⏳ Working on it…", "working")
+		byEve := eve.send(channel, "B looks good")
+
+		// An agent's answer moves once its run ended; a working one neither moves nor takes a move.
+		scott.must(http.StatusConflict, "POST", path, moveBody(root["id"].(string), working))
+		scott.must(http.StatusConflict, "POST", path, moveBody(working["id"].(string), byEve))
+
+		// Mallory wrote none of them: she moves the agent's answer and Eve's message under Scott's.
+		mallory.must(http.StatusOK, "POST", path, moveBody(root["id"].(string), done, byEve))
+		thread := owner.must(http.StatusOK, "GET", "/chat/threads/"+root["id"].(string), nil)
+		replies := thread["items"].([]any)
+		if ids := itemIDs(replies); !slices.Equal(ids, []string{done["id"].(string), byEve["id"].(string)}) {
+			t.Fatalf("thread: %v", ids)
+		}
+		for _, reply := range replies {
+			if moved, _ := reply.(map[string]any)["moved"].(map[string]any); moved == nil || moved["by"] != mallory.id.String() {
+				t.Fatalf("moved mark: %v", reply)
+			}
+		}
+		var audited int64
+		if err := database.Pool().QueryRowContext(context.Background(), "SELECT COUNT(*) FROM audit_events WHERE "+
+			"action = 'chat_message.moved_to_thread' AND actor_id = $1 AND resource_id = $2", mallory.id,
+			root["id"]).Scan(&audited); err != nil || audited != 1 {
+			t.Fatalf("audit: %d %v", audited, err)
+		}
+		assertCountersExact(t, database, "the move of the agent's answer")
+
+		// Another member undoes it.
+		eve.must(http.StatusOK, "POST", path+"/undo", map[string]any{"message_ids": []string{done["id"].(string), byEve["id"].(string)}})
+		assertCountersExact(t, database, "the undo")
 	})
 }

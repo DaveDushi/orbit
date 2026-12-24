@@ -5,9 +5,8 @@ import { Alert, Platform, Pressable, View } from 'react-native'
 import { applyChatEvents } from '../../chat-cache'
 import type { MessageRecord } from '../../data/orbit'
 import { canMoveMessage, moveToThread, movedLabel, suggestForThread, threadTargets, undoThreadMove } from '../../data/thread-move'
-import { showError, useIsChatAdmin } from '../../hooks/chat'
+import { showError } from '../../hooks/chat'
 import { useOrbit } from '../../orbit-context'
-import { useConversations } from '../../queries'
 import { useTheme } from '../../theme'
 import { Icon, Text } from '../../ui'
 import { FormSheet } from './Sheet'
@@ -29,17 +28,13 @@ function askUndo(count: number): Promise<boolean> {
 /**
  * Move into thread on the iPhone (.ai/move-to-thread.md): the long-press sheet's "Move to thread…" lists the loaded
  * messages to move into; after the move an alert offers Undo, then a sheet shows the messages a cheap model found
- * related, with checkboxes. Nothing moves without a tap.
+ * related, all ticked, with "Select all". Nothing moves without a tap.
  */
 export function useThreadMove(loaded: readonly MessageRecord[], words: Words) {
-  const { client, workspaceId, user } = useOrbit()
+  const { client, workspaceId } = useOrbit()
   const queryClient = useQueryClient()
-  const moderator = useIsChatAdmin()
-  const conversations = useConversations().data
   const [moving, setMoving] = useState<MessageRecord | null>(null)
   const [review, setReview] = useState<{ root: MessageRecord; items: MessageRecord[] } | null>(null)
-  const conversation = conversations?.find((item) => item.id === moving?.conversation_id)
-  const manager = conversation !== undefined && conversation.kind !== 'dm' && (moderator || conversation.created_by === user.id)
 
   const move = async (target: MessageRecord, messages: MessageRecord[], suggest: boolean) => {
     const conversationId = target.conversation_id
@@ -75,7 +70,7 @@ export function useThreadMove(loaded: readonly MessageRecord[], words: Words) {
       {moving ? (
         <MoveToThreadSheet
           moving={moving}
-          targets={threadTargets(loaded, [moving], user.id, manager)}
+          targets={threadTargets(loaded, [moving])}
           words={words}
           onPick={(target) => move(target, [moving], true)}
           onClose={() => setMoving(null)}
@@ -130,8 +125,18 @@ function MoveToThreadSheet({ moving, targets, words, onPick, onClose }: { moving
   )
 }
 
-function RelatedMessagesSheet({ items, words, onMove, onClose }: { items: MessageRecord[]; words: Words; onMove: (items: MessageRecord[]) => Promise<boolean>; onClose: () => void }) {
+/** A checkbox's box: ticked, partly (a dash: some ticked), or empty. */
+function Tick({ checked, partly = false }: { checked: boolean; partly?: boolean }) {
   const { colors } = useTheme()
+  const filled = checked || partly
+  return (
+    <View className={`size-4.5 rounded-[5px] border items-center justify-center ${filled ? 'border-primary bg-primary' : 'border-input'}`}>
+      {checked ? <Icon name="check" size={12} color={colors.primaryForeground} /> : partly ? <View className="h-0.5 w-2 rounded-full bg-primary-foreground" /> : null}
+    </View>
+  )
+}
+
+function RelatedMessagesSheet({ items, words, onMove, onClose }: { items: MessageRecord[]; words: Words; onMove: (items: MessageRecord[]) => Promise<boolean>; onClose: () => void }) {
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(() => new Set())
   const [busy, setBusy] = useState(false)
   const chosen = items.filter((item) => !unticked.has(item.id))
@@ -153,6 +158,17 @@ function RelatedMessagesSheet({ items, words, onMove, onClose }: { items: Messag
       onClose={() => (busy ? undefined : onClose())}
     >
       <View>
+        {items.length > 1 ? (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: chosen.length === items.length }}
+            onPress={() => setUnticked(chosen.length === items.length ? new Set(items.map((item) => item.id)) : new Set())}
+            className="flex-row items-center gap-3 px-2 py-2.5 border-b border-border"
+          >
+            <Tick checked={chosen.length === items.length} partly={chosen.length > 0} />
+            <Text className="font-noto-semibold text-[14px]">Select all</Text>
+          </Pressable>
+        ) : null}
         {items.map((item) => {
           const checked = !unticked.has(item.id)
           return (
@@ -171,9 +187,7 @@ function RelatedMessagesSheet({ items, words, onMove, onClose }: { items: Messag
               }
               className="flex-row items-center gap-3 px-2 py-2.5 rounded-md active:bg-muted/80"
             >
-              <View className={`size-4.5 rounded-[5px] border items-center justify-center ${checked ? 'border-primary bg-primary' : 'border-input'}`}>
-                {checked ? <Icon name="check" size={12} color={colors.primaryForeground} /> : null}
-              </View>
+              <Tick checked={checked} />
               <MessageLine message={item} words={words} />
             </Pressable>
           )

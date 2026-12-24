@@ -401,7 +401,7 @@ export function MessageList({
         }
 
   function canDropOn(target: Message, moving: Message[]) {
-    return target.kind === 'message' && !target.deleted && !target.sendState && !target.blocks && mayMoveTo(moving, target, currentUserId, mover.manager)
+    return mayMoveTo(moving, target)
   }
 
   const { actionsFor, react, openThread, openQuoted, openOrigin } = useMessageActions({
