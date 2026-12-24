@@ -33,7 +33,7 @@
   .modes button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .modes button svg .fill { fill: currentColor; stroke: none; opacity: .28; }
   .modes button[aria-pressed="true"] { background: var(--front); color: var(--pink); box-shadow: 0 0 0 1px var(--line); }
-  .tab.agent span::after { content: " · agent"; color: var(--pink); }
+  .tab .who { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--pink); color: #fff; font-size: 9.5px; font-style: normal; font-weight: 700; }
   .agent-bar { display: none; align-items: center; gap: 6px; height: 36px; padding: 0 8px; background: #e11d74; color: #fff; font-weight: 500; }
   .agent-bar.on { display: flex; }
   .agent-bar .text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -113,9 +113,17 @@
       const el = document.createElement('div')
       el.className = 'tab' + (tab.id === state.active ? ' front' : '') + (tab.loading ? ' loading' : '') + (tab.agent ? ' agent' : '') + (tab.app ? ' app' : '')
       el.setAttribute('role', 'tab')
-      el.title = tab.title + '\n' + tab.url
+      el.title = (tab.agent ? `${tab.agentName || 'The agent'}'s tab\n` : '') + tab.title + '\n' + tab.url
       const name = document.createElement('span')
       name.textContent = tab.title
+      // 0.1.30: the agent's tab carries its initial (the agent works there while the person uses other tabs)
+      if (tab.agent) {
+        const who = document.createElement('i')
+        who.className = 'who'
+        who.setAttribute('aria-label', `${tab.agentName || 'Agent'}'s tab`)
+        who.textContent = (tab.agentName || 'A').trim().charAt(0).toUpperCase()
+        el.append(who)
+      }
       const x = document.createElement('button')
       x.textContent = '✕'
       x.title = 'Close tab'
@@ -139,7 +147,7 @@
     $('forward').disabled = !state.forward
     $('reload').disabled = $('outside').disabled = !shown
     if (focus) address.focus()
-    agentBar(state.agentBar)
+    agentBar(state.agentBar, state.agentTab != null && state.agentTab !== state.active ? state.agentTab : null)
     // the active view mode is highlighted: full screen or the side panel (✕ hides)
     wide = Boolean(state.wide)
     $('full').setAttribute('aria-pressed', String(wide))
@@ -150,25 +158,27 @@
   // (Give back) and Stop. Only the person's clicks here answer: the pages cannot reach this toolbar.
   const bar = document.querySelector('.agent-bar')
   const code = document.querySelector('.agent-code')
-  const agentBar = (state) => {
+  // `elsewhere`: the agent's tab when the person looks at another tab (0.1.30): Watch brings it to the front.
+  const agentBar = (state, elsewhere) => {
     code.classList.toggle('on', Boolean(state && state.code))
     code.textContent = (state && state.code) || ''
     bar.classList.toggle('on', Boolean(state))
     if (!state) return
+    const watch = elsewhere != null && !state.question && !state.taken
     const buttons = state.question
       ? state.buttons
-      : [{ answer: state.taken ? 'give' : 'take', label: state.taken ? 'Give back' : 'Take control', quiet: true }, { answer: 'stop', label: 'Stop' }]
+      : [...(watch ? [{ watch: elsewhere, label: 'Watch', quiet: true }] : []), { answer: state.taken ? 'give' : 'take', label: state.taken ? 'Give back' : 'Take control', quiet: true }, { answer: 'stop', label: 'Stop' }]
     bar.querySelector('.text').title = state.question || ''
     bar.querySelector('.text').textContent = state.question
       ? state.question
       : state.taken
         ? `You have control. ${state.agent} waits.`
-        : `${state.agent} is using ${state.routine ? 'your browser' : 'this tab'}${state.step ? ' · ' + state.step : ''}`
+        : `${state.agent} is using ${state.routine ? 'your browser' : watch ? 'its own tab' : 'this tab'}${state.step ? ' · ' + state.step : ''}`
     bar.querySelector('.buttons').replaceChildren(...buttons.map((b) => {
       const el = document.createElement('button')
       el.textContent = b.label
       if (b.quiet || b.answer === 'deny') el.className = 'quiet'
-      el.addEventListener('click', () => send({ kind: 'agent', answer: b.answer }))
+      el.addEventListener('click', () => send(b.watch != null ? { kind: 'select', id: b.watch } : { kind: 'agent', answer: b.answer }))
       return el
     }))
   }

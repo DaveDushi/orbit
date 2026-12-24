@@ -181,6 +181,39 @@ limit of 40 (`AGENT_MAX_TOOL_CALLS`). Now (sidecar `apps/agent/src/browser.ts`; 
   page (carousel slides); at most 20,000 characters, then `- … N more not shown`. Older desktops ignore `all` and
   `ref` (the whole page's text), and number refs again on each outline (then the whole outline comes back).
 
+### Since 0.1.30 (the agent's own tab, in the background)
+
+David (2026-12-24): "When an agent is using the browser I want to also be able to use the browser on a different
+tab, or have it in the background." His Donna run that morning: the panel was hidden (Ctrl+Shift+B), the steps ran,
+but `browser_screenshot` was refused ("The driver hid the Orbit browser … Ctrl+Shift+B"), so Donna stopped and asked
+him to show the browser. A hidden WebView2 paints nothing, so pictures never came and trusted input was switched off.
+
+- **The agent's tab never takes the person's place.** Its first tab opens behind the person's page; each step brings
+  it to the front only when the person has no page of theirs in front (no tab, an empty tab, or an agent's tab) or the
+  panel is closed and was not hidden by the person (`browser::agent_forward`). The person watches by choosing the
+  agent's tab; the tab carries the agent's initial (the Orbit page's `/browser` list: its avatar and "<name>'s tab").
+- **It works behind another tab, with the panel hidden and with the window minimized.** While the run is shown, the
+  agent's tab stays visible to WebView2 but sits left of the window at the page's size (`Panel::park_agent`,
+  `browser::parked`), so it paints: screenshots, previews and trusted (DevTools) input work as on screen. The panel's
+  profile starts without Chromium's native window occlusion (`signin::PANEL_WEBVIEW2_ARGS`,
+  `--disable-features=…,CalculateNativeWinOcclusion`), which would mark a minimized or covered window hidden. Each
+  step turns on DevTools focus emulation in the agent's tab, so a tab behind another still behaves as focused.
+- **The agent bar** on another tab says "<agent> is using its own tab · step" with **Watch** (its tab to the front),
+  **Take control** (also brings it to the front) and **Stop**. Questions still show the panel.
+- The tool result says which browser ran the step ("(desktop app)" / "(cloud browser)"), so the agent can tell the
+  driver; the audit row has `browser: desktop | cloud`.
+- **A desktop that does not answer** (asleep, its page's live socket gone): after the 110 s wait, when the person's
+  setting allows the cloud browser, Orbit passes the desktop over for 10 minutes (its presence beats do not count; an
+  answer ends it) and the failed step says the next one uses the cloud browser. "Desktop only" keeps waiting.
+- Sources: [WebView2 `IsVisible`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2controller.isvisible)
+  ("not rendered" while false; the app hides views itself on minimize), screenshots of hidden pages never return
+  ([Cursor forum report](https://forum.cursor.com/t/page-capturescreenshot-hangs-for-minutes-while-other-browser-tools-still-work/175979)),
+  `CalculateNativeWinOcclusion` keeps a minimized or off-screen WebView2 painting
+  ([wry patch notes](https://github.com/spatney/rayfin-fabricator/blob/master/docs/VENDORED-WRY-PATCH.md),
+  [hwpxpb PR #16](https://github.com/Life9797/hwpxpb/pull/16)); `--disable-features` values merge
+  ([AdditionalBrowserArguments](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environmentoptions.additionalbrowserarguments)).
+- Not tried on a Windows PC from the VM (no Windows here): the logic has unit tests and the Windows clippy build.
+
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
 
 - Each run asks once: "Allow for this task" / "Always allow" (0.1.24: approval rule `browser:run:<agent>`, Settings →
@@ -230,8 +263,9 @@ limit of 40 (`AGENT_MAX_TOOL_CALLS`). Now (sidecar `apps/agent/src/browser.ts`; 
 - **Hide browser** on the chip, ✕ / Esc in the panel or **Ctrl+Shift+B** (on the Orbit page or in the panel's
   toolbar, not inside a web page) hides the panel without stopping the agent; a question shows it again. While it is
   hidden and an agent works, a pulsing "… is still working in the browser" note with **Show browser** stays at the
-  bottom left of the Orbit page, and the chip says "still working". Hidden, the page paints no pictures: steps go on
-  without one, clicks and typing go through the page script, and `browser_screenshot` says to show the browser.
+  bottom left of the Orbit page, and the chip says "still working". Since 0.1.30 the agent's tab keeps painting while
+  hidden (pictures, screenshots and trusted input work; "Since 0.1.30" above); before, `browser_screenshot` said to
+  show the browser.
 - A page that does not load shows its real address and "Page could not load" (WebView2's error page has the address
   `chrome-error://chromewebdata/`, which neither the agent nor the preview shows any more).
 

@@ -78,7 +78,9 @@ type runConsent struct {
 
 // Working is the agent that uses the browser now.
 type Working struct {
-	Agent          string `json:"agent"`
+	Agent string `json:"agent"`
+	// AgentID: the agent's user (the live view shows its avatar on its tab); "" for the default agent
+	AgentID        string `json:"agent_id,omitempty"`
 	Step           string `json:"step"`
 	ConversationID string `json:"conversation_id"`
 	WorkspaceID    string `json:"workspace_id"`
@@ -414,7 +416,7 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 	readonly := unattended && !step.NeverAsk && !step.RunsAllowed && step.Approved != changeKey
 	hostStep := host.Step{Tool: step.Command.Tool, Args: step.Command.Args, Allowed: allowed, Any: step.NeverAsk,
 		Deny: step.Deny, Orbit: step.Orbit, Readonly: readonly}
-	s.working(user, &Working{Agent: step.Agent, Step: step.Label, ConversationID: step.ConversationID,
+	s.working(user, &Working{Agent: step.Agent, AgentID: step.AgentID, Step: step.Label, ConversationID: step.ConversationID,
 		WorkspaceID: step.WorkspaceID.String()})
 	defer s.worked(user)
 	if len(step.Uploads) > 0 {
@@ -472,7 +474,7 @@ func (s *Service) sendUploads(ctx context.Context, user id.ID, step agent.CloudS
 	_, _ = rand.Read(raw)
 	batch := hex.EncodeToString(raw)
 	for i, upload := range step.Uploads {
-		s.working(user, &Working{Agent: step.Agent, Step: fmt.Sprintf("Copying file %d of %d (%s)", i+1,
+		s.working(user, &Working{Agent: step.Agent, AgentID: step.AgentID, Step: fmt.Sprintf("Copying file %d of %d (%s)", i+1,
 			len(step.Uploads), upload.Name), ConversationID: step.ConversationID, WorkspaceID: step.WorkspaceID.String()})
 		err := func() error {
 			body, err := upload.Open(ctx)
@@ -488,7 +490,7 @@ func (s *Service) sendUploads(ctx context.Context, user id.ID, step agent.CloudS
 			return "", fmt.Errorf("%s: %w", upload.Name, err)
 		}
 	}
-	s.working(user, &Working{Agent: step.Agent, Step: step.Label, ConversationID: step.ConversationID,
+	s.working(user, &Working{Agent: step.Agent, AgentID: step.AgentID, Step: step.Label, ConversationID: step.ConversationID,
 		WorkspaceID: step.WorkspaceID.String()})
 	return batch, nil
 }

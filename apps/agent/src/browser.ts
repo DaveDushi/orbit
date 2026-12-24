@@ -40,7 +40,8 @@ const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 /** Posts the approval card and ends the run (`askForApproval`). */
 export type AskApproval = (api: ToolExecutionApi, context: Context, state: ThreadState, approval: BrowserApproval) => Promise<ToolExecutionResult>;
 
-type BrowserPage = { url?: string; title?: string; text?: string; notes?: string[] };
+/** `browser`: where the step ran (Orbit, 2026-12-24): the driver's desktop app or their cloud browser. */
+type BrowserPage = { url?: string; title?: string; text?: string; notes?: string[]; browser?: "desktop" | "cloud" };
 
 /** What each step says in the run's activity and in the browser preview. */
 export const BROWSER_LABELS: Record<string, (args: Record<string, unknown>) => string> = {
@@ -222,7 +223,7 @@ type Relay = (tool: string, args: Record<string, unknown>) => Promise<BrowserAns
 
 /** The browser tools; `asDriver` and `ask` come from the Orbit tools. */
 export function browserTools(asDriver: Driver, ask: AskApproval, stage?: StageFile, sandbox?: () => Sandbox | undefined, postImage?: PostImage) {
-	const where = (result: { url?: string; title?: string }) => `Now at ${result.url ?? "?"}${result.title ? ` (“${result.title}”)` : ""}.`;
+	const where = (result: BrowserPage) => `Now at ${result.url ?? "?"}${result.title ? ` (“${result.title}”)` : ""}${result.browser ? ` (${result.browser === "cloud" ? "cloud browser" : "desktop app"})` : ""}.`;
 	const page = (label: string) => (result: BrowserPage) => `${where(result)}\n${untrusted(label, result.text ?? "")}`;
 	const said = (result: BrowserPage) => `${where(result)}${result.text ? `\n${result.text}` : ""}`;
 	const flag = (description: string) => Type.Optional(Type.Boolean({ description }));
@@ -382,7 +383,7 @@ export function browserTools(asDriver: Driver, ask: AskApproval, stage?: StageFi
 	return [
 		defineTool({
 			name: "browser_open",
-			description: `Open a web page in the driver's Orbit browser, in your agent tab (made the first time): a url, or app: the name of one of the workspace's apps or the driver's bookmarks (Orbit says which there are). ${RULES} ${BROWSER_FLOW}`,
+			description: `Open a web page in the driver's Orbit browser, in your agent tab (made the first time; the driver may use other tabs or hide the browser meanwhile, which never stops you): a url, or app: the name of one of the workspace's apps or the driver's bookmarks (Orbit says which there are). ${RULES} ${BROWSER_FLOW}`,
 			parameters: Type.Object({ url: Type.Optional(url), app: Type.Optional(Type.String({ description: "The name of a workspace app or of one of the driver's bookmarks, instead of url" })), snapshot: outline }),
 			execute: (args, api, context) => act("browser_open", args)(api, context),
 		}),

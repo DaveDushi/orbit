@@ -131,7 +131,7 @@ func TestScreenshotsShowTheView(t *testing.T) {
 	}
 
 	// the owner watches the whole time: the screencast runs while the agent takes its pictures
-	viewer, stop := b.Watch()
+	viewer, stop := b.Watch(false)
 	defer stop()
 	latest := func() image.Image {
 		t.Helper()

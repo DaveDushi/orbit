@@ -43,6 +43,8 @@ type tab struct {
 	url, title  string
 	loading     bool
 	created     time.Time
+	// agent: a tab the agent opened (or a popup of one): its steps run only in these, never in the owner's tabs
+	agent bool
 }
 
 type dialogInfo struct {
@@ -113,10 +115,13 @@ type Viewer struct {
 	Texts  chan []byte
 	Closed chan struct{}
 	once   sync.Once
+	// agentView: the thumbnail under the agent's message, which shows the agent's tab (not the owner's)
+	agentView bool
 }
 
-func newViewer() *Viewer {
-	return &Viewer{Frames: make(chan []byte, 1), Texts: make(chan []byte, 64), Closed: make(chan struct{})}
+func newViewer(agentView bool) *Viewer {
+	return &Viewer{Frames: make(chan []byte, 1), Texts: make(chan []byte, 64), Closed: make(chan struct{}),
+		agentView: agentView}
 }
 
 func (v *Viewer) close() { v.once.Do(func() { close(v.Closed) }) }
@@ -156,9 +161,12 @@ type Browser struct {
 	proxy        *Proxy
 	proxyLn      net.Listener
 
-	mu       sync.Mutex
-	tabs     []*tab
+	mu   sync.Mutex
+	tabs []*tab
+	// active: the tab the owner sees in the live view; agentTab: the tab the agent works in (2026-12-24: the owner
+	// uses other tabs meanwhile, and the agent never moves the owner's view)
 	active   *tab
+	agentTab *tab
 	activity time.Time
 	viewers  map[*Viewer]struct{}
 	casting  string
@@ -287,12 +295,21 @@ func (b *Browser) event(event cdpEvent) {
 		}
 		t := &tab{id: info.TargetID, url: info.URL, title: info.Title, created: time.Now()}
 		b.tabs = append(b.tabs, t)
-		popup := info.OpenerID != ""
-		if b.active == nil || popup {
+		opener := b.tabByID(info.OpenerID)
+		switch {
+		case opener != nil && opener.agent:
+			// a popup of the agent's page: the agent's next tab; the owner's view stays where it is
+			t.agent = true
+			b.agentTab = t
+			b.followAgentLocked()
+			if b.agent {
+				b.notes = append(b.notes, "A new tab opened and is now the active tab: "+clip(info.URL, 300))
+			}
+		case info.OpenerID != "":
 			b.active = t
 		}
-		if popup && b.agent {
-			b.notes = append(b.notes, "A new tab opened and is now the active tab: "+clip(info.URL, 300))
+		if b.active == nil {
+			b.active = t
 		}
 		b.mu.Unlock()
 		go b.attach(t)
@@ -323,6 +340,15 @@ func (b *Browser) event(event cdpEvent) {
 				b.active = nil
 				if len(b.tabs) > 0 {
 					b.active = b.tabs[len(b.tabs)-1]
+				}
+			}
+			if b.agentTab == t {
+				// the agent goes on in its newest other tab
+				b.agentTab = nil
+				for _, other := range b.tabs {
+					if other.agent {
+						b.agentTab = other
+					}
 				}
 			}
 			if b.casting == t.session {
@@ -373,9 +399,7 @@ func (b *Browser) event(event cdpEvent) {
 		whole := math.Round(params.Metadata.DeviceWidth) == viewWidth && math.Round(params.Metadata.DeviceHeight) == viewHeight
 		b.mu.Lock()
 		if err == nil && whole && event.SessionID == b.casting {
-			for viewer := range b.viewers {
-				viewer.frame(jpeg)
-			}
+			b.sendFrameLocked(event.SessionID, jpeg)
 		}
 		// a slot per ack: with two frames in flight, a wait from the last sent ack let ~30 frames a second through
 		b.nextAck = b.nextAck.Add(frameEvery)
@@ -406,7 +430,8 @@ func (b *Browser) event(event cdpEvent) {
 		}
 		dialog.session = event.SessionID
 		b.mu.Lock()
-		if b.agent {
+		// the agent answers the dialogs of its own tabs only; the owner's tabs show theirs in the live view
+		if t := b.tabBySession(event.SessionID); b.agent && t != nil && t.agent {
 			accept, text, outcome := answerForAgent(dialog, b.armed)
 			b.armed = nil
 			b.notes = append(b.notes, fmt.Sprintf("The page showed a %s dialog: %q → %s.", dialog.Type,
@@ -467,7 +492,8 @@ func (b *Browser) event(event cdpEvent) {
 		b.mu.Lock()
 		t := b.tabBySession(event.SessionID)
 		g := b.gate
-		blocked := g != nil && t != nil && params.ResourceType == "Document" && params.FrameID == t.id &&
+		// only the agent's tabs: the owner browses freely in their own tabs while the agent works
+		blocked := g != nil && t != nil && t.agent && params.ResourceType == "Document" && params.FrameID == t.id &&
 			!g.allows(params.Request.URL)
 		if blocked {
 			g.blocked = SiteOf(params.Request.URL)
@@ -663,8 +689,9 @@ func (b *Browser) fetchGate(ctx context.Context, session string, on bool) error 
 		{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}}}, nil)
 }
 
-// newTab opens a tab and waits until it has its session.
-func (b *Browser) newTab(ctx context.Context) (*tab, error) {
+// newTab opens a tab and waits until it has its session. The owner's new tab comes to the front of the live view;
+// the agent's (forAgent) becomes the agent's tab and comes to the front only when the owner has no tab.
+func (b *Browser) newTab(ctx context.Context, forAgent bool) (*tab, error) {
 	b.mu.Lock()
 	if len(b.tabs) >= maxTabs {
 		b.mu.Unlock()
@@ -694,13 +721,18 @@ func (b *Browser) newTab(ctx context.Context) (*tab, error) {
 	}
 	b.mu.Lock()
 	t = b.tabByID(created.TargetID)
-	if t != nil {
+	if t != nil && forAgent {
+		t.agent = true
+		b.agentTab = t
+		b.followAgentLocked()
+	} else if t != nil {
 		b.active = t
 	}
 	b.mu.Unlock()
 	if t == nil {
 		return nil, errors.New("the new tab closed")
 	}
+	b.broadcastState()
 	// the live view follows the new tab (attach cast the one that was active then)
 	b.syncCast()
 	return t, nil
@@ -735,7 +767,47 @@ func (b *Browser) activeTab(ctx context.Context, create bool) (*tab, error) {
 	if !create {
 		return nil, errors.New("Open a page first with browser_open.")
 	}
-	return b.newTab(ctx)
+	return b.newTab(ctx, false)
+}
+
+// agentTabFor is the agent's tab with its session; create: a new one when the agent has none.
+func (b *Browser) agentTabFor(ctx context.Context, create bool) (*tab, error) {
+	b.mu.Lock()
+	t := b.agentTab
+	b.mu.Unlock()
+	if t != nil {
+		for range 50 {
+			b.mu.Lock()
+			session := t.session
+			b.mu.Unlock()
+			if session != "" {
+				return t, nil
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	if !create {
+		return nil, errors.New("Open a page first with browser_open.")
+	}
+	return b.newTab(ctx, true)
+}
+
+// followAgentLocked brings the agent's tab to the front of the live view when the owner has no page of their own in
+// front (no tab, an empty tab, or an agent's tab): watching the agent goes on, and the owner's page is never taken
+// away.
+func (b *Browser) followAgentLocked() {
+	front := b.active
+	if b.agentTab != nil && (front == nil || front.agent || front.url == "" || front.url == "about:blank") {
+		b.active = b.agentTab
+	}
+}
+
+// agentOrActiveLocked is the agent's tab, else the owner's (what the thumbnail under the agent's message shows).
+func (b *Browser) agentOrActiveLocked() *tab {
+	if b.agentTab != nil {
+		return b.agentTab
+	}
+	return b.active
 }
 
 // syncCast runs the screencast on the active tab while someone watches, and nowhere else.
@@ -743,9 +815,17 @@ func (b *Browser) syncCast() {
 	b.castMu.Lock()
 	defer b.castMu.Unlock()
 	b.mu.Lock()
+	// the owner's live view casts their tab; with only thumbnails watching, the agent's tab
 	want := ""
-	if b.active != nil && len(b.viewers) > 0 {
-		want = b.active.session
+	owner, thumbs := false, false
+	for viewer := range b.viewers {
+		owner = owner || !viewer.agentView
+		thumbs = thumbs || viewer.agentView
+	}
+	if t := b.active; owner && t != nil {
+		want = t.session
+	} else if t := b.agentOrActiveLocked(); thumbs && t != nil {
+		want = t.session
 	}
 	current := b.casting
 	b.mu.Unlock()
@@ -850,6 +930,8 @@ type TabState struct {
 	URL    string `json:"url"`
 	Title  string `json:"title"`
 	Active bool   `json:"active"`
+	// Agent: the agent's tab (it works there; the owner's other tabs stay theirs while it works)
+	Agent bool `json:"agent"`
 }
 
 // Snapshot is the browser's state now.
@@ -863,7 +945,8 @@ func (b *Browser) stateLocked() State {
 	state := State{Type: "state", Tabs: []TabState{}, Dialog: b.dialog, Agent: b.agent, Focus: b.focus}
 	state.Viewport.Width, state.Viewport.Height = viewWidth, viewHeight
 	for _, t := range b.tabs {
-		state.Tabs = append(state.Tabs, TabState{ID: t.id, URL: t.url, Title: t.title, Active: t == b.active})
+		state.Tabs = append(state.Tabs, TabState{ID: t.id, URL: t.url, Title: t.title, Active: t == b.active,
+			Agent: t == b.agentTab})
 		if t == b.active {
 			state.URL, state.Title, state.Loading = t.url, t.title, t.loading
 		}
@@ -884,8 +967,9 @@ func (b *Browser) broadcastState() {
 }
 
 // Watch adds a viewer; it gets the state and a picture at once. The returned function removes it.
-func (b *Browser) Watch() (*Viewer, func()) {
-	viewer := newViewer()
+// agentView: the thumbnail under the agent's message (the agent's tab).
+func (b *Browser) Watch(agentView bool) (*Viewer, func()) {
+	viewer := newViewer(agentView)
 	b.mu.Lock()
 	b.viewers[viewer] = struct{}{}
 	data, _ := json.Marshal(b.stateLocked())
@@ -896,7 +980,17 @@ func (b *Browser) Watch() (*Viewer, func()) {
 		b.syncCast()
 		ctx, cancel := b.ctx()
 		defer cancel()
-		if t, err := b.activeTab(ctx, false); err == nil {
+		t, err := b.activeTab(ctx, false)
+		if agentView {
+			b.mu.Lock()
+			t = b.agentOrActiveLocked()
+			b.mu.Unlock()
+			if t == nil || t.session == "" {
+				err = errors.New("no tab")
+			}
+			go b.watchAgentTab(viewer)
+		}
+		if err == nil {
 			if jpeg, err := b.capture(ctx, t, castQuality, 1); err == nil {
 				viewer.frame(jpeg)
 			}
@@ -937,8 +1031,50 @@ func (b *Browser) trailFrame(session string, count uint64) {
 	if b.casting != session || b.frames != count {
 		return
 	}
+	b.sendFrameLocked(session, jpeg)
+}
+
+// sendFrameLocked gives a frame of the cast tab to the owner's live views, and to the thumbnails when it is the
+// agent's tab.
+func (b *Browser) sendFrameLocked(session string, jpeg []byte) {
+	agentSession := ""
+	if t := b.agentOrActiveLocked(); t != nil {
+		agentSession = t.session
+	}
 	for viewer := range b.viewers {
-		viewer.frame(jpeg)
+		if !viewer.agentView || session == agentSession {
+			viewer.frame(jpeg)
+		}
+	}
+}
+
+// agentViewEvery: how often a thumbnail gets a picture of the agent's tab while the owner's live view casts another
+// tab (the thumbnail shows one picture per 2 s at most anyway).
+const agentViewEvery = 2 * time.Second
+
+// watchAgentTab sends a thumbnail pictures of the agent's tab while the cast shows another tab (the owner's).
+func (b *Browser) watchAgentTab(viewer *Viewer) {
+	ticker := time.NewTicker(agentViewEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-viewer.Closed:
+			return
+		case <-ticker.C:
+		}
+		b.mu.Lock()
+		t := b.agentOrActiveLocked()
+		cast := t != nil && (t.session == "" || t.session == b.casting)
+		b.mu.Unlock()
+		if t == nil || cast {
+			continue
+		}
+		ctx, cancel := b.ctx()
+		jpeg, err := b.capture(ctx, t, castQuality, 1)
+		cancel()
+		if err == nil {
+			viewer.frame(jpeg)
+		}
 	}
 }
 
@@ -1093,7 +1229,7 @@ func (b *Browser) HandleInput(in Input) error {
 	case "tab":
 		switch in.Action {
 		case "new":
-			_, err := b.newTab(ctx)
+			_, err := b.newTab(ctx, false)
 			b.syncCast()
 			b.broadcastState()
 			return err
@@ -1208,6 +1344,9 @@ type savedSession struct {
 	Cookies []map[string]any `json:"cookies"`
 	Tabs    []string         `json:"tabs"`
 	Active  int              `json:"active"`
+	// Agent: which saved tabs were the agent's, and the one it worked in (index + 1; 0: none)
+	Agent    []bool `json:"agent,omitempty"`
+	AgentTab int    `json:"agent_tab,omitempty"`
 }
 
 // cookieFields are the fields of a Cookie that Storage.setCookies takes back.
@@ -1240,7 +1379,11 @@ func (b *Browser) saveSession(ctx context.Context) {
 			if t == b.active {
 				saved.Active = len(saved.Tabs)
 			}
+			if t == b.agentTab {
+				saved.AgentTab = len(saved.Tabs) + 1
+			}
 			saved.Tabs = append(saved.Tabs, t.url)
+			saved.Agent = append(saved.Agent, t.agent)
 		}
 	}
 	b.mu.Unlock()
@@ -1274,7 +1417,7 @@ func (b *Browser) restoreSession(ctx context.Context) {
 		}
 		t, err := b.activeTab(ctx, i == 0)
 		if i > 0 || err != nil {
-			t, err = b.newTab(ctx)
+			t, err = b.newTab(ctx, false)
 		}
 		if err != nil {
 			return
@@ -1283,6 +1426,12 @@ func (b *Browser) restoreSession(ctx context.Context) {
 		if i == saved.Active {
 			active = t
 		}
+		b.mu.Lock()
+		t.agent = i < len(saved.Agent) && saved.Agent[i]
+		if i+1 == saved.AgentTab {
+			b.agentTab = t
+		}
+		b.mu.Unlock()
 	}
 	if active != nil {
 		b.mu.Lock()

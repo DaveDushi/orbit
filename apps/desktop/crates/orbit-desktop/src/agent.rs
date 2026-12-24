@@ -131,6 +131,8 @@ pub struct Command {
     /// The run: its conversation and thread. Consent is per run.
     pub run: String,
     pub agent: String,
+    /// The agent's Orbit user id (0.1.30; "" for the default agent): the Orbit page shows its avatar on its tab.
+    pub agent_id: String,
     /// The step in plain words ("Opening example.com").
     pub label: String,
     pub allow: Vec<String>,
@@ -166,6 +168,8 @@ struct Wire {
     run: String,
     #[serde(default)]
     agent: String,
+    #[serde(default)]
+    agent_id: String,
     #[serde(default)]
     label: String,
     #[serde(default)]
@@ -296,6 +300,8 @@ pub fn parse(text: &str) -> Option<Command> {
         tool,
         run: clip(wire.run, 200),
         agent: clip(if wire.agent.trim().is_empty() { "Your Orbit agent".into() } else { wire.agent }, 80),
+        // an id only (hex digits and dashes)
+        agent_id: Some(wire.agent_id).filter(|id| id.len() <= 40 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')).unwrap_or_default(),
         label: clip(wire.label, 200),
         allow: hosts(wire.allow),
         deny: hosts(wire.deny),

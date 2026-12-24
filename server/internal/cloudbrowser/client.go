@@ -160,12 +160,16 @@ func (c *Client) HumanCheck(ctx context.Context, user string) (string, error) {
 }
 
 // Live opens the person's live socket on the host.
-func (c *Client) Live(ctx context.Context, user string) (*websocket.Conn, error) {
+func (c *Client) Live(ctx context.Context, user string, agentView bool) (*websocket.Conn, error) {
 	dialer := websocket.Dialer{NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "unix", c.socket)
 	}, HandshakeTimeout: 10 * time.Second}
-	conn, response, err := dialer.DialContext(ctx, "ws://host"+browserPath(user)+"/live", nil)
+	address := "ws://host" + browserPath(user) + "/live"
+	if agentView {
+		address += "?view=agent"
+	}
+	conn, response, err := dialer.DialContext(ctx, address, nil)
 	if response != nil && response.Body != nil {
 		response.Body.Close()
 	}

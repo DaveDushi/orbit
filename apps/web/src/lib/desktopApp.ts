@@ -39,8 +39,10 @@ interface DesktopBrowserTab {
   id: number
   title: string
   url: string
-  /** An agent's tab. */
+  /** An agent's tab, and that agent's name and user id (desktop 0.1.30; older apps: absent). */
   agent: boolean
+  agentName?: string
+  agentId?: string
   /** The tab in front. */
   active: boolean
 }

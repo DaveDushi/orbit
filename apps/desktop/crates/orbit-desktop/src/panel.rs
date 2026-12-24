@@ -18,7 +18,7 @@
 //! Windows and macOS shrink Orbit's page to the left half; Linux (WebKitGTK) packs Orbit's page in a box and cannot
 //! move it, so the panel covers its right half there.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -72,6 +72,8 @@ pub struct Panel {
     /// All the tabs the agent opened (its popups too), in order; `agent_tab` is the one it uses now.
     agent_tabs: Vec<u32>,
     agent_bar: Option<serde_json::Value>,
+    /// The page's last place on screen: the agent's tab paints at this size while it is not on screen (0.1.30).
+    page_size: Cell<Option<Area>>,
     /// Orbit's look for the toolbar (0.1.22: the Orbit page sends it with its content area).
     theme: Option<crate::bridge::Theme>,
     /// The Orbit page keeps room for the panel in its content area (0.1.22; it said so since it loaded), and where.
@@ -103,7 +105,7 @@ impl Panel {
             .with_navigation_handler(|url| url.starts_with("data:") || url.starts_with("about:"))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let toolbar = windows_args(builder).build_as_child(window)?;
-        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, user_hidden: false, save_passwords: true, sink, declined: Rc::default(), agent_tab: None, agent_tabs: Vec::new(), agent_bar: None, theme: None, in_page: false, page_area: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
+        Ok(Panel { toolbar, views: Vec::new(), tabs: Tabs::default(), open: false, user_hidden: false, save_passwords: true, sink, declined: Rc::default(), agent_tab: None, agent_tabs: Vec::new(), agent_bar: None, page_size: Cell::new(None), theme: None, in_page: false, page_area: None, apps: HashMap::new(), wide: false, wide_choice: None, orbit_origin: orbit_origin.to_owned(), sign_in_bypass: Rc::default(), context })
     }
 
     /// Shows `url` in a new tab in front (in the front tab when `MAX_TABS` are open) and opens the panel.
@@ -134,12 +136,16 @@ impl Panel {
 
     /// `guard`: the agent's tab, whose navigations the agent's run decides while it drives (`agent::Guard`).
     fn add_tab_for(&mut self, window: &Window, url: &str, guard: Option<Rc<RefCell<Guard>>>) -> Option<u32> {
-        let id = self.tabs.add(url);
         let agent = guard.is_some();
+        // the agent's tab opens behind the person's (0.1.30); `front_agent` decides whether it comes forward
+        let id = if agent { self.tabs.add_behind(url) } else { self.tabs.add(url) };
+        let who = guard.as_ref().and_then(|g| g.borrow().command.as_ref().map(|c| (c.agent.clone(), c.agent_id.clone())));
         match self.build_tab(window, id, url, guard) {
             Ok(view) => {
                 if agent {
-                    self.tabs.get_mut(id).expect("just added").agent = true;
+                    let tab = self.tabs.get_mut(id).expect("just added");
+                    tab.agent = true;
+                    (tab.agent_name, tab.agent_id) = who.unwrap_or_default();
                 } else {
                     let _ = view.focus();
                 }
@@ -423,14 +429,26 @@ impl Panel {
         self.agent_tabs.contains(&id)
     }
 
-    /// The agent's tab in front, the panel open: Chromium does not paint a hidden page, and the person sees it work.
+    /// The agent's tab in front when that takes nothing from the person (`browser::agent_forward`, 0.1.30): never in
+    /// place of the person's page, and the panel stays hidden when they hid it. Behind or hidden, the tab still paints
+    /// (`place` parks it off the window), so its steps, pictures and trusted input work the same.
     pub fn front_agent(&mut self) {
+        let Some(id) = self.agent_tab else { return };
+        let (select, reveal) = browser::agent_forward(self.open, self.user_hidden, self.tabs.person_in_front());
+        if select {
+            self.tabs.select(id);
+        }
+        if reveal {
+            self.reveal();
+        }
+        self.render(false);
+    }
+
+    /// The person watches (or takes control of) the agent's tab: in front, the panel shown.
+    pub fn show_agent(&mut self) {
         if let Some(id) = self.agent_tab {
             self.tabs.select(id);
-            // hidden by the person: the agent goes on behind it
-            if !self.user_hidden {
-                self.reveal();
-            }
+            self.reveal();
             self.render(false);
         }
     }
@@ -580,27 +598,49 @@ impl Panel {
         self.render(false);
     }
 
-    /// Puts the toolbar and the front tab in their places, hides the other tabs, or hides it all when closed.
+    /// Puts the toolbar and the front tab in their places, hides the other tabs, or hides it all when closed. The
+    /// agent's tab while its run is shown and it is not on screen: parked (`park_agent`).
     pub fn place(&self, layout: Option<&Layout>) {
         let shown = layout.filter(|_| self.open);
         let _ = self.toolbar.set_visible(shown.is_some());
         if let Some(layout) = shown {
             let _ = self.toolbar.set_bounds(rect(layout.toolbar));
+            self.page_size.set(Some(layout.page));
         }
         for (id, view) in &self.views {
             let front = shown.is_some() && self.tabs.active == Some(*id);
             if let (true, Some(layout)) = (front, shown) {
                 let _ = view.set_bounds(rect(layout.page));
             }
+            if !front && self.parks(*id) {
+                continue;
+            }
             let _ = view.set_visible(front);
         }
+        self.park_agent(shown.is_some());
+    }
+
+    /// The agent's tab paints while its run is shown and the tab is not on screen (another tab in front, the panel
+    /// hidden, the window minimized): visible to the web view, at the page's size, left of the window (0.1.30). A
+    /// hidden WebView2 paints nothing, so pictures failed and trusted input waited ("The driver hid the Orbit browser",
+    /// 2026-12-24); the panel's profile also starts without native window occlusion (`signin::PANEL_WEBVIEW2_ARGS`).
+    pub fn park_agent(&self, shown: bool) {
+        let Some(id) = self.agent_tab.filter(|id| self.parks(*id) && !(shown && self.tabs.active == Some(*id))) else { return };
+        if let Some(view) = self.view(id) {
+            let _ = view.set_bounds(rect(browser::parked(self.page_size.get())));
+            let _ = view.set_visible(true);
+        }
+    }
+
+    fn parks(&self, id: u32) -> bool {
+        self.agent_bar.is_some() && self.agent_tab == Some(id)
     }
 
     fn render(&self, focus: bool) {
         let front = self.front();
         let back = front.and_then(|v| v.can_go_back().ok()).unwrap_or(false);
         let forward = front.and_then(|v| v.can_go_forward().ok()).unwrap_or(false);
-        let _ = self.toolbar.evaluate_script(&format!("render({}, {focus})", self.tabs.state(back, forward, self.agent_bar.as_ref(), self.wide)));
+        let _ = self.toolbar.evaluate_script(&format!("render({}, {focus})", self.tabs.state(back, forward, self.agent_bar.as_ref(), self.wide, self.agent_tab)));
         if focus {
             let _ = self.toolbar.focus();
         }
@@ -618,11 +658,12 @@ fn profile_dir() -> Option<PathBuf> {
 }
 
 /// Every web view of one profile must start with the same browser arguments (WebView2 shares one browser process).
+/// The panel's profile is its own browser process, so it may differ from Orbit's page (`PANEL_WEBVIEW2_ARGS`).
 fn windows_args(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
     #[cfg(windows)]
     {
         use wry::WebViewBuilderExtWindows;
-        builder.with_additional_browser_args(crate::signin::WEBVIEW2_ARGS)
+        builder.with_additional_browser_args(crate::signin::PANEL_WEBVIEW2_ARGS)
     }
     #[cfg(not(windows))]
     builder

@@ -441,8 +441,37 @@ func TestAgentStepsOnTheCloudBrowser(t *testing.T) {
 			t.Fatalf("audit rows: %d", audits)
 		}
 		// the run's consent stays: no question for the next step
-		if got := result(tool("browser_snapshot", map[string]any{})); got["status"] != "ok" {
-			t.Fatalf("snapshot: %v", got)
+		snapshot := result(tool("browser_snapshot", map[string]any{}))
+		if snapshot["status"] != "ok" || snapshot["result"].(map[string]any)["browser"] != "cloud" {
+			t.Fatalf("snapshot (the agent learns it is the cloud browser): %v", snapshot)
+		}
+		var used string
+		if err := database.Pool().QueryRowContext(ctx, "SELECT metadata_json FROM audit_events WHERE action = "+
+			"'agent_browser.snapshot'").Scan(&used); err != nil || !strings.Contains(used, `"browser":"cloud"`) {
+			t.Fatalf("the audit row names the browser: %s %v", used, err)
+		}
+		// Desktop first: the desktop app is open (its page beats) but does not answer (asleep, its socket gone): the
+		// step fails with where the next one goes, and the next steps go to the cloud browser, beats or not
+		must(c.call("POST", "/api/v1/agent-browser/presence", ownerToken, nil))(204, "desktop beat")
+		restore := agent.SetBrowserWait(300 * time.Millisecond)
+		silent := result(tool("browser_snapshot", map[string]any{}))
+		restore()
+		if silent["status"] != "failed" || !strings.Contains(silent["detail"].(string), "uses the driver's cloud browser") {
+			t.Fatalf("a desktop that does not answer: %v", silent)
+		}
+		must(c.call("POST", "/api/v1/agent-browser/presence", ownerToken, nil))(204, "desktop beats again")
+		fake.mu.Lock()
+		before := len(fake.steps)
+		fake.mu.Unlock()
+		if got := result(tool("browser_snapshot", map[string]any{})); got["status"] != "ok" ||
+			got["result"].(map[string]any)["browser"] != "cloud" {
+			t.Fatalf("after the silent desktop: %v", got)
+		}
+		fake.mu.Lock()
+		after := len(fake.steps)
+		fake.mu.Unlock()
+		if after != before+1 {
+			t.Fatalf("the step after the silent desktop did not go to the cloud browser: %d → %d", before, after)
 		}
 		// Never ask (per agent): a new site opens without a card
 		exec(t, database, "INSERT INTO agent_approval_never_ask (workspace_id, user_id, agent, created_at) VALUES "+

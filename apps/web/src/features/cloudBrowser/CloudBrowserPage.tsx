@@ -1,20 +1,23 @@
 import { type FormEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { Add, ArrowLeft, ArrowRight, CloseCircle, Global, Refresh } from 'reicon-react'
 import { toast } from 'sonner'
-import { type CloudControl, type CloudState, type FieldKind, fieldKeyboard, keyInput, liveInput, modifierBits, needsYouText, pagePoint } from '@orbit/api/cloudBrowser'
+import { agentHoldsFront, type CloudControl, type CloudState, type CloudTab, type FieldKind, fieldKeyboard, keyInput, liveInput, modifierBits, needsYouText, pagePoint, takeOverInputs } from '@orbit/api/cloudBrowser'
 import { ApiProblem } from '@orbit/api/problem'
 import { confirmAction } from '@/components/common/confirmAction'
 import { Pane, PaneHeader, PaneTitle } from '@/components/common/Pane'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { UserAvatar } from '@/components/common/UserAvatar'
+import { useMembers } from '@/features/workspaces/api'
 import { LoadingText } from '@/components/ui/spinner'
 import { useClearCloudBrowser, useCloudBrowser, useStopCloudBrowser } from './api'
 import { useCloudLive } from './useCloudLive'
 
 /**
  * `/cloud-browser`: the person's browser on the Orbit server (.ai/cloud-browser.md). Opening the page starts it;
- * the picture is its screen, and clicks, the wheel, keys and paste go to it. While an agent works in it, a bar says
- * so with Take over and Stop; "Needs you" (a captcha or a one-time code) shows here too.
+ * the picture is its screen, and clicks, the wheel, keys and paste go to it. An agent works in its own tab (marked with
+ * its avatar): the person uses their other tabs meanwhile; in the agent's tab a bar says so with Take over and Stop.
+ * "Needs you" (a captcha or a one-time code) shows here too.
  */
 export function CloudBrowserPage() {
   const view = useCloudBrowser()
@@ -41,7 +44,8 @@ function LiveBrowser() {
   const [address, setAddress] = useState('')
   const [editing, setEditing] = useState(false)
   const shown = editing ? address : state?.url && state.url !== 'about:blank' ? state.url : ''
-  const agentWorks = Boolean(control?.agent) && !control?.taken_over
+  // the agent's tab in front while it works: input there waits for Take over; the person's other tabs stay theirs
+  const agentWorks = agentHoldsFront(control, state)
   const go = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setEditing(false)
@@ -99,8 +103,8 @@ function LiveBrowser() {
           />
         </form>
       </div>
-      <Tabs state={state} disabled={agentWorks} send={send} />
-      <ControlBars control={control} send={send} />
+      <Tabs state={state} control={control} send={send} />
+      <ControlBars control={control} state={state} send={send} />
       {state?.dialog && !agentWorks ? <DialogBar dialog={state.dialog} send={send} /> : null}
       <div className="relative min-h-0 flex-1 bg-muted/40">
         {live.status === 'live' && live.frame && state ? (
@@ -174,7 +178,8 @@ function TypeBar({ focus, send }: { focus: FieldKind; send: (input: object) => v
   )
 }
 
-function Tabs({ state, disabled, send }: { state: CloudState | null; disabled: boolean; send: (input: object) => void }) {
+/** The tab strip; switching, new and close always work, also while an agent works in its tab. */
+function Tabs({ state, control, send }: { state: CloudState | null; control: CloudControl | null; send: (input: object) => void }) {
   if (!state || state.tabs.length === 0) return null
   return (
     <div role="tablist" aria-label="Tabs" className="flex items-center gap-1 overflow-x-auto border-b border-border px-2 py-1">
@@ -184,37 +189,52 @@ function Tabs({ state, disabled, send }: { state: CloudState | null; disabled: b
             type="button"
             role="tab"
             aria-selected={tab.active}
-            disabled={disabled}
-            title={`${tab.title}\n${tab.url}`}
-            className="min-w-0 truncate px-2 py-1 text-xs"
+            title={`${tab.agent ? `${control?.agent?.agent ?? 'The agent'}'s tab\n` : ''}${tab.title}\n${tab.url}`}
+            className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-xs"
             onClick={() => send(liveInput.tab('switch', tab.id))}
           >
-            {tab.title || tab.url || 'New tab'}
+            {tab.agent ? <AgentMark control={control} /> : null}
+            <span className="min-w-0 truncate">{tab.title || tab.url || 'New tab'}</span>
           </button>
-          <button type="button" aria-label={`Close ${tab.title || 'tab'}`} disabled={disabled} className="px-1 text-muted-foreground" onClick={() => send(liveInput.tab('close', tab.id))}>
+          <button type="button" aria-label={`Close ${tab.title || 'tab'}`} className="px-1 text-muted-foreground" onClick={() => send(liveInput.tab('close', tab.id))}>
             <CloseCircle className="size-3.5" />
           </button>
         </div>
       ))}
-      <Button type="button" size="icon-sm" variant="ghost" aria-label="New tab" disabled={disabled} onClick={() => send(liveInput.tab('new'))}><Add className="size-4" /></Button>
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="New tab" onClick={() => send(liveInput.tab('new'))}><Add className="size-4" /></Button>
     </div>
   )
 }
 
+/** The agent's avatar on its tab (the default agent, or before the first step of a run: a plain mark). */
+function AgentMark({ control }: { control: CloudControl | null }) {
+  const agent = control?.agent
+  const members = useMembers(agent?.agent_id ? agent.workspace_id : null).data ?? []
+  const member = agent?.agent_id ? members.find((candidate) => candidate.id === agent.agent_id) : undefined
+  return <UserAvatar user={member} name={agent?.agent ?? 'Agent'} size={16} className="shrink-0" />
+}
+
 /** The agent's bar and "Needs you" (its questions are approval cards in the chat). */
-function ControlBars({ control, send }: { control: CloudControl | null; send: (input: object) => void }) {
+function ControlBars({ control, state, send }: { control: CloudControl | null; state: CloudState | null; send: (input: object) => void }) {
   if (!control) return null
+  const takeOver = () => takeOverInputs(state).forEach(send)
+  // the person is in another tab: the agent works on in its own
+  const agentTab: CloudTab | undefined = state?.tabs.find((tab) => tab.agent)
+  const elsewhere = Boolean(agentTab && !agentTab.active)
   return (
     <>
       {control.agent ? (
         <div data-slot="cloud-agent-bar" className="flex flex-wrap items-center gap-2 border-b border-primary/30 bg-primary/10 px-3 py-1.5 text-sm">
           <span className="min-w-0 flex-1 truncate">
-            {control.taken_over ? 'You have control. The agent waits until you give it back.' : <><strong>{control.agent.agent}</strong> is working{control.agent.step ? ` · ${control.agent.step}` : ''}</>}
+            {control.taken_over ? 'You have control. The agent waits until you give it back.' : <><strong>{control.agent.agent}</strong> is working{elsewhere ? ' in its own tab' : ''}{control.agent.step ? ` · ${control.agent.step}` : ''}</>}
           </span>
+          {!control.taken_over && elsewhere && agentTab ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => send(liveInput.tab('switch', agentTab.id))}>Watch</Button>
+          ) : null}
           {control.taken_over ? (
             <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('give'))}>Give back</Button>
           ) : (
-            <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('take'))}>Take over</Button>
+            <Button type="button" size="sm" variant="outline" onClick={takeOver}>Take over</Button>
           )}
           <Button type="button" size="sm" variant="ghost" onClick={() => send(liveInput.control('stop'))}>Stop</Button>
         </div>
@@ -227,7 +247,7 @@ function ControlBars({ control, send }: { control: CloudControl | null; send: (i
       {control.needs_you ? (
         <div data-slot="cloud-needs-you" role="alert" className="flex flex-wrap items-center gap-2 border-b border-border bg-amber-500/15 px-3 py-2 text-sm">
           <span className="min-w-0 flex-1">{needsYouText(control.needs_you)}</span>
-          {!control.taken_over ? <Button type="button" size="sm" variant="outline" onClick={() => send(liveInput.control('take'))}>Take over</Button> : null}
+          {!control.taken_over ? <Button type="button" size="sm" variant="outline" onClick={takeOver}>Take over</Button> : null}
           <Button type="button" size="sm" onClick={() => send(liveInput.control('done'))}>Done</Button>
         </div>
       ) : null}

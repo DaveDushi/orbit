@@ -575,7 +575,8 @@ func (m *Manager) Handler() http.Handler {
 		if err != nil {
 			return
 		}
-		serveViewer(b, socket)
+		// ?view=agent: the thumbnail under the agent's message (the agent's tab, no input)
+		serveViewer(b, socket, r.URL.Query().Get("view") == "agent")
 	})
 	return mux
 }
@@ -592,9 +593,9 @@ func floats(args map[string]any) map[string]any {
 }
 
 // serveViewer is one live socket: frames (binary JPEG) and state (JSON text) out, input (JSON text) in.
-func serveViewer(b *Browser, socket *websocket.Conn) {
+func serveViewer(b *Browser, socket *websocket.Conn, agentView bool) {
 	defer socket.Close()
-	viewer, stop := b.Watch()
+	viewer, stop := b.Watch(agentView)
 	defer stop()
 	socket.SetReadLimit(64 << 10)
 	go func() {
@@ -604,7 +605,7 @@ func serveViewer(b *Browser, socket *websocket.Conn) {
 			if err != nil {
 				return
 			}
-			if kind != websocket.TextMessage {
+			if kind != websocket.TextMessage || agentView {
 				continue
 			}
 			var in Input
