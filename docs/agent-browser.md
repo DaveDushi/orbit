@@ -214,7 +214,27 @@ him to show the browser. A hidden WebView2 paints nothing, so pictures never cam
   ([AdditionalBrowserArguments](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environmentoptions.additionalbrowserarguments)).
 - Not tried on a Windows PC from the VM (no Windows here): the logic has unit tests and the Windows clippy build.
 
-## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it)
+### Since 0.1.31 (every question is a card in the chat, with Always allow)
+
+David (2026-12-24, Donna replacing three cover images on ETM): "Why is Donna asking me for permission for each item
+she's doing in the browser?? Why can't I click Always allow??" The desktop app asked each upload in the panel's bar
+with Allow / Deny only (one Drive file per call: one question per image), skipped it neither for Never ask nor for
+his upload rule from the cloud browser's card (`browser:upload:<agent>:<site>`), and gave up after 100 s ("The
+Orbit browser upload approval timed out").
+
+- The server sends `chat: true` with each command. A question then ends the step with status `ask` and
+  `ask: {kind, host, name, key}` (`Question::ask`: run, site, upload, read, eval); Orbit makes it a normal approval
+  card (`Approve`, the same as the cloud browser's: push, inbox, every device, the installed iPhone build) and the run
+  waits for the answer (30 min) instead of 100 s. After the yes, the new run's same call carries `approved: <key>`
+  and the app passes that question (`Question::yes`).
+- Every card offers Always allow: the run (`browser:run:<agent>`), a new site (the site list + the run rule; a new
+  run on a new site is one card), uploads to the site (`browser:upload:<agent>:<site>`, shared with the cloud
+  browser, any file), JavaScript on the site (`browser:eval:<agent>:<site>`, risky), reading downloads
+  (`browser:read:<agent>`). A rule's later steps go without a card. Never ask also skips Drive uploads.
+- Only choosing a file of the PC (`source: pc`) stays in the bar: the person at the PC must pick it.
+- Older apps (0.1.30 and before) ignore `chat` and `approved` and ask in the bar as below.
+
+## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it; since 0.1.31 as chat cards)
 
 - Each run asks once: "Allow for this task" / "Always allow" (0.1.24: approval rule `browser:run:<agent>`, Settings →
   Agents → Safety) / "Deny". A run is one instruction (its conversation, thread and input

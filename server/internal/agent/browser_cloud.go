@@ -52,17 +52,17 @@ type CloudStep struct {
 	Uploads []CloudUpload
 }
 
-// CloudAsk is a question of the cloud browser to the driver: the step waits for their yes in the chat.
+// CloudAsk is a question of either browser to the driver: the step waits for their yes in the chat.
 type CloudAsk struct {
 	// Kind: run (the agent uses the browser for this task), site (a new site; also the run's consent), read (a
 	// download), change (a routine's step that may change something), upload (files to the page's site; also the
-	// run's consent).
-	Kind string
-	Host string
-	// Name: the download (read); the files (upload: UploadSummary).
-	Name string
+	// run's consent on the cloud), eval (JavaScript on the page's site; desktop only).
+	Kind string `json:"kind"`
+	Host string `json:"host"`
+	// Name: the download (read); the files (upload: UploadSummary); the code (eval).
+	Name string `json:"name"`
 	// Key is what the approval is for: the same call after the yes asks the same key.
-	Key string
+	Key string `json:"key"`
 }
 
 // CloudRoutine is a routine's browser access.
@@ -85,8 +85,12 @@ const browserSiteRulePrefix = "browser:site:"
 // browserUploadRuleKey: "Always allow" on an upload card lets this agent upload the driver's files to the site.
 func browserUploadRuleKey(agent, site string) string { return "browser:upload:" + agent + ":" + site }
 
-// cloudAskPolicy is what the question offers: Always allow the site, or the browser for this agent's runs. A
-// download has no rule (as on the desktop). NoMode: risky_only never skips a browser question.
+// browserReadRuleKey: "Always allow" on a download's card lets this agent read the driver's downloads.
+func browserReadRuleKey(agent string) string { return "browser:read:" + agent }
+
+// cloudAskPolicy is what the question offers: every browser question has an "Always allow" (David, 2026-12-17: also
+// the risky ones, his choice). Site, uploads and JavaScript are per site; the run and downloads per agent. NoMode:
+// risky_only never skips a browser question.
 func cloudAskPolicy(driver *Driver, agentName string, ask *CloudAsk) *Policy {
 	switch ask.Kind {
 	case "site":
@@ -95,6 +99,12 @@ func cloudAskPolicy(driver *Driver, agentName string, ask *CloudAsk) *Policy {
 	case "upload":
 		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserUploadRuleKey(browserAgentKey(driver), ask.Host),
 			RuleLabel: "Browser: " + agentName + " uploads files to " + ask.Host, NoMode: true}
+	case "read":
+		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserReadRuleKey(browserAgentKey(driver)),
+			RuleLabel: "Browser: " + agentName + " reads your downloads", NoMode: true}
+	case "eval":
+		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserEvalRuleKey(browserAgentKey(driver), ask.Host),
+			RuleLabel: "Browser: " + agentName + " runs JavaScript on " + ask.Host, Risky: browserEvalRisk, NoMode: true}
 	case "run", "change":
 		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserRunsRuleKey(browserAgentKey(driver)),
 			RuleLabel: "Browser: " + agentName + " uses your Orbit browser", NoMode: true}
@@ -115,6 +125,8 @@ func cloudAskAction(ask *CloudAsk, routine *CloudRoutine) string {
 		return "Read the download " + ask.Name
 	case "upload":
 		return "Upload " + ask.Name + " to " + ask.Host
+	case "eval":
+		return "Run this JavaScript on " + ask.Host + ":\n" + ask.Name
 	case "change":
 		name := "a routine"
 		if routine != nil {

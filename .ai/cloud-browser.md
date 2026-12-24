@@ -212,7 +212,10 @@ Now:
 - One card for a new site in a new run (run and site share the key `site:<host>`); a run on an allowed site asks
   kind run with the same key, so "Always allow" on a site card needs no second card for that call.
 - Always allow: a site card saves the site in `agent_browser_sites` (`saveApprovalRule`, prefix `browser:site:`); a
-  run or routine-change card saves `browser:run:<agent>`. A download has no rule (as on the desktop).
+  run or routine-change card saves `browser:run:<agent>`; a download card `browser:read:<agent>` (since 2026-12-24).
+- Since 2026-12-24 (desktop 0.1.31) the desktop app's questions take the same path: its step answers status `ask`
+  with the question, `browserCall` runs one loop for both browsers (`desktopStep(..., approved)`), and the upload
+  rule is the same for both (docs/agent-browser.md "Since 0.1.31").
 - `Policy.NoMode`: risky_only never skips a browser question. Never ask (per agent) skips them all.
 - The installed iPhone build renders the card already (nonce `approve:<id>:always`, body starting with the
   driver's mention): no new iPhone build needed for the fix.
