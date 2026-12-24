@@ -2,10 +2,8 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { useChatContext } from '../../api/chatContext'
 import { useMoveToThread, useUndoThreadMove } from '../../api/mutations'
-import { useConversations } from '../../api/queries'
 import { ChatError, type Message } from '../../api/types'
 import { movedLabel } from '../../lib/threadMove'
-import { useChatPeople } from './people'
 
 /** How long the Undo of a move and the Review of its suggestions stay. */
 const UNDO_MS = 10_000
@@ -16,12 +14,7 @@ const REVIEW_MS = 30_000
  * related-messages check, whose "Review" opens a dialog with checkboxes. Nothing moves without a click.
  */
 export function useThreadMover(conversationId: string | undefined, onMoved?: () => void) {
-  const { client, currentUserId } = useChatContext()
-  const people = useChatPeople()
-  const conversation = useConversations().data?.find((item) => item.id === conversationId)
-  const role = currentUserId ? people.byId.get(currentUserId)?.role : undefined
-  // The server's rule: the channel's creator and the workspace's owners and admins, never in a DM.
-  const manager = conversation !== undefined && conversation.kind !== 'dm' && (role === 'Owner' || role === 'Admin' || conversation.createdBy === currentUserId)
+  const { client } = useChatContext()
   const { mutateAsync: moveToThread } = useMoveToThread()
   const { mutate: undoMove } = useUndoThreadMove()
   const [picking, setPicking] = useState<Message[] | null>(null)
@@ -60,7 +53,7 @@ export function useThreadMover(conversationId: string | undefined, onMoved?: () 
     return true
   }
 
-  return { manager, move, picking, setPicking, review, setReview }
+  return { move, picking, setPicking, review, setReview }
 }
 
 export type ThreadMover = ReturnType<typeof useThreadMover>
