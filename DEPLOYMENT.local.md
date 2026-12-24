@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 24, 2026 fast deploy: 0fa7dc5, Merge branch 'upstream-1224-ygo': official ygo v1.71.1 (upstream dd71fe75), depth check counts integrated ancestors of pending structs (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261224T090151Z-1281517`, log `/root/ops/deploy/runs/20261224T090151Z-0fa7dc5/deploy.log`. `main` 30542e6 → 0fa7dc5 (88 files; areas: docs image server).
+Checks: go build; go vet + go test (SQLite) on all (go.mod/go.sum changed); web tsc 0, mobile tsc 0, agent tests 0. Image `orbit:0fa7dc5` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 97 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2a74e-a7d1-7e38-8816-e7df5b61d5a7` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-0fa7dc5.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 298s; 3 image+smoke+sidecar dir 365s; 2+3 wall time (parallel) 365s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 21s; 7 smoke 6s; total 394s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 30542e6
+# = stop orbit-agent orbit; install the 30542e6 binary and its proxy copy; start; vm-health.conf.before-0fa7dc5 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-30542e6 /usr/local/bin/orbit
+# Only for a data problem (work after 09:07 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-0fa7dc5.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 24, 2026 fast deploy: 30542e6, Merge branch 'models-claude-5-6': Claude Opus 5.6 and Sonnet 5.6 for workspace keys (Pi 1.11.0) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261224T080701Z-1232808`, log `/root/ops/deploy/runs/20261224T080701Z-30542e6/deploy.log`. `main` 4e90fd6 → 30542e6 (30 files; areas: agent docs mobile packages server web).
