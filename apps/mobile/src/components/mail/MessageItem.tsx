@@ -15,6 +15,7 @@ import { errorMessage } from '../../session-context'
 import { type Colors, useTheme } from '../../theme'
 import { Avatar, Button, Icon, type IconName, Text } from '../../ui'
 import { openFile } from '../tasks/files'
+import { SelectableText } from '../../ui/scaled'
 import { MailHtmlView } from './MailHtmlView'
 import { MyAddressDialog } from './MyAddressDialog'
 import { sessionHeaders } from '../../data/accounts'
@@ -119,15 +120,13 @@ export function MessageItem({ message, expanded, onToggle }: { message: MailMess
   )
 }
 
-/** A plain-text body; its trailing quote folds behind "•••", as in the HTML view. */
+/** A plain-text body, selectable in part (an HTML body selects in its web view); its trailing quote folds behind "•••", as in the HTML view. */
 function PlainBody({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   const { body, quote } = splitTextQuote(text)
   return (
     <View className="items-start gap-2">
-      <Text selectable className="text-[14px] leading-[22px]">
-        {body}
-      </Text>
+      <SelectableText value={body} className="self-stretch p-0 font-noto text-[14px] leading-[22px] text-foreground" />
       {quote ? (
         <>
           <Pressable accessibilityRole="button" accessibilityLabel={open ? 'Hide quoted text' : 'Show quoted text'} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} className="h-[22px] justify-center rounded-full border border-border bg-muted/50 px-2.5 active:bg-muted">
@@ -135,9 +134,7 @@ function PlainBody({ text }: { text: string }) {
           </Pressable>
           {open ? (
             <View className="border-l-2 border-border pl-3">
-              <Text selectable className="text-[14px] leading-[22px] text-muted-foreground">
-                {quote}
-              </Text>
+              <SelectableText value={quote} className="p-0 font-noto text-[14px] leading-[22px] text-muted-foreground" />
             </View>
           ) : null}
         </>
