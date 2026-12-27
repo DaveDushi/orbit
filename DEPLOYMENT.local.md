@@ -344,6 +344,25 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 27, 2026 iPhone build 36 (scheduled): Copy + Select text, agent Stop, Connectors + Connect cards, agents in doc comments, move any message to a thread, Settings → Agents tabs, Claude 5.6 models (TestFlight internal; server unchanged)
+
+Built from `main` at `0c1ff9d6` (= production `8e9f3c8` + its record; coordinator Jean a249c63d). Scheduled build
+(allowance 14 on day 27, 73 iPhone files changed since build 35). EAS build `9ab28b2d-ae53-4c01-89b2-58463e269941`
+(build number 36, ~5 min), submission `7d57ad66-b3a0-40ea-a7ef-9a06e782c1b9` (queue ~1 min), ASC build
+`76eb20f2-e705-4c80-9556-87faff59bc2f` VALID ~3 min after upload, internal state IN_BETA_TESTING; What to Test set.
+Plain `--non-interactive --no-wait` (no prompt). No native change since build 35: `package.json` and `app.json`
+unchanged (`expo-clipboard` is in the app since build 1); introspect: entitlements aps-environment production + app group
+`group.com.easytomanage.orbit`, `UIBackgroundModes` audio, voip, fetch, remote-notification, so no throwaway profile
+check. Checks: mobile `tsc` clean, `bun test src` 535 pass / 0 fail, iOS bundle export OK (`--clear`). EAS usage after:
+14 of 15 iOS.
+
+Changes since build 35 (`99b1cbaa`): agents in doc comments + Accept (5ce0fd067), Connectors phase 1 + 2 (1d2a4b0a9,
+04de42802), agent Stop (34a4a886f), Copy writes the clipboard + Select text (604d00a15), Settings → Agents tabs
+(4a796c80b), Claude Opus/Sonnet 5.6 (04db84766), any member moves any message to a thread (1e020db17), agent's own
+browser tab (1936f42c9). Device tests open: all of these; still open from builds 31-35: CallKit, speaker route,
+background audio, secure keyboard + AutoFill, notifications clear on read, huddle join after the call screen.
+Scripts: `/root/ops/iphone-build36/`.
+
 ### December 24, 2026 fast deploy: 8e9f3c8, Merge branch 'browser-approvals-always-allow': every browser question is a chat card with Always allow (desktop 0.1.31) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261224T122645Z-1368880`, log `/root/ops/deploy/runs/20261224T122646Z-8e9f3c8/deploy.log`. `main` 32266c8 → 8e9f3c8 (14 files; areas: agent desktop docs server).
