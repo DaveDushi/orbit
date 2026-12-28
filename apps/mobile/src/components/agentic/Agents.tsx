@@ -350,7 +350,7 @@ function AgentSheet({ profiles, editing, onClose }: { profiles: AgentProfiles; e
             text={`${AGENT_BILLINGS.map((option) => `${option.label}: ${option.help}`).join(' ')} Either way the agent acts only with the access of the person who asks, and that person approves its changes.`}
           />
           <Segmented<AgentBilling> label="Who pays" value={form.billing} options={AGENT_BILLINGS} onChange={(billing) => set({ billing })} />
-          {form.billing === 'workspace' ? <OptionHint>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agents → Models & billing first.'}</OptionHint> : null}
+          {form.billing === 'workspace' ? <OptionHint>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agents → Models first.'}</OptionHint> : null}
         </View>
         {form.billing === 'workspace' ? null : <SelectField label="Model" value={form.model} options={models} onChange={(model) => set({ model })} description={profiles.models ? undefined : 'The agent service is offline, so only the default model can be chosen now.'} />}
         <SelectField label="Thinking level" value={form.thinking} options={levels} onChange={(thinking) => set({ thinking })} />

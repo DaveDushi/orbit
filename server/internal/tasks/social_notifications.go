@@ -44,7 +44,22 @@ const notificationColumns = "id, workspace_id, recipient_user_id, actor_user_id,
 	"(SELECT u.display_name FROM improvement_requests r JOIN users u ON u.id = r.author_id " +
 	"WHERE r.id = notifications.improvement_request_id) AS improvement_author_name, " +
 	// Fork: the domain of a mail_rules_failed item.
-	"mail_domain_id, (SELECT d.name FROM mail_domains d WHERE d.id = notifications.mail_domain_id) AS mail_domain_name"
+	"mail_domain_id, (SELECT d.name FROM mail_domains d WHERE d.id = notifications.mail_domain_id) AS mail_domain_name, " +
+	// Fork: the preview of a chat item: the start of its message, only while the recipient reads it under the chat
+	// rules (chat.loadAccess: a member, or a non-guest in a public channel; a DM that stays reachable), the message is
+	// not deleted and its author is not someone the recipient blocked.
+	"(SELECT substr(m.body, 1, 300) FROM chat_messages m JOIN chat_conversations c ON c.id = m.conversation_id " +
+	"WHERE m.id = notifications.chat_message_id AND m.deleted_at IS NULL AND m.kind = 'message' " +
+	"AND c.workspace_id = notifications.workspace_id " +
+	"AND (EXISTS (SELECT 1 FROM chat_members pm WHERE pm.conversation_id = c.id " +
+	"AND pm.user_id = notifications.recipient_user_id) OR (c.kind = 'public' AND NOT EXISTS (SELECT 1 FROM memberships pg " +
+	"WHERE pg.workspace_id = notifications.workspace_id AND pg.user_id = notifications.recipient_user_id " +
+	"AND pg.role = 'guest'))) AND NOT EXISTS (SELECT 1 FROM user_blocks pb " +
+	"WHERE pb.blocker_id = notifications.recipient_user_id AND pb.blocked_id = m.author_id) AND " + reachableDMSQL + ") AS chat_preview, " +
+	// Fork: the preview of a mail item: its thread's subject, only while the recipient reads the thread's mailbox.
+	"(SELECT substr(mt.subject, 1, 300) FROM mail_threads mt JOIN mailbox_members mm ON mm.mailbox_id = mt.mailbox_id " +
+	"JOIN memberships ms ON ms.id = mm.membership_id WHERE mt.id = notifications.mail_thread_id " +
+	"AND ms.user_id = notifications.recipient_user_id LIMIT 1) AS mail_subject"
 
 // reachableDMSQL is the SQL condition that a DM conversation `c` stays readable while no guest in it lost every
 // shared non-DM conversation with the other member.
@@ -241,7 +256,8 @@ func scanNotification(scan func(dest ...any) error) (NotificationRecord, error) 
 		&n.GithubPullNumber, &n.GithubActorLogin, &n.GithubReviewState, &report, &readAt, &createdAt,
 		&n.TaskStatusName, &n.TaskStatusColor, &n.TaskStatusCategory, &n.ActorGithubLogin, &threadRoot, &mailThread, &voiceDuration,
 		&voiceTranscript, &improvementRequest, &improvementStatus, &n.ImprovementNote,
-		&improvementAuthor, &improvementText, &n.ImprovementAuthorName, &mailDomain, &n.MailDomainName); err != nil {
+		&improvementAuthor, &improvementText, &n.ImprovementAuthorName, &mailDomain, &n.MailDomainName, &n.ChatPreview,
+		&n.MailSubject); err != nil {
 		return NotificationRecord{}, err
 	}
 	var err error

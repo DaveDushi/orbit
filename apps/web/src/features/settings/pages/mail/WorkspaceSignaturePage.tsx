@@ -96,7 +96,7 @@ function TemplateCard({ data }: { data: MailWorkspaceSignature }) {
 
 function MemberFieldsCard({ members }: { members: MailSignatureFields[] }) {
   return (
-    <SettingsCard title="Titles and phones" description="The {title} and {phone} of each member. Members can also set their own in Mail preferences." flush>
+    <SettingsCard title="Titles and phones" description="The {title} and {phone} of each member. Members can also set their own in Account settings → Mail." flush>
       <ul className="m-0 flex list-none flex-col divide-y p-0">
         {members.map((member) => <MemberFieldsRow key={`${member.membership_id}:${member.title}:${member.phone}`} member={member} />)}
       </ul>

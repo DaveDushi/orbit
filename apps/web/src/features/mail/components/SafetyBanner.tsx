@@ -82,7 +82,7 @@ export function SafetyBanner({ message }: { message: MailMessageView }) {
 
 /**
  * "Not a lookalike?": the named member adds the address as one of their own (a code confirms it); anyone else hides
- * this banner for this sender, for themselves only (Settings → Mail → Mail preferences → Trusted senders undoes it).
+ * this banner for this sender, for themselves only (Account settings → Mail → Trusted senders undoes it).
  * The Failed authentication banner never hides.
  */
 function LookalikeAction({ message }: { message: MailMessageView }) {

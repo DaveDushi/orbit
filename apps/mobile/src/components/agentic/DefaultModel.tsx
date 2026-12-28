@@ -10,7 +10,7 @@ import { errorMessage } from '../../session-context'
 import { Button, Text } from '../../ui'
 
 /**
- * Agents → Models & billing: the installation's model, for every agent whose card keeps Default. Only
+ * Agents → Models: the installation's model, for every agent whose card keeps Default. Only
  * installation admins see and change it (it was the Agentic → Admin tab, then the Agents tab).
  */
 export function DefaultModelCard() {

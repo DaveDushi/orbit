@@ -53,13 +53,13 @@ describe('the Settings page sections', () => {
   test('an instance admin who owns the workspace sees Workspace, Account and Admin, without General in Workspace', () => {
     expect(view(settingsSections(OWNER, { agent: true }, false, true))).toEqual({
       Workspace: ['Members', 'Task fields', 'Emoji', 'Stickers', 'Reports', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Apps', 'Webhooks', 'Import', 'Export', 'Danger zone'],
-      Account: ACCOUNT,
-      Admin: ['General', 'Users', 'Email', 'Limits', 'Storage', 'Backups', 'Audit log', 'Background jobs'],
+      Account: [...ACCOUNT, 'Ask bar'],
+      Admin: ['General', 'Users', 'Outgoing email (SMTP)', 'Limits', 'Storage', 'Backups', 'Audit log', 'Background jobs'],
     })
   })
 
   test('a member sees Workspace without the admin pages, and no Admin section', () => {
-    expect(view(settingsSections([], { cloud: true, agent: true }, false, false))).toEqual({ Workspace: ['Members', 'Billing', 'Task fields', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Import'], Account: ACCOUNT })
+    expect(view(settingsSections([], { cloud: true, agent: true }, false, false))).toEqual({ Workspace: ['Members', 'Billing', 'Task fields', 'Agents', 'Connectors', 'File storage', 'GitHub', 'API & MCP', 'Import'], Account: [...ACCOUNT, 'Ask bar'] })
   })
 
   test('a guest sees only Account', () => {

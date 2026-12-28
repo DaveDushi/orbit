@@ -4,6 +4,7 @@
  * so the tests drive it.
  */
 import type { ScheduledMessage } from '@orbit/api/scheduled'
+import { hourOf } from './format'
 
 export type { ScheduledMessage }
 
@@ -28,7 +29,7 @@ function atNine(now: Date, days: number): Date {
 /** "Today 17:00", "Tomorrow 09:00", or "Mon, Nov 16, 09:00" (local). */
 export function whenLabel(at: number | Date, now: Date = new Date()): string {
   const date = new Date(at)
-  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const time = date.toLocaleTimeString(undefined, { hour: hourOf(), minute: '2-digit' })
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const days = Math.round((day - today) / 86_400_000)

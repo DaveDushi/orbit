@@ -8,6 +8,8 @@
 - Use the shadcn semantic tokens from `apps/web/src/index.css` (`bg-background`, `text-muted-foreground`, …); avoid raw theme colors.
 - Styling rules (inline Tailwind, components, `data-slot`, no class variables or app CSS classes) are in `apps/web/README.md`.
 - Header alignment matters: first/second sidebars and pane headers use a 48px rhythm.
+- A page's main create button (Tasks "New task", Mail "Compose", Drive "New", Docs "New page") is the pink default `Button` at the right end of the page's top bar, with a `+` (Compose: pen) icon; its label hides where the header is narrow (a phone, Docs below 1200px, Mail's 360px list column on desktop), the icon and its tooltip stay. Not in the sidebar. The iPhone app: a pink `IconButton variant="primary"` at the end of the header.
+- Settings: a page with sections uses tabs (`SectionTabs`: Settings → Agents, Settings → Mail), one sidebar link per page, each tab its own address. Settings is the workspace's; each person's own choices go in Account settings.
 - Navigation rows are compact (32px) with restrained 6–10px spacing.
 - Nav colours come from the sidebar tokens (`sidebar-foreground/N` for hover and fills, `sidebar-accent` for the selected row, `sidebar-nav*` for text), never `neutral-*`, `white`, `black` or literal colours, so the light, dark and custom themes all follow. Section labels are the same small Title Case in every theme. Every nav link shows a focus outline.
 - Inputs inside composite controls must suppress their own ring; the outer container receives `:focus-within`.

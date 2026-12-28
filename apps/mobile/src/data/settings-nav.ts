@@ -85,13 +85,15 @@ export const ACCOUNT_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/suggestions', label: 'My suggestions', icon: 'lampOn', suggestions: true },
   { href: '/settings/appearance', label: 'Appearance', icon: 'brush' },
   { href: '/settings/notifications', label: 'Notifications', icon: 'bell' },
+  // the person's own choice, moved from Agents → Agents (web: Account settings → Ask bar)
+  { href: '/settings/ask-bar', label: 'Ask bar', icon: 'magicStar', agent: true },
 ]
 
 /** The web's Admin pages in its order; General is the area's first page, as `/admin` is on the web. */
 export const ADMIN_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/admin', label: 'General', icon: 'settings' },
   { href: '/settings/admin/users', label: 'Users', icon: 'people' },
-  { href: '/settings/admin/email', label: 'Email', icon: 'mail' },
+  { href: '/settings/admin/email', label: 'Outgoing email (SMTP)', icon: 'mail' },
   { href: '/settings/admin/limits', label: 'Limits', icon: 'chart' },
   { href: '/settings/admin/feedback', label: 'Feedback & fixes', icon: 'lampOn', improvements: true },
   { href: '/settings/admin/storage', label: 'Storage', icon: 'cloudConnection' },

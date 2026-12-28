@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
 import { useRender } from '@base-ui/react/use-render'
 import { NavLink, useLocation } from 'react-router'
-import { Home2 as Home, Message as MessageSquare, DocumentText as FileText, Setting2 as Settings, TaskSquare as SquareCheck, Folder } from 'reicon-react'
+import { Home2 as Home, Message as MessageSquare, DocumentText as FileText, Setting2 as Settings, TaskSquare as SquareCheck, Folder, Sms as Mail } from 'reicon-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { useIsGuest } from '@/features/workspaces/permissions'
@@ -15,6 +15,9 @@ const DOCK_LINKS = [
   { to: '/drive', label: 'Drive', icon: Folder },
   { to: '/settings', label: 'Settings', icon: Settings },
 ].filter((link) => !(docsHidden && link.to === '/docs'))
+
+/** With mail on, Mail takes Drive's place (Drive stays in the menu), as in the iPhone app: six items fit a phone. */
+const MAIL_DOCK_LINKS = DOCK_LINKS.map((link) => (link.to === '/drive' ? { to: '/mail', label: 'Mail', icon: Mail } : link))
 
 /** A guest's dock: Home, Chat and its own account settings. */
 const GUEST_DOCK_LINKS = [
@@ -64,19 +67,20 @@ function MobileDockItem({ to, label, icon: Icon, enabled, badge = 0, unread = fa
  * The phone's bottom navigation. A chat conversation is a full screen, so the dock is not shown there.
  * It also hides while the keyboard is open, so the field being typed in keeps the space.
  */
-export function MobileDock({ chatEnabled: chat = chatEnabled, chatBadge = 0, chatUnread = false }: { chatEnabled?: boolean; /** Unread count on the Chat item. */ chatBadge?: number; /** Chat has an unread message, with or without a count. */ chatUnread?: boolean }) {
+export function MobileDock({ chatEnabled: chat = chatEnabled, chatBadge = 0, chatUnread = false, mailEnabled = false, mailBadge = 0 }: { chatEnabled?: boolean; /** Unread count on the Chat item. */ chatBadge?: number; /** Chat has an unread message, with or without a count. */ chatUnread?: boolean; /** Mail is on: Mail takes Drive's place. */ mailEnabled?: boolean; /** Unread count on the Mail item. */ mailBadge?: number }) {
   const { pathname } = useLocation()
   const guest = useIsGuest()
   if (isChatConversationPath(pathname)) return null
-  const links = guest ? GUEST_DOCK_LINKS : DOCK_LINKS
-  const paths = guest ? GUEST_DOCK_LINKS.map((link) => link.to) : mobileDockPathsFor(chat)
+  const mail = mailEnabled && !guest
+  const links = guest ? GUEST_DOCK_LINKS : mail ? MAIL_DOCK_LINKS : DOCK_LINKS
+  const paths = guest ? GUEST_DOCK_LINKS.map((link) => link.to) : mail ? [...mobileDockPathsFor(chat), '/mail'] : mobileDockPathsFor(chat)
   return (
     <nav
       className="hidden h-auto min-h-14 shrink-0 items-stretch bg-background pt-3 pb-[env(safe-area-inset-bottom,0px)] max-[899px]:not-in-data-keyboard:flex"
       aria-label="Mobile navigation"
     >
       {links.map((link) => (
-        <MobileDockItem key={link.to} {...link} enabled={paths.includes(link.to)} badge={link.to === '/chat' ? chatBadge : 0} unread={link.to === '/chat' && chatUnread} />
+        <MobileDockItem key={link.to} {...link} enabled={paths.includes(link.to)} badge={link.to === '/chat' ? chatBadge : link.to === '/mail' ? mailBadge : 0} unread={link.to === '/chat' && chatUnread} />
       ))}
     </nav>
   )

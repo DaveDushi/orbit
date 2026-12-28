@@ -1,5 +1,5 @@
 import { useContext, type ComponentType } from 'react'
-import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global, Routing, DirectInbox, Tag, SmsTracking, Send2, ShieldCross, Edit2, Headphones, Monitor } from 'reicon-react'
+import { ArchiveBox, Flag, UserBlock, Brush, DocumentDownload, Import, Category, Card, Chart, ClipboardText, CloudConnection, Cpu, SecurityUser, Driver, Key, Keyboard, LampCharge, Link2, Lock, MagicStar, Notification as Bell, Setting2 as Settings, ShieldTick as ShieldCheck, SmileCircle, Sms as Mail, Sticker, Danger as TriangleAlert, User, People as Users, UserTag, TaskSquare, Global, Routing, DirectInbox, Send2, Headphones, Monitor } from 'reicon-react'
 import type { Permission } from '@orbit/api/generated/types.gen'
 import { WorkspaceContext } from '@/features/workspaces/workspaceContext'
 import { useBillingEnabled } from '@/features/workspaces/billing'
@@ -78,17 +78,8 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
       },
       {
         label: 'Mail',
-        items: [
-          { to: '/settings/mail/domains', label: 'Domains', icon: Global, mailManage: true, mail: true },
-          { to: '/settings/mail/providers', label: 'Providers', icon: Routing, mailManage: true, mail: true },
-          { to: '/settings/mail/mailboxes', label: 'Mailboxes', icon: DirectInbox, mailManage: true, mail: true },
-          { to: '/settings/mail/labels', label: 'Mail labels', icon: Tag, mailManage: true, mail: true },
-          { to: '/settings/mail/signature', label: 'Workspace signature', icon: Edit2, mailManage: true, mail: true },
-          { to: '/settings/mail/sending', label: 'Sending', icon: Send2, mailManage: true, mail: true },
-          { to: '/settings/mail/suppressions', label: 'Suppressions', icon: ShieldCross, mailManage: true, mail: true },
-          { to: '/settings/mail/failed', label: 'Failed messages', icon: SmsTracking, mailManage: true, mail: true },
-          { to: '/settings/mail/me', label: 'Mail preferences', icon: Mail, mail: true },
-        ],
+        // the workspace's mail setup, in tabs (MAIL_TABS); each person's own mail choices are in Account → Mail
+        items: [{ to: '/settings/mail', label: 'Mail', icon: Mail, mailManage: true, mail: true }],
       },
       {
         label: 'AI',
@@ -142,12 +133,15 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/profile/appearance', label: 'Appearance', icon: Brush },
           { to: '/profile/notifications', label: 'Notifications', icon: Bell },
           { to: '/profile/shortcuts', label: 'Keyboard shortcuts', icon: Keyboard },
+          // personal choices that were in the workspace Settings (UX audit 2026-12-28)
+          { to: '/profile/mail', label: 'Mail', icon: Mail, mail: true },
+          { to: '/profile/ask-bar', label: 'Ask bar', icon: MagicStar, agent: true },
         ],
       },
       {
         label: 'Advanced',
         items: [
-          { to: '/profile/storage', label: 'Storage', icon: Driver },
+          { to: '/profile/storage', label: 'Device storage', icon: Driver },
         ],
       },
     ],
@@ -162,14 +156,19 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
         items: [
           { to: '/admin', label: 'General', icon: Settings, end: true },
           { to: '/admin/users', label: 'Users', icon: Users },
-          { to: '/admin/email', label: 'Email', icon: Mail },
-          // the Mail app's server switch and the instance's incoming mail providers
-          { to: '/admin/mail/server', label: 'Mail server', icon: DirectInbox },
-          { to: '/admin/mail/providers', label: 'Mail providers', icon: Routing, mail: true },
           { to: '/admin/limits', label: 'Limits', icon: Chart },
           { to: '/admin/huddles', label: 'Huddles', icon: Headphones },
           { to: '/admin/cloud-browser', label: 'Cloud browser', icon: Monitor },
           { to: '/admin/feedback', label: 'Feedback & fixes', icon: LampCharge, improvements: true },
+        ],
+      },
+      {
+        label: 'Mail',
+        items: [
+          // Orbit's own mail (sign-up, invitations, notices); the Mail app's server switch; its incoming providers
+          { to: '/admin/email', label: 'Outgoing email (SMTP)', icon: Send2 },
+          { to: '/admin/mail/server', label: 'Mail server', icon: DirectInbox },
+          { to: '/admin/mail/providers', label: 'Mail providers', icon: Routing, mail: true },
         ],
       },
       {
@@ -218,16 +217,28 @@ export const AGENTIC_TABS: readonly AgenticTab[] = [
   { to: '/settings/agentic/agents', label: 'Agents', agent: true },
   { to: '/settings/agentic/routines', label: 'Routines', agent: true },
   { to: '/settings/agentic/skills', label: 'Skills', agent: true },
-  { to: '/settings/agentic/models', label: 'Models & billing', agent: true },
+  { to: '/settings/agentic/models', label: 'Models', agent: true },
   { to: '/settings/agentic/safety', label: 'Safety', agent: true },
   { to: '/settings/agentic/memory', label: 'Memory', agent: true },
 ]
 
 /**
- * Sections that moved (`.ai/agentic-settings.md`): the Workspace tab's model key is on Models & billing (its links were
+ * Sections that moved (`.ai/agentic-settings.md`): the Workspace tab's model key is on Models (its links were
  * about the key and the budget), the Admin tab's default model too. The old You tab (the page's own address, its cards
  * are on the tabs above) opens the first tab.
  */
+/** A tab of Settings → Mail (owners and admins). The paths are the old sidebar links', so old links still open. */
+export const MAIL_TABS: readonly AgenticTab[] = [
+  { to: '/settings/mail/domains', label: 'Domains' },
+  { to: '/settings/mail/providers', label: 'Providers' },
+  { to: '/settings/mail/mailboxes', label: 'Mailboxes' },
+  { to: '/settings/mail/labels', label: 'Labels' },
+  { to: '/settings/mail/signature', label: 'Signature' },
+  { to: '/settings/mail/sending', label: 'Sending' },
+  { to: '/settings/mail/suppressions', label: 'Suppressions' },
+  { to: '/settings/mail/failed', label: 'Failed messages' },
+]
+
 const AGENTIC_MOVED: Readonly<Record<string, string>> = {
   '/settings/agentic/workspace': '/settings/agentic/models',
   '/settings/agentic/admin': '/settings/agentic/models',

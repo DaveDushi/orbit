@@ -32,7 +32,7 @@ export type Payer = {
 /** The key of a payer's `Models`. */
 const payerKey = (payer: Payer) => (payer.workspace ? `ws:${payer.userId}:${payer.workspace.workspaceId}:${payer.workspace.agentUserId ?? ""}:${payer.workspace.threadKey}` : payer.userId);
 
-/** The ChatGPT (Codex) models an installation admin can choose for runs (the Default model card in Agents → Models & billing). */
+/** The ChatGPT (Codex) models an installation admin can choose for runs (the Default model card in Agents → Models). */
 export function codexModels(): { id: string; name: string }[] {
 	return openaiCodexProvider()
 		.getModels()

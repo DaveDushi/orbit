@@ -260,14 +260,13 @@ function Sounds() {
 export function NotificationsPage() {
   return (
     <>
-      <SettingsCard title="This device" description="Get a notification here when you are not looking at Orbit.">
-        <ThisDevice />
-      </SettingsCard>
-      <SettingsCard title="Devices" flush>
-        <Devices />
-      </SettingsCard>
-      <SettingsCard title="Other devices" description="When your phone and other browsers get a notification that this device already shows.">
-        <OtherDevices />
+      {/* one card for the devices (UX audit 2026-12-28): this one, every one that gets notifications, and when the others do */}
+      <SettingsCard title="Devices" description="Get a notification on your devices when you are not looking at Orbit. Removing a device stops its notifications. The last choice sets when your phone and other browsers get a notification that this device already shows." flush>
+        <div className="flex flex-col divide-y">
+          <div className="p-4"><ThisDevice /></div>
+          <Devices />
+          <div className="p-4"><OtherDevices /></div>
+        </div>
       </SettingsCard>
       <SettingsCard title="Notify me about" description="These apply to all your devices.">
         <Preferences />

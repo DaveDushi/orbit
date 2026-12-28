@@ -29,8 +29,8 @@ function problemText(error: unknown, fallback: string) {
 /** The mail server for invitations, sign-up and password reset. */
 export function AdminEmailPage() {
   const settings = useInstanceSettings()
-  if (settings.isPending) return <SettingsCard title="Email"><p><LoadingText>Loading settings…</LoadingText></p></SettingsCard>
-  if (settings.isError) return <SettingsCard title="Email"><p role="alert">Settings could not be loaded. <Button variant="ghost" onClick={() => void settings.refetch()}>Retry</Button></p></SettingsCard>
+  if (settings.isPending) return <SettingsCard title="Outgoing email (SMTP)"><p><LoadingText>Loading settings…</LoadingText></p></SettingsCard>
+  if (settings.isError) return <SettingsCard title="Outgoing email (SMTP)"><p role="alert">Settings could not be loaded. <Button variant="ghost" onClick={() => void settings.refetch()}>Retry</Button></p></SettingsCard>
   const smtp = settings.data.smtp ?? null
   // Remount on save so the form shows what the server stored.
   return <EmailCard key={JSON.stringify(smtp)} smtp={smtp} />
@@ -88,7 +88,7 @@ function EmailCard({ smtp }: { smtp: SmtpView | null }) {
   return (
     <form onSubmit={submit}>
       <SettingsCard
-        title="Email"
+        title="Outgoing email (SMTP)"
         description="The SMTP server for invitations, sign-up links, password reset links and email changes. Orbit sends no other email."
         actions={smtp ? (
           <>

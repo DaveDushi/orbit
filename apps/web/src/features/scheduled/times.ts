@@ -1,3 +1,5 @@
+import { hourOf } from '@/lib/format'
+
 /** Quick choices for Send later: in an hour, tomorrow at 9:00, next Monday at 9:00 (local time). */
 export function sendLaterPresets(now: Date): { label: string; at: Date }[] {
   const inAnHour = new Date(now.getTime() + 60 * 60 * 1000)
@@ -34,7 +36,7 @@ export function fromLocalInput(value: string): Date | null {
 /** "Today 17:00", "Tomorrow 09:00", or "Mon, Nov 16, 09:00" (local). */
 export function whenLabel(at: number | Date, now: Date = new Date()): string {
   const date = new Date(at)
-  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const time = date.toLocaleTimeString(undefined, { hour: hourOf(), minute: '2-digit' })
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const days = Math.round((day - today) / 86_400_000)

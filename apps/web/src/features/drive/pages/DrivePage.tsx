@@ -405,6 +405,26 @@ export function DrivePage({ view }: { view?: 'trash' }) {
               </>
             )}
           </nav>
+          {/* the page's create button at the end of the header, as New task and Compose (on a phone beside the path) */}
+          {searching ? null : (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button type="button" aria-label="New" className="max-[899px]:w-8 max-[899px]:px-0 min-[900px]:order-last" />}>
+                <Add className="size-4" /><span className="max-[899px]:hidden">New</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onClick={() => setDialog({ kind: 'new-folder' })}>
+                  <FolderAdd /> New folder
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => fileInput.current?.click()}>
+                  <CloudAdd /> Upload files
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => folderInput.current?.click()}>
+                  <Folder /> Upload folder
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <form
             role="search"
             className="relative w-64 max-[899px]:w-full"
@@ -455,25 +475,6 @@ export function DrivePage({ view }: { view?: 'trash' }) {
             </>
           ) : (
             <>
-              {searching ? null : (
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button type="button" size="sm" />}>
-                    <Add className="size-3.5" /> New
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-48">
-                    <DropdownMenuItem onClick={() => setDialog({ kind: 'new-folder' })}>
-                      <FolderAdd /> New folder
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={() => fileInput.current?.click()}>
-                      <CloudAdd /> Upload files
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => folderInput.current?.click()}>
-                      <Folder /> Upload folder
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
               {/* A filter searches the whole drive. */}
               <FilterSelect label="Type" value={type} options={TYPES} onChange={(value) => setParam(setParams, 'type', value)} />
               <FilterSelect label="Modified" value={date} options={DATES} onChange={(value) => setParam(setParams, 'date', value)} />

@@ -70,7 +70,7 @@ function show(role: Role, instanceAdmin: boolean, enabled: boolean, path: string
   return { view, asked }
 }
 
-test('Safety shows approvals, Models & billing the ChatGPT sign-in, Memory the memory; with the agent off, the page opens API & MCP', async () => {
+test('Safety shows approvals, Models the ChatGPT sign-in, Memory the memory; with the agent off, the page opens API & MCP', async () => {
   for (const role of ['owner', 'admin', 'member'] as const) {
     const safety = show(role, false, true, '/settings/agentic/safety')
     expect(await safety.view.findByText('Your Always allow rules')).toBeTruthy()
@@ -98,7 +98,7 @@ test('the old You address opens Agents with the team instructions; members never
   expect(asked.some((url) => url.endsWith('/agent-integrations'))).toBe(false)
 })
 
-test('the old Admin, Workspace and Account addresses open Models & billing, where only an instance admin sees the default model', async () => {
+test('the old Admin, Workspace and Account addresses open Models, where only an instance admin sees the default model', async () => {
   for (const path of ['/settings/agentic/admin', '/agentic/admin', '/settings/agentic/workspace', '/profile/agentic']) {
     const admin = show('member', true, true, path)
     await admin.view.findByRole('heading', { name: 'Default model' })

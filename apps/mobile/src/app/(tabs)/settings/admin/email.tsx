@@ -10,14 +10,14 @@ import { useOrbit } from '../../../../orbit-context'
 import { errorMessage } from '../../../../session-context'
 import { Button, Input, Text } from '../../../../ui'
 
-/** The web's Admin → Email: the mail server for invitations, sign-up and password reset. */
+/** The web's Admin → Outgoing email (SMTP): the mail server for invitations, sign-up and password reset. */
 export default function AdminEmailScreen() {
   const settings = useInstanceSettings()
   return (
     <AdminShell refreshing={settings.isRefetching} onRefresh={() => void settings.refetch()}>
-      {settings.isPending ? <SettingsCard title="Email"><Note loading>Loading settings…</Note></SettingsCard> : null}
+      {settings.isPending ? <SettingsCard title="Outgoing email (SMTP)"><Note loading>Loading settings…</Note></SettingsCard> : null}
       {settings.isError ? (
-        <SettingsCard title="Email">
+        <SettingsCard title="Outgoing email (SMTP)">
           <View className="flex-row items-center gap-2">
             <Note error>Settings could not be loaded.</Note>
             <Button label="Retry" variant="ghost" onPress={() => void settings.refetch()} />
@@ -49,7 +49,7 @@ function EmailCard({ smtp }: { smtp: SmtpView | null }) {
 
   return (
     <SettingsCard
-      title="Email"
+      title="Outgoing email (SMTP)"
       description="The SMTP server for invitations, sign-up links, password reset links and email changes. Orbit sends no other email."
       actions={
         smtp ? (

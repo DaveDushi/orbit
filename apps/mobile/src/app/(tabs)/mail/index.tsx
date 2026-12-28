@@ -108,7 +108,7 @@ export default function MailScreen() {
         </Text>
         {onTitle ? <Icon name="chevronDown" size={13} color={alpha(colors.mutedForeground, 0.7)} /> : null}
       </Pressable>
-      {onTitle ? <IconButton icon="edit" label="New message" size={32} iconSize={20} color={colors.mutedForeground} disabled={start.isPending} onPress={() => start.mutate({ mode: 'new' })} /> : null}
+      {onTitle ? <IconButton icon="edit" label="New message" size={32} variant="primary" disabled={start.isPending} onPress={() => start.mutate({ mode: 'new' })} /> : null}
     </PaneHeader>
   )
 

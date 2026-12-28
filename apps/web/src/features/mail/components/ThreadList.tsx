@@ -1,10 +1,12 @@
 import { useEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { More, TickCircle } from 'reicon-react'
+import { Edit2, More, TickCircle } from 'reicon-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { MailLabel, MailThreadSummary } from '@orbit/api/generated/types.gen'
 import { PaneHeader, PaneTitle } from '@/components/common/Pane'
 import { Button } from '@/components/ui/button'
+import { Tip } from '@/components/common/Tip'
+import { useShortcutTitle } from '@/shortcuts/shortcutText'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -22,6 +24,9 @@ const ROW_HEIGHT = 72
 const GROUP_HEIGHT = 30
 
 interface ThreadListProps {
+  /** **Compose** (`c`), the page's create button at the end of the header (as New task; only its icon in the narrow
+   *  desktop list column); none without a mailbox. */
+  onCompose?: () => void
   title: string
   view: MailView
   threads: MailThreadSummary[]
@@ -65,7 +70,7 @@ interface ThreadListProps {
   onArchive: (thread: MailThreadSummary) => void
   onToggleRead: (thread: MailThreadSummary) => void
   onTrash: (thread: MailThreadSummary) => void
-  /** A touch swipe on a row, past the threshold (Settings → Mail → Mail preferences). */
+  /** A touch swipe on a row, past the threshold (Account settings → Mail). */
   onSwipe: (thread: MailThreadSummary, step: SwipeStep) => void
 }
 
@@ -109,7 +114,9 @@ export function ThreadList({
   onToggleRead,
   onTrash,
   onSwipe,
+  onCompose,
 }: ThreadListProps) {
+  const composeTitle = useShortcutTitle('mail.compose', 'Compose')
   const swipes = useMailSwipes()
   const navigate = useNavigate()
   const avatarOf = useMailAvatar()
@@ -189,6 +196,11 @@ export function ThreadList({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          ) : null}
+          {onCompose ? (
+            <Tip label={composeTitle} side="bottom">
+              <Button type="button" aria-label="Compose" className="min-[900px]:w-8 min-[900px]:px-0" onClick={onCompose}><Edit2 className="size-4" /><span className="min-[900px]:hidden">Compose</span></Button>
+            </Tip>
           ) : null}
         </PaneHeader>
       )}

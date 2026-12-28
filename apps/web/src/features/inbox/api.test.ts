@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { NotificationRecord } from '@orbit/api/generated/types.gen'
-import { isMention, notificationActor, notificationCopy, notificationLine, notificationTarget, voiceNoticeLine } from './api'
+import { chatPreviewLine, isMention, notificationActor, notificationCopy, notificationLine, notificationTarget, voiceNoticeLine } from './api'
 
 const base: NotificationRecord = {
   id: 'n1',
@@ -44,6 +44,18 @@ test('the second line names the actor, except for GitHub notices (their title na
   expect(notificationLine(task, 'Body', 'Ada')).toBe('Ada · Body')
   expect(notificationLine({ ...task, kind: 'github_review' }, 'acme/repo#12', 'Bob')).toBe('acme/repo#12')
   expect(notificationLine(task, 'Body', undefined)).toBe('Body')
+  // chat and mail items name the sender in the title: the line is the preview alone
+  expect(notificationLine({ ...task, kind: 'chat_message' }, 'hi', 'Ada')).toBe('hi')
+  expect(notificationLine({ ...task, kind: 'mail_received' }, 'Order 5040', 'ann@sender.test')).toBe('Order 5040')
+})
+
+test('a chat item previews its message: mention names, no Markdown marks, one short line', () => {
+  const dm = { ...base, kind: 'chat_message', chat_conversation_id: 'c1', chat_message_id: 'm1', chat_preview: '**Hi** <@u2>, see <#c9> and [the doc](https://x.test)\n- now' } as NotificationRecord
+  expect(notificationCopy(dm, undefined, 'Nora', [{ id: 'u2', name: 'Ada' }])).toEqual({ title: 'Nora sent you a message', body: 'Hi @Ada, see #channel and the doc now' })
+  expect(chatPreviewLine('<@u3> <!here>')).toBe('@someone @here')
+  expect(chatPreviewLine('x'.repeat(200))).toHaveLength(140)
+  // nothing to show (a file only): the hint stays
+  expect(notificationCopy({ ...dm, chat_preview: '  ' }).body).toBe('Open the conversation to see the message.')
 })
 
 test('a chat report opens the reports page and names the reporter', () => {
@@ -78,5 +90,6 @@ test('a new mail item names the sender and opens the mail thread', () => {
   expect(notificationTarget(mail)).toBe('/mail/t/th1')
   expect(notificationActor(mail, [])?.name).toBe('ann@sender.test')
   expect(notificationCopy(mail)).toEqual({ title: 'New email from ann@sender.test', body: 'Open Mail to read it.' })
+  expect(notificationCopy({ ...mail, mail_subject: 'Order 5040: shipping update' }).body).toBe('Order 5040: shipping update')
   expect(isMention(mail)).toBe(false)
 })

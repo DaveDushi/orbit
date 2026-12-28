@@ -158,10 +158,13 @@ export function notificationTarget(notification: NotificationRecord): string | n
   return notification.task_id ? taskPath({ id: notification.task_id }) : null
 }
 
-/** The second line of a notice: the actor and the body. A GitHub notice names who acted in its title, so it shows
- *  the body alone. */
+/** Notices whose title names who acted (or Orbit's own notes): their second line is the body alone. */
+const NAMED_IN_TITLE = new Set(['improvement_status', 'mail_rules_failed', 'chat_mentioned', 'chat_message', 'mail_received'])
+
+/** The second line of a notice: the actor and the body. A notice that names who acted in its title (GitHub, chat,
+ *  mail) shows the body alone. */
 export function notificationLine(notification: NotificationRecord, body: string, actorName: string | undefined): string {
-  if (!actorName || notification.kind.startsWith('github_') || notification.kind === 'improvement_status' || notification.kind === 'mail_rules_failed') return body
+  if (!actorName || notification.kind.startsWith('github_') || NAMED_IN_TITLE.has(notification.kind)) return body
   return `${actorName} · ${body}`
 }
 
@@ -189,7 +192,22 @@ export function notificationActor(
   return members?.find((member) => member.id === notification.actor_user_id)
 }
 
-export function notificationCopy(notification: NotificationRecord, pageTitle?: string, actorName?: string): { title: string; body: string } {
+/** The start of a chat message as an Activity line (`chat_preview`, untrusted plain text): names for the mention tokens
+ *  (`people`: the members the reader knows), no Markdown marks, one line, short. */
+export function chatPreviewLine(body: string, people: readonly { id: string; name: string }[] = []): string {
+  const text = body
+    .replace(/<@([^<>\s]+)>/g, (_token, userId: string) => `@${people.find((person) => person.id === userId)?.name ?? 'someone'}`)
+    .replace(/<#[^<>\s]+>/g, '#channel')
+    .replace(/<!(channel|here)>/g, '@$1')
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1')
+    .replace(/^[ \t]*(#{1,6}\s+|>\s?|[-*+]\s+)/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length > 140 ? `${text.slice(0, 139)}…` : text
+}
+
+export function notificationCopy(notification: NotificationRecord, pageTitle?: string, actorName?: string, people?: readonly { id: string; name: string }[]): { title: string; body: string } {
   if (notification.kind.startsWith('github_')) {
     // a member who connected that GitHub account, else the GitHub login
     const who = actorName ?? 'Someone'
@@ -201,18 +219,20 @@ export function notificationCopy(notification: NotificationRecord, pageTitle?: s
     return { title: `${who} commented on your pull request`, body }
   }
   // A voice note says so, with the start of its transcript once it is ready.
+  // Else the start of the message (the server sends it only while the reader may read it), or a hint to open it.
   const voice = notification.chat_voice ? voiceNoticeLine(notification.chat_voice) : null
+  const preview = voice ?? (notification.chat_preview ? chatPreviewLine(notification.chat_preview, people) : '')
   if (notification.kind === 'chat_mentioned') {
-    return { title: `${actorName ?? 'Someone'} mentioned you in chat`, body: voice ?? 'Open the conversation to see the message.' }
+    return { title: `${actorName ?? 'Someone'} mentioned you in chat`, body: preview || 'Open the conversation to see the message.' }
   }
   if (notification.kind === 'chat_message' && notification.chat_thread_root_id) {
-    return { title: `${actorName ?? 'Someone'} replied in a thread`, body: voice ?? 'Open the thread to see the reply.' }
+    return { title: `${actorName ?? 'Someone'} replied in a thread`, body: preview || 'Open the thread to see the reply.' }
   }
   if (notification.kind === 'chat_message') {
-    return { title: `${actorName ?? 'Someone'} sent you a message`, body: voice ?? 'Open the conversation to see the message.' }
+    return { title: `${actorName ?? 'Someone'} sent you a message`, body: preview || 'Open the conversation to see the message.' }
   }
   if (notification.kind === 'mail_received') {
-    return { title: `New email from ${notification.actor_github_login ?? 'someone'}`, body: 'Open Mail to read it.' }
+    return { title: `New email from ${notification.actor_github_login ?? 'someone'}`, body: notification.mail_subject?.trim() || 'Open Mail to read it.' }
   }
   if (notification.kind === 'mail_rules_failed') {
     return { title: `Cloudflare rules missing on ${notification.mail_domain_name ?? 'a mail domain'}`, body: 'Mail to some addresses bounces. Open Settings → Mail → Providers and choose Retry.' }

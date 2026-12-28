@@ -153,7 +153,7 @@ func init() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Settings → Agents → Models & billing: the key, the model, the budget and the month's use (owners and admins).
+// Settings → Agents → Models: the key, the model, the budget and the month's use (owners and admins).
 
 type modelAccessView struct {
 	Provider      string       `json:"provider"`
@@ -653,7 +653,7 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 	}
 	if key == nil {
 		return anthropicError(c, http.StatusForbidden, "permission_error",
-			"The workspace has no Anthropic API key. Owners and admins set it in Settings → Agents → Models & billing.")
+			"The workspace has no Anthropic API key. Owners and admins set it in Settings → Agents → Models.")
 	}
 	monthKey := month(now)
 	if key.budget != nil {
@@ -678,7 +678,7 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 	price := modelPrice(head.Model)
 	if price == nil {
 		return anthropicError(c, http.StatusBadRequest, "invalid_request_error",
-			"The workspace key may use only the models listed in Settings → Agents → Models & billing.")
+			"The workspace key may use only the models listed in Settings → Agents → Models.")
 	}
 	// The SDK's beta calls add ?beta=true; the host and path stay Anthropic's.
 	target := anthropicURL() + "/v1/messages"
@@ -871,7 +871,7 @@ func RecordModelUsage(ctx context.Context, q db.Querier, workspaceID, agent, use
 
 func budgetSpentText(budget int64) string {
 	return fmt.Sprintf("The workspace's monthly model budget of $%.2f is used. Workspace agents start again on the "+
-		"1st of next month (UTC), or when an owner or admin raises the budget in Settings → Agents → Models & billing.",
+		"1st of next month (UTC), or when an owner or admin raises the budget in Settings → Agents → Models.",
 		usd(budget))
 }
 
@@ -922,7 +922,7 @@ func (s *Service) modelBudgetNotices(ctx context.Context, workspaceID id.ID, bud
 	if level >= 100 {
 		body += " " + budgetSpentText(budget)
 	} else {
-		body += " At 100% they stop until the 1st of next month (UTC). Change the budget in Settings → Agents → Models & billing."
+		body += " At 100% they stop until the 1st of next month (UTC). Change the budget in Settings → Agents → Models."
 	}
 	for _, admin := range admins {
 		adminID, err := id.Parse(admin)

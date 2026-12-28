@@ -23,7 +23,7 @@ const COLLAPSE = { id: 'agentic.workspace-model', defaultOpen: false }
 const money = (usd: number) => usd.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
 const tokens = (count: number) => count.toLocaleString()
 
-/** Agents → Models & billing, for owners and admins: the Anthropic key of workspace agents, its model, budget and use. */
+/** Agents → Models, for owners and admins: the Anthropic key of workspace agents, its model, budget and use. */
 export function WorkspaceModelCard() {
   const { workspace } = useWorkspace()
   const canManage = useAgentProfiles(workspace.id).data?.can_manage === true

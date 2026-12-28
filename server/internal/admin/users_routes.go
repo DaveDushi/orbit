@@ -265,7 +265,7 @@ func (h *routes) accountNotice(c *httpx.Ctx, actorID id.ID) (accountNotice, erro
 		return accountNotice{}, err
 	}
 	return accountNotice{}, httpx.NewError(http.StatusConflict, "smtp_required", "Mail server required",
-		"Orbit Cloud emails the person about this change. Save a mail server in Admin → Email first.")
+		"Orbit Cloud emails the person about this change. Save a mail server in Admin → Outgoing email (SMTP) first.")
 }
 
 // recoveryLink: self-hosted returns the link (201); Orbit Cloud emails it and returns where (202).

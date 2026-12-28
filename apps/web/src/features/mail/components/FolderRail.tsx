@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { DirectboxDefault, Edit2, Setting2, Star } from 'reicon-react'
+import { DirectboxDefault, Setting2, Star } from 'reicon-react'
 import type { MailCounts, MailLabel, MailMeMailbox } from '@orbit/api/generated/types.gen'
 import { InAppSidebar } from '@/app/shell/InAppSidebar'
 import { useInAppSidebar } from '@/app/shell/sidebarSlot'
@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button'
 import { cn } from 'cn'
 import { useCanManageMail } from '@/features/workspaces/permissions'
 import { FOLDERS, mailViewPath, railFolders, type MailView } from '@/features/mail/mailLib'
-import { Shortcut } from '@/shortcuts/Shortcut'
 
 interface FolderRailProps {
   view: MailView
@@ -21,8 +20,6 @@ interface FolderRailProps {
   counts: MailCounts | undefined
   /** The Outbox has something waiting or failed: only then its folder shows (§9.1 U11). */
   showOutbox: boolean
-  /** **Compose** (`c`); without it there is no button (no mailbox to send from). */
-  onCompose?: () => void
 }
 
 function RailRow({
@@ -68,29 +65,18 @@ function RailSection({ children }: { children: string }) {
 
 /**
  * Where a mailbox's settings button goes: for a mail manager, the Mailboxes settings page with this mailbox open; for
- * a member (who cannot open that page), their own mail preferences.
+ * a member (who cannot open that page), their own mail settings (Account settings → Mail).
  */
 const mailboxSettings = (mailboxId: string, canManage: boolean) =>
   canManage
     ? { to: `/settings/mail/mailboxes?mailbox=${encodeURIComponent(mailboxId)}`, label: 'Mailbox settings' }
-    : { to: '/settings/mail/me', label: 'Mail preferences' }
-
-/** The rail's main action: a new message. Its key shows on it, so the shortcut is learnt by using the button. */
-function ComposeButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button type="button" className="mb-2 w-full justify-start gap-2.5 text-[0.8125rem]" onClick={onClick}>
-      <Edit2 />
-      <span className="flex-1 text-left">Compose</span>
-      <Shortcut id="mail.compose" className="opacity-70 *:[kbd]:border-primary-foreground/25 *:[kbd]:bg-primary-foreground/15 *:[kbd]:text-primary-foreground" />
-    </Button>
-  )
-}
+    : { to: '/profile/mail', label: 'Your mail settings' }
 
 /**
  * The mail sidebar: the inbox of every mailbox, each mailbox with its unread count (when there are several), Starred,
  * the folders and the labels. With a mailbox open, the folders are that mailbox's.
  */
-export function FolderRail({ view, mailboxes, labels, counts, showOutbox, onCompose }: FolderRailProps) {
+export function FolderRail({ view, mailboxes, labels, counts, showOutbox }: FolderRailProps) {
   const navigate = useNavigate()
   const unread = (mailboxId: string | undefined, folder: 'inbox' | 'spam') =>
     (counts?.mailboxes ?? []).filter((mailbox) => !mailboxId || mailbox.mailbox_id === mailboxId).reduce((sum, mailbox) => sum + mailbox[folder], 0)
@@ -109,7 +95,6 @@ export function FolderRail({ view, mailboxes, labels, counts, showOutbox, onComp
         </PaneHeader>
       )}
       <div className={cn('flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto', inAppSidebar ? 'px-3' : 'p-2')}>
-        {onCompose ? <ComposeButton onClick={onCompose} /> : null}
         <RailRow
           icon={FOLDERS[0].icon}
           label="Inbox"
@@ -149,6 +134,7 @@ export function FolderRail({ view, mailboxes, labels, counts, showOutbox, onComp
                     aria-label={`${mailbox.name}: ${settings.label}`}
                     title={settings.label}
                     render={<Link to={settings.to} />}
+                    nativeButton={false}
                   >
                     <Setting2 />
                   </Button>

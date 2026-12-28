@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test'
 import { AGENTIC_TABS, agenticTabsView } from './settingsNav'
 
 const labels = (view: ReturnType<typeof agenticTabsView>) => view.tabs.map((tab) => tab.label)
-const ALL = ['Agents', 'Routines', 'Skills', 'Models & billing', 'Safety', 'Memory']
+const ALL = ['Agents', 'Routines', 'Skills', 'Models', 'Safety', 'Memory']
 
 test('every section shows and stays on its address', () => {
-  for (const [path, label] of [['/settings/agentic/agents', 'Agents'], ['/settings/agentic/agents/', 'Agents'], ['/settings/agentic/routines', 'Routines'], ['/settings/agentic/skills', 'Skills'], ['/settings/agentic/models', 'Models & billing'], ['/settings/agentic/safety', 'Safety'], ['/settings/agentic/memory', 'Memory']]) {
+  for (const [path, label] of [['/settings/agentic/agents', 'Agents'], ['/settings/agentic/agents/', 'Agents'], ['/settings/agentic/routines', 'Routines'], ['/settings/agentic/skills', 'Skills'], ['/settings/agentic/models', 'Models'], ['/settings/agentic/safety', 'Safety'], ['/settings/agentic/memory', 'Memory']]) {
     const view = agenticTabsView(AGENTIC_TABS, true, path)
     expect(labels(view)).toEqual(ALL)
     expect(view.current?.label).toBe(label)
@@ -19,7 +19,7 @@ test("an agent's Internet access page is on the Agents tab", () => {
   expect(view.redirect).toBeNull()
 })
 
-test('the old tabs go to their new sections: You to Agents, Workspace and Admin to Models & billing', () => {
+test('the old tabs go to their new sections: You to Agents, Workspace and Admin to Models', () => {
   for (const agent of [true, null]) {
     expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic').redirect).toBe('/settings/agentic/agents')
     expect(agenticTabsView(AGENTIC_TABS, agent, '/settings/agentic/').redirect).toBe('/settings/agentic/agents')

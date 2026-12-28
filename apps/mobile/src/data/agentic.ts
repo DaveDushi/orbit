@@ -10,6 +10,7 @@ import type { ConversationRecord } from '@orbit/api/generated/types.gen'
 
 import { multipart, type UploadFile } from './account-api'
 import type { OrbitClient } from './orbit'
+import { hourOf } from './format'
 
 export type AgenticTab = 'agents' | 'routines' | 'skills' | 'models' | 'safety' | 'memory'
 
@@ -25,7 +26,7 @@ export function agenticTabs(agent: boolean | null): { value: AgenticTab; label: 
     { value: 'agents', label: 'Agents' },
     { value: 'routines', label: 'Routines' },
     { value: 'skills', label: 'Skills' },
-    { value: 'models', label: 'Models & billing' },
+    { value: 'models', label: 'Models' },
     { value: 'safety', label: 'Safety' },
     { value: 'memory', label: 'Memory' },
   ]
@@ -228,7 +229,7 @@ export function routineActions(routine: Pick<Routine, 'status' | 'can_edit' | 'c
 /** "Today 17:00", "Tomorrow 09:00", or "Mon, Nov 16, 09:00" (local), as the web's `whenLabel`. */
 export function whenLabel(at: number | Date, now: Date = new Date()): string {
   const date = new Date(at)
-  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const time = date.toLocaleTimeString(undefined, { hour: hourOf(), minute: '2-digit' })
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const days = Math.round((day - today) / 86_400_000)

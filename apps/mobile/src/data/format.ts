@@ -12,8 +12,11 @@ export const shortDate = (iso: string, locale?: string) => new Date(iso).toLocal
 /** `Thu, Oct 15, 2026`. */
 export const fullDate = (iso: string, locale?: string) => new Date(iso).toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 
-/** `09:52 PM` (or the locale's 24-hour form): the time beside an author. */
-export const timeOfDay = (iso: string, locale?: string) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+/** The hour of a time: "9:58 PM" in a 12-hour locale (no leading zero), "09:58" in a 24-hour one. */
+export const hourOf = (locale?: string): 'numeric' | '2-digit' => (new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hour12 ? 'numeric' : '2-digit')
+
+/** `9:52 PM` (or the locale's 24-hour form, `21:52`): the time beside an author. */
+export const timeOfDay = (iso: string, locale?: string) => new Date(iso).toLocaleTimeString(locale, { hour: hourOf(locale), minute: '2-digit' })
 
 /** `now`, `5m`, `3h`, `2d`, then the short date. */
 export function relativeTime(iso: string, now: Date = new Date(), locale?: string): string {

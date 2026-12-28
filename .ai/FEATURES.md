@@ -16,7 +16,8 @@ Home, Profile and webhooks still use isolated frontend seed data. Their routes s
 - It collapses to a 56px icon rail; state persists in `orbit:sidebar_collapsed`.
 - Search opens the command palette. `Cmd/Ctrl+K` toggles it.
 - User menu provides Account settings and a link to Account settings → Appearance (`/profile/appearance`).
-- Mobile uses a bottom dock and a full navigation drawer.
+- Mobile uses a bottom dock and a full navigation drawer. With mail on, Mail takes Drive's place in the dock (web
+  `MobileDock` and the iPhone `Dock`); Drive stays in the drawer.
 - Topbar breadcrumbs are route-derived in `Topbar.tsx`.
 - Ask bar (`features/askDonna`, desktop widths only, members with the agent on and their ChatGPT connected; losing the connection closes the panel): an "Ask <agent>…" box at the bottom center of every page but Chat; Enter sends to the person's DM with the agent and opens a 400px right panel (`ConversationView` of that DM, lazy chunk) beside the page; Esc/× closes it, the bar opens it again with the same conversation (`panelState.ts`), "Open in Chat" goes to the DM. The bar sets `--ask-bar-space` on the content column and the main scroll areas end with that room (`ask-bar-room` utility in `index.css`); the chevron collapses it to a round button (`orbit:ask_bar_collapsed:<user>`); it hides while a part that uses the page bottom calls `useAskBarCover` (mail composer dock, task selection bar, Drive uploads) or the focus is in another text field (`askBarState.ts`); Mod+J (`ask.open`) shows and focuses it. Tasks, Docs and Drive publish their open task/page/folder (`usePublishPageItem`), sent as `page_context` with each message (`pageContextFor`); see `docs/agent.md`.
 - Appearance (port of Coolify's Profile → Appearance, `lib/theme.tsx`): one layout: the contextual sidebar (settings areas, the Tasks area, the docs, chat and drive lists in the sidebar, Back), with the custom theme on the sidebar, its menus (`MenuSurfaceContext`) and ⌘K (the Classic layout, `orbit:layout`, was removed on 2026-11-18; `ThemeProvider` deletes the old key). Color theme Light/System/Dark (default dark, `localStorage.theme`), the custom theme (`lib/customTheme.ts`, `CustomThemeDialog`; replaces Light/System/Dark while set: `ThemeProvider` puts `customThemeVariables` on `<html>` and picks `.dark` from the message colour; picking a base theme clears it; the app sidebar uses `appSidebarTheme`, which puts `.dark` or `.light` on the sidebar so its `dark:` styles follow the sidebar colour), Navigation style Default/Floating (`orbit:nav-style`, `[data-floating]` on `<html>`, `floating:` variant, desktop only) and Style 3D/Flat (`orbit:style`, `[data-flat]`, `flat:` variant on buttons and sidebar items), Per app colours (Custom → Per app: own colours for Docs, Chat and Tasks, Notion/Slack/Linear presets; `setOpenPage` in `AppShell`), Font (`orbit:font`, `[data-font]` sets `--font-ui`, which `--font-sans` reads; Noto Sans default, Geist, Inter, IBM Plex Sans, System, Literata, Mono = Geist Mono; self-hosted `@fontsource-variable/*`, the browser downloads a face only when text uses it) and Text size Small/Compact/Default/Large/Extra large (`orbit:text-size`, `[data-text-size]` sets the root font size to 87.5/93.75/100/112.5/125%, so every rem size, text and spacing, follows; px sizes do not). The iPhone app has the same choices and values, saved on the device (`orbit.font`, `orbit.textSize`); neither is synced to the server. `index.html` applies all of them before first paint. Coolify's Page width and Chart times are not ported.
@@ -822,14 +823,14 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
   Orbit signs with its own DKIM (`o2026a`, d=mail.wellrox.com), so DMARC aligns. The API token needs Email Sending: Edit.
 - Reading view (since 2026-12-15): remote images load at once through Orbit's image proxy (`load_images_default`,
   `mailstore.imagesAtOnce`); the "Remote images are hidden" bar shows only in Spam, on DMARC failure, for a lookalike
-  sender, or for a member with Settings → Mail → Mail preferences → "Ask before showing images"
+  sender, or for a member with Account settings → Mail → "Ask before showing images"
   (`mail_member_settings.ask_before_images`). Tracking pixels (0/1 px, hidden, known open-tracking paths and hosts) are
   removed before proxying (`mail.isTrackingPixel`). Mail content (view document, images, parts, file links) is served
   from `ORBIT_MAIL_CONTENT_ORIGIN`, else the app host (`ORBIT_PUBLIC_APP_URL`): the web host sits behind exe.dev, and
   the sandboxed frame sends no cookie, so every image there was refused. A mail with its own background sits on a band
   of its own page colour across the reading pane (frame posts `orbitMailSurface`); a mail with only text colours (a
   signature) follows the theme, its dark text lightened in the dark theme (`data-orbit-ink`).
-- Lookalike name banner (computed when a thread is read): "My other addresses" (Settings → Mail → Mail preferences)
+- Lookalike name banner (computed when a thread is read): "My other addresses" (Account settings → Mail)
   lets each member confirm addresses they own elsewhere with a 6-digit code (system mailer, 30 min, 5 tries, 1 min
   between codes, at most 10); a confirmed one counts as theirs (`user_mail_aliases`, one account per address). The
   banner offers "Add as my address" to the member it names and "Hide for this sender" to anyone else
@@ -857,10 +858,10 @@ Upstream's Mail (Orbit as the mail host of a workspace domain), turned on in the
   quoted original of a reply keeps ammonia's defaults; received mail is shown as before. Settings → Mail → Workspace
   signature (owners and admins): an HTML template with `{name}`, `{title}`, `{email}`, `{phone}`, `{company}` (values
   escaped; a line only an empty value filled goes), a preview per member or shared mailbox (server-filled), each
-  member's title and phone (`mail_signature_fields`; a member sets their own in Mail preferences → Signature
+  member's title and phone (`mail_signature_fields`; a member sets their own in Account settings → Mail → Signature
   details), and each shared mailbox's signature (`mail_mailbox_signatures`). A member's effective signature for an
   address (`from-addresses` `signature_html` + `signature_source`): their own, else the shared mailbox's, else the
-  template filled for them (a shared mailbox: `{name}` = the mailbox name, no title or phone). Mail preferences shows
+  template filled for them (a shared mailbox: `{name}` = the mailbox name, no title or phone). Account settings → Mail shows
   "Using the workspace signature" with "Make my own copy"; a styled own signature is edited as HTML. The composer puts
   the signature in as one block (`<div class="orbit-signature">`, the only class the sanitizer keeps) that keeps its
   HTML; the agents' `mail_draft`/`mail_send` add it too. Admin routes are in the OpenAPI contract (`orbit_api`:
@@ -1049,6 +1050,20 @@ turns its routes, navigation and shortcuts off.
 
 ## Notifications, profile, and settings
 
+- Settings map since the UX audit of 2026-12-28 (`settingsNav.ts`; iPhone `data/settings-nav.ts`): Settings is the
+  workspace's only. Settings → Mail is one page with tabs (`MAIL_TABS`, `MailTabs`: Domains, Providers, Mailboxes,
+  Labels, Signature, Sending, Suppressions, Failed messages; owners and admins; the tabs keep the old
+  `/settings/mail/<tab>` addresses). Each person's own choices are in Account settings: Mail (`/profile/mail`, the old
+  Mail preferences; `/settings/mail/me` redirects), Ask bar (`/profile/ask-bar`, the Ask bar agent card that was on
+  Settings → Agents → Agents; iPhone: Settings → Account → Ask bar), Device storage (this browser's offline data, was
+  "Storage"). Admin has a Mail section: Outgoing email (SMTP) (`/admin/email`, was "Email"), Mail server, Mail
+  providers. Settings → Agents → Models (was "Models & billing"). Account → Notifications has one Devices card (this
+  device, the devices that get notifications, when the other devices get one; iPhone: this iPhone and the browsers).
+- Activity rows of chat and mail items show a preview (since 2026-12-28): the server's `chat_preview` (the start of the
+  message, stored form) and `mail_subject`, each only while the reader may read the source (chat rules of
+  `chat.loadAccess` plus blocks and deleted messages; mailbox membership), also on the item mark-read returns; the
+  token API's notification view does not have them. The row's second line is the preview alone (the title names the
+  sender). Web and iPhone: `chatPreviewLine` (mention names, no Markdown marks, 140 characters).
 - Inbox can mark individual/all notifications read and links to resources (tasks; docs comment mentions open the page
   with the thread; page body mentions open the page at the mentioned block).
 - Inbox and Profile remain mock-backed.
@@ -1089,9 +1104,9 @@ turns its routes, navigation and shortcuts off.
   shows "Sent to …" (web toast, mobile note) instead of the link dialog, and without SMTP the three items are disabled
   with "Needs a mail server on Orbit Cloud" (mobile `adminActionBlocked`).
 - Orbit Cloud always needs a mail server (`repositories/instance_settings.rs`): `DELETE /api/v1/admin/settings/smtp`
-  answers 409 `smtp_required` and Admin → Email hides Remove (web and mobile; saving a replacement works), and
+  answers 409 `smtp_required` and Admin → Outgoing email (SMTP) hides Remove (web and mobile; saving a replacement works), and
   opening registration needs SMTP even with a sign-in provider (409 `email_not_configured`). While Cloud has no mail
-  server (right after setup), installation admins see a red banner linking to Admin → Email (web `MailServerBanner`
+  server (right after setup), installation admins see a red banner linking to Admin → Outgoing email (SMTP) (web `MailServerBanner`
   above the top bar, mobile above the dock; computed from `billing_enabled` and `email_enabled` in `/api/v1/auth/options`),
   and the server logs one `warn!` at startup. Self-hosted servers keep "SMTP or provider" and can remove SMTP.
 - Account → Profile → Delete account (`DELETE /api/v1/auth/me`, typed email + password or fresh sign-in) anonymizes the
@@ -1227,7 +1242,7 @@ docs databases, permanent deletes, members, private/public and teamspace writes 
   the MCP cards, API tokens (owners and admins; Create token opens a dialog, the secret shows once on the card) and
   Connected apps. `/settings/api-tokens` redirects there; so does `/settings/agentic` when the server says the agent is
   off (the Agents nav item then hides). Settings → Agents (`/settings/agentic/…`, since 2026-12-24) has the tabs Agents,
-  Routines, Skills, Models & billing, Safety and Memory; Account settings → Agentic is gone (map and old addresses:
+  Routines, Skills, Models, Safety and Memory; Account settings → Agentic is gone (map and old addresses:
   `.ai/agentic-settings.md`). A new part (webhooks, API tools) is one more card on API & MCP.
 
 - Scopes `tasks:manage` and `docs:manage` (with the write scope, never for service accounts or external agents): the

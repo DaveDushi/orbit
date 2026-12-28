@@ -140,7 +140,7 @@ func setByEnvironment(variables string) *httpx.Error {
 
 func emailNotConfigured() *httpx.Error {
 	return httpx.NewError(http.StatusConflict, "email_not_configured", "Email not configured",
-		"Save a mail server in Admin → Email first.")
+		"Save a mail server in Admin → Outgoing email (SMTP) first.")
 }
 
 func appKeyMissing() *httpx.Error {

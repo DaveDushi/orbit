@@ -253,6 +253,11 @@ type NotificationRecord struct {
 	// hour), and its name.
 	MailDomainID   *id.ID  `json:"mail_domain_id"`
 	MailDomainName *string `json:"mail_domain_name"`
+	// Fork: the Activity list's preview (UX audit 2026-12-28): the start of a chat item's message (stored form, with
+	// mention tokens; untrusted, plain text) and the subject of a mail item's thread. Nil when the recipient may not
+	// read the message or thread now (the chat and mailbox rules), or it is gone.
+	ChatPreview *string `json:"chat_preview"`
+	MailSubject *string `json:"mail_subject"`
 }
 
 // ChatVoiceSummary is a voice note as a notice shows it: "🎤 Voice note (0:42)" and the start of its transcript.

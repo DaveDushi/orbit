@@ -1,5 +1,6 @@
 import type { LabelRecord } from '@orbit/api/generated/types.gen'
 import type { StatusCategory, TaskPriority, TaskStatusDef } from '@/features/tasks/api/models'
+import { hourOf } from '@/lib/format'
 
 /** Status categories (workflow stages). Every status belongs to one; the glyph shape comes from it. */
 export const CATEGORY_ORDER: StatusCategory[] = ['unstarted', 'started', 'completed', 'cancelled', 'duplicate']
@@ -117,7 +118,7 @@ export function dueDateLabel(value: string | null, startValue?: string | null) {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
-    hour: '2-digit',
+    hour: hourOf(),
     minute: '2-digit',
   })
 }

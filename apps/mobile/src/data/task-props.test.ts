@@ -77,7 +77,7 @@ test('due dates: one day at a time keeps no start; a week is Monday midnight to 
 test('dueDateLabel: the prompt, a range, or a date with its time', () => {
   expect(dueDateLabel(null)).toBe('Set due date')
   expect(dueDateLabel(new Date(2026, 9, 25, 9).toISOString(), new Date(2026, 9, 19).toISOString(), 'en-US')).toBe('Oct 19, 2026 – Oct 25, 2026')
-  expect(dueDateLabel(new Date(2026, 9, 23, 9).toISOString(), null, 'en-US')).toBe('Oct 23, 2026, 09:00 AM')
+  expect(dueDateLabel(new Date(2026, 9, 23, 9).toISOString(), null, 'en-US')).toBe('Oct 23, 2026, 9:00 AM')
 })
 
 test('labelChoices: the task labels first, then by name; a new name becomes a Create row', () => {

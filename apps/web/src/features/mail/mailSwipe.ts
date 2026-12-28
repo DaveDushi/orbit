@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { MailThreadSummary, UpdateMailThreadBody as ThreadChange } from '@orbit/api/generated/types.gen'
 
-/** The swipe actions of the mail list on a touch screen, chosen in Settings → Mail → Mail preferences. */
+/** The swipe actions of the mail list on a touch screen, chosen in Account settings → Mail. */
 export const SWIPE_ACTIONS = ['none', 'archive', 'trash', 'read', 'star', 'spam', 'reply', 'reply_all'] as const
 export type SwipeAction = (typeof SWIPE_ACTIONS)[number]
 

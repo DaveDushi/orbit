@@ -24,8 +24,11 @@ export function fullDate(iso: string): string {
   })
 }
 
+/** The hour of a time: "9:58 PM" in a 12-hour locale (no leading zero), "09:58" in a 24-hour one. */
+export const hourOf = (locale?: string): 'numeric' | '2-digit' => (new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hour12 ? 'numeric' : '2-digit')
+
 export function timeOfDay(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleTimeString(undefined, { hour: hourOf(), minute: '2-digit' })
 }
 
 /** "Today", "Yesterday", or a short date — for message group separators. */
