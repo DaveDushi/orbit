@@ -1399,6 +1399,10 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 	conn, tokens, err := s.finishConnect(ctx, started, code, iss)
 	if err != nil {
 		slog.Info("agent integration connect: the code exchange failed", "detail", err.Error())
+		if errors.Is(err, errScopeNotGranted) {
+			failure("scope")
+			return back("scope")
+		}
 		failure("token")
 		return back("failed")
 	}

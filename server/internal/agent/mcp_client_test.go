@@ -368,7 +368,7 @@ func TestTheClientIsTheMetadataDocumentThenDynamicRegistration(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			service.clientMetadataURL = test.metadata
 			before := registrations
-			client, err := service.register(ctx, &test.discovery, "https://orbit.example.com"+MCPCallbackPath)
+			client, err := service.register(ctx, "", &test.discovery, "https://orbit.example.com"+MCPCallbackPath)
 			if test.failure != "" {
 				if err == nil || !strings.Contains(err.Error(), test.failure) {
 					t.Fatal(client, err)

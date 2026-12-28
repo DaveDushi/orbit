@@ -6,9 +6,9 @@ import (
 )
 
 // The Connectors catalog: services Orbit can add in one step. Each MCP entry is a remote MCP server whose sign-in
-// works with Orbit's Connect as it is (OAuth with dynamic client registration or a client ID metadata document, no
-// app to register first); the sources are in .ai/connectors-ux.md. Google Workspace and HubSpot are not here: their
-// servers need an OAuth app registered first. A bundle has more than one server (one integration each).
+// works with Orbit's Connect: OAuth with dynamic client registration or a client ID metadata document, or (OAuthApp)
+// with an OAuth app an owner or admin registers once (Google); the sources are in .ai/connectors-ux.md. A bundle has
+// more than one server (one integration each).
 //
 // Reads and Asks are what agents do without a question and what needs the driver's yes, in plain words; Orbit's
 // approvals decide it per call (a tool that is not marked read-only always asks).
@@ -37,6 +37,10 @@ type CatalogEntry struct {
 	// Setup: "shopify" is an HTTP API with an OAuth client (the store's custom app), set up with a form.
 	Setup string `json:"setup,omitempty"`
 	Docs  string `json:"docs"`
+	// OAuthApp: the sign-in needs the workspace's registered app of that id first (oauth_apps.go).
+	OAuthApp string `json:"oauth_app,omitempty"`
+	// Scope: the only scope its sign-in asks for, when the server offers more than agents need.
+	Scope string `json:"-"`
 }
 
 func (e *CatalogEntry) allows(mode string) bool { return slices.Contains(e.Modes, mode) }
@@ -57,6 +61,17 @@ var Catalog = []CatalogEntry{
 		Asks:        []string{"Change lists, profiles or campaigns"},
 		Mode:        "team", Modes: allModes, Servers: []CatalogServer{{URL: "https://mcp.klaviyo.com/mcp"}},
 		Docs: "https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server"},
+	// Google's remote MCP server of the GA4 Data API: four read-only tools (run_report, run_realtime_report,
+	// get_metadata, check_compatibility). Not in Google's published docs yet; checked live on 2026-12-28 (tools/list,
+	// its protected resource metadata names accounts.google.com and the analytics.readonly scope).
+	{ID: "google_analytics", Name: "Google Analytics", Publisher: "Google", Category: "Marketing",
+		Description: "Reports and realtime data of the GA4 properties you can see.",
+		Reads: []string{"Run reports: users, sessions, traffic sources, pages, events and conversions",
+			"Read realtime users", "List the dimensions and metrics of a property"},
+		Asks: []string{}, Mode: "personal", Modes: allModes,
+		Servers:  []CatalogServer{{URL: "https://analyticsdata.googleapis.com/mcp/v1"}},
+		OAuthApp: "google", Scope: "https://www.googleapis.com/auth/analytics.readonly",
+		Docs: "https://developers.google.com/analytics/devguides/MCP"},
 	{ID: "tiktok", Name: "TikTok Social", Publisher: "TikTok", Category: "Marketing",
 		Description: "Videos, comments and stats of the brand's TikTok account.",
 		Reads:       []string{"Read videos, comments and stats"},
@@ -102,6 +117,17 @@ var Catalog = []CatalogEntry{
 		Asks:        []string{"Reply to customers or change contacts"},
 		Mode:        "team", Modes: []string{"team"}, Servers: []CatalogServer{{URL: "https://mcp.intercom.com/mcp"}},
 		Docs: "https://developers.intercom.com/docs/guides/mcp"},
+}
+
+// catalogScope is the scope a sign-in to the integration asks for: its catalog entry's, else what the server names.
+func catalogScope(i *Integration) string {
+	if i.CatalogID == nil {
+		return ""
+	}
+	if entry := CatalogEntryOf(*i.CatalogID); entry != nil {
+		return entry.Scope
+	}
+	return ""
 }
 
 // CatalogEntryOf is the entry whose id or name (any case) is text; nil when none.

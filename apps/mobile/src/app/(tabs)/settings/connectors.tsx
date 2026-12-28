@@ -1,4 +1,4 @@
-import { addCatalogEntry, catalogEntryFor, connectionFor, connectorLogo, connectorState, readConnectorCatalog, readConnectors, type CatalogEntry, type ConnectMode, type ConnectorState } from '@orbit/api/connectors'
+import { addCatalogEntry, catalogEntryFor, connectionFor, connectorLogo, connectorState, readConnectorCatalog, readConnectors, readOAuthApps, type CatalogEntry, type ConnectMode, type ConnectorState } from '@orbit/api/connectors'
 import { useQuery } from '@tanstack/react-query'
 import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
@@ -6,6 +6,7 @@ import { Pressable, View } from 'react-native'
 
 import { AgentToolsCard } from '../../../components/agentic/AgentTools'
 import { ConnectorLogo } from '../../../components/connectors/ConnectorLogo'
+import { OAuthAppCard } from '../../../components/connectors/OAuthAppCard'
 import { Note, SettingsCard, SettingsRow, SettingsShell, WORKSPACE_NAV } from '../../../components/settings/Shell'
 import { useOrbit } from '../../../orbit-context'
 import { Button, Text } from '../../../ui'
@@ -41,6 +42,10 @@ export default function ConnectorsScreen() {
   const items = list.data?.items ?? []
   const entries = catalog.data ?? []
   const canManage = list.data?.can_manage === true
+  // Services whose sign-in needs the workspace's own OAuth app (Google): set up once, before anyone connects.
+  const appIds = new Set(entries.flatMap((entry) => (entry.oauth_app ? [entry.oauth_app] : [])))
+  const apps = useQuery({ queryKey: ['connectors-oauth-apps', workspaceId], queryFn: () => readOAuthApps(client, workspaceId), enabled: appIds.size > 0 })
+  const appMissing = (entry: CatalogEntry | undefined) => Boolean(entry?.oauth_app) && !apps.data?.find((app) => app.id === entry?.oauth_app)?.configured
 
   const connect = async (integrationId: string, scope: 'personal' | 'team') => {
     const query = new URLSearchParams({ workspace: workspaceId, start: integrationId, scope })
@@ -68,7 +73,7 @@ export default function ConnectorsScreen() {
           const entry = catalogEntryFor(entries, item.catalog_id, item.name)
           const state = connectorState(item, now)
           const { scope, connection } = connectionFor(item)
-          const mayConnect = item.kind === 'mcp' && item.usable && (scope === 'personal' || canManage) && (state === 'not_connected' || state === 'signed_out')
+          const mayConnect = item.kind === 'mcp' && item.usable && (scope === 'personal' || canManage) && (state === 'not_connected' || state === 'signed_out') && !appMissing(entry)
           const whose = item.kind !== 'mcp' || item.connect_mode === 'team' ? 'Team' : item.connect_mode === 'personal' ? 'Each person' : 'Each person or team'
           return (
             <SettingsRow key={item.id} first={index === 0}>
@@ -85,6 +90,10 @@ export default function ConnectorsScreen() {
         })}
       </SettingsCard>
 
+      {(apps.data ?? []).filter((app) => appIds.has(app.id)).map((app) => (
+        <OAuthAppCard key={app.id} app={app} canManage={canManage} onChanged={() => void apps.refetch()} />
+      ))}
+
       <SettingsCard title="Add a connector" description="Services Orbit adds in one step. Owners and admins add them; custom connectors (any MCP server) are on the web." flush={entries.length > 0}>
         {failure ? <Note error>{failure}</Note> : null}
         {entries.map((entry, index) => {
@@ -96,7 +105,7 @@ export default function ConnectorsScreen() {
                 <Text className="text-[15px] font-medium leading-[20px]">{entry.name}{added ? '  ✓' : ''}</Text>
                 <Text numberOfLines={2} className="text-[12px] leading-[17px] text-muted-foreground">{entry.description}</Text>
               </View>
-              {canManage && !added && !entry.setup ? (
+              {canManage && !added && !entry.setup && !appMissing(entry) ? (
                 <Pressable accessibilityRole="button" onPress={() => (entry.connect_modes.length > 1 ? setChoosing(entry) : void add(entry, entry.connect_mode))}>
                   <Text className="text-[14px] font-medium text-primary">Add</Text>
                 </Pressable>

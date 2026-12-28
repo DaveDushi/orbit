@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   addCatalogEntry,
+  deleteOAuthApp,
   disconnect,
+  readOAuthApps,
+  saveOAuthApp,
   readConnectorCatalog,
   readConnectors,
   setConnectorAgents,
@@ -51,4 +54,27 @@ export function useDisconnect(workspaceId: string) {
 export function useSetConnectorAgents(workspaceId: string) {
   const refresh = useRefresh(workspaceId)
   return useMutation({ mutationFn: ({ id, agentIds }: { id: string; agentIds: string[] }) => setConnectorAgents(apiClient, workspaceId, id, agentIds), onSettled: refresh })
+}
+
+const appsKey = (workspaceId: string) => ['connectors-oauth-apps', workspaceId] as const
+
+/** The OAuth apps the workspace registered by hand (Google). */
+export function useOAuthApps(workspaceId: string, enabled = true) {
+  return useQuery({ queryKey: appsKey(workspaceId), queryFn: () => readOAuthApps(apiClient, workspaceId), enabled: enabled && Boolean(workspaceId) })
+}
+
+export function useSaveOAuthApp(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ appId, clientId, clientSecret }: { appId: string; clientId: string; clientSecret: string }) => saveOAuthApp(apiClient, workspaceId, appId, clientId, clientSecret),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: appsKey(workspaceId) }),
+  })
+}
+
+export function useDeleteOAuthApp(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (appId: string) => deleteOAuthApp(apiClient, workspaceId, appId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: appsKey(workspaceId) }),
+  })
 }

@@ -1231,6 +1231,10 @@ Settings → Connectors (`apps/web/src/features/connectors/`, iPhone `settings/c
   `connect_card` (ask to connect); see `docs/agent.md`.
 - Expiry emails: the team's sign-in to owners and admins, a person's own to that person (14 days before, or when it
   stops working).
+- **Registered OAuth apps** (`oauth_apps.go`, `agent_oauth_apps`): a service without client registration (Google)
+  needs the workspace's own OAuth client: owners and admins paste its client ID and secret in the connector's detail
+  (web `OAuthAppSetup`, iPhone `OAuthAppCard` on Connectors); Connect waits for it. Chosen by the discovered issuer.
+  Google Analytics (GA4 Data API MCP server, `analytics.readonly` only) uses it; setup steps in `docs/agent.md`.
 
 ## Token API and MCP tools
 

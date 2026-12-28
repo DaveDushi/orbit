@@ -1016,11 +1016,47 @@ People's routes (`/api/v1/workspaces/{id}/connectors`, normal sessions only; age
 | `POST /connectors/{id}/connect {"scope"}` | `personal`: members whose role may use it; `team`: owners and admins | starts a sign-in; the callback goes back to Settings → Connectors |
 | `DELETE /connectors/{id}/connection?scope=` | `personal`: the caller's own; `team`: owners and admins | removes a sign-in |
 | `PUT /connectors/{id}/agents {"agent_ids"}` | owners and admins | which agents may use it: `default` and custom agents' user ids |
+| `GET /connectors/oauth-apps` | members (client ID: owners and admins) | the OAuth apps Orbit knows that need a registered client (Google), whether this workspace set each up, and the redirect URI |
+| `PUT /connectors/oauth-apps/{app} {"client_id", "client_secret"}` | owners and admins | saves the workspace's client; the secret is sealed and never sent back |
+| `DELETE /connectors/oauth-apps/{app}` | owners and admins | removes it; sign-ins made with it end at their next refresh |
 
-The catalog lists only servers whose sign-in works with Orbit's Connect as it is (dynamic client registration or a
-client ID metadata document): Klaviyo, TikTok Social, Stripe, Notion, Linear, Sentry, Cloudflare (API and
-Observability) and Intercom, and Shopify as the HTTP API form. Google Workspace and HubSpot need an OAuth app
-registered first, so they are not in it yet.
+The catalog lists servers whose sign-in works with Orbit's Connect (dynamic client registration or a client ID
+metadata document): Klaviyo, TikTok Social, Stripe, Notion, Linear, Sentry, Cloudflare (API and Observability) and
+Intercom, Shopify as the HTTP API form, and Google Analytics with a registered OAuth app (below).
+
+### Registered OAuth apps (Google)
+
+Google's remote MCP servers have no dynamic client registration and no client ID metadata documents
+([Google Cloud: authenticate to MCP servers](https://docs.cloud.google.com/mcp/authenticate-mcp)), so a workspace
+registers its own OAuth client once (`agent_oauth_apps`, `server/internal/agent/oauth_apps.go`). Orbit picks the app by
+the **issuer** that discovery finds (`https://accounts.google.com`), never by the catalog entry, so the client secret
+only goes to Google's token endpoint, also for a custom connector with another Google MCP URL. A Google sign-in adds
+`access_type=offline` and `prompt=consent` (Google gives a refresh token only then). A refresh always reads the
+workspace's saved client, so a new secret applies at once, and removing the app ends the sign-ins at their next
+refresh ("needs reconnect").
+
+**Google Analytics** (catalog `google_analytics`, Just me by default): Google's MCP server of the GA4 Data API,
+`https://analyticsdata.googleapis.com/mcp/v1`. It is live but not in Google's published docs yet (checked 2026-12-28:
+its protected resource metadata names `https://accounts.google.com/` and the scopes `analytics.readonly` and
+`analytics`). Orbit asks only for `https://www.googleapis.com/auth/analytics.readonly`; a sign-in where the person
+unticked it saves nothing (`?connect=scope`). Four read-only tools: `run_report`, `run_realtime_report`,
+`get_metadata`, `check_compatibility`. It has no tool that lists properties (that is the Admin API), so the person
+gives the agent the property ID (GA → Admin → Property details). Each person sees only the properties their Google
+account can see.
+
+Setup in the Google Cloud console (an owner or admin of Orbit, once):
+
+1. Make (or pick) a project; enable **Google Analytics Data API** (APIs & Services → Library). No other "MCP"
+   switch is needed: the product API turns on its MCP server.
+2. Google Auth Platform → **Branding**: app name, support email; under Authorized domains add the domain of Orbit's
+   public URL. **Audience**: *Internal* when everyone uses the company's Google Workspace accounts (no review, no
+   test users); else *External* and add each person as a test user (in *Testing*, Google ends the refresh token
+   after 7 days, so people reconnect weekly until the app is published).
+3. **Data access**: add the scope `.../auth/analytics.readonly`.
+4. **Clients → Create client** → *Web application*; under Authorized redirect URIs add
+   `<public URL>/api/v1/agent-integrations/oauth/callback` (Orbit shows it with a copy button).
+5. In Orbit: Settings → Connectors → Google Analytics → **Set up Google sign-in**: paste the client ID and secret.
+   Then **Add and connect**; each person connects their own Google account.
 
 ## Name, model and instructions
 

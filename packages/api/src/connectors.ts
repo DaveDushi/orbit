@@ -50,6 +50,27 @@ export interface CatalogEntry {
   /** "shopify": an HTTP API with the store's app (a form), not a sign-in. */
   setup?: string
   docs: string
+  /** The sign-in needs the workspace's registered OAuth app of this id first (`OAuthApp.id`, e.g. "google"). */
+  oauth_app?: string
+}
+
+/**
+ * An authorization server whose OAuth client an owner or admin registers by hand (Google has no dynamic client
+ * registration): one client ID and secret per workspace, used by every connector that signs in there.
+ */
+export interface OAuthApp {
+  id: string
+  name: string
+  issuer: string
+  /** Where the client is made, and the steps. */
+  console: string
+  docs: string
+  configured: boolean
+  /** What the console must list as an authorized redirect URI. */
+  redirect_uri: string
+  /** Owners and admins only. The secret is never sent back. */
+  client_id?: string
+  updated_at?: number
 }
 
 const base = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/connectors`
@@ -85,6 +106,21 @@ export async function startConnect(client: Client, workspaceId: string, id: stri
 
 export async function disconnect(client: Client, workspaceId: string, id: string, scope: 'personal' | 'team'): Promise<void> {
   await client.delete({ url: `${base(workspaceId)}/${id}/connection?scope=${scope}`, throwOnError: true })
+}
+
+export async function readOAuthApps(client: Client, workspaceId: string): Promise<OAuthApp[]> {
+  const { data } = await client.get({ url: `${base(workspaceId)}/oauth-apps`, throwOnError: true })
+  return (data as { items: OAuthApp[] }).items
+}
+
+/** Saves the workspace's client of an app (owners and admins). */
+export async function saveOAuthApp(client: Client, workspaceId: string, appId: string, clientId: string, clientSecret: string): Promise<void> {
+  await client.put({ url: `${base(workspaceId)}/oauth-apps/${encodeURIComponent(appId)}`, body: { client_id: clientId, client_secret: clientSecret }, headers: json, throwOnError: true })
+}
+
+/** Removes it: sign-ins made with it end at their next renewal. */
+export async function deleteOAuthApp(client: Client, workspaceId: string, appId: string): Promise<void> {
+  await client.delete({ url: `${base(workspaceId)}/oauth-apps/${encodeURIComponent(appId)}`, throwOnError: true })
 }
 
 /** Which agents may use it (owners and admins): "default" and custom agents' user ids. */
@@ -128,4 +164,4 @@ export function connectorLogo(catalogId: string | null | undefined, name: string
 }
 
 /** Catalog entries with a brand mark in the apps (`brandLogos`). */
-export const BRANDS = ['shopify', 'tiktok', 'stripe', 'notion', 'linear', 'sentry', 'cloudflare', 'intercom', 'github']
+export const BRANDS = ['shopify', 'tiktok', 'stripe', 'notion', 'linear', 'sentry', 'cloudflare', 'intercom', 'github', 'google_analytics']

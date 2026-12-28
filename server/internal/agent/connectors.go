@@ -403,7 +403,8 @@ func (s *Service) beginConnect(c *httpx.Ctx, workspaceID id.ID, current *session
 			return notFound()
 		}
 	}
-	authorize, err := s.startConnect(ctx, integration.ID, integration.URL, current.ID, current.User.ID, thread, personal, from)
+	authorize, err := s.startConnect(ctx, workspaceID, integration.ID, integration.URL, catalogScope(integration),
+		current.ID, current.User.ID, thread, personal, from)
 	if err != nil {
 		s.recordIntegration(ctx, workspaceID, current.User.ID, "agent_integration.connect", audit.Failure, integration.ID,
 			c.RequestID(), map[string]any{"slug": integration.Slug, "step": "start", "personal": personal})

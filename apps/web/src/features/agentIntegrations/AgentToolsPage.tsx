@@ -44,6 +44,7 @@ const CONNECT_OUTCOMES: Record<string, string> = {
   session: 'Finish the sign-in in the browser and Orbit session that started it.',
   changed: 'The tool changed during the sign-in. Click Connect again.',
   failed: 'The sign-in failed. Click Connect again.',
+  scope: 'The sign-in did not allow the access Orbit asked for. Click Connect again and tick every box on the consent page.',
   invalid: 'The sign-in failed. Click Connect again.',
 }
 const SHOPIFY_HEADER = 'X-Shopify-Access-Token'

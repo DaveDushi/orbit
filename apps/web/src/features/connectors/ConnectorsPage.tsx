@@ -17,6 +17,7 @@ const OUTCOMES: Record<string, string> = {
   session: 'Finish the sign-in in the browser and Orbit session that started it.',
   changed: 'The connector changed during the sign-in. Try again.',
   failed: 'The sign-in failed. Try again.',
+  scope: 'The sign-in did not allow the access Orbit asked for. Connect again and tick every box on the consent page.',
   invalid: 'The sign-in failed. Try again.',
 }
 

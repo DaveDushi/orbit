@@ -119,6 +119,9 @@ type registeredClient struct {
 	ClientSecret *string `json:"client_secret"`
 	// none, client_secret_post or client_secret_basic.
 	AuthMethod string `json:"auth_method"`
+	// App: a client the workspace registered by hand (oauth_apps.go). A saved connection keeps no secret for it: a
+	// refresh reads the workspace's current client.
+	App string `json:"app,omitempty"`
 }
 
 // form adds the client's part of a token request: its ID in the form, the secret as it registered.
@@ -145,6 +148,9 @@ type pending struct {
 	Personal bool `json:"personal,omitempty"`
 	// From: "connectors" when it started on the Connectors page; else the Advanced card of the Connectors page.
 	From string `json:"from,omitempty"`
+	// RequiredScope: the catalog entry's only scope; a sign-in that did not grant it fails (Google lets a person
+	// untick a scope on its consent page).
+	RequiredScope string `json:"required_scope,omitempty"`
 }
 
 // connection is the sealed connection of an integration.
@@ -169,6 +175,8 @@ type oauthTokens struct {
 	refreshToken     *string
 	refreshExpiresAt *int64
 	account          *string
+	// scope is the granted scope when the answer names it.
+	scope *string
 }
 
 // grantExpiresAt is when the admin must connect again; nil when the server does not tell.
@@ -341,7 +349,8 @@ func jsonStrings(value any) []string {
 // CheckedMetadata is the authorization server metadata, checked: the exact issuer, https endpoints (plain HTTP only
 // for test hosts), PKCE with S256, and the code flow.
 func CheckedMetadata(document map[string]any, issuer string, testHosts TestHosts) (*discovery, error) {
-	if given, _ := document["issuer"].(string); given != issuer || document["issuer"] == nil {
+	given, _ := document["issuer"].(string)
+	if !sameIssuer(given, issuer) || given == "" {
 		return nil, errors.New("The authorization server's metadata names another issuer.")
 	}
 	endpoint := func(name string) (*string, error) {
@@ -382,7 +391,7 @@ func CheckedMetadata(document map[string]any, issuer string, testHosts TestHosts
 	}
 	required, _ := document["authorization_response_iss_parameter_supported"].(bool)
 	cimd, _ := document["client_id_metadata_document_supported"].(bool)
-	return &discovery{Issuer: issuer, AuthorizationEndpoint: *authorization, TokenEndpoint: *token,
+	return &discovery{Issuer: given, AuthorizationEndpoint: *authorization, TokenEndpoint: *token,
 		RegistrationEndpoint: registration, IssRequired: required, CIMD: cimd,
 		AuthMethods: jsonStrings(document["token_endpoint_auth_methods_supported"])}, nil
 }
@@ -422,6 +431,9 @@ func authorizeURL(p *pending, state string) (string, error) {
 		{"code_challenge_method", "S256"}, {"resource", p.Discovery.Resource}}
 	if p.Discovery.Scope != nil {
 		pairs = append(pairs, [2]string{"scope", *p.Discovery.Scope})
+	}
+	if app := oauthAppByID(p.Client.App); app != nil {
+		pairs = append(pairs, app.authorizeParams...)
 	}
 	query := formBody(pairs)
 	if endpoint.RawQuery != "" {
@@ -528,17 +540,29 @@ func parseTokens(answer any, now int64) (*oauthTokens, error) {
 		at := now + *seconds*1_000
 		tokens.accessExpiresAt = &at
 	}
-	if seconds := lifetimeSeconds(object["refresh_expires_in"]); seconds != nil && tokens.refreshToken != nil {
-		at := now + *seconds*1_000
-		tokens.refreshExpiresAt = &at
+	// refresh_token_expires_in: Google's name (time-based access).
+	for _, field := range []string{"refresh_expires_in", "refresh_token_expires_in"} {
+		if seconds := lifetimeSeconds(object[field]); seconds != nil && tokens.refreshToken != nil {
+			at := now + *seconds*1_000
+			tokens.refreshExpiresAt = &at
+			break
+		}
+	}
+	if scope, ok := object["scope"].(string); ok {
+		tokens.scope = &scope
 	}
 	return tokens, nil
 }
 
+// errScopeNotGranted: the person signed in but did not allow the access Orbit asked for.
+var errScopeNotGranted = errors.New("The sign-in did not allow the access Orbit asked for. Connect again and tick " +
+	"every box on the consent page.")
+
 func said(err error) string { return Capitalized(err.Error()) }
 
 // discover reads the server's protected resource metadata and its authorization server's metadata.
-func (s *Service) discover(ctx context.Context, mcpURL *url.URL) (*discovery, error) {
+// A non-empty scope is asked for instead of the one the server names (a catalog entry's narrowest scope).
+func (s *Service) discover(ctx context.Context, mcpURL *url.URL, scope string) (*discovery, error) {
 	testHosts := s.outbound.testHosts
 	challenge, err := s.outbound.MCPChallenge(ctx, mcpURL)
 	if err != nil {
@@ -608,7 +632,9 @@ func (s *Service) discover(ctx context.Context, mcpURL *url.URL) (*discovery, er
 	}
 	found.Resource = resource
 	found.Scope = challengeScope
-	if found.Scope == nil {
+	if scope != "" {
+		found.Scope = &scope
+	} else if found.Scope == nil {
 		if supported := jsonStrings(resourceMetadata["scopes_supported"]); len(supported) > 0 {
 			joined := strings.Join(supported, " ")
 			found.Scope = &joined
@@ -617,10 +643,25 @@ func (s *Service) discover(ctx context.Context, mcpURL *url.URL) (*discovery, er
 	return found, nil
 }
 
-// register is the client Orbit signs in as, in the MCP spec's order: the client ID metadata document when the
-// server takes one (a public client, so the server must allow "none" at the token endpoint), else dynamic client
-// registration (RFC 7591).
-func (s *Service) register(ctx context.Context, d *discovery, redirectURI string) (*registeredClient, error) {
+// register is the client Orbit signs in as: the workspace's registered app when the issuer needs one
+// (oauth_apps.go), else in the MCP spec's order the client ID metadata document when the server takes one (a public
+// client, so the server must allow "none" at the token endpoint), else dynamic client registration (RFC 7591).
+func (s *Service) register(ctx context.Context, workspaceID string, d *discovery, redirectURI string) (*registeredClient, error) {
+	if app := oauthAppFor(d.Issuer); app != nil {
+		client, err := s.appClient(ctx, workspaceID, app)
+		if err != nil {
+			slog.Warn("agent integration oauth app", "app", app.ID, "error", err.Error())
+			return nil, errors.New("Try again in a moment.")
+		}
+		if client == nil {
+			return nil, errors.New(app.Name + " sign-in needs an OAuth app first: an owner or admin sets it up in " +
+				"Settings → Connectors (Set up " + app.Name + " sign-in).")
+		}
+		if slices.Contains(d.AuthMethods, "client_secret_basic") && !slices.Contains(d.AuthMethods, "client_secret_post") {
+			client.AuthMethod = "client_secret_basic"
+		}
+		return client, nil
+	}
 	if d.CIMD && s.clientMetadataURL != "" && (len(d.AuthMethods) == 0 || slices.Contains(d.AuthMethods, "none")) {
 		return &registeredClient{ClientID: s.clientMetadataURL, AuthMethod: "none"}, nil
 	}
@@ -671,8 +712,8 @@ func (s *Service) register(ctx context.Context, d *discovery, redirectURI string
 
 // startConnect starts a Connect for the session: discovery, registration, and a single-use state. Returns the
 // authorization URL for the admin's browser, or what went wrong (no secrets in it).
-func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string, sessionID, userID id.ID,
-	thread *signInThread, personal bool, from string) (string, error) {
+func (s *Service) startConnect(ctx context.Context, workspaceID id.ID, integrationID, mcpURL, scope string,
+	sessionID, userID id.ID, thread *signInThread, personal bool, from string) (string, error) {
 	if s.appKey == nil {
 		return "", errors.New("The server has no ORBIT_APP_KEY, so it cannot keep a sign-in.")
 	}
@@ -683,17 +724,17 @@ func (s *Service) startConnect(ctx context.Context, integrationID, mcpURL string
 	if err != nil {
 		return "", errors.New("The URL is not valid.")
 	}
-	found, err := s.discover(ctx, parsed)
+	found, err := s.discover(ctx, parsed, scope)
 	if err != nil {
 		return "", err
 	}
 	redirectURI := s.publicOrigin + MCPCallbackPath
-	client, err := s.register(ctx, found, redirectURI)
+	client, err := s.register(ctx, workspaceID.String(), found, redirectURI)
 	if err != nil {
 		return "", err
 	}
 	p := &pending{Verifier: randomToken(), Discovery: *found, Client: *client, MCPURL: mcpURL, RedirectURI: redirectURI,
-		Thread: thread, Personal: personal, From: from}
+		Thread: thread, Personal: personal, From: from, RequiredScope: scope}
 	stateValue := randomToken()
 	authorize, err := authorizeURL(p, stateValue)
 	if err != nil {
@@ -777,7 +818,14 @@ func (s *Service) finishConnect(ctx context.Context, started *startedConnect, co
 	if err != nil {
 		return nil, nil, errors.New(Capitalized("the token request failed: " + err.Error()))
 	}
-	return &connection{Issuer: d.Issuer, TokenEndpoint: d.TokenEndpoint, Resource: d.Resource, Client: p.Client,
+	if p.RequiredScope != "" && tokens.scope != nil && !slices.Contains(strings.Fields(*tokens.scope), p.RequiredScope) {
+		return nil, nil, errScopeNotGranted
+	}
+	client := p.Client
+	if client.App != "" {
+		client.ClientSecret = nil
+	}
+	return &connection{Issuer: d.Issuer, TokenEndpoint: d.TokenEndpoint, Resource: d.Resource, Client: client,
 		AccessToken: tokens.accessToken, AccessExpiresAt: tokens.accessExpiresAt, RefreshToken: tokens.refreshToken}, tokens, nil
 }
 
@@ -950,7 +998,14 @@ func (s *Service) refreshConnection(ctx context.Context, ref connRef, sealed []b
 	if err != nil {
 		return "", refusedOut("The token endpoint is not valid.")
 	}
-	form, basic := conn.Client.form([][2]string{{"grant_type", "refresh_token"}, {"refresh_token", *conn.RefreshToken},
+	client, err := s.refreshClient(ctx, ref, conn)
+	if err != nil {
+		return "", connectionUnavailable(err)
+	}
+	if client == nil {
+		return s.markInvalid(ctx, ref, sealed, "the OAuth app of this sign-in was removed in Orbit")
+	}
+	form, basic := client.form([][2]string{{"grant_type", "refresh_token"}, {"refresh_token", *conn.RefreshToken},
 		{"resource", conn.Resource}})
 	var (
 		status int
