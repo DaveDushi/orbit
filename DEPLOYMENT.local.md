@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 28, 2026 fast deploy: ea703b7, Merge branch 'budget-limit-quiet': a used model budget pauses scheduled runs quietly, with one notice (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261228T080256Z-2243344`, log `/root/ops/deploy/runs/20261228T080256Z-ea703b7/deploy.log`. `main` 900d9db → ea703b7 (20 files; areas: agent docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 3 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:ea703b7` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 56 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2bbb1-6da4-79e0-9854-80d7db37f7ba` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-ea703b7.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-ea703b7`); down **33s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 235s; 3 image+smoke+sidecar dir 316s; 2+3 wall time (parallel) 316s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 35s; 7 smoke 6s; total 361s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 900d9db
+# = stop orbit-agent orbit; install the 900d9db binary and its proxy copy; /opt/orbit-agent.before-ea703b7 back; start; vm-health.conf.before-ea703b7 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-900d9db /usr/local/bin/orbit
+# Only for a data problem (work after 08:08 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-ea703b7.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 28, 2026 fast deploy: 900d9db, Merge branch 'ux-audit-2026-12-28': weekly UX audit fixes (phone rows, Mail title, stale nav paths, Ctrl hints) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261228T073119Z-2226982`, log `/root/ops/deploy/runs/20261228T073119Z-900d9db/deploy.log`. `main` 8e9f3c8 → 900d9db (23 files; areas: docs mobile server web).
