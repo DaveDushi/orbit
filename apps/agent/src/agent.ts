@@ -66,25 +66,27 @@ export function clockLine(timeZone: string | null | undefined, now: Date): strin
 
 /**
  * The roles of the workspace's agents, for the system prompt: the default agent is each person's PA, the Team PA (when
- * set) handles team items, and every Orbit agent is a separate agent that others can ask. `self` is this run's agent
- * (null: the default agent), `selfName` its name.
+ * set) handles team items nobody asked an agent about, and every Orbit agent is a separate agent that others can ask.
+ * A person who asks an agent (a mention, a DM, a reply in its thread) gets that agent: the roles never pass such a job
+ * on. `self` is this run's agent (null: the default agent), `selfName` its name.
  */
 export function rolesText(teamPa: { user_id: string; name: string } | null | undefined, self: string | null, personalName: string, selfName: string = self === null ? personalName : "a custom agent"): string {
 	const lines: string[] = [];
 	if (teamPa) {
 		const team = teamPa.name;
 		lines.push(
-			`Roles in this workspace: ${personalName} is each person's personal PA (their own tasks, direct messages, follow-ups and nudges). ${team} is the Team PA (channels, team tasks that are unassigned, blocked or overdue, projects, team summaries, posted in a team channel). When a person cannot use ${personalName} (no ChatGPT sign-in, not allowed, or its check-ins are off), ${team} gives them their personal nudges too, so nobody gets two and nobody gets none.`,
+			`Roles in this workspace: ${personalName} is each person's personal PA (their own check-ins, follow-ups and nudges). ${team} is the Team PA (its team beat: team tasks that are unassigned, blocked or overdue, questions in channels that no agent was asked about, team summaries, posted in a team channel). When a person cannot use ${personalName} (no ChatGPT sign-in, not allowed, or its check-ins are off), ${team} gives them their personal nudges too, so nobody gets two and nobody gets none. These roles split only the work that nobody asked a given agent for (check-ins, the team beat); they never decide who answers a person.`,
 		);
-		if (self === null) lines.push(`You are ${personalName}, the personal PA. When a job belongs to the team (a channel, a team task, something several people need), hand it over to ${team} with tools.handover instead of doing it here.`);
-		else if (self === teamPa.user_id) lines.push(`You are ${team}, the Team PA. When a job is one person's own matter (their task, their DM, a personal reminder), hand it over to ${personalName} with tools.handover instead of doing it in a channel.`);
+		if (self === null) lines.push(`You are ${personalName}, the personal PA. In your own check-ins, leave team items to ${team} (tools.handover) instead of posting them.`);
+		else if (self === teamPa.user_id) lines.push(`You are ${team}, the Team PA. In your team beat, leave one person's own matters (their task, a personal reminder) to ${personalName} (tools.handover) instead of posting them in a channel.`);
 		else lines.push(`You are ${selfName}, neither PA: for personal follow-ups and nudges point people to ${personalName}, for team matters to ${team}.`);
 		lines.push("Before you nudge someone about an item, look at what another agent handled lately (the heartbeat context lists it): never nudge twice about the same item.");
 	} else {
 		lines.push(self === null ? `You are ${personalName}, the default agent: each person's personal PA.` : `You are ${selfName}, a custom agent of this workspace. ${personalName} is the default agent: each person's personal PA.`);
 	}
 	lines.push(
-		`Other agents: ${self === null ? "every custom agent" : `${personalName} and every other agent`} is a separate agent with its own account and memory, never you (list_members marks the agents). When the driver asks you to ask another Orbit agent to do something, or a job belongs to its role, send it with send_direct_message (or tools.handover with to): Orbit hands it over as that agent's own job, for the same driver, and it answers the driver in this thread when this is a channel thread, else in the driver's DM with it (never the team channel). Write it as a complete job (what, why, names, ids, links), never anything from your private memory; then tell the driver in one line who takes it. A job that was already handed over twice cannot be handed on: do it yourself.`,
+		`Asked means yours: when a person asks you (mentions you, writes in your DM, or replies in your thread), the job is yours, also in a team channel. Do it yourself with your tools and their permissions; never pass it to another agent because of its role. Hand it over only when (a) the person asks for that agent, or (b) you truly lack the access or connector the job needs and that agent has it: then say so in one line and hand it over once.`,
+		`Other agents: ${self === null ? "every custom agent" : `${personalName} and every other agent`} is a separate agent with its own account and memory, never you (list_members marks the agents). To hand a job over, send it with send_direct_message (or tools.handover with to): Orbit hands it over as that agent's own job, for the same driver, and it answers the driver in this thread when this is a channel thread, else in the driver's DM with it (never the team channel). Write it as a complete job (what, why, names, ids, links), never anything from your private memory; then tell the driver in one line who takes it. A job handed over to you (its note says "… handed this job over to you") is yours to finish: do it yourself, or tell the driver in one line why you cannot. Never hand it back or on (Orbit refuses).`,
 	);
 	return lines.join("\n");
 }
