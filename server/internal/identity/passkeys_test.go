@@ -17,7 +17,10 @@ import (
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 
+	"github.com/coollabsio/orbit/server/internal/httpx"
+	"github.com/coollabsio/orbit/server/internal/platform/config"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
+	"github.com/coollabsio/orbit/server/internal/session"
 )
 
 // rustPasskey is a passkey that Orbit 0.5.1 stored after a Chromium virtual authenticator registered it.
@@ -182,6 +185,66 @@ func TestPasskeyCeremonies(t *testing.T) {
 		status, body := exchangeHandoff(app, redirect.Query().Get("handoff"), testVerifier)
 		if status != http.StatusOK || body["session_token"] == nil || body["user"].(map[string]any)["id"] != userID.String() {
 			t.Fatalf("app exchange: %d %v", status, body)
+		}
+	})
+}
+
+// The phone app's host is a relying party of its own: the app registers and signs in there with a passkey of that
+// host, the web host does not take that passkey, and the app host serves the association file Apple reads.
+func TestAppHostPasskeys(t *testing.T) {
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		userID := passwordUser(t, database, "ada@example.com")
+		router := httpx.NewRouter()
+		key := testAppKey
+		Register(router, NewStore(database), Options{Auth: session.NewAuthenticator(database, session.SecureCookies()),
+			RateLimits: config.Default().RateLimits, AppKey: &key, PublicOrigin: "https://orbit.example",
+			AppOrigin: "https://orbit-app.example"})
+
+		app := &browser{t: t, router: router, bearer: "none", host: "orbit-app.example"}
+		status, signedIn, _ := app.call("POST", "/api/v1/auth/login", login)
+		if status != http.StatusOK || signedIn["session_token"] == nil {
+			t.Fatalf("app login: %d %v", status, signedIn)
+		}
+		app.bearer = signedIn["session_token"].(string)
+		privateKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		credID := make([]byte, 32)
+		_, _ = rand.Read(credID)
+		auth := &softAuthenticator{key: privateKey, credID: credID, rpID: "orbit-app.example",
+			origin: "https://orbit-app.example", counter: 1, userID: userHandle(userID)}
+
+		_, started, _ := app.call("POST", "/api/v1/auth/passkeys/register/start", `{"password":"password"}`)
+		publicKey := started["options"].(map[string]any)["publicKey"].(map[string]any)
+		if rp := publicKey["rp"].(map[string]any)["id"]; rp != "orbit-app.example" {
+			t.Fatalf("app relying party: %v", rp)
+		}
+		status, finished, _ := app.call("POST", "/api/v1/auth/passkeys/register/finish", jsonText(map[string]any{
+			"challenge_token": started["challenge_token"], "name": "iPhone",
+			"credential": auth.create(publicKey["challenge"].(string))}))
+		if status != http.StatusCreated {
+			t.Fatalf("app register finish: %d %v", status, finished)
+		}
+
+		signIn := func(client *browser, counter uint32) (int, map[string]any) {
+			auth.counter = counter
+			_, start, _ := client.call("POST", "/api/v1/auth/passkey/login/start", "")
+			options := start["options"].(map[string]any)["publicKey"].(map[string]any)
+			status, body, _ := client.call("POST", "/api/v1/auth/passkey/login/finish", jsonText(map[string]any{
+				"challenge_token": start["challenge_token"], "credential": auth.get(options["challenge"].(string))}))
+			return status, body
+		}
+		status, body := signIn(&browser{t: t, router: router, bearer: "none", host: "orbit-app.example"}, 2)
+		if status != http.StatusOK || body["session_token"] == nil {
+			t.Fatalf("app passkey sign-in: %d %v", status, body)
+		}
+		if status, body := signIn(&browser{t: t, router: router}, 3); status != http.StatusUnauthorized {
+			t.Fatalf("the web host took the app host's passkey: %d %v", status, body)
+		}
+
+		status, association, _ := (&browser{t: t, router: router, host: "orbit-app.example"}).call("GET",
+			"/.well-known/apple-app-site-association", "")
+		apps := association["webcredentials"].(map[string]any)["apps"].([]any)
+		if status != http.StatusOK || len(apps) != 1 || apps[0] != appleAppID {
+			t.Fatalf("association file: %d %v", status, association)
 		}
 	})
 }

@@ -1,17 +1,23 @@
+import type { PasskeyChallenge } from '@orbit/api/generated/types.gen'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Image, Linking, Share, View } from 'react-native'
 
 import { ConfirmDialog, type ConfirmRequest, Dialog, PromptDialog, type PromptRequest } from '../../../components/settings/Dialog'
 import { ACCOUNT_NAV, Badge, Note, RowIcon, RowText, SettingsCard, SettingsRow, SettingsShell } from '../../../components/settings/Shell'
 import { copyText } from '../../../data/copy'
-import { type TotpSetup, twoFactorSummary } from '../../../data/account-api'
-import { usePasskeys, useRemovePasskey, useTwoFactor, useTwoFactorWrites } from '../../../hooks/account'
+import { accountKeys, type TotpSetup, twoFactorSummary } from '../../../data/account-api'
+import { isPasskeyCancel } from '../../../data/passkey-host'
+import { appPasskeysWork, defaultPasskeyName, finishAddingPasskey, startAddingPasskey } from '../../../data/passkeys'
+import { useAuthOptions, usePasskeys, useRemovePasskey, useTwoFactor, useTwoFactorWrites } from '../../../hooks/account'
+import { useOrbit } from '../../../orbit-context'
 import { errorMessage } from '../../../session-context'
 import { Button, Input, Text } from '../../../ui'
+import { showToast } from '../../../ui/Toast'
 
 /**
  * The web's Security page: the authenticator app (set up, new recovery codes, turn off), each step confirmed with the
- * password. Passkeys need the browser's WebAuthn prompt, which Expo Go does not offer, so they stay on the web.
+ * password, and the passkeys (add with the system passkey sheet on a server the app has passkeys for, remove).
  */
 export default function SecurityScreen() {
   const status = useTwoFactor()
@@ -170,15 +176,55 @@ function CopyValue({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** The web's Passkeys card: every passkey with its last use, and Remove. Adding one needs a browser's passkey prompt. */
+/**
+ * The web's Passkeys card: every passkey with its last use, Remove, and Add passkey where the app can make one (a
+ * server at a host of the app's associated domains; its passkeys belong to that host, not the web host).
+ */
 function PasskeysCard() {
+  const { client, session } = useOrbit()
+  const queryClient = useQueryClient()
   const passkeys = usePasskeys()
   const remove = useRemovePasskey()
+  const options = useAuthOptions()
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
   const list = passkeys.data ?? []
+  const canAdd = options.data?.passkeys_enabled === true && appPasskeysWork(session.server)
   const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  const empty = list.length === 0 && passkeys.isSuccess
+  const browserOnly = !canAdd && !options.isPending
+
+  // runs once the dialog has gone, so the system sheet is not presented on the closing dialog
+  const create = async (challenge: PasskeyChallenge, name: string) => {
+    try {
+      const passkey = await finishAddingPasskey(client, challenge, name)
+      showToast(`${passkey.name} is added`)
+    } catch (cause) {
+      if (!isPasskeyCancel(cause)) setAddError(errorMessage(cause))
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: accountKeys.passkeys })
+    }
+  }
+
   return (
-    <SettingsCard title="Passkeys" description="Sign in with your fingerprint, face or device screen lock instead of a password." flush>
+    <SettingsCard
+      title="Passkeys"
+      description="Sign in with your fingerprint, face or device screen lock instead of a password. A passkey added in this app signs in to the app; one added in a browser signs in on the web."
+      actions={
+        canAdd ? (
+          <Button
+            label="Add passkey"
+            variant="outline"
+            onPress={() => {
+              setAddError(null)
+              setAdding(true)
+            }}
+          />
+        ) : undefined
+      }
+      flush
+    >
       {passkeys.isPending ? <View className="p-4"><Note loading>Loading passkeys…</Note></View> : null}
       {passkeys.isError ? <View className="p-4"><Note error>Passkeys could not be loaded. {errorMessage(passkeys.error)}</Note></View> : null}
       {list.map((passkey, index) => (
@@ -202,11 +248,62 @@ function PasskeysCard() {
           />
         </SettingsRow>
       ))}
-      <View className={`p-4 gap-2 ${list.length > 0 ? 'border-t border-border' : ''}`}>
-        {remove.isError ? <Note error>The passkey could not be removed. {errorMessage(remove.error)}</Note> : null}
-        <Note>{list.length === 0 && passkeys.isSuccess ? 'No passkeys yet. ' : ''}To add a passkey, open Orbit in a browser: creating one needs the browser's passkey prompt.</Note>
-      </View>
+      {remove.isError || addError || empty || browserOnly ? (
+        <View className={`p-4 gap-2 ${list.length > 0 ? 'border-t border-border' : ''}`}>
+          {remove.isError ? <Note error>The passkey could not be removed. {errorMessage(remove.error)}</Note> : null}
+          {addError ? <Note error>The passkey could not be added. {addError}</Note> : null}
+          {empty ? <Note>No passkeys yet.</Note> : null}
+          {browserOnly ? <Note>To add a passkey, open Orbit in a browser: this server has no passkeys for the app.</Note> : null}
+        </View>
+      ) : null}
+      <AddPasskeyDialog visible={adding} onClose={() => setAdding(false)} onStarted={create} />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </SettingsCard>
+  )
+}
+
+/** Asks for the name and the password; once the server accepts the password, it closes and the system sheet opens. */
+function AddPasskeyDialog({ visible, onClose, onStarted }: { visible: boolean; onClose: () => void; onStarted: (challenge: PasskeyChallenge, name: string) => Promise<void> }) {
+  const { client } = useOrbit()
+  const [name, setName] = useState(defaultPasskeyName)
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+  const [started, setStarted] = useState<{ challenge: PasskeyChallenge; name: string } | null>(null)
+  const submit = async () => {
+    if (!name.trim() || !password || busy) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      setStarted({ challenge: await startAddingPasskey(client, password), name: name.trim() })
+      setPassword('')
+      onClose()
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog
+      visible={visible}
+      title="Add a passkey"
+      description="Confirm your password, then save the passkey with Face ID or Touch ID."
+      onClose={onClose}
+      onClosed={() => {
+        if (!started) return
+        setStarted(null)
+        void onStarted(started.challenge, started.name)
+      }}
+      footer={
+        <>
+          <Button label="Cancel" variant="outline" onPress={onClose} />
+          <Button label={busy ? 'Checking…' : 'Continue'} disabled={busy || !name.trim() || !password} onPress={() => void submit()} />
+        </>
+      }
+    >
+      <Input label="Name" value={name} onChangeText={setName} maxLength={64} autoCapitalize="words" />
+      <Input label="Current password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={() => void submit()} error={error} />
+    </Dialog>
   )
 }

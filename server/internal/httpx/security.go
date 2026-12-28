@@ -81,9 +81,15 @@ func (p *originPolicy) permits(method, path, query, host string, header http.Hea
 }
 
 // isNativeSignIn: the sign-in POSTs a native app sends before it has a session.
-// Fork: only password sign-in; the fork has no provider or app passkey sign-in.
+// Fork: password and passkey sign-in; the fork has no provider or browser-handoff app passkey sign-in.
 func isNativeSignIn(path string) bool {
-	return path == "/api/v1/auth/login" || path == "/api/v1/auth/login/two-factor"
+	switch path {
+	case "/api/v1/auth/login", "/api/v1/auth/login/two-factor",
+		// Fork: the iPhone app's passkey sign-in (the signed challenge is the credential).
+		"/api/v1/auth/passkey/login/start", "/api/v1/auth/passkey/login/finish":
+		return true
+	}
+	return false
 }
 
 // isTicketSocket: a co-editing socket opened with a socket ticket and no cookie, from any or no Origin. The ticket

@@ -11,6 +11,9 @@
       "supportsTablet": true,
       "backgroundColor": "#0a0a0a",
       "bundleIdentifier": "com.easytomanage.orbit",
+      "associatedDomains": [
+        "webcredentials:orbit-app.easytomanage.com"
+      ],
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [

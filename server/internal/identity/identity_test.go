@@ -43,12 +43,16 @@ type browser struct {
 	router *httpx.Router
 	cookie string
 	bearer string
+	host   string // the request's Host; "" for httptest's default
 }
 
 func (b *browser) call(method, path, body string) (int, map[string]any, http.Header) {
 	b.t.Helper()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
+	if b.host != "" {
+		request.Host = b.host
+	}
 	if b.bearer != "" {
 		request.Header.Set("Authorization", "Bearer "+b.bearer)
 	} else {

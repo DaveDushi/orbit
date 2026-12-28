@@ -7,7 +7,9 @@ import { ApiProblem } from '@orbit/api/problem'
 
 import { accountKey, type ProxyAccess, serverHost } from '../data/accounts'
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../data/legal'
-import { createClient, DEFAULT_SERVER, normalizeServer, signIn as signInWithPassword, signInSecondFactor } from '../data/orbit'
+import { createClient, DEFAULT_SERVER, normalizeServer, type SignIn, signIn as signInWithPassword, signInSecondFactor } from '../data/orbit'
+import { isPasskeyCancel } from '../data/passkey-host'
+import { appPasskeysWork, signInWithPasskey } from '../data/passkeys'
 import { loadLastServer } from '../session'
 import { errorMessage, useSession } from '../session-context'
 import { alpha, useTheme } from '../theme'
@@ -59,9 +61,22 @@ export default function SignInScreen() {
   const submitCredentials = () =>
     run(async () => {
       const normalized = normalizeServer(server)
-      const result = await signInWithPassword(anonymous(normalized), email.trim(), password)
-      if (result.kind === 'two_factor') setStep({ name: 'two_factor', server: normalized, twoFactorToken: result.twoFactorToken })
-      else await signIn({ server: normalized, token: result.token, ...(access ? { access } : {}) }, result.user)
+      await finish(normalized, await signInWithPassword(anonymous(normalized), email.trim(), password))
+    })
+
+  const finish = async (target: string, result: SignIn) => {
+    if (result.kind === 'two_factor') setStep({ name: 'two_factor', server: target, twoFactorToken: result.twoFactorToken })
+    else await signIn({ server: target, token: result.token, ...(access ? { access } : {}) }, result.user)
+  }
+
+  const submitPasskey = () =>
+    run(async () => {
+      const normalized = normalizeServer(server)
+      try {
+        await finish(normalized, await signInWithPasskey(anonymous(normalized)))
+      } catch (cause) {
+        if (!isPasskeyCancel(cause)) throw cause
+      }
     })
 
   const submitCode = (current: Extract<Step, { name: 'two_factor' }>) =>
@@ -132,6 +147,9 @@ export default function SignInScreen() {
                   </Text>
                 ) : null}
                 <Button label="Sign in" size="lg" block loading={busy} disabled={!server || !email || !password} onPress={submitCredentials} />
+                {server.trim() && appPasskeysWork(normalizeServer(server)) ? (
+                  <Button label="Sign in with a passkey" icon="key" variant="outline" size="lg" block disabled={busy} onPress={submitPasskey} />
+                ) : null}
                 {server.trim() ? (
                   // the sign-up link in the email opens the web app, so sign-up is done there; then sign in here
                   <Text accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(`${normalizeServer(server)}/register`, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET })} className="self-center text-[13px] text-muted-foreground">

@@ -67,11 +67,24 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
   )
 }
 
-/** The web `Modal`: centered on both axes, title, description, body and the footer buttons. */
-export function Dialog({ visible, title, description, children, footer, onClose }: { visible: boolean; title: string; description?: string; children?: ReactNode; footer: ReactNode; onClose: () => void }) {
+/**
+ * The web `Modal`: centered on both axes, title, description, body and the footer buttons. `onClosed` runs on iOS once
+ * the dialog has gone: present a system sheet (the passkey prompt) there, not while the dialog's Modal is still up.
+ */
+export function Dialog({ visible, title, description, children, footer, onClose, onClosed }: { visible: boolean; title: string; description?: string; children?: ReactNode; footer: ReactNode; onClose: () => void; onClosed?: () => void }) {
   const onDismiss = useNestedModal(visible)
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss} statusBarTranslucent>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      onDismiss={() => {
+        onDismiss()
+        onClosed?.()
+      }}
+      statusBarTranslucent
+    >
       <KeyboardView className="flex-1">
         <Pressable accessibilityLabel="Close" onPress={onClose} className="absolute inset-0 bg-black/50" />
         <View pointerEvents="box-none" className="flex-1 justify-center p-4">
