@@ -1,7 +1,7 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, View } from 'react-native'
-import type { Routine, RoutineRun, Script } from '@orbit/api/scheduled'
+import { limitPausedLabel, type Routine, type RoutineRun, type Script } from '@orbit/api/scheduled'
 
 import { ConfirmDialog, type ConfirmRequest } from '../settings/Dialog'
 import { SelectField } from '../settings/Fields'
@@ -72,7 +72,7 @@ export function RoutinesSection() {
             <View key={routine.id} className={`px-4 py-3 gap-1.5 border-border ${index === 0 ? '' : 'border-t'}`}>
               <View className="flex-row flex-wrap items-center gap-1.5">
                 <Text className="font-noto-medium text-[14px]">{routine.name}</Text>
-                <Badge label={routine.status === 'active' ? 'Active' : 'Paused'} tone={routine.status === 'active' ? 'secondary' : 'outline'} />
+                <Badge label={limitPausedLabel(routine) ?? (routine.status === 'active' ? 'Active' : 'Paused')} tone={routine.status === 'active' && !limitPausedLabel(routine) ? 'secondary' : 'outline'} />
                 {routine.can_edit ? null : <Text className="text-[12px] text-muted-foreground">by {routine.creator_name}</Text>}
               </View>
               <Text numberOfLines={2} className="text-[13px] text-muted-foreground">{routine.prompt}</Text>

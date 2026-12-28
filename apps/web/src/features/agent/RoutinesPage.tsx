@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import type { Routine, RoutineRun, Script } from '@orbit/api/scheduled'
+import { limitPausedLabel, type Routine, type RoutineRun, type Script } from '@orbit/api/scheduled'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { Modal } from '@/components/common/Modal'
 import { SettingsCard } from '@/components/common/SettingsCard'
@@ -69,7 +69,7 @@ export function RoutinesPage() {
               <li key={routine.id} data-slot="routine" className="flex flex-col gap-1.5 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium text-foreground">{routine.name}</span>
-                  <Badge variant={routine.status === 'active' ? 'secondary' : 'outline'}>{routine.status === 'active' ? 'Active' : 'Paused'}</Badge>
+                  <RoutineBadge routine={routine} />
                   {routine.can_edit ? null : <span className="text-xs text-muted-foreground">by {routine.creator_name}</span>}
                 </div>
                 <p className="line-clamp-2 text-sm text-muted-foreground">{routine.prompt}</p>
@@ -445,6 +445,13 @@ function ScriptDialog({ script, onClose }: { script: Script; onClose: () => void
       </DialogFooter>
     </Modal>
   )
+}
+
+/** Active or Paused; an active routine whose runs a used monthly budget skips says until when. */
+function RoutineBadge({ routine }: { routine: Routine }) {
+  const limited = limitPausedLabel(routine)
+  if (limited) return <Badge variant="outline" className="text-destructive">{limited}</Badge>
+  return <Badge variant={routine.status === 'active' ? 'secondary' : 'outline'}>{routine.status === 'active' ? 'Active' : 'Paused'}</Badge>
 }
 
 function LastRun({ routine }: { routine: Routine }) {

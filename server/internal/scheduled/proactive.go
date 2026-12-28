@@ -862,12 +862,19 @@ func (r *Runner) wakeFollowup(ctx context.Context, followupText string, now int6
 		return finish(fmt.Sprintf("Skipped: the agent already woke up %d times in 24 hours for this person.",
 			MaxWakeRunsPerDay), &later)
 	}
-	isConnected, err := connected(ctx, pool, workspaceID, agentID, user)
+	skipped, err := blocked(ctx, pool, workspaceID, agentID, user)
 	if err != nil {
 		return err
 	}
-	if !isConnected {
-		return finish(notConnected, nil)
+	if skipped != "" {
+		r.budgetNotice(ctx, workspaceID, skipped)
+		// A one-time follow-up waits for the limit to go (checked each hour) rather than end unseen.
+		var retry *int64
+		if next == nil && skipped != notConnected {
+			later := now + 60*60*1000
+			retry = &later
+		}
+		return finish(skipped, retry)
 	}
 	text, err := followupContext(ctx, pool, workspaceID, agentID, user, followupID, title, note, schedule, zone,
 		createdAt, now)
@@ -1032,12 +1039,13 @@ func (r *Runner) beat(ctx context.Context, workspaceID, agentID, user id.ID, now
 	if going {
 		return skip("Skipped: the last beat was still going.", false)
 	}
-	isConnected, err := connected(ctx, pool, workspaceID, agentID, user)
+	skipped, err := blocked(ctx, pool, workspaceID, agentID, user)
 	if err != nil {
 		return err
 	}
-	if !isConnected {
-		return skip(notConnected, false)
+	if skipped != "" {
+		r.budgetNotice(ctx, workspaceID, skipped)
+		return skip(skipped, false)
 	}
 	custom, err := customOf(ctx, pool, workspaceID, agentID)
 	if err != nil {

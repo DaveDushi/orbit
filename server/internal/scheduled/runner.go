@@ -27,6 +27,9 @@ const (
 	// pendingRetryMs: a claimed run whose posting did not finish is taken up again after this long.
 	pendingRetryMs = 30_000
 	notConnected   = "Skipped: connect your ChatGPT account in Settings → Agents → Models & billing."
+	// BudgetSkipped: the workspace's monthly model budget is used; the run is skipped without a message.
+	BudgetSkipped = "Skipped: model budget used"
+	tokensSkipped = "Skipped: the agent used its model tokens for this month"
 )
 
 // Round is what one round did, for tests.
@@ -299,16 +302,35 @@ func (r *Runner) runDueRoutines(ctx context.Context, now int64, round *Round) er
 	return nil
 }
 
-// connected: the routine's agent can run for userID: the person has a ChatGPT connection, or (fork: workspace
-// agents) the workspace pays for the agent.
+// connected: the routine's agent can run for userID now (agent.ScheduledBlock).
 func connected(ctx context.Context, q db.Querier, workspaceID, agentID, userID id.ID) (bool, error) {
-	if pays, err := agent.WorkspacePays(ctx, q, workspaceID, agentID); err != nil || pays {
-		return pays, err
+	text, err := blocked(ctx, q, workspaceID, agentID, userID)
+	return text == "" && err == nil, err
+}
+
+// blocked is the skip text of a scheduled run of agentID for userID that cannot start (no ChatGPT sign-in, the
+// workspace's budget, the agent's tokens); "" when it can. A skipped run posts nothing and mentions nobody: the
+// run history keeps the text, and the next scheduled run starts by itself once the limit is gone (missed runs are not
+// replayed).
+func blocked(ctx context.Context, q db.Querier, workspaceID, agentID, userID id.ID) (string, error) {
+	block, err := agent.ScheduledBlock(ctx, q, workspaceID, agentID, userID)
+	switch block {
+	case agent.BlockNoSignIn:
+		return notConnected, err
+	case agent.BlockBudget:
+		return BudgetSkipped, err
+	case agent.BlockTokens:
+		return tokensSkipped, err
 	}
-	var ok db.Flag
-	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_credentials WHERE user_id = $1 AND invalid_at IS NULL)",
-		userID).Scan(&ok)
-	return bool(ok), err
+	return "", err
+}
+
+// budgetNotice makes sure the owners and admins got the month's one notice after a run was skipped for the budget
+// (after the transaction: it writes and sends).
+func (r *Runner) budgetNotice(ctx context.Context, workspaceID id.ID, skipped string) {
+	if skipped == BudgetSkipped && r.agent != nil {
+		r.agent.EnsureBudgetNotice(ctx, workspaceID)
+	}
 }
 
 // claim takes one due run of the routine: pauses it when its creator lost access, skips it without a ChatGPT
@@ -363,10 +385,11 @@ func (r *Runner) claim(ctx context.Context, routineID id.ID, now int64, round *R
 			next = &value
 		}
 	}
-	isConnected, err := connected(ctx, tx, workspaceID, agentID, creator)
+	skipped, err := blocked(ctx, tx, workspaceID, agentID, creator)
 	if err != nil {
 		return nil, err
 	}
+	isConnected := skipped == ""
 	script, err := routineScript(ctx, tx, routineID)
 	if err != nil {
 		return nil, err
@@ -374,8 +397,7 @@ func (r *Runner) claim(ctx context.Context, routineID id.ID, now int64, round *R
 	runID := id.New()
 	status, failure := "started", (*string)(nil)
 	if !isConnected {
-		text := notConnected
-		status, failure = "skipped", &text
+		status, failure = "skipped", &skipped
 	}
 	if err := insertRun(ctx, tx, newRun{id: runID, routineID: routineID, workspaceID: workspaceID, status: status,
 		writes: writesOf(script), script: script, failure: failure, now: now}); err != nil {
@@ -400,6 +422,7 @@ func (r *Runner) claim(ctx context.Context, routineID id.ID, now int64, round *R
 	}
 	if pending == nil {
 		round.RoutinesSkipped++
+		r.budgetNotice(ctx, workspaceID, skipped)
 	}
 	return pending, nil
 }
