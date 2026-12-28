@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 28, 2026 fast deploy: 6b97caf, Merge branch 'connector-google-analytics': Google Analytics connector with the workspace's registered Google OAuth app (1 migration(s): 20261228141802_agent_oauth_apps)
+
+`deploy/fast-deploy.sh`, deploy id `20261228T144028Z-2345129`, log `/root/ops/deploy/runs/20261228T144028Z-6b97caf/deploy.log`. `main` 4e99e65 → 6b97caf (28 files; areas: docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 6 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:6b97caf` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 46 ms (expected 1), schema now 20261228141802|210
+Switch: snapshot `01a2bd1c-4ebe-7886-9e41-4dbad99cb30e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-6b97caf.sqlite`; schema 20261223193740|209 → 20261228141802|210; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261228141802|210, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 72s; 3 image+smoke+sidecar dir 246s; 2+3 wall time (parallel) 246s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 20s; 7 smoke 6s; total 276s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 4e99e65
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261228141802_agent_oauth_apps.sqlite.sql newest first; install the 4e99e65 binary and its proxy copy; start; vm-health.conf.before-6b97caf back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-4e99e65 /usr/local/bin/orbit
+# Only for a data problem (work after 14:44 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-6b97caf.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 28, 2026 fast deploy: 4e99e65, Merge branch 'mention-answers-itself': the agent a person mentions answers itself; no hand-back of handovers (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261228T142113Z-2333562`, log `/root/ops/deploy/runs/20261228T142113Z-4e99e65/deploy.log`. `main` a35051a → 4e99e65 (10 files; areas: agent docs mobile server web).
