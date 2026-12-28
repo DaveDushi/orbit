@@ -2,7 +2,7 @@ import { ApiProblem } from '@orbit/api/problem'
 
 import type { AttachmentRecord, CreateTaskBody, TaskCycle, TaskMilestone, TaskRef, TaskRelationRecord } from '@orbit/api/generated/types.gen'
 
-import { shortDate } from './format'
+import { hourOf, shortDate } from './format'
 import type { LabelRecord, ProjectRecord, StatusRecord, TaskRecord } from './orbit'
 
 export type Priority = 'none' | 'low' | 'medium' | 'high' | 'urgent'
@@ -179,7 +179,7 @@ export function dueDateLabel(dueAt: string | null | undefined, dueStartAt?: stri
     const format = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' })
     return `${format.format(new Date(dueStartAt))} – ${format.format(new Date(dueAt))}`
   }
-  return new Date(dueAt).toLocaleString(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return new Date(dueAt).toLocaleString(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: hourOf(locale), minute: '2-digit' })
 }
 
 // ---- milestones, cycles, estimates

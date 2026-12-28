@@ -9,10 +9,11 @@ import { useOrbit } from '../../orbit-context'
 import { errorMessage } from '../../session-context'
 import { Button, Spinner, Text } from '../../ui'
 import { Sheet, SheetList, SheetNote, SheetRow } from '../tasks/Sheet'
+import { hourOf } from '../../data/format'
 
 const KIND: Record<PageVersionSummary['kind'], string> = { auto: 'Edited', restore: 'Before a restore', import: 'Imported' }
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: hourOf(), minute: '2-digit' })
 
 /**
  * The web's Version history: the page's saved versions, newest first. A tap shows the version's text; "Restore" puts it

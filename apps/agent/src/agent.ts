@@ -583,7 +583,7 @@ export function runModel(
 
 /**
  * The model and thinking level of a workspace agent's run: the workspace key's model (Settings → Agents →
- * Models & billing), with the thinking level as for personal runs.
+ * Models), with the thinking level as for personal runs.
  */
 export function workspaceRunModel(workspace: WorkspaceModel, agent: Pick<InputAgent, "thinking"> | null, level: string | null | undefined): { model: { provider: string; modelId: string }; thinkingLevel: ThinkingLevel | null } {
 	const thinking = ANSWER_LEVELS[answerLevel(level)].thinking ?? agent?.thinking;
@@ -662,7 +662,7 @@ export function blockedRun(input: PendingInput, driverId: string, kind: string, 
 		const workspace = input.workspace_model;
 		if (!workspace) {
 			return {
-				body: `<@${driverId}> I run on this workspace's model key, and none is set. Owners and admins set it in [Agents → Models & billing](${publicUrl}/settings/agentic/models).`,
+				body: `<@${driverId}> I run on this workspace's model key, and none is set. Owners and admins set it in [Agents → Models](${publicUrl}/settings/agentic/models).`,
 				error: "Not run: the workspace has no model key.",
 			};
 		}
@@ -1577,7 +1577,7 @@ export class Agent {
 			// A workspace agent's auth failure is the workspace key's (Orbit's proxy), not the driver's ChatGPT.
 			if (/oauth|auth|401|refresh|api key/i.test(detail) && state.driverId && !state.payer?.workspace) {
 				await this.#orbit.invalidateCredential(state.driverId).catch(() => undefined);
-				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agents → Models & billing](${this.#config.publicUrl}/settings/agentic/models), then mention me again.`, card: null };
+				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agents → Models](${this.#config.publicUrl}/settings/agentic/models), then mention me again.`, card: null };
 			}
 			return { body: `⚠️ I could not finish: ${failureText(raw).slice(0, 600)}. Mention me to try again.`, card: null };
 		}

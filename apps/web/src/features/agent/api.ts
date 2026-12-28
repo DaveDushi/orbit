@@ -108,7 +108,7 @@ export function useForgetAgentMemorySummary(workspaceId: string, agent: string |
 
 const modelKey = ['agent', 'model'] as const
 
-/** Agents → Models & billing, the Default model card: the installation's model and thinking level. Installation admins only. */
+/** Agents → Models, the Default model card: the installation's model and thinking level. Installation admins only. */
 export function useAgentModel() {
   return useQuery({ queryKey: modelKey, queryFn: () => readAgentModel(apiClient) })
 }

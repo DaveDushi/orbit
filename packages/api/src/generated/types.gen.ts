@@ -4959,6 +4959,14 @@ export type NotificationRecord = {
      */
     mail_domain_id?: string | null;
     mail_domain_name?: string | null;
+    /**
+     * The start of a chat notification's message (stored form, with mention tokens; untrusted, show as plain text). Null when the recipient may not read it now, it was deleted, or its author is blocked by the recipient.
+     */
+    chat_preview?: string | null;
+    /**
+     * The subject of a `mail_received` notification's thread. Null when the recipient no longer reads its mailbox.
+     */
+    mail_subject?: string | null;
 };
 
 export type NotifyLevel = 'all' | 'mentions' | 'muted';

@@ -26,7 +26,7 @@ import { mailProblem, UNDO_SECONDS } from './mailSettingsLib'
 import { MailBodyField, VacationForm } from './VacationForm'
 
 /**
- * Settings → Mail → Mail preferences: each member's signatures, undo send delay, swipe actions, snippets, vacation
+ * Account settings → Mail: each member's signatures, undo send delay, swipe actions, snippets, vacation
  * reply, other addresses and trusted senders.
  */
 export function MyMailPage() {

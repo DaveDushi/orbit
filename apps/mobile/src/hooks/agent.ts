@@ -397,7 +397,7 @@ export function useDeleteScript() {
 
 const modelAccessKey = (workspaceId: string) => ['agent', 'model-access', workspaceId] as const
 
-/** Agents → Models & billing: the workspace's Anthropic key, budget and this month's use (owners and admins). */
+/** Agents → Models: the workspace's Anthropic key, budget and this month's use (owners and admins). */
 export function useWorkspaceModelAccess(enabled = true) {
   const { client, workspaceId } = useOrbit()
   return useQuery({ queryKey: modelAccessKey(workspaceId), queryFn: () => readWorkspaceModelAccess(client, workspaceId), enabled })

@@ -20,10 +20,13 @@ export function notificationTarget(notification: NotificationRecord): string | n
   return notification.task_id ? `/tasks/${notification.task_id}` : null
 }
 
-/** The second line of a notice (the web's `notificationLine`): the actor and the body, except for GitHub notices
- *  (their title names who acted). */
+/** Notices whose title names who acted (or Orbit's own notes): their second line is the body alone (as on the web). */
+const NAMED_IN_TITLE = new Set(['improvement_status', 'mail_rules_failed', 'chat_mentioned', 'chat_message', 'mail_received'])
+
+/** The second line of a notice (the web's `notificationLine`): the actor and the body, except for notices whose title
+ *  names who acted (GitHub, chat, mail). */
 export function notificationLine(notification: NotificationRecord, body: string, actorName: string | undefined): string {
-  if (!actorName || notification.kind.startsWith('github_') || notification.kind === 'improvement_status') return body
+  if (!actorName || notification.kind.startsWith('github_') || NAMED_IN_TITLE.has(notification.kind)) return body
   return `${actorName} · ${body}`
 }
 
@@ -46,8 +49,23 @@ export function notificationActor(
   return people.find((person) => person.id === notification.actor_user_id)
 }
 
+/** The start of a chat message as an Activity line (the web's `chatPreviewLine`; `chat_preview` is untrusted plain
+ *  text): names for the mention tokens, no Markdown marks, one line, short. */
+export function chatPreviewLine(body: string, people: readonly { id: string; name: string }[] = []): string {
+  const text = body
+    .replace(/<@([^<>\s]+)>/g, (_token, userId: string) => `@${people.find((person) => person.id === userId)?.name ?? 'someone'}`)
+    .replace(/<#[^<>\s]+>/g, '#channel')
+    .replace(/<!(channel|here)>/g, '@$1')
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1')
+    .replace(/^[ \t]*(#{1,6}\s+|>\s?|[-*+]\s+)/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length > 140 ? `${text.slice(0, 139)}…` : text
+}
+
 /** The web inbox's wording (`notificationCopy` in `features/inbox/api.ts`). */
-export function notificationCopy(notification: NotificationRecord, pageTitle: string | undefined, actorName: string | undefined): { title: string; body: string } {
+export function notificationCopy(notification: NotificationRecord, pageTitle: string | undefined, actorName: string | undefined, people?: readonly { id: string; name: string }[]): { title: string; body: string } {
   const actor = actorName ?? 'Someone'
   const page = pageTitle === undefined ? 'a page' : `“${pageTitle.trim() || 'Untitled'}”`
   if (notification.kind.startsWith('github_')) {
@@ -61,14 +79,18 @@ export function notificationCopy(notification: NotificationRecord, pageTitle: st
     return { title: `${who} commented on your pull request`, body }
   }
   // a voice note says so, with the start of its transcript once it is ready
+  // else the start of the message (the server sends it only while the reader may read it), or a hint to open it
   const voice = notification.chat_voice ? voiceNoticeLine(notification.chat_voice) : null
+  const preview = voice ?? (notification.chat_preview ? chatPreviewLine(notification.chat_preview, people) : '')
   switch (notification.kind) {
     case 'chat_mentioned':
-      return { title: `${actor} mentioned you in chat`, body: voice ?? 'Open the conversation to see the message.' }
+      return { title: `${actor} mentioned you in chat`, body: preview || 'Open the conversation to see the message.' }
     case 'chat_message':
       return notification.chat_thread_root_id
-        ? { title: `${actor} replied in a thread`, body: voice ?? 'Open the thread to see the reply.' }
-        : { title: `${actor} sent you a message`, body: voice ?? 'Open the conversation to see the message.' }
+        ? { title: `${actor} replied in a thread`, body: preview || 'Open the thread to see the reply.' }
+        : { title: `${actor} sent you a message`, body: preview || 'Open the conversation to see the message.' }
+    case 'mail_received':
+      return { title: `New email from ${notification.actor_github_login ?? 'someone'}`, body: notification.mail_subject?.trim() || 'Open Mail to read it.' }
     case 'chat_reported':
       return { title: `${actor} reported a chat message`, body: 'Open the reports to see the message.' }
     case 'page_mentioned':

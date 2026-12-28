@@ -2,7 +2,6 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router'
 
 import { AgentConnection } from '../agentic/AgentConnection'
 import { Approvals } from '../agentic/Approvals'
-import { AskAgentCard } from '../agentic/AskAgent'
 import { HeartbeatCard } from '../agentic/Heartbeat'
 import { AgentMemory } from '../agentic/AgentMemory'
 import { CloudBrowserCard } from '../agentic/CloudBrowser'
@@ -21,7 +20,7 @@ import { useAgentStatus } from '../../hooks/agent'
 
 /**
  * The web's Settings → Agents with its tabs (`agenticTabs`, `.ai/agentic-settings.md`): Agents (with the Ask bar
- * agent, Team PA and team instructions), Routines (with the heartbeat), Skills, Models & billing (the ChatGPT
+ * agent, Team PA and team instructions), Routines (with the heartbeat), Skills, Models (the ChatGPT
  * sign-in, the workspace key, the default model), Safety (approvals, cloud browser) and Memory. The MCP setup and
  * connected apps are on API & MCP (`settings/api.tsx`): with the agent off this page has nothing, so it opens that page.
  * Each tab keeps its own access check. `?tab=routines` opens a tab (the old `you` and `workspace` open their new
@@ -44,7 +43,6 @@ export function AgenticScreen() {
       {section === 'agents' && !internetOf ? (
         <>
           <AgentsCard />
-          {agent ? <AskAgentCard /> : null}
           <TeamPACard />
           <TeamInstructions />
         </>

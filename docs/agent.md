@@ -138,7 +138,7 @@ avatar `PUT|DELETE …/agents/default/avatar`) has:
 |---|---|---|
 | Name (`@handle`) and avatar | Owners and admins who are installation admins | The bot user's: the same in every workspace (one source, no copy), so a workspace admin who is not an installation admin sees them read-only (`403 installation_admin_required`). Same name rules as below; messages, mentions, DMs and earlier messages show the new name, and the sidecar reads it with the next poll (`bot_name`). |
 | Instructions | Owners and admins | This workspace only, at most 8,000 characters, stored in `agent_default_profiles`; in the prompt as an `<agent-instructions>` block after About Orbit and the team instructions (which every agent follows). |
-| Model and thinking level | Owners and admins | This workspace only; empty: the installation's **Default model** (its card in Agents → Models & billing). |
+| Model and thinking level | Owners and admins | This workspace only; empty: the installation's **Default model** (its card in Agents → Models). |
 | Answer level | Owners and admins | This workspace only; see [Answer level](#answer-level). |
 | Connected services | Owners and admins | See [Connected services per agent](#connected-services-per-agent). |
 | Code sandbox (`sandbox`) | Owners and admins | This workspace only, **off** by default (`agent_default_profiles.sandbox_shell`); shown only when the server runs agent sandboxes (`agent_sandbox` in the list). On: the default agent gets `sandbox_shell` (the sidecar reads `default_agent.sandbox` with each input) and Orbit issues its calls with the same checks as a custom agent's (member driver, running thread driven by them, dry runs stay dry, egress proxy and cards). The bot serves every workspace, so: fixed default limits (30 min idle, 600 CPU minutes and 2 GiB traffic per month) counted from this workspace's calls; the call token is a default agent session; no Internet access page and no rules (`allow_always` / deny always answer `409 egress_default_no_rule`): each host needs **Allow once** in the thread. Off stops its running calls (`SwitchOffSandbox`; the broker's `stop_agent` stops the bot's thread sandboxes in every workspace, their `/work` stays). Audited in `agent_default.update` (`sandbox`). |
@@ -303,7 +303,7 @@ email (`to`, `subject`, `body_html`); `cc`, `bcc` and `from` are optional.
 | From | An address the driver may send as in Mail (`mailstore.FromAddresses`): by default the driver's own (personal) mailbox for a new email, and the address that received the thread for a reply (a reply always leaves from the thread's mailbox). Any other `from` is refused with the addresses the driver can use. |
 | Approval | Risky ("Sending email"): no general rule and no `risky_only` mode skips the question; "Never ask" for the agent does. The question shows the whole email: From, To, Cc, Bcc, subject, attachments and the full text (never cut; an email that does not fit one chat message, the instance limit less 800 characters, is refused: save it with `mail_draft`; so is an email whose text has the question's own reply instructions, which the apps would cut it at). The card has Allow · Always allow for <recipient> (several: "Always allow for…" opens a list to tick, "Always allow these N") · Deny. The yes is for the email as shown: a changed draft or other arguments ask again. A job cannot send. |
 | Recipient rules | Always allow saves one `agent_approval_rules` row per chosen recipient: key `orbit:mail_send:to:<agent id or default>:<address>` (exact address, lower case; not the domain), label "Send email to x@y", for this driver and this agent only. The question stores the addresses it offers (`agent_drive_approvals.mail_recipients`); the answer (`POST …/agent/approvals/{id}/answer` with `answer: "always"` and optional `recipients`, or `POST …/rules` with `recipients`) may choose only among them (else 400). A later email skips the question only when **every** recipient (To, Cc and Bcc) has a rule; one new recipient brings the card back, offering rules for the new ones only. Audit `agent_approval.auto_allowed` (`by: recipient_rules`, "auto-allowed by recipient rule"). The driver sees and removes the rules in Settings → Agents → Safety (owners and admins see everyone's). Migration `20261211095538_agent_mail_recipient_rules`. |
-| Send | Mail's own send (`mailstore.SendDraft`): the driver's undo time (Mail preferences, default 10 s), the workspace's send limits (over a limit it waits in the Outbox) and the suppression list (those addresses do not get it; the result names them). A new email or reply is first saved as the driver's draft; when the send fails it stays a draft. The result says when it goes out and that **Mail → Outbox → Cancel** stops it until then. |
+| Send | Mail's own send (`mailstore.SendDraft`): the driver's undo time (Account settings → Mail, default 10 s), the workspace's send limits (over a limit it waits in the Outbox) and the suppression list (those addresses do not get it; the result names them). A new email or reply is first saved as the driver's draft; when the send fails it stays a draft. The result says when it goes out and that **Mail → Outbox → Cancel** stops it until then. |
 | Audit | `agent_mail.sent` per email: the driver, the agent, the outbound message, the draft, the approval (`approval`: "asked" or "auto-allowed by recipient rule"), the number of recipients; never the text or the addresses. |
 
 Custom agents that had `mail_draft` got `mail_send` too (migration `20261211091804_agent_mail_send`; rollback
@@ -341,9 +341,9 @@ The default agent has it.
 Every internal agent card (the default agent's too) has **Who pays**:
 
 - **Personal** (the default, as before): the person who asks pays with their own ChatGPT sign-in (Settings → Agents →
-  Models & billing). Without it the agent asks them to connect.
+  Models). Without it the agent asks them to connect.
 - **Workspace**: the workspace's model key pays, so everyone who may use the agent (its access list) can use it
-  without their own account. Owners and admins set the key in **Settings → Agents → Models & billing → Workspace model
+  without their own account. Owners and admins set the key in **Settings → Agents → Models → Workspace model
   key**: an Anthropic API key (stored sealed with the app key; only its last 4 characters are shown; never in a log
   or an audit row), the model (Claude Opus 5.6 by default and recommended; Sonnet 5.6, Haiku 5.5, Fable 5.2, and
   the older Opus 5.5, Sonnet 5.5, Fable 5.1; a saved key keeps its model), and an optional monthly budget in US
@@ -375,7 +375,7 @@ person and workspace (`GET /api/v1/workspaces/{id}/agent/ask`, `agent::PickAskAg
 use (access list; no external agents) that can run for them now (personal: their ChatGPT sign-in; workspace: the key
 is set and the budget is not used): their own choice, else the default agent, else the first agent the workspace pays
 for, else any that can run. So a person without ChatGPT gets a workspace agent with no setup, and a person with
-ChatGPT keeps the default agent. They choose in the bar's picker (web) or in Agents → Agents → Ask bar agent (web and
+ChatGPT keeps the default agent. They choose in the bar's picker (web) or in Account settings → Ask bar (web and
 iPhone); `PUT …/agent/ask` with `agent_user_id` (`null`: automatic). A choice that cannot run now stays stored and the
 bar falls back. Data: `agent_ask_choices`; migration `20261207122823_agent_ask_choice`.
 
@@ -652,7 +652,7 @@ Agents (the default agent and internal custom agents) can start work without a n
   failed call: nothing more happens (no run, no message; the wake run ends `quiet`). `act: true`: a normal run on the
   agent's own model with the reason, the plan and the context pack, all tools, the person's approval mode. The check
   model: a workspace-paid agent uses Claude Haiku 5.5 through Orbit's proxy (counted in `agent_model_usage` like any
-  call); a ChatGPT agent uses the installation admin's **Heartbeat check model** (Agents → Models & billing, below Default
+  call); a ChatGPT agent uses the installation admin's **Heartbeat check model** (Agents → Models, below Default
   model; `PUT /api/v1/admin/agent/heartbeat-model`), else the cheapest ChatGPT model by catalog price (`gpt-6-luna`
   today) at minimal thinking. Each check is logged on its wake run (`triage_model`, `triage_act`, `triage_tokens`,
   `triage_invalid`; no content) through `PUT /api/internal/agent/wake-runs/{run_id}/triage`; a custom agent's check
@@ -1022,7 +1022,7 @@ registered first, so they are not in it yet.
 | Setting | Where | Who | Notes |
 |---|---|---|---|
 | Name | The default agent's card in Settings → Agents (`PATCH /api/v1/workspaces/{id}/agents/default`) | Owners and admins who are installation admins | One name for the installation: it is the bot user's display name, so it is also the agent's `@handle`. 2–40 characters (letters, digits, single spaces, `- _ . '`). Orbit refuses a name that another account already has (trimmed, any case), because `@Name` would then reach that person. Messages and earlier mentions show the new name. |
-| Model and thinking level | The **Default model** card in Agents → Models & billing (`PUT /api/v1/admin/agent/model`; the old Agentic → Admin address opens it) | Installation admins | The installation's default, for every agent whose card keeps **Default** (the default agent's card can choose another per workspace), stored in `agent_model_settings`. The model list comes from the sidecar (its ChatGPT (Codex) models); Orbit refuses any other model, and a model can only be saved while the sidecar answers. Thinking: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. **Default** (`null`) is `AGENT_MODEL` and Pi's default thinking level. Compaction keeps `AGENT_COMPACT_MODEL`/`AGENT_COMPACT_THINKING`. |
+| Model and thinking level | The **Default model** card in Agents → Models (`PUT /api/v1/admin/agent/model`; the old Agentic → Admin address opens it) | Installation admins | The installation's default, for every agent whose card keeps **Default** (the default agent's card can choose another per workspace), stored in `agent_model_settings`. The model list comes from the sidecar (its ChatGPT (Codex) models); Orbit refuses any other model, and a model can only be saved while the sidecar answers. Thinking: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. **Default** (`null`) is `AGENT_MODEL` and Pi's default thinking level. Compaction keeps `AGENT_COMPACT_MODEL`/`AGENT_COMPACT_THINKING`. |
 | Team instructions | Settings → Agents, below the agents (`/settings/agentic/agents`, `PUT /api/v1/workspaces/{id}/agent`) | Owners and admins write, every member reads | Plain text, at most 4,000 characters, stored in `agent_team_instructions`. |
 
 The system prompt of a run has, in this order: the rules (with the current name), the built-in **About Orbit**

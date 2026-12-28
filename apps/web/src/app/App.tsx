@@ -65,6 +65,8 @@ const FailedMailPage = lazy(() => loadSettings().then((module) => ({ default: mo
 const MailSendingPage = lazy(() => loadSettings().then((module) => ({ default: module.MailSendingPage })))
 const MailSuppressionsPage = lazy(() => loadSettings().then((module) => ({ default: module.MailSuppressionsPage })))
 const MyMailPage = lazy(() => loadSettings().then((module) => ({ default: module.MyMailPage })))
+const MailTabs = lazy(() => loadSettings().then((module) => ({ default: module.MailTabs })))
+const AskBarPage = lazy(() => loadSettings().then((module) => ({ default: module.AskBarPage })))
 const WorkspaceSignaturePage = lazy(() => loadSettings().then((module) => ({ default: module.WorkspaceSignaturePage })))
 const MailPage = lazy(() => import('@/features/mail/pages/MailPage').then((module) => ({ default: module.MailPage })))
 const AdminJobsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminJobsPage })))
@@ -231,7 +233,10 @@ export default function App() {
                   <Route path="suggestions" element={<MySuggestionsPage />} />
                   <Route path="shortcuts" element={<ShortcutsPage />} />
                   <Route path="storage" element={<StoragePage />} />
-                  {/* Account → Agentic is gone: the ChatGPT sign-in is on Settings → Agents → Models & billing, the memory on
+                  {/* personal choices that were in the workspace Settings (UX audit 2026-12-28): mail and the Ask bar's agent */}
+                  <Route path="mail" element={<MailGate fallback="/profile"><MyMailPage /></MailGate>} />
+                  <Route path="ask-bar" element={<AskBarPage />} />
+                  {/* Account → Agentic is gone: the ChatGPT sign-in is on Settings → Agents → Models, the memory on
                       its Memory tab, the MCP cards on Settings → API & MCP; old links, bookmarks and agent messages still work */}
                   <Route path="agentic" element={<MovedTo path="/settings/agentic/models" />} />
                   <Route path="agent/*" element={<MovedTo path="/settings/agentic/models" />} />
@@ -300,16 +305,20 @@ export default function App() {
                   <Route path="webhooks" element={<WebhooksPage />} />
                   <Route path="file-storage" element={<FileStoragePage />} />
                   <Route element={<MailGate fallback="/settings" />}>
-                    <Route path="mail" element={<Navigate to="/settings/mail/domains" replace />} />
-                    <Route path="mail/domains" element={<MailDomainsPage />} />
-                    <Route path="mail/providers" element={<MailProvidersPage />} />
-                    <Route path="mail/mailboxes" element={<MailMailboxesPage />} />
-                    <Route path="mail/labels" element={<MailLabelsPage />} />
-                    <Route path="mail/signature" element={<WorkspaceSignaturePage />} />
-                    <Route path="mail/failed" element={<FailedMailPage />} />
-                    <Route path="mail/sending" element={<MailSendingPage />} />
-                    <Route path="mail/suppressions" element={<MailSuppressionsPage />} />
-                    <Route path="mail/me" element={<MyMailPage />} />
+                    {/* Settings → Mail: one page with tabs (MailTabs); the tabs keep the old sidebar links' addresses */}
+                    <Route path="mail" element={<MailTabs />}>
+                      <Route index element={null} />
+                      <Route path="domains" element={<MailDomainsPage />} />
+                      <Route path="providers" element={<MailProvidersPage />} />
+                      <Route path="mailboxes" element={<MailMailboxesPage />} />
+                      <Route path="labels" element={<MailLabelsPage />} />
+                      <Route path="signature" element={<WorkspaceSignaturePage />} />
+                      <Route path="failed" element={<FailedMailPage />} />
+                      <Route path="sending" element={<MailSendingPage />} />
+                      <Route path="suppressions" element={<MailSuppressionsPage />} />
+                    </Route>
+                    {/* each person's mail choices moved to Account settings → Mail */}
+                    <Route path="mail/me" element={<MovedTo path="/profile/mail" />} />
                   </Route>
                   <Route path="apps/*" element={<AppsSettingsPage />} />
                 </Route>

@@ -14,8 +14,8 @@ import { errorMessage } from '../../../session-context'
 import { Button, Text } from '../../../ui'
 
 /**
- * The web's Notifications page on the phone: This iPhone (its push notifications on or off, and a test), the browsers
- * that get them (Devices), and what Orbit notifies about. The web's Other devices (the browser window's focus) and
+ * The web's Notifications page on the phone: one Devices card (this iPhone's push notifications on or off, a test, and
+ * the browsers that get them), and what Orbit notifies about. The web's Other devices (the browser window's focus) and
  * Sounds (the browser's sounds) are about a browser; iOS sets the phone's sounds.
  */
 export default function NotificationsScreen() {
@@ -28,8 +28,11 @@ export default function NotificationsScreen() {
 
   return (
     <SettingsShell title="Account settings" nav={ACCOUNT_NAV} refreshing={prefs.isRefetching} onRefresh={() => void prefs.refetch()}>
-      <ThisDevice />
-      <Browsers />
+      {/* one card for the devices, as on the web (UX audit 2026-12-28): this phone, then the browsers */}
+      <SettingsCard title="Devices" description="Get a notification on your devices when you are not looking at Orbit. Removing a browser stops its notifications." flush>
+        <ThisDevice />
+        <Browsers />
+      </SettingsCard>
       <SettingsCard title="Notify me about" description="These apply to all your devices.">
         {!current ? (
           prefs.isError ? (
@@ -103,7 +106,8 @@ function ThisDevice() {
   const current = state.data
   const label = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone'
   return (
-    <SettingsCard title={`This ${label}`} description="Get a notification here when you are not looking at Orbit.">
+    <View className="p-4 gap-2">
+      <Text className="font-noto-medium text-[14px]">This {label}</Text>
       {!current ? (
         <Note loading>Checking this device…</Note>
       ) : (
@@ -126,7 +130,7 @@ function ThisDevice() {
           {turnOn.isError || turnOff.isError ? <Note error>Could not change the notifications. {errorMessage(turnOn.error ?? turnOff.error)}</Note> : null}
         </View>
       )}
-    </SettingsCard>
+    </View>
   )
 }
 
@@ -136,23 +140,23 @@ function Browsers() {
   const remove = useRemovePushBrowser()
   const list = browsers.data ?? []
   return (
-    <SettingsCard title="Browsers" description="Every browser that gets your notifications. Removing one stops its notifications." flush>
-      {browsers.isPending ? <View className="p-4"><Note loading>Loading devices…</Note></View> : null}
+    <>
+      {browsers.isPending ? <View className="p-4 border-t border-border"><Note loading>Loading devices…</Note></View> : null}
       {browsers.isError ? (
         <View className="p-4 gap-2 items-start">
           <Note error>Devices could not be loaded.</Note>
           <Button label="Retry" variant="ghost" onPress={() => void browsers.refetch()} />
         </View>
       ) : null}
-      {browsers.isSuccess && list.length === 0 ? <View className="p-4"><Note>No browser gets notifications.</Note></View> : null}
-      {list.map((device, index) => (
-        <SettingsRow key={device.id} first={index === 0}>
+      {browsers.isSuccess && list.length === 0 ? <View className="p-4 border-t border-border"><Note>No browser gets notifications.</Note></View> : null}
+      {list.map((device) => (
+        <SettingsRow key={device.id}>
           <RowIcon icon={/Android|iOS|iPadOS/.test(device.label) ? 'mobile' : 'monitor'} />
           <RowText title={device.label} subtitle={`Added ${shortDate(device.created_at)}`} />
           <Button label="Remove" variant="ghost" size="sm" disabled={remove.isPending} onPress={() => remove.mutate(device.id)} />
         </SettingsRow>
       ))}
       {remove.isError ? <View className="p-4"><Note error>Could not remove the device. {errorMessage(remove.error)}</Note></View> : null}
-    </SettingsCard>
+    </>
   )
 }

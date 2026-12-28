@@ -88,7 +88,7 @@ export default function ActivityScreen() {
           renderItem={({ item }) => {
             const actor = notificationActor(item, people)
             const page = item.page_id ? pages.data?.find((entry) => entry.id === item.page_id) : undefined
-            const copy = notificationCopy(item, page?.title, actor?.name)
+            const copy = notificationCopy(item, page?.title, actor?.name, people)
             const unread = !item.read_at
             return (
               <Pressable

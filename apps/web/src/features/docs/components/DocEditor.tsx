@@ -4,7 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, u
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, ArrowSwapHorizontal, Check, Copy, Download, MoreH as Ellipsis, FolderMove, Grid, History, Lock, Star, Trash as Trash2, Unlock, Upload, People as Users } from 'reicon-react'
+import { Add, ArrowLeft, ArrowSwapHorizontal, Check, Copy, Download, MoreH as Ellipsis, FolderMove, Grid, History, Lock, Star, Trash as Trash2, Unlock, Upload, People as Users } from 'reicon-react'
 import { IMPORT_ACCEPT, ImportError, readImportFile } from '@orbit/editor/importFile'
 import { cn } from 'cn'
 import { apiClient, UNAUTHORIZED_EVENT } from '@/api/client'
@@ -59,7 +59,8 @@ import { collabProblemAction, collabStatusLabel, type CollabProblem, type Collab
 import { useCollabSession } from '@/features/docs/collab/useCollabSession'
 import { useDocPageActions } from '@/features/docs/pageActions'
 import { downloadPageMarkdown, printPage } from '@/features/docs/pageExport'
-import { PRIVATE_SPACE, ancestorsOf, pageTitle, removeSubtree, spaceKey, spaceLabel, teamspaceSpace, type SpaceKey } from '@/features/docs/pageTree'
+import { PRIVATE_SPACE, ancestorsOf, pageTitle, removeSubtree, spaceKey, spaceLabel, spaceRequest, teamspaceSpace, type SpaceKey } from '@/features/docs/pageTree'
+import { useShortcutTitle } from '@/shortcuts/shortcutText'
 import { confirmAction } from '@/components/common/confirmAction'
 import type { MoveDestination } from '@/features/docs/useMovePageTo'
 import { dayLabel, timeOfDay } from '@/lib/format'
@@ -747,6 +748,15 @@ export function DocEditor({ workspaceId, page, pages, teamspaces, onRequestTrash
   const ancestors = database ? [...ancestorsOf(pages, database.id), database] : ancestorsOf(pages, pageId)
   // The tree summary follows optimistic moves (and sub-pages moved with their root); the detail may lag.
   const space = spaceKey(byId.get(pageId) ?? page)
+  const newPageTitle = useShortcutTitle('docs.createPage', 'New page')
+  /** A new page at the top of the open page's space (Docs' sidebar + makes one in the default teamspace). */
+  const createRootPage = () =>
+    createPage.mutate(spaceRequest(space), {
+      onSuccess: (created) => navigate(`/docs/${created.id}`),
+      onError: (error) => {
+        if (!isPaymentRequired(error)) toast.error('Could not create the page. Try again.')
+      },
+    })
   const spaceTargets: SpaceKey[] = [...(teamspaces ?? []).map((teamspace) => teamspaceSpace(teamspace.id)), PRIVATE_SPACE]
   const status = saveState.status
   const syncStatus = lost ? 'lost' : isDatabase ? 'live' : collab.state.status
@@ -1136,6 +1146,12 @@ export function DocEditor({ workspaceId, page, pages, teamspaces, onRequestTrash
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              {/* the page's create button at the end of the header, as New task, Compose and Drive's New */}
+              <Tip label={newPageTitle} side="bottom">
+                <Button type="button" aria-label="New page" className="max-[1199px]:w-8 max-[1199px]:px-0" disabled={createPage.isPending} onClick={createRootPage}>
+                  <Add className="size-4" /><span className="max-[1199px]:hidden">New page</span>
+                </Button>
+              </Tip>
             </>
           )}
         </div>

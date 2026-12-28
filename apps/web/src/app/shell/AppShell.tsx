@@ -259,7 +259,7 @@ function Shell() {
           {/* the desktop app's browser beside the page (side mode, 0.1.22): its panel lies on this room */}
           {browser.side ? <BrowserSide /> : <ShowBrowserTab />}
         </div>
-        <MobileDock chatBadge={chatBadge} chatUnread={chatUnread} />
+        <MobileDock chatBadge={chatBadge} chatUnread={chatUnread} mailEnabled={mailEnabled} mailBadge={mailBadge} />
         {ask && !askConversation ? <AskDonnaBar ask={ask} /> : null}
       </div>
 

@@ -78,3 +78,11 @@ test('the Chat dock link shows a dot when chat is unread without a count', () =>
   const counted = render(<MemoryRouter initialEntries={['/tasks']}><MobileDock chatEnabled chatBadge={2} chatUnread /></MemoryRouter>)
   expect(counted.container.querySelectorAll('[data-slot="mobile-dock-dot"]')).toHaveLength(0)
 })
+
+test('with mail on, Mail takes Drive’s place and shows its unread count', () => {
+  const view = render(<MemoryRouter initialEntries={['/tasks']}><MobileDock chatEnabled mailEnabled mailBadge={4} /><Location /></MemoryRouter>)
+  const dock = within(view.getByRole('navigation'))
+  expect(dock.getAllByRole('link').map((link) => link.textContent?.replace(/\d+/g, ''))).toEqual(['Home', 'Tasks', 'Docs', 'Chat', 'Mail', 'Settings'])
+  fireEvent.click(dock.getByRole('link', { name: 'Mail, 4 unread' }))
+  expect(view.getByTestId('location').textContent).toBe('/mail')
+})

@@ -11,8 +11,8 @@ describe('dates', () => {
     expect(fullDate(at(15, 21, 52), 'en-US')).toBe('Thu, Oct 15, 2026')
   })
 
-  test('time of day is two-digit with the period in en-US', () => {
-    expect(timeOfDay(at(15, 21, 52), 'en-US')).toBe('09:52 PM')
+  test('time of day has no leading zero in en-US (9:52 PM), other locales keep their own form', () => {
+    expect(timeOfDay(at(15, 21, 52), 'en-US')).toBe('9:52 PM')
     expect(timeOfDay(at(15, 9, 5), 'en-GB')).toBe('09:05')
   })
 

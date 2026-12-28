@@ -497,7 +497,7 @@ function AgentDialog({ profiles, editing, onClose }: { profiles: AgentProfiles; 
             {AGENT_BILLINGS.map((option) => <ToggleGroupItem key={option.value} value={option.value} className="px-3">{option.label}</ToggleGroupItem>)}
           </ToggleGroup>
           {billing === 'workspace' ? (
-            <FieldDescription>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agents → Models & billing first.'}</FieldDescription>
+            <FieldDescription>{profiles.workspace_model ? `Runs on ${profiles.workspace_model.name} with the workspace's key.` : 'No workspace key is set yet: add it in Agents → Models first.'}</FieldDescription>
           ) : null}
         </Field>
         <FieldGrid>

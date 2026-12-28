@@ -413,9 +413,10 @@ function MailApp({ view, threadId }: { view: MailView; threadId: string | null }
 
   return (
     <div className="group/mail flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background" data-view={threadId ? 'thread' : 'list'}>
-      <FolderRail view={view} mailboxes={mailboxes} labels={labels} counts={counts.data} showOutbox={showOutbox} onCompose={mailboxes.length > 0 ? () => void newEmail() : undefined} />
+      <FolderRail view={view} mailboxes={mailboxes} labels={labels} counts={counts.data} showOutbox={showOutbox} />
       <ThreadList
         title={title}
+        onCompose={mailboxes.length > 0 ? () => void newEmail() : undefined}
         view={view}
         threads={threads}
         labels={labelsById}

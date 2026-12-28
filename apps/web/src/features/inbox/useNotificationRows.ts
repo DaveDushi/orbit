@@ -31,6 +31,8 @@ export function useNotificationRows(notifications: NotificationRecord[]) {
             (notification.improvement_author_name && notification.actor_user_id === notification.improvement_author_id
               ? { id: notification.actor_user_id ?? undefined, name: notification.improvement_author_name }
               : undefined)),
+    /** The members, for the names of mentions in a chat preview. */
+    people: members.data,
     pageTitle: (notification: NotificationRecord) => (notification.page_id ? titleById.get(notification.page_id) : undefined),
     markRead: (notification: NotificationRecord) => {
       if (!notification.read_at) markRead.mutate(notification.id)

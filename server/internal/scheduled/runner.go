@@ -26,7 +26,7 @@ const (
 	batch = 50
 	// pendingRetryMs: a claimed run whose posting did not finish is taken up again after this long.
 	pendingRetryMs = 30_000
-	notConnected   = "Skipped: connect your ChatGPT account in Settings → Agents → Models & billing."
+	notConnected   = "Skipped: connect your ChatGPT account in Settings → Agents → Models."
 	// BudgetSkipped: the workspace's monthly model budget is used; the run is skipped without a message.
 	BudgetSkipped = "Skipped: model budget used"
 	tokensSkipped = "Skipped: the agent used its model tokens for this month"
@@ -573,7 +573,7 @@ func (r *Runner) TestRun(ctx context.Context, workspaceID, userID, routineID id.
 			return err
 		}
 		if !isConnected {
-			return invalid("Connect your ChatGPT account in Settings → Agents → Models & billing first.")
+			return invalid("Connect your ChatGPT account in Settings → Agents → Models first.")
 		}
 		var going db.Flag
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_routine_runs WHERE routine_id = $1 AND test = 1 "+

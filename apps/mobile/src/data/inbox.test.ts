@@ -66,6 +66,14 @@ test('a direct message or a thread reply opens its conversation or thread', () =
   expect(notificationTarget({ ...reply, kind: 'chat_mentioned' })).toBe('/chat/thread/r1')
 })
 
+test('a chat item previews its message and a mail item its subject, with the sender in the title only', () => {
+  const dm = notification({ kind: 'chat_message', chat_conversation_id: 'c1', chat_message_id: 'm1', chat_preview: '**Hi** <@u2>, see <#c9>' })
+  expect(notificationCopy(dm, undefined, 'Nora', [{ id: 'u2', name: 'Ada' }])).toEqual({ title: 'Nora sent you a message', body: 'Hi @Ada, see #channel' })
+  expect(notificationLine(dm, 'Hi', 'Nora')).toBe('Hi')
+  const mail = notification({ kind: 'mail_received', actor_user_id: null, actor_github_login: 'ann@sender.test', mail_subject: 'Order 5040' })
+  expect(notificationCopy(mail, undefined, 'ann@sender.test')).toEqual({ title: 'New email from ann@sender.test', body: 'Order 5040' })
+})
+
 test('a chat item with a voice note shows its length and the start of its transcript', () => {
   const base = { id: 'n1', workspace_id: 'w', recipient_user_id: 'u', kind: 'chat_message', chat_conversation_id: 'c', created_at: 1 } as unknown as Parameters<typeof notificationCopy>[0]
   expect(notificationCopy({ ...base, chat_voice: { duration_ms: 42_400, transcript: null } }, undefined, 'Ada').body).toBe('🎤 Voice note (0:42)')
