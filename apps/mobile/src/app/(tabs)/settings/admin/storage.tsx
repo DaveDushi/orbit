@@ -68,7 +68,7 @@ function BucketCard({ s3 }: { s3: S3View | null }) {
     >
       <View className="gap-4">
         <Input label="Endpoint" required placeholder="https://s3.eu-central-1.amazonaws.com" keyboardType="url" {...plain} value={draft.endpoint} onChangeText={set('endpoint')} />
-        <Input label="Region" placeholder="us-east-1" {...plain} value={draft.region} onChangeText={set('region')} />
+        <Input label="Region" placeholder="eu-central-1" {...plain} value={draft.region} onChangeText={set('region')} />
         <Input label="Bucket" required placeholder="orbit-files" {...plain} value={draft.bucket} onChangeText={set('bucket')} />
         <Input label="Prefix" placeholder="orbit" {...plain} value={draft.prefix} onChangeText={set('prefix')} />
         <Input label="Access key ID" required autoComplete="off" {...plain} value={draft.access_key_id} onChangeText={set('access_key_id')} />

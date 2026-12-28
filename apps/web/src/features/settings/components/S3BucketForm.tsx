@@ -58,7 +58,7 @@ export function S3BucketForm({ s3, title, description, endpointPlaceholder, savi
           </Field>
           <Field>
             <FieldLabel htmlFor="s3-region">Region</FieldLabel>
-            <Input id="s3-region" placeholder="us-east-1" value={draft.region} onChange={set('region')} />
+            <Input id="s3-region" placeholder="eu-central-1" value={draft.region} onChange={set('region')} />
           </Field>
           <Field>
             <FieldLabel htmlFor="s3-bucket">Bucket <RequiredMark /></FieldLabel>

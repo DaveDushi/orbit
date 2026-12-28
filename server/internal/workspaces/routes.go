@@ -751,7 +751,7 @@ func (h *Routes) invite(c *httpx.Ctx) error {
 	ctx := c.Context()
 	if delivery == DeliverySMTP && !h.mailEnabled(ctx) {
 		return httpx.NewError(http.StatusConflict, "email_not_configured", "Email not configured",
-			"Save a mail server in Admin → Settings first.")
+			"Save a mail server in Admin → Email first.")
 	}
 	invitation, token, err := h.Store.Invite(ctx, workspaceID, actorID, strings.TrimSpace(body.Email),
 		policy.WorkspaceRole(body.Role), conversationIDs, delivery, c.RequestID(), timestamp.Now())

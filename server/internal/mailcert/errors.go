@@ -99,7 +99,7 @@ func (e *CertificateError) Refusal() (status int, code, detail string) {
 			"The certificate comes from ORBIT_MAIL_TLS_CERT and ORBIT_MAIL_TLS_KEY. Remove them to let Orbit get one."
 	case KindHostnameRequired:
 		return http.StatusUnprocessableEntity, "hostname_required",
-			"A certificate needs the mail server's host name. Set it in Admin → Mail."
+			"A certificate needs the mail server's host name. Set it in Admin → Mail server."
 	case KindNoDnsOrder:
 		return http.StatusConflict, "no_dns_order", "No DNS check waits. Start one with the DNS method first."
 	case KindDnsRecordNotFound:

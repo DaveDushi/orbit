@@ -191,7 +191,7 @@ var details = map[string]string{
 	"route_is_default":     "Choose another default route, or clear it, first.",
 	"route_in_use":         "Use another route on the domains that use this one first.",
 	"direct_not_available": "Orbit Cloud does not send mail directly. Use an SMTP relay or an email API route.",
-	"hostname_required":    "Sending directly needs the mail server's host name. Set it in Admin → Mail.",
+	"hostname_required":    "Sending directly needs the mail server's host name. Set it in Admin → Mail server.",
 	"private_host_refused": "This host is on a private network or is not a public address. A workspace route can " +
 		"only use a public mail server.",
 	"plain_smtp_refused": "A connection without TLS is only possible for an instance route to a host on a " +

@@ -288,7 +288,7 @@ export function ChatPage() {
     main = (
       <Pane>
         <ConversationHeader conversation={conversation} />
-        <PinnedBar key={conversation.id} conversationId={conversation.id} />
+        <PinnedBar key={`pins:${conversation.id}`} conversationId={conversation.id} />
         {/* with a thread pane open, `?m=` is a reply in that thread */}
         <ConversationView key={conversation.id} conversationId={conversation.id} focusMessageId={pane?.kind === 'thread' ? undefined : (location.m ?? undefined)} />
       </Pane>

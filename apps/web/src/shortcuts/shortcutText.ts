@@ -12,8 +12,15 @@ export function stepParts(step: string): string[] {
 
 /** Keys as plain text for a `title`: `⌘K`, `Ctrl+K`, or `G then I` for a sequence. */
 export function shortcutText(keys: string): string {
-  const mac = formatForDisplay('Mod+[KeyK]', { parts: true })[0] === '⌘'
+  const mac = isMac()
   return (parseKeys(keys) ?? []).map((step) => stepParts(step).join(mac ? '' : '+')).join(' then ')
+}
+
+const isMac = () => formatForDisplay('Mod+[KeyK]', { parts: true })[0] === '⌘'
+
+/** A fixed Mod chord for a hint: `modText('⇧', 'P')` is ⌘⇧P on macOS, Ctrl+Shift+P elsewhere. */
+export function modText(...keys: string[]): string {
+  return isMac() ? ['⌘', ...keys].join('') : ['Ctrl', ...keys.map((key) => (key === '⇧' ? 'Shift' : key))].join('+')
 }
 
 /** A label with the current keys of a command in parentheses: `New task (C)`. Just the label without a shortcut. */

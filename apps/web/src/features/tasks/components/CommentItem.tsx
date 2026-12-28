@@ -30,6 +30,7 @@ import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { isPickable } from '@/features/workspaces/models'
 import { agoLabel } from '@/features/tasks/tasksLib'
 import { ProfileTrigger } from '@/components/common/ProfileTrigger'
+import { modText } from '@/shortcuts/shortcutText'
 
 interface CommentItemProps {
   state: TaskViewState
@@ -204,7 +205,7 @@ export function CommentItem({ state, taskId, task, comment, spent, reply, target
           ) : null}
           {editing ? (
             <div className="mt-1 flex items-center gap-2 text-[0.6875rem] text-muted-foreground">
-              <span><Kbd className="h-4 text-[0.6875rem]">escape</Kbd> to <b className="text-foreground">cancel</b> · <Kbd className="h-4 text-[0.6875rem]">⌘ enter</Kbd> to <b className="text-foreground">save</b></span>
+              <span><Kbd className="h-4 text-[0.6875rem]">escape</Kbd> to <b className="text-foreground">cancel</b> · <Kbd className="h-4 text-[0.6875rem]">{modText('Enter')}</Kbd> to <b className="text-foreground">save</b></span>
               <Button variant="ghost" size="xs" className="ml-auto" onClick={() => setEditing(false)}>Cancel</Button>
               <Button size="xs" onClick={commitEdit}>Save</Button>
             </div>

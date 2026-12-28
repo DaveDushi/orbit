@@ -52,7 +52,7 @@ export function SessionsPage() {
                   </span>
                   <span className="text-xs text-muted-foreground/70">last active {relativeTime(session.last_activity_at)}</span>
                 </div>
-                <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:hidden">
                   <Avatar size="sm" className="size-7">
                     <AvatarFallback className="rounded-lg text-[0.6875rem] font-semibold">{session.user.display_name.charAt(0).toUpperCase()}</AvatarFallback>
                   </Avatar>
