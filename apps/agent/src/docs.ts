@@ -147,7 +147,11 @@ export const ThreadDoc = defineDoc<ThreadState>({
 });
 
 /** On the root conversation: which Pi conversation serves which Orbit thread. */
-export type IndexState = { threads: Record<string, number> };
+export type IndexState = {
+	threads: Record<string, number>;
+	/** Orbit conversation id → the day (UTC, YYYY-MM-DD) a person there last got a limit's note (budget, usage limit). */
+	limitNotes?: Record<string, string>;
+};
 
 export const IndexDoc = defineDoc<IndexState>({
 	kind: "orbit.index",

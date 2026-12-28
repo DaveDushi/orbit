@@ -122,12 +122,16 @@ func (r *Runner) claimEvent(ctx context.Context, eventID id.ID, workspace string
 	if reason != "" {
 		return skip("Not run: " + strings.TrimPrefix(reason, "Paused: "))
 	}
-	isConnected, err := connected(ctx, tx, workspaceID, agentID, creator)
+	skipped, err := blocked(ctx, tx, workspaceID, agentID, creator)
 	if err != nil {
 		return nil, err
 	}
-	if !isConnected {
-		return skip("Not run: " + strings.TrimPrefix(notConnected, "Skipped: "))
+	if skipped != "" {
+		runID, err := skip("Not run: " + strings.TrimPrefix(skipped, "Skipped: "))
+		if err == nil {
+			r.budgetNotice(ctx, workspaceID, skipped)
+		}
+		return runID, err
 	}
 	script, err := routineScript(ctx, tx, routineID)
 	if err != nil {

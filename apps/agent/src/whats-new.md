@@ -6,6 +6,9 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-28
+- When the workspace's monthly model budget is used, agents go quiet: routines, heartbeats and triggers are skipped without a message or a mention (their history says "Skipped: model budget used", and the routine shows "Paused until Jan 1 — budget used"). Owners and admins get one notice with a link to Settings → Agents → Models; someone who asks an agent gets one short note per conversation and day. When the budget is raised, or on the 1st, runs start again by themselves, without catching up on the missed ones. The same goes for a ChatGPT usage limit: one short note, no raw errors.
+
 ## 2026-12-24
 - Agent settings are tidier: Settings → Agents (it was Agentic) has the tabs Agents, Routines, Skills, Models & billing, Safety and Memory. Your ChatGPT sign-in is in Models & billing, approvals and browser sites in Safety, your heartbeat in Routines. Which connectors each agent may use is only in Settings → Connectors → Agent access, and the old Connected services form is Connectors → Advanced. Account settings → Agentic is gone; old links open the new place.
 
@@ -48,13 +51,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Agents now follow up on their own, like a teammate: when something needs a later look ("I'll check back Friday whether Rachel answered"), the agent sets a follow-up for itself and tells you. At that time it looks again and writes to you only if there is something to say. See and cancel them in Settings → Agentic → Routines → Set by the agent.
 - Settings → Agentic → Agents for members: each agent you can use shows what it does, whether it can run for you now (Ready, Needs your ChatGPT sign-in with a Connect button, Paid by the workspace, Budget used up) and a Message button that opens your direct message with it. Owners and admins write the one-line description on the agent's card. The iPhone app gets this with its next update.
 - An agent that runs on your own ChatGPT now answers with a "Connect ChatGPT" link when you have not connected it; in a direct message, send your message again after you connect.
-
-## 2026-12-07
-- Pictures in chat: open one and use the arrow keys (or Previous/Next, or a swipe) to go through all pictures of the conversation; the bar shows "3 / 12". The iPhone app gets this with its next update.
-- Settings → Agentic → You → Approvals: choose "Ask for everything" or "Ask only for risky actions" for what agents do for you. When an agent asks for a "yes", the question can offer "Always allow" for that kind of action; remove such rules on the same card. The risky actions listed there always ask.
-- Apps in chat: an agent tool from an MCP server that has an app can show it in the chat as a small app (for example a form or a chart). Its writes ask you first, like the agent's own.
-- Settings → Apps: an app's card shows the "Auth URL" to give the app for "Sign in with Orbit".
-- Workspace agents: an owner or admin can set an Anthropic key with a monthly budget (Settings → Agentic → Workspace), and mark an agent "Workspace pays". Everyone who may use it can then use it without their own ChatGPT account.
-- Ask bar: choose which agent answers you, in the bar's picker or in Settings → Agentic → You → Ask bar agent.
-- Donna can message people and agents for you ("ask Cody …"). Their reply comes back into your chat with Donna.
-- App panels from MCP servers now show up by themselves, also for servers that were added before apps in chat.

@@ -1427,6 +1427,68 @@ test("a routine run with nothing to report says so in its header and notifies no
 	}
 });
 
+test("a used budget: a person gets one note per conversation and day, and a routine run records its skip quietly", async () => {
+	const orbit = new RoutineOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const spent = { default_agent: { instructions: "", model: null, thinking: null, billing: "workspace" as const }, workspace_model: { provider: "anthropic" as const, model: "claude-opus-5-5", budget_spent: true } };
+		const first = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> hello`, ...spent });
+		await until("the note", () => progressOf(orbit, first) !== "");
+		assert.match(progressOf(orbit, first), /^Agents are paused: the workspace's model budget for \w+ is used\. An admin can raise it in \[Settings → Agents → Models\]/);
+		assert.doesNotMatch(progressOf(orbit, first), /<@|402|\{/);
+		// Again in the same conversation today: no second note.
+		const second = orbit.add({ thread_key: id(), author_id: BOB, author_name: "Bob", kind: "instruction", body: `<@${BOT}> and now?`, ...spent });
+		await until("the second input's ack", () => orbit.queue.find((input) => input.message_id === second)?.acked === true);
+		assert.equal(orbit.messages.has(`agent:${second}`), false);
+		// A routine run: its header records the skip, nobody is mentioned or notified.
+		const run = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: "Sync.", routine: { id: id(), name: "Nightly sync", schedule: "0 5 * * *", time_zone: "UTC", test: false, writes: "normal" }, ...spent });
+		await until("the report", () => orbit.reports.has(run));
+		const header = orbit.messages.get(`agent:${run}`)!;
+		assert.equal(header.body, "🔁 **Nightly sync**\n\n_Skipped: model budget used._");
+		assert.ok(orbit.edits.filter((edit) => edit.id === header.id).every((edit) => !edit.notify), JSON.stringify(orbit.edits));
+		assert.equal(orbit.reports.get(run).error, "Skipped: model budget used");
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
+test("a usage limit mid-run: one short note with a push per conversation and day, and a routine run records it quietly", async () => {
+	const orbit = new RoutineOrbit();
+	current = orbit;
+	await orbit.listen();
+	const agent = new Agent(config(orbit, mkdtempSync(join(tmpdir(), "agent-"))), new OrbitClient(config(orbit, "")));
+	await agent.open();
+	await agent.start();
+	try {
+		const ask = async () => {
+			const input = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${BOT}> hit usage limit` });
+			await until("the note", () => progressOf(orbit, input).startsWith("I stopped"));
+			const message = orbit.messages.get(`agent:${input}`)!;
+			await until("the final edit", () => orbit.edits.some((edit) => edit.id === message.id && edit.body.startsWith("I stopped")));
+			return orbit.edits.filter((edit) => edit.id === message.id && edit.body.startsWith("I stopped"));
+		};
+		const first = await ask();
+		assert.match(first[0].body, /usage limit/);
+		assert.ok(first.some((edit) => edit.notify));
+		const second = await ask();
+		assert.ok(second.every((edit) => !edit.notify), JSON.stringify(second));
+		const run = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: "hit usage limit", routine: { id: id(), name: "Digest", schedule: "0 9 * * *", time_zone: "UTC", test: false, writes: "normal" } });
+		await until("the report", () => orbit.reports.has(run));
+		const header = orbit.messages.get(`agent:${run}`)!;
+		assert.equal(header.body, "🔁 **Digest**\n\n_Skipped: ChatGPT usage limit reached._");
+		assert.ok(orbit.edits.filter((edit) => edit.id === header.id).every((edit) => !edit.notify), JSON.stringify(orbit.edits));
+		assert.equal(orbit.reports.get(run).error, "Skipped: ChatGPT usage limit reached");
+	} finally {
+		await agent.stop();
+		orbit.server.close();
+	}
+});
+
 test("a scheduled run repairs its failed script, runs the fix without writes, and notes the change in the thread", async () => {
 	const orbit = new RoutineOrbit();
 	current = orbit;
@@ -1903,7 +1965,7 @@ test("budgets and off switch: a custom agent's run reports its tokens once; a sp
 		const spentThread = id();
 		const spent = orbit.add({ thread_key: spentThread, author_id: ANN, author_name: "Ann", kind: "instruction", body: `<@${ARTHUR}> show model`, agent: { ...arthur, model_tokens_spent: true } });
 		await until("the refusal", () => progressOf(orbit, spent) !== "");
-		assert.match(progressOf(orbit, spent), new RegExp(`^<@${ANN}> Arthur used its model tokens for this month, so it cannot start new runs`));
+		assert.match(progressOf(orbit, spent), /^Arthur is paused: it used its model tokens for \w+\. An admin can raise its limit in Settings → Agents → Arthur\.$/);
 		await until("the idle thread", () => orbit.threads.get(spentThread)?.status === "idle");
 		assert.equal(orbit.usages.length, 2);
 

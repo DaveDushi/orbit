@@ -46,6 +46,18 @@ export interface Routine {
   can_edit: boolean
   /** The caller may pause and delete it (its creator, owners and admins). */
   can_stop: boolean
+  /**
+   * Its runs are skipped quietly until then (the 1st of next month, UTC): the workspace's model budget, or its agent's
+   * monthly tokens, is used. `null` (absent from an older Orbit): it runs.
+   */
+  limit_paused_until?: number | null
+}
+
+/** The routine card's pause by a used monthly limit, such as "Paused until Jan 1 — budget used"; `null`: none. */
+export function limitPausedLabel(routine: Pick<Routine, 'status' | 'limit_paused_until'>): string | null {
+  if (routine.status !== 'active' || !routine.limit_paused_until) return null
+  const day = new Date(routine.limit_paused_until).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return `Paused until ${day} — budget used`
 }
 
 export interface RoutineChange {
