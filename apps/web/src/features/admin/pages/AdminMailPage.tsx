@@ -137,7 +137,7 @@ function ReceiveSetupCard({ admin, hasProviders, refreshing, onRefresh }: { admi
   return (
     <SettingsCard
       title="Receive mail on this server"
-      description="The steps to make this server the MX of your domains. With an incoming provider (Admin → Mail → Providers) instead, only the domain step matters. With several servers, each one reports its own listener, certificate and client address."
+      description="The steps to make this server the MX of your domains. With an incoming provider (Admin → Mail providers) instead, only the domain step matters. With several servers, each one reports its own listener, certificate and client address."
       actions={(
         <>
           <span className="text-xs text-muted-foreground tabular-nums">{done} of {steps.length} done</span>

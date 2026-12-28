@@ -26,7 +26,7 @@ export function serverSteps(admin: MailAdmin, hasProviders: boolean): ServerStep
       ? step('listener', 'Start the SMTP listener', 'Orbit receives mail on port 25 itself. Without it, domains need an incoming provider.', 'todo', 'Off',
           hasProviders
             ? 'Domains receive through providers now. To receive on this server too, set ORBIT_MAIL_ENABLED=true and restart Orbit.'
-            : 'Set ORBIT_MAIL_ENABLED=true and restart Orbit, then open port 25 to this server. Or add an incoming provider in Admin → Mail → Providers (no port 25 needed).')
+            : 'Set ORBIT_MAIL_ENABLED=true and restart Orbit, then open port 25 to this server. Or add an incoming provider in Admin → Mail providers (no port 25 needed).')
       : listener.running
         ? step('listener', 'Start the SMTP listener', 'Orbit receives mail on port 25 itself.', 'done', `Running on ${listener.address ?? 'its port'}`)
         : step('listener', 'Start the SMTP listener', 'Orbit receives mail on port 25 itself.', 'problem', 'Not running',

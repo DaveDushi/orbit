@@ -38,6 +38,7 @@ import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import type { CommandId, Group } from '@/shortcuts/commands'
 import { ShortcutKeys } from '@/shortcuts/Shortcut'
+import { modText } from '@/shortcuts/shortcutText'
 import { useAvailableCommands, useBindings, useRunCommand } from '@/shortcuts/useCommand'
 import { chatEnabled, docsHidden } from './productNavigation'
 import { namesDestination, paletteArea, sectionOrder, type PaletteArea, type PaletteSection } from './paletteOrder'
@@ -560,15 +561,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         <div className="flex shrink-0 items-center gap-3 px-3 pb-2 text-[0.6875rem] text-muted-foreground/80">
           <span aria-hidden><Kbd className="px-1 text-[0.6875rem]">↑↓</Kbd> move</span>
           <span aria-hidden><Kbd className="px-1 text-[0.6875rem]">↵</Kbd> open</span>
-          <span aria-hidden><Kbd className="px-1 text-[0.6875rem]">⌘↵</Kbd> new tab</span>
+          <span aria-hidden><Kbd className="px-1 text-[0.6875rem]">{modText('↵')}</Kbd> new tab</span>
           <span aria-hidden><Kbd className="px-1 text-[0.6875rem]">⇥</Kbd> {scope ? 'next tab' : 'tabs'}</span>
-          {scope === 'mail' ? <span aria-hidden><Kbd className="px-1 text-[0.6875rem]">⌘⇧↵</Kbd> open in Mail</span> : null}
+          {scope === 'mail' ? <span aria-hidden><Kbd className="px-1 text-[0.6875rem]">{modText('⇧', '↵')}</Kbd> open in Mail</span> : null}
           <button
             type="button"
             className="ml-auto hidden hover:text-foreground md:inline"
             onClick={() => setPreviewOpen((open) => { savePreviewChoice(!open); return !open })}
           >
-            <Kbd className="px-1 text-[0.6875rem]">⌘⇧P</Kbd> {previewOpen ? 'hide preview' : 'preview'}
+            <Kbd className="px-1 text-[0.6875rem]">{modText('⇧', 'P')}</Kbd> {previewOpen ? 'hide preview' : 'preview'}
           </button>
         </div>
       </Command>

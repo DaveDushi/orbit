@@ -79,7 +79,7 @@ function MailDomains() {
         <Alert>
           <Danger />
           <AlertTitle>Mail is off on this Orbit server</AlertTitle>
-          <AlertDescription>An instance administrator can turn it on in Admin → Mail.</AlertDescription>
+          <AlertDescription>An instance administrator can turn it on in Admin → Mail server.</AlertDescription>
         </Alert>
       ) : null}
       <SettingsCard title="Add a domain" description="Orbit receives mail for the domain once its verification record is in the DNS.">
@@ -308,7 +308,7 @@ function DomainCard({
   const blocked: Partial<Record<StepKey, ReactNode>> = {
     receive: (
       <StepNote>
-        This Orbit server has no mail host name, so Orbit cannot say which MX record to publish. An instance administrator sets it in Admin → Mail
+        This Orbit server has no mail host name, so Orbit cannot say which MX record to publish. An instance administrator sets it in Admin → Mail server
         {providers.length > 0 ? ', or you can receive through a provider above.' : '.'}
       </StepNote>
     ),

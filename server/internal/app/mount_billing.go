@@ -32,7 +32,7 @@ func init() {
 			}
 			if settings.SMTP == nil {
 				slog.Warn("Orbit Cloud has no mail server: email change, invitations by email, password reset and " +
-					"sign-up do not work until one is saved in Admin → System email")
+					"sign-up do not work until one is saved in Admin → Email")
 			}
 			return nil
 		})

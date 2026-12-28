@@ -74,7 +74,7 @@ export function AgentsPage() {
         <p role="alert" className="text-sm text-destructive">The agents could not be loaded.</p>
       ) : (
         <ul className="-mx-2 flex flex-col">
-          <li data-slot="agent-profile" data-default="" className="flex items-start gap-3 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
+          <li data-slot="agent-profile" data-default="" className="flex flex-wrap items-start gap-x-3 gap-y-1 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
             <UserAvatar user={{ name: main.name, color: 'var(--primary)', avatarUrl: main.avatar_url }} size={36} />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -92,7 +92,7 @@ export function AgentsPage() {
               <SummaryLine text={agentSummaryLine(main)} />
               <p className="text-xs text-muted-foreground">Every channel and direct messages{data.can_manage ? ` · ${servicesLabel(data, main.integration_ids)}` : ''}</p>
             </div>
-            <div className="flex shrink-0 gap-1">
+            <div className="flex shrink-0 flex-wrap gap-1 max-sm:w-full max-sm:pl-10">
               <AgentActions userId={main.user_id} name={main.name} status={main.run_status} />
               {data.can_manage ? (
                 <>
@@ -103,7 +103,7 @@ export function AgentsPage() {
             </div>
           </li>
           {agents.map((agent) => (
-            <li key={agent.id} data-slot="agent-profile" className="flex items-start gap-3 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
+            <li key={agent.id} data-slot="agent-profile" className="flex flex-wrap items-start gap-x-3 gap-y-1 rounded-md px-2 py-3 not-last:border-b not-last:border-border">
               <UserAvatar user={{ name: agent.name, color: 'var(--primary)', avatarUrl: agent.avatar_url }} size={36} />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 {agent.kind === 'external' && agent.external ? (
@@ -138,7 +138,7 @@ export function AgentsPage() {
                   </>
                 )}
               </div>
-              <div className="flex shrink-0 gap-1">
+              <div className="flex shrink-0 flex-wrap gap-1 max-sm:w-full max-sm:pl-10">
                 {agent.usable !== false && (agent.kind !== 'external' || agent.external?.allow_dms) ? <AgentActions userId={agent.user_id} name={agent.name} status={agent.run_status} /> : null}
                 {data.can_manage ? (
                   <>
