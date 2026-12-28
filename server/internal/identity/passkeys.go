@@ -30,6 +30,7 @@ import (
 type passkeyService struct {
 	origin string // the origin the browser reports: scheme://host[:port]
 	rpID   string
+	host   string // host[:port], to match a request's Host
 }
 
 func newPasskeyService(publicOrigin string) *passkeyService {
@@ -38,7 +39,30 @@ func newPasskeyService(publicOrigin string) *passkeyService {
 		return nil
 	}
 	origin := strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
-	return &passkeyService{origin: origin, rpID: strings.ToLower(u.Hostname())}
+	return &passkeyService{origin: origin, rpID: strings.ToLower(u.Hostname()), host: strings.ToLower(u.Host)}
+}
+
+// passkeysFor is the relying party of a request: the phone app's host (ORBIT_PUBLIC_APP_URL) is a relying party of
+// its own, because iOS gives an app passkeys only for a domain that serves the app's association file to Apple, and
+// the web host may sit behind a login gate that Apple cannot pass. Passkeys of one host do not work on the other.
+func (h *routes) passkeysFor(c *httpx.Ctx) *passkeyService {
+	if h.passkeys != nil && h.appPasskeys != nil && strings.EqualFold(c.R.Host, h.appPasskeys.host) {
+		return h.appPasskeys
+	}
+	return h.passkeys
+}
+
+// appleAppID is the iPhone app that may use this server's passkeys: Apple team ID (the bundle ID's seed ID), then
+// apps/mobile/app.json's bundleIdentifier.
+const appleAppID = "7Y67BW3UKP.com.easytomanage.orbit"
+
+// appleAppSiteAssociation is /.well-known/apple-app-site-association: Apple's servers read it to let the iPhone app
+// use passkeys of this host (the app's webcredentials associated domain).
+func (h *routes) appleAppSiteAssociation(c *httpx.Ctx) error {
+	if h.passkeysFor(c) == nil {
+		return httpx.NewError(http.StatusNotFound, "not_found", "Not found", "")
+	}
+	return c.OK(map[string]any{"webcredentials": map[string]any{"apps": []string{appleAppID}}})
 }
 
 // passkeyTimeout is the ceremony timeout in the options (milliseconds).
@@ -182,6 +206,7 @@ func (h *routes) registerPasskeys(r *httpx.Router) {
 	r.Handle("DELETE /api/v1/auth/passkeys/{id}", h.deletePasskey)
 	r.Handle("POST /api/v1/auth/passkey/login/start", h.startPasskeyLogin)
 	r.Handle("POST /api/v1/auth/passkey/login/finish", h.finishPasskeyLogin)
+	r.HandleUndocumented("GET /.well-known/apple-app-site-association", h.appleAppSiteAssociation)
 	// Fork: the fork has no passkey sign-in handoff for the apps (provider/app sign-in).
 	if !forkNoProviderSignIn {
 		r.Handle("POST /api/v1/auth/passkey/app/start", h.startAppPasskeySignIn)
@@ -210,7 +235,8 @@ func (h *routes) startPasskeyRegistration(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if h.passkeys == nil {
+	passkeys := h.passkeysFor(c)
+	if passkeys == nil {
 		return unavailable()
 	}
 	if err := h.confirmIdentity(c, s, &body.Password); err != nil {
@@ -247,7 +273,7 @@ func (h *routes) startPasskeyRegistration(c *httpx.Ctx) error {
 		"excludeCredentials": exclude,
 		"extensions":         map[string]any{"credProps": true},
 		"pubKeyCredParams":   params,
-		"rp":                 map[string]any{"id": h.passkeys.rpID, "name": "Orbit"},
+		"rp":                 map[string]any{"id": passkeys.rpID, "name": "Orbit"},
 		"timeout":            passkeyTimeout,
 		"user": map[string]any{"displayName": s.User.DisplayName, "id": b64(userHandle(s.User.ID)),
 			"name": s.User.Email},
@@ -275,7 +301,8 @@ func (h *routes) finishPasskeyRegistration(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if h.passkeys == nil {
+	passkeys := h.passkeysFor(c)
+	if passkeys == nil {
 		return unavailable()
 	}
 	name := strings.TrimSpace(body.Name)
@@ -302,7 +329,7 @@ func (h *routes) finishPasskeyRegistration(c *httpx.Ctx) error {
 			"This security key saved a passkey that cannot sign in without an email. Use a password manager, "+
 				"your phone or your computer instead.")
 	}
-	passkey, ok := h.passkeys.finishRegistration(parsed, pending.State.RS)
+	passkey, ok := passkeys.finishRegistration(parsed, pending.State.RS)
 	if !ok {
 		return invalidPasskey()
 	}
@@ -527,7 +554,8 @@ func (h *routes) deletePasskey(c *httpx.Ctx) error {
 }
 
 func (h *routes) startPasskeyLogin(c *httpx.Ctx) error {
-	if h.passkeys == nil {
+	passkeys := h.passkeysFor(c)
+	if passkeys == nil {
 		return unavailable()
 	}
 	challenge := newChallenge()
@@ -536,7 +564,7 @@ func (h *routes) startPasskeyLogin(c *httpx.Ctx) error {
 	pending.State.AST = rsAuthenticationState{Credentials: []rsCredential{}, Policy: "required", Challenge: challenge}
 	// The sign-in page asks with a button, not in the email field's autofill: no mediation.
 	options := map[string]any{"publicKey": map[string]any{"allowCredentials": []any{}, "challenge": b64(challenge),
-		"extensions": map[string]any{}, "rpId": h.passkeys.rpID, "timeout": passkeyTimeout,
+		"extensions": map[string]any{}, "rpId": passkeys.rpID, "timeout": passkeyTimeout,
 		"userVerification": "required"}}
 	token, err := h.pending.Insert(c.Context(), pending)
 	if err != nil {
@@ -566,7 +594,8 @@ func (h *routes) finishPasskeyLogin(c *httpx.Ctx) error {
 // verifiedPasskey is the stored passkey that signed the challenge, with its use counter moved on. It uses the
 // challenge up.
 func (h *routes) verifiedPasskey(c *httpx.Ctx, challengeToken string, credential json.RawMessage) (*storedPasskey, error) {
-	if h.passkeys == nil {
+	passkeys := h.passkeysFor(c)
+	if passkeys == nil {
 		return nil, unavailable()
 	}
 	ctx := c.Context()
@@ -595,7 +624,7 @@ func (h *routes) verifiedPasskey(c *httpx.Ctx, challengeToken string, credential
 		h.recordPasskeyFailure(c, nil)
 		return nil, rejected()
 	}
-	if !h.passkeys.finishAuthentication(parsed, pending.State.AST, &stored.Passkey.Cred) {
+	if !passkeys.finishAuthentication(parsed, pending.State.AST, &stored.Passkey.Cred) {
 		userID := stored.UserID
 		h.recordPasskeyFailure(c, &userID)
 		return nil, rejected()

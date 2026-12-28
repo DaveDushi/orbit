@@ -160,6 +160,9 @@ func TestOriginPolicy(t *testing.T) {
 		{"POST", "/api/v1/auth/providers/google/start", nil, false}, // Fork: no provider sign-in
 		{"POST", "/api/v1/auth/providers/Google/start", nil, false},
 		{"POST", "/api/v1/auth/login", [][2]string{{"Cookie", "s=1"}}, false},
+		{"POST", "/api/v1/auth/passkey/login/finish", nil, true}, // Fork: the iPhone app's passkey sign-in
+		{"POST", "/api/v1/auth/passkey/login/finish", [][2]string{{"Cookie", "s=1"}}, false},
+		{"POST", "/api/v1/auth/passkeys/register/start", nil, false},
 		{"POST", "/api/v1/auth/recovery/request", nil, false},
 		{"POST", "/mcp", [][2]string{{"Cookie", "s=1"}}, true},
 		{"GET", collab + "?v=1&ticket=t", [][2]string{{"Upgrade", "websocket"}, {"Origin", "https://evil.example"}}, true},

@@ -41,6 +41,8 @@ type Options struct {
 	BillingEnabled bool
 	// PublicOrigin is where people open Orbit (passkeys, provider callbacks).
 	PublicOrigin string
+	// AppOrigin is the phone app's public origin (ORBIT_PUBLIC_APP_URL), "" for none: its own passkey relying party.
+	AppOrigin string
 	// NativeRedirects are ORBIT_DEV_NATIVE_REDIRECTS.
 	NativeRedirects []string
 	// Version is the release this server runs (auth options).
@@ -59,7 +61,9 @@ type routes struct {
 	passwords *password.Executor
 	dummyHash string
 	passkeys  *passkeyService
-	providers *providerService
+	// appPasskeys is the relying party of the phone app's host; nil without one.
+	appPasskeys *passkeyService
+	providers   *providerService
 }
 
 // Register adds the auth routes (auth_router).
@@ -77,6 +81,9 @@ func Register(r *httpx.Router, store *Store, options Options) {
 		pending: NewPendingStore(store.db), throttler: NewThrottler("login", store.db), passwords: executor,
 		dummyHash: dummy}
 	h.passkeys = newPasskeyService(options.PublicOrigin)
+	if options.AppOrigin != "" {
+		h.appPasskeys = newPasskeyService(options.AppOrigin)
+	}
 	h.providers = newProviderService(h)
 
 	r.Handle("GET /api/v1/setup/status", h.setupStatus)

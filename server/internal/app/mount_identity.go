@@ -51,6 +51,7 @@ func init() {
 			Uploads:         m.Uploads,
 			BillingEnabled:  m.Config.Billing != nil,
 			PublicOrigin:    m.Config.HTTP.PublicOrigin,
+			AppOrigin:       m.Config.HTTP.AppOrigin(),
 			NativeRedirects: m.Config.HTTP.DevNativeRedirects,
 			Version:         version,
 		})
