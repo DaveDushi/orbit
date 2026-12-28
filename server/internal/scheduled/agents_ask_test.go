@@ -1,7 +1,7 @@
 package scheduled_test
 
 // Agents ask each other (docs/agent.md, "Agents ask each other"): an agent's send_direct_message to another Orbit agent
-// is a handover to it, for the same driver; the self check, the depth and rate caps, "Who can use this agent", and the
+// is a handover to it, for the same driver; the self check, no hand-back, the rate cap, "Who can use this agent", and the
 // agents list that list_members shows, on both databases.
 
 import (
@@ -92,29 +92,24 @@ func TestOrbitAgentsAskEachOtherThroughAHandover(t *testing.T) {
 		}
 		noraToken := session["token"].(string)
 		refused(message(noraToken, noraDM.String(), "Nora", "hi"), "That is you")
-		// Nora is working on Donna's handover (depth 1): its handover to Donna is depth 2.
+		// Nora is working on Donna's handover (depth 1): it cannot hand the job back or on (no loops, no ping-pong).
 		var followup string
 		_ = database.Pool().QueryRowContext(ctx, "SELECT id FROM agent_followups WHERE agent_user_id = $1", f.nora).Scan(&followup)
-		run := id.New()
+		f.exec("UPDATE agent_followups SET thread_key = $1 WHERE id = $2", noraKey, followup)
 		f.exec("INSERT INTO agent_wake_runs (id, workspace_id, agent_user_id, user_id, kind, followup_id, context, status, "+
-			"started_at) VALUES ($1, $2, $3, $4, 'followup', $5, '', 'started', $6)", run, f.workspace, f.nora, f.owner,
+			"started_at) VALUES ($1, $2, $3, $4, 'followup', $5, '', 'started', $6)", id.New(), f.workspace, f.nora, f.owner,
 			followup, timestamp.Now())
-		got = message(noraToken, noraDM.String(), donnaName, "Onboard Nora: walk it through the projects.")
-		if got["status"] != "ok" || got["result"].(map[string]any)["handed_over_to"] != donnaName {
-			t.Fatalf("nora → donna: %v", got)
+		refused(message(noraToken, noraDM.String(), donnaName, "Check it yourself."), "Never hand it back")
+		status, back := call(t, f.server, "POST", f.ws+"/agent-tools/scheduled", noraToken, map[string]any{
+			"tool": "handover", "arguments": map[string]any{"to": donnaName, "title": "x", "note": "y"}, "conversation_id": noraDM,
+			"root_message_id": nil})
+		if status != 200 {
+			t.Fatalf("nora handover: %d %v", status, back)
 		}
-		if depths := handovers(f.bot); len(depths) != 1 || depths[0] != 2 {
-			t.Fatalf("donna's handover: %v", depths)
+		refused(back, "Never hand it back")
+		if depths := handovers(f.bot); len(depths) != 0 {
+			t.Fatalf("a handover went back to Donna: %v", depths)
 		}
-		// Donna works on that depth-2 handover: it cannot hand the job on (no loops).
-		var donnaJob string
-		_ = database.Pool().QueryRowContext(ctx, "SELECT id FROM agent_followups WHERE agent_user_id = $1", f.bot).Scan(&donnaJob)
-		f.exec("UPDATE agent_followups SET thread_key = $1 WHERE id = $2", f.thread, donnaJob)
-		f.exec("INSERT INTO agent_wake_runs (id, workspace_id, agent_user_id, user_id, kind, followup_id, context, status, "+
-			"started_at) VALUES ($1, $2, $3, $4, 'followup', $5, '', 'started', $6)", id.New(), f.workspace, f.bot, f.owner,
-			donnaJob, timestamp.Now())
-		refused(message(f.agentToken, f.thread, "Nora", "back to you"), "already handed over twice")
-		refused(f.tool("handover", map[string]any{"to": "Nora", "title": "x", "note": "y"}), "already handed over twice")
 		f.exec("UPDATE agent_wake_runs SET status = 'messaged'")
 
 		// The handover tool with to: any Orbit agent the driver may use; an unknown name is refused.

@@ -20,7 +20,7 @@ export function TeamPACard() {
   if (guest || status?.enabled !== true || !view.data) return null
   const pa = view.data
   const personal = status.name
-  const description = `${personal} is each person's personal PA: their own tasks, direct messages, follow-ups and check-ins. The Team PA handles team items (unassigned, blocked and overdue team tasks, unanswered questions in public channels, team summaries) and posts in one team channel, once or twice a workday, with the permissions of the owner or admin who set it. When ${personal} cannot run for someone, the Team PA gives them their personal check-ins, so nobody gets two and nobody gets none. The agents hand jobs to each other and skip items the other one handled in the last 12 hours.`
+  const description = `${personal} is each person's personal PA: their own tasks, direct messages, follow-ups and check-ins. The Team PA handles team items (unassigned, blocked and overdue team tasks, unanswered questions in public channels, team summaries) and posts in one team channel, once or twice a workday, with the permissions of the owner or admin who set it. When ${personal} cannot run for someone, the Team PA gives them their personal check-ins, so nobody gets two and nobody gets none. The roles split only work nobody asked for: the agent you mention, DM or reply to in its thread answers you itself, also in a team channel. It hands a job to the other agent only when you ask for that agent, or when it lacks the access the job needs (then the other one answers once, and never hands it back). The agents skip items the other one handled in the last 12 hours.`
   if (!pa.can_edit) {
     return (
       <SettingsCard title="Team PA" description={description}>

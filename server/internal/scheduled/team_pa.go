@@ -560,8 +560,9 @@ func recordNudges(ctx context.Context, tx *sql.Tx, workspace, agentID string, us
 // Handover
 
 const (
-	// MaxHandoverDepth: a run that works on a handover of this depth cannot hand the job on (no loops).
-	MaxHandoverDepth = 2
+	// MaxHandoverDepth: a run that works on a handover of this depth cannot hand the job on or back (no loops): the
+	// receiver answers once, or says why it cannot.
+	MaxHandoverDepth = 1
 	// MaxHandoversPerHour is the handovers for one person in one workspace per hour.
 	MaxHandoversPerHour = 10
 )
@@ -651,7 +652,8 @@ func (s *Store) HandOver(ctx context.Context, workspaceID, userID id.ID, custom 
 		return nil, err
 	}
 	if depth >= MaxHandoverDepth {
-		return nil, limit("This job was already handed over twice: do it yourself, or tell the person what is missing.")
+		return nil, limit("This job was handed over to you: do it yourself, or tell the person in one line why you " +
+			"cannot. Never hand it back or on.")
 	}
 	title, err := cleanTitle("Handover from " + fromName + ": " + input.Title)
 	if err != nil {

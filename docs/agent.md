@@ -738,6 +738,11 @@ A workspace can have two PAs that do not step on each other (`server/internal/sc
   receiver gets a follow-up of its own, due at once, for the same person, where "Agents ask each other" says (never the
   team channel by default). Without `to`, the other PA (the
   personal PA ↔ the Team PA). Custom agents with `set_followup` got the tool in the migration.
+- **Asked means yours** (David's rule, 2026-12-28). The roles split only work nobody asked an agent for (check-ins,
+  the team beat). The agent a person mentions, DMs or replies to in its thread does the job itself, also in a team
+  channel, with that person's permissions. It hands over only when the person asks for the other agent, or when it
+  lacks the access or connector the job needs and the other agent has it (one line, one handover); the receiver
+  answers once and never hands back (`MaxHandoverDepth` 1). The prompt's roles section (`rolesText`) says this.
 - Migration `20261208115224_agent_team_pa` (rollback `scripts/rollback/20261208115224_agent_team_pa.sqlite.sql`): `agent_team_pa`,
   `agent_nudges`, `agent_wake_runs.team`.
 
@@ -798,8 +803,8 @@ onboard you" in a DM with Nora makes Nora hand the job to Donna.
   agent that cannot run for the driver (no ChatGPT sign-in and not workspace-billed) is refused at once.
 - **Refusals.** The sender itself: "That is you: do it yourself." An agent the driver may not use: like an unknown
   member. An unknown name for `handover`: "No Orbit agent that works for this person is named …".
-- **No loops.** `agent_followups.handover_depth`: 1 for a handover from a normal run, +1 from a run that works on a
-  handover (its wake run is `started`). A run at depth 2 (`MaxHandoverDepth`) cannot hand on. At most 10 handovers
+- **No loops.** `agent_followups.handover_depth`: 1 for a handover from a normal run. A run that works on a handover
+  (its wake run is `started`, depth 1 = `MaxHandoverDepth`) cannot hand it back or on: it answers or says why not. At most 10 handovers
   (`MaxHandoversPerHour`) per person and workspace per hour.
 - **Who is who.** `list_members` marks each member as person, Orbit agent or external agent, with the role (personal
   PA, Team PA) and `can_ask`, and lists the default agent too (`GET …/agent-tools/agents`, agent runs only). Every run's

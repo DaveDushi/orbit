@@ -2211,10 +2211,33 @@ test("roles: each agent knows whether it is the personal PA or the Team PA, the 
 	const donna = rolesText(nora, null, "Donna");
 	assert.match(donna, /Donna is each person's personal PA/);
 	assert.match(donna, /nobody gets two and nobody gets none/);
-	assert.match(donna, /You are Donna, the personal PA\. When a job belongs to the team .* hand it over to Nora with tools\.handover/);
-	assert.match(rolesText(nora, nora.user_id, "Donna"), /You are Nora, the Team PA\. When a job is one person's own matter .* hand it over to Donna/);
 	assert.match(rolesText(nora, "0199c3a0-0000-7000-8000-0000000000bb", "Donna", "Muse"), /You are Muse, neither PA/);
 	assert.match(donna, /never nudge twice about the same item/);
+});
+
+// David, 2026-12-28: "@Donna are our blogs getting views?" in a team channel went to Nora, the Team PA, and Nora
+// handed it back. The agent a person asks answers itself; the roles route only work nobody asked an agent for.
+test("roles: a mentioned agent answers itself, the Team PA takes only unasked work, one handover at most", () => {
+	const nora = { user_id: "0199c3a0-0000-7000-8000-0000000000aa", name: "Nora" };
+	const donna = rolesText(nora, null, "Donna");
+	const team = rolesText(nora, nora.user_id, "Donna");
+	for (const roles of [donna, team, rolesText(null, null, "Donna")]) {
+		// Mentioned (also in a team channel), a DM or a reply in its thread: the job is the agent's own.
+		assert.match(roles, /when a person asks you \(mentions you, writes in your DM, or replies in your thread\), the job is yours, also in a team channel/);
+		assert.match(roles, /never pass it to another agent because of its role/);
+		// Missing access, or the person asks for the other agent: one handover, said in one line.
+		assert.match(roles, /\(a\) the person asks for that agent, or \(b\) you truly lack the access or connector the job needs and that agent has it: then say so in one line and hand it over once/);
+		// A received handover is finished or declined, never handed back.
+		assert.match(roles, /A job handed over to you .* is yours to finish: do it yourself, or tell the driver in one line why you cannot\. Never hand it back or on/);
+		assert.doesNotMatch(roles, /handed over twice/);
+	}
+	// No mention: the roles split the unasked work (check-ins, the team beat); they never decide who answers a person.
+	assert.match(donna, /These roles split only the work that nobody asked a given agent for \(check-ins, the team beat\); they never decide who answers a person/);
+	assert.match(donna, /You are Donna, the personal PA\. In your own check-ins, leave team items to Nora \(tools\.handover\)/);
+	assert.match(team, /You are Nora, the Team PA\. In your team beat, leave one person's own matters .* to Donna \(tools\.handover\)/);
+	// The old rule that sent a mentioned Donna's channel job to Nora is gone.
+	assert.doesNotMatch(donna, /hand it over to Nora with tools\.handover instead of doing it here/);
+	assert.doesNotMatch(donna, /When a job belongs to the team/);
 });
 
 test("a team beat checks first, then posts once in the team channel and logs the items it acts on", async () => {
