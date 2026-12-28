@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 28, 2026 fast deploy: a35051a, Merge branch 'iphone-passkeys': passkeys in the iPhone app (app host as its own relying party, AASA, native sign-in and Add passkey) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261228T094622Z-2281361`, log `/root/ops/deploy/runs/20261228T094622Z-a35051a/deploy.log`. `main` 8ff6147 → a35051a (19 files; areas: docs js-deps mobile server).
+Checks: go build; go vet + go test (SQLite) on 3 changed (the 52 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:a35051a` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 53 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2bc0f-49ca-7b0d-8090-0134b6a4b68c` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-a35051a.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code unchanged; down **18s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 81s; 3 image+smoke+sidecar dir 262s; 2+3 wall time (parallel) 262s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 21s; 7 smoke 6s; total 292s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 8ff6147
+# = stop orbit-agent orbit; install the 8ff6147 binary and its proxy copy; start; vm-health.conf.before-a35051a back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-8ff6147 /usr/local/bin/orbit
+# Only for a data problem (work after 09:50 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-a35051a.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 28, 2026 fast deploy: 8ff6147, Merge branch 'ux-audit-1228-decisions': UX audit 2026-12-28 decisions (Mail settings tabs, personal settings in Account, names, clock, Activity previews, create buttons, Devices card) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261228T084131Z-2261963`, log `/root/ops/deploy/runs/20261228T084131Z-8ff6147/deploy.log`. `main` ea703b7 → 8ff6147 (83 files; areas: agent docs mobile packages server web).
