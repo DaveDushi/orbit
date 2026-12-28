@@ -18,8 +18,8 @@ func TestCatalogEntriesAreWellFormed(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, entry := range Catalog {
-		if seen[entry.ID] || !ValidSlug(entry.ID) || entry.Name == "" || len(entry.Reads) == 0 || len(entry.Asks) == 0 {
-			t.Errorf("%s: id, name, reads or asks", entry.ID)
+		if seen[entry.ID] || !ValidSlug(entry.ID) || entry.Name == "" || len(entry.Reads) == 0 {
+			t.Errorf("%s: id, name or reads", entry.ID)
 		}
 		seen[entry.ID] = true
 		if !entry.allows(entry.Mode) || slices.ContainsFunc(entry.Modes, func(mode string) bool { return !slices.Contains(connectModes, mode) }) {
@@ -27,6 +27,9 @@ func TestCatalogEntriesAreWellFormed(t *testing.T) {
 		}
 		if (len(entry.Servers) == 0) == (entry.Setup == "") {
 			t.Errorf("%s: servers or a setup form, one of them", entry.ID)
+		}
+		if entry.OAuthApp != "" && oauthAppByID(entry.OAuthApp) == nil {
+			t.Errorf("%s: unknown OAuth app %s", entry.ID, entry.OAuthApp)
 		}
 		for _, server := range entry.Servers {
 			if !strings.HasPrefix(server.URL, "https://") || (len(entry.Servers) > 1 && server.Name == "") {

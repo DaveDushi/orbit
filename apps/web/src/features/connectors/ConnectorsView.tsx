@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Switch } from '@/components/ui/switch'
 import { useAgentProfiles } from '@/features/agent/api'
-import { useConnectorCatalog, useConnectors, useSetConnectorAgents } from './api'
+import { useConnectorCatalog, useConnectors, useOAuthApps, useSetConnectorAgents } from './api'
 import { CONNECT_CHANNEL, openConnect } from './connect'
 import { ConnectorDetail, type ConnectorAgent } from './ConnectorDetail'
 import { ConnectorLogo } from './ConnectorLogo'
@@ -78,6 +78,9 @@ export function ConnectorsView({ workspaceId, compact = false }: { workspaceId: 
   const words = query.trim().toLowerCase()
   const shown = entries.filter((entry) => (category === 'All' || entry.category === category) &&
     (!words || `${entry.name} ${entry.publisher} ${entry.description}`.toLowerCase().includes(words)))
+  // A connector whose sign-in needs the workspace's OAuth app (Google) cannot connect before it is set up (its detail).
+  const apps = useOAuthApps(workspaceId, entries.some((entry) => entry.oauth_app))
+  const appMissing = (entry: CatalogEntry | undefined) => Boolean(entry?.oauth_app) && !apps.data?.find((app) => app.id === entry?.oauth_app)?.configured
   const added = (entry: CatalogEntry) => items.some((item) => catalogEntryFor(entries, item.catalog_id, item.name)?.id === entry.id)
   const attention = items.filter((item) => item.usable && ['signed_out', 'ending'].includes(connectorState(item, now))).length
 
@@ -97,7 +100,7 @@ export function ConnectorsView({ workspaceId, compact = false }: { workspaceId: 
             const entry = catalogEntryFor(entries, item.catalog_id, item.name)
             const state = connectorState(item, now)
             const { scope, connection } = connectionFor(item)
-            const mayConnect = item.kind === 'mcp' && item.usable && (scope === 'personal' || canManage) && (state === 'not_connected' || state === 'signed_out')
+            const mayConnect = item.kind === 'mcp' && item.usable && (scope === 'personal' || canManage) && (state === 'not_connected' || state === 'signed_out') && !appMissing(entry)
             return (
               <li key={item.id} className="flex items-center gap-3 px-4 py-3">
                 <button type="button" onClick={() => setOpened({ connector: item, entry })} className="flex min-w-0 flex-1 items-center gap-3 text-left">

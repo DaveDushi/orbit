@@ -11,9 +11,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Switch } from '@/components/ui/switch'
 import { fullDate, relativeTime } from '@/lib/format'
 import { useDeleteAgentIntegration, useUpdateAgentIntegration } from '@/features/agentIntegrations/api'
-import { useAddCatalogEntry, useDisconnect, useSetConnectorAgents } from './api'
+import { useAddCatalogEntry, useDisconnect, useOAuthApps, useSetConnectorAgents } from './api'
 import { connectWindow, openConnect } from './connect'
 import { ConnectorLogo } from './ConnectorLogo'
+import { OAuthAppSetup } from './OAuthAppSetup'
 
 /** An agent that can use connectors: the default one ("default") or a custom one (its user id). */
 export interface ConnectorAgent {
@@ -125,6 +126,10 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
   const [mode, setMode] = useState<ConnectMode>(entry?.connect_mode ?? 'team')
   const name = connector?.name ?? entry?.name ?? ''
   const bundle = (entry?.servers.length ?? 0) > 1
+  // A service whose sign-in needs the workspace's own OAuth app (Google): set up once, before anyone connects.
+  const apps = useOAuthApps(workspaceId, Boolean(entry?.oauth_app))
+  const oauthApp = entry?.oauth_app ? apps.data?.find((app) => app.id === entry.oauth_app) : undefined
+  const appMissing = Boolean(entry?.oauth_app) && !oauthApp?.configured
 
   const addAndConnect = async () => {
     if (!entry) return
@@ -175,6 +180,8 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
           </div>
         </header>
 
+        {oauthApp ? <OAuthAppSetup workspaceId={workspaceId} app={oauthApp} canManage={canManage} /> : null}
+
         {!connector && entry ? (
           entry.setup === 'shopify' ? (
             <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-[0.8125rem]">
@@ -190,7 +197,7 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
                 <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground"><People className="size-4" />One shared account for the team; you connect it.</p>
               )}
               {bundle ? <p className="text-xs text-muted-foreground">{entry.servers.length} servers, one after the other: {entry.servers.map((server) => server.name).join(', ')}.</p> : null}
-              <Button size="lg" className="w-full sm:w-auto sm:self-start" disabled={add.isPending} onClick={() => void addAndConnect()}>
+              <Button size="lg" className="w-full sm:w-auto sm:self-start" disabled={add.isPending || appMissing} onClick={() => void addAndConnect()}>
                 Add and connect {entry.name}
               </Button>
             </div>
@@ -205,12 +212,12 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
           ) : (
             <div className="flex flex-col gap-2">
               {connector.connect_mode !== 'team' ? (
-                <SignInRow label="Your account (only for your requests)" connection={connector.mine} canChange={connector.usable}
+                <SignInRow label="Your account (only for your requests)" connection={connector.mine} canChange={connector.usable && !appMissing}
                   onConnect={() => openConnect(workspaceId, connector.id, 'personal')} onDisconnect={() => void disconnectOne('personal')}
                   emptyText="Not connected. Connect your own account to use it." />
               ) : null}
               {connector.connect_mode !== 'personal' ? (
-                <SignInRow label="The team’s account (for everyone)" connection={connector.team} canChange={canManage}
+                <SignInRow label="The team’s account (for everyone)" connection={connector.team} canChange={canManage && !appMissing}
                   onConnect={() => openConnect(workspaceId, connector.id, 'team')} onDisconnect={() => void disconnectOne('team')}
                   emptyText={canManage ? 'Not connected yet.' : 'Not connected yet. Ask an owner or admin to connect it.'} />
               ) : null}
@@ -227,7 +234,7 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
               </ul>
               <ul className="flex flex-col gap-1.5 text-[0.8125rem]">
                 <li className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Lock className="size-3.5" />Asks you first</li>
-                {entry.asks.map((item) => <li key={item}>{item}</li>)}
+                {entry.asks.length ? entry.asks.map((item) => <li key={item}>{item}</li>) : <li className="text-muted-foreground">Nothing: it only reads.</li>}
               </ul>
             </div>
           ) : (

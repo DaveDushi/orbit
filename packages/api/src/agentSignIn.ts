@@ -96,6 +96,7 @@ export const SIGN_IN_OUTCOMES: Record<string, string> = {
   connected: 'Signed in. The agent goes on in the thread: you can close this window.',
   denied: 'The sign-in was cancelled on the service.',
   failed: 'The sign-in did not work. Try again from the card.',
+  scope: 'The sign-in did not allow the access the agent needs. Try again from the card and tick every box on the consent page.',
   changed: 'The service changed since the sign-in started. Try again from the card.',
   session: 'The sign-in started in another session or account. Try again from the card.',
   invalid: 'The service sent back an answer Orbit cannot use. Try again from the card.',
