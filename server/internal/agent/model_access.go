@@ -875,6 +875,37 @@ func budgetSpentText(budget int64) string {
 		usd(budget))
 }
 
+// budgetNoticeText is the owners' and admins' notice at level percent of the budget, with a link to raise it.
+func budgetNoticeText(level, spent, budget int64, monthKey, origin string) string {
+	name, next := monthKey, ""
+	if t, err := time.Parse("2006-01", monthKey); err == nil {
+		name, next = t.Format("January"), t.AddDate(0, 1, 0).Format("Jan 2")
+	}
+	link := "[Settings → Agents → Models](" + origin + "/settings/agentic/models)"
+	text := fmt.Sprintf("Workspace agents used %d%% of %s's model budget: $%.2f of $%.2f.", level, name, usd(spent),
+		usd(budget))
+	if level >= 100 {
+		return text + fmt.Sprintf(" Workspace agents are paused until %s (UTC): scheduled runs (routines, heartbeats, "+
+			"triggers) are skipped quietly, and people who ask an agent get one short note. Raise the budget in %s and "+
+			"they start again at once.", next, link)
+	}
+	return text + " At 100% they pause until the 1st of next month (UTC). Change the budget in " + link + "."
+}
+
+// EnsureBudgetNotice sends the 100 % notice of a workspace whose budget is used, if this month has none yet (a
+// scheduled run skipped for the budget calls it: the budget may have been lowered below what is spent).
+func (s *Service) EnsureBudgetNotice(ctx context.Context, workspaceID id.ID) {
+	var budget sql.NullInt64
+	err := s.db.Pool().QueryRowContext(ctx, "SELECT budget_micros FROM agent_model_keys WHERE workspace_id = $1 "+
+		"AND provider = $2", workspaceID, ProviderAnthropic).Scan(&budget)
+	if err == nil && budget.Valid {
+		err = s.modelBudgetNotices(ctx, workspaceID, budget.Int64, month(timestamp.Now().Int64()))
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		slog.Warn("agent model budget notice", "error", err.Error())
+	}
+}
+
 // modelBudgetNotices tells the owners and admins once per month when the use reaches 80 % and 100 % of the budget.
 func (s *Service) modelBudgetNotices(ctx context.Context, workspaceID id.ID, budget int64, monthKey string) error {
 	spent, err := monthSpent(ctx, s.db.Pool(), workspaceID, monthKey)
@@ -917,13 +948,7 @@ func (s *Service) modelBudgetNotices(ctx context.Context, workspaceID id.ID, bud
 	if err != nil || bot == nil {
 		return err
 	}
-	body := fmt.Sprintf("Workspace agents used %d%% of this month's model budget: $%.2f of $%.2f.", level, usd(spent),
-		usd(budget))
-	if level >= 100 {
-		body += " " + budgetSpentText(budget)
-	} else {
-		body += " At 100% they stop until the 1st of next month (UTC). Change the budget in Settings → Agents → Models."
-	}
+	body := budgetNoticeText(level, spent, budget, monthKey, s.publicOrigin)
 	for _, admin := range admins {
 		adminID, err := id.Parse(admin)
 		if err != nil {

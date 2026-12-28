@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { fromAddressesFromText, heartbeatTimes, heartbeatWhy, toggleDay, topicsFromText, triggerEventLabel, triggerFormProblem, triggerVerifyLabel } from './scheduled'
+import { fromAddressesFromText, heartbeatTimes, heartbeatWhy, limitPausedLabel, toggleDay, topicsFromText, triggerEventLabel, triggerFormProblem, triggerVerifyLabel } from './scheduled'
 
 describe('heartbeatTimes', () => {
   test('lists each beat from the first hour to the last, by the step', () => {
@@ -62,4 +62,12 @@ describe('routine triggers', () => {
     expect(triggerEventLabel('started')).toBe('Ran')
     expect(triggerEventLabel('filtered')).toBe('Other topic')
   })
+})
+
+test('an active routine paused by a used budget says until when; a routine that runs or one a person paused does not', () => {
+  const january = Date.UTC(2027, 0, 1)
+  expect(limitPausedLabel({ status: 'active', limit_paused_until: january })).toBe('Paused until Jan 1 — budget used')
+  expect(limitPausedLabel({ status: 'active', limit_paused_until: null })).toBeNull()
+  expect(limitPausedLabel({ status: 'active' })).toBeNull()
+  expect(limitPausedLabel({ status: 'paused', limit_paused_until: january })).toBeNull()
 })

@@ -592,16 +592,71 @@ export function workspaceRunModel(workspace: WorkspaceModel, agent: Pick<InputAg
 }
 
 /**
- * Why a run cannot start for its payer, as the message to the driver (and a routine run's error), or `null` when it
- * can. A workspace agent needs the workspace's key and budget; a personal one, the driver's ChatGPT.
+ * A limit that stops runs: the workspace's monthly model budget (Orbit's proxy answers 402), an agent's monthly model
+ * tokens, the driver's ChatGPT usage limit or quota, or the model service's rate limit.
  */
-export function blockedRun(input: PendingInput, driverId: string, kind: string, hasCredential: boolean, publicUrl: string): { body: string; error: string } | null {
+export type RunLimit = "budget" | "tokens" | "usage" | "rate";
+
+/** The limit a run's failure names, or `null` (Orbit's server reads usage limits the same way: presence.go). */
+export function runLimitOf(detail: string): RunLimit | null {
+	if (/model budget|billing_error|\b402\b/i.test(detail)) return "budget";
+	if (/usage[ _]limit|usage_not_included|insufficient_quota|quota exceeded|current quota|out of budget/i.test(detail)) return "usage";
+	if (/rate[ _]limit|too many requests|\b429\b|overloaded|\b529\b/i.test(detail)) return "rate";
+	return null;
+}
+
+/** A scheduled run's record when a limit stopped it: it posts nothing and mentions nobody. */
+export const LIMIT_SKIPPED: Record<RunLimit, string> = {
+	budget: "Skipped: model budget used",
+	tokens: "Skipped: the agent used its model tokens for this month",
+	usage: "Skipped: ChatGPT usage limit reached",
+	rate: "Skipped: the model service was busy",
+};
+
+/** The one short note a person gets when a limit stops the agent they asked (never the provider's raw error). */
+export function limitText(limit: RunLimit, agentName: string, publicUrl: string, now: Date): string {
+	const month = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+	switch (limit) {
+		case "budget":
+			return `Agents are paused: the workspace's model budget for ${month} is used. An admin can raise it in [Settings → Agents → Models](${publicUrl}/settings/agentic/models).`;
+		case "tokens":
+			return `${agentName} is paused: it used its model tokens for ${month}. An admin can raise its limit in Settings → Agents → ${agentName}.`;
+		case "usage":
+			return "I stopped: your ChatGPT account reached its usage limit. It resets by itself; ask me again later.";
+		case "rate":
+			return "I stopped: the model service is busy right now. Ask me again in a few minutes.";
+	}
+}
+
+/**
+ * A run's failure as a person reads it: the provider's JSON error is cut down to its message (and HTML pages to their
+ * title, `readableFailure`).
+ */
+export function failureText(detail: string): string {
+	const readable = readableFailure(detail);
+	const start = readable.indexOf("{");
+	if (start < 0) return readable;
+	let message: unknown;
+	try {
+		const parsed = JSON.parse(readable.slice(start)) as { error?: { message?: unknown } | string; message?: unknown };
+		message = typeof parsed.error === "object" ? parsed.error?.message : (parsed.error ?? parsed.message);
+	} catch {
+		message = undefined;
+	}
+	const prefix = readable.slice(0, start).replace(/^model_error:\s*/i, "").trim();
+	const said = typeof message === "string" && message.trim() ? message.trim() : "the model service returned an error";
+	return prefix ? `${said} (${prefix})` : said;
+}
+
+/**
+ * Why a run cannot start for its payer, as the message to the driver (and a routine run's error), or `null` when it
+ * can. A workspace agent needs the workspace's key and budget; a personal one, the driver's ChatGPT. `limit`: a
+ * monthly limit stopped it (the note is said once per conversation and day; a scheduled run says nothing).
+ */
+export function blockedRun(input: PendingInput, driverId: string, kind: string, hasCredential: boolean, publicUrl: string, now: Date = new Date()): { body: string; error: string; limit?: RunLimit } | null {
 	const spent = input.agent?.model_tokens_spent ? input.agent.name : null;
 	if (spent) {
-		return {
-			body: `<@${driverId}> ${spent} used its model tokens for this month, so it cannot start new runs until the 1st of next month (UTC). Owners and admins can raise the limit in Settings → Agents → ${spent}.`,
-			error: "Not run: the agent used its model tokens for this month.",
-		};
+		return { body: limitText("tokens", spent, publicUrl, now), error: "Not run: the agent used its model tokens for this month.", limit: "tokens" };
 	}
 	if ((input.agent ?? input.default_agent)?.billing === "workspace") {
 		const workspace = input.workspace_model;
@@ -612,10 +667,7 @@ export function blockedRun(input: PendingInput, driverId: string, kind: string, 
 			};
 		}
 		if (workspace.budget_spent) {
-			return {
-				body: `<@${driverId}> This workspace used its model budget for this month, so I cannot start new runs until the 1st of next month (UTC). Owners and admins can raise it in [Agents → Models](${publicUrl}/settings/agentic/models).`,
-				error: "Not run: the workspace used its model budget for this month.",
-			};
+			return { body: limitText("budget", "", publicUrl, now), error: "Not run: the workspace used its model budget for this month.", limit: "budget" };
 		}
 		return null;
 	}
@@ -900,6 +952,23 @@ export class Agent {
 		return conversation;
 	}
 
+	/**
+	 * Whether a limit's note is the first in this Orbit conversation today (UTC), and records it. Durable, so a restart
+	 * does not repeat it; days before today are dropped.
+	 */
+	async #firstLimitNote(conversationId: string): Promise<boolean> {
+		const today = this.#now().toISOString().slice(0, 10);
+		let first = false;
+		await this.#root.commit(async (tx) => {
+			const index = await tx.doc(IndexDoc, this.#root.id);
+			first = index.limitNotes?.[conversationId] !== today;
+			if (!first) return;
+			// One new object: the document stores a copy of what is assigned.
+			index.limitNotes = { ...Object.fromEntries(Object.entries(index.limitNotes ?? {}).filter(([, day]) => day === today)), [conversationId]: today };
+		}, context);
+		return first;
+	}
+
 	async #rememberPayer(conversationId: ConversationId, payer: Payer): Promise<void> {
 		const provider = await this.#harness.snapshot(ProviderDoc, conversationId, context);
 		if (provider?.sessionId) this.#payers.set(provider.sessionId, payer);
@@ -972,7 +1041,7 @@ export class Agent {
 		// personal agent without the driver's ChatGPT (Orbit decides) do not run; the driver is told.
 		const personal = (input.agent ?? input.default_agent)?.billing !== "workspace";
 		const credential = personal && !input.agent?.model_tokens_spent ? await this.#orbit.readCredential(driverId) : undefined;
-		const blocked = blockedRun(input, driverId, kind, credential !== undefined && credential !== null, this.#config.publicUrl);
+		const blocked = blockedRun(input, driverId, kind, credential !== undefined && credential !== null, this.#config.publicUrl, this.#now());
 		// A wake-up that cannot run says nothing: Orbit keeps the reason with the run.
 		if (blocked && input.wake) {
 			await this.#orbit.finishWakeRun(input.wake.run_id, "failed", blocked.error).catch((error: unknown) => console.warn("agent: reporting the wake-up failed", String(error)));
@@ -981,6 +1050,23 @@ export class Agent {
 		}
 		// Nobody asked the agent in a followed thread: it says nothing rather than ask the reply's author to connect.
 		if (blocked && input.followed_thread) {
+			await this.#orbit.acknowledge(input.message_id);
+			return "done";
+		}
+		// A routine run (Orbit skips them before they start; this is a limit reached since) says nothing: its header, posted
+		// without a push, records the skip, and nobody is mentioned or notified.
+		if (blocked?.limit && input.routine) {
+			const agentUserId = input.agent?.user_id ?? null;
+			const messageId = await this.#orbit.postMessage({ workspaceId: input.workspace_id, conversationId: input.conversation_id, rootMessageId: state.rootMessageId, body: LIMIT_SKIPPED[blocked.limit], nonce: `agent:${input.message_id}`, agentUserId, silent: true });
+			await this.#orbit.editMessage(messageId, input.workspace_id, `${routineTitle(input.routine)}\n\n_${LIMIT_SKIPPED[blocked.limit]}._`, undefined, agentUserId, false);
+			await this.#orbit.finishRoutineRun(input.message_id, { status: "failed", error: LIMIT_SKIPPED[blocked.limit], tool_calls: [] });
+			await this.#orbit.updateThread(input.thread_key, this.#threadUpdate(state, "idle", state.driverId, null));
+			await this.#orbit.acknowledge(input.message_id);
+			return "done";
+		}
+		// A person who asks gets the limit's note once per conversation and day; after it, the agent stays silent.
+		if (blocked?.limit && !input.task && !input.page_comment && !(await this.#firstLimitNote(input.conversation_id))) {
+			await this.#orbit.updateThread(input.thread_key, this.#threadUpdate(state, "idle", state.driverId, null));
 			await this.#orbit.acknowledge(input.message_id);
 			return "done";
 		}
@@ -1274,8 +1360,14 @@ export class Agent {
 		const failed = !stoppedBy && (settled.status !== "done" || settled.type !== "input");
 		if (!stoppedBy) await this.#orbit.runHealth(agentUserId, failed ? `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}` : null).catch((error: unknown) => console.warn("agent: reporting the run's health failed", String(error)));
 		const people = await this.peopleOf(state.workspaceId);
-		const answer = stoppedBy ? { body: stoppedText(progress.partial(), stoppedBy), card: null } : await this.#answer(conversation, settled, after, people);
+		const answer: { body: string; card: UiSpec | "invalid" | null; limit?: RunLimit } = stoppedBy ? { body: stoppedText(progress.partial(), stoppedBy), card: null } : await this.#answer(conversation, settled, after, people);
 		const routine = after.routineRun?.reported === false ? after.routineRun : null;
+		// A limit that stopped the run: a routine run (not a test run) only records it, without a push or a mention; a
+		// person gets the note with a push once per conversation and day (a wake-up stays quiet anyway).
+		const limit = failed && answer.limit ? answer.limit : null;
+		const skipped = limit !== null && routine !== null && !routine.test;
+		if (skipped) answer.body = `_${LIMIT_SKIPPED[limit]}._`;
+		const limitSilent = limit !== null && (skipped || (!after.wakeRun && !(await this.#firstLimitNote(state.conversationId))));
 		// The context packs' item tags are for the check only: never posted.
 		answer.body = stripItemTags(answer.body);
 		// A routine run with nothing to report answers [quiet], as a wake-up does: its header (Orbit posted it, silent) says
@@ -1299,7 +1391,7 @@ export class Agent {
 		}
 		// The answer notifies (its "Working on it" message did not). A run that waits for an answer notified with its
 		// question already, and a wake-up's message with its post.
-		const notify = !after.waitingFor && !wake && !nothing && !stoppedBy;
+		const notify = !after.waitingFor && !wake && !nothing && !stoppedBy && !limitSilent;
 		const text = (body: string) => edit(body, [activity()], notify).catch(async (error: unknown) => {
 			if (!(error instanceof OrbitError) || error.status !== 422) throw error;
 			console.warn("agent: Orbit refused the run's activity", error.problem?.detail ?? error.message);
@@ -1345,7 +1437,7 @@ export class Agent {
 		// A repaired script: a note in the routine's thread, for its creator (the driver of the run).
 		const note = routine && after.driverId ? repairNote(routine, after.driverId, this.#config.publicUrl) : null;
 		if (note) await this.#orbit.postMessage({ workspaceId: state.workspaceId, conversationId: state.conversationId, rootMessageId: state.rootMessageId, body: note, nonce: `agent:${run.inputId}:repair`, agentUserId });
-		if (routine) await this.#reportRun(conversationId, routine.runId, settled, answer.body, after, stoppedBy ? `Stopped by ${stoppedBy}` : undefined);
+		if (routine) await this.#reportRun(conversationId, routine.runId, settled, answer.body, after, stoppedBy ? `Stopped by ${stoppedBy}` : limit ? LIMIT_SKIPPED[limit] : undefined);
 		await this.#orbit.updateThread(threadKey, this.#threadUpdate(after, after.waitingFor ? "waiting" : "idle", after.driverId, after.waitingFor));
 		await conversation.commit(async (tx) => {
 			(await tx.doc(ThreadDoc, conversationId)).run = null;
@@ -1475,15 +1567,19 @@ export class Agent {
 	}
 
 	/** The answer's body, and its card (`"invalid"`: the model wrote one that does not pass the catalog). */
-	async #answer(conversation: Conversation, settled: SettledSubmissionRecord, state: ThreadState, people: readonly Person[]): Promise<{ body: string; card: UiSpec | "invalid" | null }> {
+	async #answer(conversation: Conversation, settled: SettledSubmissionRecord, state: ThreadState, people: readonly Person[]): Promise<{ body: string; card: UiSpec | "invalid" | null; limit?: RunLimit }> {
 		if (settled.status !== "done" || settled.type !== "input") {
-			const detail = readableFailure(`${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`);
+			const raw = `${settled.reason ?? "stopped"}${settled.detail ? `: ${typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail)}` : ""}`;
+			const detail = readableFailure(raw);
+			// A budget, usage or rate limit: a short note, never the provider's error.
+			const limit = runLimitOf(raw);
+			if (limit) return { body: limitText(limit, "", this.#config.publicUrl, this.#now()), card: null, limit };
 			// A workspace agent's auth failure is the workspace key's (Orbit's proxy), not the driver's ChatGPT.
 			if (/oauth|auth|401|refresh|api key/i.test(detail) && state.driverId && !state.payer?.workspace) {
 				await this.#orbit.invalidateCredential(state.driverId).catch(() => undefined);
 				return { body: `⚠️ <@${state.driverId}> your ChatGPT sign-in no longer works. Connect again in [Agents → Models](${this.#config.publicUrl}/settings/agentic/models), then mention me again.`, card: null };
 			}
-			return { body: `⚠️ I could not finish: ${detail.slice(0, 600)}. Mention me to try again.`, card: null };
+			return { body: `⚠️ I could not finish: ${failureText(raw).slice(0, 600)}. Mention me to try again.`, card: null };
 		}
 		const entry = await conversation.commit((tx) => tx.entry(settled.answer), context);
 		const message = entry?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;

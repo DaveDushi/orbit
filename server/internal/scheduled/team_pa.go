@@ -434,11 +434,12 @@ func (r *Runner) teamBeat(ctx context.Context, workspaceID id.ID, now int64, rou
 	if going {
 		return skip("Skipped: the last team beat was still going.")
 	}
-	if ok, err := connected(ctx, pool, workspaceID, agentID, driver); err != nil || !ok {
+	if skipped, err := blocked(ctx, pool, workspaceID, agentID, driver); err != nil || skipped != "" {
 		if err != nil {
 			return err
 		}
-		return skip(notConnected)
+		r.budgetNotice(ctx, workspaceID, skipped)
+		return skip(skipped)
 	}
 	custom, err := customOf(ctx, pool, workspaceID, agentID)
 	if err != nil {

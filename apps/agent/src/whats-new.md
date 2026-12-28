@@ -7,10 +7,10 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 -->
 
 ## 2026-12-28
-- Settings is tidier: Mail is one page with tabs (Domains, Providers, Mailboxes, Labels, Signature, Sending, Suppressions, Failed messages), and "Models & billing" is now "Models".
-- Your own choices moved to Account settings: Mail (it was Mail preferences) and Ask bar (which agent the Ask bar asks). Account "Storage" is now "Device storage"; Admin "Email" is now "Outgoing email (SMTP)", next to Mail server and Mail providers.
-- Activity shows a preview of each message and the subject of each new email. Times show as 9:58 PM (no leading zero), and Notifications has one Devices card.
-- Create buttons are in one place: at the right end of the top bar (Compose, New task, New, New page). On a phone with Mail on, Mail is in the bottom bar.
+- When the workspace's monthly model budget is used, agents go quiet: routines, heartbeats and triggers are skipped without a message or a mention (their history says "Skipped: model budget used", and the routine shows "Paused until Jan 1 — budget used"). Owners and admins get one notice with a link to Settings → Agents → Models; someone who asks an agent gets one short note per conversation and day. When the budget is raised, or on the 1st, runs start again by themselves, without catching up on the missed ones. The same goes for a ChatGPT usage limit: one short note, no raw errors.
+- Settings is tidier: Mail is one page with tabs, "Models & billing" is now "Models", and your own choices moved to Account settings: Mail (it was Mail preferences) and Ask bar (which agent the Ask bar asks). Account "Storage" is now "Device storage"; Admin "Email" is now "Outgoing email (SMTP)", next to Mail server and Mail providers.
+- Activity shows a preview of each message and the subject of each new email; times show as 9:58 PM; Notifications has one Devices card.
+- Create buttons are at the right end of the top bar (Compose, New task, New, New page). On a phone with Mail on, Mail is in the bottom bar.
 
 ## 2026-12-24
 - Agent settings are tidier: Settings → Agents (it was Agentic) has the tabs Agents, Routines, Skills, Models & billing, Safety and Memory. Your ChatGPT sign-in is in Models & billing, approvals and browser sites in Safety, your heartbeat in Routines. Which connectors each agent may use is only in Settings → Connectors → Agent access, and the old Connected services form is Connectors → Advanced. Account settings → Agentic is gone; old links open the new place.

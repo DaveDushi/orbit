@@ -225,6 +225,9 @@ type RoutineRecord struct {
 	ScriptApproved   bool    `json:"script_approved"`
 	CanEdit          bool    `json:"can_edit"`
 	CanStop          bool    `json:"can_stop"`
+	// LimitPausedUntil: an active routine whose runs are skipped now because the workspace's model budget (or its
+	// agent's monthly tokens) is used, until this time (the 1st of next month, UTC); nil when it runs.
+	LimitPausedUntil *int64 `json:"limit_paused_until"`
 }
 
 // NewRoutine is a new routine (Settings, or the agent after the driver's yes).
@@ -582,7 +585,40 @@ func (s *Store) ListRoutines(ctx context.Context, workspaceID, userID id.ID) ([]
 		}
 		list = append(list, routine)
 	}
-	return list, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return list, markLimitPaused(ctx, pool, workspaceID, list, time.Now().UnixMilli())
+}
+
+// markLimitPaused sets LimitPausedUntil on the active routines whose runs are skipped for a monthly limit.
+func markLimitPaused(ctx context.Context, q db.Querier, workspaceID id.ID, list []*RoutineRecord, now int64) error {
+	known := map[string]string{}
+	for _, routine := range list {
+		if routine.Status != "active" {
+			continue
+		}
+		key := routine.AgentUserID + " " + routine.CreatorID
+		block, seen := known[key]
+		if !seen {
+			agentID, errA := id.Parse(routine.AgentUserID)
+			creator, errC := id.Parse(routine.CreatorID)
+			if errA != nil || errC != nil {
+				continue
+			}
+			var err error
+			if block, err = agent.ScheduledBlock(ctx, q, workspaceID, agentID, creator); err != nil {
+				return err
+			}
+			known[key] = block
+		}
+		if block == agent.BlockBudget || block == agent.BlockTokens {
+			until := agent.NextMonthStart(now)
+			routine.LimitPausedUntil = &until
+		}
+	}
+	return nil
 }
 
 // agentDM is the creator's DM with the agent, opened (and announced to both) when it does not exist yet.
