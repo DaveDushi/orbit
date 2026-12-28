@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 28, 2026 fast deploy: 8ff6147, Merge branch 'ux-audit-1228-decisions': UX audit 2026-12-28 decisions (Mail settings tabs, personal settings in Account, names, clock, Activity previews, create buttons, Devices card) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261228T084131Z-2261963`, log `/root/ops/deploy/runs/20261228T084131Z-8ff6147/deploy.log`. `main` ea703b7 → 8ff6147 (83 files; areas: agent docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 7 changed + 21 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:8ff6147` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 65 ms (expected 0), schema now 20261223193740|209
+Switch: snapshot `01a2bbd4-ce87-7295-bcce-4291de1a5231` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-8ff6147.sqlite`; schema 20261223193740|209 → 20261223193740|209; sidecar code swapped (old: `/opt/orbit-agent.before-8ff6147`); down **32s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261223193740|209, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 212s; 3 image+smoke+sidecar dir 320s; 2+3 wall time (parallel) 320s; 4 online database copy 1s; 5 migration dry run 1s; 6 switch 34s; 7 smoke 6s; total 364s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback ea703b7
+# = stop orbit-agent orbit; install the ea703b7 binary and its proxy copy; /opt/orbit-agent.before-8ff6147 back; start; vm-health.conf.before-8ff6147 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-ea703b7 /usr/local/bin/orbit
+# Only for a data problem (work after 08:46 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-8ff6147.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 28, 2026 fast deploy: ea703b7, Merge branch 'budget-limit-quiet': a used model budget pauses scheduled runs quietly, with one notice (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261228T080256Z-2243344`, log `/root/ops/deploy/runs/20261228T080256Z-ea703b7/deploy.log`. `main` 900d9db → ea703b7 (20 files; areas: agent docs mobile packages server web).
