@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 29, 2026 fast deploy: 6639ad1, Merge branch 'browser-network-read-default': agents read sites' data responses by default; an off site asks with a chat card (1 migration(s): 20261229092903_agent_browser_read_data_default)
+
+`deploy/fast-deploy.sh`, deploy id `20261229T094538Z-2542152`, log `/root/ops/deploy/runs/20261229T094538Z-6639ad1/deploy.log`. `main` 6b97caf → 6639ad1 (17 files; areas: agent docs migrations migrations-postgres ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 6 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:6639ad1` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 55 ms (expected 1), schema now 20261229092903|211
+Switch: snapshot `01a2c135-3b32-743d-b80a-0bc408dca360` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-6639ad1.sqlite`; schema 20261228141802|210 → 20261229092903|211; sidecar code swapped (old: `/opt/orbit-agent.before-6639ad1`); down **42s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261229092903|211, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 5s; 2 checks 212s; 3 image+smoke+sidecar dir 276s; 2+3 wall time (parallel) 276s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 45s; 7 smoke 6s; total 333s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 6b97caf
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261229092903_agent_browser_read_data_default.sqlite.sql newest first; install the 6b97caf binary and its proxy copy; /opt/orbit-agent.before-6639ad1 back; start; vm-health.conf.before-6639ad1 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-6b97caf /usr/local/bin/orbit
+# Only for a data problem (work after 09:50 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-6639ad1.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 28, 2026 fast deploy: 6b97caf, Merge branch 'connector-google-analytics': Google Analytics connector with the workspace's registered Google OAuth app (1 migration(s): 20261228141802_agent_oauth_apps)
 
 `deploy/fast-deploy.sh`, deploy id `20261228T144028Z-2345129`, log `/root/ops/deploy/runs/20261228T144028Z-6b97caf/deploy.log`. `main` 4e99e65 → 6b97caf (28 files; areas: docs migrations migrations-postgres mobile ops packages server web).
