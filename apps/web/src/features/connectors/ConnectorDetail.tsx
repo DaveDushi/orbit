@@ -4,7 +4,7 @@ import { cn } from 'cn'
 import { toast } from 'sonner'
 import { Danger, Eye, Lock, People, TickCircle, User } from 'reicon-react'
 import type { AgentIntegrationConnection } from '@orbit/api/agentIntegrations'
-import { connectorLogo, type CatalogEntry, type ConnectMode, type Connector } from '@orbit/api/connectors'
+import { connectorLogo, GOOGLE_AUDIENCE_URL, googleTestMode, type CatalogEntry, type ConnectMode, type Connector } from '@orbit/api/connectors'
 import { confirmAction } from '@/components/common/confirmAction'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -39,7 +39,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function ModeChoice({ modes, value, onChange, disabled }: { modes: ConnectMode[]; value: ConnectMode; onChange: (mode: ConnectMode) => void; disabled?: boolean }) {
   return (
-    <div role="radiogroup" aria-label="Who connects" className={cn('grid gap-2', modes.length > 2 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+    // 1 to 3 columns, by the dialog's width
+    <div role="radiogroup" aria-label="Who connects" className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2">
       {MODES.filter((item) => modes.includes(item.mode)).map((item) => (
         <button
           key={item.mode}
@@ -59,9 +60,11 @@ function ModeChoice({ modes, value, onChange, disabled }: { modes: ConnectMode[]
 }
 
 /** One sign-in: whose, as whom, its state, and its buttons. */
-function SignInRow({ label, connection, canChange, onConnect, onDisconnect, emptyText }: {
+function SignInRow({ label, connection, canChange, onConnect, onDisconnect, emptyText, google }: {
   label: string
   connection: AgentIntegrationConnection | null
+  /** A Google sign-in: a 7-day one means the Google app is still in test mode. */
+  google?: boolean
   canChange: boolean
   onConnect: () => void
   onDisconnect: () => void
@@ -69,10 +72,12 @@ function SignInRow({ label, connection, canChange, onConnect, onDisconnect, empt
 }) {
   const [now] = useState(Date.now)
   const ending = connection?.grant_expires_at != null && connection.grant_expires_at - now < 14 * 86_400_000
+  const testMode = googleTestMode(google ? 'google' : undefined, connection)
   return (
     <div className={cn('flex flex-col gap-2 rounded-lg border p-3', connection?.needs_reconnect && 'border-red-500/50 bg-red-500/5', ending && !connection?.needs_reconnect && 'border-amber-500/50 bg-amber-500/5')}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {/* 14rem before the buttons wrap below it (a phone) */}
+        <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-0.5">
           <span className="text-xs font-medium text-muted-foreground">{label}</span>
           {connection ? (
             <span className="text-[0.8125rem]">
@@ -85,13 +90,18 @@ function SignInRow({ label, connection, canChange, onConnect, onDisconnect, empt
           {connection?.needs_reconnect ? (
             <span className="flex items-center gap-1 text-xs text-red-500"><Danger className="size-3.5" />The service ended the sign-in{connection.invalid_reason ? `: ${connection.invalid_reason}` : ''}. Agents cannot use it until it is connected again.</span>
           ) : ending && connection?.grant_expires_at ? (
-            <span className="text-xs text-amber-600 dark:text-amber-400">The sign-in ends on {fullDate(new Date(connection.grant_expires_at).toISOString())}. Reconnect before then.</span>
+            <span className="text-xs text-amber-600 dark:text-amber-400">
+              The sign-in ends on {fullDate(new Date(connection.grant_expires_at).toISOString())}.{' '}
+              {testMode ? (
+                <>Google test mode: sign-ins last 7 days. <a href={GOOGLE_AUDIENCE_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">Publish the app</a> (Google Auth Platform → Audience), then Reconnect.</>
+              ) : 'Reconnect before then.'}
+            </span>
           ) : connection ? (
             <span className="flex items-center gap-1 text-xs text-muted-foreground"><span className="size-2 rounded-full bg-emerald-500" />Working</span>
           ) : null}
         </div>
         {canChange ? (
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Button size="sm" variant={connection && !connection.needs_reconnect && !ending ? 'outline' : 'default'} onClick={onConnect}>
               {connection ? 'Reconnect' : 'Connect'}
             </Button>
@@ -109,6 +119,7 @@ function SignInRow({ label, connection, canChange, onConnect, onDisconnect, empt
  */
 /** The Advanced card of the Connectors page (`AgentToolsPage`): address, credential, roles, tools, HTTP APIs. */
 const ADVANCED_PATH = '/settings/connectors#advanced'
+
 
 export function ConnectorDetail({ workspaceId, connector, entry, canManage, agents, onClose }: {
   workspaceId: string
@@ -168,7 +179,8 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="gap-5 sm:max-w-xl">
+      {/* minmax(0, 1fr): a long client ID or account truncates or wraps instead of widening the dialog */}
+      <DialogContent className="grid-cols-[minmax(0,1fr)] gap-5 sm:max-w-xl">
         <header className="flex items-start gap-3 pr-8">
           <ConnectorLogo logo={connectorLogo(entry?.id, name)} size={48} />
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -212,12 +224,12 @@ export function ConnectorDetail({ workspaceId, connector, entry, canManage, agen
           ) : (
             <div className="flex flex-col gap-2">
               {connector.connect_mode !== 'team' ? (
-                <SignInRow label="Your account (only for your requests)" connection={connector.mine} canChange={connector.usable && !appMissing}
+                <SignInRow label="Your account (only for your requests)" connection={connector.mine} canChange={connector.usable && !appMissing} google={entry?.oauth_app === 'google'}
                   onConnect={() => openConnect(workspaceId, connector.id, 'personal')} onDisconnect={() => void disconnectOne('personal')}
                   emptyText="Not connected. Connect your own account to use it." />
               ) : null}
               {connector.connect_mode !== 'personal' ? (
-                <SignInRow label="The team’s account (for everyone)" connection={connector.team} canChange={canManage && !appMissing}
+                <SignInRow label="The team’s account (for everyone)" connection={connector.team} canChange={canManage && !appMissing} google={entry?.oauth_app === 'google'}
                   onConnect={() => openConnect(workspaceId, connector.id, 'team')} onDisconnect={() => void disconnectOne('team')}
                   emptyText={canManage ? 'Not connected yet.' : 'Not connected yet. Ask an owner or admin to connect it.'} />
               ) : null}

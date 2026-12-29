@@ -1,8 +1,8 @@
-import { addCatalogEntry, catalogEntryFor, connectionFor, connectorLogo, connectorState, readConnectorCatalog, readConnectors, readOAuthApps, type CatalogEntry, type ConnectMode, type ConnectorState } from '@orbit/api/connectors'
+import { addCatalogEntry, catalogEntryFor, connectionFor, connectorLogo, connectorState, GOOGLE_AUDIENCE_URL, googleTestMode, readConnectorCatalog, readConnectors, readOAuthApps, type CatalogEntry, type ConnectMode, type ConnectorState } from '@orbit/api/connectors'
 import { useQuery } from '@tanstack/react-query'
 import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Linking, Pressable, View } from 'react-native'
 
 import { AgentToolsCard } from '../../../components/agentic/AgentTools'
 import { ConnectorLogo } from '../../../components/connectors/ConnectorLogo'
@@ -74,6 +74,7 @@ export default function ConnectorsScreen() {
           const state = connectorState(item, now)
           const { scope, connection } = connectionFor(item)
           const mayConnect = item.kind === 'mcp' && item.usable && (scope === 'personal' || canManage) && (state === 'not_connected' || state === 'signed_out') && !appMissing(entry)
+          const testMode = googleTestMode(entry?.oauth_app, connection)
           const whose = item.kind !== 'mcp' || item.connect_mode === 'team' ? 'Team' : item.connect_mode === 'personal' ? 'Each person' : 'Each person or team'
           return (
             <SettingsRow key={item.id} first={index === 0}>
@@ -83,6 +84,13 @@ export default function ConnectorsScreen() {
                 <Text className={`text-[12px] leading-[17px] ${state === 'signed_out' ? 'text-red-500' : 'text-muted-foreground'}`}>
                   {whose} · {STATE_TEXT[state]}{connection?.account ? ` · ${connection.account}` : ''}
                 </Text>
+                {testMode ? (
+                  <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(GOOGLE_AUDIENCE_URL)}>
+                    <Text className="text-[12px] leading-[17px] text-amber-600">
+                      Google test mode: a sign-in lasts 7 days. <Text className="font-medium underline">Publish the app</Text> (Google Auth Platform → Audience), then reconnect.
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
               {mayConnect ? <Button label={state === 'signed_out' ? 'Reconnect' : 'Connect'} size="sm" variant={state === 'signed_out' ? 'primary' : 'outline'} onPress={() => void connect(item.id, scope)} /> : null}
             </SettingsRow>

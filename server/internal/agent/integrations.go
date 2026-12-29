@@ -1349,11 +1349,8 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 	// Fork: a sign-in from the agent's card ends on a page that closes itself (signin.go).
 	thread := started.pending.Thread
 	personal := started.pending.Personal
-	switch {
-	case thread != nil:
-		page = signInPage + "?outcome="
-	case started.pending.From == "connectors":
-		page = "/settings/connectors?integration=" + url.QueryEscape(started.integrationID) + "&connect="
+	if thread != nil || started.pending.From == "connectors" {
+		page = connectedPage(thread, started.pending.From, started.integrationID)
 	}
 	current, err := s.auth.Require(c)
 	if err != nil || current.ID.String() != started.sessionID || current.User.ID.String() != started.userID {
@@ -1430,22 +1427,10 @@ func (s *Service) connectCallback(c *httpx.Ctx) error {
 		connected["from"] = "chat"
 		connected["message_id"] = thread.MessageID
 	}
-	s.recordIntegration(ctx, workspaceID, user, "agent_integration.connect", audit.Success, integration.ID,
-		c.RequestID(), connected)
-	// The tools, with the new token. A failure here leaves the connection; Test tries again. A person's own sign-in
-	// reads them only when nobody did yet: the tool list is the admins' (their Test).
-	if reloaded, err := LoadIntegration(ctx, s.db.Pool(), workspaceID, "id", integration.ID); err == nil && reloaded != nil &&
-		(!personal || reloaded.tools == nil) {
-		ref := &connRef{integrationID: reloaded.ID}
-		if personal {
-			ref.user = &user
-		}
-		if target, err := parseURL(reloaded.URL); err == nil {
-			if _, err := s.readTools(ctx, workspaceID, user, reloaded, ref, target, nil); err != nil {
-				slog.Info("agent integration connect: the tools could not be read", "error", err.Error())
-			}
-		}
-	}
+	s.connected(ctx, workspaceID, user, integration, personal, c.RequestID(), connected)
+	// The same grant for the workspace's other connectors of the app (Google) whose scopes it covers.
+	s.shareGrant(ctx, workspaceID, user, string(actor.Role), integration, personal,
+		savedGrant{conn: conn, account: tokens.account, grantExpiresAt: tokens.grantExpiresAt()}, c.RequestID())
 	// Fork: the driver's run in the card's thread goes on, with the tools just read. A failure costs only that: the
 	// sign-in is saved.
 	if thread != nil {

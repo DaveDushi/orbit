@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { Connector } from '@orbit/api/connectors'
+import { googleTestMode, type Connector } from '@orbit/api/connectors'
 import { nextOfBundle, startPath } from './connect'
 import { nameFromUrl } from './CustomConnectorDialog'
 
@@ -29,5 +29,14 @@ describe('connect', () => {
     expect(nameFromUrl('https://mcp.example.com/mcp')).toBe('Example')
     expect(nameFromUrl('https://api.acme.io/v1/mcp')).toBe('Acme')
     expect(nameFromUrl('not a url')).toBe('')
+  })
+
+  test('a 7-day Google sign-in is Google test mode; a longer one or another service is not', () => {
+    const day = 86_400_000
+    const week = { ...signIn, connected_at: 1_000, grant_expires_at: 1_000 + 7 * day }
+    expect(googleTestMode('google', week)).toBe(true)
+    expect(googleTestMode('google', { ...week, grant_expires_at: 1_000 + 180 * day })).toBe(false)
+    expect(googleTestMode('google', { ...week, grant_expires_at: null })).toBe(false)
+    expect(googleTestMode(undefined, week)).toBe(false)
   })
 })

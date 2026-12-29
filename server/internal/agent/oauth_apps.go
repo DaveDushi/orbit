@@ -78,9 +78,12 @@ with Take control in the browser's live view, then you go on.
 2. Enable each API: https://console.cloud.google.com/apis/library/<api>?project=<project id> → Enable. APIs: {apis}.
 3. Google Auth Platform (https://console.cloud.google.com/auth/overview): Get started / Branding: app name Orbit, the
    driver's Google email as user support and developer contact email; under Authorized domains add {domain}.
-4. Audience: Internal when the driver's account is a Google Workspace account (only its people sign in); else External,
-   and add the driver's Google email under Test users (the Testing status is fine).
-5. Data access → Add or remove scopes: add {scopes} (paste them in "Manually add scopes"), then Update and Save.
+4. Audience: Internal when the project belongs to a Google Workspace organization (only its people sign in; no 7-day
+   limit, no verification). Else External, then click "Publish app" (In production): in the Testing status Google ends
+   every sign-in 7 days after it is made. An unverified app works for the team: Google shows "Google hasn't verified
+   this app", and the person clicks Advanced → Go to Orbit (verification is only for an app that strangers use).
+5. Data access → Add or remove scopes: add all of {scopes} (paste them in "Manually add scopes"), then Update and Save.
+   One Google sign-in then serves every Google connector (Analytics, Search Console, YouTube).
 6. Clients → Create client: Application type "Web application", name Orbit, Authorized redirect URIs: exactly
    {redirect_uri} (no other one is needed). Create.
 7. The dialog "OAuth client created" shows the client ID and secret. Never read, copy, download or type them: while the
@@ -359,17 +362,24 @@ func clientEnding(app *OAuthApp, clientID string) string {
 	return "…" + head
 }
 
-// appScopes are the scopes the app's catalog connectors ask for, with its identity scope.
+// appScopes are every scope the app's catalog connectors may ask for (also those of tools that are off until an admin
+// turns them on), with its identity scope: the consent screen's Data access list.
 func appScopes(app *OAuthApp) []string {
 	scopes := strings.Fields(app.identityScope)
+	add := func(scope string) {
+		if scope != "" && !slices.Contains(scopes, scope) {
+			scopes = append(scopes, scope)
+		}
+	}
 	for _, entry := range Catalog {
 		if entry.OAuthApp != app.ID {
 			continue
 		}
 		for _, scope := range entry.Scopes {
-			if !slices.Contains(scopes, scope) {
-				scopes = append(scopes, scope)
-			}
+			add(scope)
+		}
+		for _, tool := range googleToolSets[entry.ID] {
+			add(tool.scope)
 		}
 	}
 	return scopes

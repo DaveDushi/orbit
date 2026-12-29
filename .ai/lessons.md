@@ -249,6 +249,7 @@
 - **Base UI Popover is modal by default** (inerts the page) — pass `modal={false}` for dropdowns/menus, or the rest of the page becomes inert and content can render oddly.
 - **Render the trigger AS the consumer's element** (`<PopoverTrigger render={triggerEl} />`), don't wrap it in a `nativeButton={false}` span — the span adds an extra `role=button` whose accessible name collides with menu items (getByRole ambiguity).
 - **Casing collisions:** shadcn primitives are lowercase (`avatar.tsx`); our PascalCase files (`Avatar.tsx`) collide on case-insensitive TS module resolution. Rename our wrapper (e.g. `UserAvatar.tsx`) or the build fails with TS1261.
+- **`DialogContent` is a CSS grid:** its implicit column grows to the widest child's min-content, so one long unbroken value (a client ID, an email) widens the whole dialog past the screen (horizontal scrollbar, cut buttons). Give a dialog with such content `grid-cols-[minmax(0,1fr)]`, then `truncate` works (2026-12-29).
 - **cn is its own package now** (`import { cn } from "cn"`), not `@/lib/utils` internals; `src/lib/utils.ts` just re-exports it. TS6/TS7 deprecate `baseUrl` — use `paths` without it.
 
 ## Prefer registry components over hand-maintained wrappers

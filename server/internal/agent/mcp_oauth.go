@@ -162,6 +162,9 @@ type connection struct {
 	AccessToken     string           `json:"access_token"`
 	AccessExpiresAt *int64           `json:"access_expires_at"`
 	RefreshToken    *string          `json:"refresh_token"`
+	// Scope: what the sign-in granted, when the token answer named it (one grant serves its app's other connectors,
+	// app_grants.go).
+	Scope string `json:"scope,omitempty"`
 }
 
 func (c connection) fresh(now int64) bool {
@@ -741,7 +744,8 @@ func (s *Service) register(ctx context.Context, workspaceID string, d *discovery
 
 // startConnect starts a Connect for the session: discovery, registration, and a single-use state. Returns the
 // authorization URL for the admin's browser, or what went wrong (no secrets in it).
-func (s *Service) startConnect(ctx context.Context, workspaceID id.ID, integrationID, mcpURL, scope, issuer string,
+// scope is asked for (empty: what the server names), required must be granted.
+func (s *Service) startConnect(ctx context.Context, workspaceID id.ID, integrationID, mcpURL, scope, required, issuer string,
 	sessionID, userID id.ID, thread *signInThread, personal bool, from string) (string, error) {
 	if s.appKey == nil {
 		return "", errors.New("The server has no ORBIT_APP_KEY, so it cannot keep a sign-in.")
@@ -763,7 +767,7 @@ func (s *Service) startConnect(ctx context.Context, workspaceID id.ID, integrati
 		return "", err
 	}
 	p := &pending{Verifier: randomToken(), Discovery: *found, Client: *client, MCPURL: mcpURL, RedirectURI: redirectURI,
-		Thread: thread, Personal: personal, From: from, RequiredScope: scope}
+		Thread: thread, Personal: personal, From: from, RequiredScope: required}
 	stateValue := randomToken()
 	authorize, err := authorizeURL(p, stateValue)
 	if err != nil {
@@ -859,20 +863,32 @@ func (s *Service) finishConnect(ctx context.Context, started *startedConnect, co
 	if client.App != "" {
 		client.ClientSecret = nil
 	}
-	return &connection{Issuer: d.Issuer, TokenEndpoint: d.TokenEndpoint, Resource: d.Resource, Client: client,
-		AccessToken: tokens.accessToken, AccessExpiresAt: tokens.accessExpiresAt, RefreshToken: tokens.refreshToken}, tokens, nil
+	conn := &connection{Issuer: d.Issuer, TokenEndpoint: d.TokenEndpoint, Resource: d.Resource, Client: client,
+		AccessToken: tokens.accessToken, AccessExpiresAt: tokens.accessExpiresAt, RefreshToken: tokens.refreshToken}
+	if tokens.scope != nil {
+		conn.Scope = *tokens.scope
+	}
+	return conn, tokens, nil
 }
 
 // saveConnection saves a new connection, unless the integration's URL (or, for a person's own, its connect mode)
-// changed since the start. The team's replaces the header credential: the token is the credential now.
+// changed since the start.
 func (s *Service) saveConnection(ctx context.Context, started *startedConnect, conn *connection, tokens *oauthTokens) (bool, error) {
+	return s.storeConnection(ctx, started.integrationID, started.pending.MCPURL, started.pending.Personal,
+		started.userID, conn, tokens.account, tokens.grantExpiresAt())
+}
+
+// storeConnection saves conn as the integration's sign-in (personal: user's own) while its URL is still mcpURL and its
+// connect mode allows it. The team's replaces the header credential: the token is the credential now.
+func (s *Service) storeConnection(ctx context.Context, integrationID, mcpURL string, personal bool, user string,
+	conn *connection, account *string, grantExpiresAt *int64) (bool, error) {
 	sealed, err := sealJSON(s.appKey, conn)
 	if err != nil {
 		return false, nil
 	}
 	now := int64(timestamp.Now())
 	pool := s.db.Pool()
-	if started.pending.Personal {
+	if personal {
 		result, err := pool.ExecContext(ctx, "INSERT INTO agent_integration_user_connections (integration_id, user_id, "+
 			"oauth_sealed_connection, oauth_account, oauth_connected_at, oauth_grant_expires_at) "+
 			"SELECT id, $1, $2, $3, $4, $5 FROM agent_integrations WHERE id = $6 AND url = $7 AND kind = 'mcp' "+
@@ -881,8 +897,7 @@ func (s *Service) saveConnection(ctx context.Context, started *startedConnect, c
 			"oauth_account = excluded.oauth_account, oauth_connected_at = excluded.oauth_connected_at, "+
 			"oauth_grant_expires_at = excluded.oauth_grant_expires_at, oauth_invalid_at = NULL, "+
 			"oauth_invalid_reason = NULL, oauth_refresh_until = NULL, oauth_expiry_notice_at = NULL",
-			started.userID, sealed, tokens.account, now, tokens.grantExpiresAt(), started.integrationID,
-			started.pending.MCPURL)
+			user, sealed, account, now, grantExpiresAt, integrationID, mcpURL)
 		if err != nil {
 			return false, err
 		}
@@ -894,8 +909,8 @@ func (s *Service) saveConnection(ctx context.Context, started *startedConnect, c
 		"oauth_invalid_reason = NULL, oauth_refresh_until = NULL, "+
 		"oauth_expiry_notice_at = NULL, sealed_secret = NULL, auth_header = NULL, "+
 		"updated_at = CASE WHEN updated_at >= $3 THEN updated_at + 1 ELSE $3 END "+
-		"WHERE id = $5 AND url = $6 AND kind = 'mcp' AND connect_mode <> 'personal'", sealed, tokens.account, now,
-		tokens.grantExpiresAt(), started.integrationID, started.pending.MCPURL)
+		"WHERE id = $5 AND url = $6 AND kind = 'mcp' AND connect_mode <> 'personal'", sealed, account, now,
+		grantExpiresAt, integrationID, mcpURL)
 	if err != nil {
 		return false, err
 	}
