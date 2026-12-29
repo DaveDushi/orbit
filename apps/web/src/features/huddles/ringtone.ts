@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { RingbackPlayer } from '@orbit/api/huddleRing'
 
 /**
  * The ring of an incoming huddle: two soft notes, then a pause, made with Web Audio (no sound file, so the page's
@@ -45,4 +46,77 @@ export function startRingtone(): () => void {
 /** Rings while `ringing` is true. */
 export function useRingtone(ringing: boolean) {
   useEffect(() => (ringing ? startRingtone() : undefined), [ringing])
+}
+
+/**
+ * The caller's side of a ring (`@orbit/api/huddleRing`): the ringback while the called people have not answered, a
+ * chirp at the answer, three short beeps when nobody answers. Web Audio on this device only, never sent to the call.
+ * The person clicked to call, so the browser lets it play. `data-huddle-tone` on the page names what plays and the
+ * audio context's state (the e2e reads it).
+ */
+export function createRingbackPlayer(): RingbackPlayer {
+  let context: AudioContext | null = null
+  let timer: ReturnType<typeof setInterval> | undefined
+  const mark = (cue: string) => {
+    if (cue) document.documentElement.dataset.huddleTone = `${cue}:${context?.state ?? 'none'}`
+    else delete document.documentElement.dataset.huddleTone
+  }
+  const open = (): AudioContext | null => {
+    const Context = window.AudioContext ?? (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Context) return null
+    try {
+      return new Context()
+    } catch {
+      return null
+    }
+  }
+  /** One burst of the frequencies together, from `at` for `seconds`, with soft edges. */
+  const burst = (audio: AudioContext, frequencies: readonly number[], at: number, seconds: number, level = 0.12) => {
+    const gain = audio.createGain()
+    gain.gain.setValueAtTime(0, at)
+    gain.gain.linearRampToValueAtTime(level, at + 0.02)
+    gain.gain.setValueAtTime(level, at + seconds - 0.02)
+    gain.gain.linearRampToValueAtTime(0, at + seconds)
+    gain.connect(audio.destination)
+    for (const frequency of frequencies) {
+      const oscillator = audio.createOscillator()
+      oscillator.type = 'sine'
+      oscillator.frequency.value = frequency
+      oscillator.connect(gain)
+      oscillator.start(at)
+      oscillator.stop(at + seconds + 0.02)
+    }
+  }
+  const stop = () => {
+    clearInterval(timer)
+    timer = undefined
+    const closing = context
+    context = null
+    // after the last burst's soft edge
+    if (closing) setTimeout(() => void closing.close().catch(() => {}), 400)
+    mark('')
+  }
+  return {
+    play(cue, pattern) {
+      stop()
+      const audio = open()
+      if (!audio) return
+      context = audio
+      if (cue === 'ringback') {
+        const ring = () => burst(audio, pattern.frequencies, audio.currentTime + 0.05, pattern.onMs / 1000)
+        ring()
+        timer = setInterval(ring, pattern.onMs + pattern.offMs)
+      } else if (cue === 'connected') {
+        burst(audio, [880], audio.currentTime + 0.02, 0.09, 0.1)
+        burst(audio, [1320], audio.currentTime + 0.13, 0.12, 0.1)
+      } else {
+        for (let beep = 0; beep < 3; beep += 1) burst(audio, [480, 620], audio.currentTime + 0.05 + beep * 0.5, 0.25, 0.1)
+      }
+      mark(cue)
+      void audio.resume().then(() => context === audio && mark(cue), () => {})
+      // a one-off sound closes its context when it is over
+      if (cue !== 'ringback') setTimeout(() => context === audio && stop(), 1800)
+    },
+    stop,
+  }
 }

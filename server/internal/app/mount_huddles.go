@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/coollabsio/orbit/server/internal/chat"
@@ -27,7 +28,13 @@ func init() {
 		}
 		store.OnRing = func(rung huddles.Rung) {
 			notifications.HuddleRing(push.HuddleCall{WorkspaceID: rung.WorkspaceID, ConversationID: rung.ConversationID,
-				HuddleID: rung.HuddleID, FromUserID: rung.FromUserID, UserIDs: rung.UserIDs, Until: rung.Until})
+				HuddleID: rung.HuddleID, FromUserID: rung.FromUserID, UserIDs: rung.UserIDs, Until: rung.Until,
+				Took: func(userID id.ID) {
+					if err := store.RingSeen(context.Background(), rung.WorkspaceID, userID, rung.HuddleID); err != nil &&
+						!errors.Is(err, huddles.ErrNotFound) {
+						slog.Warn("huddle ring reached an iPhone", "error", err.Error())
+					}
+				}})
 		}
 		// A ring that ends while it rings ends the call on the person's iPhones (CallKit).
 		store.OnRingStopped = func(stop huddles.RingStop) {

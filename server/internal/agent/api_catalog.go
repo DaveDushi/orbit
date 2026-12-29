@@ -113,7 +113,7 @@ var deniedOperations = map[string]string{
 	"subscribe_chat_huddle_tracks": denyHuddle, "renegotiate_chat_huddle": denyHuddle, "restart_chat_huddle": denyHuddle,
 	"unsubscribe_chat_huddle_tracks": denyHuddle, "set_chat_huddle_state": denyHuddle, "heartbeat_chat_huddle": denyHuddle,
 	"leave_chat_huddle": denyHuddle, "join_chat_huddle_by_id": denyHuddle, "invite_to_chat_huddle": denyHuddle,
-	"decline_chat_huddle": denyHuddle, "start_chat_huddle_notes": denyHuddle, "stop_chat_huddle_notes": denyHuddle,
+	"decline_chat_huddle": denyHuddle, "ring_chat_huddle": denyHuddle, "start_chat_huddle_notes": denyHuddle, "stop_chat_huddle_notes": denyHuddle,
 	"add_chat_huddle_notes_audio": denyHuddle, "add_chat_huddle_notes_segments": denyHuddle,
 	"get_chat_huddle_notes_draft": denyDraft, "save_chat_huddle_notes_draft": denyDraft,
 	"accept_page_thread_suggestion": denyDecide, "reject_page_thread_suggestion": denyDecide,

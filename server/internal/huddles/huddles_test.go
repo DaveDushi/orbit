@@ -1402,3 +1402,95 @@ func TestAddPeopleRingsThemAndLetsAnOutsiderIntoThisHuddleOnly(t *testing.T) {
 		}
 	})
 }
+
+// The caller's side of a ring (.ai/huddles.md, "The caller's side of a ring"): the huddle names each invitation and
+// its state, so the caller sees "Calling…", "Ringing", "Declined", "No answer" or "Busy", live.
+func TestTheCallerSeesWhereEachRingIs(t *testing.T) {
+	eachBackend(t, func(t *testing.T, database *db.Database) {
+		w, owner := newWorld(t, database)
+		anna, ben := w.join("anna", "member"), w.join("ben", "member")
+		w.setUp(owner)
+		ctx := context.Background()
+		inviteOf := func(u user) map[string]any {
+			t.Helper()
+			list := owner.huddles()
+			if len(list) != 1 {
+				t.Fatalf("huddles: %v", list)
+			}
+			for _, item := range list[0]["invites"].([]any) {
+				if invite := item.(map[string]any); invite["user_id"] == u.id.String() {
+					return invite
+				}
+			}
+			t.Fatalf("no invitation of %s: %v", u.id, list[0]["invites"])
+			return nil
+		}
+		updates := func() int { return len(w.eventsFor(owner.id, "huddle.updated")) }
+
+		direct := owner.dm(anna)
+		call := owner.enter(direct)
+		invite := inviteOf(anna)
+		if invite["state"] != "ringing" || invite["rung"] != false || invite["busy"] != false || invite["invited_by"] != owner.id.String() {
+			t.Fatalf("a new ring: %v", invite)
+		}
+		// Her device shows the ring: "Ringing" for the caller, once.
+		if status, _ := ben.call("POST", "/huddles/"+call.huddle+"/ringing", nil); status != http.StatusNotFound {
+			t.Fatalf("ringing without an invitation: %d", status)
+		}
+		before := updates()
+		anna.must(http.StatusNoContent, "POST", "/huddles/"+call.huddle+"/ringing", nil)
+		anna.must(http.StatusNoContent, "POST", "/huddles/"+call.huddle+"/ringing", nil)
+		if inviteOf(anna)["rung"] != true || updates() != before+1 {
+			t.Fatalf("after ringing: %v, %d updates", inviteOf(anna), updates()-before)
+		}
+		// She declines: the caller's huddle says so at once.
+		anna.must(http.StatusNoContent, "POST", "/huddles/"+call.huddle+"/decline", nil)
+		frames := w.eventsFor(owner.id, "huddle.updated")
+		if inviteOf(anna)["state"] != "declined" || !strings.Contains(frames[len(frames)-1], `"state":"declined"`) {
+			t.Fatalf("after the decline: %v", inviteOf(anna))
+		}
+		call.mustPost(http.StatusNoContent, "leave", nil)
+
+		// Nobody answers: "missed" after the ring's end, also before the sweeper ran, and an event when it runs.
+		call = owner.enter(direct)
+		if _, err := database.Pool().ExecContext(ctx, "UPDATE huddle_invites SET ring_until = $1 WHERE huddle_id = $2",
+			time.Now().Add(-time.Second).UnixMilli(), call.huddle); err != nil {
+			t.Fatal(err)
+		}
+		if inviteOf(anna)["state"] != "missed" {
+			t.Fatalf("a ring past its end: %v", inviteOf(anna))
+		}
+		before = updates()
+		if err := w.store.Sweep(ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if updates() != before+1 {
+			t.Fatal("the timeout did not tell the caller")
+		}
+		// A ring that is over is not "Ringing" any more.
+		anna.must(http.StatusNoContent, "POST", "/huddles/"+call.huddle+"/ringing", nil)
+		if inviteOf(anna)["rung"] != false {
+			t.Fatalf("a late ringing: %v", inviteOf(anna))
+		}
+		call.mustPost(http.StatusNoContent, "leave", nil)
+
+		// Ben is in another huddle: busy. His iPhone took the ring (the push's callback): ringing.
+		room := ben.channel("room", "private")
+		ben.enter(room)
+		call = owner.enter(owner.dm(ben))
+		if invite := inviteOf(ben); invite["busy"] != true || invite["rung"] != false {
+			t.Fatalf("a busy person: %v", invite)
+		}
+		if err := w.store.RingSeen(ctx, w.workspace, ben.id, id.MustParse(call.huddle)); err != nil {
+			t.Fatal(err)
+		}
+		if inviteOf(ben)["rung"] != true {
+			t.Fatalf("after the iPhone took the ring: %v", inviteOf(ben))
+		}
+		// The answer: "joined", and the caller sees the participant.
+		ben.enter(owner.dm(ben))
+		if inviteOf(ben)["state"] != "joined" {
+			t.Fatalf("after the answer: %v", inviteOf(ben))
+		}
+	})
+}

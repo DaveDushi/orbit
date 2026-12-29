@@ -93,6 +93,9 @@ type HuddleCall struct {
 	UserIDs        []id.ID
 	// The end of the ring without an answer.
 	Until time.Time
+	// Took is told about each person whose iPhone took the ring as a call (the caller then sees "Ringing"); nil
+	// tells nobody.
+	Took func(userID id.ID)
 }
 
 // HuddleRing rings the people who were asked into a huddle: "X is calling" on every device, as a direct message, so
@@ -137,6 +140,9 @@ func (s *Service) HuddleRingNow(ctx context.Context, call HuddleCall) error {
 			ConversationID: conversationID, UserID: userID, Caller: short(caller, titleChars)}, call.Until)
 		if err != nil {
 			slog.Warn("huddle ring VoIP push", "error", err.Error())
+		}
+		if len(took) > 0 && call.Took != nil {
+			call.Took(userID)
 		}
 		if err := s.notify(ctx, userID, DirectMessages, notice, took); err != nil {
 			slog.Warn("huddle ring push", "error", err.Error())

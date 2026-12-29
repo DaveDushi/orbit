@@ -102,6 +102,8 @@ type Huddle struct {
 	Participants   []Participant    `json:"participants"`
 	// Notes is the huddle's notes while they take the transcript (.ai/huddle-notes.md); nil when they are off.
 	Notes *NotesOn `json:"notes"`
+	// Invites is who was asked into the huddle and where their ring is: the caller's "Calling…" view.
+	Invites []Invite `json:"invites"`
 }
 
 // Started is a huddle that a join began, for the push notification.
@@ -246,7 +248,7 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 	huddles := []Huddle{}
 	index := map[id.ID]int{}
 	for rows.Next() {
-		h := Huddle{Participants: []Participant{}}
+		h := Huddle{Participants: []Participant{}, Invites: []Invite{}}
 		var (
 			notesID, notesBy *id.ID
 			notesAt          *int64
@@ -299,7 +301,11 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 		}
 		huddles[at].Participants = list
 	}
-	return huddles, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return huddles, loadInvites(ctx, q, huddles, index, args)
 }
 
 // loadHuddle is one huddle; nil when it is not live.

@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import { type HuddleParticipant, type HuddleQuality, weakNotice } from '@orbit/api/huddle'
 import { ringsNow } from '@orbit/api/huddleStore'
+import { type OutgoingCall, outgoingText, outgoingTitle, personText, unanswered, waitsForAnswer } from '@orbit/api/huddleRing'
 import { ApiProblem } from '@orbit/api/problem'
 import { Tip } from '@/components/common/Tip'
 import { UserAvatar } from '@/components/common/UserAvatar'
@@ -19,7 +20,7 @@ import { conversationTitle } from '@/features/chat/lib/sidebar'
 import { useMembers } from '@/features/workspaces/api'
 import { isPickable, type User } from '@/features/workspaces/models'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
-import { declineHuddle, inviteToHuddle, useConversationHuddle, useHuddles } from './api'
+import { declineHuddle, inviteToHuddle, ringingHuddle, useConversationHuddle, useHuddles } from './api'
 import { HuddleMini } from './HuddleMini'
 import { ControlButton, HuddleHeader, HuddleTile, QualityMark } from './HuddleParts'
 import { statusText } from './miniView'
@@ -35,7 +36,7 @@ import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type Device
  * the "Join" card of a huddle the person is asked into. Mounted once in the app shell.
  */
 export function HuddleDock() {
-  const { active, invite, expanded } = useHuddleCall()
+  const { active, invite, expanded, outgoing } = useHuddleCall()
   const [dockRef, dockStyle, onDragStart] = useDragged()
   const workspaceId = useWorkspace().workspace.id
   const [dismissed, setDismissed] = useState<readonly string[]>([])
@@ -60,7 +61,7 @@ export function HuddleDock() {
           <InviteCard key={ring.huddle_id} workspaceId={workspaceId} conversationId={ring.conversation_id} ring={ring} onDismiss={() => setDismissed((ids) => [...ids, ring.huddle_id])} />
         ))}
         {link ? <InviteCard workspaceId={link.workspaceId} conversationId={link.conversationId} onDismiss={() => huddles.invite(null)} /> : null}
-        {active ? <HuddleBar active={active} expanded={expanded} onDragStart={onDragStart} /> : null}
+        {active ? <HuddleBar active={active} expanded={expanded} outgoing={outgoing} onDragStart={onDragStart} /> : null}
       </div>
     </>
   )
@@ -173,6 +174,11 @@ function InviteCard({ workspaceId, conversationId, ring, onDismiss }: { workspac
   const [joining, setJoining] = useState(false)
   const ringing = useRingsNow(ring)
   useRingtone(ringing && !joining)
+  // The ring shows here: the person who calls sees "Ringing".
+  const ringingId = ringing ? ring?.huddle_id : undefined
+  useEffect(() => {
+    if (ringingId) void ringingHuddle(workspaceId, ringingId).catch(() => {})
+  }, [workspaceId, ringingId])
   // the huddle ended, or it is not known yet (the list loads): nothing to join
   if ((!ring && !linked) || !user) return null
   const caller = people.find((person) => person.id === (ring ? ring.from_user_id : linked?.started_by))
@@ -319,7 +325,7 @@ function ParticipantAvatar({ participant, person, speaking, size, quality, mine 
   )
 }
 
-function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expanded: boolean; onDragStart: (event: ReactPointerEvent) => void }) {
+function HuddleBar({ active, expanded, outgoing, onDragStart }: { active: ActiveCall; expanded: boolean; outgoing: OutgoingCall | null; onDragStart: (event: ReactPointerEvent) => void }) {
   const { call, state, workspaceId } = active
   const user = useCurrentUser().data
   const people = useMembers(workspaceId).data ?? []
@@ -335,6 +341,10 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
   // a shared screen gets the room it needs: text in a small box is not readable
   const screens = participants.some((participant) => participant.tracks.some((track) => track.kind === 'screen'))
   const pictures = participants.some((participant) => participant.tracks.some((track) => track.kind !== 'audio'))
+  const nameOf = (userId: string) => people.find((candidate) => candidate.id === userId)?.name ?? 'Member'
+  // "Calling Rachel…" until somebody answers, then the huddle; "Rachel declined" or "No answer" when nobody will
+  const calling = outgoing && (waitsForAnswer(outgoing) || unanswered(outgoing)) ? outgoing : null
+  const status = outgoing ? outgoingText(outgoing, nameOf) : statusText(active, participants.length)
 
   if (state.status === 'ended') {
     return (
@@ -363,7 +373,8 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
       <HuddleHeader
         className="cursor-grab active:cursor-grabbing max-[899px]:cursor-default"
         onPointerDown={onDragStart}
-        status={statusText(active, participants.length)}
+        // the panel below says where the call is
+        status={calling ? '' : status}
         title={
           <Link to={conversationPath(state.conversationId)} className="min-w-0 truncate rounded-sm text-[0.8125rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
             {title}
@@ -373,7 +384,9 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
         <NotesMark active={active} />
       </HuddleHeader>
 
-      {expanded ? (
+      {calling ? (
+        <OutgoingPanel outgoing={calling} people={people} />
+      ) : expanded ? (
         <Stage active={active} people={people} />
       ) : (
         <ul aria-label="People in the huddle" className="flex flex-wrap items-center gap-3 px-0.5">
@@ -410,44 +423,129 @@ function HuddleBar({ active, expanded, onDragStart }: { active: ActiveCall; expa
       <NotesNotice active={active} />
 
       <div className="flex items-center gap-1">
-        <ControlButton label={state.muted ? 'Unmute' : 'Mute'} pressed={state.muted} disabled={Boolean(state.microphoneError)} onClick={() => void call.setMuted(!state.muted)}>
-          {state.muted ? <MicOff size={20} /> : <Mic size={20} />}
-        </ControlButton>
-        <ControlButton
-          label={state.camera ? 'Turn the camera off' : 'Turn the camera on'}
-          pressed={state.camera}
-          onClick={() => {
-            const blocked = state.camera ? null : cameraBlocked()
-            if (blocked) toast(blocked)
-            else void call.setCamera(!state.camera)
-          }}
-        >
-          {state.camera ? <Video size={20} /> : <VideoOff size={20} />}
-        </ControlButton>
-        <ControlButton label={state.screen ? 'Stop sharing your screen' : 'Share your screen'} pressed={state.screen} onClick={() => void call.setScreen(!state.screen)}>
-          <ScreenShare size={20} />
-        </ControlButton>
-        <ControlButton label="Add people" onClick={() => setAdding(true)}>
-          <UserAdd size={20} />
-        </ControlButton>
-        <NotesButton active={active} open={notesOpen} onOpen={setNotesOpen} />
-        <DeviceMenu />
-        <ControlButton label={expanded ? 'Show the small bar' : pictures ? 'Show cameras and screens' : 'Show the large view'} onClick={() => huddles.setExpanded(!expanded)}>
-          <span className="relative flex">
-            {expanded ? <Minimize size={20} /> : <Maximize size={20} />}
-            {pictures && !expanded ? <span data-slot="huddle-pictures" className="absolute -top-1 -right-1 size-2 rounded-full bg-primary" /> : null}
+        {/* The mini window's button keeps its place, so the window stays open when the call is answered. */}
+        {calling ? (
+          waitsForAnswer(calling) ? <OutgoingControls active={active} /> : null
+        ) : (
+          <>
+            <ControlButton label={state.muted ? 'Unmute' : 'Mute'} pressed={state.muted} disabled={Boolean(state.microphoneError)} onClick={() => void call.setMuted(!state.muted)}>
+              {state.muted ? <MicOff size={20} /> : <Mic size={20} />}
+            </ControlButton>
+            <ControlButton
+              label={state.camera ? 'Turn the camera off' : 'Turn the camera on'}
+              pressed={state.camera}
+              onClick={() => {
+                const blocked = state.camera ? null : cameraBlocked()
+                if (blocked) toast(blocked)
+                else void call.setCamera(!state.camera)
+              }}
+            >
+              {state.camera ? <Video size={20} /> : <VideoOff size={20} />}
+            </ControlButton>
+            <ControlButton label={state.screen ? 'Stop sharing your screen' : 'Share your screen'} pressed={state.screen} onClick={() => void call.setScreen(!state.screen)}>
+              <ScreenShare size={20} />
+            </ControlButton>
+            <ControlButton label="Add people" onClick={() => setAdding(true)}>
+              <UserAdd size={20} />
+            </ControlButton>
+            <NotesButton active={active} open={notesOpen} onOpen={setNotesOpen} />
+            <DeviceMenu />
+            <ControlButton label={expanded ? 'Show the small bar' : pictures ? 'Show cameras and screens' : 'Show the large view'} onClick={() => huddles.setExpanded(!expanded)}>
+              <span className="relative flex">
+                {expanded ? <Minimize size={20} /> : <Maximize size={20} />}
+                {pictures && !expanded ? <span data-slot="huddle-pictures" className="absolute -top-1 -right-1 size-2 rounded-full bg-primary" /> : null}
+              </span>
+            </ControlButton>
+          </>
+        )}
+        <HuddleMini active={active} title={title} status={notesOn ? `${status} · Notes on` : status} people={people} outgoing={calling} />
+        {calling ? (
+          <OutgoingEnd active={active} outgoing={calling} />
+        ) : (
+          <span className="ml-auto">
+            <ControlButton label="Leave the huddle" danger onClick={() => void huddles.leave()}>
+              <PhoneHangup size={20} />
+            </ControlButton>
           </span>
-        </ControlButton>
-        <HuddleMini active={active} title={title} status={notesOn ? `${statusText(active, participants.length)} · Notes on` : statusText(active, participants.length)} people={people} />
-        <span className="ml-auto">
-          <ControlButton label="Leave the huddle" danger onClick={() => void huddles.leave()}>
-            <PhoneHangup size={20} />
-          </ControlButton>
-        </span>
+        )}
       </div>
       {notesOpen && notesOn ? <NotesPanel active={active} people={people} /> : null}
       {adding ? <AddPeopleDialog active={active} onClose={() => setAdding(false)} /> : null}
     </section>
+  )
+}
+
+/**
+ * The call the person made while it waits for an answer, as a phone shows it: the called people's avatars (they pulse
+ * while it rings), "Calling Rachel…" and where each ring is; after it, "Rachel declined" or "No answer".
+ */
+function OutgoingPanel({ outgoing, people }: { outgoing: OutgoingCall; people: readonly User[] }) {
+  const nameOf = (userId: string) => people.find((candidate) => candidate.id === userId)?.name ?? 'Member'
+  const many = outgoing.people.length > 1
+  const text = outgoingText(outgoing, nameOf)
+  return (
+    <div data-slot="huddle-outgoing" data-phase={outgoing.phase} className="flex flex-col items-center gap-2 py-2 text-center">
+      <ul aria-label="People you call" className="flex flex-wrap justify-center gap-3">
+        {outgoing.people.map((called) => {
+          const person = people.find((candidate) => candidate.id === called.userId)
+          const rings = called.state === 'calling' || called.state === 'ringing' || called.state === 'busy'
+          return (
+            <li key={called.userId} className="flex flex-col items-center gap-1">
+              <span className="relative flex rounded-full">
+                {rings ? <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-primary/30" /> : null}
+                <UserAvatar user={person} name={person?.name ?? 'Member'} size={many ? 40 : 56} />
+              </span>
+              {many ? <span className="max-w-20 truncate text-xs text-muted-foreground">{personText(called.state)}</span> : null}
+            </li>
+          )
+        })}
+      </ul>
+      <p className="text-[0.8125rem] leading-[1.125rem] font-medium">{outgoingTitle(outgoing, nameOf)}</p>
+      <p className="text-xs text-muted-foreground">{outgoing.phase === 'missed' ? `${text}. Leave a message?` : text}</p>
+    </div>
+  )
+}
+
+/** While it rings: mute and the devices. */
+function OutgoingControls({ active }: { active: ActiveCall }) {
+  const { call, state } = active
+  return (
+    <>
+      <ControlButton label={state.muted ? 'Unmute' : 'Mute'} pressed={state.muted} disabled={Boolean(state.microphoneError)} onClick={() => void call.setMuted(!state.muted)}>
+        {state.muted ? <MicOff size={20} /> : <Mic size={20} />}
+      </ControlButton>
+      <DeviceMenu />
+    </>
+  )
+}
+
+/** While it rings: Cancel call. When nobody answers: a message in the conversation, or close. */
+function OutgoingEnd({ active, outgoing }: { active: ActiveCall; outgoing: OutgoingCall }) {
+  const navigate = useNavigate()
+  if (waitsForAnswer(outgoing)) {
+    return (
+      <Button variant="destructive" size="sm" className="ml-auto" onClick={() => void huddles.leave()}>
+        <PhoneHangup />
+        Cancel call
+      </Button>
+    )
+  }
+  return (
+    <span className="ml-auto flex items-center gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          void huddles.leave()
+          void navigate(conversationPath(active.state.conversationId))
+        }}
+      >
+        Send a message
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => void huddles.leave()}>
+        Close
+      </Button>
+    </span>
   )
 }
 

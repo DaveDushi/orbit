@@ -109502,6 +109502,97 @@
         }
       }
     },
+    "/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/ringing": {
+      "post": {
+        "tags": [
+          "crate::chat_routes::huddles"
+        ],
+        "summary": "A device of the caller shows the ring of the huddle: the person who calls sees \"Ringing\" instead of \"Calling\". Once per ring; later calls change nothing.",
+        "operationId": "ring_chat_huddle",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "huddle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Orbit-Contract",
+            "in": "header",
+            "description": "Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "invalid_proxy_headers, invalid_request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "origin_forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "huddle_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "contract_mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/notes": {
       "post": {
         "tags": [
@@ -142770,7 +142861,8 @@
           "started_by",
           "started_at",
           "participants",
-          "notes"
+          "notes",
+          "invites"
         ],
         "properties": {
           "id": {
@@ -142802,6 +142894,13 @@
               }
             ],
             "description": "The notes when they are on, else null."
+          },
+          "invites": {
+            "type": "array",
+            "description": "Who was asked into the huddle and where their ring is (the caller's \"Calling\" view).",
+            "items": {
+              "$ref": "#/components/schemas/HuddleInvite"
+            }
           }
         }
       },
@@ -143303,6 +143402,49 @@
           "member": {
             "type": "boolean",
             "description": "The person is in the huddle's channel or DM. False: they may join this huddle only."
+          }
+        }
+      },
+      "HuddleInvite": {
+        "type": "object",
+        "description": "An invitation to a live huddle, as everybody in the huddle sees it.",
+        "required": [
+          "user_id",
+          "invited_by",
+          "state",
+          "ring_until",
+          "rung",
+          "busy"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "invited_by": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ringing",
+              "quiet",
+              "joined",
+              "declined",
+              "missed"
+            ],
+            "description": "ringing until ring_until; quiet: asked in \"do not disturb\" (no ring); missed: nobody answered in time."
+          },
+          "ring_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rung": {
+            "type": "boolean",
+            "description": "A device of the person took the ring (a client shows it, an iPhone took the VoIP push)."
+          },
+          "busy": {
+            "type": "boolean",
+            "description": "The person is in another huddle of the workspace."
           }
         }
       },

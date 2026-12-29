@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom'
 import { ExitPip, Mic, MicOff, PhoneHangup, ScreenShare, ToPip, Video, VideoOff } from 'reicon-react'
 import { cn } from 'cn'
 import { toast } from 'sonner'
+import { type OutgoingCall, outgoingText, waitsForAnswer } from '@orbit/api/huddleRing'
 import { Tip } from '@/components/common/Tip'
+import { UserAvatar } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
 import type { User } from '@/features/workspaces/models'
 import { DESKTOP_MINI_URL, type DesktopHuddleView, type DesktopMiniEdge, desktopHuddleMini, desktopHuddleWindow, inDesktopApp } from '@/lib/desktopApp'
@@ -23,7 +25,7 @@ import { ControlButton, HuddleHeader, HuddleTile } from './HuddleParts'
  *   huddle (the Media Session `enterpictureinpicture` action, Chrome 120+) and closes when they come back; its button
  *   in the huddle bar opens it by hand.
  */
-export function HuddleMini({ active, title, status, people }: { active: ActiveCall; title: string; status: string; people: readonly User[] }) {
+export function HuddleMini({ active, title, status, people, outgoing = null }: { active: ActiveCall; title: string; status: string; people: readonly User[]; outgoing?: OutgoingCall | null }) {
   useDesktopWindow(active, JSON.stringify(miniView(active, title, status, people)))
   const desktop = useSyncExternalStore(desktopMini.subscribe, desktopMini.get, () => null)
   const [pip, open] = usePictureInPicture()
@@ -46,7 +48,7 @@ export function HuddleMini({ active, title, status, people }: { active: ActiveCa
       ) : null}
       {target
         ? createPortal(
-            <MiniStage active={active} title={title} status={status} people={people} desktop={app} onBack={() => (app ? app.op('show') : back(pip.window))} />,
+            <MiniStage active={active} title={title} status={status} people={people} outgoing={outgoing} desktop={app} onBack={() => (app ? app.op('show') : back(pip.window))} />,
             target.body,
           )
         : null}
@@ -243,7 +245,7 @@ const EDGES: { edge: DesktopMiniEdge; className: string }[] = [
  * below. In the desktop app the window has no title bar: the header and the picture move it, the edges resize it, a
  * double click goes back to Orbit.
  */
-function MiniStage({ active, title, status, people, desktop, onBack }: { active: ActiveCall; title: string; status: string; people: readonly User[]; desktop: ReturnType<typeof desktopHuddleMini>; onBack: () => void }) {
+function MiniStage({ active, title, status, people, outgoing, desktop, onBack }: { active: ActiveCall; title: string; status: string; people: readonly User[]; outgoing: OutgoingCall | null; desktop: ReturnType<typeof desktopHuddleMini>; onBack: () => void }) {
   const { state } = active
   const [speaker, setSpeaker] = useState<string | null>(null)
   const next = nextSpeaker(speaker, active)
@@ -271,7 +273,9 @@ function MiniStage({ active, title, status, people, desktop, onBack }: { active:
     >
       <HuddleHeader className={cn('h-5 px-0.5', desktop && 'cursor-grab active:cursor-grabbing')} status={status} title={<span className="min-w-0 truncate text-[0.8125rem] font-medium">{title}</span>} />
       <div className="relative min-h-0 flex-1">
-        {focus ? (
+        {outgoing ? (
+          <MiniCalling outgoing={outgoing} people={people} />
+        ) : focus ? (
           <HuddleTile
             person={person}
             label={focus.kind === 'screen' ? `${name}’s screen` : name}
@@ -317,7 +321,7 @@ function MiniStage({ active, title, status, people, desktop, onBack }: { active:
           <ExitPip size={20} />
         </ControlButton>
         <span className="ml-auto">
-          <ControlButton tip={false} label="Leave the huddle" danger onClick={() => runCommand(active, 'leave')}>
+          <ControlButton tip={false} label={outgoing && waitsForAnswer(outgoing) ? 'Cancel call' : 'Leave the huddle'} danger onClick={() => runCommand(active, 'leave')}>
             <PhoneHangup size={20} />
           </ControlButton>
         </span>
@@ -325,5 +329,21 @@ function MiniStage({ active, title, status, people, desktop, onBack }: { active:
 
       {desktop ? EDGES.map(({ edge, className }) => <span key={edge} data-edge={edge} aria-hidden className={cn('absolute z-10', className)} onPointerDown={() => desktop.op('resize', edge)} />) : null}
     </section>
+  )
+}
+
+/** The mini window while the call rings or nobody answered: the called person's avatar (it pulses while it rings). */
+function MiniCalling({ outgoing, people }: { outgoing: OutgoingCall; people: readonly User[] }) {
+  const nameOf = (userId: string) => people.find((candidate) => candidate.id === userId)?.name ?? 'Member'
+  const first = outgoing.people[0]
+  const person = first ? people.find((candidate) => candidate.id === first.userId) : undefined
+  return (
+    <div data-slot="huddle-outgoing" data-phase={outgoing.phase} className="flex size-full flex-col items-center justify-center gap-2 rounded-lg bg-secondary/60 text-center">
+      <span className="relative flex rounded-full">
+        {waitsForAnswer(outgoing) ? <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-primary/30" /> : null}
+        <UserAvatar user={person} name={person?.name ?? 'Member'} size={48} />
+      </span>
+      <span className="text-xs text-muted-foreground">{outgoingText(outgoing, nameOf)}</span>
+    </div>
   )
 }

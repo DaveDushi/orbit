@@ -11,6 +11,7 @@ import {
   startChatHuddleNotes,
   stopChatHuddleNotes,
   declineChatHuddle,
+  ringChatHuddle,
   heartbeatChatHuddle,
   inviteToChatHuddle,
   joinChatHuddleById,
@@ -123,6 +124,11 @@ export function useRemoveHuddleSettings() {
 /** Declines the invitation to a huddle: the ring ends on every device of the person. */
 export async function declineHuddle(workspaceId: string, huddleId: string): Promise<void> {
   await declineChatHuddle({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true })
+}
+
+/** A ring shows on this device: the person who calls sees "Ringing" instead of "Calling…". */
+export async function ringingHuddle(workspaceId: string, huddleId: string): Promise<void> {
+  await ringChatHuddle({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true })
 }
 
 /** Add people: asks workspace members into the huddle the person is in. Each gets a ring. */

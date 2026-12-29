@@ -11,6 +11,7 @@ import {
   startChatHuddleNotes,
   stopChatHuddleNotes,
   declineChatHuddle,
+  ringChatHuddle,
   heartbeatChatHuddle,
   inviteToChatHuddle,
   joinChatHuddleById,
@@ -75,6 +76,11 @@ export function huddleStatusText(status: 'joining' | 'connected' | 'reconnecting
  */
 export async function declineHuddle(client: OrbitClient, workspaceId: string, huddleId: string, voipToken?: string): Promise<void> {
   await declineChatHuddle({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: voipToken ? { voip_token: voipToken } : undefined, throwOnError: true })
+}
+
+/** A ring shows on this phone: the person who calls sees "Ringing" instead of "Calling…". */
+export async function ringingHuddle(client: OrbitClient, workspaceId: string, huddleId: string): Promise<void> {
+  await ringChatHuddle({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true })
 }
 
 /** Add people: asks workspace members into the huddle the person is in. Each gets a ring. */
