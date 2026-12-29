@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { catalogEntryFor, connectionFor, connectorLogo, connectorState, type CatalogEntry, type Connector } from './connectors'
+import { catalogAbilities, catalogEntryFor, connectionFor, connectorLogo, connectorState, type CatalogEntry, type Connector } from './connectors'
 
 const now = 1_800_000_000_000
 const day = 86_400_000
@@ -43,5 +43,14 @@ describe('connectors', () => {
     expect(catalogEntryFor(catalog, null, ' tiktok social ')?.id).toBe('tiktok')
     expect(catalogEntryFor(catalog, null, 'CRM')).toBeUndefined()
     expect(catalogEntryFor(undefined, 'shopify', 'Shopify')).toBeUndefined()
+  })
+
+  test('the Connect card line copes with an entry that only reads (Google Analytics: no asks)', () => {
+    expect(catalogAbilities({ reads: ['Run reports', 'Read realtime users'], asks: [] })).toBe('Can: run reports · It only reads')
+    expect(catalogAbilities({ reads: ['Read issues'], asks: ['Change issues'] })).toBe('Can: read issues · Asks you first: change issues')
+    expect(catalogAbilities({ reads: [], asks: ['Change issues'] })).toBe('Asks you first: change issues')
+    expect(catalogAbilities({ reads: [], asks: [] })).toBeNull()
+    // an older server's null lists
+    expect(catalogAbilities({ reads: null as unknown as string[], asks: null as unknown as string[] })).toBeNull()
   })
 })

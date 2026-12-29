@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { Button } from '@/components/ui/button'
 import type { Message } from '../../api/types'
 import { dayChip, fullTimestamp, messageTime } from '../../lib/time'
@@ -76,5 +78,24 @@ export function BlockedMessageRow({ message, active, onShow }: { message: Messag
         Show
       </Button>
     </div>
+  )
+}
+
+/**
+ * A message row that could not render (its header, reactions or toolbar) becomes one muted line, like a blocked
+ * person's message: the rest of the conversation stays. A new message object tries again.
+ */
+export function MessageRowBoundary({ message, children }: { message: Message; children: ReactNode }) {
+  return (
+    <ErrorBoundary
+      resetKey={message}
+      fallback={
+        <div role="listitem" data-slot="message-error" data-message-row="" data-message-id={message.id} className="mt-1 px-4 py-1 text-xs text-muted-foreground italic max-[899px]:px-3">
+          This message could not be shown.
+        </div>
+      }
+    >
+      {children}
+    </ErrorBoundary>
   )
 }

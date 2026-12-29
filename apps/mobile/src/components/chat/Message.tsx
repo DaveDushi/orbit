@@ -7,7 +7,7 @@ import { getDriveDownload } from '@orbit/api/generated/sdk.gen'
 import { extractPullRefs } from '@orbit/api/github'
 import { receiptView, type Receipts } from '@orbit/api/readReceipts'
 import { File, Paths } from 'expo-file-system'
-import { createContext, type ReactNode, use, useMemo, useRef, useState } from 'react'
+import { Component, createContext, type ReactNode, use, useMemo, useRef, useState } from 'react'
 import { Animated, FlatList, Image, PanResponder, Platform, Pressable, Share, useWindowDimensions, View } from 'react-native'
 import { Modal } from '../../ui/Modal'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -70,7 +70,44 @@ export interface MessageHandlers {
  * One message at phone size, like the web: a 30px avatar, name and time when it starts a group, the text, files,
  * reactions and the thread summary. A long press opens the action sheet.
  */
-export function MessageItem({ message, groupStart, highlighted = false, handlers }: { message: MessageRecord; groupStart: boolean; highlighted?: boolean; handlers: MessageHandlers }) {
+export function MessageItem(props: { message: MessageRecord; groupStart: boolean; highlighted?: boolean; handlers: MessageHandlers }) {
+  return (
+    <MessageBoundary message={props.message}>
+      <MessageRow {...props} />
+    </MessageBoundary>
+  )
+}
+
+/**
+ * A message that cannot render (a card with data it does not expect) shows one muted line, like the web's
+ * `MessageRowBoundary`: the rest of the conversation stays. A new message object tries again.
+ */
+class MessageBoundary extends Component<{ message: MessageRecord; children: ReactNode }, { failed: boolean; message: MessageRecord }> {
+  state = { failed: false, message: this.props.message }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  static getDerivedStateFromProps(props: { message: MessageRecord }, state: { message: MessageRecord }) {
+    return props.message === state.message ? null : { failed: false, message: props.message }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.warn('A message could not be shown', error)
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <View className="px-4 py-1">
+        <Text className="text-[12px] italic text-muted-foreground">This message could not be shown.</Text>
+      </View>
+    )
+  }
+}
+
+function MessageRow({ message, groupStart, highlighted = false, handlers }: { message: MessageRecord; groupStart: boolean; highlighted?: boolean; handlers: MessageHandlers }) {
   const { colors } = useTheme()
   // a guest has no pull request viewer: no GitHub cards
   const guest = useIsGuest()
