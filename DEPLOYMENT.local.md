@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 29, 2026 fast deploy: 387e60d, Merge branch 'huddle-ringback': the caller's side of a ring (Calling…/Ringing…, ringback tone, Cancel call, declined/no answer) (1 migration(s): 20261229142540_huddle_ring_seen)
+
+`deploy/fast-deploy.sh`, deploy id `20261229T144840Z-2651599`, log `/root/ops/deploy/runs/20261229T144840Z-387e60d/deploy.log`. `main` b95713c → 387e60d (40 files; areas: desktop docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 5 changed + 5 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:387e60d` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 74 ms (expected 1), schema now 20261229142540|212
+Switch: snapshot `01a2c24a-825a-7027-8cb0-c2226856df28` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-387e60d.sqlite`; schema 20261229092903|211 → 20261229142540|212; sidecar code unchanged; down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261229142540|212, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 5s; 2 checks 89s; 3 image+smoke+sidecar dir 265s; 2+3 wall time (parallel) 265s; 4 online database copy 1s; 5 migration dry run 1s; 6 switch 24s; 7 smoke 6s; total 302s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback b95713c
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261229142540_huddle_ring_seen.sqlite.sql newest first; install the b95713c binary and its proxy copy; start; vm-health.conf.before-387e60d back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-b95713c /usr/local/bin/orbit
+# Only for a data problem (work after 14:53 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-387e60d.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 29, 2026 fast deploy: b95713c, Merge branch 'google-connect-polish': one Google sign-in for all Google connectors, the connector dialog fits, Google test-mode note, capture a new secret from Google's side panel (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261229T122009Z-2608875`, log `/root/ops/deploy/runs/20261229T122009Z-b95713c/deploy.log`. `main` 67dcd13 → b95713c (18 files; areas: desktop docs mobile packages server web).
