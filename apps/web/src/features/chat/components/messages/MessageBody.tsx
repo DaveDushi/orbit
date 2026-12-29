@@ -6,6 +6,7 @@ import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
 import { huddleNotesIdOf } from '@orbit/api/huddleNotes'
 import { Attachments } from '@/components/common/Attachments'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { Button } from '@/components/ui/button'
 import { HuddleNotesCard } from '@/features/huddles/HuddleNotesCard'
 import { CustomEmojiContext } from '@/lib/customEmojiContext'
@@ -57,6 +58,25 @@ function LinkCards({ body }: { body: string }) {
  * or a backslash is before it (`\ENG-12`). A message of only emoji shows them large.
  */
 export function MessageBody({ message }: { message: Message }) {
+  // One message that cannot render (a card with data it does not expect) shows a line, never the page's error screen.
+  // A new message object (an edit, a card's update) tries again.
+  return (
+    <ErrorBoundary resetKey={message} fallback={<MessageError />}>
+      <MessageContent message={message} />
+    </ErrorBoundary>
+  )
+}
+
+/** In place of a message that could not be shown. */
+export function MessageError() {
+  return (
+    <p data-slot="message-error" className="text-muted-foreground italic">
+      This message could not be shown.
+    </p>
+  )
+}
+
+function MessageContent({ message }: { message: Message }) {
   const people = useChatPeople()
   const { renderLink, taskKeys } = useChatHost()
   const customEmoji = useContext(CustomEmojiContext)

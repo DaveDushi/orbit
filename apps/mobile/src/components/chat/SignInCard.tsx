@@ -1,5 +1,5 @@
 import { mayAskAdmin, maySignIn, signedIn, signInEnded, signInPagePath, type SignInCard as Card } from '@orbit/api/agentSignIn'
-import { catalogEntryFor, connectionFor, connectorLogo, readConnectorCatalog, readConnectors } from '@orbit/api/connectors'
+import { catalogAbilities, catalogEntryFor, connectionFor, connectorLogo, readConnectorCatalog, readConnectors } from '@orbit/api/connectors'
 import { useQuery } from '@tanstack/react-query'
 import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
@@ -12,8 +12,6 @@ import { useOrbit } from '../../orbit-context'
 import { useMembers } from '../../queries'
 import { Button, Text } from '../../ui'
 import { ConnectorLogo } from '../connectors/ConnectorLogo'
-
-const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
 /**
  * The web's `SignInCard` (the agent's Connect card), for its driver only. The sign-in must run in a browser session (the
@@ -34,6 +32,7 @@ export function SignInCard({ message, card }: { message: MessageRecord; card: Ca
 
   const connector = connectors.data?.items.find((item) => item.id === card.integrationId || (card.catalogId !== null && item.catalog_id === card.catalogId))
   const entry = catalogEntryFor(catalog.data, card.catalogId ?? connector?.catalog_id, card.integration)
+  const abilities = entry ? catalogAbilities(entry) : null
   const scope = connector ? connectionFor(connector).scope : entry ? (entry.connect_mode === 'team' ? 'team' : 'personal') : null
   const ended = signInEnded(message.body)
   const logo = <ConnectorLogo logo={connectorLogo(entry?.id, card.integration)} />
@@ -76,9 +75,9 @@ export function SignInCard({ message, card }: { message: MessageRecord; card: Ca
           <Text className={`text-[13px] font-medium leading-[18px] ${ended ? 'text-red-500' : ''}`}>
             {ended ? `${card.integration}: the sign-in has ended` : `${card.catalogId ? 'Add' : 'Connect'} ${card.integration}`}
           </Text>
-          {entry ? (
+          {abilities ? (
             <Text className="text-[12px] leading-[17px] text-muted-foreground">
-              Can: {lower(entry.reads[0])} · Asks you first: {lower(entry.asks[0])}
+              {abilities}
             </Text>
           ) : null}
           {scope ? (

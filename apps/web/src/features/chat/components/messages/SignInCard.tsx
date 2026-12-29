@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import { Danger, People, TickCircle, User } from 'reicon-react'
 import { mayAskAdmin, maySignIn, signedIn, signInEnded, signInPagePath, type SignInCard as Card } from '@orbit/api/agentSignIn'
-import { catalogEntryFor, connectionFor, connectorLogo } from '@orbit/api/connectors'
+import { catalogAbilities, catalogEntryFor, connectionFor, connectorLogo } from '@orbit/api/connectors'
 import { Button } from '@/components/ui/button'
 import { SIGN_IN_CHANNEL, SIGN_IN_RETURN_KEY } from '@/features/agentIntegrations/AgentSignInPage'
 import { useConnectorCatalog, useConnectors } from '@/features/connectors/api'
@@ -12,8 +12,6 @@ import { useChatContext } from '../../api/chatContext'
 import { useSendMessage } from '../../api/mutations'
 import { useSentActions } from '../../api/queries'
 import type { Message } from '../../api/types'
-
-const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
 /**
  * The agent's Connect card under its message, for its driver only (others read the message): the service's logo, what
@@ -50,6 +48,7 @@ export function SignInCard({ message, card }: { message: Message; card: Card }) 
   if (!workspaceId || (!mine && !ask)) return null
   const connector = connectors.data?.items.find((item) => item.id === card.integrationId || (card.catalogId !== null && item.catalog_id === card.catalogId))
   const entry = catalogEntryFor(catalog.data, card.catalogId ?? connector?.catalog_id, card.integration)
+  const abilities = entry ? catalogAbilities(entry) : null
   const scope = connector ? connectionFor(connector).scope : entry ? (entry.connect_mode === 'team' ? 'team' : 'personal') : null
   const done = signedIn(sent.data)
   const ended = signInEnded(message.body)
@@ -100,9 +99,9 @@ export function SignInCard({ message, card }: { message: Message; card: Card }) 
           ) : (
             <span className="text-[0.8125rem] font-medium">{card.catalogId ? 'Add' : 'Connect'} {card.integration}</span>
           )}
-          {entry ? (
+          {abilities ? (
             <span className="text-xs text-muted-foreground">
-              Can: {lower(entry.reads[0])} · Asks you first: {lower(entry.asks[0])}
+              {abilities}
             </span>
           ) : null}
           {scope ? (

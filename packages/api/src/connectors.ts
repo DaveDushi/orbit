@@ -87,6 +87,20 @@ export async function readConnectorCatalog(client: Client, workspaceId: string):
   return (data as { items: CatalogEntry[] }).items.map((entry) => ({ ...entry, servers: entry.servers ?? [], reads: entry.reads ?? [], asks: entry.asks ?? [] }))
 }
 
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+
+/**
+ * The Connect card's line of what agents do with a catalog entry: its first read and its first ask. An entry may have
+ * no asks (Google Analytics only reads), and an older server may send none at all.
+ */
+export function catalogAbilities(entry: Pick<CatalogEntry, 'reads' | 'asks'>): string | null {
+  const read = entry.reads?.[0]
+  const ask = entry.asks?.[0]
+  if (!read && !ask) return null
+  const asks = ask ? `Asks you first: ${lowerFirst(ask)}` : 'It only reads'
+  return read ? `Can: ${lowerFirst(read)} · ${asks}` : asks
+}
+
 /** Adds a catalog entry (owners and admins): one integration per server. An entry added before answers its integrations. */
 export async function addCatalogEntry(client: Client, workspaceId: string, catalogId: string, connectMode?: ConnectMode): Promise<{ id: string }[]> {
   const { data } = await client.post({

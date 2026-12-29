@@ -37,7 +37,7 @@ import { isOwnMessage } from '../../lib/bot'
 import { MessageItem } from './MessageItem'
 import { MessageListContext, type MessageListContextValue, type ThreadMoveRows } from './messageListContext'
 import { MessageActionSheet, MessageMenu } from './MessageMenu'
-import { BlockedMessageRow, DayChip, NewLine, RepliesDivider, SystemRow } from './MessageRows'
+import { BlockedMessageRow, DayChip, MessageRowBoundary, NewLine, RepliesDivider, SystemRow } from './MessageRows'
 import { firstLine, messagesAfter, quickReactions } from './messageText'
 import { authorName, useChatPeople } from './people'
 import { useMessageActions, type MenuAnchor } from './useMessageActions'
@@ -761,14 +761,16 @@ export function MessageList({
                           {hidden(root) ? (
                             <BlockedMessageRow message={root} active={activeRowId === root.id} onShow={() => show(root)} />
                           ) : (
-                            <MessageItem
-                              message={root}
-                              groupStart
-                              editing={editingId === root.id}
-                              active={activeRowId === root.id}
-                              tone={highlight?.id === root.id ? highlight.phase : undefined}
-                              menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === root.id}
-                            />
+                            <MessageRowBoundary message={root}>
+                              <MessageItem
+                                message={root}
+                                groupStart
+                                editing={editingId === root.id}
+                                active={activeRowId === root.id}
+                                tone={highlight?.id === root.id ? highlight.phase : undefined}
+                                menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === root.id}
+                              />
+                            </MessageRowBoundary>
                           )}
                           {root.replyCount > 0 || messages.length > 0 ? <RepliesDivider count={Math.max(root.replyCount, messages.length)} /> : null}
                         </>
@@ -785,15 +787,17 @@ export function MessageList({
                           ) : hidden(item.message) ? (
                             <BlockedMessageRow message={item.message} active={activeRowId === item.message.id} onShow={() => show(item.message)} />
                           ) : (
-                            <MessageItem
-                              message={item.message}
-                              // A shown message of a blocked person has its name: the row above it was the hidden line.
-                              groupStart={item.groupStart || (!item.message.bot && blockedIds.has(item.message.authorId))}
-                              editing={editingId === item.message.id}
-                              active={activeRowId === item.message.id}
-                              tone={highlight?.id === item.message.id ? highlight.phase : undefined}
-                              menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === item.message.id}
-                            />
+                            <MessageRowBoundary message={item.message}>
+                              <MessageItem
+                                message={item.message}
+                                // A shown message of a blocked person has its name: the row above it was the hidden line.
+                                groupStart={item.groupStart || (!item.message.bot && blockedIds.has(item.message.authorId))}
+                                editing={editingId === item.message.id}
+                                active={activeRowId === item.message.id}
+                                tone={highlight?.id === item.message.id ? highlight.phase : undefined}
+                                menuOpen={overlayOpen && overlay?.kind !== 'sheet' && overlay?.messageId === item.message.id}
+                              />
+                            </MessageRowBoundary>
                           )}
                         </>
                       ) : null}
