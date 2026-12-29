@@ -1092,7 +1092,7 @@ Setup in the Google Cloud console (an owner or admin of Orbit, once):
 
 Or ask the agent ("Set up Google Analytics"): when the driver is an owner or admin and the Google app is not set up,
 `connect_card` answers with this guide (with the server's redirect URI and the scopes), and the agent does steps 1–4
-in the driver's Orbit browser (desktop app 0.1.32+ or the cloud browser); the driver only signs in to Google and
+in the driver's Orbit browser (desktop app 0.1.32+, 0.1.33+ for a secret made later with "Add client secret", or the cloud browser); the driver only signs in to Google and
 clicks consents there. In the "OAuth client created" dialog the agent calls `browser_save_oauth_client`: the browser
 (the page script `agent.js`, not the model) reads the client ID and secret and sends them with the step's result to
 Orbit, which checks the site (`console.cloud.google.com`, https) and the shapes, seals the secret and saves the app
