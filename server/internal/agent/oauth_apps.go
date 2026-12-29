@@ -12,11 +12,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/httpx"
+	"github.com/coollabsio/orbit/server/internal/platform/id"
 	"github.com/coollabsio/orbit/server/internal/platform/secretbox"
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 	"github.com/coollabsio/orbit/server/internal/policy"
@@ -36,6 +39,15 @@ type OAuthApp struct {
 	authorizeParams [][2]string
 	// identityScope is added to every sign-in's scope, so the token answer names the account ("connected as …").
 	identityScope string
+	// The capture recipe (browser_save_oauth_client): the sites whose page may show a new client, and the client ID's
+	// and secret's shapes (RE2 and JavaScript alike: the page script finds them, Orbit checks them again).
+	captureHosts                   []string
+	clientIDPattern, secretPattern string
+	// apis are the APIs the connectors of the app need on (the setup guide).
+	apis []string
+	// setup is the guide for an agent that makes the client in the driver's browser: {redirect_uri}, {scopes} and
+	// {apis} are filled in (oauthSetupGuide).
+	setup string
 }
 
 // OAuthApps is the authorization servers Orbit knows that need a registered app.
@@ -50,7 +62,32 @@ var OAuthApps = []OAuthApp{
 		clientIDSuffix: ".apps.googleusercontent.com",
 		authorizeParams: [][2]string{{"access_type", "offline"}, {"prompt", "consent"},
 			{"include_granted_scopes", "true"}},
-		identityScope: "openid email"},
+		identityScope: "openid email",
+		// Google shows a new client's secret once, in the "OAuth client created" dialog (since June 2025 the client's
+		// page masks it: https://support.google.com/cloud/answer/15549257); secrets start with GOCSPX- since 2021.
+		captureHosts:    []string{"console.cloud.google.com"},
+		clientIDPattern: `[0-9]{6,20}-[a-z0-9]{16,40}\.apps\.googleusercontent\.com`,
+		secretPattern:   `GOCSPX-[A-Za-z0-9_-]{20,48}`,
+		apis: []string{"analyticsdata.googleapis.com", "analyticsadmin.googleapis.com", "searchconsole.googleapis.com",
+			"youtube.googleapis.com", "youtubeanalytics.googleapis.com"},
+		setup: `Set up Orbit's Google app in the driver's browser yourself (browser tools), step by step. Ask the driver
+only for what Google needs a person for (their Google sign-in, a 2-step check, a consent or terms click): they do it
+with Take control in the browser's live view, then you go on.
+1. https://console.cloud.google.com: pick a project with the project picker in the top bar, or create one ("Orbit").
+   Use ?project=<project id> on the addresses below.
+2. Enable each API: https://console.cloud.google.com/apis/library/<api>?project=<project id> → Enable. APIs: {apis}.
+3. Google Auth Platform (https://console.cloud.google.com/auth/overview): Get started / Branding: app name Orbit, the
+   driver's Google email as user support and developer contact email; under Authorized domains add {domain}.
+4. Audience: Internal when the driver's account is a Google Workspace account (only its people sign in); else External,
+   and add the driver's Google email under Test users (the Testing status is fine).
+5. Data access → Add or remove scopes: add {scopes} (paste them in "Manually add scopes"), then Update and Save.
+6. Clients → Create client: Application type "Web application", name Orbit, Authorized redirect URIs: exactly
+   {redirect_uri} (no other one is needed). Create.
+7. The dialog "OAuth client created" shows the client ID and secret. Never read, copy, download or type them: while the
+   dialog is open, call browser_save_oauth_client with provider google; Orbit reads them from the page itself and asks
+   the driver to approve. Google shows a secret only once: if the dialog is closed, open the client (Clients → Orbit),
+   use "Add secret", and call it while the new secret shows.
+8. Then call connect_card again for the connector the driver wanted.`},
 }
 
 func oauthAppByID(appID string) *OAuthApp {
@@ -221,21 +258,29 @@ func (s *Service) setOAuthApp(c *httpx.Ctx) error {
 	if !ok {
 		return invalid("Paste the client secret.")
 	}
-	sealed, err := secretbox.EncryptSecret(s.appKey, secret)
-	if err != nil {
+	if err := s.saveOAuthApp(c.Context(), workspaceID, current.User.ID, app, clientID, secret, c.RequestID(),
+		map[string]any{"app": app.ID}); err != nil {
 		return unavailable(err)
 	}
-	ctx := c.Context()
+	return c.NoContent()
+}
+
+// saveOAuthApp seals and saves the workspace's client of app, with its audit row (metadata: never the secret).
+func (s *Service) saveOAuthApp(ctx context.Context, workspaceID, user id.ID, app *OAuthApp, clientID, secret,
+	requestID string, metadata map[string]any) error {
+	sealed, err := secretbox.EncryptSecret(s.appKey, secret)
+	if err != nil {
+		return err
+	}
 	if _, err := s.db.Pool().ExecContext(ctx, "INSERT INTO agent_oauth_apps (workspace_id, app, client_id, "+
 		"sealed_client_secret, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (workspace_id, app) "+
 		"DO UPDATE SET client_id = excluded.client_id, sealed_client_secret = excluded.sealed_client_secret, "+
 		"updated_by = excluded.updated_by, updated_at = excluded.updated_at", workspaceID, app.ID, clientID, sealed,
-		current.User.ID, timestamp.Now()); err != nil {
-		return unavailable(err)
+		user, timestamp.Now()); err != nil {
+		return err
 	}
-	s.recordIntegration(ctx, workspaceID, current.User.ID, "agent_oauth_app.set", audit.Success, "", c.RequestID(),
-		map[string]any{"app": app.ID})
-	return c.NoContent()
+	s.recordIntegration(ctx, workspaceID, user, "agent_oauth_app.set", audit.Success, "", requestID, metadata)
+	return nil
 }
 
 // deleteOAuthApp removes the workspace's client of an app (owners and admins): its sign-ins end at their next refresh.
@@ -273,4 +318,87 @@ func (s *Service) refreshClient(ctx context.Context, ref connRef, conn *connecti
 		return nil, err
 	}
 	return s.appClient(ctx, workspaceID, app)
+}
+
+// capturable is the app of a provider name that has a capture recipe (browser_save_oauth_client); nil for none.
+func capturable(provider string) *OAuthApp {
+	app := oauthAppByID(strings.ToLower(strings.TrimSpace(provider)))
+	if app == nil || app.secretPattern == "" {
+		return nil
+	}
+	return app
+}
+
+// capturedProblem is why a client read from a page is not one of app's ("" when it is): the whole text must have the
+// recipe's shape.
+func capturedProblem(app *OAuthApp, clientID, secret string) string {
+	whole := func(pattern, text string) bool { return regexp.MustCompile(`^(?:` + pattern + `)$`).MatchString(text) }
+	if !whole(app.clientIDPattern, clientID) || !strings.HasSuffix(clientID, app.clientIDSuffix) {
+		return "The page shows no " + app.Name + " client ID."
+	}
+	if !whole(app.secretPattern, secret) {
+		return "The page shows no whole client secret."
+	}
+	return ""
+}
+
+// captureSite: the page where a client was read is one of the app's consoles (or a subdomain of one).
+func captureSite(app *OAuthApp, address string) bool {
+	site := BrowserSite(address)
+	return site != "" && strings.HasPrefix(strings.ToLower(address), "https://") &&
+		slices.ContainsFunc(app.captureHosts, func(host string) bool { return site == host || strings.HasSuffix(site, "."+host) })
+}
+
+// clientEnding is a client ID as the agent, the card and the audit row may name it: its last characters before the
+// app's suffix (a client ID is no secret, but the agent needs no more to tell the driver which one).
+func clientEnding(app *OAuthApp, clientID string) string {
+	head := strings.TrimSuffix(clientID, app.clientIDSuffix)
+	if len(head) > 6 {
+		head = head[len(head)-6:]
+	}
+	return "…" + head
+}
+
+// appScopes are the scopes the app's catalog connectors ask for, with its identity scope.
+func appScopes(app *OAuthApp) []string {
+	scopes := strings.Fields(app.identityScope)
+	for _, entry := range Catalog {
+		if entry.OAuthApp != app.ID {
+			continue
+		}
+		for _, scope := range entry.Scopes {
+			if !slices.Contains(scopes, scope) {
+				scopes = append(scopes, scope)
+			}
+		}
+	}
+	return scopes
+}
+
+// oauthSetupGuide is the app's setup guide for an agent, with this server's redirect URI.
+func (s *Service) oauthSetupGuide(app *OAuthApp) string {
+	return strings.NewReplacer("{redirect_uri}", s.publicOrigin+MCPCallbackPath,
+		"{scopes}", strings.Join(appScopes(app), " "), "{apis}", strings.Join(app.apis, ", "),
+		"{domain}", BrowserSite(s.publicOrigin)).Replace(app.setup)
+}
+
+// appSecrets are the secret shapes of every app with a recipe: never in anything an agent reads from a browser.
+var appSecrets = func() []*regexp.Regexp {
+	list := []*regexp.Regexp{}
+	for _, app := range OAuthApps {
+		if app.secretPattern != "" {
+			list = append(list, regexp.MustCompile(app.secretPattern))
+		}
+	}
+	return list
+}()
+
+// hideAppSecrets takes OAuth client secrets out of browser text for the agent (a page, a download, a script's
+// value); it returns how many it hid.
+func hideAppSecrets(text string) (string, int) {
+	n := 0
+	for _, pattern := range appSecrets {
+		text = pattern.ReplaceAllStringFunc(text, func(string) string { n++; return "[client secret hidden]" })
+	}
+	return text, n
 }

@@ -583,6 +583,7 @@ impl Runner {
                     _ => page("eval_check", json!({})),
                 }
             }
+            Tool::SaveOAuthClient { hosts, client_id_pattern, secret_pattern } => page("oauth_client", json!({ "hosts": hosts, "client_id_pattern": client_id_pattern, "secret_pattern": secret_pattern })),
             Tool::Console => page("console", json!({})),
             Tool::Inspect(target) => page("inspect", json!({ "ref": target })),
             Tool::Performance => page("performance", json!({})),
@@ -1032,6 +1033,8 @@ impl Runner {
             Tool::Console | Tool::Inspect(_) | Tool::Performance | Tool::NetworkRequests { .. } | Tool::NetworkResponse(_) => {
                 self.finish(env, json!({ "status": "ok", "text": answer["text"], "url": answer["url"], "title": answer["title"] }))
             }
+            // the client goes to Orbit only (it saves it; the agent never gets it), never into the text
+            Tool::SaveOAuthClient { .. } => self.finish(env, json!({ "status": "ok", "url": answer["url"], "title": answer["title"], "capture": { "client_id": answer["client_id"], "client_secret": answer["client_secret"] } })),
             Tool::Dialog { accept, .. } => {
                 let text = format!("The page's next confirm or prompt dialog will be {}.", if accept { "accepted" } else { "dismissed" });
                 self.finish(env, json!({ "status": "ok", "text": text, "url": answer["url"], "title": answer["title"] }))
@@ -1305,6 +1308,7 @@ fn step_name(tool: &Tool) -> &'static str {
         Tool::NetworkRequests { .. } => "network_requests",
         Tool::NetworkResponse(_) => "network_response",
         Tool::Eval(_) => "eval",
+        Tool::SaveOAuthClient { .. } => "save_oauth_client",
     }
 }
 

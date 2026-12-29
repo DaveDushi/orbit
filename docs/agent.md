@@ -1082,6 +1082,17 @@ Setup in the Google Cloud console (an owner or admin of Orbit, once):
 5. In Orbit: Settings → Connectors → a Google connector → **Set up Google sign-in**: paste the client ID and secret.
    Then **Add and connect**; each person connects their own Google account.
 
+Or ask the agent ("Set up Google Analytics"): when the driver is an owner or admin and the Google app is not set up,
+`connect_card` answers with this guide (with the server's redirect URI and the scopes), and the agent does steps 1–4
+in the driver's Orbit browser (desktop app 0.1.32+ or the cloud browser); the driver only signs in to Google and
+clicks consents there. In the "OAuth client created" dialog the agent calls `browser_save_oauth_client`: the browser
+(the page script `agent.js`, not the model) reads the client ID and secret and sends them with the step's result to
+Orbit, which checks the site (`console.cloud.google.com`, https) and the shapes, seals the secret and saves the app
+(audit `agent_oauth_app.set`, `via: agent_browser`, the client ID's ending only). It asks the driver first with an
+approval card (risky, Always allow possible); only the driver can answer it, and the driver must be an owner or admin.
+Outlines, page texts, downloads, notes and screenshots never show a `GOCSPX-…` secret to the agent
+(`server/internal/agent/oauth_capture.go`). Other providers get the same path with their own recipe in `OAuthApps`.
+
 ## Name, model and instructions
 
 | Setting | Where | Who | Notes |

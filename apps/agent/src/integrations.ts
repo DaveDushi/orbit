@@ -266,7 +266,10 @@ type ConnectCardAnswer =
 	| SignInRequired
 	| { status: "connected"; integration: string; scope?: "personal" | "team"; account?: string; detail?: string }
 	| { status: "catalog"; catalog_id: string; name: string; can_add: boolean }
-	| { status: "not_found" | "dry_run"; detail?: string; action?: string };
+	| { status: "not_found" | "dry_run"; detail?: string; action?: string }
+	// the connector needs Orbit's app for its provider (Google), not set up yet, and the driver is an owner or admin:
+	// detail is the setup guide (make the client in the browser, then browser_save_oauth_client)
+	| { status: "oauth_app_missing"; name: string; app: string; detail: string };
 
 /** The Connect card's text for a catalog entry the workspace has not added; it starts with the driver's mention. */
 export function catalogQuestion(driverId: string, name: string, canAdd: boolean): string {
@@ -285,7 +288,7 @@ export function connectCardTool(asDriver: Driver, orbit: () => OrbitClient) {
 	return defineTool({
 		name: "connect_card",
 		description:
-			"Post a Connect card for a service outside Orbit (a connector: Shopify, Klaviyo, Notion, Linear, Stripe, TikTok Social, …) when the driver asks you to connect it, or when their task needs a service whose tools find_tools does not list. The driver connects it with one tap; you go on by yourself after that. Never ask for passwords, tokens or API keys in the chat.",
+			"Post a Connect card for a service outside Orbit (a connector: Shopify, Klaviyo, Notion, Linear, Stripe, TikTok Social, …) when the driver asks you to connect it, or when their task needs a service whose tools find_tools does not list. The driver connects it with one tap; you go on by yourself after that. Never ask for passwords, tokens or API keys in the chat. When the connector signs in through Orbit's Google app and nobody set that app up yet, an owner or admin driver gets its setup guide instead: do it for them in their browser (you make the Google client and save it with browser_save_oauth_client; they only sign in to Google and click consent), then call connect_card again.",
 		parameters: Type.Object({
 			connector: Type.String({ minLength: 1, maxLength: 80, description: "The service's name, for example Klaviyo" }),
 		}),
@@ -323,6 +326,9 @@ export function connectCardTool(asDriver: Driver, orbit: () => OrbitClient) {
 							: `${answer.name} is not set up here, and only a workspace owner or admin can add it; I told the driver. Stop now.`;
 						return { output: [{ type: "text", text }], control: { terminate: true } };
 					}
+					case "oauth_app_missing":
+						// the setup guide: the agent makes the app's client in the driver's browser (no card yet)
+						return { output: [{ type: "text", text: answer.detail }] };
 					default:
 						return { output: [{ type: "text", text: answer.detail ?? answer.action ?? "Refused." }], isError: answer.status === "not_found" };
 				}

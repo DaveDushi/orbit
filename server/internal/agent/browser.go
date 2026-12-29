@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -69,7 +70,10 @@ var BrowserTools = []string{"browser_open", "browser_navigate", "browser_snapsho
 	// desktop 0.1.20: only on sites the driver lets agents read; browser_eval asks each time
 	"browser_network_requests", "browser_network_response", "browser_eval",
 	// a batch of steps (the sidecar sends each step as its own browser call)
-	"browser_steps"}
+	"browser_steps",
+	// desktop 0.1.32: the browser reads a new OAuth client from the console page and Orbit saves it (the agent never
+	// sees the secret; oauth_capture.go)
+	"browser_save_oauth_client"}
 
 // browserStepTools are the steps browser_steps runs (apps/agent/src/browser.ts STEP_TOOLS).
 var browserStepTools = []string{"browser_navigate", "browser_click", "browser_double_click", "browser_type",
@@ -120,6 +124,10 @@ func init() {
 type browserRelay struct {
 	mu       sync.Mutex
 	desktops map[id.ID]time.Time
+	// versions: each open desktop's app version ("" before 0.1.32)
+	versions map[id.ID]string
+	// saveGrants: the driver's yes to saving an OAuth client, for its conversation and provider (oauth_capture.go)
+	saveGrants map[string]time.Time
 	// silent: desktops that did not answer a step (asleep, the page not connected): until this time their presence
 	// does not count, so a person's "Desktop first" goes to the cloud browser; an answer ends it (2026-12-24)
 	silent  map[id.ID]time.Time
@@ -140,7 +148,7 @@ type browserFrameKey struct {
 }
 
 func newBrowserRelay() *browserRelay {
-	return &browserRelay{desktops: map[id.ID]time.Time{}, silent: map[id.ID]time.Time{}, pending: map[string]*browserPending{},
+	return &browserRelay{desktops: map[id.ID]time.Time{}, versions: map[id.ID]string{}, saveGrants: map[string]time.Time{}, silent: map[id.ID]time.Time{}, pending: map[string]*browserPending{},
 		frames: map[browserFrameKey]map[string]any{}, stage: uploadStage{files: map[string]*stagedFile{}}}
 }
 
@@ -195,6 +203,9 @@ type BrowserResult struct {
 	uploadNames []string
 	// redacted: how many secrets the server took out of a data tool's text (audit row)
 	redacted int
+	// Capture: browser_save_oauth_client's client, read from the page by the browser (never for the agent: Orbit
+	// saves it and drops it, oauth_capture.go).
+	Capture *OAuthCapture `json:"capture"`
 	// Ask: the step needs the driver's yes first (it did not run). The desktop (0.1.31) sends it as "ask" with
 	// status "ask" (checked in browserResult).
 	Ask   *CloudAsk `json:"-"`
@@ -486,6 +497,17 @@ func CheckBrowserCommand(tool string, arguments map[string]any, orbitOrigin stri
 			return command, problem
 		}
 		command.Args["code"] = code
+	case "browser_save_oauth_client":
+		provider, _ := arguments["provider"].(string)
+		app := capturable(provider)
+		if app == nil {
+			return command, "provider must be google"
+		}
+		// the page script's recipe: the client's shapes and the consoles where a new client shows
+		command.Args["provider"] = app.ID
+		command.Args["client_id_pattern"] = app.clientIDPattern
+		command.Args["secret_pattern"] = app.secretPattern
+		command.Args["hosts"] = app.captureHosts
 	case "browser_downloads":
 		name, problem := text("read", 255, false)
 		if problem != "" {
@@ -578,6 +600,14 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 	if scope != nil && scope.DryRun {
 		return c.OK(map[string]any{"status": "dry_run", "action": "Browser: " + body.Tool + " " + Canonical(command.Args)})
 	}
+	if command.Tool == "browser_save_oauth_client" {
+		if refusal, err := s.captureRefusal(ctx, driver, command); err != nil || refusal != "" {
+			if err != nil {
+				return unavailable(err)
+			}
+			return refusedJSON(c, refusal)
+		}
+	}
 	// a routine's run: its browser access, if its creator (the driver) gave it one
 	routine, granted, err := s.runRoutine(ctx, driver, body.ConversationID, body.RunID)
 	if err != nil {
@@ -599,6 +629,11 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		}
 		cloud = use
 	}
+	if !cloud && desktopOpen && command.Tool == "browser_save_oauth_client" {
+		if problem := s.browser.desktopCaptures(driver.UserID); problem != "" {
+			return refusedJSON(c, problem)
+		}
+	}
 	if !cloud && !desktopOpen {
 		if routine != nil {
 			// audited like any step of a routine's run
@@ -609,6 +644,15 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 		return refusedJSON(c, "The driver's Orbit browser is not available: the Orbit desktop app must be open "+
 			"(an app older than 0.1.23 also needs \"Let Orbit agents use this browser\" on in its menu). Tell the driver, "+
 			"or do the task without the browser.")
+	}
+	// saving an OAuth client: an owner or admin drives, and says yes on its own card first (oauth_capture.go)
+	if command.Tool == "browser_save_oauth_client" {
+		if answer, err := s.captureGate(ctx, driver, body.ConversationID, body.RootMessageID, command); err != nil || answer != nil {
+			if err != nil {
+				return unavailable(err)
+			}
+			return c.OK(answer)
+		}
 	}
 	// an upload's files: the desktop's one Drive file (a short-lived download address), or the cloud's batch
 	var uploads []CloudUpload
@@ -723,6 +767,12 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 			}
 		}
 	}
+	if command.Tool == "browser_save_oauth_client" {
+		if err := s.saveCapture(ctx, c.RequestID(), driver, command, &result); err != nil {
+			return unavailable(err)
+		}
+	}
+	result.Capture = nil
 	return s.browserAnswer(c, driver, body.ConversationID, root, command, body.Label, routine, unattended, result)
 }
 
@@ -798,6 +848,13 @@ func (s *Service) browserAnswer(c *httpx.Ctx, driver *Driver, conversation, root
 		if result.Document != nil {
 			result.Text = readBrowserDocument(ctx, result.Document)
 		}
+		// an OAuth client's secret never reaches the agent: a page, a download (client_secret_….json), a script
+		result.Text, _ = hideAppSecrets(result.Text)
+		result.Title, _ = hideAppSecrets(result.Title)
+		result.URL, _ = hideAppSecrets(result.URL)
+		for i, note := range result.Notes {
+			result.Notes[i], _ = hideAppSecrets(note)
+		}
 		out := map[string]any{"url": result.URL, "title": result.Title, "text": result.Text,
 			"browser": browserName(result.cloud)}
 		if len(result.Notes) > 0 {
@@ -809,9 +866,11 @@ func (s *Service) browserAnswer(c *httpx.Ctx, driver *Driver, conversation, root
 		}
 		return c.OK(answer)
 	case "refused":
-		return refusedJSON(c, nonEmpty(result.Detail, "The driver refused it."))
+		detail, _ := hideAppSecrets(nonEmpty(result.Detail, "The driver refused it."))
+		return refusedJSON(c, detail)
 	default:
-		return c.OK(map[string]any{"status": "failed", "detail": nonEmpty(result.Detail, "The browser step failed.")})
+		detail, _ := hideAppSecrets(nonEmpty(result.Detail, "The browser step failed."))
+		return c.OK(map[string]any{"status": "failed", "detail": detail})
 	}
 }
 
@@ -1117,8 +1176,16 @@ func (s *Service) browserPresence(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
+	// desktop 0.1.32+ names its version (older ones send no body)
+	var body struct {
+		App string `json:"app" default:""`
+	}
+	if raw, err := io.ReadAll(io.LimitReader(c.R.Body, 1_024)); err == nil && len(raw) > 0 {
+		_ = json.Unmarshal(raw, &body)
+	}
 	s.browser.mu.Lock()
 	s.browser.desktops[user] = time.Now()
+	s.browser.versions[user] = clipText(body.App, 32)
 	s.browser.mu.Unlock()
 	return c.NoContent()
 }
@@ -1149,6 +1216,9 @@ func (s *Service) browserResult(c *httpx.Ctx) error {
 	result.Ask, result.Asked = desktopAsk(result.Status, result.Asked), nil
 	if result.Ask == nil && result.Status != "ok" && result.Status != "refused" {
 		result.Status = "failed"
+	}
+	if result.Capture != nil && (len(result.Capture.ClientID) > 1_024 || len(result.Capture.ClientSecret) > 4_096) {
+		result.Capture = nil
 	}
 	result.Detail = clipText(result.Detail, 1_000)
 	result.Text = clipText(result.Text, 60_000)

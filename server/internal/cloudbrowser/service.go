@@ -449,6 +449,9 @@ func (s *Service) step(ctx context.Context, p *person, step agent.CloudStep) age
 		y, _ := ran.Pointer["y"].(float64)
 		result.Pointer = &agent.BrowserPoint{X: x, Y: y}
 	}
+	if ran.Capture != nil && step.Command.Tool == "browser_save_oauth_client" {
+		result.Capture = &agent.OAuthCapture{ClientID: ran.Capture.ClientID, ClientSecret: ran.Capture.ClientSecret}
+	}
 	if ran.Document != nil {
 		name, _ := ran.Document["name"].(string)
 		mime, _ := ran.Document["mime"].(string)

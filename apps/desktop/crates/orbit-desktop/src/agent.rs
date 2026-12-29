@@ -55,6 +55,9 @@ pub enum Tool {
     NetworkResponse(u32),
     /// JavaScript for the page, the body of an async function; the driver says yes each time, seeing the code.
     Eval(String),
+    /// 0.1.32: the new OAuth client a provider's console shows (its hosts, the client ID's and secret's shapes), read
+    /// by the page script for Orbit only: the result's `capture`, never its text.
+    SaveOAuthClient { hosts: Vec<String>, client_id_pattern: String, secret_pattern: String },
 }
 
 /// browser_extract_table: which table (a ref of the snapshot, or the n-th table; none: the one with the most rows),
@@ -283,6 +286,11 @@ pub fn parse(text: &str) -> Option<Command> {
         },
         "browser_network_response" => Tool::NetworkResponse(u32::try_from(wire.args.get("id")?.as_u64()?).ok()?),
         "browser_eval" => Tool::Eval(text_arg("code", MAX_CODE).filter(|c| !c.trim().is_empty())?),
+        "browser_save_oauth_client" => Tool::SaveOAuthClient {
+            hosts: wire.args.get("hosts")?.as_array()?.iter().map(|h| h.as_str().filter(|h| site(&format!("https://{h}")).as_deref() == Some(*h)).map(str::to_owned)).collect::<Option<Vec<_>>>().filter(|h| !h.is_empty() && h.len() <= 5)?,
+            client_id_pattern: text_arg("client_id_pattern", 300)?,
+            secret_pattern: text_arg("secret_pattern", 300)?,
+        },
         "browser_extract_table" => {
             let target = match wire.args.get("ref") {
                 Some(_) => Some(target()?),
@@ -675,6 +683,18 @@ mod tests {
         assert_eq!(command("browser_extract", json!({ "ref": "e12" })).unwrap().tool, Tool::Extract(Some("e12".into())));
         assert!(command("browser_extract", json!({ "ref": "main" })).is_none(), "a ref given must be a ref");
         assert!(command("browser_steps", json!({ "steps": [] })).is_none(), "the sidecar runs browser_steps");
+    }
+
+    #[test]
+    fn save_oauth_client_needs_hosts_and_shapes() {
+        let recipe = json!({ "provider": "google", "hosts": ["console.cloud.google.com"], "client_id_pattern": "[0-9]+-x", "secret_pattern": "GOCSPX-[a-z]+" });
+        assert_eq!(
+            command("browser_save_oauth_client", recipe).unwrap().tool,
+            Tool::SaveOAuthClient { hosts: vec!["console.cloud.google.com".into()], client_id_pattern: "[0-9]+-x".into(), secret_pattern: "GOCSPX-[a-z]+".into() }
+        );
+        assert!(command("browser_save_oauth_client", json!({ "hosts": [], "client_id_pattern": "a", "secret_pattern": "b" })).is_none(), "no site");
+        assert!(command("browser_save_oauth_client", json!({ "hosts": ["https://evil.example/x"], "client_id_pattern": "a", "secret_pattern": "b" })).is_none(), "a host, not an address");
+        assert!(command("browser_save_oauth_client", json!({ "hosts": ["console.cloud.google.com"] })).is_none(), "no shapes");
     }
 
     #[test]
