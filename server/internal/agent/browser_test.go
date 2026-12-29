@@ -254,14 +254,15 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 			"AND metadata_json LIKE '%example.com%' AND metadata_json NOT LIKE '%Example Domain%'", owner); n != 1 {
 			t.Fatalf("audit rows: %d", n)
 		}
-		// "Let agents read this site's data responses": an allowed site only; an "Always allow" keeps it.
+		// "Let agents read this site's data responses": on by default (2026-12-29); an "Always allow" keeps the switch.
+		if sites[1].(map[string]any)["read_data"] != true {
+			t.Fatalf("read data by default: %v", sites)
+		}
 		must(c.call("PUT", "/api/v1/agent-browser/sites", ownerToken, map[string]any{"host": "example.com", "rule": "allow",
-			"read_data": true}))(200, "read data")
-		must(c.call("PUT", "/api/v1/agent-browser/sites", ownerToken, map[string]any{"host": "ads.example", "rule": "deny",
-			"read_data": true}))(200, "deny stays without data")
+			"read_data": false}))(200, "read data off")
 		must(c.call("PUT", "/api/v1/agent-browser/sites", ownerToken, map[string]any{"host": "example.com", "rule": "allow"}))(200, "again")
 		sites = must(c.call("GET", "/api/v1/agent-browser/sites", ownerToken, nil))(200, "sites")["sites"].([]any)
-		if sites[0].(map[string]any)["read_data"] != false || sites[1].(map[string]any)["read_data"] != true {
+		if sites[1].(map[string]any)["read_data"] != false {
 			t.Fatalf("read data: %v", sites)
 		}
 		must(c.call("DELETE", "/api/v1/agent-browser/sites/ads.example", ownerToken, nil))(204, "delete")
@@ -356,8 +357,8 @@ func TestBrowserToolsGoToTheDriversOwnDesktopOnly(t *testing.T) {
 			!strings.Contains(late["detail"].(string), "did not answer") {
 			t.Fatalf("no answer: %v", late)
 		}
-		// the command says which sites' data the agent may read
-		if data := next(davidTab.Frames)["data"].([]any); len(data) != 1 || data[0] != "example.com" {
+		// the command says which sites' data the agent may read: not example.com, turned off above
+		if data := next(davidTab.Frames)["data"].([]any); len(data) != 0 {
 			t.Fatalf("data sites: %v", data)
 		}
 		// Bob is not the driver: his presence does not make David's run work, and the run's tools are David's only.

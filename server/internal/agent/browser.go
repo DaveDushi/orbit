@@ -193,6 +193,8 @@ type BrowserResult struct {
 	// uploads: the files of a cloud upload, for the audit row (UploadSummary and every name)
 	uploads     string
 	uploadNames []string
+	// redacted: how many secrets the server took out of a data tool's text (audit row)
+	redacted int
 	// Ask: the step needs the driver's yes first (it did not run). The desktop (0.1.31) sends it as "ask" with
 	// status "ask" (checked in browserResult).
 	Ask   *CloudAsk `json:"-"`
@@ -671,6 +673,17 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 				allow, deny, data, approvals, unattended, routine, approved); done {
 				return nil
 			}
+			retry, handled, err := s.browserDataGate(ctx, driver, command, &result, deny, data)
+			if err != nil {
+				return unavailable(err)
+			}
+			if retry != "" {
+				data = append(slices.Clone(data), retry)
+				continue
+			}
+			if handled && result.Ask == nil {
+				break
+			}
 		}
 		if result.Ask == nil {
 			break
@@ -689,6 +702,12 @@ func (s *Service) browserCall(c *httpx.Ctx) error {
 				return c.OK(answer)
 			}
 			return c.OK(policy.Question(answer))
+		}
+		if result.Ask.Kind == "data" {
+			// the yes (or an Always allow rule) for the site's data: the step again with the site in data
+			data = append(slices.Clone(data), result.Ask.Host)
+			result.Ask = nil
+			continue
 		}
 		approved = result.Ask.Key
 	}
@@ -767,6 +786,11 @@ func (s *Service) browserAnswer(c *httpx.Ctx, driver *Driver, conversation, root
 	if routine != nil {
 		result.routine = routine.RoutineID
 		result.unattended = unattended
+	}
+	if result.Status == "ok" && slices.Contains(browserDataTools, command.Tool) {
+		// hard rules on top of the desktop's: secrets out, a size cap; the audit row counts them
+		result.Text, result.redacted = redactBrowserData(result.Text)
+		result.Text = clipBrowserData(result.Text)
 	}
 	s.afterBrowserStep(ctx, driver, conversation, root, command, label, &result)
 	switch result.Status {
@@ -997,6 +1021,9 @@ func (s *Service) afterBrowserStep(ctx context.Context, driver *Driver, conversa
 		metadata["files"] = clipText(result.uploads, 1000)
 		metadata["file_names"] = result.uploadNames
 	}
+	if result.redacted > 0 {
+		metadata["redacted"] = result.redacted
+	}
 	if result.routine != "" {
 		metadata["routine_id"] = result.routine
 		metadata["unattended"] = result.unattended
@@ -1179,10 +1206,14 @@ func (s *Service) browserPreview(c *httpx.Ctx) error {
 	return c.OK(map[string]any{"frame": frame})
 }
 
-// browserRules is the driver's allowed and denied sites.
-// browserRules are the driver's sites: allowed, denied, and the allowed ones whose data agents may read.
+// browserRules are the driver's sites: allowed, denied, and the allowed ones whose data agents may read (none while
+// the global switch is off). Any other site's data: browserDataGate.
 func (s *Service) browserRules(ctx context.Context, user id.ID) (allow, deny, data []string, err error) {
 	allow, deny, data = []string{}, []string{}, []string{}
+	readsData, err := s.browserReadsData(ctx, user)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	rows, err := s.db.Pool().QueryContext(ctx, "SELECT host, rule, read_data FROM agent_browser_sites WHERE user_id = $1 ORDER BY host", user)
 	if err != nil {
 		return nil, nil, nil, err
@@ -1196,7 +1227,7 @@ func (s *Service) browserRules(ctx context.Context, user id.ID) (allow, deny, da
 		}
 		if rule == "allow" {
 			allow = append(allow, host)
-			if readData == 1 {
+			if readData == 1 && readsData {
 				data = append(data, host)
 			}
 		} else {
@@ -1229,7 +1260,11 @@ func (s *Service) browserSites(c *httpx.Ctx) error {
 	if err := rows.Err(); err != nil {
 		return unavailable(err)
 	}
-	return c.OK(map[string]any{"sites": sites})
+	readsData, err := s.browserReadsData(c.Context(), user)
+	if err != nil {
+		return unavailable(err)
+	}
+	return c.OK(map[string]any{"sites": sites, "read_data": readsData})
 }
 
 func (s *Service) saveBrowserSite(c *httpx.Ctx) error {
@@ -1240,7 +1275,7 @@ func (s *Service) saveBrowserSite(c *httpx.Ctx) error {
 	var body struct {
 		Host string `json:"host"`
 		Rule string `json:"rule"`
-		// "Let agents read this site's data responses": an allowed site only; left out: unchanged.
+		// "Let agents read this site's data responses" (on by default): left out: unchanged.
 		ReadData *bool `json:"read_data"`
 	}
 	if !axumJSON(c, &body) {
@@ -1251,15 +1286,21 @@ func (s *Service) saveBrowserSite(c *httpx.Ctx) error {
 		return apiError(http.StatusUnprocessableEntity, "invalid_site", "Give a host such as example.com and allow or deny.")
 	}
 	var readData *int64
-	if body.ReadData != nil || body.Rule == "deny" {
+	if body.ReadData != nil {
 		flag := int64(0)
-		if body.ReadData != nil && *body.ReadData && body.Rule == "allow" {
+		if *body.ReadData {
 			flag = 1
 		}
 		readData = &flag
 	}
 	if err := writeBrowserSite(c.Context(), s.db.Pool(), user, site, body.Rule, readData); err != nil {
 		return unavailable(err)
+	}
+	if body.ReadData != nil && !*body.ReadData {
+		// off: agents ask again on this site, also those whose data card had Always allow
+		if err := dropBrowserDataRules(c.Context(), s, user, site); err != nil {
+			return unavailable(err)
+		}
 	}
 	return c.OK(map[string]any{"host": site, "rule": body.Rule})
 }
@@ -1277,10 +1318,11 @@ func (s *Service) deleteBrowserSite(c *httpx.Ctx) error {
 	return c.NoContent()
 }
 
-// writeBrowserSite: one atomic upsert of the person's own row; readData nil keeps the row's "read data" switch.
+// writeBrowserSite: one atomic upsert of the person's own row; readData nil keeps the row's "read data" switch (a new
+// row: on).
 func writeBrowserSite(ctx context.Context, q db.Querier, user id.ID, host, rule string, readData *int64) error {
 	_, err := q.ExecContext(ctx, "INSERT INTO agent_browser_sites (user_id, host, rule, created_at, read_data) "+
-		"VALUES ($1, $2, $3, $4, COALESCE(CAST($5 AS BIGINT), 0)) ON CONFLICT (user_id, host) DO UPDATE SET rule = excluded.rule, "+
+		"VALUES ($1, $2, $3, $4, COALESCE(CAST($5 AS BIGINT), 1)) ON CONFLICT (user_id, host) DO UPDATE SET rule = excluded.rule, "+
 		"created_at = excluded.created_at, read_data = COALESCE(CAST($5 AS BIGINT), agent_browser_sites.read_data)",
 		user, host, rule, timestamp.Now(), readData)
 	return err

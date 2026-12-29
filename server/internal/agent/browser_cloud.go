@@ -56,7 +56,8 @@ type CloudStep struct {
 type CloudAsk struct {
 	// Kind: run (the agent uses the browser for this task), site (a new site; also the run's consent), read (a
 	// download), change (a routine's step that may change something), upload (files to the page's site; also the
-	// run's consent on the cloud), eval (JavaScript on the page's site; desktop only).
+	// run's consent on the cloud), eval (JavaScript on the page's site; desktop only), data (the site's data
+	// responses, a site the driver turned off; asked by the server, browser_data.go).
 	Kind string `json:"kind"`
 	Host string `json:"host"`
 	// Name: the download (read); the files (upload: UploadSummary); the code (eval).
@@ -105,6 +106,9 @@ func cloudAskPolicy(driver *Driver, agentName string, ask *CloudAsk) *Policy {
 	case "eval":
 		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserEvalRuleKey(browserAgentKey(driver), ask.Host),
 			RuleLabel: "Browser: " + agentName + " runs JavaScript on " + ask.Host, Risky: browserEvalRisk, NoMode: true}
+	case "data":
+		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserDataRuleKey(browserAgentKey(driver), ask.Host),
+			RuleLabel: "Browser: " + agentName + " reads data responses of " + ask.Host, NoMode: true}
 	case "run", "change":
 		return &Policy{WorkspaceID: driver.WorkspaceID, RuleKey: browserRunsRuleKey(browserAgentKey(driver)),
 			RuleLabel: "Browser: " + agentName + " uses your Orbit browser", NoMode: true}
@@ -127,6 +131,9 @@ func cloudAskAction(ask *CloudAsk, routine *CloudRoutine) string {
 		return "Upload " + ask.Name + " to " + ask.Host
 	case "eval":
 		return "Run this JavaScript on " + ask.Host + ":\n" + ask.Name
+	case "data":
+		return "Read the data responses (network requests) of " + ask.Host + "; passwords, tokens, cookies and card " +
+			"numbers are removed"
 	case "change":
 		name := "a routine"
 		if routine != nil {

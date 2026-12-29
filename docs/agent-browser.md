@@ -95,10 +95,20 @@ browser only; `share: true` posts it in the driver's DM with the agent),
 
 ### Since 0.1.20 (round 3: network data and JavaScript)
 
-Only on sites where the driver turned on **Read data** ("Let agents read this site's data responses": Settings →
-Agents → Safety → Your Orbit browser, per allowed site; `agent_browser_sites.read_data`, migration
-`20261214155442`). Each command carries the driver's list (`data`); the app checks the agent tab's site (a rule covers
-its subdomains; a denied site never). Without it the tools refuse and point to `browser_extract_table`.
+**Read data** ("Let agents read this site's data responses") is on by default for every site that is not denied
+(since 2026-12-29; David: an agent asked him to turn it on in Settings first). The driver can turn it off per site
+(Settings → Agents → Safety → Your Orbit browser, an allowed site's switch; `agent_browser_sites.read_data`) or for
+every site (the switch "Agents may read sites' data responses" there; `agent_browser_prefs`, migration
+`20261229092903`). On a site that is off, the network tools ask with a normal approval card in the chat (Allow once /
+Always allow / Deny; rule `browser:data:<agent>:<site>`); `browser_eval` has its own question with the code, so it
+asks no second card. Turning a site (or everything) off again drops those Always allow rules. Agents never ask the
+driver to change a setting first.
+
+How: each command carries the sites the driver lets agents read (`data`); the app checks the agent tab's site (a rule
+covers its subdomains; a denied site never) and refuses any other site with its own text. The server reads the site
+from that refusal (`browser_data.go`), decides, and sends the step again with the site (or asks first), so desktop
+0.1.20–0.1.31 need no update. The server redacts the text again before the agent gets it (below) and cuts it at
+50 000 characters; the audit row counts the redactions (`redacted`).
 
 - `browser_network_requests` (`filter`, `limit` ≤ 200): the page's fetch/XHR calls (id, method, status, address, ms,
   size, content type, whether a body can be read) and its other loads (scripts, images … from the Performance API).
@@ -108,10 +118,12 @@ its subdomains; a denied site never). Without it the tools refuse and point to `
   (no Authorization, Cookie, Set-Cookie). Redaction before anything leaves the page: JSON keys and query parameters
   with a secret word (token, secret, password, key, session, auth, card, ssn, cvv, iban, cookie, otp, pin, jwt,
   signature … also in camelCase or snake_case) → `[redacted]`; Bearer tokens and JWTs in text; the values of the
-  page's password and payment fields.
+  page's password and payment fields. The server redacts again: secret JSON keys and query parameters (also
+  CSRF/XSRF tokens, session ids such as `PHPSESSID`), `Authorization`, `Cookie`, `Set-Cookie` and token header lines,
+  Bearer/Basic credentials, JWTs, and card numbers (15 or 16 digits with a valid check digit; order ids stay).
 - `browser_eval` (`code` ≤ 10 000 characters, the body of an async function; 20 s): asks, unless the driver chose
   Always allow (risky) for this agent on this site or Never ask (0.1.24). The panel shows all of the code in a box
-  under the question ("Run it" / "Always allow (risky)" / "Deny"). Refused on sites without Read data, while a
+  under the question ("Run it" / "Always allow (risky)" / "Deny"). Refused on denied sites, while a
   password field of the page has a value, and in an agent tab the driver had control of (Take control) in this app
   session. The value comes back redacted (as above), 50 000 characters. The app injects the code as its own script,
   so the page's CSP does not block it; code that does not parse says so.
@@ -127,7 +139,7 @@ changes or removes it; `agent_routine_browser_grants`, migration `20261214162718
   of follow-ups that one of those runs set (`agent_followups.routine_id`, since 2026-12-15). The server
   sends `routine: {name, sites}` with the command only for read-only tools: `browser_open`, `navigate`, `snapshot`,
   `extract`, `extract_table` (its Next and expand clicks included), `network_requests` / `network_response` (still
-  only with Read data), `wait_for`, `tabs`, `scroll`, `screenshot`, `back`, `close`, `click`, `hover`, `console`,
+  with Read data's rule), `wait_for`, `tabs`, `scroll`, `screenshot`, `back`, `close`, `click`, `hover`, `console`,
   `inspect`, `performance`.
 - **No question** when the step's site (the address, or the agent tab's site) is one of the grant's sites (subdomains
   included; a "Never allow" site never). Anything else asks as usual: another site, typing, `press`, `select`,
