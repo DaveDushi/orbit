@@ -144,7 +144,7 @@ func (c *appLinkChecks) due(integrationID string, now int64) bool {
 // added, moved or removed an app, then shows apps without a new Test. Names, descriptions, schemas, annotations
 // (they decide approvals) and the list of tools change only at an admin's Test. A failure keeps the snapshot.
 func (s *Service) refreshAppLinks(ctx context.Context, integration *Integration, user *id.ID) {
-	if integration.Kind != "mcp" || integration.tools == nil ||
+	if integration.Kind != "mcp" || integration.tools == nil || nativeOnly(integration) ||
 		!s.appLinks.due(integration.ID, int64(timestamp.Now())) {
 		return
 	}

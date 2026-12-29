@@ -240,7 +240,7 @@ func TestGoogleAnalyticsWithTheWorkspacesOAuthApp(t *testing.T) {
 			map[string]any{"scope": "personal"}))(200, "member connect")
 		authorize, _ := url.Parse(start["authorize_url"].(string))
 		query := authorize.Query()
-		if authorize.Path != "/o/oauth2/v2/auth" || query.Get("client_id") != googleClient || query.Get("scope") != readonlyScope ||
+		if authorize.Path != "/o/oauth2/v2/auth" || query.Get("client_id") != googleClient || query.Get("scope") != "openid email "+readonlyScope || query.Get("include_granted_scopes") != "true" ||
 			query.Get("access_type") != "offline" || query.Get("prompt") != "consent" ||
 			query.Get("code_challenge_method") != "S256" || query.Get("redirect_uri") != "https://orbit.test"+agent.MCPCallbackPath {
 			t.Fatalf("authorize URL: %s", authorize)

@@ -1206,24 +1206,34 @@ func (s *Service) testOAuth(ctx context.Context, i *Integration, oauth *oauthTar
 // sign-in, it uses the connection's token.
 func (s *Service) readTools(ctx context.Context, workspaceID, user id.ID, i *Integration, ref *connRef, target *url.URL,
 	credential *Credential) (string, error) {
-	listed, err := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
-		return s.outbound.MCPTools(ctx, target, credential)
-	})
-	if err != nil {
-		return "", err
-	}
-	all, _ := listed.([]any)
 	tools := []any{}
-	for _, tool := range all {
-		if kept, ok := keepTool(tool); ok {
-			tools = append(tools, kept)
+	if !nativeOnly(i) {
+		listed, err := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
+			return s.outbound.MCPTools(ctx, target, credential)
+		})
+		if err != nil {
+			return "", err
+		}
+		all, _ := listed.([]any)
+		for _, tool := range all {
+			if kept, ok := keepTool(tool); ok {
+				tools = append(tools, kept)
+			}
+		}
+	}
+	tools = withNativeTools(i, tools)
+	// A read-only Google tool that is new since the last read is turned on too (a tool set grew after a deploy);
+	// one with an extra scope stays off (it widens the sign-in).
+	for _, tool := range nativeToolsOf(i) {
+		if i.tools != nil && tool.readOnly && tool.scope == "" && i.mcpTool(tool.name) == nil {
+			i.enabledTools = append(i.enabledTools, tool.name)
 		}
 	}
 	if i.tools == nil {
 		i.enabledTools = []string{}
 		for _, tool := range tools {
-			if readOnlyTool(tool.(map[string]any)) {
-				name, _ := toolName(tool)
+			name, _ := toolName(tool)
+			if native := nativeToolOf(i, name); readOnlyTool(tool.(map[string]any)) && (native == nil || native.scope == "") {
 				i.enabledTools = append(i.enabledTools, name)
 			}
 		}
@@ -1937,12 +1947,16 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 		failure  error
 		metadata map[string]any
 	)
+	native := nativeToolOf(integration, action.tool)
 	if action.mcp {
 		target, err := parseURL(integration.URL)
 		if err != nil {
 			return notFound()
 		}
 		result, err := s.mcp(ctx, ref, target, credential, func(credential *Credential) (any, error) {
+			if native != nil {
+				return s.runNative(ctx, native, credential, action.arguments)
+			}
 			return s.outbound.MCPCall(ctx, target, credential, action.tool, action.arguments,
 				integration.mcpTool(action.tool)["inputSchema"])
 		})
@@ -1986,7 +2000,7 @@ func (s *Service) callTool(c *httpx.Ctx) error {
 	}
 	// A tool with an MCP App: the app shows in the thread, under the run. Not for each call of a job's script; a
 	// failure only costs the app, never the result.
-	if action.mcp && body.Job == nil {
+	if action.mcp && native == nil && body.Job == nil {
 		s.showApp(context.WithoutCancel(ctx), integration, shownCall{workspaceID: driver.WorkspaceID,
 			driver: driver.UserID, agent: driver.Agent, conversationID: body.ConversationID, root: body.RootMessageID,
 			tool: action.tool, arguments: action.arguments, result: outcome["result"]})

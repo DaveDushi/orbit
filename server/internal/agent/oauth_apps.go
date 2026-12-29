@@ -34,6 +34,8 @@ type OAuthApp struct {
 	clientIDSuffix string
 	// authorizeParams are added to the authorization URL.
 	authorizeParams [][2]string
+	// identityScope is added to every sign-in's scope, so the token answer names the account ("connected as …").
+	identityScope string
 }
 
 // OAuthApps is the authorization servers Orbit knows that need a registered app.
@@ -42,8 +44,13 @@ var OAuthApps = []OAuthApp{
 		Console: "https://console.cloud.google.com/apis/credentials",
 		Docs:    "https://developers.google.com/identity/protocols/oauth2/web-server",
 		// Google gives a refresh token only for offline access, and again after the first time only with consent.
-		clientIDSuffix:  ".apps.googleusercontent.com",
-		authorizeParams: [][2]string{{"access_type", "offline"}, {"prompt", "consent"}}},
+		// include_granted_scopes: one grant for every Google connector of the person (incremental authorization,
+		// https://developers.google.com/identity/protocols/oauth2/web-server#incrementalAuth), so the second connector
+		// adds its scopes to the first one's grant instead of a separate one.
+		clientIDSuffix: ".apps.googleusercontent.com",
+		authorizeParams: [][2]string{{"access_type", "offline"}, {"prompt", "consent"},
+			{"include_granted_scopes", "true"}},
+		identityScope: "openid email"},
 }
 
 func oauthAppByID(appID string) *OAuthApp {
