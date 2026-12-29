@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 29, 2026 fast deploy: 67dcd13, Merge branch 'agent-sets-up-oauth-app': Donna sets up the Google OAuth app in the driver's browser; the browser, not the model, reads the client secret (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261229T113131Z-2591248`, log `/root/ops/deploy/runs/20261229T113131Z-67dcd13/deploy.log`. `main` 72305d8 → 67dcd13 (23 files; areas: agent desktop docs server web).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 4 direct dependents; web tsc 1, mobile tsc 0, agent tests 1. Image `orbit:67dcd13` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 45 ms (expected 0), schema now 20261229092903|211
+Switch: snapshot `01a2c195-ed34-7829-b576-72cd7828488e` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-67dcd13.sqlite`; schema 20261229092903|211 → 20261229092903|211; sidecar code swapped (old: `/opt/orbit-agent.before-67dcd13`); down **37s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261229092903|211, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 4s; 2 checks 212s; 3 image+smoke+sidecar dir 261s; 2+3 wall time (parallel) 261s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 39s; 7 smoke 6s; total 311s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 72305d8
+# = stop orbit-agent orbit; install the 72305d8 binary and its proxy copy; /opt/orbit-agent.before-67dcd13 back; start; vm-health.conf.before-67dcd13 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-72305d8 /usr/local/bin/orbit
+# Only for a data problem (work after 11:35 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-67dcd13.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 29, 2026 fast deploy: 72305d8, Merge branch 'donna-chat-crash': a read-only connector's Connect card no longer crashes the Chat page; one bad message shows one line (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261229T105149Z-2566688`, log `/root/ops/deploy/runs/20261229T105149Z-72305d8/deploy.log`. `main` c9228b6 → 72305d8 (10 files; areas: docs mobile packages web).
