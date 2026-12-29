@@ -1035,27 +1035,51 @@ only goes to Google's token endpoint, also for a custom connector with another G
 workspace's saved client, so a new secret applies at once, and removing the app ends the sign-ins at their next
 refresh ("needs reconnect").
 
-**Google Analytics** (catalog `google_analytics`, Just me by default): Google's MCP server of the GA4 Data API,
-`https://analyticsdata.googleapis.com/mcp/v1`. It is live but not in Google's published docs yet (checked 2026-12-28:
-its protected resource metadata names `https://accounts.google.com/` and the scopes `analytics.readonly` and
-`analytics`). Orbit asks only for `https://www.googleapis.com/auth/analytics.readonly`; a sign-in where the person
-unticked it saves nothing (`?connect=scope`). Four read-only tools: `run_report`, `run_realtime_report`,
-`get_metadata`, `check_compatibility`. It has no tool that lists properties (that is the Admin API), so the person
-gives the agent the property ID (GA → Admin → Property details). Each person sees only the properties their Google
-account can see.
+A Google sign-in also asks for `openid email` (so each connector shows "connected as <email>") and sends
+`include_granted_scopes=true` ([incremental authorization](https://developers.google.com/identity/protocols/oauth2/web-server#incrementalAuth)):
+when a person connects a second Google connector, Google adds its scopes to the person's one grant to Orbit instead
+of a separate one. Each connector still keeps its own sealed sign-in, and Disconnect in Orbit revokes nothing at
+Google (that would end the person's other Google connectors too).
+
+**Google tool sets** (`server/internal/agent/google_tools.go`): tools that Orbit runs itself against Google's REST
+APIs with the connector's Google token, where Google has no MCP server (YouTube) or its MCP server lacks a tool
+agents need. For the rest of Orbit they are MCP tools: they are in the tool snapshot, an admin turns them on or off
+(Advanced), and a tool that is not read-only asks the driver first. A tool with an extra scope stays off at first, and
+only while it is on does the sign-in ask for that scope; people then reconnect (a call that Google refuses for a
+missing scope answers with the Reconnect card).
+
+| Connector (catalog id) | Server | Tools | Scopes |
+|---|---|---|---|
+| **Google Analytics** (`google_analytics`) | Google's GA4 Data API MCP server `https://analyticsdata.googleapis.com/mcp/v1` (live, not in Google's docs yet; checked 2026-12-28) + Orbit's GA Admin tools | `run_report`, `run_realtime_report`, `get_metadata`, `check_compatibility` (MCP); `list_accounts_and_properties`, `list_properties`, `list_data_streams` (Admin API v1beta) | `analytics.readonly` |
+| **Google Search Console** (`google_search_console`) | Google's Search Console MCP server `https://searchconsole.googleapis.com/mcp` (live, not in Google's docs yet; checked 2026-12-29: protected resource metadata names `accounts.google.com`) + Orbit's URL inspection | `sites_list`, `query` (MCP: clicks, impressions, CTR, position by date, page, query, country, device, search appearance); `inspect_url` (`urlInspection.index.inspect`) | `webmasters.readonly` |
+| **YouTube** (`youtube`) | No Google MCP server: all Orbit's (YouTube Data API v3, YouTube Analytics API v2) | `list_my_channels`, `list_my_playlists`, `list_playlist_items` (a channel's videos: its uploads playlist), `get_videos`, `analytics_report` (`channel==MINE`); off at first: `list_comments` (read-only) and `update_video` (title, description, tags; asks the driver; Orbit reads the snippet and writes it back whole, because `videos.update` clears left-out fields) | `youtube.readonly`, `yt-analytics.readonly`; `youtube.force-ssl` only while `list_comments` or `update_video` is on (Google has no read-only scope for comments) |
+
+All three are **Just me** by default (each person's own Google account, so each sees only their own properties, sites
+and channels); an admin can choose **The whole team** (one shared account, for a brand channel) or **Either**. Google
+also hosts a GA **Admin** MCP server (`https://analyticsadmin.googleapis.com/mcp`, 12 read tools), but it publishes no
+protected resource metadata, and it would be a second sign-in, so Orbit calls the documented REST API instead.
+
+None of these scopes is restricted ([restricted scopes](https://support.google.com/cloud/answer/13464325)); the Google
+Cloud console marks the sensitive ones on the Data access page. Sensitive scopes need Google's app verification only
+for an *External* app in *Production*; an *Internal* app (everyone in the company's Google Workspace) or an app in
+*Testing* with test users needs none ([sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)).
 
 Setup in the Google Cloud console (an owner or admin of Orbit, once):
 
-1. Make (or pick) a project; enable **Google Analytics Data API** (APIs & Services → Library). No other "MCP"
-   switch is needed: the product API turns on its MCP server.
+1. Make (or pick) a project; enable (APIs & Services → Library) the APIs of the connectors you use: **Google
+   Analytics Data API** and **Google Analytics Admin API**; **Google Search Console API**; **YouTube Data API v3** and
+   **YouTube Analytics API**. No other "MCP" switch is needed: the product API turns on its MCP server.
 2. Google Auth Platform → **Branding**: app name, support email; under Authorized domains add the domain of Orbit's
    public URL. **Audience**: *Internal* when everyone uses the company's Google Workspace accounts (no review, no
    test users); else *External* and add each person as a test user (in *Testing*, Google ends the refresh token
    after 7 days, so people reconnect weekly until the app is published).
-3. **Data access**: add the scope `.../auth/analytics.readonly`.
+3. **Data access** → Add or remove scopes: `openid`, `.../auth/userinfo.email`, `.../auth/analytics.readonly`,
+   `.../auth/webmasters.readonly`, `.../auth/youtube.readonly`, `.../auth/yt-analytics.readonly`, and
+   `.../auth/youtube.force-ssl` only if you will turn on YouTube comments or video edits.
 4. **Clients → Create client** → *Web application*; under Authorized redirect URIs add
-   `<public URL>/api/v1/agent-integrations/oauth/callback` (Orbit shows it with a copy button).
-5. In Orbit: Settings → Connectors → Google Analytics → **Set up Google sign-in**: paste the client ID and secret.
+   `<public URL>/api/v1/agent-integrations/oauth/callback` (Orbit shows it with a copy button). One client serves
+   every Google connector.
+5. In Orbit: Settings → Connectors → a Google connector → **Set up Google sign-in**: paste the client ID and secret.
    Then **Add and connect**; each person connects their own Google account.
 
 ## Name, model and instructions

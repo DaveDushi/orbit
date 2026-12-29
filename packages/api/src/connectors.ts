@@ -178,4 +178,4 @@ export function connectorLogo(catalogId: string | null | undefined, name: string
 }
 
 /** Catalog entries with a brand mark in the apps (`brandLogos`). */
-export const BRANDS = ['shopify', 'tiktok', 'stripe', 'notion', 'linear', 'sentry', 'cloudflare', 'intercom', 'github', 'google_analytics']
+export const BRANDS = ['shopify', 'tiktok', 'stripe', 'notion', 'linear', 'sentry', 'cloudflare', 'intercom', 'github', 'google_analytics', 'google_search_console', 'youtube']

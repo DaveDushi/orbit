@@ -18,6 +18,8 @@ type CatalogServer struct {
 	// Name is added to the entry's name when the entry has more than one server ("Cloudflare Observability").
 	Name string `json:"name,omitempty"`
 	URL  string `json:"url"`
+	// Native: no MCP server answers at URL; Orbit runs all of its tools itself (google_tools.go).
+	Native bool `json:"-"`
 }
 
 // CatalogEntry is one service of the catalog.
@@ -39,8 +41,9 @@ type CatalogEntry struct {
 	Docs  string `json:"docs"`
 	// OAuthApp: the sign-in needs the workspace's registered app of that id first (oauth_apps.go).
 	OAuthApp string `json:"oauth_app,omitempty"`
-	// Scope: the only scope its sign-in asks for, when the server offers more than agents need.
-	Scope string `json:"-"`
+	// Scopes: the only scopes its sign-in asks for, when the server offers more than agents need (more for a turned-on
+	// tool of its Google tool set, catalogScope).
+	Scopes []string `json:"-"`
 }
 
 func (e *CatalogEntry) allows(mode string) bool { return slices.Contains(e.Modes, mode) }
@@ -63,15 +66,43 @@ var Catalog = []CatalogEntry{
 		Docs: "https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server"},
 	// Google's remote MCP server of the GA4 Data API: four read-only tools (run_report, run_realtime_report,
 	// get_metadata, check_compatibility). Not in Google's published docs yet; checked live on 2026-12-28 (tools/list,
-	// its protected resource metadata names accounts.google.com and the analytics.readonly scope).
+	// its protected resource metadata names accounts.google.com and the analytics.readonly scope). The Admin API's
+	// property list comes from Orbit's Google tool set (google_tools.go), with the same token and scope.
 	{ID: "google_analytics", Name: "Google Analytics", Publisher: "Google", Category: "Marketing",
 		Description: "Reports and realtime data of the GA4 properties you can see.",
-		Reads: []string{"Run reports: users, sessions, traffic sources, pages, events and conversions",
+		Reads: []string{"Find your accounts, properties and data streams",
+			"Run reports: users, sessions, traffic sources, pages, events and conversions",
 			"Read realtime users", "List the dimensions and metrics of a property"},
 		Asks: []string{}, Mode: "personal", Modes: allModes,
 		Servers:  []CatalogServer{{URL: "https://analyticsdata.googleapis.com/mcp/v1"}},
-		OAuthApp: "google", Scope: "https://www.googleapis.com/auth/analytics.readonly",
+		OAuthApp: "google", Scopes: []string{"https://www.googleapis.com/auth/analytics.readonly"},
 		Docs: "https://developers.google.com/analytics/devguides/MCP"},
+	// Google's remote MCP server of the Search Console API: query (searchanalytics.query) and sites_list, both
+	// read-only. Not in Google's published docs yet; checked live on 2026-12-29 (tools/list, its protected resource
+	// metadata names accounts.google.com and webmasters / webmasters.readonly). URL inspection comes from Orbit's
+	// Google tool set.
+	{ID: "google_search_console", Name: "Google Search Console", Publisher: "Google", Category: "Marketing",
+		Description: "Search clicks, impressions, positions and index status of your sites.",
+		Reads: []string{"List your sites", "Query clicks, impressions, CTR and position by date, page, query, " +
+			"country or device", "Inspect a URL in Google's index"},
+		Asks: []string{}, Mode: "personal", Modes: allModes,
+		Servers:  []CatalogServer{{URL: "https://searchconsole.googleapis.com/mcp"}},
+		OAuthApp: "google", Scopes: []string{"https://www.googleapis.com/auth/webmasters.readonly"},
+		Docs: "https://developers.google.com/webmaster-tools/v1/api_reference_index"},
+	// YouTube has no Google MCP server: Orbit's Google tool set calls the YouTube Data and Analytics APIs. Reading
+	// comments and editing videos need youtube.force-ssl (Google has no read-only comment scope): those tools are off
+	// until an admin turns them on (Advanced), and only then does the sign-in ask for it.
+	{ID: "youtube", Name: "YouTube", Publisher: "Google", Category: "Marketing",
+		Description: "Your channel's videos, playlists and analytics.",
+		Reads: []string{"Read your channels, videos and playlists",
+			"Run analytics reports: views, watch time, subscribers, traffic sources, countries",
+			"Read comments (when an admin turns it on)"},
+		Asks: []string{"Change a video's title, description or tags (when an admin turns it on)"},
+		Mode: "personal", Modes: allModes,
+		Servers:  []CatalogServer{{URL: "https://youtube.googleapis.com/youtube/v3", Native: true}},
+		OAuthApp: "google", Scopes: []string{"https://www.googleapis.com/auth/youtube.readonly",
+			"https://www.googleapis.com/auth/yt-analytics.readonly"},
+		Docs: "https://developers.google.com/youtube/v3/docs"},
 	{ID: "tiktok", Name: "TikTok Social", Publisher: "TikTok", Category: "Marketing",
 		Description: "Videos, comments and stats of the brand's TikTok account.",
 		Reads:       []string{"Read videos, comments and stats"},
@@ -119,15 +150,23 @@ var Catalog = []CatalogEntry{
 		Docs: "https://developers.intercom.com/docs/guides/mcp"},
 }
 
-// catalogScope is the scope a sign-in to the integration asks for: its catalog entry's, else what the server names.
+// catalogScope is the scope a sign-in to the integration asks for: its catalog entry's scopes and those of its turned-on
+// Google tools, separated by spaces; "" for what the server names.
 func catalogScope(i *Integration) string {
 	if i.CatalogID == nil {
 		return ""
 	}
-	if entry := CatalogEntryOf(*i.CatalogID); entry != nil {
-		return entry.Scope
+	entry := CatalogEntryOf(*i.CatalogID)
+	if entry == nil || len(entry.Scopes) == 0 {
+		return ""
 	}
-	return ""
+	scopes := slices.Clone(entry.Scopes)
+	for _, tool := range nativeToolsOf(i) {
+		if tool.scope != "" && slices.Contains(i.enabledTools, tool.name) && !slices.Contains(scopes, tool.scope) {
+			scopes = append(scopes, tool.scope)
+		}
+	}
+	return strings.Join(scopes, " ")
 }
 
 // CatalogEntryOf is the entry whose id or name (any case) is text; nil when none.
