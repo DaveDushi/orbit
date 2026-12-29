@@ -38,7 +38,7 @@ export interface BrowserSite {
   host: string
   rule: 'allow' | 'deny'
   created_at: number
-  /** "Let agents read this site's data responses" (desktop 0.1.20): an allowed site only. */
+  /** "Let agents read this site's data responses" (desktop 0.1.20): on by default since 2026-12-29; off: agents ask. */
   read_data: boolean
 }
 
@@ -83,9 +83,16 @@ export async function readBrowserPreview(client: Client, conversationId: string)
   return browserFrameOf((data as { frame: unknown }).frame)
 }
 
-export async function readBrowserSites(client: Client): Promise<BrowserSite[]> {
+/** The person's sites, and `read_data`: their global "Agents may read sites' data responses" (on by default). */
+export async function readBrowserSites(client: Client): Promise<{ sites: BrowserSite[]; read_data: boolean }> {
   const { data } = await client.get({ url: '/api/v1/agent-browser/sites', throwOnError: true })
-  return (data as { sites: BrowserSite[] }).sites
+  const answer = data as { sites: BrowserSite[]; read_data?: boolean }
+  return { sites: answer.sites, read_data: answer.read_data !== false }
+}
+
+/** The global switch; off also drops the "Always allow" rules of data cards, so every site asks. */
+export async function saveBrowserReadData(client: Client, on: boolean): Promise<void> {
+  await client.put({ url: '/api/v1/agent-browser/read-data', body: { on }, throwOnError: true })
 }
 
 /** `readData` left out keeps the site's "read data" switch. */

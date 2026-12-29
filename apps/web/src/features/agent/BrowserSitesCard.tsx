@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { type BrowserSite, deleteBrowserSite, readBrowserSites, saveBrowserSite } from '@orbit/api/agentBrowser'
+import { type BrowserSite, deleteBrowserSite, readBrowserSites, saveBrowserReadData, saveBrowserSite } from '@orbit/api/agentBrowser'
 import { apiClient } from '@/api/client'
 import { InfoTip } from '@/components/common/InfoTip'
 import { SettingsCard } from '@/components/common/SettingsCard'
@@ -32,6 +32,11 @@ export function BrowserSitesCard() {
     },
     onError: () => toast.error('Give a host such as example.com.'),
   })
+  const readData = useMutation({
+    mutationFn: (on: boolean) => saveBrowserReadData(apiClient, on),
+    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onError: () => toast.error('The setting could not be saved.'),
+  })
   const remove = useMutation({
     mutationFn: (host: string) => deleteBrowserSite(apiClient, host),
     onSuccess: () => client.invalidateQueries({ queryKey: key }),
@@ -55,11 +60,22 @@ export function BrowserSitesCard() {
         <Button type="submit" size="sm" variant="outline" disabled={!host.trim() || save.isPending}>Always allow</Button>
         <Button type="button" size="sm" variant="outline" disabled={!host.trim() || save.isPending} onClick={() => add('deny')}>Never allow</Button>
       </form>
-      {sites.data.length === 0 ? (
+      <label className="mb-3 flex items-center gap-2 text-sm text-foreground">
+        <Switch
+          size="sm"
+          checked={sites.data.read_data}
+          disabled={readData.isPending}
+          onCheckedChange={(on) => readData.mutate(on)}
+          aria-label="Agents may read sites' data responses"
+        />
+        Agents may read sites&apos; data responses
+        <InfoTip text="On: agents may list a site's requests and read its JSON and text answers (passwords, tokens, keys, session ids, card numbers and cookies are removed), on every site but the ones you turn off below. Off, or a site turned off: the agent asks you in the chat each time (Allow once, Always allow or Deny)." />
+      </label>
+      {sites.data.sites.length === 0 ? (
         <p className="text-sm text-muted-foreground">No sites yet: agents ask before each new site.</p>
       ) : (
         <ul data-slot="browser-sites" className="-mx-2 flex flex-col">
-          {sites.data.map((site) => (
+          {sites.data.sites.map((site) => (
             <li key={site.host} className="flex items-center gap-3 rounded-md px-2 py-2 text-sm not-last:border-b not-last:border-border">
               <span className="min-w-0 flex-1 truncate font-medium text-foreground">{site.host}</span>
               {site.rule === 'allow' ? (
@@ -72,7 +88,7 @@ export function BrowserSitesCard() {
                     aria-label={`Let agents read the data responses of ${site.host}`}
                   />
                   Read data
-                  <InfoTip text="Let agents read this site's data responses: they may list the site's requests and read its JSON and text answers (passwords, tokens, keys, card numbers and cookies are removed), and ask you to run JavaScript there (you see the code and say yes each time)." />
+                  <InfoTip text="Let agents read this site's data responses: they may list the site's requests and read its JSON and text answers (passwords, tokens, keys, session ids, card numbers and cookies are removed). On by default; off: the agent asks you in the chat first." />
                 </label>
               ) : null}
               <span className={site.rule === 'allow' ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>{site.rule === 'allow' ? 'Always allowed' : 'Never allowed'}</span>

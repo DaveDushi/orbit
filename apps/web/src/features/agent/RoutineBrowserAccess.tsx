@@ -80,7 +80,7 @@ function GrantDialog({ routine, sites, onClose, queryKey }: { routine: Routine; 
         <div data-slot="grant-card" className="rounded-md border border-border bg-muted/40 p-3">
           <p className="font-medium">Each run of this routine may, in your Orbit desktop browser, without asking you:</p>
           <ul className="mt-1 list-disc pl-5 text-muted-foreground">
-            <li>open these sites and read their pages, tables and (where you turned on Read data) data responses;</li>
+            <li>open these sites and read their pages, tables and data responses (unless you turned Read data off);</li>
             <li>click links, tabs and page controls (Next, page numbers) and scroll.</li>
           </ul>
           <p className="mt-2 font-medium">It never, without your yes:</p>
