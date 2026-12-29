@@ -166,6 +166,7 @@ var ToolCatalog = []ToolEntry{
 	{"browser_network_response", "Browser", false},
 	{"browser_eval", "Browser", true},
 	{"browser_steps", "Browser", true},
+	{"browser_save_oauth_client", "Browser", true},
 	// Every documented Orbit operation as the driver, with the driver's yes for writes (api_call.go): the apps show
 	// the group as the card's "Full app access" switch.
 	{"orbit_api_search", "Full app access", false},

@@ -6,6 +6,9 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-29
+- Ask Donna "Set up Google Analytics" (or Search Console, YouTube): when you are an owner or admin, she makes the Google sign-in app for Orbit in your Orbit browser and saves it herself. You only sign in to Google, click Google's consents, and approve one card; Donna never sees the app's secret. On the desktop app this needs version 0.1.32 (restart to update), or use the cloud browser.
+
 ## 2026-12-28
 - When the workspace's monthly model budget is used, agents go quiet: routines, heartbeats and triggers are skipped without a message or a mention (their history says "Skipped: model budget used", and the routine shows "Paused until Jan 1 — budget used"). Owners and admins get one notice with a link to Settings → Agents → Models; someone who asks an agent gets one short note per conversation and day. When the budget is raised, or on the 1st, runs start again by themselves, without catching up on the missed ones. The same goes for a ChatGPT usage limit: one short note, no raw errors.
 - Settings is tidier: Mail is one page with tabs, "Models & billing" is now "Models", and your own choices moved to Account settings: Mail (it was Mail preferences) and Ask bar (which agent the Ask bar asks). Account "Storage" is now "Device storage"; Admin "Email" is now "Outgoing email (SMTP)", next to Mail server and Mail providers.
@@ -42,15 +45,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Agents can pin and unpin messages as themselves when you ask ("pin that decision"), for example to keep a summary pinned. They ask for your yes first ("Always allow" → "Pin and unpin messages for you").
 - Fixed: Orbit could freeze and use a lot of memory after you replied in a thread (also in the desktop app). Reload Orbit once to get the fix.
 - Desktop app 0.1.11 for Windows (it updates itself: "Restart to update"): it starts even when an earlier Orbit window got stuck, and a page that stops responding reloads by itself.
-
-## 2026-12-08
-- Agents can now post in a channel as themselves when you ask ("post the summary in #sales", "introduce yourself in #general"), in the channels where they work. They ask for your yes first, like other changes ("Always allow" → "Post in channels for you"). They never post in your name unless you ask for a message from you.
-- External agents (for example Muse) can now download any Drive file they may read, also videos and PDFs, and save their results, such as a finished video, back into a Drive folder.
-- Heartbeat work days: choose which days your agents check in (Settings → Agentic → You → Heartbeat → Work days, or tell the agent "I work Sunday to Thursday"). By default they follow your time zone: Sunday to Thursday in Israel and most Gulf states, Monday to Friday elsewhere. The iPhone app gets this with its next update.
-- Agents now work together: ask one agent to get another to do something ("Ask Donna to onboard you") and it hands the job over. The other agent does it with its own memory and answers you in your direct message with it. Agents also know which members are agents and who the personal PA and the Team PA are.
-- Personal PA and Team PA: owners and admins can pick a Team PA in Settings → Agentic → Workspace. It checks in on the whole team once or twice a workday in a team channel (unassigned, blocked and overdue team tasks, unanswered questions), while the default agent stays everyone's personal PA. You get your personal check-ins from one of them only, and they skip what the other one already handled.
-- Heartbeat is now on by default: agents you gave work in the last 14 days check in on you a few times a day in your working hours, with no setup. A cheap model looks first and the agent only acts or writes when something needs you, so most check-ins stay silent. Switch it off or change the hours in Settings → Agentic → You → Heartbeat (or say "stop checking in"); owners and admins can turn the default off per agent.
-- Agents now set follow-ups for themselves whenever they promise to check on something later, and tell you when.
-- Agents now follow up on their own, like a teammate: when something needs a later look ("I'll check back Friday whether Rachel answered"), the agent sets a follow-up for itself and tells you. At that time it looks again and writes to you only if there is something to say. See and cancel them in Settings → Agentic → Routines → Set by the agent.
-- Settings → Agentic → Agents for members: each agent you can use shows what it does, whether it can run for you now (Ready, Needs your ChatGPT sign-in with a Connect button, Paid by the workspace, Budget used up) and a Message button that opens your direct message with it. Owners and admins write the one-line description on the agent's card. The iPhone app gets this with its next update.
-- An agent that runs on your own ChatGPT now answers with a "Connect ChatGPT" link when you have not connected it; in a direct message, send your message again after you connect.

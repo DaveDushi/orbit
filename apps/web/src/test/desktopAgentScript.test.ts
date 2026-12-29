@@ -145,3 +145,28 @@ test('0.1.21: a routine clicks links, tabs and page controls only; a submit butt
   for (const name of ['"Orders"', '"Returns"', '"Next page"']) expect(step('locate', { ref: ref(name), readonly: true }).blocked).toBeUndefined()
   for (const name of ['"Delete all"', '"Refund"']) expect(String(step('click', { ref: ref(name), readonly: true }).blocked)).toContain('links, tabs and page controls')
 })
+
+test('0.1.32: the new OAuth client of a console dialog is read for Orbit only; texts and pictures hide its secret', () => {
+  const id = '123456789012-' + 'abcdefghijklmnopqrstuvwxyz012345' + '.apps.googleusercontent.com'
+  const secret = 'GOCSPX' + '-AbCdEfGhIjKlMnOpQrStUvWxYz12'
+  document.body.innerHTML = `
+    <table><tr><td>Old client</td><td>123456789012-${'z'.repeat(32)}.apps.googleusercontent.com</td></tr></table>
+    <div class="cdk-overlay-pane"><div role="dialog"><h2>OAuth client created</h2>
+      <div>Client ID <span>${id}</span></div><p>Client secret <code id="shown">${secret}</code></p>
+      <label>Client secret <input id="field" readonly value="${secret}"></label><button>Download JSON</button></div></div>`
+  const recipe = { client_id_pattern: '[0-9]{6,20}-[a-z0-9]{16,40}\\.apps\\.googleusercontent\\.com', secret_pattern: 'GOCSPX-[A-Za-z0-9_-]{20,48}' }
+  const here = { ...recipe, hosts: [location.hostname] }
+  for (const op of ['snapshot', 'extract']) {
+    const text = String(step(op).text)
+    expect(text).not.toContain('GOCSPX')
+    expect(text).toContain('[client secret hidden]')
+  }
+  expect(step('oauth_client', here)).toMatchObject({ client_id: id, client_secret: secret })
+  expect(String(step('oauth_client', { ...recipe, hosts: ['console.cloud.google.com'] }).error)).toContain('only on console.cloud.google.com')
+  // a picture: the secret's text and its field show discs (the test DOM keeps no -webkit-text-security: count them)
+  expect(step('mask').masked).toBe(2)
+  step('unmask')
+  // later, the client's page masks the secret: nothing to read
+  document.body.innerHTML = `<p>Client ID ${id}</p><p>Client secret ****Yz12</p>`
+  expect(String(step('oauth_client', here).error)).toContain('no whole client secret')
+})

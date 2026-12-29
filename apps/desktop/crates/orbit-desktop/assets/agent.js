@@ -173,12 +173,17 @@
   }
   const page = () => ({ url: location.href, title: document.title, w: innerWidth, h: innerHeight, status: status(), ready: document.readyState })
   const answer = (value) => JSON.stringify(Object.assign(page(), value, { dialogs: dialogs() }))
+  // OAuth client secrets a console shows (Google's GOCSPX-…): never in anything an agent reads or sees; only the
+  // oauth_client op reads them, for Orbit (Orbit hides them in every text again).
+  const APP_SECRETS = [/GOCSPX-[A-Za-z0-9_-]{20,48}/g]
+  const appSecret = (text) => APP_SECRETS.some((shape) => new RegExp(shape.source).test(String(text || '')))
   // The values of password and payment fields now on the page: never in anything an agent reads.
   const scrub = (text) => {
     let out = String(text)
     for (const field of document.querySelectorAll('input, textarea')) {
       if (secret(field) && field.value && field.value.length >= 4) out = out.split(field.value).join('••••')
     }
+    for (const shape of APP_SECRETS) out = out.replace(shape, '[client secret hidden]')
     return out
   }
   const fire = (target, type, init, Kind = MouseEvent) => target.dispatchEvent(new Kind(type, Object.assign({ bubbles: true, cancelable: true, view: window }, init)))
@@ -483,13 +488,81 @@
     return answer({ done: true, text: text.length > 50000 ? text.slice(0, 50000) + '\n… (cut at 50 000 characters)' : text })
   }
   if (op === 'info') return answer({})
+  // browser_save_oauth_client: the new client a provider's console shows (its "client created" dialog, or the client's
+  // page right after "Add secret"), by the shapes Orbit sends. Only on the provider's console; the answer goes to
+  // Orbit (which checks the site and https again), never to the agent. In a dialog: only the dialog's client (the list behind it names other clients).
+  if (op === 'oauth_client') {
+    const hosts = Array.isArray(args.hosts) ? args.hosts.map((h) => String(h).toLowerCase()) : []
+    const here = location.hostname.toLowerCase()
+    if (!hosts.some((h) => here === h || here.endsWith('.' + h))) return answer({ error: `Orbit reads a new client only on ${hosts.join(', ')}: open the client there first.` })
+    let idShape, secretShape
+    try {
+      idShape = new RegExp(String(args.client_id_pattern), 'g')
+      secretShape = new RegExp(String(args.secret_pattern), 'g')
+    } catch {
+      return answer({ error: 'This app has no client recipe.' })
+    }
+    // every text and field value, with its element: the page, open shadow roots and same-origin frames
+    const found = []
+    const walk = (root, depth) => {
+      if (depth > 4 || found.length > 5000) return
+      const walker = (root.ownerDocument || root).createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && node.data.trim()) found.push([node.parentElement, node.data])
+      for (const el of root.querySelectorAll('*')) {
+        if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value) found.push([el, el.value])
+        if (el.shadowRoot) walk(el.shadowRoot, depth + 1)
+        if (el.tagName === 'IFRAME') {
+          let doc = null
+          try {
+            doc = el.contentDocument
+          } catch {}
+          if (doc && doc.body) walk(doc.body, depth + 1)
+        }
+      }
+    }
+    walk(document.body || document.documentElement, 0)
+    const matches = (shape, list) => {
+      const all = new Map()
+      for (const [el, text] of list) for (const m of String(text).matchAll(shape)) if (!all.has(m[0])) all.set(m[0], el)
+      return all
+    }
+    const secrets = matches(secretShape, found)
+    if (secrets.size === 0) return answer({ error: 'The page shows no whole client secret. A console shows it once, when the client (or a new secret) is made: if that dialog is closed, open the client, add a new secret, and try again while it shows.' })
+    if (secrets.size > 1) return answer({ error: 'The page shows more than one client secret: close the others so only the new client shows.' })
+    const [[secretValue, secretEl]] = secrets
+    const box = (el) => {
+      for (let up = el; up; up = up.parentElement || (up.getRootNode && up.getRootNode().host) || null) {
+        if (up.matches && up.matches('[role=dialog],[role=alertdialog],dialog,mat-dialog-container,.cdk-overlay-pane')) return up
+      }
+      return null
+    }
+    const dialog = box(secretEl)
+    const inside = (el) => {
+      if (!dialog) return true
+      for (let up = el; up; up = up.parentElement || (up.getRootNode && up.getRootNode().host) || null) if (up === dialog) return true
+      return false
+    }
+    const ids = matches(idShape, found.filter(([el]) => inside(el)))
+    if (ids.size !== 1) return answer({ error: ids.size ? 'The page shows more than one client ID next to the secret: open only the new client.' : 'The page shows no client ID next to the secret.' })
+    const [[idValue]] = ids
+    return answer({ client_id: idValue, client_secret: secretValue })
+  }
   // Before a picture: password and payment fields show discs only, also a pre-filled one or one shown as text; after
   // it, they look as before. (Their values never go into a snapshot either.)
   const MASKED = Symbol.for('orbit.agent.masked')
   if (op === 'mask') {
     const masked = []
+    // an OAuth client secret shown as text (a console's "client created" dialog): its element shows discs too
+    const shown = new Set()
+    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && appSecret(node.data)) shown.add(node.parentElement)
+    for (const el of document.querySelectorAll('input, textarea')) if (appSecret(el.value)) shown.add(el)
+    for (const el of shown) {
+      masked.push([el, el.style.getPropertyValue('-webkit-text-security'), el.style.getPropertyPriority('-webkit-text-security')])
+      el.style.setProperty('-webkit-text-security', 'disc', 'important')
+    }
     for (const el of document.querySelectorAll('input, textarea')) {
-      if (!secret(el)) continue
+      if (!secret(el) || shown.has(el)) continue
       masked.push([el, el.style.getPropertyValue('-webkit-text-security'), el.style.getPropertyPriority('-webkit-text-security')])
       el.style.setProperty('-webkit-text-security', 'disc', 'important')
     }
@@ -610,7 +683,7 @@
         continue
       }
       const r = role(el)
-      const name = clip(labelOf(el), MAX_NAME)
+      const name = clip(scrub(labelOf(el)), MAX_NAME)
       if (r === 'heading' || r === 'img' || r === 'alert' || r === 'dialog') {
         if (name) push(`- ${r} ${JSON.stringify(name)}`)
         continue
@@ -623,7 +696,7 @@
         links.add(el.href)
       }
       let line = `- ${r}${name ? ' ' + JSON.stringify(name) : ''} [ref=${refOf(el)}]`
-      if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !secret(el) && el.value && r !== 'button') line += ` value=${JSON.stringify(clip(el.value, 60))}`
+      if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !secret(el) && el.value && r !== 'button') line += ` value=${JSON.stringify(clip(scrub(el.value), 60))}`
       if (el.tagName === 'SELECT' && el.selectedOptions[0]) line += ` value=${JSON.stringify(clip(el.selectedOptions[0].text, 60))}`
       if (((r === 'checkbox' || r === 'radio') && el.checked) || el.getAttribute('aria-checked') === 'true') line += ' checked'
       if (el.getAttribute('aria-selected') === 'true') line += ' selected'

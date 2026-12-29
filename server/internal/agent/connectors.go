@@ -576,6 +576,14 @@ func (s *Service) connectCard(c *httpx.Ctx) error {
 		if !named || !integration.Allows(driver.Role) || !driver.Access.Allows(integration.ID) {
 			continue
 		}
+		if integration.CatalogID != nil {
+			if answer, err := s.appSetupAnswer(ctx, driver, CatalogEntryOf(*integration.CatalogID)); err != nil || answer != nil {
+				if err != nil {
+					return unavailable(err)
+				}
+				return c.OK(answer)
+			}
+		}
 		if integration.Kind != "mcp" || integration.sealedSecret != nil {
 			return c.OK(map[string]any{"status": "connected", "integration": integration.Name,
 				"detail": integration.Name + " needs no sign-in: its tools are ready."})
@@ -603,6 +611,12 @@ func (s *Service) connectCard(c *httpx.Ctx) error {
 		return s.signInRequired(c, driver, integration, ref)
 	}
 	if entry != nil {
+		if answer, err := s.appSetupAnswer(ctx, driver, entry); err != nil || answer != nil {
+			if err != nil {
+				return unavailable(err)
+			}
+			return c.OK(answer)
+		}
 		actor, err := access.Actor(ctx, s.db.Pool(), driver.WorkspaceID, driver.UserID)
 		if err != nil {
 			return unavailable(err)
@@ -612,4 +626,29 @@ func (s *Service) connectCard(c *httpx.Ctx) error {
 	}
 	return c.OK(map[string]any{"status": "not_found", "detail": "No connector " + body.Connector + " in this workspace " +
 		"or in Orbit's catalog. An owner or admin can add it as a custom connector (its MCP URL) in Settings → Connectors."})
+}
+
+// appSetupAnswer: the connector needs a registered OAuth app the workspace has not set up, and the driver is an owner
+// or admin: the agent gets the app's setup guide (it makes the client in the driver's browser and saves it with
+// browser_save_oauth_client, oauth_capture.go) instead of a Connect card that cannot work yet. nil otherwise.
+func (s *Service) appSetupAnswer(ctx context.Context, driver *Driver, entry *CatalogEntry) (map[string]any, error) {
+	if entry == nil || entry.OAuthApp == "" {
+		return nil, nil
+	}
+	app := capturable(entry.OAuthApp)
+	if app == nil {
+		return nil, nil
+	}
+	client, err := s.appClient(ctx, driver.WorkspaceID.String(), app)
+	if err != nil || client != nil {
+		return nil, err
+	}
+	manage, err := s.mayManageApps(ctx, driver)
+	if err != nil || !manage {
+		return nil, err
+	}
+	return map[string]any{"status": "oauth_app_missing", "name": entry.Name, "app": app.ID,
+		"detail": entry.Name + " signs in through Orbit's " + app.Name + " app, which this workspace has not set up " +
+			"yet. The driver is an owner or admin, so you can set it up for them now; tell them in one line what you " +
+			"are doing, then:\n" + s.oauthSetupGuide(app)}, nil
 }

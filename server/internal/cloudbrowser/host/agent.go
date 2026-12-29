@@ -65,6 +65,14 @@ type StepResult struct {
 	Ask bool `json:"ask,omitempty"`
 	// "captcha" or "code": the page shows a human check after the step.
 	HumanCheck string `json:"human_check,omitempty"`
+	// browser_save_oauth_client: the client the page shows (for Orbit only, never the agent).
+	Capture *Capture `json:"capture,omitempty"`
+}
+
+// Capture is a new OAuth client read from the provider's console page.
+type Capture struct {
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
 }
 
 func refused(text string) StepResult { return StepResult{Status: "refused", Detail: text} }
@@ -384,6 +392,18 @@ func (b *Browser) run(ctx context.Context, step Step) StepResult {
 		return b.after(ctx, t, step, nil)
 	case "browser_upload":
 		return b.uploadStep(ctx, t, step)
+	case "browser_save_oauth_client":
+		// the page script reads the new client from the console's page; the client goes to Orbit only (Capture), never
+		// into the result's text
+		answer, problem := page("oauth_client", map[string]any{"client_id_pattern": args["client_id_pattern"],
+			"secret_pattern": args["secret_pattern"], "hosts": args["hosts"]})
+		if problem != nil {
+			return *problem
+		}
+		result := b.readResult(answer)
+		result.Text = ""
+		result.Capture = &Capture{ClientID: str(answer, "client_id"), ClientSecret: str(answer, "client_secret")}
+		return result
 	case "browser_eval", "browser_network_requests", "browser_network_response", "browser_console":
 		return refused(strings.TrimPrefix(step.Tool, "browser_") + " is not available on the cloud browser yet; it " +
 			"works in the driver's Orbit desktop app.")

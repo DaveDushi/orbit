@@ -233,7 +233,8 @@
   const API = { 'content-type': 'application/json', 'x-orbit-contract': 'orbit-api-v1' }
   let beat = null
   const announce = () =>
-    fetch('/api/v1/agent-browser/presence', { method: 'POST', credentials: 'same-origin', headers: API }).catch(() => {})
+    // the app's version (0.1.32): Orbit sends a step only an app that knows it
+    fetch('/api/v1/agent-browser/presence', { method: 'POST', credentials: 'same-origin', headers: API, body: JSON.stringify({ app: APP }) }).catch(() => {})
   const presence = () => {
     const on = Boolean(state && state.agentBrowser)
     if (on && !beat) {
