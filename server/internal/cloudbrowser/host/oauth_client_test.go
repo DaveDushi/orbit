@@ -33,6 +33,14 @@ const createdPage = `<!doctype html><title>Clients – Google Auth Platform</tit
 const maskedPage = `<!doctype html><title>Client</title><h1>Orbit</h1><p>Client ID ` + fixtureClientID + `</p>
 <p>Client secret ****Yz12</p>`
 
+// secretPanel is the client's page after "Add client secret" (Google, 2026-12-29): the client ID in the page, the
+// secrets in the "Additional information" side panel, the new one only in its copy button's label.
+const secretPanel = `<!doctype html><title>Client</title><h1>Client ID for Web application</h1>
+<p>Client ID</p><p>` + fixtureClientID + `</p>
+<aside class="cdk-overlay-pane"><h2>Additional information</h2><h3>Client secrets</h3>
+<div><span>****Yz12</span><button aria-label="Copy to clipboard: ` + fixtureSecret + `">⧉</button></div>
+<div><span>****old1</span><button>Disable client secret</button></div></aside>`
+
 // A real browser: browser_save_oauth_client reads the dialog's client (not the list's) for Orbit only, the outline
 // and the page's text hide the secret, a screenshot masks it, and a masked secret or another site is refused.
 func TestAgentReadsNewOAuthClient(t *testing.T) {
@@ -43,6 +51,8 @@ func TestAgentReadsNewOAuthClient(t *testing.T) {
 			_, _ = io.WriteString(w, createdPage)
 		case "/masked":
 			_, _ = io.WriteString(w, maskedPage)
+		case "/panel":
+			_, _ = io.WriteString(w, secretPanel)
 		}
 	}))
 	defer site.Close()
@@ -110,6 +120,17 @@ func TestAgentReadsNewOAuthClient(t *testing.T) {
 	if other := step("browser_save_oauth_client", recipe("console.cloud.google.com")); other.Status == "ok" ||
 		other.Capture != nil {
 		t.Fatalf("another site: %+v", other)
+	}
+	// a new secret in the client's side panel, only in a copy button's label
+	if opened := step("browser_navigate", map[string]any{"url": site.URL + "/panel"}); opened.Status != "ok" {
+		t.Fatalf("navigate: %+v", opened)
+	}
+	if read := step("browser_snapshot", map[string]any{}); strings.Contains(read.Text, "GOCSPX") {
+		t.Fatalf("panel outline shows the secret: %+v", read)
+	}
+	if panel := step("browser_save_oauth_client", recipe("127.0.0.1")); panel.Status != "ok" || panel.Capture == nil ||
+		panel.Capture.ClientID != fixtureClientID || panel.Capture.ClientSecret != fixtureSecret {
+		t.Fatalf("panel capture: %+v", panel)
 	}
 	if opened := step("browser_navigate", map[string]any{"url": site.URL + "/masked"}); opened.Status != "ok" {
 		t.Fatalf("navigate: %+v", opened)

@@ -36,6 +36,7 @@ const (
 	ytReadonly  = "https://www.googleapis.com/auth/youtube.readonly"
 	ytAnalytics = "https://www.googleapis.com/auth/yt-analytics.readonly"
 	ytForceSSL  = "https://www.googleapis.com/auth/youtube.force-ssl"
+	scReadonly  = "https://www.googleapis.com/auth/webmasters.readonly"
 )
 
 // fakeGoogleAPIs is Google's authorization server, the GA Data MCP server and the REST APIs.
@@ -191,6 +192,7 @@ func TestGoogleToolSets(t *testing.T) {
 		google.base = googleServer.URL
 		t.Cleanup(agent.SetOAuthAppIssuer("google", googleServer.URL))
 		t.Cleanup(agent.SetCatalogServerURL("google_analytics", googleServer.URL+"/mcp/v1"))
+		t.Cleanup(agent.SetCatalogServerURL("google_search_console", googleServer.URL+"/sc/mcp"))
 		t.Cleanup(agent.SetGoogleAPIBase(googleServer.URL))
 		ctx := context.Background()
 		router := httpx.NewRouter()
@@ -265,9 +267,11 @@ func TestGoogleToolSets(t *testing.T) {
 			t.Fatalf("youtube mode: %v", youtube)
 		}
 
-		// The member connects YouTube: no MCP server, so no resource; read-only scopes, email, one grant.
+		// The member connects YouTube: no MCP server, so no resource; email and the read-only scopes of every Google
+		// connector (one sign-in for all of them), one grant.
 		query := connect(ytID, memberToken, "member")
-		if query.Get("scope") != "openid email "+ytReadonly+" "+ytAnalytics || query.Has("resource") ||
+		if query.Get("scope") != "openid email "+readonlyScope+" "+scReadonly+" "+ytReadonly+" "+ytAnalytics ||
+			query.Has("resource") ||
 			query.Get("include_granted_scopes") != "true" || query.Get("access_type") != "offline" {
 			t.Fatalf("youtube authorize query: %v", query)
 		}
@@ -383,11 +387,19 @@ func TestGoogleToolSets(t *testing.T) {
 			t.Fatalf("put: %v", put)
 		}
 
-		// Google Analytics: the Admin tools on the MCP server's token; the second Google connector adds to the grant.
+		// Google Analytics, added later: the member's YouTube grant has its scope, so Connect takes it without Google's
+		// consent page (it ends on Orbit's own page); the Admin tools then work on it.
 		ga := must(c.call("POST", ws+"/connectors/catalog/google_analytics", ownerToken, nil))(200, "add ga")["items"].([]any)[0].(map[string]any)
-		query = connect(ga["id"].(string), memberToken, "member")
-		if query.Get("resource") != googleServer.URL+"/mcp/v1" || query.Get("include_granted_scopes") != "true" {
-			t.Fatalf("ga authorize query: %v", query)
+		gaID := ga["id"].(string)
+		shared := must(c.call("POST", ws+"/connectors/"+gaID+"/connect", memberToken,
+			map[string]any{"scope": "personal"}))(200, "connect ga")
+		if shared["ok"] != true || shared["authorize_url"] != "/settings/connectors?integration="+gaID+"&connect=connected" {
+			t.Fatalf("shared grant: %v", shared)
+		}
+		// Another person's own sign-in never comes from the member's grant.
+		if own := must(c.call("POST", ws+"/connectors/"+gaID+"/connect", ownerToken,
+			map[string]any{"scope": "personal"}))(200, "owner ga"); !strings.HasPrefix(own["authorize_url"].(string), googleServer.URL) {
+			t.Fatalf("owner ga: %v", own)
 		}
 		memberRun = run(member)
 		if answer := call(memberRun, "google_analytics__list_accounts_and_properties", nil); answer["status"] != "ok" ||
@@ -407,9 +419,23 @@ func TestGoogleToolSets(t *testing.T) {
 			t.Fatalf("one grant: %v", grant)
 		}
 
+		// Search Console, added while the member has a grant; a reconnect of YouTube saves the new grant for all three.
+		sc := must(c.call("POST", ws+"/connectors/catalog/google_search_console", ownerToken, nil))(200, "add sc")["items"].([]any)[0].(map[string]any)
+		scID := sc["id"].(string)
+		connect(ytID, memberToken, "member")
+		var accounts []string
+		for _, raw := range must(c.call("GET", ws+"/connectors", memberToken, nil))(200, "connectors")["items"].([]any) {
+			if item := raw.(map[string]any); item["id"] == scID || item["id"] == gaID {
+				accounts = append(accounts, asJSON(item))
+			}
+		}
+		if len(accounts) != 2 || !strings.Contains(accounts[0], "member@example.com") || !strings.Contains(accounts[1], "member@example.com") {
+			t.Fatalf("shared connections: %v", accounts)
+		}
+
 		// No token or secret in an answer or a log.
 		var n int
-		if err := database.Pool().QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_integration_user_connections").Scan(&n); err != nil || n != 2 {
+		if err := database.Pool().QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_integration_user_connections").Scan(&n); err != nil || n != 3 {
 			t.Fatalf("connections: %d %v", n, err)
 		}
 		for _, leaked := range []string{google.secret, "rt-member", "at-member-"} {

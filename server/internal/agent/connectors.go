@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -403,8 +404,34 @@ func (s *Service) beginConnect(c *httpx.Ctx, workspaceID id.ID, current *session
 			return notFound()
 		}
 	}
-	authorize, err := s.startConnect(ctx, workspaceID, integration.ID, integration.URL, catalogScope(integration),
-		nativeIssuer(integration), current.ID, current.User.ID, thread, personal, from)
+	all, err := loadIntegrations(ctx, s.db.Pool(), workspaceID)
+	if err != nil {
+		return unavailable(err)
+	}
+	// Another connector of the same app (Google) has a grant with this one's scopes: no new consent page.
+	grant, err := s.sharedGrant(ctx, integration, all, personal, current.User.ID, string(actor.Role))
+	if err != nil {
+		return unavailable(err)
+	}
+	if grant != nil {
+		saved, err := s.storeConnection(ctx, integration.ID, integration.URL, personal, current.User.ID.String(),
+			grant.shared(), grant.account, grant.grantExpiresAt)
+		if err != nil {
+			return unavailable(err)
+		}
+		if saved {
+			s.connected(ctx, workspaceID, current.User.ID, integration, personal, c.RequestID(),
+				map[string]any{"slug": integration.Slug, "issuer": grant.conn.Issuer, "personal": personal, "shared": true})
+			if thread != nil {
+				if err := s.queueSignedIn(ctx, workspaceID, current.User.ID, integration, thread); err != nil {
+					slog.Warn("agent integration connect: the run could not go on", "error", err.Error())
+				}
+			}
+			return c.OK(map[string]any{"ok": true, "authorize_url": connectedPage(thread, from, integration.ID) + "connected"})
+		}
+	}
+	authorize, err := s.startConnect(ctx, workspaceID, integration.ID, integration.URL, requestScope(integration, all),
+		catalogScope(integration), nativeIssuer(integration), current.ID, current.User.ID, thread, personal, from)
 	if err != nil {
 		s.recordIntegration(ctx, workspaceID, current.User.ID, "agent_integration.connect", audit.Failure, integration.ID,
 			c.RequestID(), map[string]any{"slug": integration.Slug, "step": "start", "personal": personal})

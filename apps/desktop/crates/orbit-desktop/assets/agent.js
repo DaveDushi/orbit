@@ -510,6 +510,11 @@
       for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && node.data.trim()) found.push([node.parentElement, node.data])
       for (const el of root.querySelectorAll('*')) {
         if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value) found.push([el, el.value])
+        // a copy button names the value only in its label (Google's client page after "Add client secret")
+        for (const name of ['aria-label', 'title', 'data-clipboard-text']) {
+          const value = el.getAttribute(name)
+          if (value) found.push([el, value])
+        }
         if (el.shadowRoot) walk(el.shadowRoot, depth + 1)
         if (el.tagName === 'IFRAME') {
           let doc = null
@@ -542,7 +547,9 @@
       for (let up = el; up; up = up.parentElement || (up.getRootNode && up.getRootNode().host) || null) if (up === dialog) return true
       return false
     }
-    const ids = matches(idShape, found.filter(([el]) => inside(el)))
+    let ids = matches(idShape, found.filter(([el]) => inside(el)))
+    // a side panel with only the secrets: the page's one client ID (a list of clients names more, and is refused)
+    if (ids.size === 0 && dialog) ids = matches(idShape, found)
     if (ids.size !== 1) return answer({ error: ids.size ? 'The page shows more than one client ID next to the secret: open only the new client.' : 'The page shows no client ID next to the secret.' })
     const [[idValue]] = ids
     return answer({ client_id: idValue, client_secret: secretValue })

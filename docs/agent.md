@@ -1037,9 +1037,15 @@ refresh ("needs reconnect").
 
 A Google sign-in also asks for `openid email` (so each connector shows "connected as <email>") and sends
 `include_granted_scopes=true` ([incremental authorization](https://developers.google.com/identity/protocols/oauth2/web-server#incrementalAuth)):
-when a person connects a second Google connector, Google adds its scopes to the person's one grant to Orbit instead
-of a separate one. Each connector still keeps its own sealed sign-in, and Disconnect in Orbit revokes nothing at
-Google (that would end the person's other Google connectors too).
+Google adds the scopes to the person's one grant to Orbit. **One Google sign-in serves every Google connector**
+(`server/internal/agent/app_grants.go`): a sign-in to any of them asks for the scopes of all Google catalog entries
+(Analytics, Search Console, YouTube read scopes) plus the extra scope of each turned-on tool of the workspace's Google
+connectors (`youtube.force-ssl` only while a YouTube comment or edit tool is on). Orbit saves the new grant for each
+of the workspace's Google connectors whose scopes it covers, in the same mode (the person's own, or the team's), so
+each shows "connected as …". A Google connector added later takes that grant at **Connect** without a consent page
+(the answer's `authorize_url` is then Orbit's own "connected" page). A grant must still cover the connector's own
+scopes (a person can untick one on Google's page); each connector keeps its own sealed copy (Google refresh tokens do
+not rotate), and Disconnect in Orbit revokes nothing at Google.
 
 **Google tool sets** (`server/internal/agent/google_tools.go`): tools that Orbit runs itself against Google's REST
 APIs with the connector's Google token, where Google has no MCP server (YouTube) or its MCP server lacks a tool
@@ -1070,9 +1076,11 @@ Setup in the Google Cloud console (an owner or admin of Orbit, once):
    Analytics Data API** and **Google Analytics Admin API**; **Google Search Console API**; **YouTube Data API v3** and
    **YouTube Analytics API**. No other "MCP" switch is needed: the product API turns on its MCP server.
 2. Google Auth Platform → **Branding**: app name, support email; under Authorized domains add the domain of Orbit's
-   public URL. **Audience**: *Internal* when everyone uses the company's Google Workspace accounts (no review, no
-   test users); else *External* and add each person as a test user (in *Testing*, Google ends the refresh token
-   after 7 days, so people reconnect weekly until the app is published).
+   public URL. **Audience**: *Internal* when the project belongs to the company's Google Workspace organization (no
+   review, no test users, no 7-day limit); else *External* and **Publish app** (*In production*). In *Testing*,
+   Google ends every sign-in 7 days after consent (Orbit shows "Google test mode" on the connector). An unverified
+   app in production works for the team: Google shows "Google hasn't verified this app" and the person clicks
+   Advanced → Go to Orbit; verification is only needed for an app that outside users sign in to.
 3. **Data access** → Add or remove scopes: `openid`, `.../auth/userinfo.email`, `.../auth/analytics.readonly`,
    `.../auth/webmasters.readonly`, `.../auth/youtube.readonly`, `.../auth/yt-analytics.readonly`, and
    `.../auth/youtube.force-ssl` only if you will turn on YouTube comments or video edits.

@@ -38,11 +38,14 @@ export function OAuthAppSetup({ workspaceId, app, canManage }: { workspaceId: st
       if (confirmed) remove.mutate(app.id, { onSuccess: () => toast(`The ${app.name} OAuth app is removed.`) })
     }
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-[0.8125rem]">
-        <TickCircle className="size-4 text-emerald-500" />
-        <span className="min-w-0 flex-1 truncate">{app.name} sign-in is set up<span className="text-muted-foreground"> · {app.client_id}</span></span>
-        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Change</Button>
-        <Button size="sm" variant="outline" className="text-destructive" disabled={remove.isPending} onClick={() => void removeIt()}>Remove</Button>
+      <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-[0.8125rem]">
+        <TickCircle className="size-4 shrink-0 text-emerald-500" />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span>{app.name} sign-in is set up</span>
+          <span className="truncate text-xs text-muted-foreground" title={app.client_id}>{app.client_id}</span>
+        </span>
+        <Button size="sm" variant="outline" className="shrink-0" onClick={() => setEditing(true)}>Change</Button>
+        <Button size="sm" variant="outline" className="shrink-0 text-destructive" disabled={remove.isPending} onClick={() => void removeIt()}>Remove</Button>
       </div>
     )
   }

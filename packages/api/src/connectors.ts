@@ -157,6 +157,18 @@ const DAY = 86_400_000
  * What a connector's row says for the caller: ready (no sign-in needed: an HTTP API or a fixed credential), connected,
  * ending (the sign-in ends within 14 days), signed out (a refresh was refused), or not connected.
  */
+/**
+ * A Google sign-in that lasts 7 days: Google's app is still in test mode ("Testing"), which ends every sign-in a week
+ * after consent. Publishing the app (Google Auth Platform → Audience) ends that.
+ */
+export function googleTestMode(oauthApp: string | undefined, connection: AgentIntegrationConnection | null): boolean {
+  if (oauthApp !== 'google' || connection?.grant_expires_at == null || connection.connected_at == null) return false
+  return Math.abs(connection.grant_expires_at - connection.connected_at - 7 * 86_400_000) < 86_400_000
+}
+
+/** Where a Google app leaves test mode (Publish app). */
+export const GOOGLE_AUDIENCE_URL = 'https://console.cloud.google.com/auth/audience'
+
 export function connectorState(connector: Connector, now: number): ConnectorState {
   if (connector.kind !== 'mcp' || connector.auth_type === 'header') return 'ready'
   const { connection } = connectionFor(connector)

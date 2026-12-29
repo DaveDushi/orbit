@@ -235,12 +235,15 @@ func TestGoogleAnalyticsWithTheWorkspacesOAuthApp(t *testing.T) {
 			t.Fatalf("owner apps: %v", seen)
 		}
 
-		// The member signs in: the workspace's client, the read-only scope only, offline access with consent.
+		// The member signs in: the workspace's client, the read-only scopes of every Google connector (one sign-in for
+		// all), offline access with consent.
 		start = must(c.call("POST", ws+"/connectors/"+integration+"/connect", memberToken,
 			map[string]any{"scope": "personal"}))(200, "member connect")
 		authorize, _ := url.Parse(start["authorize_url"].(string))
 		query := authorize.Query()
-		if authorize.Path != "/o/oauth2/v2/auth" || query.Get("client_id") != googleClient || query.Get("scope") != "openid email "+readonlyScope || query.Get("include_granted_scopes") != "true" ||
+		if authorize.Path != "/o/oauth2/v2/auth" || query.Get("client_id") != googleClient || query.Get("scope") != "openid email "+readonlyScope+
+			" https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/youtube.readonly "+
+			"https://www.googleapis.com/auth/yt-analytics.readonly" || query.Get("include_granted_scopes") != "true" ||
 			query.Get("access_type") != "offline" || query.Get("prompt") != "consent" ||
 			query.Get("code_challenge_method") != "S256" || query.Get("redirect_uri") != "https://orbit.test"+agent.MCPCallbackPath {
 			t.Fatalf("authorize URL: %s", authorize)
