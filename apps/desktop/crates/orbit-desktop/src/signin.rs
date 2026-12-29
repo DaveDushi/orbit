@@ -158,6 +158,7 @@ pub const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartS
 /// tab keeps painting off the window instead (`Panel::park_agent`). Sources: the WebView2 `IsVisible` docs ("not
 /// rendered" while false), and Chromium's `CalculateNativeWinOcclusion` feature (used by embedders to keep a minimized
 /// or off-screen WebView2 painting).
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows panel uses it
 pub const PANEL_WEBVIEW2_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msSpeechRecognitionServiceUseCetoService,CalculateNativeWinOcclusion";
 

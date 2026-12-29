@@ -246,6 +246,13 @@ Orbit browser upload approval timed out").
 - Only choosing a file of the PC (`source: pc`) stays in the bar: the person at the PC must pick it.
 - Older apps (0.1.30 and before) ignore `chat` and `approved` and ask in the bar as below.
 
+### Since 0.1.33 (saving a new OAuth secret from a side panel)
+
+- `browser_save_oauth_client` also reads the labels of copy buttons (`aria-label`, `title`): Google's client page shows
+  a secret made with "Add client secret" only in the side panel's "Copy to clipboard: GOCSPX-…" button. When the
+  secret is not in a dialog with the client ID, the page's one client ID is used (a list of clients is refused).
+  0.1.32 read only text and fields inside the "OAuth client created" dialog.
+
 ## Approvals (in the desktop app, in the panel's agent bar: a page cannot draw or click it; since 0.1.31 as chat cards)
 
 - Each run asks once: "Allow for this task" / "Always allow" (0.1.24: approval rule `browser:run:<agent>`, Settings →
