@@ -148,8 +148,8 @@ type pending struct {
 	Personal bool `json:"personal,omitempty"`
 	// From: "connectors" when it started on the Connectors page; else the Advanced card of the Connectors page.
 	From string `json:"from,omitempty"`
-	// RequiredScope: the catalog entry's only scope; a sign-in that did not grant it fails (Google lets a person
-	// untick a scope on its consent page).
+	// RequiredScope: the catalog entry's only scopes, separated by spaces; a sign-in that did not grant each fails
+	// (Google lets a person untick a scope on its consent page).
 	RequiredScope string `json:"required_scope,omitempty"`
 }
 
@@ -428,11 +428,17 @@ func authorizeURL(p *pending, state string) (string, error) {
 	}
 	pairs := [][2]string{{"response_type", "code"}, {"client_id", p.Client.ClientID},
 		{"redirect_uri", p.RedirectURI}, {"state", state}, {"code_challenge", CodeChallenge(p.Verifier)},
-		{"code_challenge_method", "S256"}, {"resource", p.Discovery.Resource}}
-	if p.Discovery.Scope != nil {
-		pairs = append(pairs, [2]string{"scope", *p.Discovery.Scope})
+		{"code_challenge_method", "S256"}}
+	pairs = withResource(pairs, p.Discovery.Resource)
+	app := oauthAppByID(p.Client.App)
+	if scope := p.Discovery.Scope; scope != nil {
+		joined := *scope
+		if app != nil && app.identityScope != "" {
+			joined = app.identityScope + " " + joined
+		}
+		pairs = append(pairs, [2]string{"scope", joined})
 	}
-	if app := oauthAppByID(p.Client.App); app != nil {
+	if app != nil {
 		pairs = append(pairs, app.authorizeParams...)
 	}
 	query := formBody(pairs)
@@ -441,6 +447,15 @@ func authorizeURL(p *pending, state string) (string, error) {
 	}
 	endpoint.RawQuery = query
 	return urlString(endpoint), nil
+}
+
+// withResource adds the RFC 8707 resource parameter, unless there is none (a Google tool set: Google's own APIs
+// take none).
+func withResource(pairs [][2]string, resource string) [][2]string {
+	if resource == "" {
+		return pairs
+	}
+	return append(pairs, [2]string{"resource", resource})
 }
 
 // IssOK is RFC 9207: a present iss must be the issuer, exactly; a missing one only when not promised.
@@ -561,9 +576,22 @@ var errScopeNotGranted = errors.New("The sign-in did not allow the access Orbit 
 func said(err error) string { return Capitalized(err.Error()) }
 
 // discover reads the server's protected resource metadata and its authorization server's metadata.
-// A non-empty scope is asked for instead of the one the server names (a catalog entry's narrowest scope).
-func (s *Service) discover(ctx context.Context, mcpURL *url.URL, scope string) (*discovery, error) {
+// A non-empty scope is asked for instead of the one the server names (a catalog entry's narrowest scope). A non-empty
+// issuer is a Google tool set's (no MCP server, so no metadata): its authorization server only, and no resource.
+func (s *Service) discover(ctx context.Context, mcpURL *url.URL, scope, issuer string) (*discovery, error) {
 	testHosts := s.outbound.testHosts
+	if issuer != "" {
+		issuerURL, err := CheckURL(issuer, testHosts)
+		if err != nil {
+			return nil, errors.New(said(err))
+		}
+		found, err := s.authorizationServer(ctx, issuerURL, issuer)
+		if err != nil {
+			return nil, err
+		}
+		found.Scope = &scope
+		return found, nil
+	}
 	challenge, err := s.outbound.MCPChallenge(ctx, mcpURL)
 	if err != nil {
 		return nil, errors.New(said(err))
@@ -600,7 +628,6 @@ func (s *Service) discover(ctx context.Context, mcpURL *url.URL, scope string) (
 		return nil, errors.New("The server's OAuth metadata names another resource.")
 	}
 	servers, _ := resourceMetadata["authorization_servers"].([]any)
-	var issuer string
 	if len(servers) > 0 {
 		issuer, _ = servers[0].(string)
 	}
@@ -616,19 +643,9 @@ func (s *Service) discover(ctx context.Context, mcpURL *url.URL, scope string) (
 	if err != nil {
 		return nil, errors.New(said(err))
 	}
-	var found *discovery
-	for _, candidate := range AuthorizationServerURLs(issuerURL) {
-		if status, document, err := s.outbound.GetJSON(ctx, candidate); err == nil && status == 200 {
-			if object, ok := document.(map[string]any); ok {
-				if found, err = CheckedMetadata(object, issuer, testHosts); err != nil {
-					return nil, err
-				}
-				break
-			}
-		}
-	}
-	if found == nil {
-		return nil, errors.New("The authorization server publishes no metadata Orbit can read.")
+	found, err := s.authorizationServer(ctx, issuerURL, issuer)
+	if err != nil {
+		return nil, err
 	}
 	found.Resource = resource
 	found.Scope = challengeScope
@@ -641,6 +658,18 @@ func (s *Service) discover(ctx context.Context, mcpURL *url.URL, scope string) (
 		}
 	}
 	return found, nil
+}
+
+// authorizationServer reads the metadata of the authorization server issuer.
+func (s *Service) authorizationServer(ctx context.Context, issuerURL *url.URL, issuer string) (*discovery, error) {
+	for _, candidate := range AuthorizationServerURLs(issuerURL) {
+		if status, document, err := s.outbound.GetJSON(ctx, candidate); err == nil && status == 200 {
+			if object, ok := document.(map[string]any); ok {
+				return CheckedMetadata(object, issuer, s.outbound.testHosts)
+			}
+		}
+	}
+	return nil, errors.New("The authorization server publishes no metadata Orbit can read.")
 }
 
 // register is the client Orbit signs in as: the workspace's registered app when the issuer needs one
@@ -712,7 +741,7 @@ func (s *Service) register(ctx context.Context, workspaceID string, d *discovery
 
 // startConnect starts a Connect for the session: discovery, registration, and a single-use state. Returns the
 // authorization URL for the admin's browser, or what went wrong (no secrets in it).
-func (s *Service) startConnect(ctx context.Context, workspaceID id.ID, integrationID, mcpURL, scope string,
+func (s *Service) startConnect(ctx context.Context, workspaceID id.ID, integrationID, mcpURL, scope, issuer string,
 	sessionID, userID id.ID, thread *signInThread, personal bool, from string) (string, error) {
 	if s.appKey == nil {
 		return "", errors.New("The server has no ORBIT_APP_KEY, so it cannot keep a sign-in.")
@@ -724,7 +753,7 @@ func (s *Service) startConnect(ctx context.Context, workspaceID id.ID, integrati
 	if err != nil {
 		return "", errors.New("The URL is not valid.")
 	}
-	found, err := s.discover(ctx, parsed, scope)
+	found, err := s.discover(ctx, parsed, scope, issuer)
 	if err != nil {
 		return "", err
 	}
@@ -805,8 +834,8 @@ func (s *Service) finishConnect(ctx context.Context, started *startedConnect, co
 	if err != nil {
 		return nil, nil, errors.New("The token endpoint is not valid.")
 	}
-	form, basic := p.Client.form([][2]string{{"grant_type", "authorization_code"}, {"code", code},
-		{"redirect_uri", p.RedirectURI}, {"code_verifier", p.Verifier}, {"resource", d.Resource}})
+	form, basic := p.Client.form(withResource([][2]string{{"grant_type", "authorization_code"}, {"code", code},
+		{"redirect_uri", p.RedirectURI}, {"code_verifier", p.Verifier}}, d.Resource))
 	status, answer, err := s.outbound.TokenRequest(ctx, tokenURL, form, basic)
 	if err != nil {
 		return nil, nil, errors.New(said(err))
@@ -818,8 +847,13 @@ func (s *Service) finishConnect(ctx context.Context, started *startedConnect, co
 	if err != nil {
 		return nil, nil, errors.New(Capitalized("the token request failed: " + err.Error()))
 	}
-	if p.RequiredScope != "" && tokens.scope != nil && !slices.Contains(strings.Fields(*tokens.scope), p.RequiredScope) {
-		return nil, nil, errScopeNotGranted
+	if tokens.scope != nil {
+		granted := strings.Fields(*tokens.scope)
+		for _, required := range strings.Fields(p.RequiredScope) {
+			if !slices.Contains(granted, required) {
+				return nil, nil, errScopeNotGranted
+			}
+		}
 	}
 	client := p.Client
 	if client.App != "" {
@@ -1005,8 +1039,8 @@ func (s *Service) refreshConnection(ctx context.Context, ref connRef, sealed []b
 	if client == nil {
 		return s.markInvalid(ctx, ref, sealed, "the OAuth app of this sign-in was removed in Orbit")
 	}
-	form, basic := client.form([][2]string{{"grant_type", "refresh_token"}, {"refresh_token", *conn.RefreshToken},
-		{"resource", conn.Resource}})
+	form, basic := client.form(withResource([][2]string{{"grant_type", "refresh_token"},
+		{"refresh_token", *conn.RefreshToken}}, conn.Resource))
 	var (
 		status int
 		answer any

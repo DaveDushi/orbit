@@ -22,3 +22,10 @@ func SetCatalogServerURL(catalogID, url string) func() {
 	entry.Servers[0].URL = url
 	return func() { entry.Servers[0].URL = old }
 }
+
+// SetGoogleAPIBase sends every Google API host of the Google tool sets to base; the returned func restores it.
+func SetGoogleAPIBase(base string) func() {
+	old := googleAPIBase
+	googleAPIBase = func(string) string { return base }
+	return func() { googleAPIBase = old }
+}

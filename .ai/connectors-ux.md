@@ -9,9 +9,10 @@ connect in chat and that's it. Orbit is technically better; make the setup easy 
 
 Code: `server/internal/agent/connectors*.go`, `apps/web/src/features/connectors/`, `packages/api/src/connectors.ts`,
 iPhone `apps/mobile/src/app/(tabs)/settings/connectors.tsx`. Not built yet: health job (Failing, Tools changed), the
-ChatGPT sign-in card, `@connector` in the composer, Google Workspace, Search Console and HubSpot. Registered OAuth apps
+ChatGPT sign-in card, `@connector` in the composer, Google Workspace and HubSpot. Registered OAuth apps
 (an owner or admin pastes a client ID and secret once, chosen by the issuer) are built for Google since 2026-12-28
-(Google Analytics, `docs/agent.md` → Registered OAuth apps); a new Google MCP server is only a catalog entry now, a new
+(Google Analytics; Search Console and YouTube since 2026-12-29, `docs/agent.md` → Registered OAuth apps); a new Google
+MCP server is only a catalog entry now, a Google REST API without one a Google tool set (`google_tools.go`), a new
 provider (HubSpot) one more `OAuthApps` row.
 
 ## 1. What Orbit had before (2026-12-23)
