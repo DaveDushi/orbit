@@ -39,6 +39,60 @@ type Ring struct {
 	Member bool `json:"member"`
 }
 
+// Invite is an invitation as everybody in the huddle sees it: the caller's "Calling…", "Ringing", "Declined" or
+// "No answer".
+type Invite struct {
+	UserID    id.ID `json:"user_id"`
+	InvitedBy id.ID `json:"invited_by"`
+	// "ringing", "quiet" (asked in "do not disturb": no ring), "joined", "declined" or "missed" (also a ring past
+	// RingUntil that the sweeper did not mark yet).
+	State     string           `json:"state"`
+	RingUntil timestamp.Millis `json:"ring_until"`
+	// Rung: a device of the person took the ring (a client showed it, an iPhone took the VoIP push).
+	Rung bool `json:"rung"`
+	// Busy: the person is in another huddle of the workspace.
+	Busy bool `json:"busy"`
+}
+
+// loadInvites adds the invitations to huddles (index: position by id). args is loadHuddles': the workspace, and
+// the one huddle when there is one.
+func loadInvites(ctx context.Context, q db.Querier, huddles []Huddle, index map[id.ID]int, args []any) error {
+	one := ""
+	if len(args) > 1 {
+		one = " AND i.huddle_id = $2"
+	}
+	rows, err := q.QueryContext(ctx, "SELECT i.huddle_id, i.user_id, i.invited_by, i.state, i.ring_until, "+
+		"i.rung_at IS NOT NULL, EXISTS (SELECT 1 FROM huddle_participants p WHERE p.workspace_id = i.workspace_id "+
+		"AND p.user_id = i.user_id AND p.huddle_id <> i.huddle_id) FROM huddle_invites i "+
+		"WHERE i.workspace_id = $1"+one+" ORDER BY i.created_at, i.user_id", args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	now := timestamp.Now()
+	for rows.Next() {
+		var (
+			invite     Invite
+			huddleID   id.ID
+			rung, busy db.Flag
+		)
+		if err := rows.Scan(&huddleID, &invite.UserID, &invite.InvitedBy, &invite.State, &invite.RingUntil, &rung,
+			&busy); err != nil {
+			return err
+		}
+		at, ok := index[huddleID]
+		if !ok {
+			continue
+		}
+		if invite.State == "ringing" && invite.RingUntil <= now {
+			invite.State = "missed"
+		}
+		invite.Rung, invite.Busy = bool(rung), bool(busy)
+		huddles[at].Invites = append(huddles[at].Invites, invite)
+	}
+	return rows.Err()
+}
+
 // Rung is the people a change rang, for the push notification.
 type Rung struct {
 	WorkspaceID    id.ID
@@ -350,7 +404,9 @@ func (s *Store) Invite(ctx context.Context, workspaceID, actorID, huddleID, part
 			map[string]any{"conversation_id": p.conversationID, "user_ids": userIDs}, now); err != nil {
 			return nil, err
 		}
-		return events, nil
+		// The others see who rings.
+		changed, err := s.changed(ctx, tx, p)
+		return append(events, changed...), err
 	})
 	if err != nil {
 		return err
@@ -396,7 +452,35 @@ func (s *Store) Decline(ctx context.Context, workspaceID, actorID, huddleID id.I
 			events = append(events, stopped(RingStop{WorkspaceID: workspaceID, ConversationID: conversationID,
 				HuddleID: huddleID, UserID: actorID, Reason: "declined", ExceptToken: voipToken}))
 		}
-		return events, nil
+		// The caller's "Calling…" turns into "Declined".
+		changed, err := s.changed(ctx, tx, &participant{workspaceID: workspaceID, conversationID: conversationID,
+			huddleID: huddleID})
+		return append(events, changed...), err
+	})
+}
+
+// RingSeen marks that a device of the caller took the ring of the huddle (a client that shows it, an iPhone that
+// took the VoIP push): the person who calls sees "Ringing" instead of "Calling…". Once per ring; ErrNotFound without
+// an invitation to the huddle.
+func (s *Store) RingSeen(ctx context.Context, workspaceID, actorID, huddleID id.ID) error {
+	now := timestamp.Now()
+	return s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
+		var conversationID id.ID
+		var first db.Flag
+		err := tx.QueryRowContext(ctx, "SELECT h.conversation_id, i.state = 'ringing' AND i.ring_until > $4 "+
+			"AND i.rung_at IS NULL FROM huddle_invites i JOIN huddles h ON h.id = i.huddle_id WHERE i.huddle_id = $1 "+
+			"AND i.user_id = $2 AND i.workspace_id = $3", huddleID, actorID, workspaceID, now).Scan(&conversationID, &first)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		if err != nil || !first {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE huddle_invites SET rung_at = $3 WHERE huddle_id = $1 AND user_id = $2",
+			huddleID, actorID, now); err != nil {
+			return nil, err
+		}
+		return s.changed(ctx, tx, &participant{workspaceID: workspaceID, conversationID: conversationID, huddleID: huddleID})
 	})
 }
 
@@ -460,6 +544,7 @@ func (s *Store) expireRings(ctx context.Context, now time.Time) error {
 		err := s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
 			var events []event
 			noted := map[id.ID]bool{}
+			changed := map[id.ID]participant{}
 			for _, d := range list {
 				// Only the server that changes the row tells: another one, or an answer, can be first.
 				result, err := tx.ExecContext(ctx, "UPDATE huddle_invites SET state = 'missed' WHERE huddle_id = $1 "+
@@ -473,6 +558,7 @@ func (s *Store) expireRings(ctx context.Context, now time.Time) error {
 					continue
 				}
 				events = append(events, ringEnded(d.p.userID, d.p.huddleID, "timeout"))
+				changed[d.p.huddleID] = d.p
 				var member db.Flag
 				if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM chat_members WHERE conversation_id = $1 "+
 					"AND user_id = $2)", d.p.conversationID, d.p.userID).Scan(&member); err != nil {
@@ -485,6 +571,14 @@ func (s *Store) expireRings(ctx context.Context, now time.Time) error {
 						return nil, err
 					}
 				}
+			}
+			// The caller's "Ringing" turns into "No answer".
+			for _, p := range changed {
+				updatedHuddle, err := s.changed(ctx, tx, &p)
+				if err != nil {
+					return nil, err
+				}
+				events = append(events, updatedHuddle...)
 			}
 			return events, nil
 		})

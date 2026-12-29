@@ -1,14 +1,15 @@
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import { type HuddleParticipant, type HuddleQuality, qualityLabel, weakNotice } from '@orbit/api/huddle'
 import { type ActiveCall, ringsNow } from '@orbit/api/huddleStore'
+import { type OutgoingCall, outgoingText, outgoingTitle, personText, unanswered, waitsForAnswer } from '@orbit/api/huddleRing'
 import { isPlaceholderEmail } from '@orbit/api/members'
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { useEffect, useState } from 'react'
-import { Alert, Pressable, View } from 'react-native'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { Alert, Animated, Pressable, View } from 'react-native'
 
 import { conversationTitle } from '../../data/chat'
-import { declineHuddle, huddleAddable, huddlesKey, huddleStatusText, inviteToHuddle, listHuddles } from '../../data/huddles'
+import { declineHuddle, huddleAddable, huddlesKey, huddleStatusText, inviteToHuddle, listHuddles, ringingHuddle } from '../../data/huddles'
 import type { ConversationRecord } from '../../data/orbit'
 import { RoutePicker } from '../../../modules/orbit-call'
 import { huddles, huddlesSupported, setSpeaker, useAudioRoute, useDeclinedNote, useHuddleCall } from '../../huddle'
@@ -71,7 +72,7 @@ export function HuddleButton({ conversation }: { conversation: ConversationRecor
 export function HuddleBar() {
   const { client, workspaceId, user } = useOrbit()
   const { colors } = useTheme()
-  const { active, invite } = useHuddleCall()
+  const { active, invite, outgoing } = useHuddleCall()
   const people = usePeople()
   const conversations = useConversations().data
   const list = useHuddles().data
@@ -95,6 +96,11 @@ export function HuddleBar() {
   const inCall = (conversationId: string) => active !== null && active.state.status !== 'ended' && active.workspaceId === workspaceId && active.state.conversationId === conversationId
   const ring = huddlesSupported() ? (list?.rings ?? []).find((item) => !dismissed.includes(item.huddle_id) && !inCall(item.conversation_id)) : undefined
   const ringing = useRingsNow(ring)
+  // The ring shows here: the person who calls sees "Ringing".
+  const ringingId = ringing ? ring?.huddle_id : undefined
+  useEffect(() => {
+    if (ringingId) void ringingHuddle(client, workspaceId, ringingId).catch(() => {})
+  }, [client, workspaceId, ringingId])
   const linked = !ring && invite && invite.workspaceId === workspaceId && !inCall(invite.conversationId) ? list?.items.find((item) => item.conversation_id === invite.conversationId) : undefined
   const card =
     ring || linked ? (
@@ -158,6 +164,8 @@ export function HuddleBar() {
   }
 
   const participants = state.huddle?.participants ?? []
+  // "Calling Rachel…" until somebody answers, then the huddle; "Rachel declined" or "No answer" when nobody will
+  const calling = outgoing && (waitsForAnswer(outgoing) || unanswered(outgoing)) ? outgoing : null
   return (
     <>
     {card}
@@ -176,46 +184,64 @@ export function HuddleBar() {
               {titleOf(state.conversationId, active.workspaceId)}
             </Text>
             <Text numberOfLines={1} className="text-[11px] leading-[14px] text-muted-foreground">
-              {huddleStatusText(state.status, participants.length, state.microphoneError !== null)}
+              {/* the panel below says where a call that waits is */}
+              {calling ? 'Huddle' : outgoing ? outgoingText(outgoing, nameOfUser) : huddleStatusText(state.status, participants.length, state.microphoneError !== null)}
               {state.huddle?.notes ? ' · Notes on' : ''}
             </Text>
           </View>
         </Pressable>
         <IconButton icon={state.muted ? 'micOff' : 'mic'} label={state.muted ? 'Unmute' : 'Mute'} size={32} iconSize={20} disabled={state.microphoneError !== null} color={state.muted ? colors.foreground : colors.mutedForeground} onPress={() => void call.setMuted(!state.muted)} />
-        <IconButton
-          icon="clipboardText"
-          label={state.huddle?.notes ? 'Huddle notes' : 'Take notes'}
-          size={32}
-          iconSize={20}
-          color={state.huddle?.notes ? colors.primary : colors.mutedForeground}
-          onPress={() => (state.huddle?.notes ? setNotesOpen(true) : askToStartNotes(() => startNotes(client, active).then(() => setNotesOpen(true))))}
-        />
-        <IconButton icon="userAdd" label="Add people" size={32} iconSize={20} color={colors.mutedForeground} disabled={active.workspaceId !== workspaceId} onPress={() => setAdding(true)} />
-        <IconButton icon="phoneHangup" label="Leave the huddle" size={32} iconSize={20} color={colors.destructive} onPress={() => void huddles(client).leave()} />
+        {calling ? null : (
+          <>
+            <IconButton
+              icon="clipboardText"
+              label={state.huddle?.notes ? 'Huddle notes' : 'Take notes'}
+              size={32}
+              iconSize={20}
+              color={state.huddle?.notes ? colors.primary : colors.mutedForeground}
+              onPress={() => (state.huddle?.notes ? setNotesOpen(true) : askToStartNotes(() => startNotes(client, active).then(() => setNotesOpen(true))))}
+            />
+            <IconButton icon="userAdd" label="Add people" size={32} iconSize={20} color={colors.mutedForeground} disabled={active.workspaceId !== workspaceId} onPress={() => setAdding(true)} />
+          </>
+        )}
+        <IconButton icon="phoneHangup" label={calling && waitsForAnswer(calling) ? 'Cancel call' : 'Leave the huddle'} size={32} iconSize={20} color={colors.destructive} onPress={() => void huddles(client).leave()} />
       </View>
-      <View className="flex-row items-center gap-2">
-        <View accessibilityLabel="People in the huddle" className="flex-1 flex-row flex-wrap items-center gap-2">
-          {participants.map((participant) => {
-            const speaking = state.speaking.includes(participant.id)
-            const quality = state.quality[participant.id]
-            return (
-              <View
-                key={participant.id}
-                accessibilityLabel={`${nameOf(participant)}${participant.muted ? ', muted' : ''}${speaking ? ', speaking' : ''}`}
-                className="rounded-full p-0.5 border-2"
-                // the ring of who speaks; the border keeps its room so the row does not move
-                style={{ borderColor: speaking ? colors.primary : 'transparent', opacity: participant.muted ? 0.6 : 1 }}
-              >
-                <Avatar id={participant.user_id} name={nameOf(participant)} size={24} />
-                {quality && quality.level !== 'good' ? (
-                  <View className="absolute -top-1 -right-1 rounded-sm bg-popover px-0.5 py-px">
-                    <QualityBars quality={quality} mine={participant.id === state.participantId} />
-                  </View>
-                ) : null}
-              </View>
-            )
-          })}
-        </View>
+      {calling ? (
+        <OutgoingPanel
+          outgoing={calling}
+          nameOf={nameOfUser}
+          onMessage={() => {
+            void huddles(client).leave()
+            if (active.workspaceId === workspaceId) router.push(`/chat/${state.conversationId}`)
+          }}
+          onClose={() => void huddles(client).leave()}
+        />
+      ) : null}
+      <View className={calling ? 'flex-row items-center justify-end gap-2' : 'flex-row items-center gap-2'}>
+        {calling ? null : (
+          <View accessibilityLabel="People in the huddle" className="flex-1 flex-row flex-wrap items-center gap-2">
+            {participants.map((participant) => {
+              const speaking = state.speaking.includes(participant.id)
+              const quality = state.quality[participant.id]
+              return (
+                <View
+                  key={participant.id}
+                  accessibilityLabel={`${nameOf(participant)}${participant.muted ? ', muted' : ''}${speaking ? ', speaking' : ''}`}
+                  className="rounded-full p-0.5 border-2"
+                  // the ring of who speaks; the border keeps its room so the row does not move
+                  style={{ borderColor: speaking ? colors.primary : 'transparent', opacity: participant.muted ? 0.6 : 1 }}
+                >
+                  <Avatar id={participant.user_id} name={nameOf(participant)} size={24} />
+                  {quality && quality.level !== 'good' ? (
+                    <View className="absolute -top-1 -right-1 rounded-sm bg-popover px-0.5 py-px">
+                      <QualityBars quality={quality} mine={participant.id === state.participantId} />
+                    </View>
+                  ) : null}
+                </View>
+              )
+            })}
+          </View>
+        )}
         <SpeakerButton />
       </View>
       {weakNotice(state, false) ? (
@@ -236,6 +262,59 @@ export function HuddleBar() {
     {notesOpen && state.huddle?.notes ? <NotesSheet active={active} onClose={() => setNotesOpen(false)} /> : null}
     </>
   )
+}
+
+/**
+ * The call the person made while it waits for an answer, as a phone shows it: the called people's avatars (they pulse
+ * while it rings), "Calling Rachel…", and where each ring is; after it, "Rachel declined" or "No answer" with a
+ * message and Close. Cancel call is the hang-up button above.
+ */
+function OutgoingPanel({ outgoing, nameOf, onMessage, onClose }: { outgoing: OutgoingCall; nameOf: (userId: string) => string; onMessage: () => void; onClose: () => void }) {
+  const waiting = waitsForAnswer(outgoing)
+  const many = outgoing.people.length > 1
+  const text = outgoingText(outgoing, nameOf)
+  return (
+    <View accessibilityLiveRegion="polite" className="items-center gap-1.5 py-1">
+      <View accessibilityLabel="People you call" className="flex-row flex-wrap justify-center gap-3">
+        {outgoing.people.map((called) => (
+          <View key={called.userId} className="items-center gap-1">
+            <Pulse on={called.state === 'calling' || called.state === 'ringing' || called.state === 'busy'}>
+              <Avatar id={called.userId} name={nameOf(called.userId)} size={many ? 36 : 48} />
+            </Pulse>
+            {many ? <Text className="text-[11px] leading-[14px] text-muted-foreground">{personText(called.state)}</Text> : null}
+          </View>
+        ))}
+      </View>
+      <Text className="font-noto-medium text-[13px] leading-[18px]">{outgoingTitle(outgoing, nameOf)}</Text>
+      <Text className="text-[12px] leading-[16px] text-muted-foreground">{outgoing.phase === 'missed' ? `${text}. Leave a message?` : text}</Text>
+      {waiting ? null : (
+        <View className="flex-row gap-2 pt-1">
+          <Button label="Send a message" size="sm" variant="outline" onPress={onMessage} />
+          <Button label="Close" size="sm" variant="ghost" onPress={onClose} />
+        </View>
+      )}
+    </View>
+  )
+}
+
+/** Its child grows and shrinks a little, again and again, while `on`: a call that rings. */
+function Pulse({ on, children }: { on: boolean; children: ReactNode }) {
+  const scale = useRef(new Animated.Value(1)).current
+  useEffect(() => {
+    if (!on) {
+      scale.setValue(1)
+      return
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(scale, { toValue: 1.12, duration: 600, useNativeDriver: true }),
+        Animated.timing(scale, { toValue: 1, duration: 600, useNativeDriver: true }),
+      ]),
+    )
+    loop.start()
+    return () => loop.stop()
+  }, [on, scale])
+  return <Animated.View style={{ transform: [{ scale }] }}>{children}</Animated.View>
 }
 
 const BAR_COUNT = { good: 3, fair: 2, poor: 1 }

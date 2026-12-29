@@ -87,6 +87,20 @@ public class OrbitCallModule: Module {
       return OrbitAudioRoute.shared.state()
     }.runOnQueue(.main)
 
+    /// This build plays the caller's ringback (OrbitRingback).
+    Constant("ringback") {
+      true
+    }
+
+    /// The caller's side of a ring: "ringback" (loops), "connected" or "ended" (once), through the call's route.
+    AsyncFunction("playTone") { (cue: String, frequencies: [Double], onMs: Double, offMs: Double) in
+      OrbitRingback.shared.play(cue: cue, frequencies: frequencies, onMs: onMs, offMs: offMs)
+    }.runOnQueue(.main)
+
+    AsyncFunction("stopTone") {
+      OrbitRingback.shared.stop()
+    }.runOnQueue(.main)
+
     View(OrbitRoutePickerView.self) {
       Prop("color") { (view, color: UIColor?) in
         view.picker.tintColor = color

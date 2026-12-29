@@ -103,6 +103,7 @@ function huddleOf(participants: { id: string; user: string; tracks?: [string, Hu
     started_by: ME,
     started_at: '2026-12-16T12:00:00.000Z',
     notes: null,
+    invites: [],
     participants: participants.map((participant) => ({
       id: participant.id,
       user_id: participant.user,
@@ -616,5 +617,59 @@ describe('the huddle store', () => {
     expect(store.getSnapshot().invite).toBeNull()
     await store.leave()
     expect(store.getSnapshot().active).toBeNull()
+  })
+
+  test('the caller hears the ringback until the called person answers, and a chirp when they do', async () => {
+    FakePeer.made = []
+    const { server, api } = fakeServer()
+    const { platform } = fakePlatform()
+    const played: string[] = []
+    const store = createHuddleStore({ platform, api: () => api, locale: () => 'de-DE', ringback: { play: (cue, pattern) => played.push(`${cue} ${pattern.frequencies.join('+')}`), stop: () => played.push('stop') } })
+    const until = new Date(Date.now() + 30_000).toISOString()
+    server.huddle = { ...huddleOf([]), invites: [{ user_id: 'user-rachel', invited_by: ME, state: 'ringing', ring_until: until, rung: false, busy: false }] }
+    await store.join('w', 'conversation-1', ME)
+    expect(played).toEqual(['ringback 425'])
+    expect(store.getSnapshot().outgoing?.phase).toBe('calling')
+    // her device took the ring: "Ringing", the tone goes on
+    const huddle = store.getSnapshot().active!.state.huddle!
+    store.sawEvent('w', { type: 'huddle.updated', huddle: { ...huddle, invites: [{ ...huddle.invites[0], rung: true }] } })
+    expect(store.getSnapshot().outgoing?.phase).toBe('ringing')
+    expect(played).toEqual(['ringback 425'])
+    // she answers: the tone stops, a chirp, "Connecting…" until her sound is there
+    const answered = { ...huddle, invites: [{ ...huddle.invites[0], state: 'joined' as const }], participants: [...huddle.participants, { id: 'p-rachel', user_id: 'user-rachel', joined_at: new Date().toISOString(), muted: false, tracks: [] }] }
+    store.sawEvent('w', { type: 'huddle.updated', huddle: answered })
+    expect(played).toEqual(['ringback 425', 'stop', 'connected 425'])
+    expect(store.getSnapshot().outgoing?.phase).toBe('connecting')
+    store.sawEvent('w', { type: 'huddle.updated', huddle: { ...answered, participants: answered.participants.map((p) => (p.id === 'p-rachel' ? { ...p, tracks: [{ id: 't1', kind: 'audio' as const }] } : p)) } })
+    expect(store.getSnapshot().outgoing).toBeNull()
+    expect(played).toHaveLength(3)
+    await store.leave()
+  })
+
+  test('a decline ends the ringback with the busy beeps; a cancel stops it at the click', async () => {
+    FakePeer.made = []
+    const { server, api } = fakeServer()
+    const { platform } = fakePlatform()
+    const played: string[] = []
+    const store = createHuddleStore({ platform, api: () => api, ringback: { play: (cue) => played.push(cue), stop: () => played.push('stop') } })
+    const invite = { user_id: 'user-rachel', invited_by: ME, state: 'ringing' as const, ring_until: new Date(Date.now() + 30_000).toISOString(), rung: true, busy: false }
+    server.huddle = { ...huddleOf([]), invites: [invite] }
+    await store.join('w', 'conversation-1', ME)
+    const huddle = store.getSnapshot().active!.state.huddle!
+    store.sawEvent('w', { type: 'huddle.updated', huddle: { ...huddle, invites: [{ ...invite, state: 'declined' }] } })
+    expect(played).toEqual(['ringback', 'stop', 'ended'])
+    expect(store.getSnapshot().outgoing?.phase).toBe('declined')
+    await store.leave()
+    expect(played).toHaveLength(3)
+
+    played.length = 0
+    server.huddle = { ...huddleOf([]), invites: [invite] }
+    await store.join('w', 'conversation-1', ME)
+    expect(played).toEqual(['ringback'])
+    const leaving = store.leave()
+    expect(played).toEqual(['ringback', 'stop'])
+    expect(store.getSnapshot().outgoing).toBeNull()
+    await leaving
+    expect(server.calls.filter((entry) => entry.startsWith('leave'))).toHaveLength(2)
   })
 })

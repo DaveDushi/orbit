@@ -12964,6 +12964,10 @@ export type Huddle = {
      * The notes when they are on, else null.
      */
     notes: null | HuddleNotesOn;
+    /**
+     * Who was asked into the huddle and where their ring is (the caller's "Calling" view).
+     */
+    invites: Array<HuddleInvite>;
 };
 
 export type HuddleList = {
@@ -13201,6 +13205,27 @@ export type HuddleRing = {
      * The person is in the huddle's channel or DM. False: they may join this huddle only.
      */
     member: boolean;
+};
+
+/**
+ * An invitation to a live huddle, as everybody in the huddle sees it.
+ */
+export type HuddleInvite = {
+    user_id: string;
+    invited_by: string;
+    /**
+     * ringing until ring_until; quiet: asked in "do not disturb" (no ring); missed: nobody answered in time.
+     */
+    state: 'ringing' | 'quiet' | 'joined' | 'declined' | 'missed';
+    ring_until: string;
+    /**
+     * A device of the person took the ring (a client shows it, an iPhone took the VoIP push).
+     */
+    rung: boolean;
+    /**
+     * The person is in another huddle of the workspace.
+     */
+    busy: boolean;
 };
 
 /**
@@ -62198,6 +62223,53 @@ export type DeclineChatHuddleResponses = {
 };
 
 export type DeclineChatHuddleResponse = DeclineChatHuddleResponses[keyof DeclineChatHuddleResponses];
+
+export type RingChatHuddleData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/ringing';
+};
+
+export type RingChatHuddleErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * origin_forbidden
+     */
+    403: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+};
+
+export type RingChatHuddleError = RingChatHuddleErrors[keyof RingChatHuddleErrors];
+
+export type RingChatHuddleResponses = {
+    204: void;
+};
+
+export type RingChatHuddleResponse = RingChatHuddleResponses[keyof RingChatHuddleResponses];
 
 export type StartChatHuddleNotesData = {
     body: HuddleParticipantBody;

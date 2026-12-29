@@ -5,6 +5,7 @@
  */
 import type { Huddle, HuddleList, HuddleRing } from './generated/types.gen'
 import { HuddleCall, type HuddleApi, type HuddleCallState, type HuddlePlatform } from './huddle'
+import { type OutgoingCall, type RingbackPlayer, ringbackPattern, watchOutgoing } from './huddleRing'
 
 export interface ActiveCall {
   workspaceId: string
@@ -23,6 +24,8 @@ export interface HuddleSnapshot {
   invite: HuddleInvite | null
   /** The expanded view shows cameras and screens; the small bar is audio only. */
   expanded: boolean
+  /** The call waits for the people the person called ("Calling Rachel…"), or nobody answered; `null` otherwise. */
+  outgoing: OutgoingCall | null
 }
 
 export type HuddleEvent =
@@ -71,12 +74,17 @@ export interface HuddleStoreOptions {
   api: (workspaceId: string) => HuddleApi
   /** The devices the person chose before, for a new call. */
   devices?: () => { microphoneId?: string; cameraId?: string }
+  /** Plays the ringback while the people the person called have not answered; absent: no sound. */
+  ringback?: RingbackPlayer
+  /** The device's language tag (`en-US`): the ringback the person knows. */
+  locale?: () => string | undefined
 }
 
 export function createHuddleStore(options: HuddleStoreOptions) {
-  let snapshot: HuddleSnapshot = { active: null, invite: null, expanded: false }
+  let snapshot: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null }
   const listeners = new Set<() => void>()
   let stopWatching: (() => void) | undefined
+  let stopRinging: (() => void) | undefined
   // the mini window (picture-in-picture) is open: it shows cameras and screens, as the expanded view does
   let mini = false
 
@@ -86,15 +94,24 @@ export function createHuddleStore(options: HuddleStoreOptions) {
   }
   const running = () => (snapshot.active && snapshot.active.state.status !== 'ended' ? snapshot.active : null)
 
+  const silence = () => {
+    stopRinging?.()
+    stopRinging = undefined
+  }
+
   const dismiss = () => {
+    silence()
     stopWatching?.()
     stopWatching = undefined
-    set({ active: null, expanded: false })
+    set({ active: null, expanded: false, outgoing: null })
   }
 
   const leave = async () => {
     const active = snapshot.active
     if (!active) return
+    // The ringback stops at the click, not after the server's answer.
+    silence()
+    set({ outgoing: null })
     await active.call.leave()
     if (snapshot.active?.call === active.call) dismiss()
   }
@@ -116,10 +133,26 @@ export function createHuddleStore(options: HuddleStoreOptions) {
       if (previous?.workspaceId === workspaceId && previous.state.conversationId === conversationId) return
       if (snapshot.active) await leave()
       const call = new HuddleCall({ api: options.api(workspaceId), platform: options.platform, conversationId, huddleId, userId, video: mini, ...options.devices?.() })
-      stopWatching = call.subscribe(() => {
-        if (snapshot.active?.call === call) set({ active: { workspaceId, call, state: call.getState() } })
+      const ringing = watchOutgoing({
+        // from the connection on: on the iPhone the call's audio route is set then, and the tone takes it
+        huddle: () => (call.getState().status === 'joining' ? null : call.getState().huddle),
+        userId,
+        player: options.ringback,
+        pattern: ringbackPattern(options.locale?.()),
+        onChange: (outgoing) => {
+          if (snapshot.active?.call === call) set({ outgoing })
+        },
       })
-      set({ active: { workspaceId, call, state: call.getState() }, invite: null, expanded: false })
+      stopRinging = ringing.stop
+      stopWatching = call.subscribe(() => {
+        if (snapshot.active?.call !== call) return
+        set({ active: { workspaceId, call, state: call.getState() } })
+        if (call.getState().status === 'ended') {
+          ringing.stop()
+          set({ outgoing: null })
+        } else ringing.check()
+      })
+      set({ active: { workspaceId, call, state: call.getState() }, invite: null, expanded: false, outgoing: null })
       await call.start()
     },
     leave,

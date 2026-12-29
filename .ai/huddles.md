@@ -103,6 +103,7 @@ participant id is gone and stops); a person is in one huddle of a workspace at a
 | `POST /huddles/{huddle_id}/restart` | `{participant_id, offer}` → `{answer}`: an ICE restart of the caller's connection (5c). Cloudflare takes it on `tracks/new` with `autoDiscover` and no tracks; an offer that adds media is refused (422) and what it published is closed. |
 | `POST /huddles/{huddle_id}/unsubscribe` | `{participant_id, mids}`: closes pulled tracks. |
 | `POST /huddles/{huddle_id}/state` | `{participant_id, muted}`: what the others see. |
+| `POST /huddles/{huddle_id}/ringing` | A device of the caller shows their ring: the person who calls sees "Ringing" (10c). 404 without an invitation. |
 | `POST /huddles/{huddle_id}/heartbeat` | `{participant_id}` every 15 s → `{huddle}`. Checks membership again; a removed member is taken out. |
 | `POST /huddles/{huddle_id}/leave` | `{participant_id}`. The huddle ends when the last participant leaves. |
 | `GET/PUT/DELETE /api/v1/admin/settings/huddles` | Installation admins: app id, app secret, TURN key id and token (write-only), egress cap; the answer has the month's estimate. `PUT` checks the credentials against Cloudflare first. |
@@ -114,7 +115,8 @@ did not answer or refused).
 
 Live events (topic `huddle`, to the readers of the conversation): `{type: "huddle.updated", huddle}` and
 `{type: "huddle.ended", huddle_id, conversation_id}`. A huddle is
-`{id, conversation_id, started_by, started_at, participants: [{id, user_id, joined_at, muted, tracks: [{id, kind}]}]}`.
+`{id, conversation_id, started_by, started_at, participants: [{id, user_id, joined_at, muted, tracks: [{id, kind}]}],
+invites: [{user_id, invited_by, state, ring_until, rung, busy}]}` (`invites`: 10c).
 
 ## 5. Signaling flows
 
@@ -470,13 +472,51 @@ Sources: [Responding to VoIP notifications from PushKit](https://developer.apple
 [expo-callkit-telecom](https://expo-callkit-telecom.mfairley.com/),
 [@config-plugins/react-native-callkeep](https://www.npmjs.com/package/@config-plugins/react-native-callkeep).
 
+## 10c. The caller's side of a ring (2026-12-29)
+
+Request (David): "When calling via huddle it should act like a real call with dial tones. Otherwise I don't know if
+it's calling or not."
+
+- **Server.** A huddle names its invitations (`Huddle.invites`: `state` = `ringing`, `quiet`, `joined`, `declined`,
+  `missed`; a `ringing` past `ring_until` is reported as `missed` before the sweeper runs). `rung`: a device of the
+  person took the ring: `POST …/huddles/{id}/ringing` from a client that shows the ring card (web, desktop, iPhone
+  app), or an iPhone whose PushKit push APNs took (`push.HuddleCall.Took` → `Store.RingSeen`); column
+  `huddle_invites.rung_at`, migration `20261229142540_huddle_ring_seen`. `busy`: the person is in another huddle of
+  the workspace (the readers of the huddle see that, as a phone's "busy"). Every change of an invitation publishes
+  `huddle.updated` (invite, decline, ring seen, timeout; the answer and the end did before).
+- **Shared** (`packages/api/src/huddleRing.ts`): `outgoingCall(huddle, me)` = `calling` (no device took it yet),
+  `ringing`, `connecting` (somebody joined, no sound published yet, at most 10 s), `declined`, `missed`, or `null`
+  (no invitation of mine; somebody can be heard; an answered call that goes on alone). `ringCue` gives the sound:
+  `ringback` while it waits (also in `calling`: the person hears that the call goes out), `connected` (a chirp) at the
+  answer, `ended` (three beeps, 480 + 620 Hz) when nobody will answer, `stop` at a hang-up. Pattern by the device's
+  region: US and CA 440 + 480 Hz, 2 s on / 4 s off; elsewhere ITU-T E.180 425 Hz, 1 s on / 4 s off. The store
+  (`huddleStore.ts`) follows it from the connection on (`snapshot.outgoing`), once a second while it rings (a ring
+  runs out without an event), and stops the tone at the click on Cancel call. The "X declined" toast and the iPhone
+  note show only when the call does not say it itself (a group call).
+- **Web and desktop.** The bar shows the called people's avatars (pulsing), "Calling Rachel…", "Calling…" /
+  "Ringing…" / "Rachel is in another call", then "Rachel declined" or "No answer. Leave a message?" with Send a
+  message (opens the conversation) and Close; Cancel call while it rings. The tone is Web Audio on this device only
+  (`createRingbackPlayer`, `ringtone.ts`); `data-huddle-tone` on `<html>` names it (`ringback:running`) for the e2e.
+  The mini window (Document PiP, desktop 0.1.28+) shows the called person and the status; desktop 0.1.26/0.1.27 get
+  the status line.
+- **iPhone.** The same panel in the huddle bar (Cancel call = the hang-up button). The tone is native
+  (`modules/orbit-call/ios/OrbitRingback.swift`: a WAV made in memory, `AVAudioPlayer`) and plays in the audio
+  session the huddle already set (WebRTC's `playAndRecord`): it takes the call's route (earpiece or loudspeaker as the
+  speaker button says, or headphones) and plays with the ringer switch on silent, as a call's tone. It starts when the
+  call connected (the route is set then). Builds without it show the panel without a sound. Not built: the outgoing
+  call in CallKit (`CXStartCallAction`): CallKit would own the audio session of a call that WebRTC already runs, which
+  no device test here can check; the call stays in the app. Not tested on a device (next iPhone build).
+- **Tests.** Go `TestTheCallerSeesWhereEachRingIs` (SQLite, Postgres); `huddleRing.test.ts` and store tests in
+  `huddle.test.ts`; the e2e checks "Calling…" → "Ringing…" after the callee's page took the ring, `ringback:running`
+  on the caller only, the stop at decline, answer and Cancel call.
+
 ## 11. Where the code is
 
 | Part | Files |
 |---|---|
 | Server | `server/internal/huddles/` (`cloudflare.go`, `store.go`, `settings.go`, `sweep.go`, `routes.go`, tests), `chat/fork_huddles.go` (access), `push/fork_huddle.go`, `app/mount_huddles.go`, `agent/scope.go` + `api_catalog.go` (deny), `httpx/security.go` (`Permissions-Policy`) |
 | Schema | `apps/server/migrations/20261216131110_huddles.sql` (+ `postgres/`), rollback `scripts/rollback/20261216131110_huddles.*.sql` |
-| Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddle.test.ts` |
+| Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddleRing.ts` (caller's side, 10c), `huddle.test.ts`, `huddleRing.test.ts` |
 | Web, desktop | `apps/web/src/features/huddles/` (`api.ts`, `call.ts`, `events.ts`, `HuddleButton.tsx`, `HuddleDock.tsx`), `HuddleMini.tsx`, `miniView.ts`, `features/admin/pages/AdminHuddlesPage.tsx`; `apps/desktop` 0.1.25 (`microphone.rs`, `packaging/macos/Info.plist`), 0.1.28 (`mini.rs`) |
 | iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json`; CallKit: `modules/orbit-call/` (Swift), `src/callkit.ts`, `src/data/callkit.ts`; audio route: `modules/orbit-call/ios/OrbitAudioRoute.swift` (5d) |
 | CallKit server | `push/fork_voip.go` (tokens, VoIP sender), `push/fork_huddle.go` (ring, end), `huddles/rings.go` (`RingStop`), migration `20261217145739_push_voip_devices` (rollback `scripts/rollback/20261217145739_*`) |

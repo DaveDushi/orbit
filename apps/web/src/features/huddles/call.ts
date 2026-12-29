@@ -4,6 +4,7 @@ import { createHuddleStore, type HuddleSnapshot } from '@orbit/api/huddleStore'
 import { CONTRACT_ID } from '@/api/client'
 import { desktopAppState, inDesktopApp } from '@/lib/desktopApp'
 import { huddleApi } from './api'
+import { createRingbackPlayer } from './ringtone'
 
 export type { ActiveCall, HuddleInvite } from '@orbit/api/huddleStore'
 
@@ -76,6 +77,8 @@ export const huddles = createHuddleStore({
   platform,
   api: huddleApi,
   devices: () => ({ microphoneId: chosenDevice('microphone'), cameraId: chosenDevice('camera') }),
+  ringback: typeof window === 'undefined' ? undefined : createRingbackPlayer(),
+  locale: () => (typeof navigator === 'undefined' ? undefined : navigator.language),
 })
 
 export function useHuddleCall(): HuddleSnapshot {

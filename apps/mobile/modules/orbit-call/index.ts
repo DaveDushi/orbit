@@ -64,6 +64,11 @@ interface OrbitCallModule {
   audioRoute?: boolean
   /** A huddle connected (speaker absent: the loudspeaker unless a device is connected), the speaker button, or the end. */
   setAudioRoute(running: boolean, speaker?: boolean): Promise<AudioRoute>
+  /** True in builds that play the caller's ringback (2026-12-29 and later). */
+  ringback?: boolean
+  /** The caller's side of a ring: "ringback" loops until `stopTone`, "connected" and "ended" play once; the call's route. */
+  playTone(cue: 'ringback' | 'connected' | 'ended', frequencies: number[], onMs: number, offMs: number): Promise<void>
+  stopTone(): Promise<void>
   addListener(event: 'onCall', listener: (event: CallEvent) => void): Subscription
   addListener(event: 'onUnlock', listener: () => void): Subscription
   addListener(event: 'onRoute', listener: (event: AudioRoute & { type: 'route' }) => void): Subscription
@@ -73,6 +78,9 @@ export const orbitCall: OrbitCallModule | null = Platform.OS === 'ios' ? require
 
 /** The native audio route, in builds that have it. */
 export const audioRoute = orbitCall?.audioRoute === true ? orbitCall : null
+
+/** The native ringback of the caller, in builds that have it. */
+export const ringbackTone = orbitCall?.ringback === true ? orbitCall : null
 
 /** The system's route picker (iPhone, speaker, AirPods, car …) as a button; null in builds without it. */
 export const RoutePicker: ComponentType<ViewProps & { color?: string; activeColor?: string }> | null = audioRoute ? requireNativeView('OrbitCall') : null

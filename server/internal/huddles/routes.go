@@ -39,6 +39,7 @@ func Register(r *httpx.Router, auth *session.Authenticator, store *Store) {
 	r.Handle("POST "+huddle+"/join", h.joinHuddle)
 	r.Handle("POST "+huddle+"/invite", h.invite)
 	r.Handle("POST "+huddle+"/decline", h.decline)
+	r.Handle("POST "+huddle+"/ringing", h.ringing)
 	r.Handle("GET /api/v1/admin/settings/huddles", h.getSettings)
 	r.Handle("PUT /api/v1/admin/settings/huddles", h.saveSettings)
 	r.Handle("DELETE /api/v1/admin/settings/huddles", h.removeSettings)
@@ -393,6 +394,22 @@ func (h *routes) decline(c *httpx.Ctx) error {
 		voipToken, _ = push.NormalizedToken(*body.VoipToken)
 	}
 	if err := h.store.Decline(c.Context(), k.workspaceID, k.actorID, huddleID, voipToken); err != nil {
+		return problem(c, err, false)
+	}
+	return c.NoContent()
+}
+
+// ringing: a device of the caller shows the ring, so the person who calls sees "Ringing".
+func (h *routes) ringing(c *httpx.Ctx) error {
+	k, err := h.enter(c)
+	if err != nil {
+		return err
+	}
+	huddleID, err := pathID(c, "huddle_id")
+	if err != nil {
+		return err
+	}
+	if err := h.store.RingSeen(c.Context(), k.workspaceID, k.actorID, huddleID); err != nil {
 		return problem(c, err, false)
 	}
 	return c.NoContent()

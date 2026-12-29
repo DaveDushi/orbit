@@ -7,11 +7,12 @@
  * button does not show. The module loads on the first join, not at the start of the app.
  */
 import type { HuddlePlatform } from '@orbit/api/huddle'
+import type { RingbackPlayer } from '@orbit/api/huddleRing'
 import { createHuddleStore, type HuddleSnapshot, type HuddleStore } from '@orbit/api/huddleStore'
 import { useSyncExternalStore } from 'react'
 import { NativeModules, Platform } from 'react-native'
 
-import { type AudioRoute, audioRoute } from '../modules/orbit-call'
+import { type AudioRoute, audioRoute, ringbackTone } from '../modules/orbit-call'
 import { onAccountChange } from './data/account-reset'
 import { huddleApi } from './data/huddles'
 import type { OrbitClient } from './data/orbit'
@@ -95,17 +96,40 @@ export function useAudioRoute(): AudioRoute {
   )
 }
 
+/**
+ * The caller's ringback (`@orbit/api/huddleRing`): native, so it plays through the call's audio session and route
+ * (earpiece or loudspeaker as the speaker button says, also with the ringer switch on silent, as a phone call's tone).
+ * Builds before 2026-12-29 show "Calling…" without a sound.
+ */
+function nativeRingback(): RingbackPlayer | undefined {
+  const tone = ringbackTone
+  if (!tone) return undefined
+  return {
+    play: (cue, pattern) => void tone.playTone(cue, [...pattern.frequencies], pattern.onMs, pattern.offMs).catch(() => {}),
+    stop: () => void tone.stopTone().catch(() => {}),
+  }
+}
+
+/** The device's language tag (`en-US`), for the ringback the person knows. */
+const locale = (): string | undefined => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale
+  } catch {
+    return undefined
+  }
+}
+
 let store: HuddleStore | null = null
 let client: OrbitClient | null = null
 let connected = false
 const storeListeners = new Set<() => void>()
-const idle: HuddleSnapshot = { active: null, invite: null, expanded: false }
+const idle: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null }
 
 /** The store of the signed-in account; made on first use, so the native module loads only then. */
 export function huddles(of: OrbitClient): HuddleStore {
   if (store && client === of) return store
   client = of
-  store = createHuddleStore({ platform: platform(), api: (workspaceId) => huddleApi(of, workspaceId) })
+  store = createHuddleStore({ platform: platform(), api: (workspaceId) => huddleApi(of, workspaceId), ringback: nativeRingback(), locale })
   store.subscribe(() => {
     // The audio route follows the call: set when it connects, kept while it reconnects, given back to the voice notes
     // when it ends.
@@ -138,7 +162,8 @@ const declinedListeners = new Set<() => void>()
 let declinedTimer: ReturnType<typeof setTimeout> | undefined
 
 export function noteDeclined(huddleId: string, name: string) {
-  if (store?.running()?.state.huddle?.id !== huddleId) return
+  // A call that waits for its answer says "Rachel declined" itself (`outgoing`).
+  if (store?.running()?.state.huddle?.id !== huddleId || store.getSnapshot().outgoing) return
   declined = `${name} declined the huddle`
   for (const listener of declinedListeners) listener()
   clearTimeout(declinedTimer)
