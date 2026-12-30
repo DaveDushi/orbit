@@ -130,6 +130,8 @@ func (anthropicDecider) decide(ctx context.Context, s *Service, workspaceID id.I
 	// Tools, then system, then messages: the breakpoint on the system prompt caches the tool (the schema) and the
 	// question; the state comes last. Thinking off (Haiku 5.5 accepts it at the default effort); no temperature
 	// (Haiku 5.5 refuses a non-default one): the forced strict tool is what keeps the answer to the schema.
+	// Opus 5.6 and Sonnet 5.6 refuse both thinking off and a forced tool_choice, so DecisionModel stays Haiku 5.5
+	// whatever model the workspace key runs agents on.
 	body, err := json.Marshal(map[string]any{
 		"model":      DecisionModel,
 		"max_tokens": d.MaxTokens,

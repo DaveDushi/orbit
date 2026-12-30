@@ -7,7 +7,7 @@ package agent
 // recall and precision at several thresholds, and the cost. Not part of the normal tests (it costs money):
 //
 //	ORBIT_EVAL_APP_KEY_FILE=<app key file> ORBIT_EVAL_SEALED_HEX=<file with hex(agent_model_keys.sealed)> \
-//	ORBIT_EVAL_MODEL=claude-sonnet-5-5 go test -tags eval ./server/internal/agent/ -run TestThreadSuggestEval -v
+//	ORBIT_EVAL_MODEL=claude-sonnet-5-6 go test -tags eval ./server/internal/agent/ -run TestThreadSuggestEval -v
 //
 // The workspace key stays sealed in the files; only Orbit's own code opens it in this process.
 
