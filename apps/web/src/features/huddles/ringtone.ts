@@ -120,3 +120,35 @@ export function createRingbackPlayer(): RingbackPlayer {
     stop,
   }
 }
+
+/**
+ * The listening agent joined the huddle (`.ai/huddle-voice.md`): three rising soft notes, for everybody in the call.
+ * Silent when the browser does not allow sound yet (the mark and the notice still show).
+ */
+export function playVoiceChime() {
+  const Context = window.AudioContext ?? (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Context) return
+  let context: AudioContext
+  try {
+    context = new Context()
+  } catch {
+    return
+  }
+  const at = context.currentTime + 0.05
+  ;[523.25, 659.25, 783.99].forEach((frequency, i) => {
+    const gain = context.createGain()
+    gain.connect(context.destination)
+    const oscillator = context.createOscillator()
+    oscillator.type = 'sine'
+    oscillator.frequency.value = frequency
+    oscillator.connect(gain)
+    const start = at + i * 0.14
+    gain.gain.setValueAtTime(0, start)
+    gain.gain.linearRampToValueAtTime(0.12, start + 0.02)
+    gain.gain.linearRampToValueAtTime(0, start + 0.3)
+    oscillator.start(start)
+    oscillator.stop(start + 0.32)
+  })
+  document.documentElement.dataset.huddleVoiceChime = String(Date.now())
+  setTimeout(() => void context.close().catch(() => {}), 1200)
+}

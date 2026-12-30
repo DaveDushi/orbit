@@ -18,6 +18,7 @@
  *   hit usage limit (the model call fails with ChatGPT's usage limit error: the agent shows as offline until a run succeeds)
  *   what's new (answers with the version section of the system prompt)
  *   <huddle-transcript> (huddle notes: answers with notes made of the transcript's lines)
+ *   <huddle-voice-transcript> (the agent in a huddle: repeats the last line said to it; an unasked comment is "Nothing to add.")
  *   suggest "New text" [because "Why"] (suggest_doc_edit, in a doc comment run; there only the driver's comment counts)
  *   remember "Fact"                 remember privately "Fact"             recall "words"
  *   recall privately "words"        what do you remember about "word"
@@ -577,6 +578,16 @@ function respond(transcript: readonly Message[], modelId = "mock", thinking?: st
 		const lines = huddle[1].split("\n").filter((line) => /^\[\d+:\d+\] /.test(line)).map((line) => line.replace(/^\[\d+:\d+\] /, ""));
 		const said = (line: string) => line.slice(line.indexOf(": ") + 2);
 		return fauxAssistantMessage(fauxText([`**Summary**: (mock ${modelId}) ${lines.length} things were said.`, "**Decisions**", ...lines.slice(0, 3).map((line) => `- ${said(line)}`), "**Action items**", ...lines.slice(0, 2).map((line) => `- [ ] ${said(line)} — ${line.slice(0, line.indexOf(": "))}`)].join("\n")));
+	}
+	// The agent in a huddle (.ai/huddle-voice.md): an answer to the last line that speaks to it; a comment it was not
+	// asked for is "Nothing to add." unless the line says "remind".
+	const voice = /<huddle-voice-transcript>\n([\s\S]*?)<\/huddle-voice-transcript>/.exec(instruction);
+	if (voice) {
+		const lines = voice[1].split("\n").filter((line) => line.startsWith("[") && !line.includes(" (you): "));
+		const last = lines.at(-1)?.replace(/^\[[^\]]*\] /, "") ?? "";
+		const words = last.slice(last.indexOf(": ") + 2);
+		if (instruction.includes("Nobody asked you") && !/remind/i.test(words)) return fauxAssistantMessage(fauxText("Nothing to add."));
+		return fauxAssistantMessage(fauxText(`(mock ${modelId}) You said: ${words}`));
 	}
 	if (/show a broken card/i.test(instruction)) {
 		return fauxAssistantMessage(fauxText(`Here is a card.\n\n\`\`\`spec\n{"op":"add","path":"/root","value":"x"}\n{"op":"add","path":"/elements/x","value":{"type":"Iframe","props":{}}}\n\`\`\``));

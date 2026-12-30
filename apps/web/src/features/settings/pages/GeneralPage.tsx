@@ -14,6 +14,7 @@ import { FieldGrid } from '@/features/settings/components/SettingsParts'
 import { WorkspaceLeave } from '@/features/settings/components/WorkspaceLeave'
 import { CopyIdField } from '@/features/settings/components/CopyId'
 import { HuddleNotesSettings } from '@/features/huddles/HuddleNotesSettings'
+import { HuddleVoiceSettings } from '@/features/huddles/HuddleVoiceSettings'
 import { useSlowPending } from '@/lib/useDebouncedValue'
 
 export function GeneralPage() {
@@ -54,6 +55,7 @@ export function GeneralPage() {
       </SettingsCard>
 
       <HuddleNotesSettings workspaceId={workspace.id} />
+      <HuddleVoiceSettings workspaceId={workspace.id} />
 
       <WorkspaceLeave key={workspace.id} />
       {dirty ? (

@@ -152,6 +152,7 @@ func TestOriginPolicy(t *testing.T) {
 		{"POST", "/api/v1/hooks/support/m/secret", nil, true}, // Fork: support email hook
 		{"POST", "/api/v1/hooks/routines/t/token", nil, true}, // Fork: routine trigger hook
 		{"POST", "/api/v1/hooks/chat/a/b", nil, true},
+		{"GET", "/api/v1/huddle-voice/t0ken", [][2]string{{"Upgrade", "websocket"}}, true}, // Fork: Cloudflare's adapters
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Authorization", "Bearer secret"}}, true},
 		{"GET", "/api/v1/live", [][2]string{{"Authorization", "bearer secret"}, {"Upgrade", "websocket"}}, true},
 		{"POST", "/api/v1/workspaces/w/tasks", [][2]string{{"Authorization", "Bearer s"}, {"Cookie", "a=b"}}, false},

@@ -141,7 +141,9 @@ export function useNotesTranscription(client: OrbitClient, active: ActiveCall | 
   const huddleId = active?.state.huddle?.id
   const notesId = active?.state.huddle?.notes?.id
   const participantId = active?.state.participantId
-  const running = Boolean(active && notesId && participantId && active.state.status === 'connected' && !active.state.muted && local.included && notesRecorderAvailable())
+  // While the agent listens, its live transcript has the person's words (`.ai/huddle-voice.md`): no pieces from here.
+  const listening = active?.state.huddle?.voice?.state === 'on'
+  const running = Boolean(active && notesId && participantId && active.state.status === 'connected' && !active.state.muted && local.included && !listening && notesRecorderAvailable())
 
   useEffect(() => {
     if (!workspaceId || !huddleId || !participantId || !notesId) return

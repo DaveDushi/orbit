@@ -43,6 +43,8 @@ type fakeCloudflare struct {
 	mu       sync.Mutex
 	next     int
 	sessions map[string]*fakeSession
+	// adapters: the WebSocket adapters (voice_test.go), by id.
+	adapters map[string]*fakeAdapter
 	calls    []string
 	// down: every call answers 503.
 	down   bool
@@ -62,7 +64,7 @@ type fakeTrack struct {
 }
 
 func newFakeCloudflare(t *testing.T) *fakeCloudflare {
-	fake := &fakeCloudflare{sessions: map[string]*fakeSession{}}
+	fake := &fakeCloudflare{sessions: map[string]*fakeSession{}, adapters: map[string]*fakeAdapter{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(fake.server.Close)
 	return fake
@@ -149,6 +151,11 @@ func (f *fakeCloudflare) serve(w http.ResponseWriter, r *http.Request) {
 				"turns:turn.cloudflare.com:443?transport=tcp"}, "username": fmt.Sprintf("turn-user-%d", f.next),
 				"credential": fmt.Sprintf("turn-credential-%d", f.next)},
 		}})
+		return
+	}
+	if adapter, ok := strings.CutPrefix(r.URL.Path, "/apps/"+appID+"/adapters/websocket/"); ok &&
+		r.Header.Get("Authorization") == "Bearer "+appSecret {
+		f.adapter(adapter, r, answer)
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/apps/"+appID+"/sessions/")

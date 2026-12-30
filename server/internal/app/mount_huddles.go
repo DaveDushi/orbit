@@ -2,9 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"strings"
 
+	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/drive"
 	"github.com/coollabsio/orbit/server/internal/huddles"
@@ -60,8 +64,35 @@ func init() {
 		chat.OnAgentAnswer = func(ctx context.Context, workspaceID, messageID id.ID, body string) {
 			store.AgentAnswered(ctx, workspaceID, messageID, body)
 		}
+		// The agent that listens in huddles (.ai/huddle-voice.md): Cloudflare's adapters reach this server on the
+		// public app host (ORBIT_HUDDLE_VOICE_ORIGIN for a test instance behind a tunnel); the gate is the
+		// workspace's decision model.
+		origin := os.Getenv("ORBIT_HUDDLE_VOICE_ORIGIN")
+		if origin == "" {
+			origin = m.Config.HTTP.AppOrigin()
+		}
+		// A test instance's fake Workers AI (scripts/huddles/voice-e2e.ts); production leaves it unset.
+		voiceAI := huddles.NewAIClient()
+		if base := os.Getenv("ORBIT_HUDDLE_VOICE_AI_BASE"); base != "" {
+			voiceAI.Base = strings.TrimRight(base, "/")
+		}
+		store.SetVoice(huddles.Voice{AI: voiceAI, Origin: origin, Decide: func(ctx context.Context, workspaceID, userID id.ID,
+			d agent.Decision, state string) (json.RawMessage, error) {
+			if agentService == nil {
+				return nil, agent.ErrNoDecider
+			}
+			result, err := agentService.Decide(ctx, workspaceID, userID, d, state)
+			if err != nil {
+				return nil, err
+			}
+			return result.Answer, nil
+		}})
+		if origin == "" {
+			slog.Info("the agent in huddles is off: no public app address (ORBIT_PUBLIC_APP_URL)")
+		}
 		huddles.Register(m.Router, m.Auth, store)
 		m.Service("huddle sweep", store.RunSweeper)
+		m.Service("huddle voice", store.RunVoice)
 		return nil
 	})
 }

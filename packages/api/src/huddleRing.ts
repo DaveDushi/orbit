@@ -34,7 +34,8 @@ const CONNECTING_MS = 10_000
 export function outgoingCall(huddle: Huddle | null | undefined, userId: string, now = Date.now()): OutgoingCall | null {
   const invites = (huddle?.invites ?? []).filter((invite) => invite.invited_by === userId && invite.user_id !== userId)
   if (!huddle || invites.length === 0) return null
-  const others = huddle.participants.filter((participant) => participant.user_id !== userId)
+  // The listening agent's seat is no answer (`.ai/huddle-voice.md`).
+  const others = huddle.participants.filter((participant) => participant.user_id !== userId && !participant.agent)
   if (others.length > 0) {
     const silent = others.every((participant) => !participant.tracks.some((track) => track.kind === 'audio'))
     const fresh = others.some((participant) => Date.parse(participant.joined_at) > now - CONNECTING_MS)

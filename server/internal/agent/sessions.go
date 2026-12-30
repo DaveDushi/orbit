@@ -34,7 +34,7 @@ var (
 
 // issueSession is a new agent session for userID in workspaceID: only for an active member who drives a running
 // or waiting agent thread there (threadKey: that thread). It is a dry run when its thread is a routine run that may
-// not write; without threadKey (an older sidecar) whenever the person drives such a run.
+// not write or a huddle's voice thread; without threadKey (an older sidecar) whenever the person drives such a run.
 func issueSession(ctx context.Context, database *db.Database, userID, workspaceID id.ID, agent, threadKey *id.ID) (*IssuedSession, error) {
 	now := timestamp.Now().Int64()
 	tx, err := database.ImmediateTransaction(ctx)
@@ -66,8 +66,11 @@ func issueSession(ctx context.Context, database *db.Database, userID, workspaceI
 	if threadKey != nil {
 		thread = threadKey.String()
 	}
+	// Fork: the agent's thread of a huddle (huddles/voice_turns.go) is read-only too: what people say in a call
+	// never makes it write.
 	rows, err := tx.QueryContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_routine_runs r WHERE r.thread_key = t.thread_key "+
-		"AND r.writes = 'dry') AS dry FROM agent_threads t WHERE t.workspace_id = $1 AND t.driver_user_id = $2 "+
+		"AND r.writes = 'dry') OR EXISTS (SELECT 1 FROM huddle_voice_turns vt WHERE vt.thread_key = t.thread_key) "+
+		"AS dry FROM agent_threads t WHERE t.workspace_id = $1 AND t.driver_user_id = $2 "+
 		"AND t.status IN ('running', 'waiting') AND t.agent_user_id IS NOT DISTINCT FROM $3 "+
 		"AND ($4 = '' OR t.thread_key = $4)", workspaceID, userID, agent, thread)
 	if err != nil {

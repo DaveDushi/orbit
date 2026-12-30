@@ -13,6 +13,8 @@ import { SkillsPage } from '@/features/agent/SkillsPage'
 import { TeamInstructionsPage } from '@/features/agent/TeamInstructionsPage'
 import { TeamPACard } from '@/features/agent/TeamPACard'
 import { WorkspaceModelCard } from '@/features/agent/WorkspaceModelCard'
+import { HuddleVoiceUsageCard } from '@/features/huddles/HuddleVoiceSettings'
+import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useAgentStatus } from '@/features/agent/api'
 import { AGENTIC_TABS, agenticTabsView } from '../settingsNav'
 import { SectionTabs } from '../components/SectionTabs'
@@ -73,12 +75,14 @@ export function AgenticSkills() {
  */
 export function AgenticModels() {
   const agent = useAgentStatus().data?.enabled ?? null
+  const workspaceId = useWorkspace().workspace.id
   if (agent === false) return null
   return (
     <>
       <AgentPage />
       {agent ? <WorkspaceModelCard /> : null}
       {agent ? <DefaultModelCard /> : null}
+      {agent ? <HuddleVoiceUsageCard workspaceId={workspaceId} /> : null}
     </>
   )
 }

@@ -381,6 +381,8 @@ func (s *Store) refreshMessage(ctx context.Context, notesID id.ID, notify bool) 
 
 // AgentAnswered takes the agent's answer of a notes run (its run message's edit with a push) as the notes.
 func (s *Store) AgentAnswered(ctx context.Context, workspaceID, messageID id.ID, body string) {
+	// An answer of the listening agent in a huddle (voice_turns.go) is spoken there.
+	s.voiceAnswered(ctx, messageID, body)
 	var notesID id.ID
 	err := s.db.Pool().QueryRowContext(ctx, "SELECT id FROM huddle_notes WHERE run_message_id = $1 AND workspace_id = $2 "+
 		"AND status IN ('writing', 'failed', 'done')", messageID, workspaceID).Scan(&notesID)

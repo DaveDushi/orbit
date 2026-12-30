@@ -162,6 +162,19 @@ func TestTheSidecarAPI(t *testing.T) {
 			t.Fatalf("session: %d %v", status, body)
 		}
 		agentToken := body["token"].(string)
+		// Fork: the agent's thread of a huddle (huddles/voice_turns.go) gets a session whose writes Orbit refuses.
+		if _, err := database.Pool().ExecContext(ctx, "INSERT INTO huddle_voice_turns (id, workspace_id, huddle_id, "+
+			"thread_key, reason, status, created_at, updated_at) VALUES ($1, $2, $3, $4, 'asked', 'running', 1, 1)",
+			id.New(), workspace, id.New(), dm); err != nil {
+			t.Fatal(err)
+		}
+		if status, body = c.call("POST", "/api/internal/agent/sessions", secret,
+			map[string]any{"user_id": owner, "workspace_id": workspace, "thread_key": dm}); status != 200 || body["dry_run"] != true {
+			t.Fatalf("a huddle thread's session: %d %v", status, body)
+		}
+		if _, err := database.Pool().ExecContext(ctx, "DELETE FROM huddle_voice_turns WHERE thread_key = $1", dm); err != nil {
+			t.Fatal(err)
+		}
 		// The scope: chat reads pass, the agent's own settings do not.
 		if status, body = c.call("GET", ws+"/chat/conversations", agentToken, nil); status != 200 {
 			t.Fatalf("agent chat read: %d %v", status, body)

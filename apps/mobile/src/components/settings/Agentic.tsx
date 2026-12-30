@@ -13,6 +13,7 @@ import { SkillsCard } from '../agentic/Skills'
 import { TeamInstructions } from '../agentic/TeamInstructions'
 import { TeamPACard } from '../agentic/TeamPA'
 import { WorkspaceModelCard } from '../agentic/WorkspaceModel'
+import { HuddleVoiceUsageCard } from '../agentic/HuddleVoiceUsage'
 import { LineTabs } from './Fields'
 import { SettingsShell, WORKSPACE_NAV } from './Shell'
 import { agenticTabs, pickedTab } from '../../data/agentic'
@@ -59,6 +60,7 @@ export function AgenticScreen() {
           <AgentConnection />
           <WorkspaceModelCard />
           <DefaultModelCard />
+          {agent ? <HuddleVoiceUsageCard /> : null}
         </>
       ) : null}
       {section === 'safety' ? (

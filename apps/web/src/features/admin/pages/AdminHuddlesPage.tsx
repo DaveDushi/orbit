@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { LoadingText } from '@/components/ui/spinner'
-import { useHuddleSettings, useRemoveHuddleSettings, useSaveHuddleSettings } from '@/features/huddles/api'
+import { useHuddleAiSettings, useHuddleSettings, useRemoveHuddleSettings, useSaveHuddleAiSettings, useSaveHuddleSettings } from '@/features/huddles/api'
 import { FieldGrid } from '@/features/settings/components/SettingsParts'
 
 const DESCRIPTION =
@@ -26,7 +26,72 @@ export function AdminHuddlesPage() {
   if (settings.isPending) return <SettingsCard title="Huddles"><p><LoadingText>Loading settings…</LoadingText></p></SettingsCard>
   if (settings.isError) return <SettingsCard title="Huddles"><p role="alert">Settings could not be loaded. <Button variant="ghost" onClick={() => void settings.refetch()}>Retry</Button></p></SettingsCard>
   // Remount on save so the form shows what the server stored.
-  return <HuddlesCard key={`${settings.data.app_id}:${settings.data.turn_key_id}:${settings.data.egress_cap_gb}`} view={settings.data} />
+  return (
+    <div className="flex flex-col gap-4">
+      <HuddlesCard key={`${settings.data.app_id}:${settings.data.turn_key_id}:${settings.data.egress_cap_gb}`} view={settings.data} />
+      {settings.data.configured ? <WorkersAiCard /> : null}
+    </div>
+  )
+}
+
+/**
+ * The agent in huddles (`.ai/huddle-voice.md`): the Workers AI account that transcribes huddles live and gives the
+ * agent its voice. The token is write-only.
+ */
+function WorkersAiCard() {
+  const view = useHuddleAiSettings().data
+  const save = useSaveHuddleAiSettings()
+  const [accountId, setAccountId] = useState<string | null>(null)
+  const [token, setToken] = useState('')
+  if (!view) return null
+  const shownAccount = accountId ?? view.account_id ?? ''
+  const store = (account: string, newToken: string) =>
+    save.mutate(
+      { account_id: account.trim(), ...(newToken.trim() ? { token: newToken.trim() } : {}) },
+      {
+        onSuccess: () => {
+          setAccountId(null)
+          setToken('')
+          toast(account.trim() ? 'Workers AI saved. Cloudflare accepted the token.' : 'Workers AI removed.')
+        },
+        onError: (error) => toast.error(problemText(error, 'Workers AI could not be saved.')),
+      },
+    )
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        store(shownAccount, token)
+      }}
+    >
+      <SettingsCard
+        title="Agent in huddles"
+        description="With a Cloudflare Workers AI account, the agent of the person who starts a huddle listens: Deepgram transcribes the huddle live for the notes, and the agent answers aloud when asked. Workspaces set their own monthly limit (Settings → General)."
+      >
+        <p data-slot="huddles-ai-state" className="mb-4 text-sm">
+          {view.account_id && view.token_saved ? 'The agent can listen in huddles.' : 'The agent cannot listen in huddles until a Workers AI account is saved.'}
+        </p>
+        <FieldGrid>
+          <Field>
+            <FieldLabel htmlFor="huddles-ai-account">Account ID <InfoTip text="The Cloudflare account ID (dashboard → Workers AI, or the URL of the account's home page)." /></FieldLabel>
+            <Input id="huddles-ai-account" autoComplete="off" spellCheck={false} value={shownAccount} onChange={(event) => setAccountId(event.target.value)} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="huddles-ai-token">API token <InfoTip text="A Cloudflare API token with the Workers AI Read and Edit permissions of this account. Orbit keeps it encrypted and sends it only to Cloudflare. Leave the field empty to keep the saved one." /></FieldLabel>
+            <Input id="huddles-ai-token" type="password" autoComplete="off" placeholder={view.token_saved ? 'Saved' : ''} value={token} onChange={(event) => setToken(event.target.value)} />
+          </Field>
+        </FieldGrid>
+        <div className="mt-4 flex justify-end gap-2">
+          {view.account_id ? (
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={() => store('', '')}>
+              Remove
+            </Button>
+          ) : null}
+          <Button type="submit" disabled={save.isPending || !shownAccount.trim()}>{save.isPending ? 'Checking with Cloudflare…' : 'Save'}</Button>
+        </div>
+      </SettingsCard>
+    </form>
+  )
 }
 
 function HuddlesCard({ view }: { view: HuddleSettingsView }) {

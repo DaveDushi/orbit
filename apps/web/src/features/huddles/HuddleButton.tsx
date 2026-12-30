@@ -7,6 +7,7 @@ import type { Conversation } from '@/features/chat/api/types'
 import { useMembers } from '@/features/workspaces/api'
 import { useHuddles } from './api'
 import { huddles as call, huddlesSupported, useHuddleCall } from './call'
+import { peopleOf } from '@orbit/api/huddleVoice'
 
 /**
  * The headphones button of a channel's or DM's header. No huddle: starts one. A live huddle: its count shows, and the
@@ -28,7 +29,7 @@ export function HuddleButton({ conversation }: { conversation: Conversation }) {
   if (!conversation.memberIds.includes(currentUserId)) return null
 
   const here = call.isIn(workspaceId, conversation.id)
-  const count = huddle?.participants.length ?? 0
+  const count = peopleOf(huddle).length
   const supported = huddlesSupported()
   const label = !supported
     ? 'This browser cannot make calls'

@@ -9,6 +9,7 @@
 import type { HuddlePlatform } from '@orbit/api/huddle'
 import type { RingbackPlayer } from '@orbit/api/huddleRing'
 import { createHuddleStore, type HuddleSnapshot, type HuddleStore } from '@orbit/api/huddleStore'
+import { EMPTY_VOICE } from '@orbit/api/huddleVoice'
 import { useSyncExternalStore } from 'react'
 import { NativeModules, Platform } from 'react-native'
 
@@ -123,7 +124,7 @@ let store: HuddleStore | null = null
 let client: OrbitClient | null = null
 let connected = false
 const storeListeners = new Set<() => void>()
-const idle: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null }
+const idle: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null, voice: EMPTY_VOICE }
 
 /** The store of the signed-in account; made on first use, so the native module loads only then. */
 export function huddles(of: OrbitClient): HuddleStore {

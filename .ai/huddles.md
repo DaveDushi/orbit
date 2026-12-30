@@ -351,8 +351,8 @@ without media is collected after 30 s.
 
 ## 10. Hooks for later (not built)
 
-- Agents in a huddle (audio in and out): a participant whose session is made by the sidecar through Cloudflare's
-  WebSocket adapter; `huddles.Store.Join` takes any user id, and the access rule is one function.
+- Agents in a huddle: built on 2026-12-30, see `.ai/huddle-voice.md` (the agent's seat is an ingest adapter's session,
+  made by the server, not the sidecar).
 - Simulcast and layer choice (`tracks/update`, `preferredRid`), an active-speaker video layout. (A weak link now pauses
   the others' video instead, 5c.)
 - Audio RED: Cloudflare's SFU answers without `audio/red` (checked 2026-12-18).

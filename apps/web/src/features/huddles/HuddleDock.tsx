@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { type ReactNode, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Fullscreen, Gear, Headphones, UserAdd, Maximize, Mic, MicOff, Minimize, PhoneHangup, ScreenShare, Video, VideoOff, Xmark } from 'reicon-react'
 import { toast } from 'sonner'
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import { type HuddleParticipant, type HuddleQuality, weakNotice } from '@orbit/api/huddle'
 import { ringsNow } from '@orbit/api/huddleStore'
+import { agentFirstName, type HuddleVoiceView, peopleOf } from '@orbit/api/huddleVoice'
 import { type OutgoingCall, outgoingText, outgoingTitle, personText, unanswered, waitsForAnswer } from '@orbit/api/huddleRing'
 import { ApiProblem } from '@orbit/api/problem'
 import { Tip } from '@/components/common/Tip'
@@ -26,6 +27,7 @@ import { ControlButton, HuddleHeader, HuddleTile, QualityMark } from './HuddlePa
 import { statusText } from './miniView'
 import { TrackVideo } from './TrackVideo'
 import { NotesButton, NotesMark, NotesNotice, NotesPanel } from './HuddleNotes'
+import { VoiceMenuItem, VoiceNotice, VoicePanel } from './HuddleVoice'
 import { useNotesTranscription } from './notes'
 import { useRingtone } from './ringtone'
 import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type DeviceKind, huddles, useHuddleCall, useSpeaker } from './call'
@@ -36,7 +38,7 @@ import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type Device
  * the "Join" card of a huddle the person is asked into. Mounted once in the app shell.
  */
 export function HuddleDock() {
-  const { active, invite, expanded, outgoing } = useHuddleCall()
+  const { active, invite, expanded, outgoing, voice } = useHuddleCall()
   const [dockRef, dockStyle, onDragStart] = useDragged()
   const workspaceId = useWorkspace().workspace.id
   const [dismissed, setDismissed] = useState<readonly string[]>([])
@@ -61,7 +63,7 @@ export function HuddleDock() {
           <InviteCard key={ring.huddle_id} workspaceId={workspaceId} conversationId={ring.conversation_id} ring={ring} onDismiss={() => setDismissed((ids) => [...ids, ring.huddle_id])} />
         ))}
         {link ? <InviteCard workspaceId={link.workspaceId} conversationId={link.conversationId} onDismiss={() => huddles.invite(null)} /> : null}
-        {active ? <HuddleBar active={active} expanded={expanded} outgoing={outgoing} onDragStart={onDragStart} /> : null}
+        {active ? <HuddleBar active={active} expanded={expanded} outgoing={outgoing} voice={voice} onDragStart={onDragStart} /> : null}
       </div>
     </>
   )
@@ -308,6 +310,7 @@ function ParticipantAvatar({ participant, person, speaking, size, quality, mine 
     <span
       data-slot="huddle-participant"
       data-speaking={speaking || undefined}
+      data-agent={participant.agent || undefined}
       className="relative inline-flex shrink-0 rounded-full ring-2 ring-transparent ring-offset-2 ring-offset-popover transition-shadow duration-150 data-speaking:ring-primary"
     >
       <UserAvatar user={person} name={person?.name ?? 'Member'} size={size} />
@@ -325,7 +328,7 @@ function ParticipantAvatar({ participant, person, speaking, size, quality, mine 
   )
 }
 
-function HuddleBar({ active, expanded, outgoing, onDragStart }: { active: ActiveCall; expanded: boolean; outgoing: OutgoingCall | null; onDragStart: (event: ReactPointerEvent) => void }) {
+function HuddleBar({ active, expanded, outgoing, voice, onDragStart }: { active: ActiveCall; expanded: boolean; outgoing: OutgoingCall | null; voice: HuddleVoiceView; onDragStart: (event: ReactPointerEvent) => void }) {
   const { call, state, workspaceId } = active
   const user = useCurrentUser().data
   const people = useMembers(workspaceId).data ?? []
@@ -338,13 +341,16 @@ function HuddleBar({ active, expanded, outgoing, onDragStart }: { active: Active
   const [adding, setAdding] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
   const notesOn = Boolean(state.huddle?.notes)
+  const voiceOn = state.huddle?.voice?.state === 'on'
   // a shared screen gets the room it needs: text in a small box is not readable
   const screens = participants.some((participant) => participant.tracks.some((track) => track.kind === 'screen'))
   const pictures = participants.some((participant) => participant.tracks.some((track) => track.kind !== 'audio'))
   const nameOf = (userId: string) => people.find((candidate) => candidate.id === userId)?.name ?? 'Member'
   // "Calling Rachel…" until somebody answers, then the huddle; "Rachel declined" or "No answer" when nobody will
   const calling = outgoing && (waitsForAnswer(outgoing) || unanswered(outgoing)) ? outgoing : null
-  const status = outgoing ? outgoingText(outgoing, nameOf) : statusText(active, participants.length)
+  // the listening agent's seat is not a person (`.ai/huddle-voice.md`)
+  const status = outgoing ? outgoingText(outgoing, nameOf) : statusText(active, peopleOf(state.huddle).length)
+  const miniStatus = [status, notesOn ? 'Notes on' : '', voiceOn ? `${agentFirstName(state.huddle, nameOf)} listening` : ''].filter(Boolean).join(' · ')
 
   if (state.status === 'ended') {
     return (
@@ -421,6 +427,7 @@ function HuddleBar({ active, expanded, outgoing, onDragStart }: { active: Active
 
       <WeakNotice active={active} expanded={expanded} />
       <NotesNotice active={active} />
+      <VoiceNotice active={active} people={people} />
 
       <div className="flex items-center gap-1">
         {/* The mini window's button keeps its place, so the window stays open when the call is answered. */}
@@ -449,7 +456,7 @@ function HuddleBar({ active, expanded, outgoing, onDragStart }: { active: Active
               <UserAdd size={20} />
             </ControlButton>
             <NotesButton active={active} open={notesOpen} onOpen={setNotesOpen} />
-            <DeviceMenu />
+            <DeviceMenu extra={<VoiceMenuItem active={active} />} />
             <ControlButton label={expanded ? 'Show the small bar' : pictures ? 'Show cameras and screens' : 'Show the large view'} onClick={() => huddles.setExpanded(!expanded)}>
               <span className="relative flex">
                 {expanded ? <Minimize size={20} /> : <Maximize size={20} />}
@@ -458,7 +465,7 @@ function HuddleBar({ active, expanded, outgoing, onDragStart }: { active: Active
             </ControlButton>
           </>
         )}
-        <HuddleMini active={active} title={title} status={notesOn ? `${status} · Notes on` : status} people={people} outgoing={calling} />
+        <HuddleMini active={active} title={title} status={miniStatus} people={people} outgoing={calling} />
         {calling ? (
           <OutgoingEnd active={active} outgoing={calling} />
         ) : (
@@ -470,6 +477,7 @@ function HuddleBar({ active, expanded, outgoing, onDragStart }: { active: Active
         )}
       </div>
       {notesOpen && notesOn ? <NotesPanel active={active} people={people} /> : null}
+      {state.huddle?.voice ? <VoicePanel active={active} people={people} view={voice} /> : null}
       {adding ? <AddPeopleDialog active={active} onClose={() => setAdding(false)} /> : null}
     </section>
   )
@@ -627,7 +635,7 @@ const DEVICE_GROUPS: { kind: DeviceKind; input: MediaDeviceKind; label: string }
 const canChooseSpeaker = () => typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype
 
 /** Microphone, speaker and camera of the huddle. The list is read when the menu opens and when a device comes or goes. */
-function DeviceMenu() {
+function DeviceMenu({ extra }: { extra?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [, setChosen] = useState(0)
@@ -678,6 +686,7 @@ function DeviceMenu() {
             </div>
           )
         })}
+        {extra}
       </DropdownMenuContent>
     </DropdownMenu>
   )

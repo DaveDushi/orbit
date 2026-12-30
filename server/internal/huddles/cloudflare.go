@@ -132,8 +132,16 @@ func (c *Client) call(ctx context.Context, bearer, method, path string, body, an
 	var failure struct {
 		ErrorCode        string `json:"errorCode"`
 		ErrorDescription string `json:"errorDescription"`
+		// An answer where every item failed (503) has the reason in its items.
+		Tracks []struct {
+			ErrorCode        string `json:"errorCode"`
+			ErrorDescription string `json:"errorDescription"`
+		} `json:"tracks"`
 	}
 	_ = json.Unmarshal(data, &failure)
+	if failure.ErrorCode == "" && response.StatusCode >= 300 && len(failure.Tracks) > 0 {
+		failure.ErrorCode, failure.ErrorDescription = failure.Tracks[0].ErrorCode, failure.Tracks[0].ErrorDescription
+	}
 	if response.StatusCode >= 300 || failure.ErrorCode != "" {
 		return &APIError{Status: response.StatusCode, Code: failure.ErrorCode, Detail: short(failure.ErrorDescription)}
 	}

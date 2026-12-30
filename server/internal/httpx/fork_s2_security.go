@@ -121,6 +121,9 @@ func redactPath(path string) string {
 	// Routine trigger: /api/v1/hooks/routines/{trigger_id}/{token}
 	case has(7, "", "api", "v1", "hooks", "routines"):
 		secret = 6
+	// The agent in huddles: Cloudflare's adapter socket /api/v1/huddle-voice/{token}
+	case has(5, "", "api", "v1", "huddle-voice"):
+		secret = 4
 	// Chat interaction response URL: /api/v1/hooks/chat/{webhook_id}/responses/{token}
 	case has(8, "", "api", "v1", "hooks", "chat") && at(6) == "responses":
 		secret = 7

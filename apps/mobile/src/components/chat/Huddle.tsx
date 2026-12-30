@@ -2,6 +2,7 @@ import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import { type HuddleParticipant, type HuddleQuality, qualityLabel, weakNotice } from '@orbit/api/huddle'
 import { type ActiveCall, ringsNow } from '@orbit/api/huddleStore'
 import { type OutgoingCall, outgoingText, outgoingTitle, personText, unanswered, waitsForAnswer } from '@orbit/api/huddleRing'
+import { agentFirstName, peopleOf } from '@orbit/api/huddleVoice'
 import { isPlaceholderEmail } from '@orbit/api/members'
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
@@ -16,6 +17,7 @@ import { huddles, huddlesSupported, setSpeaker, useAudioRoute, useDeclinedNote, 
 import { answerThroughCallKit, declineThroughCallKit } from '../../callkit'
 import { useNotesTranscription } from '../../huddle-notes'
 import { askToStartNotes, NotesSheet, startNotes } from './HuddleNotes'
+import { startVoice, useVoiceAvailable, VoiceRow } from './HuddleVoice'
 import { MemberPicker } from './ChannelSheets'
 import { FormSheet } from './Sheet'
 import { useOrbit } from '../../orbit-context'
@@ -48,7 +50,8 @@ export function HuddleButton({ conversation }: { conversation: ConversationRecor
   const agentsOnly = conversation.kind === 'dm' && others.length > 0 && others.every((id) => isPlaceholderEmail(members.find((member) => member.user_id === id)?.email ?? ''))
   if (!huddlesSupported() || !list || (!list.enabled && !huddle) || conversation.archived || conversation.self_dm || agentsOnly) return null
   const here = active !== null && active.state.status !== 'ended' && active.workspaceId === workspaceId && active.state.conversationId === conversation.id
-  const count = huddle?.participants.length ?? 0
+  // the listening agent's seat is not a person (`.ai/huddle-voice.md`)
+  const count = peopleOf(huddle).length
   const label = here ? 'Leave the huddle' : huddle ? `Join the huddle: ${count} ${count === 1 ? 'person' : 'people'}` : 'Start a huddle'
   return (
     <View className="flex-row items-center">
@@ -72,7 +75,7 @@ export function HuddleButton({ conversation }: { conversation: ConversationRecor
 export function HuddleBar() {
   const { client, workspaceId, user } = useOrbit()
   const { colors } = useTheme()
-  const { active, invite, outgoing } = useHuddleCall()
+  const { active, invite, outgoing, voice } = useHuddleCall()
   const people = usePeople()
   const conversations = useConversations().data
   const list = useHuddles().data
@@ -89,6 +92,7 @@ export function HuddleBar() {
   const [adding, setAdding] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
   const declined = useDeclinedNote()
+  const voiceAvailable = useVoiceAvailable(client, active?.workspaceId ?? workspaceId)
   // the person's part of the huddle's notes, while they are on
   useNotesTranscription(client, active && active.state.status !== 'ended' ? active : null)
 
@@ -185,8 +189,9 @@ export function HuddleBar() {
             </Text>
             <Text numberOfLines={1} className="text-[11px] leading-[14px] text-muted-foreground">
               {/* the panel below says where a call that waits is */}
-              {calling ? 'Huddle' : outgoing ? outgoingText(outgoing, nameOfUser) : huddleStatusText(state.status, participants.length, state.microphoneError !== null)}
+              {calling ? 'Huddle' : outgoing ? outgoingText(outgoing, nameOfUser) : huddleStatusText(state.status, peopleOf(state.huddle).length, state.microphoneError !== null)}
               {state.huddle?.notes ? ' · Notes on' : ''}
+              {state.huddle?.voice?.state === 'on' ? ` · ${agentFirstName(state.huddle, (id) => people.find((person) => person.id === id)?.name)} listening` : ''}
             </Text>
           </View>
         </Pressable>
@@ -202,6 +207,7 @@ export function HuddleBar() {
               onPress={() => (state.huddle?.notes ? setNotesOpen(true) : askToStartNotes(() => startNotes(client, active).then(() => setNotesOpen(true))))}
             />
             <IconButton icon="userAdd" label="Add people" size={32} iconSize={20} color={colors.mutedForeground} disabled={active.workspaceId !== workspaceId} onPress={() => setAdding(true)} />
+            {state.huddle?.voice || !voiceAvailable ? null : <IconButton icon="magicStar" label="Let the agent listen" size={32} iconSize={20} color={colors.mutedForeground} onPress={() => void startVoice(client, active)} />}
           </>
         )}
         <IconButton icon="phoneHangup" label={calling && waitsForAnswer(calling) ? 'Cancel call' : 'Leave the huddle'} size={32} iconSize={20} color={colors.destructive} onPress={() => void huddles(client).leave()} />
@@ -250,6 +256,7 @@ export function HuddleBar() {
           <Text className="flex-1 text-[12px] leading-[16px] text-amber-600">{weakNotice(state, false)}</Text>
         </View>
       ) : null}
+      {calling ? null : <VoiceRow client={client} active={active} view={voice} nameOf={(id) => people.find((person) => person.id === id)?.name} />}
       {declined ? <Text className="text-[12px] leading-[16px] text-muted-foreground">{declined}</Text> : null}
       {state.microphoneError ? <Text className="text-[12px] leading-[16px] text-muted-foreground">{state.microphoneError}</Text> : null}
       {state.notice ? (

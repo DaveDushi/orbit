@@ -43,6 +43,11 @@ func (p *originPolicy) permits(method, path, query, host string, header http.Hea
 		strings.HasPrefix(path, "/api/v1/hooks/routines/") {
 		return true
 	}
+	// Fork: Cloudflare Realtime's adapter sockets of the agent in huddles (.ai/huddle-voice.md): the token in the path
+	// is the credential, and no cookie is read.
+	if strings.HasPrefix(path, "/api/v1/huddle-voice/") {
+		return true
+	}
 	if strings.HasPrefix(path, "/api/v1/mail/inbound/") || strings.HasPrefix(path, "/api/v1/mail/events/") {
 		// Webhooks from servers (inbound mail, send route events): no Origin, and the handler checks their signature.
 		return true
