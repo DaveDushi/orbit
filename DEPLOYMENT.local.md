@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 30, 2026 fast deploy: f6d2c0d, Merge branch 'huddle-donna-live': the team agent is the voice in huddles; private tips per person (1 migration(s): 20261230075200_huddle_voice_tips)
+
+`deploy/fast-deploy.sh`, deploy id `20261230T082218Z-2904351`, log `/root/ops/deploy/runs/20261230T082219Z-f6d2c0d/deploy.log`. `main` fc2dc4d → f6d2c0d (32 files; areas: docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 4 changed + 5 direct dependents; web tsc 1, mobile tsc 1, agent tests 0. Image `orbit:f6d2c0d` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 124 ms (expected 1), schema now 20261230075200|214
+Switch: snapshot `01a2c60e-f854-7058-a817-14d2bbe08bd0` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-f6d2c0d.sqlite`; schema 20261230052446|213 → 20261230075200|214; sidecar code unchanged; down **22s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261230075200|214, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 85s; 3 image+smoke+sidecar dir 256s; 2+3 wall time (parallel) 256s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 25s; 7 smoke 6s; total 291s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback fc2dc4d
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261230075200_huddle_voice_tips.sqlite.sql newest first; install the fc2dc4d binary and its proxy copy; start; vm-health.conf.before-f6d2c0d back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-fc2dc4d /usr/local/bin/orbit
+# Only for a data problem (work after 08:26 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-f6d2c0d.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 30, 2026 fast deploy: fc2dc4d, Merge branch 'huddle-donna-live': Donna listens in huddles (live transcript, speaks when asked or useful, talks back, read-only, cost cap) (1 migration(s): 20261230052446_huddle_voice)
 
 `deploy/fast-deploy.sh`, deploy id `20261230T074007Z-2887113`, log `/root/ops/deploy/runs/20261230T074007Z-fc2dc4d/deploy.log`. `main` 929ef62 → fc2dc4d (65 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
