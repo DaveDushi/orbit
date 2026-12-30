@@ -75,7 +75,7 @@ export function HuddleButton({ conversation }: { conversation: ConversationRecor
 export function HuddleBar() {
   const { client, workspaceId, user } = useOrbit()
   const { colors } = useTheme()
-  const { active, invite, outgoing, voice } = useHuddleCall()
+  const { active, invite, outgoing, reconnect, voice } = useHuddleCall()
   const people = usePeople()
   const conversations = useConversations().data
   const list = useHuddles().data
@@ -160,7 +160,7 @@ export function HuddleBar() {
       {card}
       <View accessibilityRole="alert" className="mx-2 mb-1 flex-row items-center gap-2 rounded-xl border border-border bg-popover p-2">
         <Text className="flex-1 text-[13px] leading-[18px]">{state.notice ?? 'The huddle ended.'}</Text>
-        {state.end === 'failed' ? <Button label="Try again" size="sm" variant="outline" onPress={() => void huddles(client).join(active.workspaceId, state.conversationId, user.id)} /> : null}
+        {state.end === 'failed' ? <Button label="Rejoin" size="sm" variant="outline" onPress={() => void huddles(client).join(active.workspaceId, state.conversationId, user.id)} /> : null}
         <Button label="Close" size="sm" variant="ghost" onPress={() => huddles(client).dismiss()} />
       </View>
       </>
@@ -189,7 +189,7 @@ export function HuddleBar() {
             </Text>
             <Text numberOfLines={1} className="text-[11px] leading-[14px] text-muted-foreground">
               {/* the panel below says where a call that waits is */}
-              {calling ? 'Huddle' : outgoing ? outgoingText(outgoing, nameOfUser) : huddleStatusText(state.status, peopleOf(state.huddle).length, state.microphoneError !== null)}
+              {calling ? 'Huddle' : outgoing ? outgoingText(outgoing, nameOfUser) : huddleStatusText(state.status, peopleOf(state.huddle).length, state.microphoneError !== null, reconnect, nameOfUser)}
               {state.huddle?.notes ? ' · Notes on' : ''}
               {state.huddle?.voice?.state === 'on' ? ` · ${agentFirstName(state.huddle, (id) => people.find((person) => person.id === id)?.name)} listening` : ''}
             </Text>

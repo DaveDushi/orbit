@@ -50,7 +50,8 @@ export function useRingtone(ringing: boolean) {
 
 /**
  * The caller's side of a ring (`@orbit/api/huddleRing`): the ringback while the called people have not answered, a
- * chirp at the answer, three short beeps when nobody answers. Web Audio on this device only, never sent to the call.
+ * chirp at the answer, three short beeps when nobody answers. Also the reconnect cue (`@orbit/api/huddleReconnect`):
+ * soft beeps while the call is lost, the chirp when it is back, the three beeps when it dropped. Web Audio on this device only, never sent to the call.
  * The person clicked to call, so the browser lets it play. `data-huddle-tone` on the page names what plays and the
  * audio context's state (the e2e reads it).
  */
@@ -102,8 +103,10 @@ export function createRingbackPlayer(): RingbackPlayer {
       const audio = open()
       if (!audio) return
       context = audio
-      if (cue === 'ringback') {
-        const ring = () => burst(audio, pattern.frequencies, audio.currentTime + 0.05, pattern.onMs / 1000)
+      if (cue === 'ringback' || cue === 'reconnecting') {
+        // the reconnect beeps are softer than the ringback: the person may still hear somebody else
+        const level = cue === 'reconnecting' ? 0.06 : 0.12
+        const ring = () => burst(audio, pattern.frequencies, audio.currentTime + 0.05, pattern.onMs / 1000, level)
         ring()
         timer = setInterval(ring, pattern.onMs + pattern.offMs)
       } else if (cue === 'connected') {
@@ -115,7 +118,7 @@ export function createRingbackPlayer(): RingbackPlayer {
       mark(cue)
       void audio.resume().then(() => context === audio && mark(cue), () => {})
       // a one-off sound closes its context when it is over
-      if (cue !== 'ringback') setTimeout(() => context === audio && stop(), 1800)
+      if (cue !== 'ringback' && cue !== 'reconnecting') setTimeout(() => context === audio && stop(), 1800)
     },
     stop,
   }

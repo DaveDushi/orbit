@@ -100,13 +100,18 @@ export function useAudioRoute(): AudioRoute {
 /**
  * The caller's ringback (`@orbit/api/huddleRing`): native, so it plays through the call's audio session and route
  * (earpiece or loudspeaker as the speaker button says, also with the ringer switch on silent, as a phone call's tone).
- * Builds before 2026-12-29 show "Calling…" without a sound.
+ * Builds before 2026-12-29 show "Calling…" without a sound. The same player plays the reconnect cue
+ * (`@orbit/api/huddleReconnect`); builds before 2026-12-30 do not know its beeps and show "Reconnecting…" only (they
+ * still chirp at the recovery and beep when the call drops).
  */
 function nativeRingback(): RingbackPlayer | undefined {
   const tone = ringbackTone
   if (!tone) return undefined
   return {
-    play: (cue, pattern) => void tone.playTone(cue, [...pattern.frequencies], pattern.onMs, pattern.offMs).catch(() => {}),
+    play: (cue, pattern) => {
+      if (cue === 'reconnecting' && tone.reconnectTone !== true) return
+      void tone.playTone(cue, [...pattern.frequencies], pattern.onMs, pattern.offMs).catch(() => {})
+    },
     stop: () => void tone.stopTone().catch(() => {}),
   }
 }
@@ -124,7 +129,7 @@ let store: HuddleStore | null = null
 let client: OrbitClient | null = null
 let connected = false
 const storeListeners = new Set<() => void>()
-const idle: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null, voice: EMPTY_VOICE }
+const idle: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null, reconnect: null, voice: EMPTY_VOICE }
 
 /** The store of the signed-in account; made on first use, so the native module loads only then. */
 export function huddles(of: OrbitClient): HuddleStore {

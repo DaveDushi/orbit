@@ -2,6 +2,7 @@
  * Huddles (`.ai/huddles.md`): the calls to the huddle routes and the list of live huddles. The call engine and the
  * store are shared with the web (`@orbit/api/huddle`, `@orbit/api/huddleStore`). No React.
  */
+import { type ReconnectView, reconnectText } from '@orbit/api/huddleReconnect'
 import {
   addChatHuddleNotesAudio,
   addChatHuddleNotesSegments,
@@ -66,9 +67,10 @@ export function huddleApi(client: OrbitClient, workspaceId: string): HuddleApi {
 }
 
 /** What the bar says under the conversation's name. */
-export function huddleStatusText(status: 'joining' | 'connected' | 'reconnecting' | 'ended', people: number, listening: boolean): string {
+export function huddleStatusText(status: 'joining' | 'connected' | 'reconnecting' | 'ended', people: number, listening: boolean, reconnect: ReconnectView | null, name: (userId: string) => string): string {
   if (status === 'joining') return 'Connecting…'
   if (status === 'reconnecting') return 'Reconnecting…'
+  if (reconnect) return reconnectText(reconnect, name)
   if (listening) return 'Listening only'
   return people === 1 ? 'Only you' : `${people} people`
 }

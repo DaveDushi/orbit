@@ -88,6 +88,11 @@ export interface HuddleCallState {
   weak: boolean
   /** The others' cameras and screens are not pulled (a weak link) until it is stable for a while: audio goes first. */
   videoPaused: boolean
+  /**
+   * The user ids of the others whose sound stopped while this person's own link works: they are reconnecting (their
+   * network is away, or they join again). Cleared when their sound comes back or they are not in the huddle any more.
+   */
+  peersReconnecting: readonly string[]
   end: HuddleEnd | null
   /** A message for the person: why the call ended, or what did not work (camera refused, limit reached). */
   notice: string | null
@@ -117,6 +122,7 @@ export interface HuddleCallOptions {
   restartWindowMs?: number
   requestMs?: number
   stallMs?: number
+  peerStallMs?: number
 }
 
 /** What the clients limit, so the egress estimate of the server holds (`.ai/huddles.md`). */
@@ -147,6 +153,11 @@ const RESTART_AGAIN = 4
  * receiver reports), also when nobody else speaks: a quiet link is this person's own.
  */
 const STALL_MS = 2_000
+/**
+ * Nothing arrives of another person's microphone for this long: that person is reconnecting. A sender with DTX sends a
+ * packet about every 400 ms in silence, and a muted microphone sends silence, so only a lost link is this quiet.
+ */
+const PEER_STALL_MS = 2_000
 /** Cloudflare keeps a session for 30 s without connectivity. */
 const RESTART_WINDOW_MS = 20_000
 /** A request of the connection that takes longer is given up: on a lost network a request can hang for minutes. */
@@ -252,6 +263,10 @@ export class HuddleCall {
   /** The bytes the connection received so far, and when they last grew. */
   private bytesIn = -1
   private bytesInAt = 0
+  /** The audio packets received of each other participant so far, and when they last grew. */
+  private readonly heard = new Map<string, { packets: number; at: number }>()
+  /** The others who are reconnecting: user id → the participant whose sound stopped. */
+  private readonly stalled = new Map<string, string>()
 
   constructor(options: HuddleCallOptions) {
     this.options = options
@@ -275,6 +290,7 @@ export class HuddleCall {
       quality: {},
       weak: false,
       videoPaused: false,
+      peersReconnecting: [],
       end: null,
       notice: null,
     }
@@ -605,6 +621,37 @@ export class HuddleCall {
     }
   }
 
+  /**
+   * Whose sound stopped. Only while this person's own link works (else it is their own reconnect), and only for a
+   * person whose sound arrived before (a new track can take a moment to start). Kept by user id: a person who joins
+   * again comes back as a new participant, and stays "reconnecting" until their new sound arrives.
+   */
+  private watchPeers(packets: Map<string, number>, now: number) {
+    const { huddle } = this.state
+    if (!huddle) return
+    // the listening agent's seat sends sound only while it talks (`.ai/huddle-voice.md`)
+    const userOf = new Map(huddle.participants.filter((participant) => !participant.agent).map((participant) => [participant.id, participant.user_id]))
+    if (this.downSince !== null) this.heard.clear()
+    else {
+      for (const [participantId, count] of packets) {
+        const userId = userOf.get(participantId)
+        if (!userId) continue
+        const before = this.heard.get(participantId)
+        // sound again, or sound of the person's new participant (they joined again)
+        const back = before ? count !== before.packets : count > 0 && this.stalled.has(userId) && this.stalled.get(userId) !== participantId
+        if (!before || back) this.heard.set(participantId, { packets: count, at: now })
+        if (back) this.stalled.delete(userId)
+        else if (before && count > 0 && now - before.at >= (this.options.peerStallMs ?? PEER_STALL_MS)) this.stalled.set(userId, participantId)
+      }
+      for (const participantId of this.heard.keys()) if (!packets.has(participantId)) this.heard.delete(participantId)
+    }
+    // a person who left (or was taken out) is not reconnecting
+    const present = new Set(userOf.values())
+    for (const userId of this.stalled.keys()) if (!present.has(userId) || userId === this.options.userId) this.stalled.delete(userId)
+    const next = [...this.stalled.keys()].sort()
+    if (next.join() !== this.state.peersReconnecting.join()) this.set({ peersReconnecting: next })
+  }
+
   /** An ICE restart: a new offer with new network candidates for the same session; again while still down. */
   private restartIce(attempt: number) {
     const pc = this.pc
@@ -649,13 +696,13 @@ export class HuddleCall {
   private lost(attempt: number, _error: unknown) {
     if (attempt !== this.attempt || !this.live) return
     this.closeConnection()
-    this.set({ status: 'reconnecting', remote: {}, speaking: [], quality: {} })
+    this.set({ status: 'reconnecting', remote: {}, speaking: [], quality: {}, peersReconnecting: [] })
     this.scheduleReconnect()
   }
 
   private scheduleReconnect() {
     if (this.reconnects >= MAX_RECONNECTS) {
-      this.finish('failed', 'The connection to the huddle was lost.')
+      this.finish('failed', 'Call dropped: the connection to the huddle was lost.')
       return
     }
     const delay = Math.min((this.options.retryMs ?? 1_000) * 2 ** this.reconnects, 15_000)
@@ -677,6 +724,8 @@ export class HuddleCall {
     this.downSince = null
     this.counters.clear()
     this.bytesIn = -1
+    this.heard.clear()
+    this.stalled.clear()
     this.attempt += 1
     this.syncQueued = false
     this.subscriptions.clear()
@@ -733,8 +782,13 @@ export class HuddleCall {
       if (subscription.track) byTrack.set(subscription.track.id, subscription.participantId)
     }
     let received: number | null = null
-    reports.forEach((report: { type?: string; kind?: string; audioLevel?: number; mid?: string; trackIdentifier?: string; bytesReceived?: number }) => {
+    const packets = new Map<string, number>()
+    reports.forEach((report: { type?: string; kind?: string; audioLevel?: number; mid?: string; trackIdentifier?: string; bytesReceived?: number; packetsReceived?: number }) => {
       if (report.type === 'transport' && typeof report.bytesReceived === 'number') received = (received ?? 0) + report.bytesReceived
+      if (report.type === 'inbound-rtp' && report.kind === 'audio' && typeof report.packetsReceived === 'number') {
+        const owner = (report.mid && byMid.get(report.mid)) || (report.trackIdentifier && byTrack.get(report.trackIdentifier))
+        if (owner) packets.set(owner, report.packetsReceived)
+      }
       if (report.kind !== 'audio' || typeof report.audioLevel !== 'number' || report.audioLevel < SPEAKING_LEVEL) return
       if (report.type === 'inbound-rtp') {
         const speaker = (report.mid && byMid.get(report.mid)) || (report.trackIdentifier && byTrack.get(report.trackIdentifier))
@@ -746,6 +800,7 @@ export class HuddleCall {
     // The SFU answers a sender of audio all the time. A listener's link is quiet when the person who speaks is gone:
     // there the browser's own "disconnected" decides.
     if (received !== null && this.published.get('audio')?.transceiver) this.watchReceived(attempt, received, now)
+    this.watchPeers(packets, now)
     const speaking = [...this.spokeAt].filter(([, at]) => now - at < SPEAKING_HOLD_MS).map(([id]) => id).sort()
     if (speaking.join() !== this.state.speaking.join()) this.set({ speaking })
   }
@@ -980,7 +1035,7 @@ export class HuddleCall {
     this.closeConnection()
     for (const entry of this.published.values()) entry.track.stop()
     this.published.clear()
-    this.set({ status: 'ended', end, notice, remote: {}, local: {}, speaking: [], quality: {}, weak: false, videoPaused: false, camera: false, screen: false })
+    this.set({ status: 'ended', end, notice, remote: {}, local: {}, speaking: [], quality: {}, weak: false, videoPaused: false, peersReconnecting: [], camera: false, screen: false })
   }
 }
 

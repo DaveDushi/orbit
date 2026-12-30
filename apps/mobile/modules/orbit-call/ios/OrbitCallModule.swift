@@ -92,7 +92,13 @@ public class OrbitCallModule: Module {
       true
     }
 
-    /// The caller's side of a ring: "ringback" (loops), "connected" or "ended" (once), through the call's route.
+    /// This build plays the reconnect beeps (cue "reconnecting", 2026-12-30 and later).
+    Constant("reconnectTone") {
+      true
+    }
+
+    /// The caller's side of a ring: "ringback" (loops), "connected" or "ended" (once), through the call's route; and
+    /// "reconnecting" (soft beeps, loops) while the call is lost.
     AsyncFunction("playTone") { (cue: String, frequencies: [Double], onMs: Double, offMs: Double) in
       OrbitRingback.shared.play(cue: cue, frequencies: frequencies, onMs: onMs, offMs: offMs)
     }.runOnQueue(.main)

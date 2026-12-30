@@ -4,6 +4,7 @@ import { Fullscreen, Gear, Headphones, UserAdd, Maximize, Mic, MicOff, Minimize,
 import { toast } from 'sonner'
 import type { HuddleRing } from '@orbit/api/generated/types.gen'
 import { type HuddleParticipant, type HuddleQuality, weakNotice } from '@orbit/api/huddle'
+import type { ReconnectView } from '@orbit/api/huddleReconnect'
 import { ringsNow } from '@orbit/api/huddleStore'
 import { agentFirstName, type HuddleVoiceView, peopleOf } from '@orbit/api/huddleVoice'
 import { type OutgoingCall, outgoingText, outgoingTitle, personText, unanswered, waitsForAnswer } from '@orbit/api/huddleRing'
@@ -38,7 +39,7 @@ import { type ActiveCall, cameraBlocked, chooseDevice, chosenDevice, type Device
  * the "Join" card of a huddle the person is asked into. Mounted once in the app shell.
  */
 export function HuddleDock() {
-  const { active, invite, expanded, outgoing, voice } = useHuddleCall()
+  const { active, invite, expanded, outgoing, reconnect, voice } = useHuddleCall()
   const [dockRef, dockStyle, onDragStart] = useDragged()
   const workspaceId = useWorkspace().workspace.id
   const [dismissed, setDismissed] = useState<readonly string[]>([])
@@ -63,7 +64,7 @@ export function HuddleDock() {
           <InviteCard key={ring.huddle_id} workspaceId={workspaceId} conversationId={ring.conversation_id} ring={ring} onDismiss={() => setDismissed((ids) => [...ids, ring.huddle_id])} />
         ))}
         {link ? <InviteCard workspaceId={link.workspaceId} conversationId={link.conversationId} onDismiss={() => huddles.invite(null)} /> : null}
-        {active ? <HuddleBar active={active} expanded={expanded} outgoing={outgoing} voice={voice} onDragStart={onDragStart} /> : null}
+        {active ? <HuddleBar active={active} expanded={expanded} outgoing={outgoing} reconnect={reconnect} voice={voice} onDragStart={onDragStart} /> : null}
       </div>
     </>
   )
@@ -328,7 +329,7 @@ function ParticipantAvatar({ participant, person, speaking, size, quality, mine 
   )
 }
 
-function HuddleBar({ active, expanded, outgoing, voice, onDragStart }: { active: ActiveCall; expanded: boolean; outgoing: OutgoingCall | null; voice: HuddleVoiceView; onDragStart: (event: ReactPointerEvent) => void }) {
+function HuddleBar({ active, expanded, outgoing, reconnect, voice, onDragStart }: { active: ActiveCall; expanded: boolean; outgoing: OutgoingCall | null; reconnect: ReconnectView | null; voice: HuddleVoiceView; onDragStart: (event: ReactPointerEvent) => void }) {
   const { call, state, workspaceId } = active
   const user = useCurrentUser().data
   const people = useMembers(workspaceId).data ?? []
@@ -349,7 +350,7 @@ function HuddleBar({ active, expanded, outgoing, voice, onDragStart }: { active:
   // "Calling Rachel…" until somebody answers, then the huddle; "Rachel declined" or "No answer" when nobody will
   const calling = outgoing && (waitsForAnswer(outgoing) || unanswered(outgoing)) ? outgoing : null
   // the listening agent's seat is not a person (`.ai/huddle-voice.md`)
-  const status = outgoing ? outgoingText(outgoing, nameOf) : statusText(active, peopleOf(state.huddle).length)
+  const status = outgoing ? outgoingText(outgoing, nameOf) : statusText(active, peopleOf(state.huddle).length, reconnect, nameOf)
   const miniStatus = [status, notesOn ? 'Notes on' : '', voiceOn ? `${agentFirstName(state.huddle, nameOf)} listening` : ''].filter(Boolean).join(' · ')
 
   if (state.status === 'ended') {
@@ -358,7 +359,7 @@ function HuddleBar({ active, expanded, outgoing, voice, onDragStart }: { active:
         <p className="min-w-0 flex-1">{state.notice ?? 'The huddle ended.'}</p>
         {state.end === 'failed' && user ? (
           <Button size="sm" variant="outline" onClick={() => void huddles.join(workspaceId, state.conversationId, user.id)}>
-            Try again
+            Rejoin
           </Button>
         ) : null}
         <Button size="sm" variant="ghost" onClick={huddles.dismiss}>
@@ -371,6 +372,7 @@ function HuddleBar({ active, expanded, outgoing, voice, onDragStart }: { active:
   return (
     <section
       data-slot="huddle-bar"
+      data-reconnect={reconnect?.who}
       data-expanded={expanded || undefined}
       data-screens={screens || undefined}
       aria-label={`Huddle in ${title}`}
