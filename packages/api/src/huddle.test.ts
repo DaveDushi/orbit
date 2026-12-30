@@ -452,6 +452,67 @@ describe('HuddleCall', () => {
     await call.leave()
   })
 
+  test('another person whose sound stops is reconnecting: back when it flows, also as a new participant; gone when they leave', async () => {
+    FakePeer.made = []
+    const { server, api } = fakeServer()
+    const { platform } = fakePlatform()
+    const call = new HuddleCall({ api, platform, conversationId: 'conversation-1', userId: ME, heartbeatMs: 1_000_000, statsMs: 5, qualityMs: 1_000_000, retryMs: 1, restartMs: 1_000, restartWindowMs: 1_000, stallMs: 1_000_000, peerStallMs: 30 })
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    await call.start()
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }, { id: 'anna', user: 'user-anna', tracks: [['t-a', 'audio']] }])
+    call.update(server.huddle)
+    await settle()
+    const pc = FakePeer.made[0]
+    pc.connectionState = 'connected'
+    let packets = 10
+    let mid = 'r1'
+    pc.stats = () => [{ id: `in-${mid}`, type: 'inbound-rtp', kind: 'audio', mid, packetsReceived: packets }]
+    const flowing = setInterval(() => (packets += 1), 3)
+    await wait(60)
+    expect(call.getState().peersReconnecting).toEqual([])
+    // Her sound stops: she is reconnecting.
+    clearInterval(flowing)
+    await wait(80)
+    expect(call.getState().peersReconnecting).toEqual(['user-anna'])
+    // She joins again: a new participant, silent at first, then her sound arrives.
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }, { id: 'anna-2', user: 'user-anna', tracks: [['t-a2', 'audio']] }])
+    call.update(server.huddle)
+    await settle()
+    mid = 'r2'
+    packets = 0
+    await wait(20)
+    expect(call.getState().peersReconnecting).toEqual(['user-anna'])
+    packets = 4
+    await wait(20)
+    expect(call.getState().peersReconnecting).toEqual([])
+    // Silent again, then she leaves: nobody is reconnecting.
+    await wait(80)
+    expect(call.getState().peersReconnecting).toEqual(['user-anna'])
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }])
+    call.update(server.huddle)
+    await wait(20)
+    expect(call.getState().peersReconnecting).toEqual([])
+    await call.leave()
+  })
+
+  test("the person's own lost link is not the others reconnecting", async () => {
+    FakePeer.made = []
+    const { server, api } = fakeServer()
+    const { platform } = fakePlatform()
+    const call = new HuddleCall({ api, platform, conversationId: 'conversation-1', userId: ME, heartbeatMs: 1_000_000, statsMs: 5, qualityMs: 1_000_000, retryMs: 1, restartMs: 1_000, restartWindowMs: 1_000, stallMs: 1_000_000, peerStallMs: 30 })
+    await call.start()
+    server.huddle = huddleOf([{ id: 'me-1', user: ME }, { id: 'anna', user: 'user-anna', tracks: [['t-a', 'audio']] }])
+    call.update(server.huddle)
+    await settle()
+    const pc = FakePeer.made[0]
+    pc.stats = () => [{ id: 'in', type: 'inbound-rtp', kind: 'audio', mid: 'r1', packetsReceived: 10 }]
+    pc.connectionState = 'disconnected'
+    pc.emit('connectionstatechange')
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(call.getState()).toMatchObject({ status: 'reconnecting', peersReconnecting: [] })
+    await call.leave()
+  })
+
   test('a restart that does not get through is tried again, then the call joins again', async () => {
     const { call, server, peer } = start()
     await call.start()

@@ -5,7 +5,9 @@
  * Both are in one huddle through the real Cloudflare Realtime app; each phase prints what each person receives of the
  * other's audio (from `getStats`): loss before repair, concealed audio, jitter, playout delay, round trip and a MOS
  * estimate. The last phases cut Ben's network and move him to another network (as Wi-Fi to cellular) and measure how long the
- * audio takes to come back.
+ * audio takes to come back. The `reconnect` phase checks the reconnect cue (`.ai/huddles.md`, "Reconnect cue"): a short
+ * blip has none; a longer outage shows "Reconnecting…" to Ben and "Ben Member is reconnecting…" to Ada, both play the
+ * beeps (`data-huddle-tone`), and the recovery stops them with the chirp.
  *
  * Needs root (ip netns, nft, iptables), the `nfdelay` NFQUEUE program (`E2E_NFDELAY`) and a fresh Orbit test instance
  * with the web app on 127.0.0.1 (never production: it makes the first account), as `scripts/huddles/e2e.ts`:
@@ -374,8 +376,52 @@ const path = (page: Page) =>
   })
 
 const bar = (page: Page) => page.locator('[data-slot="huddle-bar"]')
-/** E2E_PHASES=change,outage … runs only these phases (clean, lossy, congested, change, outage, mute). */
-const phases = (process.env.E2E_PHASES ?? 'clean,lossy,congested,change,outage,mute').split(',')
+/** E2E_PHASES=change,outage … runs only these phases (clean, reconnect, lossy, congested, change, outage, mute). */
+const phases = (process.env.E2E_PHASES ?? 'clean,reconnect,lossy,congested,change,outage,mute').split(',')
+
+/** What a page shows and plays of the reconnect cue: the bar's `data-reconnect`, its status line, `data-huddle-tone`. */
+interface Cue {
+  at: number
+  reconnect: string
+  status: string
+  tone: string
+}
+const cueOf = (page: Page): Promise<Omit<Cue, 'at'>> =>
+  page.evaluate(() => {
+    const bar = document.querySelector('[data-slot="huddle-bar"]')
+    return {
+      reconnect: bar?.getAttribute('data-reconnect') ?? '',
+      status: bar?.querySelector('[role="status"]')?.textContent ?? '',
+      tone: (document.documentElement.dataset.huddleTone ?? '').split(':')[0],
+    }
+  })
+
+/** Samples both pages' cue every 150 ms while `during` runs and for `afterMs` more; each change with its ms from the start. */
+async function cueTimeline(pages: { ada: Page; ben: Page }, during: () => Promise<void>, afterMs: number) {
+  const startedAt = Date.now()
+  const seen: Record<'ada' | 'ben', Cue[]> = { ada: [], ben: [] }
+  let done = false
+  const watch = async (who: 'ada' | 'ben') => {
+    while (!done) {
+      const cue = await cueOf(pages[who]).catch(() => null)
+      const last = seen[who].at(-1)
+      if (cue && (!last || last.reconnect !== cue.reconnect || last.tone !== cue.tone || last.status !== cue.status)) seen[who].push({ at: Date.now() - startedAt, ...cue })
+      await pages[who].waitForTimeout(150)
+    }
+  }
+  const watching = Promise.all([watch('ada'), watch('ben')])
+  await during()
+  const restoredAt = Date.now() - startedAt
+  await pages.ada.waitForTimeout(afterMs)
+  done = true
+  await watching
+  return { restoredAt, ...seen }
+}
+const checks: string[] = []
+function check(condition: unknown, text: string) {
+  console.log(`  ${condition ? '✓' : '✗'} ${text}`)
+  if (!condition) checks.push(text)
+}
 const results: Record<string, unknown> = {}
 const log = (name: string, value: unknown) => {
   results[name] = value
@@ -401,6 +447,36 @@ try {
     console.log('• clean network, 15 s')
     log('path', await path(pages.ben))
     log('clean', await measure(pages, 15))
+  }
+
+  if (phases.includes('reconnect')) {
+    console.log('• reconnect cue: a 0.6 s blip of Ben\'s network, then a 7 s outage')
+    const blip = await cueTimeline(pages, async () => {
+      shape({ down: true })
+      await pages.ada.waitForTimeout(600)
+      shape(null)
+    }, 4000)
+    log('reconnectBlip', blip)
+    check(![...blip.ada, ...blip.ben].some((cue) => cue.tone === 'reconnecting' || cue.reconnect), 'a 0.6 s blip has no cue (debounce)')
+    await pages.ada.waitForTimeout(3000)
+    const outage = await cueTimeline(pages, async () => {
+      shape({ down: true })
+      await pages.ada.waitForTimeout(7000)
+      shape(null)
+    }, 15_000)
+    log('reconnectOutage', outage)
+    const during = (cues: Cue[]) => cues.filter((cue) => cue.at <= outage.restoredAt + 500)
+    const started = (cues: Cue[]) => cues.find((cue) => cue.tone === 'reconnecting')?.at ?? -1
+    check(during(outage.ben).some((cue) => cue.reconnect === 'self' && cue.tone === 'reconnecting' && cue.status.includes('Reconnecting…')), `Ben sees "Reconnecting…" and hears the beeps (from ${started(outage.ben)} ms)`)
+    check(during(outage.ada).some((cue) => cue.reconnect === 'peer' && cue.tone === 'reconnecting' && cue.status.includes('Ben Member is reconnecting…')), `Ada sees "Ben Member is reconnecting…" and hears the beeps (from ${started(outage.ada)} ms)`)
+    for (const who of ['ada', 'ben'] as const) {
+      const cues = outage[who]
+      const last = cues.at(-1)
+      const stoppedAt = cues.find((cue) => cue.at > outage.restoredAt && cue.tone !== 'reconnecting')?.at ?? -1
+      check(last && !last.reconnect && last.tone !== 'reconnecting', `${who}: the cue is gone after the recovery (beeps stopped ${stoppedAt - outage.restoredAt} ms after the network came back)`)
+      check(cues.some((cue) => cue.at > outage.restoredAt && cue.tone === 'connected'), `${who}: the chirp played at the recovery`)
+    }
+    await pages.ada.waitForTimeout(3000)
   }
 
   if (phases.includes('lossy')) {
@@ -455,6 +531,7 @@ try {
   }
 
   log('bothInHuddle', (await bar(pages.ada).getByText('2 people').count()) === 1)
+  if (checks.length > 0) throw new Error(`FAILED: ${checks.join('; ')}`)
 } catch (error) {
   failed = true
   console.error(String(error))

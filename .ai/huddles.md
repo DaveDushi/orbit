@@ -510,13 +510,45 @@ it's calling or not."
   `huddle.test.ts`; the e2e checks "Calling…" → "Ringing…" after the callee's page took the ring, `ringback:running`
   on the caller only, the stop at decline, answer and Cancel call.
 
+## 10d. Reconnect cue (2026-12-30)
+
+Request (David): "When reconnecting, we can have a reconnecting sound to know that I'm not talking to the person,
+like WhatsApp does."
+
+- **When.** Two sources, both in the shared engine (`huddle.ts`), no server change:
+  - *Own link*: `status === 'reconnecting'` (ICE restart, 5c, or a full rejoin of the SFU session). This is set from
+    `connectionState` or from 2 s with no received bytes.
+  - *Another person*: `state.peersReconnecting` (user ids). The audio packets of their pulled microphone do not grow
+    for 2 s (`PEER_STALL_MS`) while the person's own link works. With DTX, a sender sends a packet about every
+    400 ms in silence, and a muted microphone sends silence, so only a lost link is that quiet. Only a track that
+    was heard before can stall (a new track can take time to start). The key is the user id: a person who joins
+    again gets a new participant and stays "reconnecting" until their new sound arrives. A person who left is not
+    reconnecting. The engine detects it on the receiver side because the person who reconnects usually has no
+    network to say so. The live socket alone does not trigger the cue, because the media does not go through it.
+- **Cue** (`huddleReconnect.ts`, `watchReconnect`; the store's `snapshot.reconnect`). It starts after a 1 s debounce,
+  so a blip has no cue. While it shows, a soft beep plays (400 Hz, 160 ms every 1.5 s, half the ringback's level),
+  with "Reconnecting…" or "Rachel is reconnecting…" (`reconnectText`). At the recovery, the beeps stop at once and
+  the ring's `connected` chirp plays. When the call gives up (the existing limit: 20 s of ICE restarts, then 5
+  rejoins with backoff), the three `ended` beeps play and "Call dropped: the connection to the huddle was lost." shows
+  with **Rejoin**. A Leave is silent. There is no cue while the call rings out (the ringback plays then). The sound
+  goes through the ring's player (`RingbackPlayer`, cue `reconnecting`). It plays on this device only, never into
+  the call.
+- **Web and desktop.** The bar's status line, `data-reconnect="self|peer"` on the bar, and `reconnecting:running` in
+  `data-huddle-tone`. The mini windows (Document PiP and desktop) show the same status line.
+- **iPhone.** The same status line. The beeps are native (`OrbitRingback.swift`, cue `reconnecting`, loops, volume
+  0.3) on the call's route. Builds before 2026-12-30 (no `reconnectTone` constant) show the text only and still chirp
+  and beep at the end. Not tested on a device (next iPhone build).
+- **Tests.** `huddleReconnect.test.ts` (debounce, chirp, drop, quiet, text), `huddle.test.ts` (peer stall, a new
+  participant, a leave, the own lost link). The `reconnect` phase of `network-e2e.ts` checks two cases: a 0.6 s blip
+  has no cue, and a 7 s outage shows both sides' text and tone, then the chirp and the stop.
+
 ## 11. Where the code is
 
 | Part | Files |
 |---|---|
 | Server | `server/internal/huddles/` (`cloudflare.go`, `store.go`, `settings.go`, `sweep.go`, `routes.go`, tests), `chat/fork_huddles.go` (access), `push/fork_huddle.go`, `app/mount_huddles.go`, `agent/scope.go` + `api_catalog.go` (deny), `httpx/security.go` (`Permissions-Policy`) |
 | Schema | `apps/server/migrations/20261216131110_huddles.sql` (+ `postgres/`), rollback `scripts/rollback/20261216131110_huddles.*.sql` |
-| Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddleRing.ts` (caller's side, 10c), `huddle.test.ts`, `huddleRing.test.ts` |
+| Shared client | `packages/api/src/huddle.ts` (`HuddleCall`), `huddleStore.ts`, `huddleRing.ts` (caller's side, 10c), `huddleReconnect.ts` (reconnect cue, 10d), `huddle.test.ts`, `huddleRing.test.ts`, `huddleReconnect.test.ts` |
 | Web, desktop | `apps/web/src/features/huddles/` (`api.ts`, `call.ts`, `events.ts`, `HuddleButton.tsx`, `HuddleDock.tsx`), `HuddleMini.tsx`, `miniView.ts`, `features/admin/pages/AdminHuddlesPage.tsx`; `apps/desktop` 0.1.25 (`microphone.rs`, `packaging/macos/Info.plist`), 0.1.28 (`mini.rs`) |
 | iPhone | `apps/mobile/src/huddle.ts`, `data/huddles.ts`, `components/chat/Huddle.tsx`, `live.ts`, `app.json`; CallKit: `modules/orbit-call/` (Swift), `src/callkit.ts`, `src/data/callkit.ts`; audio route: `modules/orbit-call/ios/OrbitAudioRoute.swift` (5d) |
 | CallKit server | `push/fork_voip.go` (tokens, VoIP sender), `push/fork_huddle.go` (ring, end), `huddles/rings.go` (`RingStop`), migration `20261217145739_push_voip_devices` (rollback `scripts/rollback/20261217145739_*`) |

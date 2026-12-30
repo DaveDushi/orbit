@@ -4,7 +4,8 @@ import AVFoundation
 /// called people have not answered, a chirp at the answer, three short beeps when nobody answers. The tone is made
 /// here (a WAV in memory, no sound file) and plays through the audio session the huddle already set: WebRTC's
 /// `playAndRecord`, so it takes the call's route (earpiece, loudspeaker or headphones, `OrbitAudioRoute`) and plays
-/// with the ringer switch on silent, as a phone call's tone does. It is never sent to the call.
+/// with the ringer switch on silent, as a phone call's tone does. It is never sent to the call. The same player plays
+/// the reconnect cue (.ai/huddles.md, "Reconnect cue"): soft short beeps while the call is lost.
 ///
 /// Everything here runs on the main queue.
 final class OrbitRingback {
@@ -13,13 +14,13 @@ final class OrbitRingback {
   private var player: AVAudioPlayer?
   private let rate = 16_000.0
 
-  /// Plays `cue`: "ringback" loops (`frequencies` together, `onMs` on, `offMs` off) until `stop`; "connected" and
-  /// "ended" play once.
+  /// Plays `cue`: "ringback" and "reconnecting" loop (`frequencies` together, `onMs` on, `offMs` off) until `stop`;
+  /// "connected" and "ended" play once.
   func play(cue: String, frequencies: [Double], onMs: Double, offMs: Double) {
     stop()
     var parts: [(frequencies: [Double], seconds: Double)]
     switch cue {
-    case "ringback":
+    case "ringback", "reconnecting":
       parts = [(frequencies, onMs / 1000), ([], offMs / 1000)]
     case "connected":
       parts = [([880], 0.09), ([], 0.02), ([1320], 0.12)]
@@ -32,8 +33,9 @@ final class OrbitRingback {
     guard let player = try? AVAudioPlayer(data: wav(parts)) else {
       return
     }
-    player.numberOfLoops = cue == "ringback" ? -1 : 0
-    player.volume = 0.6
+    player.numberOfLoops = cue == "ringback" || cue == "reconnecting" ? -1 : 0
+    // the reconnect beeps are softer: the person may still hear somebody else
+    player.volume = cue == "reconnecting" ? 0.3 : 0.6
     player.prepareToPlay()
     player.play()
     self.player = player

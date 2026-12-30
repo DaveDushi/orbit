@@ -66,8 +66,10 @@ interface OrbitCallModule {
   setAudioRoute(running: boolean, speaker?: boolean): Promise<AudioRoute>
   /** True in builds that play the caller's ringback (2026-12-29 and later). */
   ringback?: boolean
-  /** The caller's side of a ring: "ringback" loops until `stopTone`, "connected" and "ended" play once; the call's route. */
-  playTone(cue: 'ringback' | 'connected' | 'ended', frequencies: number[], onMs: number, offMs: number): Promise<void>
+  /** True in builds that play the reconnect beeps (cue `reconnecting`, 2026-12-30 and later). */
+  reconnectTone?: boolean
+  /** The caller's side of a ring: "ringback" and "reconnecting" loop until `stopTone`, "connected" and "ended" play once; the call's route. */
+  playTone(cue: 'ringback' | 'connected' | 'ended' | 'reconnecting', frequencies: number[], onMs: number, offMs: number): Promise<void>
   stopTone(): Promise<void>
   addListener(event: 'onCall', listener: (event: CallEvent) => void): Subscription
   addListener(event: 'onUnlock', listener: () => void): Subscription

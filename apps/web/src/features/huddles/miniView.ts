@@ -1,3 +1,4 @@
+import { type ReconnectView, reconnectText } from '@orbit/api/huddleReconnect'
 import type { ActiveCall } from '@orbit/api/huddleStore'
 import type { User } from '@/features/workspaces/models'
 import type { DesktopHuddleView } from '@/lib/desktopApp'
@@ -58,11 +59,12 @@ export function miniFocus(active: ActiveCall, speaker: string | null): { focus: 
   return { focus, self: !mine && local.video ? local.video : undefined }
 }
 
-/** The huddle's status line: connecting, listening only, or how many people. */
-export function statusText(active: ActiveCall, count: number): string {
+/** The huddle's status line: connecting, reconnecting (the person or another one), listening only, or how many people. */
+export function statusText(active: ActiveCall, count: number, reconnect: ReconnectView | null, name: (userId: string) => string): string {
   const { status, microphoneError } = active.state
   if (status === 'joining') return 'Connecting…'
   if (status === 'reconnecting') return 'Reconnecting…'
+  if (reconnect) return reconnectText(reconnect, name)
   if (microphoneError) return 'Listening only'
   return count === 1 ? 'Only you' : `${count} people`
 }

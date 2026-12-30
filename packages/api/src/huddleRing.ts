@@ -86,9 +86,12 @@ export function ringCue(before: OutgoingCall | null, after: OutgoingCall | null)
   return 'stop'
 }
 
+/** A sound the player plays: the ring's cues, and `reconnecting` (soft beeps that loop, `./huddleReconnect`). */
+export type ToneCue = Exclude<RingCue, 'stop'> | 'reconnecting'
+
 /** The sound of the platform: Web Audio in a browser, the phone's call audio on the iPhone. */
 export interface RingbackPlayer {
-  play(cue: Exclude<RingCue, 'stop'>, pattern: RingbackPattern): void
+  play(cue: ToneCue, pattern: RingbackPattern): void
   stop(): void
 }
 

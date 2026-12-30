@@ -5,7 +5,8 @@
  */
 import type { Huddle, HuddleList, HuddleRing, HuddleTip } from './generated/types.gen'
 import { HuddleCall, type HuddleApi, type HuddleCallState, type HuddlePlatform } from './huddle'
-import { type OutgoingCall, type RingbackPlayer, ringbackPattern, watchOutgoing } from './huddleRing'
+import { type ReconnectView, watchReconnect } from './huddleReconnect'
+import { type OutgoingCall, type RingbackPlayer, ringbackPattern, waitsForAnswer, watchOutgoing } from './huddleRing'
 import { EMPTY_VOICE, type HuddleTipEvent, type HuddleVoiceEvent, type HuddleVoiceView, withTips, withVoiceEvent } from './huddleVoice'
 
 export interface ActiveCall {
@@ -27,6 +28,8 @@ export interface HuddleSnapshot {
   expanded: boolean
   /** The call waits for the people the person called ("Calling Rachel…"), or nobody answered; `null` otherwise. */
   outgoing: OutgoingCall | null
+  /** The call is lost, or another person reconnects, for more than a blip (`./huddleReconnect`); `null` otherwise. */
+  reconnect: ReconnectView | null
   /** The listening agent of the call's huddle: whether it thinks, its last words (`.ai/huddle-voice.md`). */
   voice: HuddleVoiceView
 }
@@ -81,17 +84,18 @@ export interface HuddleStoreOptions {
   api: (workspaceId: string) => HuddleApi
   /** The devices the person chose before, for a new call. */
   devices?: () => { microphoneId?: string; cameraId?: string }
-  /** Plays the ringback while the people the person called have not answered; absent: no sound. */
+  /** Plays the ringback while the people the person called have not answered, and the reconnect cue; absent: no sound. */
   ringback?: RingbackPlayer
   /** The device's language tag (`en-US`): the ringback the person knows. */
   locale?: () => string | undefined
 }
 
 export function createHuddleStore(options: HuddleStoreOptions) {
-  let snapshot: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null, voice: EMPTY_VOICE }
+  let snapshot: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null, reconnect: null, voice: EMPTY_VOICE }
   const listeners = new Set<() => void>()
   let stopWatching: (() => void) | undefined
   let stopRinging: (() => void) | undefined
+  let stopReconnect: (() => void) | undefined
   // the mini window (picture-in-picture) is open: it shows cameras and screens, as the expanded view does
   let mini = false
 
@@ -104,13 +108,15 @@ export function createHuddleStore(options: HuddleStoreOptions) {
   const silence = () => {
     stopRinging?.()
     stopRinging = undefined
+    stopReconnect?.()
+    stopReconnect = undefined
   }
 
   const dismiss = () => {
     silence()
     stopWatching?.()
     stopWatching = undefined
-    set({ active: null, expanded: false, outgoing: null, voice: EMPTY_VOICE })
+    set({ active: null, expanded: false, outgoing: null, reconnect: null, voice: EMPTY_VOICE })
   }
 
   const leave = async () => {
@@ -118,7 +124,7 @@ export function createHuddleStore(options: HuddleStoreOptions) {
     if (!active) return
     // The ringback stops at the click, not after the server's answer.
     silence()
-    set({ outgoing: null })
+    set({ outgoing: null, reconnect: null })
     await active.call.leave()
     if (snapshot.active?.call === active.call) dismiss()
   }
@@ -150,7 +156,14 @@ export function createHuddleStore(options: HuddleStoreOptions) {
           if (snapshot.active?.call === call) set({ outgoing })
         },
       })
+      const reconnect = watchReconnect({
+        player: options.ringback,
+        onChange: (view) => {
+          if (snapshot.active?.call === call) set({ reconnect: view })
+        },
+      })
       stopRinging = ringing.stop
+      stopReconnect = reconnect.stop
       stopWatching = call.subscribe(() => {
         if (snapshot.active?.call !== call) return
         set({ active: { workspaceId, call, state: call.getState() } })
@@ -158,8 +171,10 @@ export function createHuddleStore(options: HuddleStoreOptions) {
           ringing.stop()
           set({ outgoing: null })
         } else ringing.check()
+        // while the call rings out, the ringback plays and "Calling…" shows
+        reconnect.update(call.getState(), waitsForAnswer(snapshot.outgoing))
       })
-      set({ active: { workspaceId, call, state: call.getState() }, invite: null, expanded: false, outgoing: null, voice: EMPTY_VOICE })
+      set({ active: { workspaceId, call, state: call.getState() }, invite: null, expanded: false, outgoing: null, reconnect: null, voice: EMPTY_VOICE })
       await call.start()
     },
     leave,
