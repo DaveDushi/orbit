@@ -66,7 +66,7 @@ function WorkersAiCard() {
     >
       <SettingsCard
         title="Agent in huddles"
-        description="With a Cloudflare Workers AI account, the agent of the person who starts a huddle listens: Deepgram transcribes the huddle live for the notes, and the agent answers aloud when asked. Workspaces set their own monthly limit (Settings → General)."
+        description="With a Cloudflare Workers AI account, each workspace's team agent listens to huddles: Deepgram transcribes them live for the notes, and the agent answers aloud when asked. Workspaces set their own monthly limit (Settings → General)."
       >
         <p data-slot="huddles-ai-state" className="mb-4 text-sm">
           {view.account_id && view.token_saved ? 'The agent can listen in huddles.' : 'The agent cannot listen in huddles until a Workers AI account is saved.'}

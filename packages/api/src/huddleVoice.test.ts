@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Huddle } from './generated/types.gen'
-import { agentFirstName, EMPTY_VOICE, peopleOf, voiceMark, voiceThinking, withVoiceEvent } from './huddleVoice'
+import { agentFirstName, EMPTY_VOICE, peopleOf, withTips, voiceMark, voiceThinking, withVoiceEvent } from './huddleVoice'
 
 const event = (kind: 'thinking' | 'said' | 'stopped', text?: string, huddle = 'h1') => ({ type: 'huddle.voice' as const, huddle_id: huddle, agent_user_id: 'donna', kind, text })
 
@@ -42,5 +42,19 @@ describe('the listening agent', () => {
     expect(voiceMark(huddle(null), 'Donna')).toBeNull()
     expect(agentFirstName(huddle(on), () => undefined)).toBe('Donna')
     expect(agentFirstName(huddle({ ...on, agent_name: '' }), () => undefined)).toBe('Agent')
+  })
+})
+
+describe('private tips', () => {
+  test('a tip once, its huddle only, newest last, at most five; quiet ends thinking', () => {
+    const tip = (n: number, huddle = 'h1') => ({ id: `t${n}`, huddle_id: huddle, text: `tip ${n}`, created_at: `2026-12-30T10:00:0${n}Z` })
+    let view = withTips(EMPTY_VOICE, 'h1', [tip(2), tip(1)])
+    expect(view.tips.map((t) => t.id)).toEqual(['t1', 't2'])
+    view = withTips(view, 'h1', [tip(2), tip(3, 'h2')])
+    expect(view.tips.map((t) => t.id)).toEqual(['t1', 't2'])
+    for (let n = 3; n < 9; n++) view = withTips(view, 'h1', [tip(n)])
+    expect(view.tips.map((t) => t.id)).toEqual(['t4', 't5', 't6', 't7', 't8'])
+    const thinking = withVoiceEvent(view, 'h1', { type: 'huddle.voice', huddle_id: 'h1', agent_user_id: 'n', kind: 'thinking' }, 1)
+    expect(withVoiceEvent(thinking, 'h1', { type: 'huddle.voice', huddle_id: 'h1', agent_user_id: 'n', kind: 'quiet' }).thinkingAt).toBeNull()
   })
 })

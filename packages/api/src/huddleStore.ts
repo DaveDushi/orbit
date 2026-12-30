@@ -3,10 +3,10 @@
  * while the person moves through the app, and the invitation to a huddle the person may join. Shared by the web and the
  * iPhone app; each gives its WebRTC, its API calls and its remembered devices.
  */
-import type { Huddle, HuddleList, HuddleRing } from './generated/types.gen'
+import type { Huddle, HuddleList, HuddleRing, HuddleTip } from './generated/types.gen'
 import { HuddleCall, type HuddleApi, type HuddleCallState, type HuddlePlatform } from './huddle'
 import { type OutgoingCall, type RingbackPlayer, ringbackPattern, watchOutgoing } from './huddleRing'
-import { EMPTY_VOICE, type HuddleVoiceEvent, type HuddleVoiceView, withVoiceEvent } from './huddleVoice'
+import { EMPTY_VOICE, type HuddleTipEvent, type HuddleVoiceEvent, type HuddleVoiceView, withTips, withVoiceEvent } from './huddleVoice'
 
 export interface ActiveCall {
   workspaceId: string
@@ -42,8 +42,10 @@ export type HuddleEvent =
   | { type: 'huddle.declined'; huddle_id: string; user_id: string }
   /** The listening agent thinks, said something, or stopped (a person talked). */
   | HuddleVoiceEvent
+  /** A private tip for this person only. */
+  | HuddleTipEvent
 
-const EVENT_TYPES = ['huddle.updated', 'huddle.ended', 'huddle.ring', 'huddle.ring_ended', 'huddle.declined', 'huddle.voice']
+const EVENT_TYPES = ['huddle.updated', 'huddle.ended', 'huddle.ring', 'huddle.ring_ended', 'huddle.declined', 'huddle.voice', 'huddle.voice_tip']
 
 export function isHuddleEvent(event: unknown): event is HuddleEvent {
   const type = (event as { type?: unknown } | null)?.type
@@ -182,11 +184,17 @@ export function createHuddleStore(options: HuddleStoreOptions) {
         if (event.type === 'huddle.updated') active.call.update(event.huddle)
         else if (event.type === 'huddle.ended') active.call.ended(event.huddle_id)
         else if (event.type === 'huddle.voice' && active.state.huddle) set({ voice: withVoiceEvent(snapshot.voice, active.state.huddle.id, event) })
+        else if (event.type === 'huddle.voice_tip' && active.state.huddle) set({ voice: withTips(snapshot.voice, active.state.huddle.id, [event.tip]) })
       }
       // An invitation to a huddle that is over is void.
       if (event.type === 'huddle.ended' && snapshot.invite?.workspaceId === workspaceId && snapshot.invite.conversationId === event.conversation_id) set({ invite: null })
     },
     /** Whether the app's call is in the huddle of this conversation. */
+    /** The person's own tips of the call's huddle, read from the server (after a reload or a missed event). */
+    sawTips(workspaceId: string, huddleId: string, tips: readonly HuddleTip[]) {
+      const active = snapshot.active
+      if (active?.workspaceId === workspaceId && active.state.huddle?.id === huddleId) set({ voice: withTips(snapshot.voice, huddleId, tips) })
+    },
     isIn(workspaceId: string, conversationId: string): boolean {
       const active = running()
       return active !== null && active.workspaceId === workspaceId && active.state.conversationId === conversationId

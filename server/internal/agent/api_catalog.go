@@ -88,6 +88,7 @@ const (
 	denyVisits    = "Recent items are what the person opened in the app: the agent does not record visits."
 	denyHuddle    = "A huddle is a live call between people: an agent cannot join one or act in it."
 	denyDraft     = "A person's rough notes of a huddle are private to them."
+	denyTips      = "A person's private tips of a huddle are for them only."
 	denyDecide    = "A person accepts or rejects an agent's suggested edit in their own editor."
 )
 
@@ -115,7 +116,7 @@ var deniedOperations = map[string]string{
 	"leave_chat_huddle": denyHuddle, "join_chat_huddle_by_id": denyHuddle, "invite_to_chat_huddle": denyHuddle,
 	"decline_chat_huddle": denyHuddle, "ring_chat_huddle": denyHuddle, "start_chat_huddle_notes": denyHuddle, "stop_chat_huddle_notes": denyHuddle,
 	"add_chat_huddle_notes_audio": denyHuddle, "add_chat_huddle_notes_segments": denyHuddle,
-	"start_chat_huddle_voice": denyHuddle, "stop_chat_huddle_voice": denyHuddle, "set_chat_huddle_voice_quiet": denyHuddle,
+	"start_chat_huddle_voice": denyHuddle, "stop_chat_huddle_voice": denyHuddle, "set_chat_huddle_voice_quiet": denyHuddle, "list_chat_huddle_voice_tips": denyTips,
 	"get_chat_huddle_notes_draft": denyDraft, "save_chat_huddle_notes_draft": denyDraft,
 	"accept_page_thread_suggestion": denyDecide, "reject_page_thread_suggestion": denyDecide,
 }

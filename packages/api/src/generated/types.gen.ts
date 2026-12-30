@@ -13504,10 +13504,18 @@ export type HuddleVoiceSettings = {
     monthly_cap_cents: number;
     usage: HuddleVoiceUsage;
     /**
-     * Admin → Huddles has a Workers AI account.
+     * The team agent can listen in this workspace; else reason says why not.
      */
     available: boolean;
     can_edit: boolean;
+    /**
+     * Why the team agent cannot listen (no Workers AI account, no team agent, no Anthropic key).
+     */
+    reason: string | null;
+    /**
+     * The team agent that listens; null without one.
+     */
+    agent_name: string | null;
 };
 
 export type HuddleVoiceSettingsBody = {
@@ -13531,6 +13539,36 @@ export type HuddleAiSettingsBody = {
      * Absent or null: keep the saved token.
      */
     token?: string | null;
+};
+
+/**
+ * A private tip of the person's own agent in a huddle; only that person reads it.
+ */
+export type HuddleTip = {
+    id: string;
+    huddle_id: string;
+    text: string;
+    created_at: string;
+};
+
+export type HuddleTipList = {
+    items: Array<HuddleTip>;
+};
+
+export type HuddleTipSettings = {
+    /**
+     * The caller's own switch (off by default).
+     */
+    enabled: boolean;
+    available: boolean;
+    /**
+     * The person's own agent.
+     */
+    agent_name: string | null;
+};
+
+export type HuddleTipSettingsBody = {
+    enabled: boolean;
 };
 
 export type CreateDiscordEventData = {
@@ -63640,3 +63678,146 @@ export type SaveHuddleAiSettingsResponses = {
 };
 
 export type SaveHuddleAiSettingsResponse = SaveHuddleAiSettingsResponses[keyof SaveHuddleAiSettingsResponses];
+
+export type GetHuddleTipSettingsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/settings/huddle-tips';
+};
+
+export type GetHuddleTipSettingsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type GetHuddleTipSettingsError = GetHuddleTipSettingsErrors[keyof GetHuddleTipSettingsErrors];
+
+export type GetHuddleTipSettingsResponses = {
+    200: HuddleTipSettings;
+};
+
+export type GetHuddleTipSettingsResponse = GetHuddleTipSettingsResponses[keyof GetHuddleTipSettingsResponses];
+
+export type SaveHuddleTipSettingsData = {
+    body: HuddleTipSettingsBody;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/settings/huddle-tips';
+};
+
+export type SaveHuddleTipSettingsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * request_too_large
+     */
+    413: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type SaveHuddleTipSettingsError = SaveHuddleTipSettingsErrors[keyof SaveHuddleTipSettingsErrors];
+
+export type SaveHuddleTipSettingsResponses = {
+    200: HuddleTipSettings;
+};
+
+export type SaveHuddleTipSettingsResponse = SaveHuddleTipSettingsResponses[keyof SaveHuddleTipSettingsResponses];
+
+export type ListChatHuddleVoiceTipsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Frontend contract identifier. Unsupported values return contract_mismatch; current value: orbit-api-v1.
+         */
+        'X-Orbit-Contract'?: string;
+    };
+    path: {
+        workspace_id: string;
+        huddle_id: string;
+    };
+    query?: never;
+    url: '/api/v1/workspaces/{workspace_id}/chat/huddles/{huddle_id}/voice/tips';
+};
+
+export type ListChatHuddleVoiceTipsErrors = {
+    /**
+     * invalid_proxy_headers, invalid_request
+     */
+    400: TaskProblem;
+    /**
+     * authentication_required
+     */
+    401: TaskProblem;
+    /**
+     * huddle_not_found
+     */
+    404: TaskProblem;
+    /**
+     * contract_mismatch
+     */
+    409: TaskProblem;
+    /**
+     * validation_failed
+     */
+    422: TaskProblem;
+};
+
+export type ListChatHuddleVoiceTipsError = ListChatHuddleVoiceTipsErrors[keyof ListChatHuddleVoiceTipsErrors];
+
+export type ListChatHuddleVoiceTipsResponses = {
+    200: HuddleTipList;
+};
+
+export type ListChatHuddleVoiceTipsResponse = ListChatHuddleVoiceTipsResponses[keyof ListChatHuddleVoiceTipsResponses];

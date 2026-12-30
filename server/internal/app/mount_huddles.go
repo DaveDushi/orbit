@@ -86,6 +86,15 @@ func init() {
 				return nil, err
 			}
 			return result.Answer, nil
+		}, Answer: func(ctx context.Context, workspaceID, userID, agentUserID id.ID, system, prompt string) (string, int64, error) {
+			if agentService == nil {
+				return "", 0, agent.ErrNoDecider
+			}
+			answer, err := agentService.AnswerInHuddle(ctx, workspaceID, userID, agentUserID, system, prompt)
+			if answer == nil {
+				return "", 0, err
+			}
+			return answer.Text, answer.CostMicros, err
 		}})
 		if origin == "" {
 			slog.Info("the agent in huddles is off: no public app address (ORBIT_PUBLIC_APP_URL)")

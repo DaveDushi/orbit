@@ -29,6 +29,9 @@ import {
   unpublishChatHuddleTracks,
   unsubscribeChatHuddleTracks,
   getHuddleVoiceSettings,
+  getHuddleTipSettings,
+  listChatHuddleVoiceTips,
+  saveHuddleTipSettings,
   huddleAiSettings,
   saveHuddleAiSettings,
   saveHuddleVoiceSettings,
@@ -265,4 +268,27 @@ export function useSaveHuddleAiSettings() {
     mutationFn: async (body: HuddleAiSettingsBody) => required((await saveHuddleAiSettings({ client: apiClient, throwOnError: true, body })).data),
     onSuccess: (view) => queryClient.setQueryData(aiSettingsKey, view),
   })
+}
+
+const tipSettingsKey = (workspaceId: string) => ['huddle-tip-settings', workspaceId] as const
+
+/** The person's own private tips switch (`.ai/huddle-voice.md`, "Donna tips"). */
+export function useHuddleTipSettings(workspaceId: string) {
+  return useQuery({
+    queryKey: tipSettingsKey(workspaceId),
+    queryFn: async () => required((await getHuddleTipSettings({ client: apiClient, path: { workspace_id: workspaceId }, throwOnError: true })).data),
+  })
+}
+
+export function useSaveHuddleTipSettings(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (enabled: boolean) => required((await saveHuddleTipSettings({ client: apiClient, path: { workspace_id: workspaceId }, body: { enabled }, throwOnError: true })).data),
+    onSuccess: (view) => queryClient.setQueryData(tipSettingsKey(workspaceId), view),
+  })
+}
+
+/** The person's own tips of a huddle (only theirs: the server knows no other person's). */
+export async function listHuddleTips(workspaceId: string, huddleId: string) {
+  return required((await listChatHuddleVoiceTips({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, throwOnError: true })).data).items
 }

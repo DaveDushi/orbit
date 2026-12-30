@@ -223,11 +223,13 @@ Operation:
 - A DM's huddle and "Add people" ring the asked people for 30 seconds (the sweeper ends a ring within 5 seconds of
   its time); the audit log has `huddle.invited`. A missed DM huddle writes a "Missed huddle" chat message as the caller.
 - **Agent in huddles** (`.ai/huddle-voice.md`): with a Workers AI account in Admin → Huddles (account ID and an API
-  token with **Workers AI Read** and **Workers AI Edit**), the starter's agent listens to new huddles, transcribes them
-  live for the notes and answers aloud when asked. Cloudflare's adapters connect to `wss://<ORBIT_PUBLIC_APP_URL>/api/v1/huddle-voice/<token>`:
+  token with **Workers AI Read** and **Workers AI Edit**), each workspace's team agent (Team PA, with the workspace's
+  Anthropic key) listens to new huddles, transcribes them live for the notes and answers aloud when asked; people can
+  turn on private tips from their own agent. Cloudflare's adapters connect to `wss://<ORBIT_PUBLIC_APP_URL>/api/v1/huddle-voice/<token>`:
   the app host must be public and pass WebSocket upgrades (it cannot be a trycloudflare quick tunnel). Workspaces set
   a monthly limit (Settings → General, default $10). Log lines start with `huddle agent:`. The e2e reaches a test
   instance through the app gateway's `/e2e-voice/` path (`/etc/orbit-app-gateway/nginx.conf`, 502 when none runs).
+- Rollback to a binary before migration `20261230075200_huddle_voice_tips`: `scripts/rollback/20261230075200_huddle_voice_tips.*.sql`.
 - Rollback to a binary before migration `20261230052446_huddle_voice`: `scripts/rollback/20261230052446_huddle_voice.*.sql`.
 - Rollback to a binary before migration `20261216152539_huddle_invites`: `scripts/rollback/20261216152539_huddle_invites.*.sql`.
 - Rollback to a binary before migration `20261216131110_huddles`: `scripts/rollback/20261216131110_huddles.*.sql`.

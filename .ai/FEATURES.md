@@ -1041,11 +1041,12 @@ turns its routes, navigation and shortcuts off.
   (DMs) writes notes, posted as one "Huddle notes" card (transcript page `/chat/huddle-notes/<id>`, "Create tasks").
   Readers: the conversation's readers and the people who were in the huddle. Settings → General: on/off and
   retention. Chat search finds notes by their transcript; agents read them with `read_huddle_notes`.
-  Agent in huddles (since 2026-12-30, `.ai/huddle-voice.md`): the starter's agent (Donna in DMs, the Team PA in
-  channels) listens through Cloudflare's WebSocket adapters, transcribes live into the notes (Workers AI Deepgram),
-  stays quiet unless asked by name or a cheap gate (Haiku) finds a useful comment, answers aloud (Aura-2) as its own
-  avatar in the huddle with a read-only run, stops when someone talks over it; "be quiet" / "stop listening"; panel
-  with quiet and stop; Settings → General: on, comments, language, monthly limit; use on Models & billing.
+  Agent in huddles (since 2026-12-30, `.ai/huddle-voice.md`): the workspace's team agent (Team PA, e.g. Nora) listens
+  in every huddle through Cloudflare's WebSocket adapters, transcribes live into the shared notes (Workers AI
+  Deepgram), stays quiet unless asked by name or a cheap gate (Haiku) finds a useful comment, answers aloud (Aura-2)
+  with team context and web search only (workspace key), stops when someone talks over it; "be quiet" / "stop
+  listening"; panel with quiet and stop; private "Donna tips": each person's own agent writes them text tips only
+  they see (own switch); Settings → General: on, comments, language, monthly limit; use on Models & billing.
 - A lost connection keeps the app on screen (`lib/connection.ts`, `app/shell/ConnectionBanner.tsx`):
   a banner shows while the sockets and core queries reconnect; after a minute "Orbit is unavailable" covers
   the app (`app/ConnectionScreen.tsx`, the animated logo and Retry) until the connection is back. A page
