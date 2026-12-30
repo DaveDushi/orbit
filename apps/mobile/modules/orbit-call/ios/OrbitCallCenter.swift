@@ -84,6 +84,11 @@ final class OrbitCallCenter: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     self.registry = registry
   }
 
+  /// An event of another part of the app (OrbitSiri), kept like the call's own until JavaScript listens.
+  func deliver(_ event: [String: Any]) {
+    send(event)
+  }
+
   private func send(_ event: [String: Any]) {
     if let listener {
       listener(event)

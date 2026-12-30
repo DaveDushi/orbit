@@ -28,6 +28,8 @@ export type CallEvent =
   | { type: 'audio'; active: boolean }
   /** PushKit's token, new or changed. */
   | { type: 'token'; token: string }
+  /** "Call Rachel on Orbit": Siri opened the app to call the person; the account and workspace when Siri knew them. */
+  | { type: 'siri_call'; person_id: string; user_id?: string; workspace_id?: string }
 
 export interface CallState {
   /** CallKit and PushKit run (iOS, outside China). */
@@ -71,6 +73,16 @@ interface OrbitCallModule {
   /** The caller's side of a ring: "ringback" and "reconnecting" loop until `stopTone`, "connected" and "ended" play once; the call's route. */
   playTone(cue: 'ringback' | 'connected' | 'ended' | 'reconnecting', frequencies: number[], onMs: number, offMs: number): Promise<void>
   stopTone(): Promise<void>
+  /** True in builds with Siri (the Siri and notification extensions, 2027-01 and later). */
+  siri?: boolean
+  /** Asks for Siri once; the status after ("authorized", "denied", "restricted", "notDetermined"). */
+  requestSiri(): Promise<string>
+  /** Siri learns the names of the people and channels the person writes to, the most important first. */
+  setVocabulary(people: string[], channels: string[]): Promise<void>
+  /** A message the person sent: to these people, or to the channel of this spoken name. */
+  donateMessage(conversationId: string, recipients: { id: string; name: string }[], groupName: string | null): Promise<void>
+  /** A call the person started. */
+  donateCall(personId: string, name: string): Promise<void>
   addListener(event: 'onCall', listener: (event: CallEvent) => void): Subscription
   addListener(event: 'onUnlock', listener: () => void): Subscription
   addListener(event: 'onRoute', listener: (event: AudioRoute & { type: 'route' }) => void): Subscription

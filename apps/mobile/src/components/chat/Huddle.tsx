@@ -22,6 +22,7 @@ import { MemberPicker } from './ChannelSheets'
 import { FormSheet } from './Sheet'
 import { useOrbit } from '../../orbit-context'
 import { useConversations, useMembers, usePeople } from '../../queries'
+import { donateCall } from '../../siri'
 import { useTheme } from '../../theme'
 import { Avatar, Button, Icon, IconButton, Text } from '../../ui'
 import { HelpTip } from '../../ui/HelpTip'
@@ -61,7 +62,13 @@ export function HuddleButton({ conversation }: { conversation: ConversationRecor
         size={32}
         iconSize={20}
         color={here || huddle ? colors.primary : colors.mutedForeground}
-        onPress={() => void (here ? huddles(client).leave() : huddles(client).join(workspaceId, conversation.id, user.id))}
+        onPress={() => {
+          if (here) return void huddles(client).leave()
+          // a call to one person: Siri suggests calling them again
+          const person = conversation.kind === 'dm' && others.length === 1 ? members.find((member) => member.user_id === others[0]) : undefined
+          if (person) donateCall(person.user_id, person.display_name)
+          void huddles(client).join(workspaceId, conversation.id, user.id)
+        }}
       />
       {count > 0 ? <Text className="font-noto-semibold text-[12px] text-primary -ml-1 mr-1">{count}</Text> : null}
     </View>

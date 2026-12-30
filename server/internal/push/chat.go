@@ -118,6 +118,10 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 	if bot == nil {
 		icon = avatarURL(message.AuthorID, avatarUpdatedAt)
 	}
+	chatNotice := &ChatNotice{SenderID: sender.String(), SenderName: author, ConversationID: message.ConversationID.String()}
+	if !dm {
+		chatNotice.GroupName = name
+	}
 	body, err := s.readable(ctx, message, workspaceID, true)
 	if err != nil {
 		return err
@@ -165,7 +169,7 @@ func (s *Service) ChatMessageNow(ctx context.Context, message *chat.MessageRecor
 		if !m.guest && kind != ChannelMessages {
 			listed = append(listed, listItem{userID, kind == ChatMentions})
 		}
-		notice := Notice{Title: title, Body: body, URL: url, Tag: tag, Sound: kind.sound(), Icon: icon}
+		notice := Notice{Title: title, Body: body, URL: url, Tag: tag, Sound: kind.sound(), Icon: icon, Chat: chatNotice}
 		if m.guest {
 			notice.Body = guestBody
 		}
@@ -236,6 +240,11 @@ func (s *Service) listChatMessage(ctx context.Context, workspaceID id.ID, messag
 	if len(changed) > 0 {
 		s.hub.Signal(workspaceID, live.Users(changed...), "inbox", map[string]any{"type": "changed"})
 	}
+}
+
+// Readable is readable for other packages (Fork): Siri reads a message out as its notification shows it.
+func (s *Service) Readable(ctx context.Context, message *chat.MessageRecord, workspaceID string, publicNames bool) (string, error) {
+	return s.readable(ctx, message, workspaceID, publicNames)
 }
 
 // readable is the body of a message as a notification shows it: names for the mention tokens, one line, short. A

@@ -1,4 +1,5 @@
 import { accessChanges, type Accounts, NO_ACCOUNTS, parseAccounts, serializeAccounts, storedSlots, tokenChanges } from './data/accounts'
+import { shareAccounts } from './siri-accounts'
 import { storage } from './storage'
 
 export type { StoredSession } from './data/accounts'
@@ -21,7 +22,10 @@ export async function loadAccounts(): Promise<Accounts> {
     const read = (key: (slot: string) => string) => Promise.all(slots.map(async (slot) => [slot, await storage.get(key(slot)).catch(() => null)] as const)).then(Object.fromEntries)
     const [tokens, access] = await Promise.all([read(tokenKey), read(accessKey)])
     void keepAfterFirstUnlock(slots)
-    return parseAccounts(raw, tokens, null, null, undefined, access)
+    const accounts = parseAccounts(raw, tokens, null, null, undefined, access)
+    // also for accounts saved before the Siri build
+    void shareAccounts(accounts).catch(() => undefined)
+    return accounts
   }
   const [legacySession, legacyWorkspace] = await Promise.all([storage.get(LEGACY_SESSION_KEY), storage.get(LEGACY_WORKSPACE_KEY)])
   const accounts = parseAccounts(null, {}, legacySession, legacyWorkspace)
@@ -57,6 +61,7 @@ export async function saveAccounts(before: Accounts, after: Accounts) {
   await Promise.all([...tokens.remove.map((slot) => storage.remove(tokenKey(slot))), ...access.remove.map((slot) => storage.remove(accessKey(slot)))])
   await Promise.all([...tokens.set.map(([slot, token]) => storage.set(tokenKey(slot), token)), ...access.set.map(([slot, value]) => storage.set(accessKey(slot), value))])
   await storage.set(KEY, serializeAccounts(after))
+  await shareAccounts(after).catch(() => undefined)
 }
 
 const SERVER_KEY = 'orbit.server'

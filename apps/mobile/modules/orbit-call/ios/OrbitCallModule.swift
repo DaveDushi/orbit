@@ -107,6 +107,28 @@ public class OrbitCallModule: Module {
       OrbitRingback.shared.stop()
     }.runOnQueue(.main)
 
+    /// This build has Siri (OrbitSiri, the Siri and notification extensions): the plugin (plugins/with-siri.js) added
+    /// the Siri text and the entitlements. Without them, asking for Siri would end the app.
+    Constant("siri") {
+      Bundle.main.object(forInfoDictionaryKey: "NSSiriUsageDescription") != nil
+    }
+
+    AsyncFunction("requestSiri") { (promise: Promise) in
+      OrbitSiri.request { promise.resolve($0) }
+    }
+
+    AsyncFunction("setVocabulary") { (people: [String], channels: [String]) in
+      OrbitSiri.setVocabulary(people: people, channels: channels)
+    }
+
+    AsyncFunction("donateMessage") { (conversationId: String, recipients: [[String: String]], groupName: String?) in
+      OrbitSiri.donateMessage(conversationId: conversationId, recipients: recipients, groupName: groupName)
+    }
+
+    AsyncFunction("donateCall") { (personId: String, name: String) in
+      OrbitSiri.donateCall(personId: personId, name: name)
+    }
+
     View(OrbitRoutePickerView.self) {
       Prop("color") { (view, color: UIColor?) in
         view.picker.tintColor = color
