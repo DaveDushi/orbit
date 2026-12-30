@@ -284,8 +284,12 @@ func (h *Routes) finishRun(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := FinishRun(c.Context(), h.store.db, runID, body, now()); err != nil {
+	finished, err := FinishRun(c.Context(), h.store.db, runID, body, now())
+	if err != nil {
 		return failure(err)
+	}
+	if finished && body.Quiet && body.Status == "done" {
+		h.runner.QuietRun(c.Context(), runID)
 	}
 	return c.NoContent()
 }

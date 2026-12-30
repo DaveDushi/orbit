@@ -1401,7 +1401,7 @@ test("a test run of a saved script writes nothing, lists what it would do, and r
 	}
 });
 
-test("a routine run with nothing to report says so in its header and notifies nobody; a test run shows its answer", async () => {
+test("a routine run with nothing to report posts nothing and reports quiet (Orbit deletes its header); a real report notifies; a test run shows its answer", async () => {
 	const orbit = new RoutineOrbit();
 	current = orbit;
 	await orbit.listen();
@@ -1414,9 +1414,18 @@ test("a routine run with nothing to report says so in its header and notifies no
 		const run = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: "Check the exceptions.", routine: routine(false) });
 		await until("the report", () => orbit.reports.has(run));
 		const header = orbit.messages.get(`agent:${run}`)!;
-		assert.equal(header.body, `🔁 **Exceptions**\n\n${NOTHING_TO_REPORT}`);
-		assert.ok(orbit.edits.filter((edit) => edit.id === header.id).every((edit) => !edit.notify), JSON.stringify(orbit.edits));
+		// No "Nothing to report" text, no push, no second message: Orbit deletes the header on the quiet report.
+		assert.ok(!header.body.includes(NOTHING_TO_REPORT), header.body);
+		assert.ok(orbit.edits.filter((edit) => edit.id === header.id).every((edit) => !edit.notify && !edit.body.includes(NOTHING_TO_REPORT)), JSON.stringify(orbit.edits));
 		assert.equal(orbit.reports.get(run).output, "[quiet]");
+		assert.equal(orbit.reports.get(run).quiet, true);
+		assert.equal([...orbit.messages.values()].filter((message) => message.body.includes("Exceptions") && message.id !== header.id).length, 0);
+		// A script that writes a real report: the header gets it, with the push, and the report is not quiet.
+		const loud = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: "Check the exceptions.", routine: { ...routine(false), script: { ...script, id: id(), code: 'text("2 orders wait for WTI: #1001, #1002");' } } });
+		await until("the loud report", () => orbit.reports.has(loud));
+		assert.equal(orbit.reports.get(loud).quiet, undefined);
+		const loudHeader = orbit.messages.get(`agent:${loud}`)!;
+		assert.ok(orbit.edits.some((edit) => edit.id === loudHeader.id && edit.notify && edit.body.includes("#1001")), JSON.stringify(orbit.edits));
 		const testRun = orbit.add({ thread_key: id(), author_id: ANN, author_name: "Ann", kind: "instruction", body: "Check the exceptions.", routine: routine(true) });
 		await until("the test report", () => orbit.reports.has(testRun));
 		assert.match(progressOf(orbit, testRun), /\[quiet\]/);
@@ -2066,6 +2075,9 @@ test("wakeText says why the agent woke up and how to stay quiet; isQuiet reads t
 	assert.match(text, /says why you write now/);
 	assert.ok(isQuiet("[quiet]") && isQuiet("  [Quiet]\n\n_Reading tasks_") && isQuiet(""));
 	assert.ok(!isQuiet("Following up on the quote: [quiet] is not the start"));
+	// The no-update answers a model writes instead: nothing is posted for them either.
+	for (const body of ["_Nothing to report._", "Nothing to report today.", "No updates.", "**No new updates** right now", "Nothing new.", "All quiet here.", "Checked the orders. [quiet]", " \n ✅ ", "—", "No exceptions."]) assert.ok(isQuiet(body), body);
+	for (const body of ["Nothing to report on Amazon, but WTI rejected order #1001.", "No updates from Avi yet: the WTI account waits 2 days.", "2 new exceptions: #1001, #1002", "Done."]) assert.ok(!isQuiet(body), body);
 });
 
 test("wake-ups are quiet: a heartbeat with nothing new posts nothing, a follow-up posts why, and neither joins a running run", async () => {
@@ -2124,6 +2136,13 @@ test("wake-ups are quiet: a heartbeat with nothing new posts nothing, a follow-u
 		assert.equal(orbit.wakes.get(followupRun)?.status, "messaged");
 		assert.equal(progressOf(orbit, followup), "Following up on “Quote to Rachel”: Check whether Rachel answered.");
 		assert.equal(orbit.messages.get(`agent:${followup}`)?.root, thread);
+
+		// A follow-up whose answer is "_Nothing to report today._" (not [quiet]): quiet too, no message, no push.
+		const dullRun = id();
+		const dull = orbit.add({ ...base, body: "You woke up for your follow-up “WTI account”, which you set yourself on Mon 7 Dec 2026, 09:00 (UTC).\nYour note (why you set it, what to do now):\nCheck the WTI account; say nothing new if nothing changed.\n", wake: { run_id: dullRun, kind: "followup", followup_id: id(), title: "WTI account" } });
+		await until("the dull report", () => orbit.wakes.has(dullRun));
+		assert.equal(orbit.wakes.get(dullRun)?.status, "quiet");
+		assert.equal(orbit.messages.has(`agent:${dull}`), false);
 	} finally {
 		await agent.stop();
 		orbit.server.close();

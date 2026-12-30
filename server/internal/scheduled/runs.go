@@ -209,6 +209,8 @@ type RunReport struct {
 	Error     *string         `json:"error"`
 	ToolCalls []ToolCall      `json:"tool_calls" default:""`
 	State     json.RawMessage `json:"state" default:""`
+	// Quiet: the run had nothing to report (the sidecar's isQuiet): its header goes away (QuietRun).
+	Quiet bool `json:"quiet" default:""`
 }
 
 func cut(text *string, max int) *string {
