@@ -294,7 +294,8 @@ function EditRoutineSheet({ routine, onClose }: { routine: Routine; onClose: () 
   }
   const agents = [
     ...(status?.enabled && status.bot_user_id ? [{ value: status.bot_user_id, label: status.name }] : []),
-    ...(profiles?.agents ?? []).map((agent) => ({ value: agent.user_id, label: agent.name })),
+    // An external agent owns routines only with Routines on its card.
+    ...(profiles?.agents ?? []).filter((agent) => agent.kind !== 'external' || agent.external?.scopes.includes('routines')).map((agent) => ({ value: agent.user_id, label: agent.name })),
   ]
   if (!agents.some((agent) => agent.value === routine.agent_user_id)) agents.push({ value: routine.agent_user_id, label: routine.agent_name })
   const targets = routineTargets(conversations, user.id, form.agentId).map((conversation) => ({

@@ -225,7 +225,8 @@ Today Muse is chat webhook `01a1debe-523a-70ab-b79b-db6148a811d8` in #marketing,
 
 - Push mode and Muse migration (phase 2).
 - Per-write approvals, the Claude Code channel bridge, OAuth client credentials, MCP notifications/subscriptions.
-- External agents in routines, scheduled messages, Drive "Insert from", Shopify tools.
+- External agents in scheduled messages, Drive "Insert from", Shopify tools. (Routines, mail and the browser came on
+  2026-12-30 as card powers: `docs/agent.md#powers-mail-browser-and-routines`.)
 - Block Kit buttons, forms and any other action from external agents. (Files and images in `send_message` and
   reading message files came on 2026-12-03: `agent/external_files.rs`, `docs/mcp.md#external-agents`.)
 - Cross-workspace agents (one agent = one workspace; a second workspace needs a second agent).

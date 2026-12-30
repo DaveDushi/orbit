@@ -200,6 +200,15 @@ func (t *Tools) ListTools(principals []*apitokens.Principal) []json.RawMessage {
 				if !chatRead {
 					continue
 				}
+			// The powers: only with their scope on the card (agent/external/powers.go).
+			case "mail":
+				if !agent.Has("mail:read") {
+					continue
+				}
+			case "browser", "routines":
+				if !agent.Has(def.name) {
+					continue
+				}
 			default:
 				if !agent.ChatWrite {
 					continue

@@ -6,6 +6,13 @@ export const SCOPE_ROWS: { label: string; read: ExternalAgentScope; write: Exter
   { label: 'Tasks', read: 'tasks:read', write: 'tasks:write', hint: 'In its projects only. It never deletes a task.' },
   { label: 'Docs', read: 'docs:read', write: 'docs:write', hint: "Global teamspaces and its projects' teamspaces. Never private docs." },
   { label: 'Drive', read: 'drive:read', write: 'drive:write', hint: "The workspace's Drive; chat files of its channels only. It never moves items to the trash." },
+  { label: 'Mail', read: 'mail:read', write: 'mail:send', hint: 'The mail of the person who writes to it, only in their DM with the agent. Write: drafts and sending, each after their approval card (or their Always allow).' },
+]
+
+/** The powers that are one tick each: they act for the person who wrote the message, with approval cards. */
+export const POWER_ROWS: { label: string; scope: ExternalAgentScope; hint: string }[] = [
+  { label: 'Browser', scope: 'browser', hint: "The Orbit browser of the person who writes to it (desktop app or cloud browser). That person allows each run and each new site. It never reads or types passwords or payment details." },
+  { label: 'Routines', scope: 'routines', hint: 'People can give it routines and event triggers. When one runs, Orbit sends the agent an event (push or wait_for_messages), and it answers in the routine’s thread.' },
 ]
 /** "Last seen": its last MCP call. */
 export function lastSeenLabel(millis: number | null | undefined): string {
@@ -18,7 +25,10 @@ export function lastSeenLabel(millis: number | null | undefined): string {
 
 /** The permissions of an external agent's card, in one short line. */
 export function scopesLabel(scopes: ExternalAgentScope[]): string {
-  const areas = SCOPE_ROWS.flatMap((row) => (scopes.includes(row.write) ? [`${row.label} write`] : scopes.includes(row.read) && row.read !== 'tasks:read' ? [`${row.label} read`] : []))
+  const areas = [
+    ...SCOPE_ROWS.flatMap((row) => (scopes.includes(row.write) ? [`${row.label} write`] : scopes.includes(row.read) && row.read !== 'tasks:read' ? [`${row.label} read`] : [])),
+    ...POWER_ROWS.flatMap((row) => (scopes.includes(row.scope) ? [row.label] : [])),
+  ]
   return areas.length ? areas.join(', ') : 'Task reads only'
 }
 

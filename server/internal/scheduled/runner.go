@@ -313,6 +313,10 @@ func connected(ctx context.Context, q db.Querier, workspaceID, agentID, userID i
 // run history keeps the text, and the next scheduled run starts by itself once the limit is gone (missed runs are not
 // replayed).
 func blocked(ctx context.Context, q db.Querier, workspaceID, agentID, userID id.ID) (string, error) {
+	// An external agent runs on its own model: no ChatGPT sign-in, budget or token limit of Orbit's.
+	if external, _, err := externalAgent(ctx, q, agentID); err != nil || external {
+		return "", err
+	}
 	block, err := agent.ScheduledBlock(ctx, q, workspaceID, agentID, userID)
 	switch block {
 	case agent.BlockNoSignIn:

@@ -25,7 +25,7 @@ import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { useAgentProfiles, useAgentPushSecret, useCreateAgentToken, useRevokeAgentCredential, useSaveExternalAgent } from './api'
 import { ConnectionIds } from './ConnectionIds'
 import { AgentAccessFields } from './AgentAccessFields'
-import { deliveryLabel, lastSeenLabel, PUSH_STATE_LABELS, SCOPE_ROWS } from './externalAgent'
+import { deliveryLabel, lastSeenLabel, POWER_ROWS, PUSH_STATE_LABELS, SCOPE_ROWS } from './externalAgent'
 
 const DAYS = [30, 90, 365] as const
 const DEFAULT_SCOPES: ExternalAgentScope[] = ['tasks:read', 'chat:read', 'chat:write']
@@ -153,20 +153,25 @@ export function ExternalAgentDialog({ agent, onSaved, onClose }: { agent: AgentP
         </fieldset>
         <AgentAccessFields value={access} onChange={setAccess} />
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-foreground">Permissions <InfoTip text="The agent can write without asking for approval. Every write is in the audit log." /></legend>
+          <legend className="mb-1 text-sm font-medium text-foreground">Permissions <InfoTip text="Tasks, docs, chat and Drive: the agent writes without approval. Mail, the browser and routines act for the person who writes to it, with that person's approval cards. All are off for a new agent, and every action is in the audit log." /></legend>
           {SCOPE_ROWS.map((row) => (
             <div key={row.label} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="w-14 text-sm text-foreground">{row.label}</span>
+              <span className="flex w-20 items-center gap-1 text-sm text-foreground">{row.label} <InfoTip text={row.hint} /></span>
               <label className="flex items-center gap-2 text-sm text-foreground">
                 <Checkbox checked={scopes.includes(row.read)} disabled={row.read === 'tasks:read'} onCheckedChange={(on) => setScope(row.read, on)} aria-label={`${row.label} read`} />
                 Read
               </label>
               <label className="flex items-center gap-2 text-sm text-foreground">
-                <Checkbox checked={scopes.includes(row.write)} onCheckedChange={(on) => setScope(row.write, on)} aria-label={`${row.label} write`} />
-                Write
+                <Checkbox checked={scopes.includes(row.write)} onCheckedChange={(on) => setScope(row.write, on)} aria-label={`${row.label} ${row.write === 'mail:send' ? 'send' : 'write'}`} />
+                {row.write === 'mail:send' ? 'Send' : 'Write'}
               </label>
-              <span className="basis-full text-xs text-muted-foreground min-[700px]:basis-auto">{row.hint}</span>
             </div>
+          ))}
+          {POWER_ROWS.map((row) => (
+            <label key={row.label} className="flex items-center gap-2 text-sm text-foreground">
+              <Checkbox checked={scopes.includes(row.scope)} onCheckedChange={(on) => setScope(row.scope, on)} aria-label={row.label} />
+              {row.label} <InfoTip text={row.hint} />
+            </label>
           ))}
         </fieldset>
         <fieldset className="flex flex-col gap-2">

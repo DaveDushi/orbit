@@ -328,6 +328,9 @@ func payload(workspaceID, agentID id.ID, event *Event) map[string]any {
 	if event.Task != nil {
 		inner["task"] = event.Task
 	}
+	if event.Routine != nil {
+		inner["routine"] = event.Routine
+	}
 	if len(event.Files) > 0 {
 		inner["files"] = event.Files
 	}

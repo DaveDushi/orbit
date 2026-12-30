@@ -6,6 +6,9 @@ build: "## YYYY-MM-DD" (the deploy date), then 1-4 short "- " lines about what p
 members, not developers. Keep the 8 newest entries; the prompt shows the 5 newest.
 -->
 
+## 2026-12-30
+- External agents (for example Cody over MCP) can get three powers, each off until an owner or admin ticks it on the agent's card in Settings → Agents: Mail (read, send), Browser and Routines. They act for the person who writes to the agent, with that person's normal approval cards, and its routines wake it up with an event.
+
 ## 2026-12-29
 - Ask Donna "Set up Google Analytics" (or Search Console, YouTube): when you are an owner or admin, she makes the Google sign-in app for Orbit in your Orbit browser and saves it herself. You only sign in to Google, click Google's consents, and approve one card; Donna never sees the app's secret. On the desktop app this needs version 0.1.32 (restart to update), or use the cloud browser.
 
@@ -38,10 +41,3 @@ members, not developers. Keep the 8 newest entries; the prompt shows the 5 newes
 - Agents can now do almost everything you can do in Orbit: change a channel's topic, add labels or statuses, manage views, databases, members and settings, and more, with your permissions and never more (a member's agent cannot do admin things). Each change asks you first ("Always allow" per kind of change); deletes and changes to access, settings, money or sending outside Orbit ask every time. Sign-in, tokens and secrets and the agent's own settings stay yours only. Owners and admins turn it on or off per agent with the "Full app access" switch on its card; Donna always has it.
 - Instant alerts for routines: a routine can now also start the moment something happens in another app, not only on its schedule. Ask Donna ("tell #sales at once when Shopify rejects a fulfillment request"), or add a trigger in Settings → Agentic → Routines → your routine → Triggers. Each event runs the routine once and posts where it posts.
 - Agents can now send email for you from Orbit Mail, in your direct message with them: "send that reply", "email Carl that it ships today", or "send my draft". Each email asks you first and shows all of it (from, to, cc, bcc, subject, attachments and the whole text). "Always allow for …" on that card saves a rule per recipient address (choose which ones when there are several): later emails from that agent go without asking only when every recipient, also in Cc and Bcc, is allowed. See and remove the "Send email to …" rules in Settings → Agentic → You. The iPhone app gets the per-recipient button with its next update. After your Allow it goes out after your undo time, and Mail → Outbox → Cancel stops it until then.
-
-## 2026-12-09
-- Voice notes in chat: when the message box is empty, tap the waveform button beside the mic to record a voice message (up to 5 minutes), listen to it, then send it. Others play it with a waveform and 1×/1.5×/2× speed, and "Show transcript" shows what was said. Search finds voice notes by their words, and agents answer them; say an agent's name in the note to ask it something. The iPhone app gets voice notes with its next update.
-- A pinned bar now sits under the header of a channel or DM that has pinned messages: it shows the newest pin and "N pinned". Tap the pin to jump to it (again for the next pin), "N pinned" for the list, or × to hide the bar until someone pins something new. The iPhone app gets it with its next update, with Unpin in its Pinned messages list.
-- Agents can pin and unpin messages as themselves when you ask ("pin that decision"), for example to keep a summary pinned. They ask for your yes first ("Always allow" → "Pin and unpin messages for you").
-- Fixed: Orbit could freeze and use a lot of memory after you replied in a thread (also in the desktop app). Reload Orbit once to get the fix.
-- Desktop app 0.1.11 for Windows (it updates itself: "Restart to update"): it starts even when an earlier Orbit window got stuck, and a page that stops responding reloads by itself.

@@ -384,6 +384,12 @@ func routineAgent(ctx context.Context, q db.Querier, workspaceID id.ID, wanted *
 	if profile == nil {
 		return id.ID{}, unknown
 	}
+	if external, scopes, err := externalAgent(ctx, q, profile.UserID); err != nil {
+		return id.ID{}, err
+	} else if external && !externalRoutines(scopes) {
+		return id.ID{}, invalid("This external agent's card does not allow routines: an owner or admin ticks " +
+			"Routines on its card in Settings → Agents.")
+	}
 	if may, err := agent.MayUse(ctx, q, profile.UserID, userID); err != nil || !may {
 		if err == nil {
 			err = unknown
@@ -1396,6 +1402,11 @@ func routineProblem(ctx context.Context, q db.Querier, workspaceID, creator, age
 		profile, err := agent.LiveAgentOf(ctx, q, workspaceID, agentID)
 		if err != nil {
 			return "", err
+		}
+		if external, scopes, err := externalAgent(ctx, q, agentID); err != nil {
+			return "", err
+		} else if external && !externalRoutines(scopes) {
+			return "Paused: its external agent's card no longer allows routines.", nil
 		}
 		if profile != nil {
 			allowed, err := agent.AllowedIn(ctx, q, profile, *conversation)

@@ -59,6 +59,11 @@ type Hooks struct {
 	// RefuseMention is routes::refuse_mention: the refusal DM for a mention in a channel not on the card.
 	// Without it, refused inputs stay for the sidecar.
 	RefuseMention func(ctx context.Context, workspaceID, author, messageID, agentUserID id.ID, channel string)
+	// Power runs a power call (mail, browser, routines) for the person who wrote the event
+	// (agent.Service.ExternalPower); ErrPowerEvent when the event is not one the agent may act on.
+	Power func(ctx context.Context, request PowerRequest) (*PowerAnswer, error)
+	// RoutineAcked ends a routine run whose event the agent acknowledged (its header says it ran).
+	RoutineAcked func(ctx context.Context, runID id.ID)
 }
 
 // Service is the external agents' MCP side: credentials, tools, files. One per server (Runtime state).
@@ -192,13 +197,17 @@ func (s *Service) PrincipalOf(ctx context.Context, profileID, credentialID id.ID
 		}
 	}
 	chatWrite := false
+	powers := []string{}
 	for _, name := range strings.Fields(scopes) {
 		chatWrite = chatWrite || name == "chat:write"
+		if contains(PowerScopes, name) {
+			powers = append(powers, name)
+		}
 	}
 	return &apitokens.Principal{TokenID: credentialID, WorkspaceID: workspaceID, ProjectIDs: projectIDs,
 		CreatorID: userID, ActorID: userID, Scopes: granted,
 		Agent: &apitokens.AgentLimits{ProfileID: profileID, UserID: userID, AllowDMs: bool(allowDMs),
-			ChatWrite: chatWrite}}, nil
+			ChatWrite: chatWrite, Powers: powers}}, nil
 }
 
 // AllowCall counts one MCP call of the agent; false over 600 a minute.

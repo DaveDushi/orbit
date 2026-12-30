@@ -488,7 +488,8 @@ function EditRoutineDialog({ routine, onClose }: { routine: Routine; onClose: ()
   const defaultId = status?.enabled ? status.bot_user_id : null
   const agents = [
     ...(defaultId && status?.enabled ? [{ id: defaultId, name: status.name }] : []),
-    ...(profiles?.agents ?? []).map((agent) => ({ id: agent.user_id, name: agent.name })),
+    // An external agent owns routines only with Routines on its card.
+    ...(profiles?.agents ?? []).filter((agent) => agent.kind !== 'external' || agent.external?.scopes.includes('routines')).map((agent) => ({ id: agent.user_id, name: agent.name })),
   ]
   if (!agents.some((agent) => agent.id === routine.agent_user_id)) agents.push({ id: routine.agent_user_id, name: routine.agent_name })
   const conversations = (useConversations().data ?? []).filter(
