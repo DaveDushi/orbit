@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 30, 2026 fast deploy: fc2dc4d, Merge branch 'huddle-donna-live': Donna listens in huddles (live transcript, speaks when asked or useful, talks back, read-only, cost cap) (1 migration(s): 20261230052446_huddle_voice)
+
+`deploy/fast-deploy.sh`, deploy id `20261230T074007Z-2887113`, log `/root/ops/deploy/runs/20261230T074007Z-fc2dc4d/deploy.log`. `main` 929ef62 → fc2dc4d (65 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 7 changed (the 61 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:fc2dc4d` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 98 ms (expected 1), schema now 20261230052446|213
+Switch: snapshot `01a2c5e8-e7dc-75e4-b595-4bb4b0d79e21` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-fc2dc4d.sqlite`; schema 20261229142540|212 → 20261230052446|213; sidecar code swapped (old: `/opt/orbit-agent.before-fc2dc4d`); down **40s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261230052446|213, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 5s; 2 checks 212s; 3 image+smoke+sidecar dir 291s; 2+3 wall time (parallel) 291s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 42s; 7 smoke 5s; total 345s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 929ef62
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261230052446_huddle_voice.sqlite.sql newest first; install the 929ef62 binary and its proxy copy; /opt/orbit-agent.before-fc2dc4d back; start; vm-health.conf.before-fc2dc4d back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-929ef62 /usr/local/bin/orbit
+# Only for a data problem (work after 07:45 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-fc2dc4d.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 30, 2026 fast deploy: 929ef62, Merge branch 'external-agent-powers': external agents get mail, browser and routines powers (card scopes, off by default; the person's approval cards) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261230T011637Z-2797718`, log `/root/ops/deploy/runs/20261230T011637Z-929ef62/deploy.log`. `main` fac673d → 929ef62 (30 files; areas: agent docs mobile packages server web).
