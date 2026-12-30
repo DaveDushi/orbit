@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SettingsCard } from '@/components/common/SettingsCard'
+import { GithubAccountCard } from '@/features/github/components/GithubAccountCard'
 import { useSaveGithubAppClient, useStartGithubManifest, useGithubWorkspaceSettings } from '@/features/tasks/api/github'
 import { useWorkspace } from '@/features/workspaces/workspaceContext'
 import { loadFailed } from '@/lib/connection'
@@ -39,39 +40,43 @@ export function GithubPage() {
   if (query.data === undefined) return <SettingsCard title="GitHub">Loading GitHub settings.</SettingsCard>
   const settings = query.data
 
-  return <SettingsCard title="GitHub" description={`Manage the GitHub App for this workspace. Connect repositories to projects in each project's settings. ${settings.app_slug ? "After installation, open a project's settings to select a repository and issue label." : 'Register a GitHub App from Orbit. GitHub will return you to this workspace.'}`}>
-    {!settings.app_slug ? (
-      <div className="flex flex-col items-start gap-2">
-        {settings.can_manage ? <>
-          <div className="grid w-full gap-1.5">
-            <Label htmlFor="github-organization">GitHub organization (optional)</Label>
-            <Input id="github-organization" value={organization} onChange={(event) => setOrganization(event.target.value)} placeholder="Leave blank for a personal App" />
-          </div>
-          {!settings.key_configured ? <p role="alert" className="text-xs text-destructive">Orbit is not ready to register a GitHub App yet. Ask the Orbit administrator to set the app key.</p> : null}
-          <Button disabled={!settings.key_configured || register.isPending} onClick={() => void beginRegistration()}>Register GitHub App</Button>
-          {register.isError ? <p role="alert" className="text-xs text-destructive">{register.error instanceof Error ? register.error.message : 'App registration could not start.'}</p> : null}
-        </> : <p className="text-sm text-muted-foreground">Ask a workspace owner or admin to register the App.</p>}
-      </div>
-    ) : <div className="flex flex-col items-start gap-3">
-      {settings.needs_recreate ? <div role="alert" className="flex w-full flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5">
-        <p className="text-sm text-foreground">This GitHub App is from an older Orbit version. Upgrade it to review pull requests in Orbit. The installations, the project connections and the task sync stay.</p>
-        {settings.can_manage_client
-          ? <GithubAppClient workspaceId={workspace.id} keyConfigured={settings.key_configured} callbackUrls={settings.callback_urls} replace={false} />
-          : <p className="text-xs text-muted-foreground">Ask a workspace owner or admin to upgrade it.</p>}
-      </div> : null}
-      <p className="text-sm text-foreground">App: {settings.app_slug}</p>
-      {settings.can_manage && settings.install_url ? <Button variant="outline" onClick={() => window.location.assign(settings.install_url!)}>Install or change repositories</Button> : null}
-      <div className="w-full">
-        <p className="mb-2 text-sm font-medium">Installed repositories</p>
-        {settings.repositories.length > 0 ? (
-          <ul aria-label="Installed repositories" className="grid gap-2">
-            {settings.repositories.map((item) => <li key={`${item.installation_id}:${item.repository}`} className="rounded-md border px-3 py-2 text-sm">{item.repository}</li>)}
-          </ul>
-        ) : <p className="text-sm text-muted-foreground">No repositories installed yet.</p>}
-      </div>
-      {settings.can_manage_client && !settings.needs_recreate ? <ReplaceGithubAppClient workspaceId={workspace.id} keyConfigured={settings.key_configured} callbackUrls={settings.callback_urls} /> : null}
-    </div>}
-  </SettingsCard>
+  // the member's own account sits here too: people look for it here, not in Account settings
+  return <>
+    <SettingsCard title="GitHub" description={`Manage the GitHub App for this workspace. Connect repositories to projects in each project's settings. ${settings.app_slug ? "After installation, open a project's settings to select a repository and issue label." : 'Register a GitHub App from Orbit. GitHub will return you to this workspace.'}`}>
+      {!settings.app_slug ? (
+        <div className="flex flex-col items-start gap-2">
+          {settings.can_manage ? <>
+            <div className="grid w-full gap-1.5">
+              <Label htmlFor="github-organization">GitHub organization (optional)</Label>
+              <Input id="github-organization" value={organization} onChange={(event) => setOrganization(event.target.value)} placeholder="Leave blank for a personal App" />
+            </div>
+            {!settings.key_configured ? <p role="alert" className="text-xs text-destructive">Orbit is not ready to register a GitHub App yet. Ask the Orbit administrator to set the app key.</p> : null}
+            <Button disabled={!settings.key_configured || register.isPending} onClick={() => void beginRegistration()}>Register GitHub App</Button>
+            {register.isError ? <p role="alert" className="text-xs text-destructive">{register.error instanceof Error ? register.error.message : 'App registration could not start.'}</p> : null}
+          </> : <p className="text-sm text-muted-foreground">Ask a workspace owner or admin to register the App.</p>}
+        </div>
+      ) : <div className="flex flex-col items-start gap-3">
+        {settings.needs_recreate ? <div role="alert" className="flex w-full flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5">
+          <p className="text-sm text-foreground">This GitHub App is from an older Orbit version. Upgrade it to review pull requests in Orbit. The installations, the project connections and the task sync stay.</p>
+          {settings.can_manage_client
+            ? <GithubAppClient workspaceId={workspace.id} keyConfigured={settings.key_configured} callbackUrls={settings.callback_urls} replace={false} />
+            : <p className="text-xs text-muted-foreground">Ask a workspace owner or admin to upgrade it.</p>}
+        </div> : null}
+        <p className="text-sm text-foreground">App: {settings.app_slug}</p>
+        {settings.can_manage && settings.install_url ? <Button variant="outline" onClick={() => window.location.assign(settings.install_url!)}>Install or change repositories</Button> : null}
+        <div className="w-full">
+          <p className="mb-2 text-sm font-medium">Installed repositories</p>
+          {settings.repositories.length > 0 ? (
+            <ul aria-label="Installed repositories" className="grid gap-2">
+              {settings.repositories.map((item) => <li key={`${item.installation_id}:${item.repository}`} className="rounded-md border px-3 py-2 text-sm">{item.repository}</li>)}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">No repositories installed yet.</p>}
+        </div>
+        {settings.can_manage_client && !settings.needs_recreate ? <ReplaceGithubAppClient workspaceId={workspace.id} keyConfigured={settings.key_configured} callbackUrls={settings.callback_urls} /> : null}
+      </div>}
+    </SettingsCard>
+    {settings.app_slug && !settings.needs_recreate ? <GithubAccountCard title="Your GitHub account" /> : null}
+  </>
 }
 
 const PERMISSIONS = 'Issues: read and write, Pull requests: read and write, Contents: read and write, Checks: read, Commit statuses: read, Metadata: read'

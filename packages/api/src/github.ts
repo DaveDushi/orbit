@@ -204,3 +204,21 @@ export function parsePullParam(value: string | null): PullRef | null {
   if (!NAME.test(owner) || !NAME.test(repo) || !Number.isSafeInteger(number) || number <= 0) return null
   return { owner, repo, number }
 }
+
+/** The agent's GitHub Connect card: an API call needed the driver's own GitHub account (`apps/agent/src/orbit-api.ts`). */
+export type GithubConnectCard = { driverId: string; reconnect: boolean }
+
+/**
+ * The card from its message: the nonce `github:…` and a text that starts with "<@driver> To go on, connect your
+ * **GitHub** account". Only the driver connects from it; null for any other message.
+ */
+export function githubConnectCard(nonce: string | null | undefined, body: string): GithubConnectCard | null {
+  if (!nonce?.startsWith('github:')) return null
+  const match = /^<@([^>]+)> To go on, connect your \*\*GitHub\*\* account( again)?\b/.exec(body.trim())
+  return match ? { driverId: match[1], reconnect: match[2] !== undefined } : null
+}
+
+/** A path of this app to go back to after GitHub's connect page (`/chat/…`), or null for anything else. */
+export function githubReturnPath(value: string | null | undefined): string | null {
+  return value && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') ? value : null
+}

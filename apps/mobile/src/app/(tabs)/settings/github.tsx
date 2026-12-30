@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { githubWorkspaceSettings } from '@orbit/api/generated/sdk.gen'
 import { View } from 'react-native'
 
+import { GithubAccountCard } from '../../../components/github/GithubAccountCard'
 import { Note, RowIcon, RowText, SettingsCard, SettingsRow, SettingsShell, WORKSPACE_NAV } from '../../../components/settings/Shell'
 import { useOrbit } from '../../../orbit-context'
 import { Button } from '../../../ui'
@@ -73,6 +74,8 @@ export default function GithubScreen() {
           )}
         </SettingsCard>
       ) : null}
+      {/* the member's own account sits here too: people look for it here, not in Account settings */}
+      {settings?.app_slug && !settings.needs_recreate ? <GithubAccountCard title="Your GitHub account" /> : null}
     </SettingsShell>
   )
 }

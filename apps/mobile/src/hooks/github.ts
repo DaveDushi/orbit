@@ -9,9 +9,9 @@ import { githubWorkspaceSettings } from '@orbit/api/generated/sdk.gen'
 import * as api from '../data/github-api'
 import { useOrbit } from '../orbit-context'
 
-export function useGithubConnection() {
+export function useGithubConnection(enabled = true) {
   const { client, workspaceId } = useOrbit()
-  return useQuery({ queryKey: api.githubKeys.connection(workspaceId), queryFn: () => api.connection(client, workspaceId) })
+  return useQuery({ enabled, queryKey: api.githubKeys.connection(workspaceId), queryFn: () => api.connection(client, workspaceId) })
 }
 
 /** Opens GitHub in the system browser; resolves with the outcome, or `null` when the person closed the browser. */

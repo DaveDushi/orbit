@@ -160,3 +160,21 @@ test('an owner replaces the OAuth client, which disconnects every member', async
   await userEvent.click(view.getByRole('button', { name: 'Replace and disconnect all members' }))
   await waitFor(() => expect(sent).toEqual({ client_id: 'Iv23liAbc', client_secret: 'n3w', replace: true }))
 })
+
+test('workspace settings let the member connect their own GitHub account too', async () => {
+  let opened = ''
+  const originalAssign = window.location.assign
+  window.location.assign = ((url: string) => { opened = url }) as typeof window.location.assign
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const request = input as Request
+    const path = new URL(request.url).pathname
+    if (path.endsWith('/github/me') && request.method === 'POST') return Response.json({ authorize_url: 'https://github.com/login/oauth/authorize?client_id=Iv1.abc' })
+    if (path.endsWith('/github/me')) return Response.json({ status: 'disconnected', login: null })
+    return Response.json({ app_slug: 'orbit-test', install_url: null, repositories: [], can_manage: false, key_configured: true, needs_recreate: false, can_manage_client: false, callback_urls: [] })
+  }) as typeof fetch
+  const view = renderPage()
+  expect(await view.findByText('Your GitHub account')).toBeTruthy()
+  await userEvent.click(await view.findByRole('button', { name: 'Connect GitHub' }))
+  await waitFor(() => expect(opened).toBe('https://github.com/login/oauth/authorize?client_id=Iv1.abc'))
+  window.location.assign = originalAssign
+})
