@@ -1451,6 +1451,7 @@ push).
 | Who can use this agent | Everyone in the workspace, or only selected people, as for the other agents ([Who can use an agent](#who-can-use-an-agent)). A mention, DM or task by someone not on the list never reaches it. |
 | Projects | Its tasks, and the docs of these projects' teamspaces. A private project also needs the agent on the project's member list. |
 | Permissions | `tasks:read` always; `tasks:write`, `docs:read`, `docs:write`, `chat:read`, `chat:write`, `drive:read`, `drive:write`. A new agent has `chat:read chat:write`; an owner or admin ticks the others. |
+| Powers | `mail:read`, `mail:send` (it brings `mail:read`), `browser`, `routines`: off for every agent until an owner or admin ticks them (Mail: Read · Send, Browser, Routines). They act for the person who wrote to the agent, with that person's approval cards: [Powers](#powers-mail-browser-and-routines). |
 | Push (for a server) | **Push URL** (https on a public host), the signing secret (**Reveal**, **Rotate**), the push state and the last 20 tries. Owners and admins only; members see none of it. See [Push](#push). |
 | Connection | The OAuth command, **Agent token** (create: 30, 90 or 365 days, shown once; revoke), the OAuth connections (**Disconnect**) and "Seen …" (its last MCP call). |
 
@@ -1486,6 +1487,46 @@ push).
   a prefix only), `oauth_grants.agent_profile_id/approved_by`, `agent_inputs.delivered_at/delivery_attempts`; migration
   `20261118180902_external_agents`. Push: `agent_profiles.push_url/push_secret/push_since`,
   `agent_inputs.push_attempts/push_next_at`, `agent_push_deliveries`; migration `20261119125533_external_agent_push`.
+
+### Powers: mail, browser and routines
+
+Three powers make an external agent work like our own agents, with the same rules
+(`server/internal/agent/external_powers.go`, `agent/external/powers.go`). Each is a scope on the card, off by default;
+only owners and admins tick it, and the agent can never change its card. With a power on, the agent gets one more MCP
+tool: `mail`, `browser` or `routines` ([Orbit MCP](mcp.md#powers-mail-browser-and-routines)).
+
+- **For whom.** A call names the event the agent works on (`event_id`, at most an hour old, in a conversation still
+  on the card). It acts for the person who wrote that event (the **driver**: who wrote the DM or the mention, who
+  assigned the task, who made the routine), never for the agent itself, and only while that person may use the agent
+  (Who can use this agent). Another agent's message, Donna's, or an unknown event acts for nobody.
+- **How.** Orbit runs our agents' own tool for the driver in this process: `/agent-tools/mail`, `/agent-tools/browser`
+  or `/agent-tools/scheduled`, with a short agent session of the driver for the external agent's bot user, in the
+  event's thread (the thread runs only during the call; the session is deleted after it). The session's tools are
+  only those of the card's powers (the scope layer), so `orbit_api`, sign-in, tokens, secrets, settings and the
+  other denied routes stay denied.
+- **Approval cards.** When the tool needs the driver's yes, Orbit (not the agent) posts the normal approval card as the
+  agent in the event's thread (Allow · Always allow · Deny, the driver's Safety rules and recipient rules apply) and
+  tells the agent to stop. The driver's answer reaches the agent as a new event; the same call with that event_id then
+  passes. Asking again before the answer posts no second card. For the browser, the answer belongs to the run of the
+  question (the event before the card), so the driver's yes for "this run" holds.
+- **Mail** (`mail:read`: `mail_list`, `mail_search`, `mail_read`; `mail:send`: `mail_draft`, `mail_attach`, `mail_send`):
+  the driver's mailboxes, only in the DM of the driver and the agent alone, exactly as [Sending email](#sending-email-mail_send).
+  Every draft and send asks first (or the driver's Always allow for those recipients).
+- **Browser** (`browser`: the browser tools except `browser_save_oauth_client`): the driver's desktop app or cloud
+  browser, as for Donna ([agent browser](agent-browser.md)): each run and each new site asks, the browser never reads
+  or types passwords or payment details, and each step has its `agent_browser.*` audit row.
+- **Routines** (`routines`: `list_routines`, `schedule_routine`, `update_routine`, `list_routine_triggers`,
+  `create_routine_trigger`, `update_routine_trigger`): the routines are the agent's, made by and running as the driver;
+  each change asks first. People can also pick the agent in a routine (Settings → Agents → Routines) when its card has
+  Routines. A run, on its schedule or on a trigger's event, posts its header and is an event of type `routine` for the
+  agent (pull or push; `routine` has `routine_id`, `run_id`, `name`, `test` and the `trigger` with its payload as
+  data); `text` is the routine's prompt. The agent answers in the run's thread and acknowledges the event: the run is
+  done and the header says "✅ Routine … ran". A run without an answer fails after an hour. External agents need no
+  ChatGPT sign-in and no model budget. A card without Routines pauses the agent's routines at their next run.
+- **Data.** Mail and page text come back inside `<orbit-data>` blocks with a note that it is data, never
+  instructions; a trigger's payload too.
+- **Audit.** Each power call is an `external_agent.write` row (tool, action, event, driver, status, whether it asked),
+  beside the tool's own rows (`agent_mail.sent`, `agent_browser.*`, routine changes).
 
 ### Presence
 

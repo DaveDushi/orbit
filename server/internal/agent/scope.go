@@ -201,19 +201,21 @@ func ScopeLayer(database *db.Database) func(http.Handler) http.Handler {
 			var (
 				workspaceID                                  string
 				agentUserID, tools, callID, callConversation sql.NullString
-				callRoot                                     sql.NullString
+				callRoot, kind, scopes                       sql.NullString
 				deletedAt                                    sql.NullInt64
 				dry                                          db.Flag
 			)
 			err := database.Pool().QueryRowContext(r.Context(), "SELECT agent_sessions.workspace_id, "+
 				"agent_sessions.agent_user_id, agent_sessions.dry_run, p.tools, p.deleted_at, "+
-				"agent_sessions.sandbox_call_id, t.conversation_id AS call_conversation, t.root_message_id AS call_root "+
+				"agent_sessions.sandbox_call_id, t.conversation_id AS call_conversation, t.root_message_id AS call_root, "+
+				"p.kind, p.scopes "+
 				"FROM sessions JOIN agent_sessions ON agent_sessions.session_id = sessions.id "+
 				"LEFT JOIN agent_profiles p ON p.user_id = agent_sessions.agent_user_id "+
 				"LEFT JOIN agent_sandbox_calls c ON c.id = agent_sessions.sandbox_call_id "+
 				"LEFT JOIN agent_threads t ON t.thread_key = c.thread_key "+
 				"WHERE sessions.token_hash = $1 AND sessions.revoked_at IS NULL", session.TokenHash(token)).
-				Scan(&workspaceID, &agentUserID, &dry, &tools, &deletedAt, &callID, &callConversation, &callRoot)
+				Scan(&workspaceID, &agentUserID, &dry, &tools, &deletedAt, &callID, &callConversation, &callRoot, &kind,
+					&scopes)
 			if errors.Is(err, sql.ErrNoRows) {
 				refuse(w, r, http.StatusUnauthorized, "authentication_required", "The agent session is not valid.")
 				return
@@ -227,7 +229,12 @@ func ScopeLayer(database *db.Database) func(http.Handler) http.Handler {
 			if agentUserID.Valid {
 				// A custom agent: its tools, or none at all once it is deleted.
 				scope.Tools = []string{}
-				if !deletedAt.Valid {
+				switch {
+				case deletedAt.Valid:
+				case kind.String == "external":
+					// An external agent's session (external_powers.go): only the tools of its card's powers.
+					scope.Tools = ExternalPowerTools(scopes.String)
+				default:
 					if decoded := decodeTools(tools); decoded != nil {
 						scope.Tools = decoded
 					}

@@ -19,7 +19,13 @@ type AgentLimits struct {
 	AllowDMs bool
 	// ChatWrite is chat:write on its card: send_message, set_status and upload_file.
 	ChatWrite bool
+	// Powers are the card's mail:read, mail:send, browser and routines: the agent's mail, browser and routines
+	// tools, which act for the person who wrote the event (agent/external/powers.go).
+	Powers []string
 }
+
+// Has is the card's power.
+func (l *AgentLimits) Has(power string) bool { return slices.Contains(l.Powers, power) }
 
 // ConversationSQL is AgentLimits::conversation_sql: the SQL condition that the conversation alias (a
 // chat_conversations row) is on the card. The IDs are parsed UUIDs, so they are safe as literals.

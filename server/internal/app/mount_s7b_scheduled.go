@@ -16,6 +16,7 @@ func init() {
 		runner := scheduled.NewRunner(store, agentService)
 		scheduled.Register(m.Router, m.Auth, store, runner, agentService)
 		agent.ApprovedScriptRun = scheduled.ApprovedScriptRun
+		externalRoutineAnswered = runner.ExternalRunAnswered
 		m.Service("routines and scheduled messages", runner.Run)
 		return nil
 	})

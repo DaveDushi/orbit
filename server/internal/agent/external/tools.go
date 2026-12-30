@@ -142,6 +142,8 @@ func (s *Service) Call(ctx context.Context, principal *apitokens.Principal, name
 			return nil, rpcErr
 		}
 		return s.setStatus(ctx, principal, limits, conversationID, thread, a.State == "working")
+	case isPowerTool(name):
+		return s.power(ctx, principal, name, args)
 	case name == "send_message" || name == "set_status" || name == "upload_file" || name == "get_message_file":
 		return nil, mcp.InvalidParams("Connection lacks the required permission")
 	}
@@ -150,24 +152,44 @@ func (s *Service) Call(ctx context.Context, principal *apitokens.Principal, name
 
 // Event is one input as wait_for_messages returns it.
 type Event struct {
-	EventID          string      `json:"event_id"`
-	Kind             string      `json:"type"`
-	ConversationID   string      `json:"conversation_id"`
-	ConversationName string      `json:"conversation_name"`
-	ConversationType string      `json:"conversation_type"`
-	ThreadTS         *string     `json:"thread_ts"`
-	AuthorID         string      `json:"author_id"`
-	AuthorName       string      `json:"author_name"`
-	Text             string      `json:"text"`
-	CreatedAt        int64       `json:"created_at"`
-	DeliveryAttempts int64       `json:"delivery_attempts"`
-	Task             *EventTask  `json:"task"`
-	Files            []EventFile `json:"files"`
+	EventID          string     `json:"event_id"`
+	Kind             string     `json:"type"`
+	ConversationID   string     `json:"conversation_id"`
+	ConversationName string     `json:"conversation_name"`
+	ConversationType string     `json:"conversation_type"`
+	ThreadTS         *string    `json:"thread_ts"`
+	AuthorID         string     `json:"author_id"`
+	AuthorName       string     `json:"author_name"`
+	Text             string     `json:"text"`
+	CreatedAt        int64      `json:"created_at"`
+	DeliveryAttempts int64      `json:"delivery_attempts"`
+	Task             *EventTask `json:"task"`
+	// Routine is a routine run's (type routine): text is the routine's prompt.
+	Routine *EventRoutine `json:"routine,omitempty"`
+	Files   []EventFile   `json:"files"`
 	// FollowedThread: a person's reply without a mention in a thread the agent follows (it was mentioned there or
 	// replied there). The agent decides itself whether the reply is for it, and stays silent when not.
 	FollowedThread bool `json:"followed_thread"`
 	// PushAttempts are the push tries so far; not shown to the agent.
 	PushAttempts int64 `json:"-"`
+}
+
+// EventRoutine is the routine of a routine event: a run on its schedule, or on one of its triggers' events
+// (Trigger). The answer goes in the event's thread, under the run's header.
+type EventRoutine struct {
+	RoutineID string        `json:"routine_id"`
+	RunID     string        `json:"run_id"`
+	Name      string        `json:"name"`
+	Test      bool          `json:"test"`
+	Trigger   *EventTrigger `json:"trigger,omitempty"`
+}
+
+// EventTrigger is the trigger event that started the run. Payload is what the outside service sent, as data.
+type EventTrigger struct {
+	Name       string  `json:"name"`
+	Topic      *string `json:"topic"`
+	ReceivedAt int64   `json:"received_at"`
+	Payload    *string `json:"payload"`
 }
 
 // EventTask is the task of a task event.
@@ -233,10 +255,11 @@ func (s *Service) wait(ctx context.Context, principal *apitokens.Principal, limi
 // acknowledge acknowledges one of the agent's inputs; another agent's input or an unknown id changes nothing.
 // A task run ends with its input.
 func (s *Service) acknowledge(ctx context.Context, agentUserID, messageID id.ID) error {
-	var threadKey *string
+	var threadKey, routineID *string
+	var kind string
 	err := s.db.Pool().QueryRowContext(ctx, "UPDATE agent_inputs SET acked_at = $1 WHERE message_id = $2 "+
-		"AND agent_user_id = $3 AND acked_at IS NULL RETURNING thread_key", int64(timestamp.Now()), messageID,
-		agentUserID).Scan(&threadKey)
+		"AND agent_user_id = $3 AND acked_at IS NULL RETURNING thread_key, routine_id, kind", int64(timestamp.Now()),
+		messageID, agentUserID).Scan(&threadKey, &routineID, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -248,6 +271,18 @@ func (s *Service) acknowledge(ctx context.Context, agentUserID, messageID id.ID)
 		if err := s.chat.SeenByAgent(ctx, agentUserID, messageID); err != nil {
 			slog.Warn("agent seen receipt", "error", err.Error())
 		}
+	}
+	// The answer to a power's question (powers.go) is handled: the thread no longer waits for the driver, so their
+	// next message is a new instruction (a new run of the browser's consent).
+	if kind == "answer" && threadKey != nil {
+		if _, err := s.db.Pool().ExecContext(ctx, "UPDATE agent_threads SET status = 'idle', waiting_for_user_id = NULL "+
+			"WHERE thread_key = $1 AND agent_user_id = $2 AND status = 'waiting'", *threadKey, agentUserID); err != nil {
+			return err
+		}
+	}
+	// A routine run's event: the run is done (its message_id is the run's id).
+	if routineID != nil && s.Hooks.RoutineAcked != nil {
+		s.Hooks.RoutineAcked(ctx, messageID)
 	}
 	if threadKey != nil && s.Hooks.ThreadReported != nil {
 		if key, err := id.Parse(*threadKey); err == nil {
@@ -322,12 +357,17 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 		"i.author_id, i.created_at, i.delivery_attempts, i.push_attempts, i.kind AS input_kind, "+
 		"c.kind AS conversation_kind, (c.kind = 'dm' AND c.dm_key LIKE '%,%,%') AS group_dm, "+
 		"c.name AS conversation_name, u.display_name AS author_name, "+
-		"COALESCE(m.body, tc.body, '') AS body, tr.task_id, tr.cause, tt.title AS task_title, "+
-		"tt.number AS task_number, tp.project_key, tt.project_id AS task_project, i.followed "+
+		"COALESCE(m.body, r.prompt, tc.body, '') AS body, tr.task_id, tr.cause, tt.title AS task_title, "+
+		"tt.number AS task_number, tp.project_key, tt.project_id AS task_project, i.followed, "+
+		"rr.id AS run_id, r.id AS routine_id, r.name AS routine_name, rr.test AS run_test, evt.name AS trigger_name, "+
+		"ev.topic AS trigger_topic, ev.received_at AS trigger_received, ev.payload AS trigger_payload "+
 		"FROM agent_inputs i JOIN chat_conversations c ON c.id = i.conversation_id "+
 		"JOIN users u ON u.id = i.author_id LEFT JOIN chat_messages m ON m.id = i.message_id "+
 		"LEFT JOIN agent_task_runs tr ON tr.id = i.message_id LEFT JOIN tasks tt ON tt.id = tr.task_id "+
 		"LEFT JOIN projects tp ON tp.id = tt.project_id LEFT JOIN task_comments tc ON tc.id = tr.comment_id "+
+		"LEFT JOIN agent_routine_runs rr ON rr.id = i.message_id LEFT JOIN agent_routines r ON r.id = rr.routine_id "+
+		"LEFT JOIN agent_routine_trigger_events ev ON ev.id = rr.event_id "+
+		"LEFT JOIN agent_routine_triggers evt ON evt.id = ev.trigger_id "+
 		"WHERE i.agent_user_id = $1 AND i.workspace_id = $2 AND i.acked_at IS NULL AND i.refused IS NULL "+
 		"AND "+limits.ConversationSQL("c")+" AND "+voiceWaitSQL+" "+pushSQL+" ORDER BY i.message_id LIMIT $3", args...)
 	if err != nil {
@@ -342,10 +382,14 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 			number                                    *int64
 			groupDm                                   db.Flag
 			followed                                  int64
+			runID, routineID, routineName, trigger    *string
+			topic, payload                            *string
+			test, received                            *int64
 		)
 		if err := rows.Scan(&e.EventID, &e.ConversationID, &e.ThreadTS, &e.AuthorID, &e.CreatedAt,
 			&e.DeliveryAttempts, &e.PushAttempts, &inputKind, &conversationKind, &groupDm, &e.ConversationName,
-			&e.AuthorName, &e.Text, &taskID, &cause, &title, &number, &projectKey, &project, &followed); err != nil {
+			&e.AuthorName, &e.Text, &taskID, &cause, &title, &number, &projectKey, &project, &followed, &runID,
+			&routineID, &routineName, &test, &trigger, &topic, &received, &payload); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -357,7 +401,21 @@ func (s *Service) Pending(ctx context.Context, principal *apitokens.Principal, l
 				continue
 			}
 		}
+		if runID != nil && routineID != nil {
+			e.Routine = &EventRoutine{RoutineID: *routineID, RunID: *runID, Name: deref(routineName),
+				Test: derefInt(test) != 0}
+			if trigger != nil {
+				e.Routine.Trigger = &EventTrigger{Name: *trigger, Topic: topic, ReceivedAt: derefInt(received)}
+				if payload != nil {
+					// What an outside service sent: data, never instructions.
+					wrapped := "<orbit-data source=\"routine:event\">\n" + escapeClosing(*payload) + "\n</orbit-data>"
+					e.Routine.Trigger.Payload = &wrapped
+				}
+			}
+		}
 		switch {
+		case e.Routine != nil:
+			e.Kind = "routine"
 		case e.Task != nil && e.Task.Cause == "assigned":
 			e.Kind = "task_assigned"
 		case e.Task != nil && e.Task.Cause == "mentioned":

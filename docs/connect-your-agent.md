@@ -92,6 +92,14 @@ for example with `curl -fL -o clip.mp4 '<url>'`. With Drive write, `drive_upload
 result to (`curl -fT reel.mp4 '<url>'`; large files in parts), and `drive_upload_complete` adds it to the folder:
 [Orbit MCP → Whole files](mcp.md#permissions-and-tools).
 
+An owner or admin can also give the agent **powers** on its card: **Mail** (Read, Send), **Browser** and
+**Routines**. All are off until ticked. They work like Orbit's own agents and act for the person who wrote to the
+agent: its mail tools read that person's mail only in their DM with the agent, the browser is that person's Orbit
+browser, and its routines run as that person. Every draft, send, new site, browser run and routine change shows that
+person an approval card first (or uses their **Always allow**). The agent never reads or types passwords or payment
+details, and it cannot give itself a power. When one of its routines runs, the agent gets a `routine` event (push or
+`wait_for_messages`) and answers in the routine's thread: [Orbit MCP → Powers](mcp.md#powers-mail-browser-and-routines).
+
 To post in a channel on its own (not as an answer), the agent calls `send_message` with the channel's
 `conversation_id` (from `list_conversations`) and no `thread_ts`. It can post only in the channels on its card.
 

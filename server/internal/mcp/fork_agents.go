@@ -53,7 +53,8 @@ func (s *Server) WithAgents(agents AgentTools) *Server {
 // isAgentTool is external::is_agent_tool.
 func isAgentTool(name string) bool {
 	switch name {
-	case "wait_for_messages", "send_message", "set_status", "upload_file", "get_message_file":
+	case "wait_for_messages", "send_message", "set_status", "upload_file", "get_message_file", "mail", "browser",
+		"routines":
 		return true
 	}
 	return false

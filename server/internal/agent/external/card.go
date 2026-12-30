@@ -20,9 +20,10 @@ import (
 	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 )
 
-// Scopes are SCOPES: the scopes an external agent's card may have. tasks:read is always on.
+// Scopes are SCOPES: the scopes an external agent's card may have. tasks:read is always on. The powers (mail:read,
+// mail:send, browser, routines; powers.go) act for the person who wrote the event, through our agents' own tools.
 var Scopes = []string{"tasks:read", "tasks:write", "docs:read", "docs:write", "chat:read", "chat:write", "drive:read",
-	"drive:write"}
+	"drive:write", "mail:read", "mail:send", "browser", "routines"}
 
 const (
 	// DefaultScopes: a new external agent reads and answers in chat, nothing else.
@@ -47,12 +48,14 @@ var ErrNotFound = errors.New("external agent not found")
 func CheckedScopes(raw []string) (string, error) {
 	for _, scope := range raw {
 		if !contains(Scopes, scope) {
-			return "", Invalid("An external agent can have only these permissions: tasks, docs, chat and Drive.")
+			return "", Invalid("An external agent can have only these permissions: tasks, docs, chat, Drive, mail, " +
+				"the browser and routines.")
 		}
 	}
 	var out []string
 	for _, scope := range Scopes {
-		if scope == "tasks:read" || contains(raw, scope) {
+		// Sending mail needs reading it: the agent reads the thread it answers.
+		if scope == "tasks:read" || contains(raw, scope) || scope == "mail:read" && contains(raw, "mail:send") {
 			out = append(out, scope)
 		}
 	}

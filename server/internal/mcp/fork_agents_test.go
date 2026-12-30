@@ -113,6 +113,15 @@ func TestAnAgentCardListsItsTools(t *testing.T) {
 		"upload_file", "set_status"}) {
 		t.Errorf("agent tools last, in the contract's order: %v", got)
 	}
+	// The powers: each tool only with its scope on the card, after the agent's own tools.
+	if slices.Contains(full, "mail") || slices.Contains(full, "browser") || slices.Contains(full, "routines") {
+		t.Errorf("a power without its scope: %v", full)
+	}
+	powered := names(tools.ListTools([]*apitokens.Principal{{Scopes: every, Agent: &apitokens.AgentLimits{
+		ProfileID: id.New(), UserID: id.New(), ChatWrite: true, Powers: []string{"mail:read", "browser"}}}}))
+	if got := powered[len(powered)-2:]; !slices.Equal(got, []string{"mail", "browser"}) {
+		t.Errorf("powers mail:read and browser: %v", got)
+	}
 	// Drive: a card with drive:read downloads whole files; only drive:write uploads them.
 	for _, name := range []string{"drive_download", "drive_upload_start", "drive_upload_parts", "drive_upload_complete"} {
 		if !slices.Contains(full, name) {

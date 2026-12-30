@@ -6,6 +6,11 @@ func TestCardChecks(t *testing.T) {
 	if got, err := CheckedScopes([]string{"drive:write", "chat:read"}); err != nil || got != "tasks:read chat:read drive:write" {
 		t.Fatalf("scopes: %q %v", got, err)
 	}
+	// The powers are scopes of their own; sending mail brings reading it.
+	if got, err := CheckedScopes([]string{"routines", "mail:send", "browser"}); err != nil ||
+		got != "tasks:read mail:read mail:send browser routines" {
+		t.Fatalf("powers: %q %v", got, err)
+	}
 	if _, err := CheckedScopes([]string{"webhooks:manage"}); err == nil {
 		t.Fatal("a scope outside the card was taken")
 	}
