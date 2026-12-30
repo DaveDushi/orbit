@@ -49,10 +49,10 @@ func TokenAPI(err error) *httpx.Error {
 	switch {
 	case errors.Is(err, ErrNotConnected):
 		return conflict("github_not_connected", "Connect GitHub",
-			"Connect your GitHub account to use pull requests in Orbit.")
+			"Connect your GitHub account to use pull requests in Orbit: Account settings → GitHub (/profile/github).")
 	case errors.Is(err, ErrBroken):
 		return conflict("github_reconnect", "Reconnect GitHub",
-			"GitHub no longer accepts your connection. Connect GitHub again.")
+			"GitHub no longer accepts your connection. Connect GitHub again: Account settings → GitHub (/profile/github).")
 	case errors.Is(err, ErrAppMissing):
 		return conflict("github_app_missing", "No GitHub App",
 			"This workspace has no GitHub App. Ask an admin to add one.")

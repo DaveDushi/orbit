@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { asideReason, draftKey, parsePullParam, pullParam, reviewSummary, extractPullRefs, replyDraftKey, mergeDisabledReason, mergeMethodKey, parseGithubPullUrl, pickMergeMethod, pullPath, squashDefaults, threadsOutsideDiff, toCommentTarget, toGitPatch } from './github'
+import { asideReason, githubConnectCard, githubReturnPath, draftKey, parsePullParam, pullParam, reviewSummary, extractPullRefs, replyDraftKey, mergeDisabledReason, mergeMethodKey, parseGithubPullUrl, pickMergeMethod, pullPath, squashDefaults, threadsOutsideDiff, toCommentTarget, toGitPatch } from './github'
 
 test('reads GitHub pull request URLs', () => {
   expect(parseGithubPullUrl('https://github.com/acme/repo/pull/12')).toEqual({ owner: 'acme', repo: 'repo', number: 12 })
@@ -133,4 +133,22 @@ test('the pr parameter round-trips and refuses other shapes', () => {
   expect(parsePullParam('acme/../482')).toBeNull()
   expect(parsePullParam('acme/orbit/0')).toBeNull()
   expect(parsePullParam(null)).toBeNull()
+})
+
+test('the agent GitHub Connect card: its driver and if it is a reconnect', () => {
+  const body = '<@u1> To go on, connect your **GitHub** account. I read pull requests as you.'
+  expect(githubConnectCard('github:abc', body)).toEqual({ driverId: 'u1', reconnect: false })
+  expect(githubConnectCard('github:abc', '<@u1> To go on, connect your **GitHub** account again: GitHub no longer accepts it.')).toEqual({ driverId: 'u1', reconnect: true })
+  // other nonces, a missing nonce or another text are not this card
+  expect(githubConnectCard('signin:i1:abc', body)).toBeNull()
+  expect(githubConnectCard(null, body)).toBeNull()
+  expect(githubConnectCard('github:abc', 'To go on, connect your **GitHub** account. <@u1>')).toBeNull()
+})
+
+test('the path to go back to after GitHub is a path of this app only', () => {
+  expect(githubReturnPath('/chat/c1?x=1')).toBe('/chat/c1?x=1')
+  expect(githubReturnPath('//evil.example/x')).toBeNull()
+  expect(githubReturnPath('/\\evil.example')).toBeNull()
+  expect(githubReturnPath('https://evil.example')).toBeNull()
+  expect(githubReturnPath(null)).toBeNull()
 })

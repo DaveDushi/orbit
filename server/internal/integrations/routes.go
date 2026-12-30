@@ -59,7 +59,7 @@ type routes struct {
 // Register adds the routes of integration_router.
 func Register(r *httpx.Router, o Options) {
 	h := &routes{Options: o, db: o.Github.DB}
-	r.Handle("POST "+github.ProblemInstance, h.createDiscordEvent)
+	r.Handle("POST /api/public/v1/integrations/discord/events", h.createDiscordEvent)
 	r.Handle("POST /api/v1/integrations/github/webhook", h.githubWebhook)
 	r.Handle("GET /api/v1/integrations/github/manifest/callback", h.githubManifestCallback)
 	r.Handle("GET /api/v1/workspaces/{workspace_id}/projects/{project_id}/github", h.githubProjectSettings)

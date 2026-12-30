@@ -26,18 +26,14 @@ const apiVersion = "2026-03-10"
 
 const graphqlAccept = "application/vnd.github+json, application/vnd.github.merge-info-preview+json"
 
-// ProblemInstance is the `instance` of every problem of the GitHub and integration routes. Orbit 0.5.1 always named
-// the Discord route, and clients match it.
-const ProblemInstance = "/api/public/v1/integrations/discord/events"
-
 // Problem is integration_routes::ApiError::new.
 func Problem(status int, code, title, detail string) *httpx.Error {
-	return httpx.NewError(status, code, title, detail).WithInstance(ProblemInstance)
+	return httpx.NewError(status, code, title, detail)
 }
 
 // Internal is ApiError::internal(..).cause(err).
 func Internal(cause error) *httpx.Error {
-	return httpx.Internal(cause).WithInstance(ProblemInstance)
+	return httpx.Internal(cause)
 }
 
 // Endpoints is GithubEndpoints: where GitHub is. Production is github.com; tests and the demo point both URLs at
@@ -112,7 +108,7 @@ func (e *Error) API() *httpx.Error {
 		return Problem(http.StatusForbidden, "github_forbidden", "GitHub refused", says)
 	case Unauthorized:
 		return Problem(http.StatusConflict, "github_reconnect", "Reconnect GitHub",
-			"GitHub no longer accepts your connection. Connect GitHub again.")
+			"GitHub no longer accepts your connection. Connect GitHub again: Account settings → GitHub (/profile/github).")
 	case RateLimited:
 		return Problem(http.StatusTooManyRequests, "github_rate_limited", "GitHub rate limit",
 			fmt.Sprintf("GitHub asks to wait %d seconds. Try again later.", e.RetryAfterSecs))

@@ -5,8 +5,9 @@ import { apiClient } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 
 /** The signed-in member's GitHub account for PR review in this workspace. */
-export function useGithubConnection(workspaceId: string) {
+export function useGithubConnection(workspaceId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.github.connection(workspaceId),
     queryFn: async () => {
       const { data } = await githubConnection({ client: apiClient, path: { workspace_id: workspaceId }, throwOnError: true })
@@ -16,12 +17,20 @@ export function useGithubConnection(workspaceId: string) {
   })
 }
 
-/** Starts GitHub's OAuth flow and leaves for GitHub; GitHub returns to `/profile/github?github=…`. */
+/** Where `/profile/github` goes after a connection that started elsewhere (the agent's Connect card in a chat). */
+export const GITHUB_RETURN_KEY = 'orbit:github-return'
+
+/**
+ * Starts GitHub's OAuth flow and leaves for GitHub; GitHub returns to `/profile/github?github=…`. With `returnTo`
+ * (a path of this app), that page goes back there once the account is connected.
+ */
 export function useConnectGithub(workspaceId: string) {
   return useMutation({
-    mutationFn: async () => {
+    mutationFn: async (returnTo?: string) => {
       const { data } = await startGithubConnection({ client: apiClient, path: { workspace_id: workspaceId }, body: { client: 'web' }, throwOnError: true })
       if (!data) throw new Error('GitHub connection response was empty.')
+      if (returnTo) sessionStorage.setItem(GITHUB_RETURN_KEY, returnTo)
+      else sessionStorage.removeItem(GITHUB_RETURN_KEY)
       window.location.assign(data.authorize_url)
     },
   })

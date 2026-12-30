@@ -4,6 +4,7 @@ import { usedBrowser } from '@orbit/api/agentBrowser'
 import { approvalQuestion, approvalText, isApprovalBlock } from '@orbit/api/agentApprovals'
 import { isEgressCard } from '@orbit/api/agentSandbox'
 import { signInCard } from '@orbit/api/agentSignIn'
+import { githubConnectCard } from '@orbit/api/github'
 import { huddleNotesIdOf } from '@orbit/api/huddleNotes'
 import { Attachments } from '@/components/common/Attachments'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
@@ -26,6 +27,7 @@ import { EgressCard } from './EgressCard'
 import { LinkEmbed } from './LinkEmbed'
 import { McpAppCard } from './McpAppCard'
 import { SignInCard } from './SignInCard'
+import { GithubConnectCard } from './GithubConnectCard'
 import { VoiceNotePlayer } from './VoiceNotePlayer'
 import { MessageBlocks } from './MessageBlocks'
 import { extractLinkUrls, isJumboEmoji, isLongMessage, standaloneLinkUrls } from './messageText'
@@ -115,6 +117,7 @@ function MessageContent({ message }: { message: Message }) {
   const activity = activityOf(message.blocks)
   const question = approvalQuestion(message.nonce, message.body)
   const signIn = signInCard(message.nonce, message.body)
+  const github = githubConnectCard(message.nonce, message.body)
   const apps = message.blocks?.flatMap((block) => (block.type === 'mcp_app' ? [block] : [])) ?? []
 
   // An MCP App's card names its app and integration itself: its text is for previews, search and the iPhone app. A
@@ -205,6 +208,7 @@ function MessageContent({ message }: { message: Message }) {
       {isEgressCard(message.nonce) ? <EgressCard conversationId={message.conversationId} messageId={message.id} /> : null}
       {question ? <ApprovalCard message={message} question={question} /> : null}
       {signIn ? <SignInCard message={message} card={signIn} /> : null}
+      {github ? <GithubConnectCard card={github} /> : null}
       {message.attachments.filter((attachment) => attachment.voice).map((attachment) => (
         <div key={attachment.id} className={text !== '' ? 'mt-2' : 'mt-1'}>
           <VoiceNotePlayer attachment={attachment} />
