@@ -115,6 +115,7 @@ var deniedOperations = map[string]string{
 	"leave_chat_huddle": denyHuddle, "join_chat_huddle_by_id": denyHuddle, "invite_to_chat_huddle": denyHuddle,
 	"decline_chat_huddle": denyHuddle, "ring_chat_huddle": denyHuddle, "start_chat_huddle_notes": denyHuddle, "stop_chat_huddle_notes": denyHuddle,
 	"add_chat_huddle_notes_audio": denyHuddle, "add_chat_huddle_notes_segments": denyHuddle,
+	"start_chat_huddle_voice": denyHuddle, "stop_chat_huddle_voice": denyHuddle, "set_chat_huddle_voice_quiet": denyHuddle,
 	"get_chat_huddle_notes_draft": denyDraft, "save_chat_huddle_notes_draft": denyDraft,
 	"accept_page_thread_suggestion": denyDecide, "reject_page_thread_suggestion": denyDecide,
 }
@@ -140,7 +141,7 @@ var riskyBySegment = map[string]string{
 
 // riskyOperations are other risky writes.
 var riskyOperations = map[string]string{
-	"rename_workspace": RiskAccess, "set_task_properties": RiskAccess, "save_huddle_notes_settings": RiskDeletes, "add_chat_members": RiskAccess,
+	"rename_workspace": RiskAccess, "set_task_properties": RiskAccess, "save_huddle_notes_settings": RiskDeletes, "save_huddle_voice_settings": RiskAccess, "add_chat_members": RiskAccess,
 	"remove_chat_member": RiskAccess, "add_project_member": RiskAccess, "remove_project_member": RiskAccess,
 	"create_drive_share": RiskSends, "set_mailbox_status": RiskAccess, "add_mailbox_member": RiskAccess,
 	"save_github_project_connection": RiskAccess, "update_chat_webhook": RiskSends,

@@ -25,6 +25,9 @@ import {
   subscribeChatHuddleTracks,
   unpublishChatHuddleTracks,
   unsubscribeChatHuddleTracks,
+  setChatHuddleVoiceQuiet,
+  startChatHuddleVoice,
+  stopChatHuddleVoice,
 } from '@orbit/api/generated/sdk.gen'
 import type { Huddle, HuddleList, HuddleNotes, HuddleNotesDraft } from '@orbit/api/generated/types.gen'
 import type { HuddleApi } from '@orbit/api/huddle'
@@ -133,4 +136,17 @@ export async function getNotesDraft(client: OrbitClient, workspaceId: string, no
 
 export async function saveNotesDraft(client: OrbitClient, workspaceId: string, notesId: string, body: string): Promise<void> {
   await saveChatHuddleNotesDraft({ client, path: { workspace_id: workspaceId, notes_id: notesId }, body: { body }, throwOnError: true })
+}
+
+/** The agent that listens in a huddle (`.ai/huddle-voice.md`): on, off and quiet, by anyone in the huddle. */
+export async function startHuddleVoice(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await startChatHuddleVoice({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+export async function stopHuddleVoice(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await stopChatHuddleVoice({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+export async function setHuddleVoiceQuiet(client: OrbitClient, workspaceId: string, huddleId: string, participantId: string, quiet: boolean): Promise<void> {
+  await setChatHuddleVoiceQuiet({ client, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId, quiet }, throwOnError: true })
 }

@@ -82,6 +82,8 @@ type Participant struct {
 	UserID   id.ID            `json:"user_id"`
 	JoinedAt timestamp.Millis `json:"joined_at"`
 	Muted    bool             `json:"muted"`
+	// Agent: the agent that listens (.ai/huddle-voice.md); its voice is its audio track.
+	Agent bool `json:"agent"`
 	// Tracks is what this participant publishes now: one track of a kind at most.
 	Tracks []Track `json:"tracks"`
 }
@@ -102,6 +104,8 @@ type Huddle struct {
 	Participants   []Participant    `json:"participants"`
 	// Notes is the huddle's notes while they take the transcript (.ai/huddle-notes.md); nil when they are off.
 	Notes *NotesOn `json:"notes"`
+	// Voice is the agent that listens in this huddle; nil: none.
+	Voice *VoiceOn `json:"voice"`
 	// Invites is who was asked into the huddle and where their ring is: the caller's "Calling…" view.
 	Invites []Invite `json:"invites"`
 }
@@ -133,6 +137,8 @@ type Store struct {
 	notes *Notes
 	// retainedAt is the sweeper's last look for notes past their retention (per server).
 	retainedAt time.Time
+	// voice runs the listening agent (SetVoice); nil: it cannot listen.
+	voice *voiceRuntime
 }
 
 // NewStore is the huddles of database. appKey seals the Cloudflare secrets; without one huddles cannot be set up.
@@ -240,7 +246,9 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 		args = append(args, *only)
 	}
 	rows, err := q.QueryContext(ctx, "SELECT h.id, h.conversation_id, h.started_by, h.started_at, n.id, n.started_by, "+
-		"n.started_at FROM huddles h LEFT JOIN huddle_notes n ON n.huddle_id = h.id AND n.status = 'live' "+
+		"n.started_at, v.driver_id, v.agent_user_id, v.state, v.detail, v.quiet, v.started_at, au.display_name FROM huddles h "+
+		"LEFT JOIN huddle_notes n ON n.huddle_id = h.id AND n.status = 'live' LEFT JOIN huddle_voices v ON v.huddle_id = h.id "+
+		"LEFT JOIN users au ON au.id = v.agent_user_id "+
 		"WHERE h.workspace_id = $1"+strings.ReplaceAll(one, "id", "h.id")+" ORDER BY h.started_at, h.id", args...)
 	if err != nil {
 		return nil, err
@@ -250,13 +258,19 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 	for rows.Next() {
 		h := Huddle{Participants: []Participant{}, Invites: []Invite{}}
 		var (
-			notesID, notesBy *id.ID
-			notesAt          *int64
+			notesID, notesBy, voiceDriver, voiceAgent *id.ID
+			notesAt, voiceAt                          *int64
+			voiceState, voiceDetail, voiceName        *string
+			voiceQuiet                                *int64
 		)
 		if err := rows.Scan(&h.ID, &h.ConversationID, &h.StartedBy, &h.StartedAt, &notesID, &notesBy,
-			&notesAt); err != nil {
+			&notesAt, &voiceDriver, &voiceAgent, &voiceState, &voiceDetail, &voiceQuiet, &voiceAt, &voiceName); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if voiceDriver != nil && voiceAgent != nil && voiceState != nil && voiceAt != nil {
+			h.Voice = &VoiceOn{DriverID: *voiceDriver, AgentUserID: *voiceAgent, AgentName: deref(voiceName), State: *voiceState,
+				Detail: voiceDetail, Quiet: voiceQuiet != nil && *voiceQuiet == 1, StartedAt: timestamp.Millis(*voiceAt)}
 		}
 		if notesID != nil && notesAt != nil {
 			h.Notes = &NotesOn{ID: *notesID, StartedBy: notesBy, StartedAt: timestamp.Millis(*notesAt)}
@@ -269,7 +283,7 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 		return huddles, err
 	}
 	rows, err = q.QueryContext(ctx,
-		"SELECT p.id, p.huddle_id, p.user_id, p.joined_at, p.muted, t.id, t.kind FROM huddle_participants p "+
+		"SELECT p.id, p.huddle_id, p.user_id, p.joined_at, p.muted, p.agent, t.id, t.kind FROM huddle_participants p "+
 			"LEFT JOIN huddle_tracks t ON t.participant_id = p.id "+
 			"WHERE p.workspace_id = $1"+oneParticipants+" ORDER BY p.joined_at, p.id, t.kind", args...)
 	if err != nil {
@@ -281,10 +295,11 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 			p        Participant
 			huddleID id.ID
 			muted    db.Flag
+			agent    db.Flag
 			trackID  *id.ID
 			kind     *string
 		)
-		if err := rows.Scan(&p.ID, &huddleID, &p.UserID, &p.JoinedAt, &muted, &trackID, &kind); err != nil {
+		if err := rows.Scan(&p.ID, &huddleID, &p.UserID, &p.JoinedAt, &muted, &agent, &trackID, &kind); err != nil {
 			return nil, err
 		}
 		at, ok := index[huddleID]
@@ -293,7 +308,7 @@ func loadHuddles(ctx context.Context, q db.Querier, workspaceID id.ID, only *id.
 		}
 		list := huddles[at].Participants
 		if n := len(list); n == 0 || list[n-1].ID != p.ID {
-			p.Muted, p.Tracks = bool(muted), []Track{}
+			p.Muted, p.Agent, p.Tracks = bool(muted), bool(agent), []Track{}
 			list = append(list, p)
 		}
 		if trackID != nil && kind != nil {
@@ -413,7 +428,7 @@ func (s *Store) join(ctx context.Context, workspaceID, actorID, conversationID i
 	var others int64
 	if err := s.db.Pool().QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM huddle_participants p JOIN huddles h ON h.id = p.huddle_id "+
-			"WHERE h.conversation_id = $1 AND p.user_id <> $2", conversationID, actorID).Scan(&others); err != nil {
+			"WHERE h.conversation_id = $1 AND p.user_id <> $2 AND p.agent = 0", conversationID, actorID).Scan(&others); err != nil {
 		return nil, err
 	}
 	if others >= MaxParticipants {
@@ -492,7 +507,7 @@ func (s *Store) join(ctx context.Context, workspaceID, actorID, conversationID i
 			return nil, err
 		}
 		var count int64
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM huddle_participants WHERE huddle_id = $1",
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM huddle_participants WHERE huddle_id = $1 AND agent = 0",
 			huddleID).Scan(&count); err != nil {
 			return nil, err
 		}
@@ -552,6 +567,11 @@ func (s *Store) join(ctx context.Context, workspaceID, actorID, conversationID i
 		s.OnStarted(Started{WorkspaceID: workspaceID, ConversationID: conversationID, HuddleID: joined.Huddle.ID,
 			StarterID: actorID})
 	}
+	if started {
+		// The workspace's choice: the starter's agent listens in a new huddle.
+		s.autoVoice(ctx, workspaceID, actorID, joined.Huddle.ID)
+	}
+	s.voiceKick()
 	return joined, nil
 }
 
@@ -563,11 +583,13 @@ type participant struct {
 	conversationID id.ID
 	userID         id.ID
 	sessionID      string
+	// agent: the listening agent's seat (its session is an ingest adapter's, closed by the voice runner).
+	agent bool
 }
 
 func participantsWhere(ctx context.Context, q db.Querier, where string, args ...any) ([]participant, error) {
 	rows, err := q.QueryContext(ctx, "SELECT p.id, p.huddle_id, p.workspace_id, h.conversation_id, p.user_id, "+
-		"p.session_id FROM huddle_participants p JOIN huddles h ON h.id = p.huddle_id WHERE "+where+
+		"p.session_id, p.agent FROM huddle_participants p JOIN huddles h ON h.id = p.huddle_id WHERE "+where+
 		" ORDER BY p.id", args...)
 	if err != nil {
 		return nil, err
@@ -575,10 +597,14 @@ func participantsWhere(ctx context.Context, q db.Querier, where string, args ...
 	defer rows.Close()
 	var list []participant
 	for rows.Next() {
-		var p participant
-		if err := rows.Scan(&p.id, &p.huddleID, &p.workspaceID, &p.conversationID, &p.userID, &p.sessionID); err != nil {
+		var (
+			p     participant
+			agent db.Flag
+		)
+		if err := rows.Scan(&p.id, &p.huddleID, &p.workspaceID, &p.conversationID, &p.userID, &p.sessionID, &agent); err != nil {
 			return nil, err
 		}
+		p.agent = bool(agent)
 		list = append(list, p)
 	}
 	return list, rows.Err()
@@ -651,8 +677,9 @@ func (s *Store) removeIn(ctx context.Context, tx *sql.Tx, p participant, reason 
 	if rejoining {
 		return nil, nil
 	}
+	// Only people keep a huddle: the agent's seat goes with it.
 	var left int64
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM huddle_participants WHERE huddle_id = $1",
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM huddle_participants WHERE huddle_id = $1 AND agent = 0",
 		p.huddleID).Scan(&left); err != nil {
 		return nil, err
 	}
@@ -700,7 +727,7 @@ func (s *Store) Remove(ctx context.Context, p participant, reason string, actorI
 	if err := s.remove(ctx, p, reason, actorID, requestID); err != nil {
 		return err
 	}
-	if settings, err := s.settings(ctx); err == nil && settings != nil {
+	if settings, err := s.settings(ctx); err == nil && settings != nil && !p.agent {
 		s.evict(settings.App, p.sessionID)
 	}
 	return nil

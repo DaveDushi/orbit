@@ -20,6 +20,9 @@ import (
 // set (.ai/huddles.md), so the estimate is an upper bound.
 var estimateBitsPerSecond = map[string]int64{KindAudio: 40_000, KindVideo: 400_000, KindScreen: 3_000_000}
 
+// adapterBitsPerSecond is one listened microphone: 48 kHz, 2 channels, 16 bits, and a little for the packets.
+const adapterBitsPerSecond = 1_600_000
+
 // maxUsageGap is the longest time one step counts: after a longer stop of every server the rest is not counted.
 const maxUsageGap = 5 * time.Minute
 
@@ -141,6 +144,15 @@ func (s *Store) settle(ctx context.Context, huddleID id.ID, now time.Time) error
 			return err
 		}
 	}
+	// The listening agent (.ai/huddle-voice.md): each person's microphone also goes to Orbit as PCM, which Cloudflare
+	// bills as egress.
+	var listened int64
+	if err := s.db.Pool().QueryRowContext(ctx, "SELECT COUNT(*) FROM huddle_tracks t JOIN huddle_participants p "+
+		"ON p.id = t.participant_id JOIN huddle_voices v ON v.huddle_id = p.huddle_id AND v.state = 'on' "+
+		"WHERE p.huddle_id = $1 AND p.agent = 0 AND t.kind = 'audio'", huddleID).Scan(&listened); err != nil {
+		return err
+	}
+	bitsPerSecond += listened * adapterBitsPerSecond
 	// The claim: only the caller that moves usage_at counts this time (another server, or a change at the same moment).
 	claimed, err := s.db.Pool().ExecContext(ctx, "UPDATE huddles SET usage_at = $1 WHERE id = $2 AND usage_at = $3",
 		now.UnixMilli(), huddleID, usageAt)

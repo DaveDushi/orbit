@@ -470,6 +470,24 @@ func TranscribeChunk(ctx context.Context, settings Settings, input, directory st
 	return text, err
 }
 
+// DecodeChunk decodes a short audio piece to the 16 kHz mono WAV of speech-to-text in directory (Workers AI's Whisper
+// for huddle notes, .ai/huddle-voice.md): its path and length in milliseconds.
+func DecodeChunk(ctx context.Context, settings Settings, input, directory string) (string, int64, error) {
+	wav := filepath.Join(directory, "speech-ai.wav")
+	if err := decodeSpeech(ctx, settings, input, wav); err != nil {
+		return "", 0, err
+	}
+	info, err := os.Stat(wav)
+	if err != nil {
+		return "", 0, err
+	}
+	duration := WavMillis(info.Size())
+	if duration > ChunkMaxMillis {
+		return "", 0, failed("the piece is longer than " + strconv.Itoa(ChunkMaxMillis/1000) + " s")
+	}
+	return wav, duration, nil
+}
+
 // ChunkAudioContext is whisper's encoder context for milliseconds of audio: one position per 20 ms, a margin, at
 // least 384 and at most the whole window of 1500 (as the desktop app's audio_ctx).
 func ChunkAudioContext(milliseconds int64) int64 {

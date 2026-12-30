@@ -28,8 +28,15 @@ import {
   subscribeChatHuddleTracks,
   unpublishChatHuddleTracks,
   unsubscribeChatHuddleTracks,
+  getHuddleVoiceSettings,
+  huddleAiSettings,
+  saveHuddleAiSettings,
+  saveHuddleVoiceSettings,
+  setChatHuddleVoiceQuiet,
+  startChatHuddleVoice,
+  stopChatHuddleVoice,
 } from '@orbit/api/generated/sdk.gen'
-import type { Huddle, HuddleNotesSegmentInput, HuddleNotesSettingsBody, HuddleSettingsBody } from '@orbit/api/generated/types.gen'
+import type { Huddle, HuddleAiSettingsBody, HuddleNotesSegmentInput, HuddleNotesSettingsBody, HuddleSettingsBody, HuddleVoiceSettingsBody } from '@orbit/api/generated/types.gen'
 import type { HuddleApi } from '@orbit/api/huddle'
 import { ApiProblem } from '@orbit/api/problem'
 
@@ -209,5 +216,53 @@ export function useSaveHuddleNotesSettings(workspaceId: string) {
   return useMutation({
     mutationFn: async (body: HuddleNotesSettingsBody) => required((await saveHuddleNotesSettings({ client: apiClient, path: { workspace_id: workspaceId }, body, throwOnError: true })).data),
     onSuccess: (view) => queryClient.setQueryData(notesSettingsKey(workspaceId), view),
+  })
+}
+
+/** The agent that listens in a huddle (`.ai/huddle-voice.md`): on, off and quiet, by anyone in the huddle. */
+export async function startHuddleVoice(workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await startChatHuddleVoice({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+export async function stopHuddleVoice(workspaceId: string, huddleId: string, participantId: string): Promise<void> {
+  await stopChatHuddleVoice({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId }, throwOnError: true })
+}
+
+export async function setHuddleVoiceQuiet(workspaceId: string, huddleId: string, participantId: string, quiet: boolean): Promise<void> {
+  await setChatHuddleVoiceQuiet({ client: apiClient, path: { workspace_id: workspaceId, huddle_id: huddleId }, body: { participant_id: participantId, quiet }, throwOnError: true })
+}
+
+const voiceSettingsKey = (workspaceId: string) => ['huddle-voice-settings', workspaceId] as const
+
+export function useHuddleVoiceSettings(workspaceId: string) {
+  return useQuery({
+    queryKey: voiceSettingsKey(workspaceId),
+    queryFn: async () => required((await getHuddleVoiceSettings({ client: apiClient, path: { workspace_id: workspaceId }, throwOnError: true })).data),
+  })
+}
+
+export function useSaveHuddleVoiceSettings(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: HuddleVoiceSettingsBody) => required((await saveHuddleVoiceSettings({ client: apiClient, path: { workspace_id: workspaceId }, body, throwOnError: true })).data),
+    onSuccess: (view) => queryClient.setQueryData(voiceSettingsKey(workspaceId), view),
+  })
+}
+
+const aiSettingsKey = ['admin-huddle-ai'] as const
+
+/** Admin → Huddles: the installation's Workers AI account (the token is write-only). */
+export function useHuddleAiSettings() {
+  return useQuery({
+    queryKey: aiSettingsKey,
+    queryFn: async () => required((await huddleAiSettings({ client: apiClient, throwOnError: true })).data),
+  })
+}
+
+export function useSaveHuddleAiSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: HuddleAiSettingsBody) => required((await saveHuddleAiSettings({ client: apiClient, throwOnError: true, body })).data),
+    onSuccess: (view) => queryClient.setQueryData(aiSettingsKey, view),
   })
 }

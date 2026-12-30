@@ -6,6 +6,7 @@
 import type { Huddle, HuddleList, HuddleRing } from './generated/types.gen'
 import { HuddleCall, type HuddleApi, type HuddleCallState, type HuddlePlatform } from './huddle'
 import { type OutgoingCall, type RingbackPlayer, ringbackPattern, watchOutgoing } from './huddleRing'
+import { EMPTY_VOICE, type HuddleVoiceEvent, type HuddleVoiceView, withVoiceEvent } from './huddleVoice'
 
 export interface ActiveCall {
   workspaceId: string
@@ -26,6 +27,8 @@ export interface HuddleSnapshot {
   expanded: boolean
   /** The call waits for the people the person called ("Calling Rachel…"), or nobody answered; `null` otherwise. */
   outgoing: OutgoingCall | null
+  /** The listening agent of the call's huddle: whether it thinks, its last words (`.ai/huddle-voice.md`). */
+  voice: HuddleVoiceView
 }
 
 export type HuddleEvent =
@@ -37,8 +40,10 @@ export type HuddleEvent =
   | { type: 'huddle.ring_ended'; huddle_id: string; reason: string }
   /** Somebody the person asked in said no. */
   | { type: 'huddle.declined'; huddle_id: string; user_id: string }
+  /** The listening agent thinks, said something, or stopped (a person talked). */
+  | HuddleVoiceEvent
 
-const EVENT_TYPES = ['huddle.updated', 'huddle.ended', 'huddle.ring', 'huddle.ring_ended', 'huddle.declined']
+const EVENT_TYPES = ['huddle.updated', 'huddle.ended', 'huddle.ring', 'huddle.ring_ended', 'huddle.declined', 'huddle.voice']
 
 export function isHuddleEvent(event: unknown): event is HuddleEvent {
   const type = (event as { type?: unknown } | null)?.type
@@ -81,7 +86,7 @@ export interface HuddleStoreOptions {
 }
 
 export function createHuddleStore(options: HuddleStoreOptions) {
-  let snapshot: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null }
+  let snapshot: HuddleSnapshot = { active: null, invite: null, expanded: false, outgoing: null, voice: EMPTY_VOICE }
   const listeners = new Set<() => void>()
   let stopWatching: (() => void) | undefined
   let stopRinging: (() => void) | undefined
@@ -103,7 +108,7 @@ export function createHuddleStore(options: HuddleStoreOptions) {
     silence()
     stopWatching?.()
     stopWatching = undefined
-    set({ active: null, expanded: false, outgoing: null })
+    set({ active: null, expanded: false, outgoing: null, voice: EMPTY_VOICE })
   }
 
   const leave = async () => {
@@ -152,7 +157,7 @@ export function createHuddleStore(options: HuddleStoreOptions) {
           set({ outgoing: null })
         } else ringing.check()
       })
-      set({ active: { workspaceId, call, state: call.getState() }, invite: null, expanded: false, outgoing: null })
+      set({ active: { workspaceId, call, state: call.getState() }, invite: null, expanded: false, outgoing: null, voice: EMPTY_VOICE })
       await call.start()
     },
     leave,
@@ -176,6 +181,7 @@ export function createHuddleStore(options: HuddleStoreOptions) {
       if (active?.workspaceId === workspaceId) {
         if (event.type === 'huddle.updated') active.call.update(event.huddle)
         else if (event.type === 'huddle.ended') active.call.ended(event.huddle_id)
+        else if (event.type === 'huddle.voice' && active.state.huddle) set({ voice: withVoiceEvent(snapshot.voice, active.state.huddle.id, event) })
       }
       // An invitation to a huddle that is over is void.
       if (event.type === 'huddle.ended' && snapshot.invite?.workspaceId === workspaceId && snapshot.invite.conversationId === event.conversation_id) set({ invite: null })

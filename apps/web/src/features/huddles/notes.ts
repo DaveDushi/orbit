@@ -162,7 +162,9 @@ export function useNotesTranscription(active: ActiveCall | null) {
   const notesId = active?.state.huddle?.notes?.id
   const participantId = active?.state.participantId
   const call = active?.call
-  const running = Boolean(active && notesId && participantId && active.state.status === 'connected' && !active.state.muted && !local.paused)
+  // While the agent listens, its live transcript has the person's words (`.ai/huddle-voice.md`): no pieces from here.
+  const listening = active?.state.huddle?.voice?.state === 'on'
+  const running = Boolean(active && notesId && participantId && active.state.status === 'connected' && !active.state.muted && !local.paused && !listening)
 
   useEffect(() => {
     if (!workspaceId || !huddleId || !participantId || !notesId) return

@@ -17,10 +17,11 @@ function huddle(invites: HuddleInvite[], others: { user: string; audio?: boolean
     started_by: ME,
     started_at: at(-1000),
     notes: null,
+    voice: null,
     invites,
     participants: [
-      { id: 'p-me', user_id: ME, joined_at: at(-1000), muted: false, tracks: [{ id: 'a-me', kind: 'audio' }] },
-      ...others.map((other) => ({ id: `p-${other.user}`, user_id: other.user, joined_at: at(-(other.joinedAgo ?? 0)), muted: false, tracks: other.audio ? [{ id: `a-${other.user}`, kind: 'audio' as const }] : [] })),
+      { id: 'p-me', user_id: ME, joined_at: at(-1000), muted: false, agent: false, tracks: [{ id: 'a-me', kind: 'audio' }] },
+      ...others.map((other) => ({ id: `p-${other.user}`, user_id: other.user, joined_at: at(-(other.joinedAgo ?? 0)), muted: false, agent: false, tracks: other.audio ? [{ id: `a-${other.user}`, kind: 'audio' as const }] : [] })),
     ],
   }
 }
@@ -123,4 +124,11 @@ describe('the caller side of a ring', () => {
     again.check()
     expect(played).toEqual(['ringback', 'stop'])
   })
+})
+
+test('the listening agent in the huddle is no answer', () => {
+  const ringing = huddle([{ user_id: 'rachel', invited_by: ME, state: 'ringing', ring_until: at(20_000), rung: true, busy: false }])
+  const withAgent = { ...ringing, participants: [...ringing.participants, { id: 'p-donna', user_id: 'donna', joined_at: at(0), muted: false, agent: true, tracks: [{ id: 'a-donna', kind: 'audio' as const }] }] }
+  expect(outgoingCall(withAgent, ME)?.phase).toBe(outgoingCall(ringing, ME)?.phase)
+  expect(outgoingCall(withAgent, ME)).not.toBeNull()
 })

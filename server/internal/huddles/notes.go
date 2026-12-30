@@ -210,7 +210,7 @@ func liveNotes(ctx context.Context, q db.Querier, huddleID id.ID) (*id.ID, error
 // addPeople records who is in the huddle now as people of the notes (they may read them later).
 func addPeople(ctx context.Context, tx *sql.Tx, notesID, huddleID id.ID) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO huddle_note_people (notes_id, user_id) SELECT $1, user_id "+
-		"FROM huddle_participants WHERE huddle_id = $2 ON CONFLICT (notes_id, user_id) DO NOTHING", notesID, huddleID)
+		"FROM huddle_participants WHERE huddle_id = $2 AND agent = 0 ON CONFLICT (notes_id, user_id) DO NOTHING", notesID, huddleID)
 	return err
 }
 
@@ -371,6 +371,12 @@ func cleanSegment(in SegmentInput, now timestamp.Millis) (SegmentInput, bool, er
 // insertSegments stores the caller's segments of live notes, and the caller as one of the notes' people. Segments
 // of notes that ended meanwhile are dropped.
 func (s *Store) insertSegments(ctx context.Context, workspaceID, actorID, notesID id.ID, segments []SegmentInput) ([]Segment, error) {
+	return s.insertSegmentsAs(ctx, workspaceID, actorID, notesID, segments, true)
+}
+
+// insertSegmentsAs is insertSegments; person: the speaker becomes one of the notes' people (not the listening agent).
+func (s *Store) insertSegmentsAs(ctx context.Context, workspaceID, actorID, notesID id.ID, segments []SegmentInput,
+	person bool) ([]Segment, error) {
 	now := timestamp.Now()
 	tx, err := s.db.WorkspaceTransaction(ctx, workspaceID.String())
 	if err != nil {
@@ -385,9 +391,11 @@ func (s *Store) insertSegments(ctx context.Context, workspaceID, actorID, notesI
 	if !live {
 		return nil, &NotesOffError{"Notes are off in this huddle."}
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO huddle_note_people (notes_id, user_id) VALUES ($1, $2) "+
-		"ON CONFLICT (notes_id, user_id) DO NOTHING", notesID, actorID); err != nil {
-		return nil, err
+	if person {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO huddle_note_people (notes_id, user_id) VALUES ($1, $2) "+
+			"ON CONFLICT (notes_id, user_id) DO NOTHING", notesID, actorID); err != nil {
+			return nil, err
+		}
 	}
 	stored := []Segment{}
 	if len(segments) > 0 {
@@ -421,6 +429,10 @@ func (s *Store) AddSegments(ctx context.Context, workspaceID, actorID, huddleID,
 	if err != nil {
 		return nil, err
 	}
+	if s.voiceListens(ctx, huddleID) {
+		// The listening agent's live transcript has these words already.
+		segments = nil
+	}
 	now := timestamp.Now()
 	clean := make([]SegmentInput, 0, len(segments))
 	for _, segment := range segments {
@@ -451,6 +463,11 @@ func (s *Store) AddAudio(ctx context.Context, workspaceID, actorID, huddleID, pa
 	if err != nil {
 		return nil, err
 	}
+	if s.voiceListens(ctx, huddleID) {
+		// The listening agent's live transcript has these words already.
+		_, err := s.insertSegments(ctx, workspaceID, actorID, notesID, nil)
+		return nil, err
+	}
 	if !s.notes.SpeechReady {
 		return nil, &NotesOffError{"This server cannot transcribe: no speech model is installed."}
 	}
@@ -463,18 +480,24 @@ func (s *Store) AddAudio(ctx context.Context, workspaceID, actorID, huddleID, pa
 	if err := writeLimited(input, audio, AudioMaxBytes); err != nil {
 		return nil, err
 	}
-	wait, cancel := context.WithTimeout(ctx, transcribeWait)
-	defer cancel()
-	select {
-	case s.notes.slots <- struct{}{}:
-	case <-wait.Done():
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	// Workers AI's Whisper first when the installation has it (better text, also Hebrew); this server's whisper.cpp
+	// when it fails or the workspace spent its monthly limit.
+	text, err := s.transcribeWithAI(ctx, workspaceID, input, directory)
+	if err != nil || text == nil {
+		wait, cancel := context.WithTimeout(ctx, transcribeWait)
+		defer cancel()
+		select {
+		case s.notes.slots <- struct{}{}:
+		case <-wait.Done():
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, ErrNotesBusy
 		}
-		return nil, ErrNotesBusy
+		local, localErr := previews.TranscribeChunk(ctx, s.notes.Speech, input, directory)
+		<-s.notes.slots
+		text, err = &local, localErr
 	}
-	text, err := previews.TranscribeChunk(ctx, s.notes.Speech, input, directory)
-	<-s.notes.slots
 	var tool *previews.ToolError
 	if errors.As(err, &tool) && tool.Kind == "failed" {
 		// Audio ffmpeg cannot read, or too long: the client's piece is wrong, not the server.
@@ -484,9 +507,9 @@ func (s *Store) AddAudio(ctx context.Context, workspaceID, actorID, huddleID, pa
 	if err != nil {
 		return nil, err
 	}
-	times.Text = text
+	times.Text = strings.TrimSpace(*text)
 	segments := []SegmentInput{}
-	if text = strings.TrimSpace(text); text != "" && utf8.RuneCountInString(text) <= SegmentMaxChars {
+	if times.Text != "" && utf8.RuneCountInString(times.Text) <= SegmentMaxChars {
 		segments = append(segments, times)
 	}
 	stored, err := s.insertSegments(ctx, workspaceID, actorID, notesID, segments)

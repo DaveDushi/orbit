@@ -103,12 +103,14 @@ function huddleOf(participants: { id: string; user: string; tracks?: [string, Hu
     started_by: ME,
     started_at: '2026-12-16T12:00:00.000Z',
     notes: null,
+    voice: null,
     invites: [],
     participants: participants.map((participant) => ({
       id: participant.id,
       user_id: participant.user,
       joined_at: '2026-12-16T12:00:00.000Z',
       muted: false,
+      agent: false,
       tracks: (participant.tracks ?? []).map(([id, kind]) => ({ id, kind })),
     })),
   }
@@ -134,7 +136,7 @@ function fakeServer() {
       if (server.failJoin) throw server.failJoin
       joins += 1
       const participant = `me-${joins}`
-      server.huddle = { ...server.huddle, participants: [...server.huddle.participants.filter((p) => p.user_id !== ME), { id: participant, user_id: ME, joined_at: '', muted: false, tracks: [] }] }
+      server.huddle = { ...server.huddle, participants: [...server.huddle.participants.filter((p) => p.user_id !== ME), { id: participant, user_id: ME, joined_at: '', muted: false, agent: false, tracks: [] }] }
       return { huddle: server.huddle, participant_id: participant, ice_servers: [{ urls: ['stun:stun.cloudflare.com:3478'] }] }
     },
     async publish(_huddle, body) {
@@ -636,7 +638,7 @@ describe('the huddle store', () => {
     expect(store.getSnapshot().outgoing?.phase).toBe('ringing')
     expect(played).toEqual(['ringback 425'])
     // she answers: the tone stops, a chirp, "Connecting…" until her sound is there
-    const answered = { ...huddle, invites: [{ ...huddle.invites[0], state: 'joined' as const }], participants: [...huddle.participants, { id: 'p-rachel', user_id: 'user-rachel', joined_at: new Date().toISOString(), muted: false, tracks: [] }] }
+    const answered = { ...huddle, invites: [{ ...huddle.invites[0], state: 'joined' as const }], participants: [...huddle.participants, { id: 'p-rachel', user_id: 'user-rachel', joined_at: new Date().toISOString(), muted: false, agent: false, tracks: [] }] }
     store.sawEvent('w', { type: 'huddle.updated', huddle: answered })
     expect(played).toEqual(['ringback 425', 'stop', 'connected 425'])
     expect(store.getSnapshot().outgoing?.phase).toBe('connecting')

@@ -94,6 +94,7 @@ func TestForkLogPathsRedactSecrets(t *testing.T) {
 		"/api/v1/public/drive/shares/t0ken/download":         "/api/v1/public/drive/shares/[redacted]/download",
 		"/api/v1/push/devices/t0ken":                         "/api/v1/push/devices/[redacted]",
 		"/s/t0ken":                                           "/s/[redacted]",
+		"/api/v1/huddle-voice/t0ken":                         "/api/v1/huddle-voice/[redacted]",
 	} {
 		if got := redactPath(path); got != logged {
 			t.Errorf("%s: %s", path, got)
