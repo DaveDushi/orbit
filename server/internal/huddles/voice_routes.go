@@ -15,6 +15,9 @@ func registerVoice(r *httpx.Router, h *routes) {
 	r.Handle("POST "+huddle+"/voice", h.startVoice)
 	r.Handle("POST "+huddle+"/voice/stop", h.stopVoice)
 	r.Handle("POST "+huddle+"/voice/quiet", h.quietVoice)
+	r.Handle("GET "+huddle+"/voice/tips", h.voiceTips)
+	r.Handle("GET /api/v1/workspaces/{workspace_id}/settings/huddle-tips", h.getTipSettings)
+	r.Handle("PUT /api/v1/workspaces/{workspace_id}/settings/huddle-tips", h.saveTipSettings)
 	r.Handle("GET /api/v1/workspaces/{workspace_id}/settings/huddle-voice", h.getVoiceSettings)
 	r.Handle("PUT /api/v1/workspaces/{workspace_id}/settings/huddle-voice", h.saveVoiceSettings)
 	r.Handle("GET /api/v1/admin/settings/huddles/ai", h.getAISettings)
@@ -145,4 +148,51 @@ func (h *routes) saveAISettings(c *httpx.Ctx) error {
 		return voiceProblem(c, err)
 	}
 	return c.OK(view)
+}
+
+// voiceTips is the caller's own private tips of a huddle; nobody else's.
+func (h *routes) voiceTips(c *httpx.Ctx) error {
+	k, err := h.enter(c)
+	if err != nil {
+		return err
+	}
+	huddleID, err := pathID(c, "huddle_id")
+	if err != nil {
+		return err
+	}
+	tips, err := h.store.Tips(c.Context(), k.workspaceID, k.actorID, huddleID)
+	if err != nil {
+		return voiceProblem(c, err)
+	}
+	return c.OK(map[string]any{"items": tips})
+}
+
+func (h *routes) getTipSettings(c *httpx.Ctx) error {
+	k, err := h.enter(c)
+	if err != nil {
+		return err
+	}
+	settings, err := h.store.GetTipSettings(c.Context(), k.workspaceID, k.actorID)
+	if err != nil {
+		return voiceProblem(c, err)
+	}
+	return c.OK(settings)
+}
+
+func (h *routes) saveTipSettings(c *httpx.Ctx) error {
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.DecodeJSON(&body); err != nil {
+		return err
+	}
+	k, err := h.enter(c)
+	if err != nil {
+		return err
+	}
+	settings, err := h.store.SaveTipSettings(c.Context(), k.workspaceID, k.actorID, body.Enabled)
+	if err != nil {
+		return voiceProblem(c, err)
+	}
+	return c.OK(settings)
 }

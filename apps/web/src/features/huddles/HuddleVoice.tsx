@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles } from 'reicon-react'
 import { toast } from 'sonner'
-import { agentFirstName, type HuddleVoiceView, voiceMark, voiceNotice, voiceThinking } from '@orbit/api/huddleVoice'
+import { agentFirstName, type HuddleVoiceView, TIPS_NOTE, voiceMark, voiceNotice, voiceThinking } from '@orbit/api/huddleVoice'
 import type { Huddle } from '@orbit/api/generated/types.gen'
 import { ApiProblem } from '@orbit/api/problem'
+import { InfoTip } from '@/components/common/InfoTip'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import type { User } from '@/features/workspaces/models'
-import { setHuddleVoiceQuiet, startHuddleVoice, stopHuddleVoice, useHuddleVoiceSettings } from './api'
+import { listHuddleTips, setHuddleVoiceQuiet, startHuddleVoice, stopHuddleVoice, useHuddleTipSettings, useHuddleVoiceSettings, useSaveHuddleTipSettings } from './api'
+import { huddles } from './call'
 import type { ActiveCall } from './call'
 import { playVoiceChime } from './ringtone'
 
@@ -115,6 +118,7 @@ export function VoicePanel({ active, people, view }: { active: ActiveCall; peopl
       ) : (
         <p className="text-xs text-muted-foreground">{voice.quiet ? `${name} answers when you say "${name}, …".` : `${name} speaks when asked or with something useful.`}</p>
       )}
+      {voice.state === 'on' ? <TipsSection active={active} view={view} /> : null}
     </section>
   )
 }
@@ -141,6 +145,46 @@ export function VoiceNotice({ active, people }: { active: ActiveCall; people: re
           OK
         </Button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * The person's own private tips: their switch (remembered per person) and the last tips of their own agent. The server
+ * sends a tip only to its person; nothing here is shared with the call.
+ */
+function TipsSection({ active, view }: { active: ActiveCall; view: HuddleVoiceView }) {
+  const settings = useHuddleTipSettings(active.workspaceId).data
+  const save = useSaveHuddleTipSettings(active.workspaceId)
+  const huddleId = active.state.huddle?.id
+  const enabled = settings?.enabled === true
+  // the tips of this huddle that came before (a reload, a missed event)
+  useEffect(() => {
+    if (!enabled || !huddleId) return
+    void listHuddleTips(active.workspaceId, huddleId)
+      .then((tips) => huddles.sawTips(active.workspaceId, huddleId, tips))
+      .catch(() => {})
+  }, [enabled, active.workspaceId, huddleId])
+  if (!settings?.available) return null
+  const mine = (settings.agent_name ?? 'Your agent').split(/\s+/)[0]
+  const tips = view.huddleId === huddleId ? view.tips : []
+  return (
+    <div data-slot="huddle-voice-tips" className="flex flex-col gap-1.5 rounded-lg bg-secondary/60 p-2">
+      <label className="flex items-center gap-2 text-xs">
+        <Switch checked={enabled} disabled={save.isPending} onCheckedChange={(checked) => save.mutate(checked, { onError: (error) => failed(error, 'This did not work.') })} />
+        <span className="flex-1">Private tips from {mine}</span>
+        <InfoTip text={`${mine}, your own agent, reads this call and may write you a short tip from what only you can see (your notes, mail, chats). ${TIPS_NOTE}`} />
+      </label>
+      {enabled ? (
+        <>
+          <p className="text-[0.6875rem] text-muted-foreground">{TIPS_NOTE}</p>
+          {tips.map((tip) => (
+            <p key={tip.id} data-slot="huddle-voice-tip" className="text-xs leading-4">
+              🔒 {tip.text}
+            </p>
+          ))}
+        </>
+      ) : null}
     </div>
   )
 }

@@ -1,14 +1,16 @@
 import { type ActiveCall } from '@orbit/api/huddleStore'
 import { ApiProblem } from '@orbit/api/problem'
-import { agentFirstName, type HuddleVoiceView, voiceMark, voiceNotice, voiceThinking } from '@orbit/api/huddleVoice'
-import { getHuddleVoiceSettings } from '@orbit/api/generated/sdk.gen'
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { agentFirstName, type HuddleVoiceView, TIPS_NOTE, voiceMark, voiceNotice, voiceThinking } from '@orbit/api/huddleVoice'
+import { getHuddleTipSettings, getHuddleVoiceSettings, listChatHuddleVoiceTips, saveHuddleTipSettings } from '@orbit/api/generated/sdk.gen'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { Alert, View } from 'react-native'
 
 import { setHuddleVoiceQuiet, startHuddleVoice, stopHuddleVoice } from '../../data/huddles'
 import type { OrbitClient } from '../../data/orbit'
+import { huddles } from '../../huddle'
 import { Button, Text } from '../../ui'
+import { Toggle } from '../settings/Shell'
 import { HelpTip } from '../../ui/HelpTip'
 
 /**
@@ -84,6 +86,7 @@ export function VoiceRow({ client, active, view, nameOf }: { client: OrbitClient
           {last.stopped ? ' (stopped)' : ''}
         </Text>
       ) : null}
+      {voice.state === 'on' ? <TipsRow client={client} active={active} view={view} /> : null}
       {voice.state === 'on' && closed !== noticeKey ? (
         <View accessibilityRole="alert" className="gap-1">
           <Text className="text-[12px] leading-[16px] text-muted-foreground">{voiceNotice(name)}</Text>
@@ -91,6 +94,57 @@ export function VoiceRow({ client, active, view, nameOf }: { client: OrbitClient
             <Button label="OK" size="sm" onPress={() => setClosed(noticeKey)} />
           </View>
         </View>
+      ) : null}
+    </View>
+  )
+}
+
+/** The person's own private tips (as on the web): their switch and their own agent's last tips; nothing is shared. */
+function TipsRow({ client, active, view }: { client: OrbitClient; active: ActiveCall; view: HuddleVoiceView }) {
+  const queryClient = useQueryClient()
+  const key = ['huddle-tip-settings', active.workspaceId]
+  const settings = useQuery({
+    queryKey: key,
+    queryFn: async () => (await getHuddleTipSettings({ client, path: { workspace_id: active.workspaceId }, throwOnError: true })).data,
+  }).data
+  const [busy, setBusy] = useState(false)
+  const huddleId = active.state.huddle?.id
+  const enabled = settings?.enabled === true
+  useEffect(() => {
+    if (!enabled || !huddleId) return
+    void listChatHuddleVoiceTips({ client, path: { workspace_id: active.workspaceId, huddle_id: huddleId }, throwOnError: true })
+      .then((answer) => huddles(client).sawTips(active.workspaceId, huddleId, answer.data.items))
+      .catch(() => {})
+  }, [enabled, client, active.workspaceId, huddleId])
+  if (!settings?.available) return null
+  const mine = (settings.agent_name ?? 'Your agent').split(/\s+/)[0]
+  const tips = view.huddleId === huddleId ? view.tips : []
+  const change = async (value: boolean) => {
+    setBusy(true)
+    try {
+      const saved = (await saveHuddleTipSettings({ client, path: { workspace_id: active.workspaceId }, body: { enabled: value }, throwOnError: true })).data
+      queryClient.setQueryData(key, saved)
+    } catch (error) {
+      failed(error, 'This did not work.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <View className="gap-1">
+      <View className="flex-row items-center gap-2">
+        <Text className="flex-1 text-[12px] leading-[16px]">Private tips from {mine}</Text>
+        <Toggle value={enabled} label={`Private tips from ${mine}`} disabled={busy} onChange={(value) => void change(value)} />
+      </View>
+      {enabled ? (
+        <>
+          <Text className="text-[11px] leading-[14px] text-muted-foreground">{TIPS_NOTE}</Text>
+          {tips.map((tip) => (
+            <Text key={tip.id} className="text-[12px] leading-[16px]">
+              🔒 {tip.text}
+            </Text>
+          ))}
+        </>
       ) : null}
     </View>
   )

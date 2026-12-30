@@ -26,6 +26,7 @@ import (
 	"github.com/coollabsio/orbit/server/internal/huddles"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/testdb"
 )
 
 const (
@@ -274,12 +275,16 @@ func (f *fakeAI) listen(w http.ResponseWriter, r *http.Request) {
 type gate struct {
 	mu     sync.Mutex
 	answer huddles.GateAnswer
+	tip    huddles.TipAnswer
 	states []string
 }
 
 func (g *gate) decide(_ context.Context, _, _ id.ID, d agent.Decision, state string) (json.RawMessage, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if d.Name == "huddle_tip" {
+		return json.Marshal(g.tip)
+	}
 	if d.Name != "huddle_voice" {
 		return nil, fmt.Errorf("unexpected decision %s", d.Name)
 	}
@@ -291,6 +296,12 @@ func (g *gate) state(i int) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.states[i]
+}
+
+func (g *gate) setTip(answer huddles.TipAnswer) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.tip = answer
 }
 
 func (g *gate) set(answer huddles.GateAnswer) {
@@ -311,23 +322,70 @@ func (g *gate) asked() int {
 	return len(g.states)
 }
 
-// voiceWorld is a world with huddles, notes, the default agent called Donna, Workers AI and the runner.
-func voiceWorld(t *testing.T, database *db.Database) (*world, user, *fakeAI, *gate, id.ID) {
+// answerer is the fake team agent's answer: the next text, and what it was asked.
+type answerer struct {
+	mu    sync.Mutex
+	next  string
+	calls []answerCall
+}
+
+type answerCall struct {
+	agentUserID    id.ID
+	system, prompt string
+}
+
+func (a *answerer) answer(_ context.Context, _, _, agentUserID id.ID, system, prompt string) (string, int64, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls = append(a.calls, answerCall{agentUserID, system, prompt})
+	return a.next, 2500, nil
+}
+
+func (a *answerer) set(text string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.next = text
+}
+
+func (a *answerer) last() answerCall {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.calls[len(a.calls)-1]
+}
+
+// voiceWorld is a world with huddles, notes, the default agent (Donna, people's own agent), the team agent Nora with a
+// workspace key, Workers AI and the runner.
+func voiceWorld(t *testing.T, database *db.Database) (*world, user, *fakeAI, *gate, *answerer, id.ID) {
 	t.Helper()
+	ctx := context.Background()
 	w, owner := notesWorld(t, database)
-	bot, err := agent.EnsureBot(context.Background(), database)
+	bot, err := agent.EnsureBot(ctx, database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Pool().ExecContext(context.Background(), "UPDATE users SET display_name = 'Donna' WHERE id = $1",
-		bot); err != nil {
-		t.Fatal(err)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.Pool().ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
 	}
+	exec("UPDATE users SET display_name = 'Donna' WHERE id = $1", bot)
+	nora := testdb.User(t, database, "nora@example.com")
+	exec("UPDATE users SET display_name = 'Nora Team' WHERE id = $1", nora)
+	testdb.Member(t, database, w.workspace, nora, "member")
+	exec("INSERT INTO agent_profiles (id, workspace_id, user_id, created_at, updated_at) VALUES ($1, $2, $3, 1, 1)",
+		id.New(), w.workspace, nora)
+	exec("INSERT INTO agent_team_pa (workspace_id, agent_user_id, beats_per_day, driver_id, updated_at) VALUES ($1, $2, 1, $3, 1)",
+		w.workspace, nora, owner.id)
+	exec("INSERT INTO agent_model_keys (workspace_id, provider, sealed, last4, model, updated_at) VALUES "+
+		"($1, 'anthropic', $2, 'xxxx', 'claude-sonnet-5-6', 1)", w.workspace, []byte("sealed"))
 	ai := newFakeAI(t)
 	g := &gate{}
-	w.store.SetVoice(huddles.Voice{AI: ai.client(), Origin: w.server.URL, Decide: g.decide, Runner: "server-a"})
+	a := &answerer{}
+	w.store.SetVoice(huddles.Voice{AI: ai.client(), Origin: w.server.URL, Decide: g.decide, Answer: a.answer,
+		Runner: "server-a"})
 	t.Cleanup(w.store.VoiceClose)
-	return w, owner, ai, g, bot
+	return w, owner, ai, g, a, nora
 }
 
 // round is one round of the runner.
@@ -363,7 +421,7 @@ func (w *world) count(query string, args ...any) int {
 func TestTheAgentListensSpeaksWhenAskedAndStaysQuietOtherwise(t *testing.T) {
 	eachBackend(t, func(t *testing.T, database *db.Database) {
 		t.Setenv("TMPDIR", t.TempDir())
-		w, owner, ai, g, bot := voiceWorld(t, database)
+		w, owner, ai, g, answers, nora := voiceWorld(t, database)
 		anna := w.join("anna", "member")
 		room := owner.channel("room", "public", anna)
 
@@ -387,12 +445,16 @@ func TestTheAgentListensSpeaksWhenAskedAndStaysQuietOtherwise(t *testing.T) {
 			"comments": true, "language": "fr", "monthly_cap_cents": 500})
 
 		// A new huddle: the starter's agent listens (the workspace's default), and notes start with it.
+		if status, _ := owner.call("POST", "/conversations/"+room+"/messages", map[string]any{
+			"body": "Heads up: the launch moved to Friday", "nonce": "launch-1"}); status != http.StatusOK && status != http.StatusCreated {
+			t.Fatalf("message: %d", status)
+		}
 		ownerSeat := owner.enter(room)
 		annaSeat := anna.enter(room)
 		huddle := ownerSeat.mustPost(http.StatusOK, "heartbeat", nil)["huddle"].(map[string]any)
 		voice, _ := huddle["voice"].(map[string]any)
 		if voice == nil || voice["state"] != "on" || voice["driver_id"] != owner.id.String() ||
-			voice["agent_user_id"] != bot.String() || huddle["notes"] == nil {
+			voice["agent_user_id"] != nora.String() || voice["agent_name"] != "Nora Team" || huddle["notes"] == nil {
 			t.Fatalf("huddle after the start: %v", huddle)
 		}
 		ownerSeat.publish("audio")
@@ -410,7 +472,7 @@ func TestTheAgentListensSpeaksWhenAskedAndStaysQuietOtherwise(t *testing.T) {
 			}
 			return agentSeat != nil && len(w.fake.openAdapters("remote")) == 2
 		})
-		if agentSeat["user_id"] != bot.String() || len(agentSeat["tracks"].([]any)) != 1 {
+		if agentSeat["user_id"] != nora.String() || len(agentSeat["tracks"].([]any)) != 1 {
 			t.Fatalf("agent's seat: %v", agentSeat)
 		}
 		// Anna pulls the agent's voice like any other track.
@@ -434,7 +496,7 @@ func TestTheAgentListensSpeaksWhenAskedAndStaysQuietOtherwise(t *testing.T) {
 			t.Fatalf("speaker of the segment: %s", who)
 		}
 		if state := g.state(0); !strings.Contains(state, "anna") || !strings.Contains(state, "weekend at the lake") ||
-			!strings.Contains(state, "name: Donna") {
+			!strings.Contains(state, "name: Nora") {
 			t.Fatalf("gate state: %s", state)
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -446,58 +508,55 @@ func TestTheAgentListensSpeaksWhenAskedAndStaysQuietOtherwise(t *testing.T) {
 			t.Fatalf("client segments while the agent listens: %v", answer)
 		}
 
-		// Spoken to: an answer run, read-only, in the owner's DM thread with the agent.
-		ai.next("Donna, what is the capital of France?")
+		// Spoken to: the team agent answers with team context only (the transcript and the channel's messages), in one
+		// call; no agent run in anybody's DM.
+		answers.set("**Paris** is the capital of France.")
+		ai.next("Nora, what is the capital of France?")
 		ownerMic.speak(1)
-		w.eventually("the agent's run", func() bool { return w.count("SELECT COUNT(*) FROM huddle_voice_turns") == 1 })
-		turn := w.scalar("SELECT id FROM huddle_voice_turns")
-		if kind := w.scalar("SELECT kind FROM agent_inputs WHERE message_id = $1", turn); kind != "instruction" {
-			t.Fatalf("input kind: %s", kind)
-		}
-		if author := w.scalar("SELECT author_id FROM agent_inputs WHERE message_id = $1", turn); author != owner.id.String() {
-			t.Fatalf("input author: %s", author)
-		}
-		prompt := w.scalar("SELECT prompt FROM huddle_voice_turns WHERE id = $1", turn)
-		for _, want := range []string{"<huddle-voice-transcript>", "what is the capital of France?", "weekend at the lake",
-			"This run cannot change anything", "Nothing to add."} {
-			if !strings.Contains(prompt, want) {
-				t.Fatalf("prompt lacks %q:\n%s", want, prompt)
-			}
-		}
-		if events := w.eventsFor(anna.id, "huddle.voice"); len(events) == 0 || !strings.Contains(events[len(events)-1], `"kind":"thinking"`) {
-			t.Fatalf("thinking event: %v", events)
-		}
-
-		// The answer is spoken (Markdown out), shown to the huddle and kept in the notes.
-		message := w.scalar("SELECT message_id FROM huddle_voice_turns WHERE id = $1", turn)
-		w.store.AgentAnswered(context.Background(), w.workspace, id.MustParse(message), "**Paris** is the capital of France.")
 		voiceOut := w.fake.openAdapters("local")[0]
 		w.eventually("the agent's voice", func() bool { return voiceOut.received.Load() > 0 })
-		if status := w.scalar("SELECT status FROM huddle_voice_turns WHERE id = $1", turn); status != "spoken" {
+		call := answers.last()
+		if call.agentUserID != nora || !strings.Contains(call.system, "You are Nora, this team's agent") {
+			t.Fatalf("answer call: %v %q", call.agentUserID, call.system[:80])
+		}
+		for _, want := range []string{"<huddle-voice-transcript>", "what is the capital of France?", "weekend at the lake",
+			"<conversation-messages>", "launch moved to Friday"} {
+			if !strings.Contains(call.prompt, want) {
+				t.Fatalf("prompt lacks %q:\n%s", want, call.prompt)
+			}
+		}
+		if n := w.count("SELECT COUNT(*) FROM agent_inputs"); n != 0 {
+			t.Fatalf("agent runs for the team agent's answer: %d", n)
+		}
+		if status := w.scalar("SELECT status FROM huddle_voice_turns"); status != "spoken" {
 			t.Fatalf("turn status: %s", status)
 		}
 		if spoken := ai.said(); len(spoken) != 1 || spoken[0] != "Paris is the capital of France." {
 			t.Fatalf("spoken: %v", spoken)
 		}
 		said := w.eventsFor(anna.id, "huddle.voice")
-		if !strings.Contains(said[len(said)-1], `"kind":"said"`) || !strings.Contains(said[len(said)-1], "Paris is the capital") {
-			t.Fatalf("said event: %v", said)
+		if !strings.Contains(said[len(said)-2], `"kind":"thinking"`) || !strings.Contains(said[len(said)-1], `"kind":"said"`) ||
+			!strings.Contains(said[len(said)-1], "Paris is the capital") {
+			t.Fatalf("voice events: %v", said)
 		}
 		w.eventually("the agent's line in the notes", func() bool {
-			return w.count("SELECT COUNT(*) FROM huddle_note_segments WHERE notes_id = $1 AND user_id = $2", notesID, bot.String()) == 1
+			return w.count("SELECT COUNT(*) FROM huddle_note_segments WHERE notes_id = $1 AND user_id = $2", notesID, nora.String()) == 1
 		})
-		if n := w.count("SELECT COUNT(*) FROM huddle_note_people WHERE notes_id = $1 AND user_id = $2", notesID, bot.String()); n != 0 {
+		if n := w.count("SELECT COUNT(*) FROM huddle_note_people WHERE notes_id = $1 AND user_id = $2", notesID, nora.String()); n != 0 {
 			t.Fatalf("the agent is one of the notes' people")
 		}
 
 		// A long answer, and Anna talks over it: the voice stops at once.
-		ai.next("Donna, tell us the whole history of Paris please.")
-		ownerMic.speak(1)
-		w.eventually("the second run", func() bool { return w.count("SELECT COUNT(*) FROM huddle_voice_turns") == 2 })
-		second := w.scalar("SELECT message_id FROM huddle_voice_turns WHERE status = 'running'")
 		long := strings.Repeat("Paris was a Roman city first. ", 18)
+		answers.set(long)
+		// The first answer's voice ends first.
+		for previous := int64(-1); previous != voiceOut.received.Load(); {
+			previous = voiceOut.received.Load()
+			time.Sleep(400 * time.Millisecond)
+		}
 		before := voiceOut.received.Load()
-		w.store.AgentAnswered(context.Background(), w.workspace, id.MustParse(second), long)
+		ai.next("Nora, tell us the whole history of Paris please.")
+		ownerMic.speak(1)
 		w.eventually("the long answer starts", func() bool { return voiceOut.received.Load() > before })
 		annaMic.speak(0.3)
 		w.eventually("the barge-in", func() bool {
@@ -511,8 +570,8 @@ func TestTheAgentListensSpeaksWhenAskedAndStaysQuietOtherwise(t *testing.T) {
 			t.Fatalf("voice after the barge-in: %d of %d bytes, %d after the stop", got-before, full, got-stoppedAt)
 		}
 
-		// "Donna, be quiet": no comments of its own, which the huddle shows.
-		ai.next("Donna, be quiet for now.")
+		// "Nora, be quiet": no comments of its own, which the huddle shows.
+		ai.next("Nora, be quiet for now.")
 		ownerMic.speak(1)
 		w.eventually("quiet", func() bool {
 			h := ownerSeat.mustPost(http.StatusOK, "heartbeat", nil)["huddle"].(map[string]any)
@@ -527,6 +586,68 @@ func TestTheAgentListensSpeaksWhenAskedAndStaysQuietOtherwise(t *testing.T) {
 			t.Fatalf("a comment while quiet")
 		}
 		annaSeat.mustPost(http.StatusNoContent, "voice/quiet", map[string]any{"quiet": false})
+
+		// Private tips: Anna turns hers on; her own agent (Donna) writes a tip that only she gets.
+		tipsPath := "/api/v1/workspaces/" + w.workspace.String() + "/settings/huddle-tips"
+		if s := anna.rawMust(http.StatusOK, "GET", tipsPath, nil); s["enabled"] != false || s["agent_name"] != "Donna" {
+			t.Fatalf("tip settings: %v", s)
+		}
+		anna.rawMust(http.StatusOK, "PUT", tipsPath, map[string]any{"enabled": true})
+		if s := owner.rawMust(http.StatusOK, "GET", tipsPath, nil); s["enabled"] != false {
+			t.Fatalf("Anna's switch changed the owner's: %v", s)
+		}
+		w.round()
+		g.set(huddles.GateAnswer{Kind: "none", Confidence: 0.95})
+		g.setTip(huddles.TipAnswer{Reason: "Ben asks about her order", Useful: true, Confidence: 0.95})
+		ai.next("Anna, did the order for the Rox bottles ship already, and when does it arrive at the warehouse?")
+		ownerMic.speak(1)
+		w.eventually("Anna's tip run", func() bool {
+			return w.count("SELECT COUNT(*) FROM huddle_voice_turns WHERE user_id = $1", anna.id.String()) == 1
+		})
+		tipTurn := w.scalar("SELECT id FROM huddle_voice_turns WHERE user_id = $1", anna.id.String())
+		if author := w.scalar("SELECT author_id FROM agent_inputs WHERE message_id = $1", tipTurn); author != anna.id.String() {
+			t.Fatalf("tip run author: %s", author)
+		}
+		if agentID := w.scalar("SELECT agent_user_id FROM agent_inputs WHERE message_id = $1", tipTurn); agentID != "" {
+			t.Fatalf("the tip run is not the person's own (default) agent: %s", agentID)
+		}
+		tipPrompt := w.scalar("SELECT prompt FROM huddle_voice_turns WHERE id = $1", tipTurn)
+		if !strings.Contains(tipPrompt, "'s private assistant") || !strings.Contains(tipPrompt, "Rox bottles") {
+			t.Fatalf("tip prompt: %s", tipPrompt)
+		}
+		tipMessage := w.scalar("SELECT message_id FROM huddle_voice_turns WHERE id = $1", tipTurn)
+		w.store.AgentAnswered(context.Background(), w.workspace, id.MustParse(tipMessage), "Order #48213 shipped Tuesday; it arrives Friday.")
+		w.eventually("Anna's tip", func() bool { return len(w.eventsFor(anna.id, "huddle.voice_tip")) == 1 })
+		if tip := w.eventsFor(anna.id, "huddle.voice_tip")[0]; !strings.Contains(tip, "Order #48213 shipped Tuesday") {
+			t.Fatalf("tip event: %s", tip)
+		}
+		// Only Anna: no event, no API read, no voice, no notes line for anybody else.
+		for _, other := range []user{owner, w.join("cleo", "member")} {
+			if n := len(w.eventsFor(other.id, "huddle.voice_tip")); n != 0 {
+				t.Fatalf("another member got Anna's tip event")
+			}
+			items := other.must(http.StatusOK, "GET", "/huddles/"+annaSeat.huddle+"/voice/tips", nil)["items"].([]any)
+			if len(items) != 0 {
+				t.Fatalf("another member reads Anna's tips: %v", items)
+			}
+		}
+		items := anna.must(http.StatusOK, "GET", "/huddles/"+annaSeat.huddle+"/voice/tips", nil)["items"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["text"] != "Order #48213 shipped Tuesday; it arrives Friday." {
+			t.Fatalf("Anna's tips: %v", items)
+		}
+		for _, spoken := range ai.said() {
+			if strings.Contains(spoken, "48213") {
+				t.Fatalf("a tip was spoken")
+			}
+		}
+		if n := w.count("SELECT COUNT(*) FROM huddle_note_segments WHERE text LIKE '%48213%'"); n != 0 {
+			t.Fatalf("a tip is in the shared notes")
+		}
+		for _, frame := range w.huddleEvents() {
+			if strings.Contains(frame.Frame, "48213") && !strings.Contains(frame.Frame, `"type":"huddle.voice_tip"`) {
+				t.Fatalf("a tip leaked into a shared event: %s", frame.Frame)
+			}
+		}
 
 		// The use is counted; at the monthly limit the agent stops and leaves the call, the notes go on.
 		usage := owner.rawMust(http.StatusOK, "GET", settingsPath, nil)["usage"].(map[string]any)

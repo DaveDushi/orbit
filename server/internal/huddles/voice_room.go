@@ -375,7 +375,12 @@ func (r *room) sync(ctx context.Context) error {
 		r.mu.Unlock()
 	}
 	r.failures = 0
-	if err := r.speakAnswers(ctx); err != nil {
+	people, err := tippers(ctx, pool, r.huddleID)
+	if err != nil {
+		return err
+	}
+	r.talk.setTippers(people)
+	if err := r.deliverTips(ctx); err != nil {
 		return err
 	}
 	// The agent's seat stays fresh (the sweeper removes a seat without one), and the use is counted.

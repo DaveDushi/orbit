@@ -42,13 +42,13 @@ export function HuddleVoiceSettings({ workspaceId }: { workspaceId: string }) {
   return (
     <SettingsCard
       title="Agent in huddles"
-      description="The agent of the person who starts a huddle listens to it: what people say is turned into text live for the notes (no audio is kept), and the agent speaks only when someone asks it by name or it has something useful. Everyone in the huddle sees that it listens and can turn it off."
+      description="The workspace's team agent (Team PA) listens to each huddle: what people say is turned into text live for the shared notes (no audio is kept), and the agent speaks only when someone asks it by name or it has something useful. It knows only the call, that conversation and the web, never anybody's private notes or mail. Everyone in the huddle sees that it listens and can turn it off. Each person can also turn on private tips from their own agent in the huddle."
     >
       <div className="flex flex-col gap-4">
-        {!settings.available ? <p className="text-[0.8125rem] text-muted-foreground">An administrator must add a Workers AI account in Admin → Huddles first.</p> : null}
+        {!settings.available ? <p className="text-[0.8125rem] text-muted-foreground">{settings.reason ?? 'The team agent cannot listen in huddles here.'}</p> : settings.agent_name ? <p className="text-[0.8125rem] text-muted-foreground">{settings.agent_name} listens in huddles.</p> : null}
         <label className="flex items-center gap-2 text-[0.8125rem]">
           <Switch checked={settings.enabled} disabled={locked} onCheckedChange={(checked) => store({ enabled: checked })} />
-          Listens in new huddles
+          The team agent listens in new huddles
         </label>
         <label className="flex items-center gap-2 text-[0.8125rem]">
           <Switch checked={settings.comments} disabled={locked} onCheckedChange={(checked) => store({ comments: checked })} />
@@ -76,7 +76,7 @@ export function HuddleVoiceSettings({ workspaceId }: { workspaceId: string }) {
         <div className="flex flex-wrap items-center gap-2 text-[0.8125rem]">
           <label htmlFor="huddle-voice-cap" className="flex items-center gap-1">
             Monthly limit (USD)
-            <InfoTip text="Workers AI costs about $0.46 per hour of speech, and $0.03 per 1,000 characters the agent says. At the limit the agent stops listening until next month; notes go on with the server's own speech model." />
+            <InfoTip text="Workers AI costs about $0.46 per hour of speech and $0.03 per 1,000 characters the agent says; each answer of the team agent costs its model's tokens (about 1 to 3 cents). At the limit the agent stops listening until next month; notes go on with the server's own speech model." />
           </label>
           <Input id="huddle-voice-cap" inputMode="decimal" className="w-24" disabled={!settings.can_edit} value={shownCap} onChange={(event) => setCap(event.target.value)} />
           {cap !== null ? (
@@ -100,7 +100,7 @@ export function HuddleVoiceUsageCard({ workspaceId }: { workspaceId: string }) {
   const settings = useHuddleVoiceSettings(workspaceId).data
   if (!settings?.available || !settings.usage) return null
   return (
-    <SettingsCard title="Agent in huddles" description="Speech-to-text and the agent's voice in huddles run on the installation's Workers AI account. The limit is in Settings → General.">
+    <SettingsCard title="Agent in huddles" description="Speech-to-text and the voice in huddles run on the installation's Workers AI account; the team agent's answers run on the workspace's Anthropic key and are also in its use above. The limit is in Settings → General.">
       <p data-slot="huddle-voice-usage" className="text-[0.8125rem]">
         This month: {voiceUsageText(settings.usage, settings.monthly_cap_cents)}
       </p>

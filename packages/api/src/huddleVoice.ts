@@ -3,16 +3,23 @@
  * thinks, it said something, it stopped because a person talked), what the huddle panel shows of it, and the text
  * that tells everybody in the call that it listens. Its voice is the audio track of its seat (`participant.agent`).
  */
-import type { Huddle, HuddleParticipant, HuddleVoiceUsage } from './generated/types.gen'
+import type { Huddle, HuddleParticipant, HuddleTip, HuddleVoiceUsage } from './generated/types.gen'
 
 /** A live event of the listening agent (topic `huddle`). */
 export interface HuddleVoiceEvent {
   type: 'huddle.voice'
   huddle_id: string
   agent_user_id: string
-  kind: 'thinking' | 'said' | 'stopped'
+  /** quiet: it had nothing to say after "thinking". */
+  kind: 'thinking' | 'said' | 'stopped' | 'quiet'
   text?: string
   turn_id?: string
+}
+
+/** A private tip of the person's own agent: the server sends it to that person only. */
+export interface HuddleTipEvent {
+  type: 'huddle.voice_tip'
+  tip: HuddleTip
 }
 
 export function isVoiceEvent(event: unknown): event is HuddleVoiceEvent {
@@ -25,9 +32,20 @@ export interface HuddleVoiceView {
   /** When the agent began an answer; `null`: it does not think. */
   thinkingAt: number | null
   said: { text: string; at: number; stopped: boolean }[]
+  /** The person's own private tips in this huddle (newest last, at most 5). */
+  tips: HuddleTip[]
 }
 
-export const EMPTY_VOICE: HuddleVoiceView = { huddleId: null, thinkingAt: null, said: [] }
+export const EMPTY_VOICE: HuddleVoiceView = { huddleId: null, thinkingAt: null, said: [], tips: [] }
+
+/** The view with tips added (from the list or a live event; a tip once). */
+export function withTips(view: HuddleVoiceView, huddleId: string, tips: readonly HuddleTip[]): HuddleVoiceView {
+  const current = view.huddleId === huddleId ? view : { ...EMPTY_VOICE, huddleId }
+  const known = new Set(current.tips.map((tip) => tip.id))
+  const added = tips.filter((tip) => tip.huddle_id === huddleId && !known.has(tip.id))
+  if (added.length === 0) return current
+  return { ...current, tips: [...current.tips, ...added].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-5) }
+}
 
 /** An answer that takes longer than this is over (the server gives up after 60 s). */
 const THINKING_MS = 60_000
@@ -39,6 +57,8 @@ export function withVoiceEvent(view: HuddleVoiceView, huddleId: string, event: H
   switch (event.kind) {
     case 'thinking':
       return { ...current, thinkingAt: now }
+    case 'quiet':
+      return { ...current, thinkingAt: null }
     case 'said':
       return { ...current, thinkingAt: null, said: [...current.said, { text: event.text ?? '', at: now, stopped: false }].slice(-5) }
     case 'stopped': {
@@ -57,7 +77,10 @@ export const peopleOf = (huddle: Huddle | null | undefined): HuddleParticipant[]
 
 /** What everybody in the huddle reads while the agent listens. */
 export const voiceNotice = (name: string) =>
-  `${name} is listening: what you say is turned into text for the notes (no audio is kept). ${name} speaks only when asked ("${name}, …") or with something useful. Say "${name}, be quiet" for no comments, or turn ${name} off here.`
+  `${name}, the team's agent, is listening: what you say is turned into text for the shared notes (no audio is kept). ${name} speaks only when asked ("${name}, …") or with something useful, and knows only this call, this conversation and the web. Say "${name}, be quiet" for no comments, or turn ${name} off here.`
+
+/** The text next to a person's private tips switch. */
+export const TIPS_NOTE = 'Only you see these tips. They are never spoken and never in the shared notes.'
 
 /** The mark in the huddle's header. */
 export function voiceMark(huddle: Huddle | null | undefined, name: string): { text: string; detail: string | null } | null {

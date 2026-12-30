@@ -4,10 +4,12 @@
  * huddle through the real Cloudflare Realtime app, the real WebSocket adapters (they reach the test instance through
  * a public wss address, `ORBIT_HUDDLE_VOICE_ORIGIN` of the instance) and real Workers AI (Deepgram speech-to-text,
  * Aura-2 voice). Each browser's microphone is Web Audio that plays spoken clips on cue (flite text-to-speech), so the
- * order is exact. It checks: the agent joins with a notice and a sound, the transcript arrives in the notes, small
- * talk gets no answer, "Orbit, …" gets one (the mock agent of the sidecar), its voice plays at the other browser
- * (audio energy of its track, its speaking ring), a person who talks over it stops it, "be quiet" works, and after
- * the huddle the notes have the live transcript. It prints the month's Workers AI use (the cost of the run).
+ * order is exact. The listening agent is the workspace's team agent "Nora" (a fake Anthropic answers for the
+ * workspace key, `ORBIT_AGENT_ANTHROPIC_URL` of the instance). It checks: Nora joins with a notice and a sound, the
+ * transcript arrives in the notes, small talk gets no answer, "Nora, …" gets one, her voice plays at the other browser
+ * (audio energy of her track, her speaking ring), a person who talks over her stops her, "be quiet" works, Ada's
+ * private tip from her own agent (the sidecar's mock) reaches Ada only, and after the huddle the notes have the live
+ * transcript. It prints the month's Workers AI use (the cost of the run).
  *
  *   E2E_URL=… E2E_SETUP_TOKEN=… E2E_CF_APP_ID=… E2E_CF_APP_SECRET_FILE=… E2E_AI_ACCOUNT=… E2E_AI_TOKEN_FILE=…
  *     [E2E_SHOTS=/tmp/shots] bun scripts/huddles/voice-e2e.ts
@@ -87,10 +89,11 @@ function clip(voice: string, text: string): string {
 }
 const clips = {
   smallTalk: clip('slt', 'Good morning Ben. How was your weekend? The weather was really nice at the lake.'),
-  question: clip('slt', 'Orbit, what is the capital of France?'),
-  long: clip('slt', 'Orbit, please repeat after me: the history of Paris starts with the Romans, then the kings, then the revolution, then the empire, and then the modern city we know today.'),
+  question: clip('slt', 'Nora, what is the capital of France?'),
+  long: clip('slt', 'Nora, please repeat after me: the history of Paris starts with the Romans, then the kings, then the revolution, then the empire, and then the modern city we know today.'),
   interrupt: clip('rms', 'Wait, wait, let me say something here please.'),
-  quiet: clip('slt', 'Orbit, be quiet for now.'),
+  quiet: clip('slt', 'Nora, be quiet for now.'),
+  order: clip('rms', 'Ada, did the order for the Rox bottles ship already, and when does it arrive at the warehouse?'),
 }
 
 // ---- the instance: Ada and Ben in #standup, huddles and Workers AI set up, Ada's (mock) ChatGPT connected
@@ -114,10 +117,13 @@ const channelId = (await admin<{ result: { id: string } }>('POST', `${ws}/chat/c
 await admin('PUT', '/api/v1/admin/settings/huddles', { app_id: appId, app_secret: appSecret })
 const ai = await admin<{ account_id: string | null; token_saved: boolean }>('PUT', '/api/v1/admin/settings/huddles/ai', { account_id: aiAccount, token: aiToken })
 check(ai.account_id === aiAccount && ai.token_saved, 'Cloudflare accepted the Workers AI token (Admin → Huddles)')
+await admin('PUT', `${ws}/agent/model-access`, { api_key: 'sk-ant-' + 'e2e'.repeat(8), model: 'claude-sonnet-5-6' })
+const nora = await admin<{ user_id: string }>('POST', `${ws}/agents`, { name: 'Nora', billing: 'workspace', tools: [], all_channels: true })
+await admin('PUT', `${ws}/agent-team-pa`, { agent_user_id: nora.user_id, conversation_id: null, beats_per_day: 1 })
 await admin('POST', '/api/v1/agent/chatgpt/login')
 await until('the ChatGPT login', async () => (await admin<{ chatgpt?: { connected?: boolean } }>('GET', '/api/v1/agent')).chatgpt?.connected)
-const voiceSettings = await admin<{ enabled: boolean; available: boolean }>('GET', `${ws}/settings/huddle-voice`)
-check(voiceSettings.enabled && voiceSettings.available, 'the agent in huddles is on and can listen on this server')
+const voiceSettings = await admin<{ enabled: boolean; available: boolean; agent_name: string | null; reason: string | null }>('GET', `${ws}/settings/huddle-voice`)
+check(voiceSettings.enabled && voiceSettings.available && voiceSettings.agent_name === 'Nora', `the team agent Nora listens in huddles (${voiceSettings.reason ?? 'ok'})`)
 
 // ---- one browser for each person; the microphone is Web Audio that plays clips on cue
 const MIC = `(() => {
@@ -208,7 +214,7 @@ try {
   await bar(adaPage).getByText('2 people').waitFor({ timeout: 30_000 })
   check(true, 'both are in the huddle, and the agent is not counted as a person')
   for (const page of [adaPage, benPage]) await bar(page).locator('[data-slot="huddle-voice-on"]').waitFor({ timeout: 20_000 })
-  check(true, 'both see "Orbit listening"')
+  check(true, 'both see "Nora listening"')
   await bar(benPage).locator('[data-slot="huddle-voice-notice"]').waitFor({ timeout: 5_000 })
   check(true, 'Ben sees the notice that the agent listens')
   check(await benPage.evaluate(() => Boolean(document.documentElement.dataset.huddleVoiceChime)), 'the join sound played for Ben')
@@ -231,14 +237,15 @@ try {
   await sleep(6000)
   check((await bar(benPage).locator('[data-slot="huddle-voice-said"], [data-slot="huddle-voice-thinking"]').count()) === 0, 'the agent stays quiet on small talk')
 
-  step('"Orbit, what is the capital of France?": the agent answers aloud')
+  step('"Nora, what is the capital of France?": Nora answers aloud')
   const quietEnergy = await energy(benPage)
   started = Date.now()
   const asked = await say(adaPage, clips.question)
   await sleep(asked)
   const spokenAt = Date.now()
-  await bar(benPage).locator('[data-slot="huddle-voice-thinking"]').waitFor({ timeout: 20_000 })
-  check(true, 'Ben sees "Orbit is thinking…"')
+  // "thinking…" shows until the answer (a fast answer may replace it before the check looks)
+  await bar(benPage).locator('[data-slot="huddle-voice-thinking"], [data-slot="huddle-voice-said"]').first().waitFor({ timeout: 20_000 })
+  check(true, 'Ben sees "Nora is thinking…" or her answer')
   const said = bar(benPage).locator('[data-slot="huddle-voice-said"]')
   await said.waitFor({ timeout: 60_000 })
   timing['end of question → answer shown (ms)'] = Date.now() - spokenAt
@@ -264,11 +271,25 @@ try {
   check(true, 'the voice is silent at once')
   await shot(adaPage, '3-barge-in')
 
-  step('"Orbit, be quiet": no comments of its own')
+  step('"Nora, be quiet": no comments of her own')
   await sleep(3000)
   await sleep(await say(adaPage, clips.quiet))
-  await bar(adaPage).getByText('Orbit listening · quiet').waitFor({ timeout: 20_000 })
-  check(true, 'both see "Orbit listening · quiet"')
+  await bar(adaPage).getByText('Nora listening · quiet').waitFor({ timeout: 20_000 })
+  check(true, 'both see "Nora listening · quiet"')
+
+  step("Ada turns on private tips; Ben asks about her order: only Ada gets her own agent's tip")
+  await bar(adaPage).getByRole('switch', { name: /Private tips from/ }).click()
+  await bar(adaPage).getByText('Only you see these tips', { exact: false }).waitFor({ timeout: 10_000 })
+  await sleep(3000)
+  await sleep(await say(benPage, clips.order))
+  const tip = bar(adaPage).locator('[data-slot="huddle-voice-tip"]')
+  await tip.first().waitFor({ timeout: 60_000 })
+  check(/order/i.test(await tip.first().innerText()), `Ada reads her private tip: "${await tip.first().innerText()}"`)
+  check((await bar(benPage).locator('[data-slot="huddle-voice-tip"]').count()) === 0, 'Ben sees no tip')
+  const huddleNow = (await admin<{ items: { id: string }[] }>('GET', `${ws}/chat/huddles`)).items[0]
+  check((await ben<{ items: unknown[] }>('GET', `${ws}/chat/huddles/${huddleNow.id}/voice/tips`)).items.length === 0, "Ben's API gives him no tip of Ada's")
+  check((await admin<{ items: unknown[] }>('GET', `${ws}/chat/huddles/${huddleNow.id}/voice/tips`)).items.length === 1, "Ada's API gives her own tip")
+  await shot(adaPage, '4-private-tip')
 
   step('the huddle ends: the notes have the live transcript')
   await sleep(3000)
@@ -282,7 +303,8 @@ try {
   const lines = (written.segments ?? []).map((segment) => segment.text).join(' | ')
   console.log(`    transcript: ${lines.slice(0, 600)}`)
   check(/capital of France/i.test(lines) && /weekend/i.test(lines), 'the transcript has what Ada said')
-  check((written.segments ?? []).some((segment) => /You said/i.test(segment.text)), "the transcript has the agent's answer")
+  check((written.segments ?? []).some((segment) => /You said/i.test(segment.text)), "the transcript has Nora's answer")
+  check(!(written.segments ?? []).some((segment) => /Rox bottles/i.test(segment.text) && /You said/i.test(segment.text)), "the private tip is not in the shared notes")
 } catch (error) {
   failed = true
   console.error(error)

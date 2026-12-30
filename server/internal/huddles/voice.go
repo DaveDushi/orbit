@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coollabsio/orbit/server/internal/access"
+	"github.com/coollabsio/orbit/server/internal/agent"
 	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -51,6 +52,8 @@ type Voice struct {
 	Origin string
 	// Decide asks the workspace's decision model (agent.Service.Decide); nil: the agent only answers when asked.
 	Decide Decider
+	// Answer is the team agent's spoken answer (agent.Service.AnswerInHuddle); nil: the agent cannot answer.
+	Answer Answerer
 	// Runner names this server for the lease of a huddle's adapters.
 	Runner string
 }
@@ -76,9 +79,12 @@ type VoiceSettings struct {
 	MonthlyCapCents int64  `json:"monthly_cap_cents"`
 	// Usage is this month's Workers AI use of the workspace.
 	Usage VoiceUsage `json:"usage"`
-	// Available: Admin → Huddles has a Workers AI account and the server can reach the agent.
-	Available bool `json:"available"`
-	CanEdit   bool `json:"can_edit"`
+	// Available: the team agent can listen in this workspace; else Reason says why not.
+	Available bool    `json:"available"`
+	Reason    *string `json:"reason"`
+	// AgentName is the team agent that listens ("Nora"); null without one.
+	AgentName *string `json:"agent_name"`
+	CanEdit   bool    `json:"can_edit"`
 }
 
 // VoiceUsage is a month's Workers AI use of a workspace.
@@ -168,14 +174,57 @@ func (s *Store) aiAccount(ctx context.Context) (*AI, error) {
 	return &AI{AccountID: *accountID, Token: string(token)}, nil
 }
 
-// voiceReady is whether the agent can listen on this server at all.
+// voiceReady is whether the agent can listen on this server at all (a public address and a Workers AI account).
 func (s *Store) voiceReady(ctx context.Context) bool {
-	if s.voice == nil || s.voice.cfg.Origin == "" || s.notes == nil || s.notes.AgentEnabled == nil ||
-		!s.notes.AgentEnabled() {
+	if s.voice == nil || s.voice.cfg.Origin == "" || s.voice.cfg.Answer == nil {
 		return false
 	}
 	ai, err := s.aiAccount(ctx)
 	return err == nil && ai != nil
+}
+
+// teamAgent is the workspace's team agent (Team PA) when it is set and live; nil without one. The listening agent is
+// always this one: everybody in the call hears it, and a person's own agent has that person's private memory, mail
+// and DMs (.ai/huddle-voice.md).
+func teamAgent(ctx context.Context, q db.Querier, workspaceID id.ID) (*id.ID, error) {
+	var teamPA id.ID
+	err := q.QueryRowContext(ctx, "SELECT agent_user_id FROM agent_team_pa WHERE workspace_id = $1", workspaceID).
+		Scan(&teamPA)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	live, err := agent.LiveAgentOf(ctx, q, workspaceID, teamPA)
+	if err != nil || live == nil {
+		return nil, err
+	}
+	return &live.UserID, nil
+}
+
+// voiceUnavailable is why the team agent cannot listen in a workspace; "" when it can.
+func (s *Store) voiceUnavailable(ctx context.Context, workspaceID id.ID) (string, error) {
+	if !s.voiceReady(ctx) {
+		return "An administrator must add a Workers AI account in Admin → Huddles.", nil
+	}
+	pool := s.db.Pool()
+	agentID, err := teamAgent(ctx, pool, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	if agentID == nil {
+		return "This workspace has no team agent: choose one in Settings → Agents (Team PA).", nil
+	}
+	var key db.Flag
+	if err := pool.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM agent_model_keys WHERE workspace_id = $1 "+
+		"AND provider = 'anthropic')", workspaceID).Scan(&key); err != nil {
+		return "", err
+	}
+	if !key {
+		return "The team agent needs the workspace's Anthropic key (Settings → Agents → Models & billing).", nil
+	}
+	return "", nil
 }
 
 // GetVoiceSettings is the workspace's choice and use, for its members.
@@ -195,9 +244,22 @@ func (s *Store) GetVoiceSettings(ctx context.Context, workspaceID, actorID id.ID
 	if err != nil {
 		return nil, err
 	}
-	return &VoiceSettings{Enabled: choice.enabled, Comments: choice.comments, Language: choice.language,
-		MonthlyCapCents: choice.capCents, Usage: usage, Available: s.voiceReady(ctx),
-		CanEdit: actor.Can(policy.ChatManage)}, nil
+	reason, err := s.voiceUnavailable(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	settings := &VoiceSettings{Enabled: choice.enabled, Comments: choice.comments, Language: choice.language,
+		MonthlyCapCents: choice.capCents, Usage: usage, Available: reason == "", CanEdit: actor.Can(policy.ChatManage)}
+	if reason != "" {
+		settings.Reason = &reason
+	}
+	if agentID, err := teamAgent(ctx, s.db.Pool(), workspaceID); err == nil && agentID != nil {
+		var name string
+		if s.db.Pool().QueryRowContext(ctx, "SELECT display_name FROM users WHERE id = $1", *agentID).Scan(&name) == nil {
+			settings.AgentName = &name
+		}
+	}
+	return settings, nil
 }
 
 // VoiceSettingsInput is a save of the workspace's choice.
@@ -338,7 +400,7 @@ func (s *Store) voiceAI() *AIClient {
 
 // autoVoice turns the agent on in a new huddle when the workspace chose so. Failures only skip it.
 func (s *Store) autoVoice(ctx context.Context, workspaceID, starterID, huddleID id.ID) {
-	if !s.voiceReady(ctx) {
+	if reason, err := s.voiceUnavailable(ctx, workspaceID); err != nil || reason != "" {
 		return
 	}
 	choice, err := voiceChoiceOf(ctx, s.db.Pool(), workspaceID)
@@ -353,13 +415,13 @@ func (s *Store) autoVoice(ctx context.Context, workspaceID, starterID, huddleID 
 	}
 }
 
-// StartVoice turns the agent on in the caller's huddle (anyone in it may): the caller's agent listens.
+// StartVoice turns the team agent on in the caller's huddle (anyone in it may).
 func (s *Store) StartVoice(ctx context.Context, workspaceID, actorID, huddleID, participantID id.ID, requestID string) error {
 	if _, _, err := s.acting(ctx, workspaceID, actorID, huddleID, participantID); err != nil {
 		return err
 	}
-	if !s.voiceReady(ctx) {
-		return &VoiceOffError{"The agent cannot listen on this server: an administrator must add a Workers AI account (Admin → Huddles)."}
+	if reason, err := s.voiceUnavailable(ctx, workspaceID); err != nil || reason != "" {
+		return cmpOr(err, &VoiceOffError{reason})
 	}
 	choice, err := voiceChoiceOf(ctx, s.db.Pool(), workspaceID)
 	if err != nil {
@@ -377,23 +439,22 @@ func (s *Store) startVoice(ctx context.Context, workspaceID, driverID, huddleID 
 		return cmpOr(err, &VoiceOffError{"The agent reached this month's limit for huddles (Settings → General → Huddle notes)."})
 	}
 	var conversationID id.ID
-	var kind string
-	err := pool.QueryRowContext(ctx, "SELECT h.conversation_id, c.kind FROM huddles h JOIN chat_conversations c "+
-		"ON c.id = h.conversation_id WHERE h.id = $1 AND h.workspace_id = $2", huddleID, workspaceID).
-		Scan(&conversationID, &kind)
+	err := pool.QueryRowContext(ctx, "SELECT conversation_id FROM huddles WHERE id = $1 AND workspace_id = $2",
+		huddleID, workspaceID).Scan(&conversationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	agentID, custom, err := notesAgent(ctx, pool, workspaceID, driverID, kind != "dm")
+	team, err := teamAgent(ctx, pool, workspaceID)
 	if err != nil {
 		return err
 	}
-	if agentID == (id.ID{}) {
-		return &VoiceOffError{"No agent is set up in this workspace."}
+	if team == nil {
+		return &VoiceOffError{"This workspace has no team agent: choose one in Settings → Agents (Team PA)."}
 	}
+	agentID, custom := *team, team
 	notesOn := s.notes != nil
 	err = s.write(ctx, workspaceID, func(ctx context.Context, tx *sql.Tx) ([]event, error) {
 		now := timestamp.Now()
