@@ -100,3 +100,21 @@ test("a risky question offers Always allow (risky) and keeps its risk as informa
 	// An older server without a rule: only the risk.
 	assert.match(approvalQuestion("u1", "x", "to do this", false, { risky: "Money" }), /This is a risky action \(money\)\.$/);
 });
+
+test("orbit_api posts the GitHub Connect card when the driver has no GitHub account, and stops the run", async () => {
+	const missing = harness(() => ({ status: "failed", operation_id: "get_github_pull", http_status: 409, problem: { code: "github_not_connected", detail: "Connect your GitHub account" } }));
+	const result = await missing.run("orbit_api", { operation_id: "get_github_pull", path_params: { owner: "o", repo: "r", number: 116 } });
+	assert.equal(result.control?.terminate, true);
+	assert.match(result.output[0].text, /posted a Connect GitHub card/);
+	assert.equal(missing.posted.length, 1);
+	assert.match(missing.posted[0].body, /^<@ann> To go on, connect your \*\*GitHub\*\* account\. /);
+	assert.match(missing.posted[0].nonce ?? "", /^github:/);
+	const broken = harness(() => ({ status: "failed", operation_id: "get_github_pull", http_status: 409, problem: { code: "github_reconnect" } }));
+	await broken.run("orbit_api", { operation_id: "get_github_pull" });
+	assert.match(broken.posted[0].body, /^<@ann> To go on, connect your \*\*GitHub\*\* account again: /);
+	// other conflicts stay plain failures
+	const other = harness(() => ({ status: "failed", operation_id: "get_github_pull", http_status: 409, problem: { code: "github_app_missing" } }));
+	const plain = await other.run("orbit_api", { operation_id: "get_github_pull" });
+	assert.equal(plain.isError, true);
+	assert.equal(other.posted.length, 0);
+});

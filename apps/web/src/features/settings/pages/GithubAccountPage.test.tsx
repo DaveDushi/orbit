@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useLocation } from 'react-router'
 import { registerConfirmationHandler } from '@/components/common/confirmAction'
 import { renderWithWorkspace } from '@/test/renderWithWorkspace'
 import { GithubAccountPage } from './GithubAccountPage'
@@ -98,4 +99,23 @@ test('a broken connection asks to reconnect', async () => {
   serve('broken', 'octo')
   const view = renderWithWorkspace(<GithubAccountPage />, { path: '/profile/github' })
   expect(await view.findByRole('button', { name: 'Reconnect GitHub' })).toBeTruthy()
+})
+
+/** Shows the router's path, to see where the page went. */
+function Where() { return <span data-testid="where">{useLocation().pathname}</span> }
+
+test('a connection started from a chat card goes back to that chat once connected', async () => {
+  serveFinish(Response.json({ status: 'connected', login: 'octo' }), {})
+  sessionStorage.setItem('orbit:github-return', '/chat/c1')
+  const view = renderWithWorkspace(<><GithubAccountPage /><Where /></>, { path: '/profile/github?github=finish&token=t1' })
+  await waitFor(() => expect(view.getByTestId('where').textContent).toBe('/chat/c1'))
+  expect(sessionStorage.getItem('orbit:github-return')).toBeNull()
+})
+
+test('a stored return path to another site is ignored', async () => {
+  serveFinish(Response.json({ status: 'connected', login: 'octo' }), {})
+  sessionStorage.setItem('orbit:github-return', '//evil.example/x')
+  const view = renderWithWorkspace(<><GithubAccountPage /><Where /></>, { path: '/profile/github?github=finish&token=t1' })
+  expect(await view.findByText('GitHub connected')).toBeTruthy()
+  expect(view.getByTestId('where').textContent).toBe('/profile/github')
 })

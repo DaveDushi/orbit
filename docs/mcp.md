@@ -147,9 +147,12 @@ Every grant has the base scope `tasks:read`. The optional scopes are `tasks:writ
 `tasks:manage`, `docs:read`, `docs:write`, `docs:manage`, `chat:read`, `mail:read`, `mail:write`,
 `drive:read` and `drive:write`. You choose them on the consent page. See
 [Permissions and tools](#permissions-and-tools). Project selection is stored in the grant, not in
-client-supplied tool arguments. Access tokens last 15 minutes. Refresh tokens
-last 30 days and rotate on every successful refresh. Reuse of a consumed refresh
-token revokes the entire connection. Authorization codes last one minute, can
+client-supplied tool arguments. Access tokens last one hour. Refresh tokens
+rotate on every successful refresh, and each new one lasts 90 days, so a client in
+use stays signed in. A consumed refresh token works again for 5 minutes (two
+processes of one client that share a login, or a retry after a lost answer). A
+later reuse revokes the entire connection, and the server logs a warning
+(`oauth refresh token used again after its grace`). Authorization codes last one minute, can
 be used once, and require the exact client and registered callback URI.
 
 Open **Settings → API & MCP → Connected apps** to disconnect a client. Each

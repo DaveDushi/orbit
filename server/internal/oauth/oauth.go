@@ -41,11 +41,16 @@ func validScopes(value string) bool {
 
 func grantedScopes(extra string) string { return strings.TrimSpace(scope + " " + extra) }
 
+// Tokens: an access token lasts an hour (each MCP request checks the grant, so a revoke still ends it at once). Each
+// refresh rotates the refresh token and gives the new one 90 days, so a client in use stays signed in. A used refresh
+// token works again for reuseGraceMillis: two processes of one client (Codex sessions that share one login) can both
+// refresh with it, and a client that lost the answer can try again. A later reuse ends the connection (theft check).
 const (
-	accessSeconds = 15 * 60
-	refreshMillis = 30 * 24 * 60 * 60 * 1000
-	requestMillis = 10 * 60 * 1000
-	dayMillis     = 24 * 60 * 60 * 1000
+	accessSeconds    = 60 * 60
+	refreshMillis    = 90 * 24 * 60 * 60 * 1000
+	reuseGraceMillis = 5 * 60 * 1000
+	requestMillis    = 10 * 60 * 1000
+	dayMillis        = 24 * 60 * 60 * 1000
 	// maxClients is the last guard on registered clients, after the per-IP limit and pruning.
 	maxClients = 10_000
 	// registrationsPerIP: clients one IP address (an IPv6 /64) may register in a day, on all servers together.

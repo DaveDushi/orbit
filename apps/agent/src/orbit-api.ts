@@ -6,11 +6,14 @@
  * hides secrets and cuts long lists. The specific tools stay better for common work; these reach everything else.
  */
 
+import type { Context } from "@earendil-works/chord/context";
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
-import type { ToolExecutionResult } from "@earendil-works/pi-durable";
+import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 
+import { ThreadDoc, type ThreadState } from "./docs.ts";
 import { dataBlock } from "./files.ts";
+import { inJob } from "./jobs.ts";
 import { approvalQuestion, askForApproval, type ApprovalOffer, type Driver } from "./integrations.ts";
 import type { OrbitClient } from "./orbit.ts";
 
@@ -39,6 +42,42 @@ function apiResultText(answer: Exclude<ApiAnswer, { status: "approval_required" 
 		default:
 			return { output: [{ type: "text", text: `Refused: ${answer.detail}` }], isError: true };
 	}
+}
+
+/** The problem codes of a GitHub call that needs the driver's own GitHub account (server/internal/github). */
+const GITHUB_CONNECT = new Set(["github_not_connected", "github_reconnect"]);
+
+/**
+ * The GitHub Connect card's text: it starts with the driver's mention and "To go on, connect your **GitHub**
+ * account" (`githubConnectCard` in `packages/api/src/github.ts` finds the card by it and its `github:` nonce).
+ */
+export function githubConnectQuestion(driverId: string, reconnect: boolean): string {
+	const again = reconnect ? " again: GitHub no longer accepts the old connection" : "";
+	return `<@${driverId}> To go on, connect your **GitHub** account${again}. I then read and review pull requests as you, with your own GitHub permissions. Use **Connect GitHub** below (or Account settings → GitHub), then tell me here and I go on.`;
+}
+
+/**
+ * GitHub needs the driver's own account: post the Connect card for them and end the run, so the agent does not guess
+ * or retry. The driver's next message in the thread goes on.
+ */
+async function askForGithub(api: ToolExecutionApi, context: Context, orbit: OrbitClient, state: ThreadState, reconnect: boolean): Promise<ToolExecutionResult> {
+	const driverId = state.driverId as string;
+	await orbit.postMessage({
+		workspaceId: state.workspaceId,
+		conversationId: state.conversationId,
+		rootMessageId: state.rootMessageId,
+		body: githubConnectQuestion(driverId, reconnect),
+		nonce: `github:${(state.run?.inputId ?? "run").slice(-12)}`,
+		agentUserId: state.agentUserId ?? null,
+	});
+	await api.commit(async (tx) => {
+		(await tx.doc(ThreadDoc, api.conversationId)).waitingFor = driverId;
+	}, context);
+	return {
+		output: [{ type: "text", text: `The driver has ${reconnect ? "a broken" : "no"} GitHub connection, so GitHub calls cannot work yet. I posted a Connect GitHub card for them. Stop now: do not call GitHub operations again in this run, do not retry, and do not send other steps or links. When they say they connected it, call it again.` }],
+		control: { terminate: true },
+		...(inJob(api.conversationId) ? { isError: true } : {}),
+	};
 }
 
 /**
@@ -92,6 +131,8 @@ export function apiTools(asDriver: Driver, orbit: () => OrbitClient) {
 				if (answer.status === "approval_required") {
 					return askForApproval(api, context, orbit(), state, answer, "to do this in Orbit", `call ${API_TOOL} again with exactly the same arguments`, apiQuestion(state.driverId as string, answer));
 				}
+				const code = answer.status === "failed" ? (answer.problem as { code?: unknown } | undefined)?.code : undefined;
+				if (typeof code === "string" && GITHUB_CONNECT.has(code)) return askForGithub(api, context, orbit(), state, code === "github_reconnect");
 				return apiResultText(answer);
 			}),
 	});
