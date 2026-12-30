@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 30, 2026 fast deploy: fa6fb38, Merge branch 'sonnet56-codex-login': MCP clients stay signed in (refresh reuse grace, 1 h access, 90 d sliding refresh); Sonnet 5.6 checks (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261230T004952Z-2777811`, log `/root/ops/deploy/runs/20261230T004952Z-fa6fb38/deploy.log`. `main` 387e60d → fa6fb38 (12 files; areas: agent docs packages server).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 6 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:fa6fb38` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 57 ms (expected 0), schema now 20261229142540|212
+Switch: snapshot `01a2c472-9d47-73a0-bd23-21b902924f28` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-fa6fb38.sqlite`; schema 20261229142540|212 → 20261229142540|212; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261229142540|212, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 5s; 2 checks 235s; 3 image+smoke+sidecar dir 376s; 2+3 wall time (parallel) 376s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 24s; 7 smoke 6s; total 412s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 387e60d
+# = stop orbit-agent orbit; install the 387e60d binary and its proxy copy; start; vm-health.conf.before-fa6fb38 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-387e60d /usr/local/bin/orbit
+# Only for a data problem (work after 00:56 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-fa6fb38.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 29, 2026 fast deploy: 387e60d, Merge branch 'huddle-ringback': the caller's side of a ring (Calling…/Ringing…, ringback tone, Cancel call, declined/no answer) (1 migration(s): 20261229142540_huddle_ring_seen)
 
 `deploy/fast-deploy.sh`, deploy id `20261229T144840Z-2651599`, log `/root/ops/deploy/runs/20261229T144840Z-387e60d/deploy.log`. `main` b95713c → 387e60d (40 files; areas: desktop docs migrations migrations-postgres mobile ops packages server web).
