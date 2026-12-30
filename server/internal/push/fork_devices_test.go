@@ -7,6 +7,8 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -163,6 +165,42 @@ func TestThePayloadHasTheAlertTheBadgeAndThePageToOpen(t *testing.T) {
 	}
 	if got := string(DevicePayload(user, nil, -1)); got != `{"aps":{"badge":0}}` {
 		t.Fatalf("negative badge %s", got)
+	}
+}
+
+// A chat message goes through the iPhone's notification extension (mutable-content) with its sender, the
+// conversation, the channel's name and the sender's picture: it shows as a message from the sender.
+func TestAChatPayloadNamesTheSenderForTheNotificationExtension(t *testing.T) {
+	icon := "/api/v1/users/u1/avatar?v=7"
+	notice := &Notice{Title: "Ada in #design", Body: "hello", URL: "/chat/c1", Tag: "chat:c1", Icon: &icon,
+		Chat: &ChatNotice{SenderID: "u1", SenderName: "Ada", ConversationID: "c1", GroupName: "design"}}
+	user := id.New()
+	var payload struct {
+		Aps  map[string]any    `json:"aps"`
+		Chat map[string]string `json:"chat"`
+	}
+	if err := json.Unmarshal(DevicePayload(user, notice, 1), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Aps["mutable-content"] != float64(1) {
+		t.Errorf("mutable-content %v", payload.Aps["mutable-content"])
+	}
+	want := map[string]string{"sender_id": "u1", "sender_name": "Ada", "conversation_id": "c1", "group_name": "design",
+		"avatar": icon}
+	if fmt.Sprint(payload.Chat) != fmt.Sprint(want) {
+		t.Errorf("chat %v", payload.Chat)
+	}
+	// A DM has no group name, and a sender without a picture no avatar.
+	notice.Icon, notice.Chat.GroupName = nil, ""
+	payload.Chat = nil
+	if err := json.Unmarshal(DevicePayload(user, notice, 1), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := payload.Chat["group_name"]; ok {
+		t.Errorf("DM group name %v", payload.Chat)
+	}
+	if _, ok := payload.Chat["avatar"]; ok {
+		t.Errorf("avatar %v", payload.Chat)
 	}
 }
 

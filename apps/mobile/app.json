@@ -79,6 +79,7 @@
           }
         }
       ],
+      "./plugins/with-siri",
       "expo-web-browser",
       [
         "expo-speech-recognition",

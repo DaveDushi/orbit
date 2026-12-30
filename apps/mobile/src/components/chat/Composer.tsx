@@ -23,6 +23,7 @@ import { canScheduleFrom } from '../../data/scheduled'
 import { useScheduleMessage } from '../../hooks/scheduled'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { useConversations, useMembers } from '../../queries'
+import { donateSent } from '../../siri'
 import { useTheme } from '../../theme'
 import { Icon, IconButton, Spinner, Text, useAutoGrowMaxHeight } from '../../ui'
 import { uploadPart } from '../../upload-part'
@@ -180,6 +181,7 @@ export function useComposer(conversationId: string, threadRootId: string | null,
         applyChatEvents(queryClient, workspaceId, events)
         received(result)
         setPending((list) => list.filter((other) => other.nonce !== item.nonce))
+        donateSent(conversation, members, user.id)
       },
       (error) => {
         setPending((list) => list.filter((other) => other.nonce !== item.nonce))

@@ -80,14 +80,29 @@ func DevicePayload(userID id.ID, notice *Notice, badge int64) []byte {
 		// time-sensitive notice, which also shows in a Focus (a build without the entitlement gets a normal one).
 		aps["sound"], aps["interruption-level"] = RingSound, "time-sensitive"
 	}
-	payload, _ := jsonx.Marshal(map[string]any{
+	payload := map[string]any{
 		"aps":     aps,
 		"url":     notice.URL,
 		"tag":     notice.Tag,
 		"user_id": userID.String(),
 		"body":    map[string]any{"url": notice.URL, "tag": notice.Tag, "user_id": userID.String()},
-	})
-	return payload
+	}
+	if notice.Chat != nil {
+		// A chat message goes through the app's notification extension, which shows it as a message from the sender
+		// with their picture (icon); a build without the extension shows the alert as it is.
+		aps["mutable-content"] = 1
+		chat := map[string]any{"sender_id": notice.Chat.SenderID, "sender_name": notice.Chat.SenderName,
+			"conversation_id": notice.Chat.ConversationID}
+		if notice.Chat.GroupName != "" {
+			chat["group_name"] = notice.Chat.GroupName
+		}
+		if notice.Icon != nil {
+			chat["avatar"] = *notice.Icon
+		}
+		payload["chat"] = chat
+	}
+	body, _ := jsonx.Marshal(payload)
+	return body
 }
 
 // apnsOutcome is what an APNs answer means for the device.

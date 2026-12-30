@@ -13,7 +13,9 @@ import { orbitCall, type CallEvent, type SystemCall } from '../modules/orbit-cal
 import { pushTarget, PUSH_OFF_KEY } from './data/push'
 import { accountKey } from './data/accounts'
 import { registerVoip, systemCallStatus, unregisterVoip, voipChange, voipKey } from './data/callkit'
+import { openDm } from './data/chat-api'
 import { declineHuddle } from './data/huddles'
+import { type SiriCall, siriCallOf } from './data/siri'
 import type { OrbitClient } from './data/orbit'
 import { huddles, useHuddleCall } from './huddle'
 import { useOrbit } from './orbit-context'
@@ -25,6 +27,9 @@ let systemCall: (SystemCall & { started: boolean }) | null = null
 
 /** An answer for another account on this phone: that account's screens join once the switch is done. */
 let waiting: SystemCall | null = null
+
+/** A call from Siri for another account on this phone: that account's screens ring once the switch is done. */
+let waitingSiri: SiriCall | null = null
 
 /** The token the open account registered, so sign-out can remove it. */
 let registered: { client: OrbitClient; token: string } | null = null
@@ -75,7 +80,7 @@ function audioSession(active: boolean) {
 
 /** The calls of the system's screen in the signed-in app. */
 export function useCallKit() {
-  const { client, user } = useOrbit()
+  const { client, user, workspaceId } = useOrbit()
   const { state, accounts, switchAccount } = useSession()
   const slot = state.status === 'signed_in' ? state.session.slot : null
   // the saved accounts now, for an answer that is for another one
@@ -103,8 +108,28 @@ export function useCallKit() {
           }
         })
     }
+    // "Call Rachel on Orbit": the huddle of the DM with the person, which rings them, as the DM's huddle button does
+    const ring = (call: SiriCall) => {
+      openDm(client, call.workspace_id, [call.person_id])
+        .then(({ result }) => huddles(client).join(call.workspace_id, result.id, user.id))
+        .catch(() => undefined)
+    }
     const handle = (event: CallEvent) => {
       switch (event.type) {
+        case 'siri_call': {
+          const call = siriCallOf({ user_id: user.id, workspace_id: workspaceId, ...event })
+          if (!call) return
+          const { accounts, switchAccount } = saved.current
+          const target = pushTarget(call.user_id, user.id, accounts, false)
+          if (target.kind === 'drop') return
+          if (target.kind === 'switch') {
+            waitingSiri = call
+            void switchAccount(accountKey(accounts[target.index]))
+            return
+          }
+          ring(call)
+          return
+        }
         case 'token':
           syncVoip(client, slot, event.token).catch(() => undefined)
           return
@@ -154,10 +179,15 @@ export function useCallKit() {
       waiting = null
       join(call)
     }
+    if (waitingSiri?.user_id === user.id) {
+      const call = waitingSiri
+      waitingSiri = null
+      ring(call)
+    }
     // the audio session that CallKit activated before the app listened (a call answered on the lock screen)
     native.state().then((now) => now.audio_active && audioSession(true), () => undefined)
     return () => subscription.remove()
-  }, [client, slot, user.id])
+  }, [client, slot, user.id, workspaceId])
 
   // The app's call ends or moves (Leave, the huddle ended, another huddle): the system's call ends. The app's mute
   // shows on the system's screen.

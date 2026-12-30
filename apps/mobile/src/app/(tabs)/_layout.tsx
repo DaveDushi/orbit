@@ -16,6 +16,7 @@ import { useLiveUpdates } from '../../live'
 import { useIsGuest, useOrbit } from '../../orbit-context'
 import { usePushNotifications } from '../../push'
 import { useCallKit } from '../../callkit'
+import { useSiri } from '../../siri'
 import { OpenColorScope, partScreenLayout } from '../../theme/ColorScope'
 import { hasPendingShare } from '../../share-intent'
 import { useTheme } from '../../theme'
@@ -25,6 +26,7 @@ export default function TabsLayout() {
   const live = useLiveUpdates()
   usePushNotifications(useOrbit().client)
   useCallKit()
+  useSiri()
   const guest = useIsGuest()
   const pathname = usePathname()
   // a share that came while signed out (or before the app was ready) opens once the tabs are there

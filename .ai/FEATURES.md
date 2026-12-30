@@ -1056,6 +1056,11 @@ turns its routes, navigation and shortcuts off.
 
 ## Notifications, profile, and settings
 
+- Siri and message notifications on the iPhone (`.ai/carplay.md`, step 1 toward CarPlay): send to a person or a
+  channel, read and mark unread messages, and call a person by voice (Siri extension, `GET …/siri/recipients`,
+  `GET …/siri/unread`); a chat push shows as a message from its sender with their picture (Notification Service
+  Extension). Web: nothing (Siri is iPhone only).
+
 - Settings map since the UX audit of 2026-12-28 (`settingsNav.ts`; iPhone `data/settings-nav.ts`): Settings is the
   workspace's only. Settings → Mail is one page with tabs (`MAIL_TABS`, `MailTabs`: Domains, Providers, Mailboxes,
   Labels, Signature, Sending, Suppressions, Failed messages; owners and admins; the tabs keep the old

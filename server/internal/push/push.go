@@ -121,6 +121,19 @@ type Notice struct {
 	Icon *string `json:"icon"`
 	// Fork: a huddle's ring. A phone plays the ring sound and shows it also in a Focus (time-sensitive).
 	Ring bool `json:"ring,omitempty"`
+	// Fork: a chat message. The iPhone's notification extension shows it as a message from the sender, with their
+	// picture (Communication Notifications, .ai/carplay.md). Only the iPhone's payload has it, not a browser's.
+	Chat *ChatNotice `json:"-"`
+}
+
+// ChatNotice is who sent a chat message, and where (Fork).
+type ChatNotice struct {
+	// The user, or the integration of a bot message.
+	SenderID       string `json:"sender_id"`
+	SenderName     string `json:"sender_name"`
+	ConversationID string `json:"conversation_id"`
+	// The channel's name; empty for a DM.
+	GroupName string `json:"group_name,omitempty"`
 }
 
 // clamped is the notice with a title and a body short enough for a push message: a task or page title can be of
