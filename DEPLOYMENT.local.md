@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 30, 2026 fast deploy: 2c37456, Merge branch 'quiet-runs-no-message': a routine run with nothing to report leaves no message, push or unread count (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261230T091412Z-2927020`, log `/root/ops/deploy/runs/20261230T091412Z-2c37456/deploy.log`. `main` a6fa3b1 → 2c37456 (10 files; areas: agent docs server).
+Checks: go build; go vet + go test (SQLite) on 2 changed + 13 direct dependents; web tsc 0, mobile tsc 0, agent tests 1. Image `orbit:2c37456` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 68 ms (expected 0), schema now 20261230075200|214
+Switch: snapshot `01a2c63f-111c-7691-b856-49b0ded8b1b9` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-2c37456.sqlite`; schema 20261230075200|214 → 20261230075200|214; sidecar code swapped (old: `/opt/orbit-agent.before-2c37456`); down **38s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261230075200|214, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 3s; 2 checks 213s; 3 image+smoke+sidecar dir 295s; 2+3 wall time (parallel) 295s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 41s; 7 smoke 7s; total 347s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback a6fa3b1
+# = stop orbit-agent orbit; install the a6fa3b1 binary and its proxy copy; /opt/orbit-agent.before-2c37456 back; start; vm-health.conf.before-2c37456 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-a6fa3b1 /usr/local/bin/orbit
+# Only for a data problem (work after 09:19 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-2c37456.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 30, 2026 fast deploy: a6fa3b1, Merge branch 'huddle-reconnect-sound': reconnect cue (soft beeps, "Reconnecting…" / "Rachel is reconnecting…", chirp at recovery, Call dropped + Rejoin) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261230T090134Z-2920089`, log `/root/ops/deploy/runs/20261230T090134Z-a6fa3b1/deploy.log`. `main` f6d2c0d → a6fa3b1 (18 files; areas: docs mobile ops packages web).
