@@ -154,6 +154,15 @@ func (a *AgentChat) EditAgentMessage(ctx context.Context, workspaceID, actorID, 
 	return nil
 }
 
+// DeleteAgentMessage deletes the agent's own message with the events of a delete: the conversation's unread count
+// goes down again (a quiet routine run's header).
+func (a *AgentChat) DeleteAgentMessage(ctx context.Context, workspaceID, actorID, messageID id.ID) error {
+	_, _, err := publish(ctx, a.h, workspaceID, actorID, func(ctx context.Context) (*Written[struct{}], error) {
+		return a.h.store.DeleteMessage(ctx, workspaceID, actorID, messageID)
+	})
+	return err
+}
+
 // The card checks are in fork_s8_agent.go (CheckUI, ParseAgentBlocks).
 
 // Errors of UploadAgentFile.

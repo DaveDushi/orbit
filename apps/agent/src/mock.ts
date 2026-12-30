@@ -570,7 +570,7 @@ function respond(transcript: readonly Message[], modelId = "mock", thinking?: st
 	if (wake) {
 		const note = /Your note \(why you set it, what to do now\):\n([^\n]+)/.exec(instruction)?.[1] ?? "";
 		const title = /follow-up “([^”]+)”/.exec(instruction)?.[1] ?? "";
-		return fauxAssistantMessage(fauxText(/stay quiet/i.test(note) ? "[quiet]" : `Following up on “${title}”: ${note}`));
+		return fauxAssistantMessage(fauxText(/stay quiet/i.test(note) ? "[quiet]" : /say nothing new/i.test(note) ? "_Nothing to report today._" : `Following up on “${title}”: ${note}`));
 	}
 	// Huddle notes (.ai/huddle-notes.md): notes from the transcript's lines, in the sections the instruction asks for.
 	const huddle = /<huddle-transcript>\n([\s\S]*?)<\/huddle-transcript>/.exec(instruction);

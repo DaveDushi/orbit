@@ -68,3 +68,45 @@ func externalAgent(ctx context.Context, q db.Querier, agentID id.ID) (bool, stri
 func externalRoutines(scopes string) bool {
 	return agent.HasScope(scopes, "routines")
 }
+
+// QuietRun removes the header of a run that had nothing to report (not a test run), so a quiet run leaves no message
+// and no unread count. A header with replies stays (people talk there). Never fatal.
+func (r *Runner) QuietRun(ctx context.Context, runID id.ID) {
+	if err := r.quietRun(ctx, runID); err != nil {
+		slog.Warn("quiet routine run", "run_id", runID.String(), "error", err.Error())
+	}
+}
+
+func (r *Runner) quietRun(ctx context.Context, runID id.ID) error {
+	if r == nil || r.store.chat == nil {
+		return nil
+	}
+	pool := r.store.db.Pool()
+	var workspace, agentUser, message string
+	err := pool.QueryRowContext(ctx, "SELECT rr.workspace_id, r.agent_user_id, rr.message_id FROM agent_routine_runs rr "+
+		"JOIN agent_routines r ON r.id = rr.routine_id JOIN chat_messages m ON m.id = rr.message_id "+
+		"WHERE rr.id = $1 AND rr.test = 0 AND m.author_id = r.agent_user_id AND m.reply_count = 0 AND m.deleted_at IS NULL",
+		runID).Scan(&workspace, &agentUser, &message)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	workspaceID, e1 := id.Parse(workspace)
+	agentID, e2 := id.Parse(agentUser)
+	messageID, e3 := id.Parse(message)
+	if e1 != nil || e2 != nil || e3 != nil {
+		return nil
+	}
+	if err := r.store.chat.DeleteAgentMessage(ctx, workspaceID, agentID, messageID); err != nil {
+		return err
+	}
+	// The run and the routine no longer link to the message.
+	if _, err := pool.ExecContext(ctx, "UPDATE agent_routine_runs SET message_id = NULL WHERE id = $1", runID); err != nil {
+		return err
+	}
+	_, err = pool.ExecContext(ctx, "UPDATE agent_routines SET last_run_message_id = NULL WHERE last_run_message_id = $1",
+		message)
+	return err
+}

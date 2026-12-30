@@ -203,6 +203,8 @@ export type RunReport = {
 	readonly error?: string;
 	readonly tool_calls: readonly { name: string; args: string; status: string; would_do?: string }[];
 	readonly state?: Record<string, unknown> | null;
+	/** Nothing to report: Orbit deletes the run's header. */
+	readonly quiet?: boolean;
 };
 
 /** What Orbit stored for a click or form send on the agent's card: the card's own data, and the form values. */
