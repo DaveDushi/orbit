@@ -55,7 +55,7 @@ func tokenForm(pairs ...string) string {
 
 // discovery_and_authorization_code_flow_issue_scoped_read_tokens and
 // refresh_rotation_preserves_projects_and_reuse_revokes_the_family: register, authorize, approve, exchange the code
-// and refresh; a reused refresh token ends the whole family, and a code works once. Authenticate reads what the token endpoint issued.
+// and refresh; a second refresh with the same token works within the grace, a later reuse ends the whole family, and a code works once. Authenticate reads what the token endpoint issued.
 func TestAuthorizationCodeFlowAndRefreshReuse(t *testing.T) {
 	testdb.EachBackendNamed(t, "go_d1b_oauth_", func(t *testing.T, database *db.Database) {
 		ctx := context.Background()
@@ -95,7 +95,7 @@ func TestAuthorizationCodeFlowAndRefreshReuse(t *testing.T) {
 		exchange := tokenForm("grant_type", "authorization_code", "client_id", clientID, "code", code,
 			"redirect_uri", testCallback, "code_verifier", verifier)
 		status, issued, _ := public.do("POST", "/oauth/token", "application/x-www-form-urlencoded", exchange)
-		if status != http.StatusOK || issued["token_type"] != "Bearer" {
+		if status != http.StatusOK || issued["token_type"] != "Bearer" || issued["expires_in"] != float64(3600) {
 			t.Fatalf("token: %d %v", status, issued)
 		}
 		access := issued["access_token"].(string)
@@ -112,12 +112,29 @@ func TestAuthorizationCodeFlowAndRefreshReuse(t *testing.T) {
 		if principals, _ := state.Authenticate(ctx, rotated["access_token"].(string)); len(principals) != 1 {
 			t.Fatal("the rotated access token does not authenticate")
 		}
-		// Reuse of the first refresh token ends the family: the rotated tokens stop working too.
+		// A second process of the client refreshes with the same token within the grace: it gets its own tokens,
+		// and the first process's tokens keep working.
+		status, twin, _ := public.do("POST", "/oauth/token", "application/x-www-form-urlencoded", refresh)
+		if status != http.StatusOK || twin["refresh_token"] == rotated["refresh_token"] {
+			t.Fatalf("a refresh within the grace: %d %v", status, twin)
+		}
+		for _, token := range []any{rotated["access_token"], twin["access_token"]} {
+			if principals, _ := state.Authenticate(ctx, token.(string)); len(principals) != 1 {
+				t.Fatal("a refresh within the grace ended a connection")
+			}
+		}
+		// After the grace, reuse of the first refresh token ends the family: the rotated tokens stop working too.
+		if _, err := database.Pool().ExecContext(ctx, "UPDATE oauth_tokens SET refresh_used_at = refresh_used_at - $1 "+
+			"WHERE refresh_used_at IS NOT NULL", int64(reuseGraceMillis+1)); err != nil {
+			t.Fatal(err)
+		}
 		if status, _, _ := public.do("POST", "/oauth/token", "application/x-www-form-urlencoded", refresh); status != http.StatusBadRequest {
 			t.Fatalf("a reused refresh token: %d", status)
 		}
-		if principals, _ := state.Authenticate(ctx, rotated["access_token"].(string)); principals != nil {
-			t.Fatal("the family survived a reused refresh token")
+		for _, token := range []any{rotated["access_token"], twin["access_token"]} {
+			if principals, _ := state.Authenticate(ctx, token.(string)); principals != nil {
+				t.Fatal("the family survived a reused refresh token")
+			}
 		}
 		if status, again, _ := public.do("POST", "/oauth/token", "application/x-www-form-urlencoded", exchange); status != http.StatusBadRequest ||
 			again["error"] != "invalid_grant" {

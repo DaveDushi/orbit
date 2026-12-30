@@ -145,13 +145,13 @@ func TestMembersSeeWhatTheirAgentsDoAndWhetherTheyCanRun(t *testing.T) {
 			t.Fatalf("no key: %s", got)
 		}
 		call("PUT", ws+"/agent/model-access", ownerToken, map[string]any{"api_key": "sk-ant-api03-" + string(long[:90]),
-			"model": "claude-sonnet-5-5", "budget_usd": 1}, 200)
+			"model": "claude-sonnet-5-6", "budget_usd": 1}, 200)
 		if got := status(memberToken, "Ledger"); got != agent.RunWorkspace {
 			t.Fatalf("key: %s", got)
 		}
 		month := time.Now().UTC().Format("2006-01")
 		exec("INSERT INTO agent_model_usage (workspace_id, month, agent_user_id, user_id, provider, model, cost_micros) "+
-			"VALUES ($1, $2, $3, $4, 'anthropic', 'claude-sonnet-5-5', 2000000)", workspace, month, ledger["user_id"], owner)
+			"VALUES ($1, $2, $3, $4, 'anthropic', 'claude-sonnet-5-6', 2000000)", workspace, month, ledger["user_id"], owner)
 		if got := status(memberToken, "Ledger"); got != agent.RunBudgetSpent {
 			t.Fatalf("budget: %s", got)
 		}

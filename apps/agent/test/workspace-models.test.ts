@@ -54,8 +54,8 @@ test("without the driver's ChatGPT, a personal agent answers with a Connect link
 });
 
 test("a workspace run takes the key's model on Anthropic", () => {
-	const chosen = workspaceRunModel({ provider: "anthropic", model: "claude-sonnet-5-5", budget_spent: false }, { thinking: "high" }, "normal");
-	assert.deepEqual(chosen.model, { provider: WORKSPACE_PROVIDER, modelId: "claude-sonnet-5-5" });
+	const chosen = workspaceRunModel({ provider: "anthropic", model: "claude-sonnet-5-6", budget_spent: false }, { thinking: "high" }, "normal");
+	assert.deepEqual(chosen.model, { provider: WORKSPACE_PROVIDER, modelId: "claude-sonnet-5-6" });
 	assert.equal(chosen.thinkingLevel, "high");
 });
 

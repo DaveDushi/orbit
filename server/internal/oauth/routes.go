@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -851,17 +852,22 @@ func (h *routes) token(c *httpx.Ctx) error {
 		if err != nil {
 			return dbErr(err)
 		}
-		if usedAt != nil {
+		// A reuse within the grace gets new tokens too, and keeps the first use time, so the grace does not grow.
+		if usedAt != nil && now-*usedAt > reuseGraceMillis {
 			if err := revokeGrant(ctx, tx, grant, now); err != nil {
 				return dbErr(err)
 			}
 			if err := tx.Commit(); err != nil {
 				return dbErr(err)
 			}
+			slog.Warn("oauth refresh token used again after its grace; the connection is revoked", "client_id", clientID,
+				"grant_id", grant, "used_ms_ago", now-*usedAt)
 			return invalid("invalid_grant")
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE oauth_tokens SET refresh_used_at = $1 WHERE refresh_hash = $2", now, hash(refresh)); err != nil {
-			return dbErr(err)
+		if usedAt == nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE oauth_tokens SET refresh_used_at = $1 WHERE refresh_hash = $2", now, hash(refresh)); err != nil {
+				return dbErr(err)
+			}
 		}
 	default:
 		return invalid("unsupported_grant_type")
