@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 30, 2026 fast deploy: 929ef62, Merge branch 'external-agent-powers': external agents get mail, browser and routines powers (card scopes, off by default; the person's approval cards) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261230T011637Z-2797718`, log `/root/ops/deploy/runs/20261230T011637Z-929ef62/deploy.log`. `main` fac673d → 929ef62 (30 files; areas: agent docs mobile packages server web).
+Checks: go build; go vet + go test (SQLite) on 6 changed + 9 direct dependents; web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:929ef62` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 47 ms (expected 0), schema now 20261229142540|212
+Switch: snapshot `01a2c48a-22d1-74a6-b83c-b67afb6d7fcf` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-929ef62.sqlite`; schema 20261229142540|212 → 20261229142540|212; sidecar code swapped (old: `/opt/orbit-agent.before-929ef62`); down **38s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261229142540|212, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 214s; 3 image+smoke+sidecar dir 316s; 2+3 wall time (parallel) 316s; 4 online database copy 0s; 5 migration dry run 1s; 6 switch 41s; 7 smoke 5s; total 365s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback fac673d
+# = stop orbit-agent orbit; install the fac673d binary and its proxy copy; /opt/orbit-agent.before-929ef62 back; start; vm-health.conf.before-929ef62 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-fac673d /usr/local/bin/orbit
+# Only for a data problem (work after 01:21 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-929ef62.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 30, 2026 fast deploy: fac673d, docs: record fast deploy fa6fb38 (production fa6fb38) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261230T005706Z-2786232`, log `/root/ops/deploy/runs/20261230T005706Z-fac673d/deploy.log`. `main` fa6fb38 → fac673d (24 files; areas: agent docs mobile packages server web).
