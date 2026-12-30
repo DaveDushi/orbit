@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 30, 2026 fast deploy: 4bf2992, Merge branch 'iphone-siri-messaging': Siri messaging and calls, message notifications with the sender (step 1 toward CarPlay) (no migration)
+
+`deploy/fast-deploy.sh`, deploy id `20261230T092825Z-2935675`, log `/root/ops/deploy/runs/20261230T092825Z-4bf2992/deploy.log`. `main` 2c37456 → 4bf2992 (33 files; areas: docs mobile server).
+Checks: go build; go vet + go test (SQLite) on 3 changed + 2 direct dependents; web tsc 0, mobile tsc 1, agent tests 0. Image `orbit:4bf2992` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 0 migration(s) in 49 ms (expected 0), schema now 20261230075200|214
+Switch: snapshot `01a2c64a-a55e-708b-9ed6-073d10a23513` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-4bf2992.sqlite`; schema 20261230075200|214 → 20261230075200|214; sidecar code unchanged; down **21s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261230075200|214, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 2s; 2 checks 41s; 3 image+smoke+sidecar dir 201s; 2+3 wall time (parallel) 201s; 4 online database copy 1s; 5 migration dry run 1s; 6 switch 23s; 7 smoke 6s; total 234s.
+
+Rollback:
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 2c37456
+# = stop orbit-agent orbit; install the 2c37456 binary and its proxy copy; start; vm-health.conf.before-4bf2992 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-2c37456 /usr/local/bin/orbit
+# Only for a data problem (work after 09:31 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-4bf2992.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 30, 2026 fast deploy: 2c37456, Merge branch 'quiet-runs-no-message': a routine run with nothing to report leaves no message, push or unread count (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261230T091412Z-2927020`, log `/root/ops/deploy/runs/20261230T091412Z-2c37456/deploy.log`. `main` a6fa3b1 → 2c37456 (10 files; areas: agent docs server).
