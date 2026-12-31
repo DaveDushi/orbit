@@ -55,7 +55,8 @@ func (l Limits) bodyLimit(r *http.Request, path string) int64 {
 	}
 	// Fork: a workspace agent's model call (agent/model_access.go) sends the whole conversation, up to Anthropic's
 	// 32 MB; only the sidecar (shared secret) may call it.
-	if r.Method == http.MethodPost && path == "/api/internal/agent/anthropic/v1/messages" {
+	if r.Method == http.MethodPost && (path == "/api/internal/agent/anthropic/v1/messages" ||
+		path == "/api/v1/code-vm/anthropic/v1/messages") {
 		return 32 << 20
 	}
 	if !multipart {
@@ -86,7 +87,9 @@ func (l Limits) requestTimeout(r *http.Request, path string) time.Duration {
 		(strings.Contains(path, "/agent-integrations/") && strings.HasSuffix(path, "/test")) ||
 		strings.HasSuffix(path, "/agent-skills/install") ||
 		// Fork: a workspace agent's model answer streams for minutes.
-		path == "/api/internal/agent/anthropic/v1/messages"
+		path == "/api/internal/agent/anthropic/v1/messages" ||
+		// Fork: a project VM's coding agent's model answer (codevm/proxy.go).
+		path == "/api/v1/code-vm/anthropic/v1/messages"
 	if long {
 		return 0
 	}

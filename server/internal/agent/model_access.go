@@ -646,6 +646,30 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 		return anthropicError(c, http.StatusForbidden, "permission_error",
 			"This agent is not paid by the workspace, so it cannot use the workspace's model key.")
 	}
+	return s.proxyWorkspace(c, run, nil)
+}
+
+// ProxyWorkspaceAnthropic forwards one Messages call (c) with the workspace's Anthropic key, checks the model list
+// and the monthly budget, and counts the call for user and agent (nil: the default agent's bot) as the sidecar's
+// calls are. onCost, when set, gets the call's cost in micro-dollars. The caller checked who may use the key (a
+// project VM's task token, package codevm).
+func (s *Service) ProxyWorkspaceAnthropic(c *httpx.Ctx, workspaceID, user id.ID, agent *id.ID, onCost func(int64)) error {
+	return s.proxyWorkspace(c, &modelRun{userID: user, workspaceID: workspaceID, agent: agent}, onCost)
+}
+
+// WorkspaceKeyModel is the model of the workspace's Anthropic key; "" when the workspace has no key.
+func WorkspaceKeyModel(ctx context.Context, q db.Querier, workspaceID id.ID) (string, error) {
+	price, err := workspaceModelSummary(ctx, q, workspaceID)
+	if err != nil || price == nil {
+		return "", err
+	}
+	return price.ID, nil
+}
+
+func (s *Service) proxyWorkspace(c *httpx.Ctx, run *modelRun, onCost func(int64)) error {
+	ctx := c.Context()
+	now := int64(timestamp.Now())
+	pool := s.db.Pool()
 	key, err := s.workspaceKey(ctx, pool, run.workspaceID)
 	if err != nil {
 		slog.Warn("agent model proxy key", "error", err.Error())
@@ -746,6 +770,9 @@ func (s *Service) anthropicProxy(c *httpx.Ctx) error {
 		if usage != (ModelUsage{}) {
 			// The tokens are billed whether or not the sidecar read the whole answer.
 			go s.recordModelUsage(context.WithoutCancel(ctx), run, price, usage, key.budget, monthKey)
+			if onCost != nil {
+				onCost(price.CostMicros(usage))
+			}
 		}
 	}
 	return nil

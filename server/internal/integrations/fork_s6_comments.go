@@ -7,15 +7,8 @@ package integrations
 import (
 	"bytes"
 	"context"
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coollabsio/orbit/server/internal/github"
 	"github.com/coollabsio/orbit/server/internal/httpx"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
@@ -212,45 +206,8 @@ func jobFailure(what string, f *apiFailure) error {
 	return jobs.Permanent(message)
 }
 
-// appJWT is the GitHub App's JWT (RS256, 9 minutes, issued a minute back).
-func appJWT(appID int64, privateKey string) (string, bool) {
-	block, _ := pem.Decode([]byte(privateKey))
-	var der []byte
-	if block != nil {
-		der = block.Bytes
-	} else {
-		var lines []string
-		for _, line := range strings.Split(privateKey, "\n") {
-			if !strings.HasPrefix(line, "-----") {
-				lines = append(lines, strings.TrimSpace(line))
-			}
-		}
-		decoded, err := base64.StdEncoding.DecodeString(strings.Join(lines, ""))
-		if err != nil {
-			return "", false
-		}
-		der = decoded
-	}
-	var key *rsa.PrivateKey
-	if parsed, err := x509.ParsePKCS1PrivateKey(der); err == nil {
-		key = parsed
-	} else if parsed, err := x509.ParsePKCS8PrivateKey(der); err == nil {
-		key, _ = parsed.(*rsa.PrivateKey)
-	}
-	if key == nil {
-		return "", false
-	}
-	now := time.Now().Unix()
-	header, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT"})
-	claims, _ := json.Marshal(map[string]any{"iat": now - 60, "exp": now + 540, "iss": strconv.FormatInt(appID, 10)})
-	message := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(claims)
-	digest := sha256.Sum256([]byte(message))
-	signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-	if err != nil {
-		return "", false
-	}
-	return message + "." + base64.RawURLEncoding.EncodeToString(signature), true
-}
+// appJWT is the GitHub App's JWT (github.AppJWT).
+func appJWT(appID int64, privateKey string) (string, bool) { return github.AppJWT(appID, privateKey) }
 
 func (s *CommentSyncer) installationToken(ctx context.Context, appID int64, privateKey string, installationID int64) (string, error) {
 	jwt, ok := appJWT(appID, privateKey)
