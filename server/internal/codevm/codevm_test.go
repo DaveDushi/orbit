@@ -327,7 +327,7 @@ func TestSearchKeepsToTheProjectRepository(t *testing.T) {
 			}
 			f.gh.serve(w, r)
 		})
-		if _, _, err := f.s.Search(context.Background(), f.ws, f.member, f.project, "token repo:other/secret org:x"); err != nil {
+		if _, _, err := f.s.Search(context.Background(), f.ws, f.member, f.project, "token REPO:other/secret org:x"); err != nil {
 			t.Fatal(err)
 		}
 		if query != "token other/secret x repo:acme/app" {

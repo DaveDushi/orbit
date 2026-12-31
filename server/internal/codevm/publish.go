@@ -56,6 +56,9 @@ func field(value any, key string) any {
 
 var slugJunk = regexp.MustCompile(`[^a-z0-9]+`)
 
+// scopeQualifier is a search qualifier that names other repositories (any case).
+var scopeQualifier = regexp.MustCompile(`(?i)\b(repo|org|user|owner):`)
+
 // BranchName is the task's new branch: orbit/<words of the title>-<end of the task id>.
 func BranchName(task id.ID, brief string) string {
 	slug := strings.Trim(slugJunk.ReplaceAllString(strings.ToLower(title(brief)), "-"), "-")
@@ -271,7 +274,7 @@ func (s *Service) Search(ctx context.Context, workspaceID, user, projectID id.ID
 		return nil, refusal, err
 	}
 	// The repo: qualifier is Orbit's, after the words: a qualifier in the words cannot widen it to another repository.
-	words := strings.NewReplacer("repo:", "", "org:", "", "user:", "").Replace(query)
+	words := scopeQualifier.ReplaceAllString(query, "")
 	value, err := s.github.Rest(ctx, token, http.MethodGet, "search/code?per_page=20&q="+
 		url.QueryEscape(words+" repo:"+repository), nil)
 	if err != nil {
