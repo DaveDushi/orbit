@@ -61,6 +61,9 @@
 - A nil Go slice marshals as `null`, not `[]`: a static list that leaves a field empty (the Connectors catalog's
   `servers` for Shopify) crashed the whole web page on `.length`. Give every list field a non-nil value and guard it
   with a test that marshals the data and looks for `null` (`TestCatalogEntriesAreWellFormed`, 2026-12-23).
+- `httpx.Ctx.DecodeJSON` is strict and reads only the body struct's own fields: an embedded struct counts as one
+  required field named after its type, so every request fails with 400 `invalid_request`. Write the body fields out
+  flat (2026-12-31).
 
 ## Two database backends (SQLite + Postgres)
 - `SqlBuilder.Separated(", ")` puts the separator before *every* `Push`/`PushBind` call after the first, so one
