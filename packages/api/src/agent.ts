@@ -310,8 +310,8 @@ interface AgentAccessInput {
   user_ids?: string[]
 }
 
-/** The permissions an external agent can have. `tasks:read` is always on. The last four are its powers, which act for the person who wrote the event. */
-const EXTERNAL_AGENT_SCOPES = ['tasks:read', 'tasks:write', 'docs:read', 'docs:write', 'chat:read', 'chat:write', 'drive:read', 'drive:write', 'mail:read', 'mail:send', 'browser', 'routines'] as const
+/** The permissions an external agent can have. `tasks:read` is always on. The last five are its powers, which act for the person who wrote the event. */
+const EXTERNAL_AGENT_SCOPES = ['tasks:read', 'tasks:write', 'docs:read', 'docs:write', 'chat:read', 'chat:write', 'drive:read', 'drive:write', 'mail:read', 'mail:send', 'browser', 'routines', 'code'] as const
 export type ExternalAgentScope = (typeof EXTERNAL_AGENT_SCOPES)[number]
 
 /** What an external agent's card adds: its limits and, for owners and admins, its credentials. */

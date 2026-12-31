@@ -17,6 +17,7 @@ import { sandboxTools } from "./agent-sandbox.ts";
 import { blocksToMarkdown, markdownToBlocks, type Block } from "./blocks.ts";
 import { compactionHook, type CompactWith } from "./compaction.ts";
 import { driveTools } from "./drive.ts";
+import { codeWorkspaceTools } from "./code-workspace.ts";
 import { mailTools } from "./mail.ts";
 import { CODE_TOOLS, CODEMODE_SECTIONS, CODEMODE_TOOL, MAX_SCRIPT_REPAIRS, REPAIR_SCRIPT_TOOL, RUN_SCRIPT_TOOL } from "./codemode.ts";
 import { ThreadDoc, type RunCall, type ThreadState } from "./docs.ts";
@@ -1440,6 +1441,8 @@ const useIntegration = integrationTool(asDriver, () => deps().orbit, untrusted);
 const driveImageToShopify = shopifyImageTool(asDriver, () => deps().orbit, untrusted);
 const connectCard = connectCardTool(asDriver, () => deps().orbit);
 const DRIVE_TOOLS = driveTools(asDriver, () => deps().orbit, () => deps().sandbox);
+/** A project's code workspace: code tasks on its own VM and reads of its repository (./code-workspace.ts). */
+const CODE_WORKSPACE_TOOLS = codeWorkspaceTools(asDriver, () => deps().orbit);
 const moveToTrash = trashTool(asDriver, () => deps().orbit);
 /** `orbit_api_search` and `orbit_api`: every documented Orbit operation as the driver (./orbit-api.ts). */
 const API_TOOLS = apiTools(asDriver, () => deps().orbit);
@@ -1534,6 +1537,7 @@ export const ORBIT_TOOLS = [
 	...SCHEDULED_TOOLS,
 	...API_TOOLS,
 	...BROWSER_TOOLS,
+	...CODE_WORKSPACE_TOOLS,
 ];
 
 /**

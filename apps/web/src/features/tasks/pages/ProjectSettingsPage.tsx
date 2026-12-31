@@ -40,6 +40,7 @@ import { ProjectMark } from '@/components/common/ProjectMark'
 import { avatarImage } from '@/features/profile/avatarImage'
 import { ApiProblem } from '@orbit/api/problem'
 import { ProjectGithubCard, type PendingProjectSave } from '@/features/tasks/components/ProjectGithubCard'
+import { ProjectCodeWorkspaceCard } from '@/features/codeWorkspaces/ProjectCodeWorkspaceCard'
 import { ProjectRulesCard } from '@/features/tasks/components/ProjectRulesCard'
 import { ProjectSupportCard } from '@/features/tasks/components/ProjectSupportCard'
 import { useSlowPending } from '@/lib/useDebouncedValue'
@@ -308,7 +309,7 @@ export function ProjectSettingsPage() {
 
               {section === 'docs' ? <ProjectDocsCard project={project} /> : null}
 
-              {section === 'github' ? <ProjectGithubCard workspaceId={workspace.id} projectId={project.id} onPendingChange={setGithubPending} /> : null}
+              {section === 'github' ? <><ProjectGithubCard workspaceId={workspace.id} projectId={project.id} onPendingChange={setGithubPending} /><ProjectCodeWorkspaceCard workspaceId={workspace.id} projectId={project.id} /></> : null}
 
               {section === 'rules' ? <ProjectRulesCard projectId={project.id} /> : null}
 

@@ -159,6 +159,7 @@ const AREAS: Record<SettingsAreaName, SettingsArea> = {
           { to: '/admin/limits', label: 'Limits', icon: Chart },
           { to: '/admin/huddles', label: 'Huddles', icon: Headphones },
           { to: '/admin/cloud-browser', label: 'Cloud browser', icon: Monitor },
+          { to: '/admin/code-workspaces', label: 'Code workspaces', icon: Cpu },
           { to: '/admin/feedback', label: 'Feedback & fixes', icon: LampCharge, improvements: true },
         ],
       },

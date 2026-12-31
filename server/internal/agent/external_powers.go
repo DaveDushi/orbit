@@ -61,12 +61,14 @@ func ExternalPowerTools(scopes string) []string {
 			tools = append(tools, PowerBrowserTools()...)
 		case "routines":
 			tools = append(tools, powerRoutines...)
+		case "code":
+			tools = append(tools, CodeTools...)
 		}
 	}
 	return tools
 }
 
-// PowerRoute is the tool route of a power's tool ("mail", "browser" or "scheduled"); "" for another tool.
+// PowerRoute is the tool route of a power's tool ("mail", "browser", "scheduled" or "code"); "" for another tool.
 func PowerRoute(tool string) string {
 	switch {
 	case slices.Contains(powerMailRead, tool) || slices.Contains(powerMailSend, tool):
@@ -75,6 +77,8 @@ func PowerRoute(tool string) string {
 		return "browser"
 	case slices.Contains(powerRoutines, tool):
 		return "scheduled"
+	case slices.Contains(CodeTools, tool):
+		return "code"
 	}
 	return ""
 }

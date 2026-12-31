@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { canIn } from '@orbit/api/permissions'
 import type { LabelRecord, ProjectRecord, StatusRecord } from '@orbit/api/generated/types.gen'
+import { codeTaskStatusText, usdText, vmStatusText } from '@orbit/api/codeWorkspaces'
 
 import { ChoiceGroup, FormSheet } from '../../../../components/chat/Sheet'
 import { ConfirmDialog, type ConfirmRequest } from '../../../../components/settings/Dialog'
@@ -29,7 +30,7 @@ import {
 } from '../../../../data/project-settings'
 import { defaultStatusOf, LABEL_PALETTE, projectLabels } from '../../../../data/tasks'
 import { pickImage } from '../../../../hooks/account'
-import { useProjectMembers, useProjectMemberWrites, useProjectWrites } from '../../../../hooks/settings'
+import { useProjectCodeWorkspace, useProjectMembers, useProjectMemberWrites, useProjectWrites } from '../../../../hooks/settings'
 import { useOrbit } from '../../../../orbit-context'
 import { useLabels, useMembers, useProjects, useStatuses, useTasks } from '../../../../queries'
 import { errorMessage } from '../../../../session-context'
@@ -88,6 +89,7 @@ export default function ProjectSettingsScreen() {
           <LabelsCard project={project} readOnly={readOnly} />
           <ProjectRulesCard projectId={project.id} />
           <SubIssuesCard project={project} readOnly={readOnly} />
+          <CodeWorkspaceCard projectId={project.id} />
           <SettingsCard title="In the web app" description="These open the web app in this app. Sign in there if it asks." flush>
             <WebSetupRow first path={`/tasks/projects/${project.id}/settings/github`} label="GitHub" description="Connect a GitHub repository: GitHub's install pages work in a browser." icon="link2" />
           </SettingsCard>
@@ -95,6 +97,23 @@ export default function ProjectSettingsScreen() {
         </>
       ) : null}
     </SettingsShell>
+  )
+}
+
+/** The project's code workspace, read-only: its VM, the cost and the last task. Hidden while it is off. */
+function CodeWorkspaceCard({ projectId }: { projectId: string }) {
+  const query = useProjectCodeWorkspace(projectId)
+  if (query.isPending) return null
+  if (query.isError) return <SettingsCard title="Code workspace (own VM)"><Note error>The code workspace could not be loaded.</Note></SettingsCard>
+  const view = query.data
+  if (!view.enabled) return null
+  const task = view.last_task
+  return (
+    <SettingsCard title="Code workspace (own VM)" description="The project's own VM on exe.dev for code tasks of agents: a coding agent changes the code, and Orbit opens a pull request on a new branch. Owners and admins turn it on and off in the web app (project settings → GitHub).">
+      <Note>VM: {vmStatusText(view.vm_status)}</Note>
+      <Note>{usdText(view.hourly_usd)} per hour while it runs · {usdText(view.month_cost_usd)} this month (cap {usdText(view.cap_usd)})</Note>
+      <Note>{task ? `Last task: ${task.title} · ${codeTaskStatusText[task.status]}${task.pull_number ? ` · pull request #${task.pull_number}` : ''}` : 'No task yet.'}</Note>
+    </SettingsCard>
   )
 }
 

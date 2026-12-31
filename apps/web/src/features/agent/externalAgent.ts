@@ -13,6 +13,7 @@ export const SCOPE_ROWS: { label: string; read: ExternalAgentScope; write: Exter
 export const POWER_ROWS: { label: string; scope: ExternalAgentScope; hint: string }[] = [
   { label: 'Browser', scope: 'browser', hint: "The Orbit browser of the person who writes to it (desktop app or cloud browser). That person allows each run and each new site. It never reads or types passwords or payment details." },
   { label: 'Routines', scope: 'routines', hint: 'People can give it routines and event triggers. When one runs, Orbit sends the agent an event (push or wait_for_messages), and it answers in the routine’s thread.' },
+  { label: 'Code', scope: 'code', hint: "Code tasks in a project's code workspace (its own VM): a coding agent changes the code and Orbit opens a pull request on a new branch, after the person's approval card. It also reads the project's repository. It never pushes to the default branch or merges." },
 ]
 /** "Last seen": its last MCP call. */
 export function lastSeenLabel(millis: number | null | undefined): string {

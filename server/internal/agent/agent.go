@@ -110,6 +110,8 @@ type Service struct {
 	browser *browserRelay
 	// cloud runs browser steps on the driver's cloud browser (browser_cloud.go); nil: none.
 	cloud CloudBrowser
+	// code: the code workspaces (code_tools.go); nil: none.
+	code CodeWorkspaces
 }
 
 // Options are the parts of a Service.
