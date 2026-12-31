@@ -167,6 +167,12 @@ var ToolCatalog = []ToolEntry{
 	{"browser_eval", "Browser", true},
 	{"browser_steps", "Browser", true},
 	{"browser_save_oauth_client", "Browser", true},
+	// A project's code workspace (code_tools.go): a coding agent on the project's own VM, a pull request on a new branch.
+	{"code_task", "Code", true},
+	{"code_task_status", "Code", false},
+	{"code_task_cancel", "Code", true},
+	{"repo_read_file", "Code", false},
+	{"repo_search", "Code", false},
 	// Every documented Orbit operation as the driver, with the driver's yes for writes (api_call.go): the apps show
 	// the group as the card's "Full app access" switch.
 	{"orbit_api_search", "Full app access", false},
@@ -285,6 +291,8 @@ func routeNeed(method, rest string) ([]string, bool) {
 		return []string{"orbit_api"}, true
 	case n == 2 && is(0, "agent-tools") && is(1, "browser") && method == http.MethodPost:
 		return BrowserTools, true
+	case n == 2 && is(0, "agent-tools") && is(1, "code") && method == http.MethodPost:
+		return CodeTools, true
 	case n == 2 && is(0, "agent-tools") && is(1, "pin") && method == http.MethodPost:
 		return []string{"pin_message", "unpin_message"}, true
 	case n >= 2 && is(0, "agent-tools") && is(1, "jobs") && method == http.MethodPost:

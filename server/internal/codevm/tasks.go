@@ -15,9 +15,11 @@ import (
 
 	"github.com/coollabsio/orbit/server/internal/access"
 	"github.com/coollabsio/orbit/server/internal/agent"
+	"github.com/coollabsio/orbit/server/internal/audit"
 	"github.com/coollabsio/orbit/server/internal/chat"
 	"github.com/coollabsio/orbit/server/internal/platform/db"
 	"github.com/coollabsio/orbit/server/internal/platform/id"
+	"github.com/coollabsio/orbit/server/internal/platform/timestamp"
 	"github.com/coollabsio/orbit/server/internal/policy"
 )
 
@@ -224,6 +226,12 @@ func (s *Service) StartTask(ctx context.Context, r agent.CodeTaskRequest) (*agen
 		"conversation_id, root_message_id, brief, status, repository, next_step_at, created_at, updated_at) "+
 		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $10, $10, $10)", taskID, r.WorkspaceID, r.ProjectID,
 		r.UserID, r.AgentUserID, conversation, root, brief, *p.repository, now); err != nil {
+		return nil, "", err
+	}
+	if err := audit.Record(ctx, tx, r.WorkspaceID, audit.Entry{ActorID: &r.UserID, Action: "agent.code_task_started",
+		Outcome: audit.Success, ResourceType: "project", ResourceID: &r.ProjectID, RequestID: "code-task",
+		Metadata: map[string]any{"task_id": taskID.String(), "agent_user_id": r.AgentUserID.String(),
+			"repository": *p.repository, "title": title(brief)}, Now: timestamp.Millis(now)}); err != nil {
 		return nil, "", err
 	}
 	if err := tx.Commit(); err != nil {

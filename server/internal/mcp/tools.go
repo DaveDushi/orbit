@@ -205,7 +205,7 @@ func (t *Tools) ListTools(principals []*apitokens.Principal) []json.RawMessage {
 				if !agent.Has("mail:read") {
 					continue
 				}
-			case "browser", "routines":
+			case "browser", "routines", "code":
 				if !agent.Has(def.name) {
 					continue
 				}

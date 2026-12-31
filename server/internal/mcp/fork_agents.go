@@ -54,7 +54,7 @@ func (s *Server) WithAgents(agents AgentTools) *Server {
 func isAgentTool(name string) bool {
 	switch name {
 	case "wait_for_messages", "send_message", "set_status", "upload_file", "get_message_file", "mail", "browser",
-		"routines":
+		"routines", "code":
 		return true
 	}
 	return false

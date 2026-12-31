@@ -20,7 +20,7 @@ import (
 )
 
 // PowerScopes are the card's powers.
-var PowerScopes = []string{"mail:read", "mail:send", "browser", "routines"}
+var PowerScopes = []string{"mail:read", "mail:send", "browser", "routines", "code"}
 
 // The mail actions of each power scope (the browser's and the routines' are checked by the agent core).
 var (
@@ -28,6 +28,8 @@ var (
 	mailSendActions = []string{"mail_draft", "mail_attach", "mail_send"}
 	routineActions  = []string{"list_routines", "schedule_routine", "update_routine", "list_routine_triggers",
 		"create_routine_trigger", "update_routine_trigger"}
+	// The code power: a project's code workspace (agent/code_tools.go, .ai/project-vms.md).
+	codeActions = []string{"code_task", "code_task_status", "code_task_cancel", "repo_read_file", "repo_search"}
 )
 
 // PowerRequest is one power call for the agent core.
@@ -52,8 +54,10 @@ var ErrPowerEvent = errors.New("power event not available")
 const eventNotAvailable = "The event is not available: use the event_id of an event of yours from the last hour " +
 	"that a person wrote (or a routine run), in a conversation on your card. It acts for that person."
 
-// isPowerTool: mail, browser and routines.
-func isPowerTool(name string) bool { return name == "mail" || name == "browser" || name == "routines" }
+// isPowerTool: mail, browser, routines and code.
+func isPowerTool(name string) bool {
+	return name == "mail" || name == "browser" || name == "routines" || name == "code"
+}
 
 // PowerListed: the card has the power of the tool, so tools/list shows it.
 func PowerListed(limits *apitokens.AgentLimits, name string) bool {
@@ -64,6 +68,8 @@ func PowerListed(limits *apitokens.AgentLimits, name string) bool {
 		return limits.Has("browser")
 	case "routines":
 		return limits.Has("routines")
+	case "code":
+		return limits.Has("code")
 	}
 	return false
 }
@@ -85,6 +91,8 @@ func powerScope(name, action string) string {
 		return "browser"
 	case name == "routines" && slices.Contains(routineActions, action):
 		return "routines"
+	case name == "code" && slices.Contains(codeActions, action):
+		return "code"
 	}
 	return ""
 }

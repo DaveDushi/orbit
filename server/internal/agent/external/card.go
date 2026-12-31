@@ -21,9 +21,9 @@ import (
 )
 
 // Scopes are SCOPES: the scopes an external agent's card may have. tasks:read is always on. The powers (mail:read,
-// mail:send, browser, routines; powers.go) act for the person who wrote the event, through our agents' own tools.
+// mail:send, browser, routines, code; powers.go) act for the person who wrote the event, through our agents' own tools.
 var Scopes = []string{"tasks:read", "tasks:write", "docs:read", "docs:write", "chat:read", "chat:write", "drive:read",
-	"drive:write", "mail:read", "mail:send", "browser", "routines"}
+	"drive:write", "mail:read", "mail:send", "browser", "routines", "code"}
 
 const (
 	// DefaultScopes: a new external agent reads and answers in chat, nothing else.
