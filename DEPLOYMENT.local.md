@@ -344,6 +344,23 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### December 31, 2026 fast deploy: 9452a79, Merge branch 'project-vms': Project VMs (code workspaces on exe.dev), dark until the exe.dev key (1 migration(s): 20261231175108_code_workspaces)
+
+`deploy/fast-deploy.sh`, deploy id `20261231T183454Z-3212869`, log `/root/ops/deploy/runs/20261231T183454Z-9452a79/deploy.log`. `main` 4bf2992 → 9452a79 (54 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
+Checks: go build; go vet + go test (SQLite) on 9 changed (the 50 dependents are over the cap); web tsc 1, mobile tsc 1, agent tests 1. Image `orbit:9452a79` + `deploy/smoke.sh` PASS.
+Dry run on an online copy (unshare -n): applied 1 migration(s) in 51 ms (expected 1), schema now 20261231175108|215
+Switch: snapshot `01a2cd66-8724-7f3d-9d25-51072458c3a5` verified, plain copy `/var/backups/orbit/pre-migration/orbit-before-9452a79.sqlite`; schema 20261230075200|214 → 20261231175108|215; sidecar code swapped (old: `/opt/orbit-agent.before-9452a79`); down **37s**.
+Smoke: web host ready, app host ready, revision = main, schema 20261231175108|215, orbit journal 0 ERROR, sidecar /health, jean-bridge no new failures, OIDC discovery (app host), orbit-hooks OAuth metadata, push/badge 401 (app host), push/badge 401 (local), services active, orbit 0 restarts. Step times: 1 preconditions 1s; 2 checks 209s; 3 image+smoke+sidecar dir 281s; 2+3 wall time (parallel) 281s; 4 online database copy 1s; 5 migration dry run 0s; 6 switch 40s; 7 smoke 6s; total 329s.
+
+Rollback (the rollback SQL files drop the new tables and columns: their data is lost):
+
+```sh
+sudo /root/ops/deploy/fast-deploy.sh --rollback 4bf2992
+# = stop orbit-agent orbit; plain copy, scripts/rollback/20261231175108_code_workspaces.sqlite.sql newest first; install the 4bf2992 binary and its proxy copy; /opt/orbit-agent.before-9452a79 back; start; vm-health.conf.before-9452a79 back. The binary line alone:
+install -m 755 /usr/local/bin/orbit-4bf2992 /usr/local/bin/orbit
+# Only for a data problem (work after 18:39 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-9452a79.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
+```
+
 ### December 30, 2026 fast deploy: 4bf2992, Merge branch 'iphone-siri-messaging': Siri messaging and calls, message notifications with the sender (step 1 toward CarPlay) (no migration)
 
 `deploy/fast-deploy.sh`, deploy id `20261230T092825Z-2935675`, log `/root/ops/deploy/runs/20261230T092825Z-4bf2992/deploy.log`. `main` 2c37456 → 4bf2992 (33 files; areas: docs mobile server).
