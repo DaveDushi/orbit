@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -471,4 +472,5 @@ func (s *Service) projectSave(c *httpx.Ctx) error {
 
 func ptr[T any](value T) *T { return &value }
 
-func usd(micros int64) float64 { return float64(micros/10_000) / 100 }
+// usd is micro-dollars as dollars with 4 decimals ($0.105 an hour stays $0.105).
+func usd(micros int64) float64 { return math.Round(float64(micros)/100) / 10_000 }

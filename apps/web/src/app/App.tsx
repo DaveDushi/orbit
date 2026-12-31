@@ -73,6 +73,7 @@ const AdminJobsPage = lazy(() => loadSettings().then((module) => ({ default: mod
 const AdminLimitsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminLimitsPage })))
 const AdminHuddlesPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminHuddlesPage })))
 const AdminCloudBrowserPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminCloudBrowserPage })))
+const AdminCodeWorkspacesPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminCodeWorkspacesPage })))
 const CloudBrowserPage = lazy(() => import('@/features/cloudBrowser/CloudBrowserPage').then((module) => ({ default: module.CloudBrowserPage })))
 const AdminStoragePage = lazy(() => loadSettings().then((module) => ({ default: module.AdminStoragePage })))
 const AdminSettingsPage = lazy(() => loadSettings().then((module) => ({ default: module.AdminSettingsPage })))
@@ -250,6 +251,7 @@ export default function App() {
                   <Route path="limits" element={<AdminLimitsPage />} />
                   <Route path="huddles" element={<AdminHuddlesPage />} />
                   <Route path="cloud-browser" element={<AdminCloudBrowserPage />} />
+                  <Route path="code-workspaces" element={<AdminCodeWorkspacesPage />} />
                   <Route path="audit" element={<AdminAuditPage />} />
                   <Route path="storage" element={<AdminStoragePage />} />
                   <Route path="backups" element={<AdminBackupsPage />} />

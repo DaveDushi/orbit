@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { deletePushSubscription, listPushSubscriptions, sendTestPush } from '@orbit/api/generated/sdk.gen'
 import type { LabelRecord, ProjectRecord, ProjectUpdateBody, ReorderItem, StatusRecord } from '@orbit/api/generated/types.gen'
+import { readProjectCodeWorkspace } from '@orbit/api/codeWorkspaces'
 
 import { chatQueryKeys } from '../chat-cache'
 import type { UploadFile } from '../data/account-api'
@@ -114,5 +115,14 @@ export function useLabelRuleWrite(projectId: string) {
   return useMutation({
     mutationFn: (write: project.RuleWrite) => project.writeLabelRule(client, workspaceId, projectId, write),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: labelRulesKey(workspaceId, projectId) }),
+  })
+}
+
+/** A project's code workspace (its own VM for code tasks), read-only here: the web app turns it on and off. */
+export function useProjectCodeWorkspace(projectId: string) {
+  const { client, workspaceId } = useOrbit()
+  return useQuery({
+    queryKey: ['projects', workspaceId, projectId, 'code-workspace'] as const,
+    queryFn: () => readProjectCodeWorkspace(client, workspaceId, projectId),
   })
 }
